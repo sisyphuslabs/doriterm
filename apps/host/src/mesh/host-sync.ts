@@ -107,7 +107,7 @@ export class HostSync {
    * evaluated again inside the lock (#2263). A machine is known to read it when its last answer, kept across restarts,
    * says so, or when it admitted a client itself and has not answered otherwise since (#3069).
    */
-  formatReady(records?: readonly Signed[], view?: View): Readiness {
+  formatReady(records?: readonly Signed[], view?: View, format = CLIENT_ADMISSION_FORMAT): Readiness {
     const roster =
       records !== undefined
         ? meshViewOf(records, view ?? viewOf(records))
@@ -119,7 +119,7 @@ export class HostSync {
     const readiness = formatReadiness(
       machines.map((member) => member.signPub),
       known,
-      CLIENT_ADMISSION_FORMAT,
+      format,
     );
     if (readiness.kind === "ready") return READY;
     const missing = new Set(readiness.missing);

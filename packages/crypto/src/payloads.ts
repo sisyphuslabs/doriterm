@@ -61,7 +61,7 @@ function splitLine(payload: Uint8Array): {
  * machine member's line to a machine attached to this host's core over ssh or a via command: one name line, then the
  * machine's `hc connect` bytes.
  */
-export type Stream = "hc" | "mesh" | "push" | "roster" | "mcp" | "attached";
+export type Stream = "hc" | "mesh" | "push" | "roster" | "mcp" | "attached" | "restore-owner";
 
 /** The mesh and push streams start with their own lines, so their message 1 carries no early bytes. */
 const takesEarly = (stream: Stream | undefined): boolean => stream === undefined || stream === "hc";
@@ -89,7 +89,13 @@ function streamOf(value: unknown, pairing: boolean): Stream | undefined {
   if (
     value === undefined ||
     value === "mesh" ||
-    ((value === "hc" || value === "push" || value === "roster" || value === "mcp" || value === "attached") && !pairing)
+    ((value === "hc" ||
+      value === "push" ||
+      value === "roster" ||
+      value === "mcp" ||
+      value === "attached" ||
+      value === "restore-owner") &&
+      !pairing)
   )
     return value;
   throw new PayloadError(`stream ${JSON.stringify(value)} is not valid on a ${pairing ? "pairing" : "session"}`);

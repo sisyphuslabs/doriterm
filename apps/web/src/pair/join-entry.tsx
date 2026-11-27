@@ -4,6 +4,7 @@ import { useConnection } from "../connection/store.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
 import { useStorageMark } from "../storage/storage-mark.ts";
 import { ConnectDeviceSheet } from "../workspace/connect-device-dialog.tsx";
+import { RestoreEntry } from "../restore/restore-entry.tsx";
 import type { PairingOffer } from "./fragment.ts";
 import { InviteField } from "./invite-field.tsx";
 import { StorageMarkNotice } from "./storage-mark-notice.tsx";
@@ -48,6 +49,7 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
         </>
       ) : null}
       <InviteField onOffer={onOffer} />
+      <RestoreEntry />
       {connection.phase === "open" ? null : (
         <Button size="lg" render={<a href="/settings#connect" />}>
           From a terminal

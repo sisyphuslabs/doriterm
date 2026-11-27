@@ -32,6 +32,8 @@ export interface GatewayOptions {
         readonly sessions: LiveSessions;
         readonly meshStream?: MeshStreamHandler;
         readonly rosterStream?: MeshStreamHandler;
+        readonly restoreOwner?: MeshStreamHandler;
+        readonly restoreTouch?: (secure: SecureLink) => void;
         /** A member's line to a machine attached to this host's core (#2997); without it the stream is refused. */
         readonly attachedStream?: MeshStreamHandler;
         /** Every authenticated session, so a member's hc line counts as its presence (section 8.2). */
