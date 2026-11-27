@@ -62,6 +62,7 @@ export const PRIVATE_STATE_FILES = [
   "mcp.json",
   "mesh-formats.json",
   "resume.json",
+  "restore-blobs.json",
 ] as const;
 
 /** The temporary files this host's writers leave only when a crash interrupts them. */
