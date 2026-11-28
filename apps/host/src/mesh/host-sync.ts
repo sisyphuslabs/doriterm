@@ -6,6 +6,7 @@ import {
   type SecureLink,
   secureLink,
   SessionKind,
+  type Stream,
 } from "@doriface/crypto";
 import { hashOf, type Signed, type View, viewOf } from "@doriface/mesh";
 import { connectRelayClient, type CreateSocket, type RelayProofs } from "@doriface/relay-client";
@@ -177,6 +178,17 @@ export class HostSync {
     if (since !== undefined) this.gossip?.uplinkReturned(this.#clock().now() - since);
   }
 
+  /** A member's line to a machine attached to this core (#2997): served by the running mesh, refused without one. */
+  attached(secure: SecureLink): void {
+    const runtime = this.#running?.runtime;
+    if (this.#memberOf(secure) === undefined || runtime === undefined) {
+      this.#options.log("mesh: close code=4401 source=attached-line: not a member of this mesh");
+      secure.close(4401, "not a member of this mesh");
+      return;
+    }
+    runtime.serveAttached(secure);
+  }
+
   /** Any authenticated session from a current member, an hc line included, is its presence (section 8.2). */
   presence(secure: SecureLink): void {
     const member = this.#memberOf(secure);
@@ -203,7 +215,8 @@ export class HostSync {
       random: this.#options.random ?? Math.random,
       log,
       dialSync: (member) => this.#dial(member, "mesh"),
-      dialLine: (member) => this.#dial(member, "hc"),
+      dialLine: (member, attached) =>
+        attached === undefined ? this.#dial(member, "hc") : this.#dialAttached(member, attached),
       merged: (records) => {
         for (const record of records) this.#seen.add(hashOf(record));
         this.#options.closeRevoked();
@@ -220,14 +233,21 @@ export class HostSync {
     return this.#options.mesh.authorizeIndex()?.member(base64urlEncode(secure.remoteStatic));
   }
 
-  async #dial(member: MemberEntry, stream: "mesh" | "hc"): Promise<SecureLink> {
+  /** The attached stream starts with the machine's name; what follows is that machine's `hc connect` bytes. */
+  async #dialAttached(member: MemberEntry, name: string): Promise<SecureLink> {
+    const secure = await this.#dial(member, "attached");
+    secure.send(new TextEncoder().encode(`${JSON.stringify({ v: 1, name })}\n`));
+    return secure;
+  }
+
+  async #dial(member: MemberEntry, stream: Stream): Promise<SecureLink> {
     const { proofs, url } = this.#options.relay;
     if (url === undefined) return this.#dialOnce(member, stream);
     return withPassRetry(() => this.#dialOnce(member, stream), proofs, url);
   }
 
   /** Through this host's own relay only: a host that keeps no uplink dials no member rather than a default relay. */
-  async #dialOnce(member: MemberEntry, stream: "mesh" | "hc"): Promise<SecureLink> {
+  async #dialOnce(member: MemberEntry, stream: Stream): Promise<SecureLink> {
     const { relay, identity } = this.#options;
     if (relay.url === undefined) throw new NoUplinkError();
     const link = await this.#opened(

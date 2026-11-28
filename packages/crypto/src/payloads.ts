@@ -57,9 +57,11 @@ function splitLine(payload: Uint8Array): {
  * What the plaintext of a session carries (contract v1.7): absent or `"hc"` is the `hc connect` stream, `"mesh"` the
  * mesh stream, `"push"` a device's push stream (web push subscriptions and notice answers). On a pairing, absent is a
  * device pairing and `"mesh"` a machine join. `"mcp"` (contract v1.12) is a session's Model Context Protocol stream:
- * JSON-RPC lines served by the host to a key that holds an MCP grant, and to no other key.
+ * JSON-RPC lines served by the host to a key that holds an MCP grant, and to no other key. `"attached"` (#2997) is a
+ * machine member's line to a machine attached to this host's core over ssh or a via command: one name line, then the
+ * machine's `hc connect` bytes.
  */
-export type Stream = "hc" | "mesh" | "push" | "roster" | "mcp";
+export type Stream = "hc" | "mesh" | "push" | "roster" | "mcp" | "attached";
 
 /** The mesh and push streams start with their own lines, so their message 1 carries no early bytes. */
 const takesEarly = (stream: Stream | undefined): boolean => stream === undefined || stream === "hc";
@@ -87,7 +89,7 @@ function streamOf(value: unknown, pairing: boolean): Stream | undefined {
   if (
     value === undefined ||
     value === "mesh" ||
-    ((value === "hc" || value === "push" || value === "roster" || value === "mcp") && !pairing)
+    ((value === "hc" || value === "push" || value === "roster" || value === "mcp" || value === "attached") && !pairing)
   )
     return value;
   throw new PayloadError(`stream ${JSON.stringify(value)} is not valid on a ${pairing ? "pairing" : "session"}`);

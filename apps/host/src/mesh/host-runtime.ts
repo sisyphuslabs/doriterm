@@ -9,6 +9,7 @@ import { type HcControl, type HcMachines, type HcTarget, openHcControl } from ".
 import type { LineLink } from "./lines.ts";
 import { LINE_SOCKET, type LineSocket, listenLineSocket } from "./line-socket.ts";
 import { MeshRuntime } from "./runtime.ts";
+import type { DocStore } from "./status-doc.ts";
 
 export interface HostRuntimeOptions {
   readonly identity: HostIdentity;
@@ -22,7 +23,7 @@ export interface HostRuntimeOptions {
   readonly random: Random;
   readonly log: (line: string) => void;
   readonly dialSync: (member: MemberEntry) => Promise<LineLink>;
-  readonly dialLine: (member: MemberEntry) => Promise<ByteLink>;
+  readonly dialLine: (member: MemberEntry, attached?: string) => Promise<ByteLink>;
   /** Records sync stored, so the host does not push them onwards as its own. */
   readonly merged: (records: readonly Signed[]) => void;
 }
@@ -53,7 +54,7 @@ export function lazyMachines(
   target: HcTarget,
   openControl: (core: HcTarget, signal: AbortSignal) => Promise<HcControl> = (core, signal) =>
     openHcControl(core, { signal }),
-): { readonly machines: HcMachines; close(): Promise<void> } {
+): { readonly machines: HcMachines; readonly docs: DocStore; close(): Promise<void> } {
   let control: Promise<HcControl> | undefined;
   let closed = false;
   /** A hello the core never answers must not hold the host's stop, nor leave the launch that asked behind. */
@@ -67,23 +68,27 @@ export function lazyMachines(
     return opening;
   };
   /** A connection that closed (hc restarted) is opened again by the next call. */
-  const call = async <T>(run: (machines: HcMachines) => Promise<T>): Promise<T> => {
+  const call = async <T>(run: (control: HcControl) => Promise<T>): Promise<T> => {
     const opening = open();
     const opened = await opening;
     try {
-      return await run(opened.machines);
+      return await run(opened);
     } catch (error) {
       if (error instanceof HcConnectionClosedError && control === opening) control = undefined;
       throw error;
     }
   };
   const machines: HcMachines = {
-    list: () => call((m) => m.list()),
-    add: (name, via) => call((m) => m.add(name, via)),
-    rm: (name) => call((m) => m.rm(name)),
-    rename: (name, newName) => call((m) => m.rename(name, newName)),
-    restore: (machine) => call((m) => m.restore(machine)),
-    connect: (name) => call((m) => m.connect(name)),
+    list: () => call((c) => c.machines.list()),
+    add: (name, via, temporary) => call((c) => c.machines.add(name, via, temporary)),
+    rm: (name) => call((c) => c.machines.rm(name)),
+    rename: (name, newName) => call((c) => c.machines.rename(name, newName)),
+    restore: (machine) => call((c) => c.machines.restore(machine)),
+    connect: (name) => call((c) => c.machines.connect(name)),
+  };
+  const docs: DocStore = {
+    get: (name, on) => call((c) => c.docs.get(name, on)),
+    set: (name, value, version) => call((c) => c.docs.set(name, value, version)),
   };
   const close = async (): Promise<void> => {
     closed = true;
@@ -91,7 +96,7 @@ export function lazyMachines(
     const opened = await control?.catch(() => undefined);
     await opened?.stop();
   };
-  return { machines, close };
+  return { machines, docs, close };
 }
 
 /**
@@ -111,13 +116,14 @@ export function startHostRuntime(options: HostRuntimeOptions): HostRuntime {
     dial: options.dialSync,
     dialLine: options.dialLine,
     machines: core.machines,
+    docs: core.docs,
     program: options.program,
     stateDir: options.stateDir,
     onView: (_view, result) => options.merged(result.added),
   });
   const socket: Promise<LineSocket | undefined> = listenLineSocket({
     path: join(options.stateDir, LINE_SOCKET),
-    grant: (hostId) => runtime.lines.grant(hostId),
+    grant: (hostId, attached) => runtime.lines.grant(hostId, attached),
     log,
   }).catch((error: unknown) => {
     log(`mesh: line.sock not started: ${String(error)}`);

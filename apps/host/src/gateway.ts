@@ -121,6 +121,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     if (secure.stream === "push") return servePush(secure);
     if (secure.stream === "mcp") return serveMcp(secure);
+    if (secure.stream === "attached") return serveAttached(secure);
     // A pairing session is not gated by authorize's session limit, yet the new device keeps it as its workspace.
     const room =
       secure.kind === SessionKind.Session ? undefined : requireWithin(e2ee.policy, "sessions", e2ee.sessions.count());
@@ -159,6 +160,13 @@ export function createGateway(options: GatewayOptions): Gateway {
       e2ee.mesh?.recordClientSession(key);
       options.push(e2ee.sessions.guardPush(secure), key);
     }
+  };
+
+  /** A member's line to a machine attached here: registered so a revoke closes it, and counted as any session. */
+  const serveAttached = (secure: SecureLink): void => {
+    if (e2ee === undefined || !e2ee.sessions.admitLimited(secure, e2ee.policy)) return;
+    if (e2ee.attachedStream === undefined) secure.close(1011, "this host serves no attached machines");
+    else e2ee.attachedStream(secure);
   };
 
   const serveMcp = (secure: SecureLink): void => {

@@ -58,12 +58,12 @@ export class FakeMachines implements HcMachines {
     return promise;
   }
 
-  add(name: string, via: string): Promise<Machine> {
+  add(name: string, via: string, temporary?: boolean): Promise<Machine> {
     this.#log(`add ${name}`);
     const failure = this.failAdds.get(name)?.shift();
     if (failure !== undefined) return Promise.reject(failure);
     const machine = { host: name, id: `core-${name}`, name, target: via, version: "0" };
-    this.#machines.push({ ...machine, state: this.addState, via: true });
+    this.#machines.push({ ...machine, state: this.addState, via: true, ...(temporary === true ? { temporary } : {}) });
     return Promise.resolve(machine);
   }
 

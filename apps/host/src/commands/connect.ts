@@ -36,7 +36,10 @@ export const CONNECT_USAGE = `usage: doriface-host connect <hostId | pairing lin
                      tool) and doriterm_call (call it), which keeps its context small. \`all\` shows every tool;
                      a list such as \`terminal,file\` adds those groups to the two
   --mesh             reach a mesh member through the running host here, which dials with its own key; the mesh
-                     adds these lines itself, with --state-dir and the member's hostId`;
+                     adds these lines itself, with --state-dir and the member's hostId
+  --attached         with a member's hostId and a machine name: reach the machine attached to that member's core
+                     under that name, through the member, which runs its own ssh or via command to it. The mesh adds
+                     these lines itself for every machine another member attached, with --state-dir`;
 
 /** hc gives a dial 20 s for the hello reply; failing earlier leaves it a clear reason on stderr. */
 export const DIAL_TIMEOUT_MS = 15_000;
@@ -96,6 +99,7 @@ export async function connectCommand(args: readonly string[], log: (line: string
       fingerprint: { type: "string" },
       replace: { type: "boolean" },
       mesh: { type: "boolean" },
+      attached: { type: "boolean" },
       mcp: { type: "boolean" },
       tools: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
@@ -109,6 +113,17 @@ export async function connectCommand(args: readonly string[], log: (line: string
   if (given === undefined) throw new Error("connect needs a hostId, a pairing link or a pairing code");
   const target = parseTarget(given);
   const stateDir = values["state-dir"] ?? defaultStateDir();
+  if (values.attached === true) {
+    if (values.mesh === true || values.mcp === true || values.replace === true) {
+      throw new Error("--attached takes no --mesh, --mcp or --replace");
+    }
+    // herdr appends its own remote line after the name; the member runs its own instead.
+    const [, attached] = positionals;
+    if (target.kind !== "host" || attached === undefined)
+      throw new Error("--attached takes a member's hostId and a name");
+    const output = stdoutOutput();
+    return meshBridge({ stateDir, hostId: target.hostId, attached, input: Bun.stdin.stream(), output, log });
+  }
   if (values.mesh === true) {
     if (values.mcp === true) throw new Error("--mesh takes no --mcp: a machine member has no MCP stream");
     if (values.replace === true) throw new Error("--mesh takes no --replace: a member's key comes from the mesh");

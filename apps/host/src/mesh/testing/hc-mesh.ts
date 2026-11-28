@@ -168,12 +168,12 @@ export function recorded(machines: HcMachines): Recorded {
     maxConcurrentAdds: () => most,
     list: () => machines.list(),
     connect: (name) => machines.connect(name),
-    add: async (name, via) => {
+    add: async (name, via, temporary) => {
       calls.push(`add ${name}`);
       inFlight += 1;
       most = Math.max(most, inFlight);
       try {
-        return await machines.add(name, via);
+        return await machines.add(name, via, temporary);
       } finally {
         inFlight -= 1;
       }

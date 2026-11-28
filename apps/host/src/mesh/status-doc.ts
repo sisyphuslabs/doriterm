@@ -8,15 +8,19 @@ import {
   SOLO_JOINS_DOC,
   type SoloJoins,
 } from "@doriface/protocol";
+import { ATTACHED_DOC } from "./attached-doc.ts";
 
-/** herdr's documents: `doc.get` and a `doc.set` that refuses with `conflict` when the version moved. */
+/**
+ * herdr's documents: `doc.get` (with `on`, a connected machine's document, read through its line) and a `doc.set` that
+ * refuses with `conflict` when the version moved.
+ */
 export interface DocStore {
-  get(name: string): Promise<{ readonly value: JsonValue; readonly version: number }>;
+  get(name: string, on?: string): Promise<{ readonly value: JsonValue; readonly version: number }>;
   set(name: string, value: JsonValue, version: number): Promise<{ readonly version: number }>;
 }
 
 export const docStoreOf = (connection: Pick<HcConnection, "call">): DocStore => ({
-  get: (name) => connection.call("doc.get", { name }),
+  get: (name, on) => connection.call("doc.get", on === undefined ? { name } : { name, on }),
   set: (name, value, version) => connection.call("doc.set", { name, value, version }),
 });
 
@@ -51,6 +55,15 @@ export function publishSoloJoins(
   self: string,
 ): Promise<MeshStatusPublish> {
   return attemptPublish(store, SOLO_JOINS_DOC, current, self, 1);
+}
+
+/** Writes the machines attached to this host's core that it shares with the mesh (#2997), by the same rules. */
+export function publishAttached(
+  store: DocStore,
+  current: () => JsonValue | undefined,
+  self: string,
+): Promise<MeshStatusPublish> {
+  return attemptPublish(store, ATTACHED_DOC, current, self, 1);
 }
 
 /**
