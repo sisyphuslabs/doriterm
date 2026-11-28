@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { coreSize, gridSize } from "./core-size.ts";
+import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
 import { expect, openNewTerminal, openNewTerminalBehindLatency, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
@@ -82,7 +82,7 @@ test("a terminal resized while the link is down has its grid's pty size after th
 }) => {
   const { terminal, link } = await openNewTerminalBehindLatency(page, RELAY_LATENCY_MS);
   const address = (await terminal.getAttribute("data-terminal")) ?? "";
-  await expect.poll(() => coreSize(address), { timeout: 15_000 }).toBe(await gridSize(terminal));
+  await expect.poll(() => sizesAgree(address, terminal), { timeout: 15_000 }).toBe("agree");
   const opened = link.opened();
   await link.drop(true);
   const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting" });
@@ -95,7 +95,7 @@ test("a terminal resized while the link is down has its grid's pty size after th
   await expect.poll(link.opened, { timeout: 15_000 }).toBeGreaterThan(opened);
   await expect(reconnecting).toBeHidden({ timeout: 15_000 });
   // Read from the core, so nothing typed can make this viewer active and apply the size for it.
-  await expect.poll(() => coreSize(address), { timeout: 10_000 }).toBe(await gridSize(terminal));
+  await expect.poll(() => sizesAgree(address, terminal), { timeout: 10_000 }).toBe("agree");
 });
 
 /** Opens a terminal and splits it: the new pane takes focus, and the first one is left unfocused at its split size. */
@@ -109,7 +109,7 @@ async function splitWithUnfocusedPane(page: Page): Promise<{ readonly focused: L
   const address = (await unfocused.getAttribute("data-terminal")) ?? "";
   // The pane starts at the single-pane width; it is ready once the split has laid it out and the core has that size.
   await expect.poll(() => gridSize(unfocused)).not.toBe(single);
-  await expect.poll(async () => coreSize(address) === (await gridSize(unfocused)), { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => sizesAgree(address, unfocused), { timeout: 15_000 }).toBe("agree");
   return { focused, unfocused };
 }
 
@@ -140,7 +140,7 @@ async function blipWithResize(page: Page, link: HcSocket, focused: Locator, unfo
   release();
   await expect(reconnecting).toBeHidden({ timeout: 15_000 });
   const focusedAddress = (await focused.getAttribute("data-terminal")) ?? "";
-  await expect.poll(() => coreSize(focusedAddress), { timeout: 10_000 }).toBe(await gridSize(focused));
+  await expect.poll(() => sizesAgree(focusedAddress, focused), { timeout: 10_000 }).toBe("agree");
 }
 
 // A reattach after a blip says `resumed: true`: the core gives that viewer the pty only while no other viewer is more
@@ -154,7 +154,7 @@ test("an unfocused split pane resized while the link was down has its grid's pty
   const { focused, unfocused } = await splitWithUnfocusedPane(page);
   const address = (await unfocused.getAttribute("data-terminal")) ?? "";
   await blipWithResize(page, link, focused, unfocused);
-  await expect.poll(() => coreSize(address), { timeout: 10_000 }).toBe(await gridSize(unfocused));
+  await expect.poll(() => sizesAgree(address, unfocused), { timeout: 10_000 }).toBe("agree");
   await expect(unfocused).toHaveAttribute("data-terminal", address);
 });
 
@@ -173,15 +173,17 @@ test("an unfocused split pane another device is using keeps that device's pty si
     const there = other.locator(`[data-terminal="${address}"]`);
     await expect(there).toBeVisible({ timeout: 20_000 });
     await there.getByRole("textbox").focus();
+    // Its rows can still be settling as it is focused (a slow runner showed 17 rows for a moment, then 15): its size is
+    // the one the core and its grid agree on.
+    await expect.poll(() => sizesAgree(address, there), { timeout: 10_000 }).toBe("agree");
     const theirs = await gridSize(there);
-    await expect.poll(() => coreSize(address), { timeout: 10_000 }).toBe(theirs);
 
     await blipWithResize(page, link, focused, unfocused);
     expect(await gridSize(unfocused)).not.toBe(theirs);
     expect(coreSize(address)).toBe(theirs);
     // Focusing the pane here (no key pressed) makes this page its active viewer, and its size applies.
     await unfocused.getByRole("textbox").focus();
-    await expect.poll(() => coreSize(address), { timeout: 10_000 }).toBe(await gridSize(unfocused));
+    await expect.poll(() => sizesAgree(address, unfocused), { timeout: 10_000 }).toBe("agree");
   } finally {
     await other.context().close();
   }
