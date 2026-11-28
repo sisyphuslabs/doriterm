@@ -13,6 +13,7 @@ import { useSidebarSize } from "./layout-store.ts";
 import { RovingLists } from "./roving-lists.tsx";
 import { SidebarEdge } from "./sidebar-edge.tsx";
 import { SidebarFilterField, useSidebarFilter } from "./sidebar-filter-field.tsx";
+import { RAIL_STEP } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 
 export interface SidebarProps {
@@ -66,7 +67,11 @@ export function Sidebar({
       style={style}
       className={cn(
         "motion-arrive relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar [--arrive-from:none]",
-        drawer ? "h-full w-(--sidebar-drawer-width)" : rail ? "w-(--sidebar-rail-width)" : "w-(--sidebar-width)",
+        drawer
+          ? "h-full w-(--sidebar-drawer-width)"
+          : rail
+            ? cn("w-(--sidebar-rail-width)", RAIL_STEP)
+            : "w-(--sidebar-width)",
         // One transition list: the arrival's opacity and transform (motion-arrive) and, unless a drag is under way, the width.
         dragging
           ? "transition-[opacity,transform] duration-(--duration-standard) ease-out"

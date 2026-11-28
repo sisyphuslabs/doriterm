@@ -31,11 +31,12 @@ export function PhoneHeader({
       {...titlebar}
       {...(dialog ? {} : { "data-phone-top": "" })}
       className={cn(
-        "flex flex-col gap-2 pr-4 pb-2 pl-[var(--titlebar-inset-start,1rem)] md:hidden",
+        "flex flex-col gap-2 px-4 pb-2 md:hidden",
         dialog ? "pt-2" : "bg-background pt-[calc(var(--safe-top)+0.5rem)]",
       )}
     >
-      <div className="flex h-(--control) items-center justify-between gap-2">
+      {/* Only this row starts past the window's buttons: the title and the search keep the page's edges, the cards' own. */}
+      <div className="flex h-(--control) items-center justify-between gap-2 pl-[calc(var(--titlebar-inset-start,1rem)-1rem)]">
         {onBack === undefined ? (
           <span />
         ) : (

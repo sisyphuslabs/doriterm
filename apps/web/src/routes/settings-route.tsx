@@ -147,7 +147,10 @@ export function SettingsRoute() {
         onSection={openSection}
       />
       <ScrollArea slot="settings-body" className="flex-1">
-        <div ref={body} className="flex max-w-2xl flex-col gap-(--settings-group-gap) px-4 pt-2 pb-6 md:px-7 md:py-5.5">
+        <div
+          ref={body}
+          className="flex flex-col gap-(--settings-group-gap) px-4 pt-2 pb-6 md:max-w-2xl md:px-7 md:py-5.5"
+        >
           {hits.length === 0 ? null : <SettingHits hits={hits} onOpen={open} onLeave={() => field.current?.focus()} />}
           {/* The Update row fails alone: a throw there must not take every section with it. It leads every page, the
               phone's list of sections included, so a pending update is seen as Settings opens. */}

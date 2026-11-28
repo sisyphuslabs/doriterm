@@ -185,7 +185,8 @@
   --settings-card-radius: 0px;
   --settings-card-inset: 0px;
   --settings-group-gap: 1.5rem;
-  --settings-nav-width: 12.5rem;
+  /* Wide enough for the search to draw its label and placeholder whole (#3001); Herdr's 190 px cuts ours. */
+  --settings-nav-width: 13.75rem;
   --settings-nav-item: 0.84375rem;
   --settings-nav-item-y: 0.4375rem;
   --settings-nav-radius: 7px;
@@ -246,7 +247,7 @@
     --settings-card-radius: 14px;
     --settings-card-inset: 1rem;
     --settings-group-gap: 1.75rem;
-    --settings-nav-width: 15rem;
+    --settings-nav-width: 16rem;
     --settings-nav-item: 1.0625rem;
     --settings-nav-item-y: 0.5rem;
     --settings-nav-radius: 10px;
