@@ -9,10 +9,13 @@ const STEP = 16;
 /**
  * The icon rail's lists never cut a row at the divider or the footer (#3001): a list is as tall as the whole rows that
  * fit (`--rail-step` is a row and its gap; the rail's groups sit a whole step apart, see RAIL_GROUP_GAP), and it comes
- * to rest with a row at its top.
+ * to rest with a row at its top. Its content grows to the list's height (see RAIL_PAD), so a list with no rows is still
+ * a region as tall as its pane, never a 0 px one with its heading hidden on the rail.
  */
 const RAIL_LIST = "max-h-[round(down,100%,var(--rail-step))]";
-const RAIL_VIEW = { viewportClassName: "snap-y snap-mandatory [&_:is(button,a)]:snap-start" };
+const RAIL_VIEW = { viewportClassName: "flex flex-col *:grow snap-y snap-mandatory [&_:is(button,a)]:snap-start" };
+/** A rail list's padding box: it ends on a row's end, and its one section grows to fill it. */
+export const RAIL_PAD = "flex flex-col px-2 pb-px *:grow";
 /** A row and the 1 px gap under it, and the gap between two groups on the rail: one empty row. */
 export const RAIL_STEP = "[--rail-step:calc(var(--row)+1px)]";
 export const RAIL_GROUP_GAP = "gap-[calc(var(--rail-step)+1px)]";

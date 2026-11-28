@@ -1,6 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import { AgentsGroup } from "./agents-group.tsx";
-import { SidebarSplit } from "./sidebar-split.tsx";
+import { RAIL_PAD, SidebarSplit } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 import { SpacesGroup } from "./spaces-group.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
@@ -54,7 +54,7 @@ export function SidebarLists({
 }: Omit<AgentListsProps, "heading">) {
   const { terminalsLoaded, terminalsError, retryTerminals } = useMachinesContext();
   // On the rail the end of a list is a row's end, so a list scrolled to its end still shows whole rows (#3001).
-  const pad = rail ? "px-2 pb-px" : "px-2 pb-3";
+  const pad = rail ? RAIL_PAD : "px-2 pb-3";
   // A first answer that failed is said once, in place of the lists, not as a load that never ends (#819).
   const waiting =
     terminalsError === null ? (

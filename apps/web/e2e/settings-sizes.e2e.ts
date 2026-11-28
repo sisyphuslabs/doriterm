@@ -134,4 +134,26 @@ test.describe("the icon rail in landscape", () => {
       for (const address of started) endAgent("host", address);
     }
   });
+
+  // The rail hides each list's heading, so a list with few or no rows was a 0 px region: Agents read as hidden.
+  test("each list is a region as tall as its pane, however few rows it holds", async ({ page }) => {
+    await page.goto("/");
+    const rail = page.locator("aside[data-rail]");
+    await expect(rail).toBeVisible();
+    await expect(rail.getByRole("region", { name: "Agents", exact: true })).toBeVisible({ timeout: 15_000 });
+    const short = await rail.evaluate((aside) =>
+      [...aside.querySelectorAll("[data-sidebar-pane]")].flatMap((pane) => {
+        const list = pane.querySelector("[data-slot]");
+        const region = list?.querySelector(":scope > * > section");
+        const name = pane.getAttribute("data-sidebar-pane");
+        if (list === null || list === undefined || region === null || region === undefined)
+          return [`${name}: no region`];
+        const tall = region.getBoundingClientRect().height;
+        return list.clientHeight > 0 && tall >= list.clientHeight - 2
+          ? []
+          : [`${name}: ${tall} of ${list.clientHeight} px`];
+      }),
+    );
+    expect(short).toEqual([]);
+  });
 });
