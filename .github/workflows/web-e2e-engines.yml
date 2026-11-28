@@ -95,3 +95,4 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: ignore
+          retention-days: 2

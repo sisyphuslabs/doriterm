@@ -121,7 +121,9 @@ export function SettingsDialog({ children }: { readonly children: ReactNode }) {
           // no-drag: in the desktop app a titlebar row under the panel would otherwise take its clicks to move the
           // window, since overlapping drag regions resolve in DOM order whatever paints on top.
           "z-50 [-webkit-app-region:no-drag]",
-          "fixed inset-x-0 top-[6vh] mx-auto h-[min(88vh,48rem)] w-[min(calc(100vw-3rem),64rem)] overflow-hidden",
+          // Centred, and as tall as the screen allows up to 72rem, so an iPad in portrait is filled rather than left half
+          // empty under a short panel (#3001).
+          "fixed inset-0 m-auto h-[min(88vh,72rem)] w-[min(calc(100vw-3rem),64rem)] overflow-hidden",
           "rounded-xl border border-border bg-background shadow-overlay outline-none",
           // Arrival as an overlay's (DESIGN.md 6): from 0.97 and transparent, over --duration-standard on --ease-out.
           "motion-arrive",

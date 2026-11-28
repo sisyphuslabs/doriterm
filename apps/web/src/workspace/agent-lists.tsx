@@ -53,7 +53,8 @@ export function SidebarLists({
   query = "",
 }: Omit<AgentListsProps, "heading">) {
   const { terminalsLoaded, terminalsError, retryTerminals } = useMachinesContext();
-  const pad = "px-2 pb-3";
+  // On the rail the end of a list is a row's end, so a list scrolled to its end still shows whole rows (#3001).
+  const pad = rail ? "px-2 pb-px" : "px-2 pb-3";
   // A first answer that failed is said once, in place of the lists, not as a load that never ends (#819).
   const waiting =
     terminalsError === null ? (
@@ -63,6 +64,7 @@ export function SidebarLists({
     );
   return (
     <SidebarSplit
+      rail={rail}
       spaces={
         terminalsLoaded ? (
           <div className={pad}>

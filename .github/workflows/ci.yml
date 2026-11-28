@@ -348,6 +348,7 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: ignore
+          retention-days: 2
 
   relay-e2e:
     # This job is the only reporter of the required "Relay e2e" context, so it carries that name only on the paths that
@@ -562,6 +563,7 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: ignore
+          retention-days: 2
 
   web-e2e:
     # The only reporter of the required "Web e2e" context. It runs always() and reads the shards' result itself: a job
@@ -836,6 +838,7 @@ jobs:
             apps/desktop/test-results
             apps/desktop/playwright-report
           if-no-files-found: ignore
+          retention-days: 2
 
   windows-private-state:
     # Host key custody on Windows (#406): ACLs, not POSIX mode bits. Both supported Windows architectures run the

@@ -1,5 +1,5 @@
 import type { Terminal } from "@doriface/protocol";
-import { agentRowLead, IconButton, Menu, MenuRadioGroup, MenuRadioItem, SidebarSection } from "@doriface/ui";
+import { agentRowLead, cn, IconButton, Menu, MenuRadioGroup, MenuRadioItem, SidebarSection } from "@doriface/ui";
 import { Clock, Layers } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AgentItem } from "./agent-item.tsx";
@@ -7,6 +7,7 @@ import { publishAgentOrder } from "./agent-order.ts";
 import { ancestorsOf, hiddenUnder } from "./agent-tree.ts";
 import { filterAgentGroups } from "./sidebar-filter.ts";
 import { agentGroups, type AgentSort, foldAgentGroups } from "./sidebar-model.ts";
+import { RAIL_GROUP_GAP } from "./sidebar-split.tsx";
 import { useAgentSort, useFolded } from "./sidebar-prefs.ts";
 import { useSteadyAgents } from "./steady-agents.ts";
 import { useTodoOf } from "./todo-progress.ts";
@@ -125,7 +126,7 @@ export function AgentsGroup({
   const tree = !rail && narrowed.some((group) => group.agents.some((agent) => (agent.descendants ?? 0) > 0));
   const depthCap = heading ? 3 : 2;
   const list = (
-    <div className="flex flex-col gap-4 pt-1">
+    <div className={cn("flex flex-col", rail ? RAIL_GROUP_GAP : "gap-4 pt-1")}>
       {groups.map((group, groupIndex) => {
         const unfoldedAgents = narrowed[groupIndex]?.agents ?? group.agents;
         const unfoldedIndexById = new Map(unfoldedAgents.map((agent, idx) => [agent.id, idx]));

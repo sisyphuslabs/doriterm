@@ -116,3 +116,4 @@ jobs:
           path: |
             apps/desktop/test-results
           if-no-files-found: ignore
+          retention-days: 2
