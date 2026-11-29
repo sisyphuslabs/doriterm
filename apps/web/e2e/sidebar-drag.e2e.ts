@@ -85,11 +85,14 @@ test("the sidebar toggle takes a press with the sidebar open, hidden or a rail, 
   // Hidden: the toggle that hid it is the only way back, and the strip now runs under it.
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await expect(sidebar(page)).toBeHidden();
+  // The content slides over as the sidebar leaves (#3032): measure where it stays, not mid-slide.
+  await atRest(page);
   await expectToggleTakesPresses(page, "hidden");
   await expectStripStillDrags(page, "hidden");
 
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await expect(sidebar(page)).toBeVisible();
+  await atRest(page);
 
   // A rail: the sidebar is drawn narrow, and the strip starts past it as it does with the sidebar hidden.
   await page.getByRole("separator", { name: "Resize sidebar" }).focus();
