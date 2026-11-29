@@ -1,8 +1,28 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { WsByteLink } from "./e2ee/links.ts";
 import { rawWsClient, serveWsLinks } from "./testing/ws-harness.ts";
 
-const BIG = new Uint8Array(4 * 1024 * 1024);
+const MIB = 1024 * 1024;
+
+/**
+ * The most a loopback connection's kernel buffers can hold while its reader is paused: the send buffer's ceiling plus
+ * the receive buffer's. Linux says so in the third field of tcp_wmem and tcp_rmem (a box may start both large, so no
+ * fixed size backs a sender up everywhere); a Mac caps each buffer at kern.ipc.maxsockbuf, 8 MiB.
+ */
+function socketBuffersCeiling(): number {
+  if (process.platform !== "linux") return 16 * MIB;
+  return linuxCeiling("tcp_wmem") + linuxCeiling("tcp_rmem");
+}
+
+/** The largest size Linux lets one TCP buffer grow to: the third field of /proc/sys/net/ipv4/`name`. */
+const linuxCeiling = (name: string): number =>
+  Number(readFileSync(`/proc/sys/net/ipv4/${name}`, "utf8").trim().split(/\s+/)[2]);
+
+/** More than the kernel can take from a sender whose peer is paused: at least 4 MiB always waits in Bun's own buffer. */
+const FILL = new Uint8Array(socketBuffersCeiling() + 4 * MIB);
+/** Bun's own buffer must hold all of FILL rather than drop it (its default is 16 MiB). */
+const BUFFER_LIMIT = FILL.byteLength * 2;
 
 /** Whether `promise` is still pending once the event loop has turned. */
 async function isPending(promise: Promise<unknown>): Promise<boolean> {
@@ -61,13 +81,13 @@ describe("WsLink over a real socket", () => {
   });
 
   test("flushed() stays pending while the peer is not reading and settles after the drain", async () => {
-    const server = serveWsLinks();
+    const server = serveWsLinks({ backpressureLimit: BUFFER_LIMIT });
     try {
       const linked = server.nextLink();
       const client = await rawWsClient(server.port);
       const wire = new WsByteLink(await linked);
       client.socket.pause();
-      wire.send(BIG);
+      wire.send(FILL);
       wire.send(Uint8Array.of(1));
       expect(await isPending(wire.flushed())).toBe(true);
       client.socket.resume();
@@ -79,7 +99,7 @@ describe("WsLink over a real socket", () => {
   });
 
   test("pings that arrive while the socket is backpressured queue no pongs", async () => {
-    const server = serveWsLinks({ keepaliveIdleMs: 60_000 });
+    const server = serveWsLinks({ keepaliveIdleMs: 60_000, backpressureLimit: BUFFER_LIMIT });
     try {
       const linked = server.nextLink();
       const client = await rawWsClient(server.port);
@@ -87,7 +107,7 @@ describe("WsLink over a real socket", () => {
       const reached = Promise.withResolvers<void>();
       link.onData(() => reached.resolve());
       client.socket.pause();
-      const backlog = link.send(BIG);
+      const backlog = link.send(FILL);
       for (let ping = 0; ping < 20; ping++) client.sendText("ping");
       client.sendBinary(Uint8Array.of(9));
       await reached.promise;
