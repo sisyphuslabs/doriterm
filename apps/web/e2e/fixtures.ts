@@ -182,6 +182,9 @@ type Box = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
  * Any non-empty box counts as laid out, a 1x1 visually hidden element's included: this proves layout, not visibility.
  */
 export async function laidOutBox(locator: Locator): Promise<Box> {
+  // A laid-out box is where the thing settles: screens, sheets and the sidebar move on springs (DESIGN.md 6), so a box
+  // read mid-motion is not where it rests.
+  await locator.page().locator(":root").evaluateAll(settled);
   let last: Box | null = null;
   try {
     await expect

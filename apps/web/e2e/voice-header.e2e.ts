@@ -1,5 +1,6 @@
 import { devices, type Page } from "@playwright/test";
 import { agentRow, endAgent, startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 import { removeSpeech, stubSpeech } from "./speech-stub.ts";
 
@@ -22,6 +23,8 @@ async function openShell(page: Page): Promise<void> {
   await page.goto("/");
   await agentRow(page, NAME, false).click();
   await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("$", { timeout: 15_000 });
+  // The terminal screen is pushed in on a spring (DESIGN.md 6, Push): the header is measured where it settles.
+  await atRest(page);
 }
 
 for (const width of [390, 320]) {
