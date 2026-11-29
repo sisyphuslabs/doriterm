@@ -65,6 +65,8 @@ function until(dir: string, check: () => boolean, ms = 4_500): Promise<void> {
     if (check()) done.resolve();
   });
   const timer = setTimeout(() => done.reject(new Error(`not reached in ${ms} ms: ${check.toString()}`)), ms);
+  // A change between the first look and the watch starting fires no event: look again now the watch is on.
+  if (check()) done.resolve();
   return done.promise.finally(() => {
     clearTimeout(timer);
     watcher.close();
