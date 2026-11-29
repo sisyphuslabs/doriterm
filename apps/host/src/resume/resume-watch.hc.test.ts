@@ -3,6 +3,7 @@ import { HcConnection } from "@doriface/client";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { writeFile } from "node:fs/promises";
 import { spawnHcLink } from "../mesh/hc-machines.ts";
 import { meshProgram } from "../mesh/program.ts";
 import { createHcSession, stopLeftoverCores } from "../testing/hc-session.ts";
@@ -101,11 +102,24 @@ function startWatch(stateDir = join(scratch, `state-${(states += 1)}`)) {
   return { instance, stateDir, logs, store, isWatching };
 }
 
-/** Starts a shell terminal with a token, as a client's run through the host does, and has `watch` watch it. */
-async function tokenedShell(connection: HcConnection, watcher: ReturnType<typeof startWatch>, name: string) {
+/**
+ * Starts a terminal with a token, as a client's run through the host does, and has `watch` watch it: the user's shell,
+ * or `argv` as its first process.
+ */
+async function tokenedShell(
+  connection: HcConnection,
+  watcher: ReturnType<typeof startWatch>,
+  name: string,
+  argv?: readonly string[],
+) {
   const token = mintToken();
   const env = { TERM: "xterm-256color", [TOKEN_VAR]: token };
-  const terminal = await connection.call("terminal.run", { name, cwd: work, env });
+  const terminal = await connection.call("terminal.run", {
+    name,
+    cwd: work,
+    env,
+    ...(argv === undefined ? {} : { argv: [...argv] }),
+  });
   watcher.instance.started({ address: terminal.address, token, name, env: { TERM: "xterm-256color" } });
   await watcher.isWatching(terminal.address);
   return { address: terminal.address, token };
@@ -169,9 +183,9 @@ describe.skipIf(process.platform === "win32")("resumeWatch with a real core", ()
     const watcher = startWatch();
     await watcher.instance.ensure();
     const connection = await HcConnection.open(spawnHcLink(core));
-    const shell = await tokenedShell(connection, watcher, "opened-resume4");
     const out = join(scratch, "kept.txt");
-    await typeLine(connection, shell.address, [WRAP, RECORDER, out]);
+    // The program is the terminal's first process, so neither its start nor its resume waits on a typed line.
+    const shell = await tokenedShell(connection, watcher, "opened-resume4", [WRAP, RECORDER, out]);
     await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record !== undefined);
     await until(scratch, () => existsSync(out));
     rmSync(out);
@@ -249,13 +263,21 @@ describe.skipIf(process.platform === "win32")("resumeWatch with a real core", ()
     const watcher = startWatch();
     await watcher.instance.ensure();
     const connection = await HcConnection.open(spawnHcLink(core));
-    const shell = await tokenedShell(connection, watcher, "opened-resume3");
-    await typeLine(connection, shell.address, [WRAP, "sleep", "1"]);
-    await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record !== undefined);
-    await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record === undefined);
-    expect(watcher.store().entry(shell.address)).toBeDefined();
-    await connection.call("terminal.send", { terminal: shell.address, text: "exit 0" });
-    await until(watcher.stateDir, () => watcher.store().entry(shell.address) === undefined);
-    connection.close();
+    try {
+      const shell = await tokenedShell(connection, watcher, "opened-resume3");
+      // The owner reports, then exits once the test writes a line to its FIFO: its exit is the test's own event.
+      const exitLine = join(scratch, "owner-exit");
+      expect(await Bun.spawn(["mkfifo", exitLine]).exited).toBe(0);
+      await typeLine(connection, shell.address, [WRAP, "sh", "-c", `read line < ${exitLine}`]);
+      await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record !== undefined);
+      await writeFile(exitLine, "go\n");
+      await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record === undefined);
+      expect(watcher.store().entry(shell.address)).toBeDefined();
+      // The terminal ends for good: closed, as a person closing it does.
+      await connection.call("terminal.kill", { terminal: shell.address });
+      await until(watcher.stateDir, () => watcher.store().entry(shell.address) === undefined);
+    } finally {
+      connection.close();
+    }
   });
 });
