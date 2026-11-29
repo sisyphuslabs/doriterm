@@ -1,10 +1,10 @@
 import { ClipboardPaste, CornerDownLeft, Keyboard, KeyboardOff, List, Move, SquarePen } from "lucide-react";
-import { type CSSProperties, type ReactElement, type ReactNode, type Ref, useRef, useState } from "react";
+import { type CSSProperties, type ReactElement, type ReactNode, type Ref, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { DIRECTION_PAD_WIDTH_PX as PAD_WIDTH_PX, DirectionPad } from "./direction-pad.tsx";
 import { DEFAULT_EXTRA_KEYS } from "./extra-keys-defaults.tsx";
 import { idleKey, keepFocus, KeyButton, keyTarget as key, latchedKey } from "./extra-key-button.tsx";
-import { KeyPages } from "./key-pages.tsx";
+import { KeyStrip } from "./key-strip.tsx";
 
 export { keepFocus };
 export { KeyboardButton, type KeyboardButtonProps } from "./keyboard-button.tsx";
@@ -37,11 +37,11 @@ export interface ExtraKeysBarProps {
   /** An arrow of the open pad, by id (up, down, left, right). */
   readonly onPadKey?: (id: string) => void;
   readonly onPaste?: () => void;
-  /** The action pill's Return: a terminal key that presses Return in the program, never a send of the card's draft. */
+  /** The strip's Return: a terminal key that presses Return in the program, never a send of the card's draft. */
   readonly onReturn?: () => void;
   /** The input card is open; its toggle reads pressed. */
   readonly inputBox?: boolean;
-  /** The input card's toggle, the action pill's last slot. Unset where there is no card to open. */
+  /** The input card's toggle, the first of the two pinned buttons. Unset where there is no card to open. */
   readonly onInputBox?: () => void;
   readonly ref?: Ref<HTMLDivElement>;
   readonly onHideKeyboard?: () => void;
@@ -61,47 +61,35 @@ export interface ExtraKeysBarProps {
   readonly style?: CSSProperties;
 }
 
-const pill = "relative h-[3.25rem] rounded-full border border-border bg-chrome/95 shadow-lg backdrop-blur-md";
+/** The arrow pad's key, as the keys list names it: drawn wherever the person put it, and at the strip's end if not. */
+const PAD_KEY_ID = "arrows";
 
-/** Where the open pad sits over the key pill, and where its tail points: centred over its key, kept inside the pill. */
-function padPlace(anchor: HTMLElement | null, scrolled: number, pillWidth: number): { left: number; tail: number } {
-  const centre = anchor === null ? pillWidth / 2 : anchor.offsetLeft + anchor.offsetWidth / 2 - scrolled;
-  const left = Math.max(0, Math.min(pillWidth - PAD_WIDTH_PX, centre - PAD_WIDTH_PX / 2));
+/** Where the open pad sits over the bar, and where its tail points: centred over its key as drawn now, kept on the bar. */
+function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: number; tail: number } | null {
+  if (anchor === null || bar === null) return null;
+  const rect = anchor.getBoundingClientRect();
+  const box = bar.getBoundingClientRect();
+  const centre = rect.left + rect.width / 2 - box.left;
+  const left = Math.max(0, Math.min(box.width - PAD_WIDTH_PX, centre - PAD_WIDTH_PX / 2));
   return { left, tail: centre - left };
 }
 
 /**
- * The phone's terminal keys as the Herdr app draws them (#2778): two pills in one row. The key pill on the left holds the
- * active pack's keys, the person's own, the arrow pad's key, Switch session and Paste, in pages a swipe turns, with a dot
- * per page. The action pill on the right never moves: Return, the keyboard's toggle and the input card's toggle. Every key
- * is a 44 pt target, and pressing one leaves the text focus (and so the keyboard) where it was. A latched modifier
- * inverts to solid ink with a bar under its label, so it reads as on in both themes.
+ * The phone's terminal keys: one bar. Its right end is pinned and never scrolls - the input card's toggle and the
+ * keyboard's - and everything else is one strip a swipe scrolls freely: the active pack's keys, the person's own (the
+ * arrow pad's key among them), Return, Switch session and Paste. Every key is a 44 pt target, and pressing one leaves
+ * the text focus (and so the keyboard) where it was. A latched modifier inverts to solid ink with a bar under its label,
+ * so it reads as on in both themes. The arrow pad opens over its key as the key sits in the scrolled strip, and closes
+ * as the strip scrolls.
  */
 export function ExtraKeysBar(props: ExtraKeysBarProps) {
   const { keys = DEFAULT_EXTRA_KEYS, packKeys = [], latched = [], onKey, onKeyHold, padOpen = false } = props;
   const { inputBox = false, keyboardDown = false, onShowKeyboardStart } = props;
   const arrows = useRef<HTMLButtonElement | null>(null);
-  const keysPill = useRef<HTMLDivElement | null>(null);
-  const [scrolled, setScrolled] = useState(0);
-  const textKey = (entry: ExtraKey) => (
-    <KeyButton
-      key={entry.id}
-      entry={entry}
-      latched={latched.includes(entry.id)}
-      onKey={onKey}
-      onHold={entry.id === "ctrl" ? onKeyHold : undefined}
-    />
-  );
-  const sessions = (
-    <button type="button" aria-label="Switch session" onMouseDown={keepFocus} className={cn(key, idleKey)}>
-      <List />
-    </button>
-  );
-  const items = [
-    ...packKeys.map(textKey),
-    ...keys.map(textKey),
+  const bar = useRef<HTMLDivElement | null>(null);
+  const padKey = (
     <button
-      key="arrows"
+      key={PAD_KEY_ID}
       ref={arrows}
       type="button"
       aria-label="Arrow keys"
@@ -111,80 +99,106 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
       className={cn(key, padOpen ? latchedKey : idleKey)}
     >
       <Move />
-    </button>,
-    <span key="sessions" className="contents">
-      {props.renderSessions === undefined ? sessions : props.renderSessions(sessions)}
-    </span>,
-    <button
-      key="paste"
-      type="button"
-      aria-label="Paste"
-      onMouseDown={keepFocus}
-      onClick={props.onPaste}
-      className={cn(key, idleKey)}
-    >
-      <ClipboardPaste />
-    </button>,
-  ];
-  const place = padOpen ? padPlace(arrows.current, scrolled, keysPill.current?.clientWidth ?? PAD_WIDTH_PX) : null;
+    </button>
+  );
+  const textKey = (entry: ExtraKey) =>
+    entry.id === PAD_KEY_ID ? (
+      padKey
+    ) : (
+      <KeyButton
+        key={entry.id}
+        entry={entry}
+        latched={latched.includes(entry.id)}
+        onKey={onKey}
+        onHold={entry.id === "ctrl" ? onKeyHold : undefined}
+      />
+    );
+  const sessions = (
+    <button type="button" aria-label="Switch session" onMouseDown={keepFocus} className={cn(key, idleKey)}>
+      <List />
+    </button>
+  );
+  const own = [...packKeys, ...keys];
+  const place = padOpen ? padPlace(arrows.current, bar.current) : null;
+  const setBar = (element: HTMLDivElement | null): void => {
+    bar.current = element;
+    if (typeof props.ref === "function") props.ref(element);
+    else if (props.ref) props.ref.current = element;
+  };
   return (
     <div
-      ref={props.ref}
+      ref={setBar}
       role="toolbar"
       aria-label="Terminal keys"
       style={props.style}
-      className={cn("flex items-center gap-2 px-1.5 py-1", props.className)}
+      className={cn("relative px-1.5 py-1", props.className)}
     >
-      <div ref={keysPill} role="group" aria-label="Keys" className={cn(pill, "min-w-0 flex-1 px-1")}>
-        {place === null ? null : (
-          <DirectionPad
-            {...(props.onPadKey === undefined ? {} : { onKey: props.onPadKey })}
-            tail={place.tail}
-            style={{ left: place.left, width: PAD_WIDTH_PX }}
-            className="absolute bottom-full z-10 mb-3"
-          />
-        )}
-        <KeyPages items={items} onScroll={setScrolled} />
-      </div>
-      <div role="group" aria-label="Actions" className={cn(pill, "flex shrink-0 items-center px-1")}>
-        <button
-          type="button"
-          aria-label="Return"
-          onMouseDown={keepFocus}
-          onClick={props.onReturn}
-          className={cn(key, "text-ring active:bg-selected")}
-        >
-          <CornerDownLeft />
-        </button>
-        <button
-          type="button"
-          aria-label={keyboardDown ? "Show keyboard" : (props.hideLabel ?? "Hide keyboard")}
-          onPointerDown={
-            !keyboardDown || onShowKeyboardStart === undefined
-              ? undefined
-              : (event) => {
-                  if (event.button !== 0 || !event.isPrimary) return;
-                  onShowKeyboardStart(event.currentTarget, event.pointerId);
-                }
-          }
-          onMouseDown={keepFocus}
-          onClick={keyboardDown ? props.onShowKeyboard : props.onHideKeyboard}
-          className={cn(key, idleKey)}
-        >
-          {keyboardDown ? <Keyboard /> : <KeyboardOff />}
-        </button>
-        {props.onInputBox === undefined ? null : (
+      {place === null ? null : (
+        <DirectionPad
+          {...(props.onPadKey === undefined ? {} : { onKey: props.onPadKey })}
+          tail={place.tail}
+          style={{ left: place.left, width: PAD_WIDTH_PX }}
+          className="absolute bottom-full z-10"
+        />
+      )}
+      <div className="flex h-[3.25rem] items-center rounded-full border border-border bg-chrome/95 pl-1 shadow-lg backdrop-blur-md">
+        <div role="group" aria-label="Keys" className="flex min-w-0 flex-1">
+          <KeyStrip onScroll={() => (padOpen ? props.onPad?.() : undefined)}>
+            {own.map(textKey)}
+            {own.some((entry) => entry.id === PAD_KEY_ID) ? null : padKey}
+            <button
+              type="button"
+              aria-label="Return"
+              onMouseDown={keepFocus}
+              onClick={props.onReturn}
+              className={cn(key, "text-ring active:bg-selected")}
+            >
+              <CornerDownLeft />
+            </button>
+            {props.renderSessions === undefined ? sessions : props.renderSessions(sessions)}
+            <button
+              type="button"
+              aria-label="Paste"
+              onMouseDown={keepFocus}
+              onClick={props.onPaste}
+              className={cn(key, idleKey)}
+            >
+              <ClipboardPaste />
+            </button>
+          </KeyStrip>
+        </div>
+        <span aria-hidden className="h-6 w-px shrink-0 bg-border" />
+        <div role="group" aria-label="Actions" className="flex shrink-0 items-center px-1">
+          {props.onInputBox === undefined ? null : (
+            <button
+              type="button"
+              aria-label="Type in a field"
+              aria-pressed={inputBox}
+              onMouseDown={keepFocus}
+              onClick={props.onInputBox}
+              className={cn(key, inputBox ? latchedKey : idleKey)}
+            >
+              <SquarePen />
+            </button>
+          )}
           <button
             type="button"
-            aria-label="Type in a field"
-            aria-pressed={inputBox}
+            aria-label={keyboardDown ? "Show keyboard" : (props.hideLabel ?? "Hide keyboard")}
+            onPointerDown={
+              !keyboardDown || onShowKeyboardStart === undefined
+                ? undefined
+                : (event) => {
+                    if (event.button !== 0 || !event.isPrimary) return;
+                    onShowKeyboardStart(event.currentTarget, event.pointerId);
+                  }
+            }
             onMouseDown={keepFocus}
-            onClick={props.onInputBox}
-            className={cn(key, inputBox ? latchedKey : idleKey)}
+            onClick={keyboardDown ? props.onShowKeyboard : props.onHideKeyboard}
+            className={cn(key, idleKey)}
           >
-            <SquarePen />
+            {keyboardDown ? <Keyboard /> : <KeyboardOff />}
           </button>
-        )}
+        </div>
       </div>
     </div>
   );

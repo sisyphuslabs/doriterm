@@ -1,4 +1,4 @@
-import { DEFAULT_KEY_IDS, SPECIAL_KEYS } from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, PREVIOUS_DEFAULT_KEY_IDS, SPECIAL_KEYS } from "./catalog.ts";
 import { MAX_TEXT_BYTES } from "./custom.ts";
 import { isPackId } from "./packs.ts";
 
@@ -75,6 +75,18 @@ function distinctFavorites(entries: readonly CustomKey[]): readonly CustomKey[] 
 }
 
 /**
+ * A stored row as today's bar takes it: the old default row was never customized, so it becomes the new default; a
+ * customized row keeps its order and gains the arrow pad's key at its end where it lacks one, so nobody loses the pad.
+ */
+function upgradeKeys(keys: readonly string[]): readonly string[] {
+  const unchanged =
+    keys.length === PREVIOUS_DEFAULT_KEY_IDS.length &&
+    keys.every((id, index) => id === PREVIOUS_DEFAULT_KEY_IDS[index]);
+  if (unchanged) return DEFAULT_KEY_IDS;
+  return keys.includes(PAD_KEY_ID) ? keys : [...keys, PAD_KEY_ID];
+}
+
+/**
  * Reads a stored document. Anything unreadable falls back to the defaults, and a field that is missing takes its
  * default while a field that is present but empty stays empty: a person who removed every key keeps an empty bar.
  */
@@ -87,7 +99,7 @@ export function reviveSettings(stored: unknown): KeyBarSettings {
   const kept = packs === null ? [] : distinct(packs, isPackId);
   return {
     version: KEYBAR_VERSION,
-    keys: keys === null ? DEFAULT_KEY_IDS : distinct(keys, (id) => SPECIAL_IDS.has(id)),
+    keys: keys === null ? DEFAULT_KEY_IDS : upgradeKeys(distinct(keys, (id) => SPECIAL_IDS.has(id))),
     packs: kept,
     activePack: typeof activePack === "string" && kept.includes(activePack) ? activePack : null,
     favorites:
