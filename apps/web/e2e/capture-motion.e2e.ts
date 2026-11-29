@@ -1,8 +1,9 @@
 // Motion QA captures (#3024): every screen transition and panel motion, played once at full speed with a per-frame
-// trace and once at a tenth of the speed on video. CAPTURE=1 bunx playwright test capture-motion
-// Output: $MOTION_OUT (default test-results/motion)/<case>.json (trace) and <case>-slow.webm.
+// trace and once with every frame it paints kept, for a slowed replay. CAPTURE=1 bunx playwright test capture-motion
+// Output: $MOTION_OUT (default test-results/motion)/<case>.json (trace), <case>/NNN.png (every painted frame) and
+// <case>-frames.json (each frame's time and the action's).
 import type { Browser, BrowserContext, Page, ViewportSize } from "@playwright/test";
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { atRest } from "./at-rest.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
@@ -218,24 +219,29 @@ for (const motion of CASES.filter((c) => only === undefined || only.includes(c.n
     );
     await fast.close();
 
-    // A tenth of the speed on video: every CSS transition and script animation runs at 0.1x.
-    const slow = await browser.newContext({
-      ...options,
-      recordVideo: { dir: join(OUT, ".video"), size: motion.context.viewport },
+    // Every frame the page paints at full speed, with its time, for a slowed replay:
+    // slowing the animations instead would leave real-time timers (a picture's removal, a delayed hide) at full speed.
+    const shot = await browser.newContext(options);
+    const shotPage = await connectedPage(shot);
+    await motion.setup(shotPage);
+    const frames: { readonly data: string; readonly t: number }[] = [];
+    const cdp = await shot.newCDPSession(shotPage);
+    cdp.on("Page.screencastFrame", (frame) => {
+      frames.push({ data: frame.data, t: frame.metadata.timestamp ?? 0 });
+      void cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId });
     });
-    const slowPage = await connectedPage(slow);
-    const recording = Date.now();
-    await motion.setup(slowPage);
-    const cdp = await slow.newCDPSession(slowPage);
-    await cdp.send("Animation.enable");
-    await slowPage.waitForTimeout(400);
-    await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
-    const actAt = (Date.now() - recording) / 1000;
-    await motion.act(slowPage);
-    await slowPage.waitForTimeout(4_500);
-    const video = slowPage.video();
-    await slow.close();
-    if (video !== null) renameSync(await video.path(), join(OUT, `${motion.name}-slow.webm`));
-    writeFileSync(join(OUT, `${motion.name}-slow.json`), JSON.stringify({ actAt }));
+    await cdp.send("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+    await shotPage.waitForTimeout(200);
+    const actAt = Date.now() / 1000;
+    await motion.act(shotPage);
+    await shotPage.waitForTimeout(900);
+    await cdp.send("Page.stopScreencast");
+    await shot.close();
+    const dir = join(OUT, motion.name);
+    mkdirSync(dir, { recursive: true });
+    frames.forEach((frame, i) =>
+      writeFileSync(join(dir, `${String(i).padStart(3, "0")}.png`), Buffer.from(frame.data, "base64")),
+    );
+    writeFileSync(join(OUT, `${motion.name}-frames.json`), JSON.stringify({ actAt, times: frames.map((f) => f.t) }));
   });
 }
