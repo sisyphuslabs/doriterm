@@ -1,6 +1,6 @@
 import { MOTION } from "@doriface/ui";
-import { type ReactNode, type RefObject, useRef } from "react";
-import { type LeaveMotion, useLeaveMotion } from "./leave-motion.ts";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
+import { type LeaveMotion, type Picture, pictureOf, useLeaveMotion } from "./leave-motion.ts";
 
 /** A screen a push covers: its picture lies still under the arriving screen for the length of the push. */
 export const UNDER_PUSH: LeaveMotion = {
@@ -8,6 +8,21 @@ export const UNDER_PUSH: LeaveMotion = {
   timing: MOTION.push,
   under: true,
 };
+
+/** The screen the last push covered, as it was drawn: what an edge swipe shows under the screen it takes away. */
+let covered: Picture | null = null;
+
+/** Keeps a picture of `screen` as the screen a push covers; null forgets it (the covered screen is back). */
+export function rememberCovered(screen: HTMLElement | null): void {
+  covered = screen === null ? null : pictureOf(screen);
+}
+
+/** A fresh copy of the covered screen's picture, or null when no push covered one. */
+export function coveredPicture(): Picture | null {
+  if (covered === null) return null;
+  const ghost = covered.ghost.cloneNode(true);
+  return ghost instanceof HTMLElement ? { ghost, scrolled: covered.scrolled } : null;
+}
 
 const pushArriving = (): boolean => document.querySelector(".motion-push:not([data-arrived])") !== null;
 
@@ -18,6 +33,17 @@ const pushArriving = (): boolean => document.querySelector(".motion-push:not([da
  */
 export function useStaysUnderPush(ref: RefObject<HTMLElement | null>): void {
   useLeaveMotion(ref, UNDER_PUSH, pushArriving);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    rememberCovered(null);
+    return () => {
+      if (element === null || !element.isConnected) return;
+      const picture = pictureOf(element);
+      queueMicrotask(() => {
+        if (!element.isConnected && pushArriving()) covered = picture;
+      });
+    };
+  }, [ref]);
 }
 
 /** A phone screen's root that stays under a screen pushed over it (useStaysUnderPush). */

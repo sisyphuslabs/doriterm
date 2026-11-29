@@ -65,7 +65,7 @@ export function Sheet({ title, side = "right", children, trigger, open, onOpenCh
             modalLayer,
             "fixed flex flex-col border-border bg-popover text-popover-foreground shadow-overlay outline-none",
             wrapAnywhere,
-            "transition-transform duration-(--duration-sheet-in) ease-standard data-ending-style:duration-(--duration-sheet-out) data-ending-style:ease-exit",
+            "transition-transform duration-(--duration-spring-sheet) ease-spring-sheet",
             // Reduced motion: the slide becomes a cross-fade in place (DESIGN.md 6).
             "motion-reduce:transition-opacity motion-reduce:data-starting-style:translate-none motion-reduce:data-starting-style:opacity-0 motion-reduce:data-ending-style:translate-none motion-reduce:data-ending-style:opacity-0",
             SIDE[side],

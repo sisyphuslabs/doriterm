@@ -6,7 +6,8 @@ import { Sidebar, type SidebarProps } from "./sidebar.tsx";
 
 type DrawerProps = Omit<SidebarProps, "rail" | "onExpand" | "drawer"> & { readonly onClose: () => void };
 
-const ARRIVES = "motion-arrive [--arrive-duration:var(--duration-sheet-in)] [--arrive-ease:var(--ease-standard)]";
+const ARRIVES =
+  "motion-arrive [--arrive-duration:var(--duration-spring-screen)] [--arrive-ease:var(--ease-spring-screen)]";
 
 /** A drawer dropped because the window left the medium tier plays nothing: only one the person closed slides out. */
 const closedInPlace = (): boolean => currentWidthTier() === "medium";

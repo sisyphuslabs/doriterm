@@ -9,7 +9,9 @@ export {
   motionTiming,
   REDUCED_MOTION_QUERY,
   reducedMotion,
+  SPRING,
 } from "./lib/motion.ts";
+export { type Spring, springAt, springLinear, springSettleMs, springTiming } from "./lib/spring.ts";
 export { SPINNER_DELAY_MS, useDelayedTrue } from "./lib/spinner-delay.ts";
 export { ShowGate, type ShowTiming } from "./lib/show-gate.ts";
 export { INDICATOR_MIN_MS, INDICATOR_TIMING, useShownAfter } from "./lib/use-shown-after.ts";

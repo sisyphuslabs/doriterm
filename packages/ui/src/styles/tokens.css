@@ -113,8 +113,78 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  /* Springs (#3032), generated from motion.ts SPRING by spring.ts: the screen spring and the sheet spring. */
+  --ease-spring-screen: linear(
+    0,
+    0.0345,
+    0.1147,
+    0.2154,
+    0.3213,
+    0.4235,
+    0.5171,
+    0.6,
+    0.6717,
+    0.7327,
+    0.7837,
+    0.8259,
+    0.8606,
+    0.8888,
+    0.9116,
+    0.93,
+    0.9447,
+    0.9565,
+    0.9658,
+    0.9732,
+    0.979,
+    0.9836,
+    0.9872,
+    0.9901,
+    0.9923,
+    0.994,
+    0.9953,
+    0.9964,
+    0.9972,
+    0.9978,
+    0.9983,
+    0.9987,
+    1
+  );
+  --ease-spring-sheet: linear(
+    0,
+    0.0293,
+    0.1003,
+    0.1936,
+    0.2956,
+    0.3976,
+    0.494,
+    0.5816,
+    0.6591,
+    0.726,
+    0.7826,
+    0.8298,
+    0.8685,
+    0.8998,
+    0.9248,
+    0.9444,
+    0.9598,
+    0.9715,
+    0.9804,
+    0.987,
+    0.9918,
+    0.9953,
+    0.9977,
+    0.9993,
+    1.0004,
+    1.001,
+    1.0014,
+    1.0015,
+    1.0015,
+    1.0014,
+    1.0013,
+    1.0012,
+    1
+  );
   --animate-spin-status: spin 900ms linear infinite;
 }
 
@@ -205,13 +275,12 @@
   --duration-standard: 220ms;
   --duration-press: 100ms;
   --duration-color: 150ms;
-  --duration-push: 320ms;
-  --duration-sheet-in: 320ms;
-  --duration-sheet-out: 200ms;
   --duration-split: 240ms;
   --duration-handle: 150ms;
   --duration-card: 240ms;
   --duration-settle: 120ms;
+  --duration-spring-screen: 618ms;
+  --duration-spring-sheet: 600ms;
   --overlay-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.28), 0 2px 6px rgb(0 0 0 / 0.12);
 }
 

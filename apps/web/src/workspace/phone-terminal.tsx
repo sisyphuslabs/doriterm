@@ -27,6 +27,7 @@ import { afterEnd } from "./session-actions.ts";
 import { afterGrace } from "./use-dead-panes.ts";
 import { useQuietKeyboard } from "./use-quiet-keyboard.ts";
 import { useStickyKeys } from "./use-sticky-keys.ts";
+import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
 
 export interface PhoneTerminalProps {
   readonly connection: HcConnection;
@@ -94,6 +95,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
     port.current = next;
   }, []);
   const [scope, setScope] = useState<HTMLDivElement | null>(null);
+  useEdgeSwipeBack(scope, back);
   const keyboard = useSoftKeyboard(scope);
   // A mouse-only device has no soft keyboard to ride on: its keys bar is opened and closed by hand (#287).
   const mouseOnly = useMouseOnly();

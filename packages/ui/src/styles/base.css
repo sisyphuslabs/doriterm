@@ -134,8 +134,8 @@
   .motion-push {
     --arrive-from: translateX(100%);
     --arrive-opacity: 1;
-    --arrive-duration: var(--duration-push);
-    --arrive-ease: var(--ease-standard);
+    --arrive-duration: var(--duration-spring-screen);
+    --arrive-ease: var(--ease-spring-screen);
   }
 
   /* A leaving region's picture (leave-motion.ts) is inserted as it was drawn: nothing in it eases in from @starting-style

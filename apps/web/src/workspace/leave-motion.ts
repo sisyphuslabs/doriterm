@@ -25,7 +25,7 @@ const IDENTITY = [
 ] as const;
 
 /** A picture of a region, and where each of its scrolled elements stood: a copy of the DOM keeps no scroll offsets. */
-interface Picture {
+export interface Picture {
   readonly ghost: HTMLElement;
   /** By the element's place in the region's document order (the region first): its scrollTop and scrollLeft. */
   readonly scrolled: readonly (readonly [place: number, top: number, left: number])[];
@@ -37,7 +37,7 @@ const inOrder = (root: HTMLElement): Element[] => [root, ...root.querySelectorAl
  * A still picture of `region` at `box`: no names, no roles, no input, nothing a query for the live region can find.
  * `data-leaving` keeps every transition in it off (base.css), so nothing in it eases in from @starting-style again.
  */
-function pictureOf(region: HTMLElement, box: DOMRect): Picture | null {
+export function pictureOf(region: HTMLElement, box: DOMRect = region.getBoundingClientRect()): Picture | null {
   const ghost = region.cloneNode(true);
   if (!(ghost instanceof HTMLElement)) return null;
   const scrolled = inOrder(region).flatMap((element, place) =>
@@ -54,17 +54,28 @@ function pictureOf(region: HTMLElement, box: DOMRect): Picture | null {
 }
 
 /**
- * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
- * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
+ * Lays a picture on the page as it was drawn, each scrolled element put back where it stood, and returns it; the caller
+ * removes it. Under: first in the body, so the page's later positioned layers (an arriving screen, transformed while it
+ * slides) paint over it while it still paints over every background. Over: last, above everything.
  */
-function play({ ghost, scrolled }: Picture, { keyframes, timing, under = false }: LeaveMotion): void {
-  // Under: first in the body, so the page's later positioned layers (the arriving screen, transformed while it slides)
-  // paint over it while it still paints over every background. Over: last, above everything.
+export function layDown({ ghost, scrolled }: Picture, under: boolean): HTMLElement {
   ghost.style.zIndex = under ? "0" : "40";
   if (under) document.body.prepend(ghost);
   else document.body.append(ghost);
   const elements = inOrder(ghost);
   for (const [place, top, left] of scrolled) elements[place]?.scrollTo({ top, left, behavior: "instant" });
+  return ghost;
+}
+
+/** A screen an edge swipe took away has played its own leave from where the finger let go: nothing plays it again. */
+export const SWIPED = "data-swiped";
+
+/**
+ * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
+ * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
+ */
+function play(picture: Picture, { keyframes, timing, under = false }: LeaveMotion): void {
+  const ghost = layDown(picture, under);
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });
   const remove = (): void => ghost.remove();
   motion.finished.then(remove, remove);
@@ -100,7 +111,7 @@ export function useLeaveMotion(
   useLayoutEffect(() => {
     const element = ref.current;
     return () => {
-      if (element === null || !element.isConnected || reducedMotion()) return;
+      if (element === null || !element.isConnected || reducedMotion() || element.hasAttribute(SWIPED)) return;
       const picture = pictureOf(element, element.getBoundingClientRect());
       if (picture === null) return;
       queueMicrotask(() => {

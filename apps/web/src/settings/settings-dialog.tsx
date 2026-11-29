@@ -1,6 +1,7 @@
 import { cn, MOTION } from "@doriface/ui";
 import { useRouter } from "@tanstack/react-router";
 import { createContext, use, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useEdgeSwipeBack } from "../workspace/edge-swipe-back.ts";
 import { useLeaveMotion } from "../workspace/leave-motion.ts";
 import { useSettingsClose } from "./use-close-settings.ts";
 
@@ -42,6 +43,7 @@ function useSettingsLeft(): () => boolean {
  */
 export function SettingsSheet({ children }: { readonly children: ReactNode }) {
   const sheet = useRef<HTMLDivElement>(null);
+  useEdgeSwipeBack(sheet, useSettingsClose());
   useLeaveMotion(
     sheet,
     { keyframes: [{ transform: "translateX(0)" }, { transform: "translateX(100%)" }], timing: MOTION.back },

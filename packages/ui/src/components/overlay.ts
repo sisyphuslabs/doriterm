@@ -36,8 +36,5 @@ const backdropBase = cn(
 
 export const backdropClass = cn(backdropBase, "duration-(--duration-standard) ease-out");
 
-/** Fades in and out on the sheet's own durations and curves, so the dimming moves in step with the sheet. */
-export const sheetBackdropClass = cn(
-  backdropBase,
-  "duration-(--duration-sheet-in) ease-standard data-ending-style:duration-(--duration-sheet-out) data-ending-style:ease-exit",
-);
+/** Fades in and out on the sheet's own spring, so the dimming moves in step with the sheet. */
+export const sheetBackdropClass = cn(backdropBase, "duration-(--duration-spring-sheet) ease-spring-sheet");
