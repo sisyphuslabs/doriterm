@@ -19,6 +19,7 @@ export async function swipe(
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }], timestamp: at(0) });
   for (let i = 1; i <= steps; i++) {
     const [x, yi] = [x0 + ((x1 - x0) * i) / steps, y + ((y1 - y) * i) / steps];
+    // oxlint-disable-next-line no-await-in-loop -- each move has to reach the page after the one before it
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: yi }], timestamp: at(i) });
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: at(steps) });
