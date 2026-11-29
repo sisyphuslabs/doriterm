@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 
 // An iPhone in portrait: the notch above, the home indicator below. With viewport-fit=cover Safari draws the page under
@@ -61,6 +62,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(header.getByRole("heading", { name: "Agents" })).toBeVisible();
       await header.getByRole("button", { name: "New tab" }).click();
       await expect(page.getByRole("button", { name: "Back to agents" })).toBeVisible({ timeout: 20_000 });
+      // Read once the pushed screen has settled, not mid-slide (DESIGN.md 6, Push).
+      await atRest(page);
       await expectClear(page.getByRole("button", { name: "Back to agents" }));
     });
 

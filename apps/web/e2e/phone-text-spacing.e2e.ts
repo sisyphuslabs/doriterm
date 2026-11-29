@@ -1,4 +1,5 @@
 import { devices, type Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
@@ -43,6 +44,8 @@ async function openPhoneTerminal(page: Page): Promise<void> {
   await header(page).getByRole("button", { name: "New tab" }).click();
   await expect(page.locator("[data-terminal]")).toContainText("$", { timeout: 15_000 });
   await expect(header(page).getByRole("button", { name: "Back to agents" })).toBeVisible();
+  // The terminal screen is pushed in (DESIGN.md 6, Push): its boxes are read once it has settled, not mid-slide.
+  await atRest(page);
 }
 
 /** Fills the header's action slot with one more 44 px header button, as the mic (#227) does: a copy of the session menu's. */
