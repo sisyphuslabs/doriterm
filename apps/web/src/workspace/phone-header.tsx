@@ -81,7 +81,7 @@ export function PhoneHeader({
     <header
       data-titlebar
       data-phone-top
-      className="flex min-h-11 shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[env(safe-area-inset-top)] pr-1.5 pl-[var(--titlebar-inset-start,0.375rem)]"
+      className="group/header flex min-h-11 shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[env(safe-area-inset-top)] pr-1.5 pl-[var(--titlebar-inset-start,0.375rem)]"
     >
       <Button
         variant="ghost"
@@ -98,11 +98,11 @@ export function PhoneHeader({
           ref={heading}
           title={title}
           aria-label={title}
-          className="min-w-0 overflow-hidden text-sm leading-5 font-semibold whitespace-pre text-foreground"
+          className="min-w-0 overflow-hidden text-sm leading-5 font-semibold whitespace-pre text-foreground group-has-[[data-terminal-line]]/header:shrink-[999]"
         >
           <span data-title-lines>{titleLines.join("\n")}</span>
           {/* The whole title, unseen and flat, sets the heading's basis: the place beside it gives way before the title does. */}
-          <span aria-hidden className="block h-0 overflow-hidden">
+          <span aria-hidden className="invisible block h-0 overflow-hidden">
             {title}
           </span>
         </h1>
@@ -110,8 +110,12 @@ export function PhoneHeader({
         <StatusChip status={agentStatus(terminal)} className="sr-only" />
         {/* What the link is doing replaces the muted place in this same row, so the terminal keeps its rows (#2853). The
             dot and the place give way first, as one: the title keeps its characters before the place keeps any. */}
-        <div className="flex min-w-2.5 grow shrink-[999] items-center gap-1">
-          <StatusIndicator status={agentStatus(terminal)} className="size-2.5 shrink-0" />
+        <div className="flex min-w-3.5 grow shrink-[999] items-center gap-1 has-[[data-terminal-line]]:min-w-0 has-[[data-terminal-line]]:shrink">
+          {/* While the link has something to say the agent's state is not known either: the line speaks alone. */}
+          <StatusIndicator
+            status={agentStatus(terminal)}
+            className="size-2.5 shrink-0 group-has-[[data-terminal-line]]/header:hidden"
+          />
           <PhoneTerminalLine
             address={terminal.address}
             connection={connection}
@@ -127,7 +131,12 @@ export function PhoneHeader({
           />
         </div>
       </div>
-      {routeChipShown(waiting) && chipFits ? <RouteChip /> : null}
+      {routeChipShown(waiting) && chipFits ? (
+        // While the link has something to say, "Local" or "Relay" would be stale: the line speaks instead.
+        <span className="contents group-has-[[data-terminal-line]]/header:hidden">
+          <RouteChip />
+        </span>
+      ) : null}
       <NeedsYouPill
         count={waiting}
         compact

@@ -80,8 +80,9 @@ function LineView({ line }: { readonly line: Line }) {
       {...{ [MARK[line.kind]]: "" }}
       role="status"
       data-terminal-line={line.kind}
-      // Whole, never cut: while the link is down its words outrank the title, which gives up characters instead.
-      className="flex shrink-0 items-center gap-1 text-xs leading-tight"
+      // While it shows, the header's title gives up its room first and the route chip steps aside (phone-header.tsx);
+      // only past that do its words end in an ellipsis, never its action. The whole text is in the sheet they open.
+      className="flex min-w-0 items-center gap-1 text-xs leading-tight"
     >
       <Sheet
         title={line.label}
