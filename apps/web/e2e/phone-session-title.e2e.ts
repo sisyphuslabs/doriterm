@@ -63,7 +63,8 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await expect(header(page).locator("[data-agent-counts]")).toHaveCount(0);
         const back = header(page).getByRole("button", { name: "Back to website" });
         await expect(back).toBeVisible();
-        await expect(back).toContainText("website");
+        // The chevron alone on screen; its name says it returns to that space.
+        await expect(back).toHaveText("");
         await expectTabSwitch(page, async (tabs) => {
           await expect(tabs).toHaveAccessibleName("Switch tab, website, deploy, tab 1 of 2");
           // The switch shows the tab's place alone: the heading names the tab (#2879).

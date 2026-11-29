@@ -161,7 +161,31 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
     return connection;
   };
 
+  /** A check that the open watch still reaches its core, while one is under way. */
+  let checking: Promise<void> | undefined;
+
+  /**
+   * A client that connects just after the core went away can come before this watch has seen its own connection close:
+   * an open watch must answer one round trip to count, else it is closed and opened again, which resumes what was lost.
+   */
   const ensure = (): Promise<void> => {
+    if (stopped) return Promise.resolve();
+    const current = open;
+    if (watching === undefined || current === undefined || current.closed) return reopen();
+    checking ??= current
+      .call("server.status")
+      .then(
+        () => undefined,
+        () => {
+          current.close();
+          return reopen();
+        },
+      )
+      .finally(() => (checking = undefined));
+    return checking;
+  };
+
+  const reopen = (): Promise<void> => {
     if (stopped) return Promise.resolve();
     if (watching === undefined || open?.closed === true) {
       open = undefined;

@@ -7,6 +7,9 @@ export interface Seen {
   /** CSS transitions and script animations running on the element as it was inserted, by property or keyframe. */
   readonly motions: readonly { readonly what: string; readonly duration: number }[];
   readonly opacity: string;
+  readonly zIndex: string;
+  /** Inserted as the body's first element, under every later layer of the page. */
+  readonly firstInBody: boolean;
   /** The furthest any element in it is scrolled down, in px. */
   readonly scrolled: number;
 }
@@ -40,7 +43,9 @@ export async function inserted(page: Page, selector: string): Promise<() => Prom
               0,
               ...[found, ...found.querySelectorAll("*")].map((element) => element.scrollTop),
             );
-            resolve({ motions, opacity: getComputedStyle(found).opacity, scrolled });
+            const style = getComputedStyle(found);
+            const firstInBody = document.body.firstElementChild === found;
+            resolve({ motions, opacity: style.opacity, zIndex: style.zIndex, firstInBody, scrolled });
             return;
           }
         }).observe(document.body, { childList: true, subtree: true });

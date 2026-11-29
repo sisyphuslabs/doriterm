@@ -59,13 +59,13 @@ async function giveAction(page: Page): Promise<void> {
   await expect(header(page).getByRole("button", { name: ACTION })).toBeVisible();
 }
 
-/** The header holds its content and grows for it: at least 48 px, nothing cut, nothing over the terminal. */
+/** The header holds its content and grows for it: at least 45 px, nothing cut, nothing over the terminal. */
 async function expectHeaderHolds(page: Page, width: number, withAction: boolean): Promise<void> {
   const bar = header(page);
   await expect(bar.getByRole("heading", { level: 1 })).toBeVisible();
   const box = await laidOutBox(bar);
   const bottom = box.y + box.height;
-  expect(box.height).toBeGreaterThanOrEqual(48 - 0.5);
+  expect(box.height).toBeGreaterThanOrEqual(45 - 0.5);
 
   // Every item of the header ends inside it, and none of its rows spills out of its own box vertically. (The header's
   // own scrollHeight is not compared: the buttons' larger hit areas reach past it by design, and nothing there is cut.)

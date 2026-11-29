@@ -110,9 +110,10 @@ test("at 390 the keys are one panel with the keyboard down and up: the same stru
   expect(up.actions).toEqual(down.actions);
   expect(up.styles).toEqual(down.styles);
   expect(up.size).toEqual(down.size);
-  // Two pills in one row: paged keys first, then Actions in Herdr's order; the input card stays closed until toggled.
-  expect(up.actions).toEqual(["Return", "keyboard toggle", "Type in a field"]);
-  expect(up.order.slice(-3)).toEqual(["Return", "keyboard toggle", "Type in a field"]);
+  // One bar: the scrolling strip (Return, Switch session and Paste at its end), then the pinned pair; the input card
+  // stays closed until toggled.
+  expect(up.actions).toEqual(["Type in a field", "keyboard toggle"]);
+  expect(up.order.slice(-5)).toEqual(["Return", "Switch session", "Paste", "Type in a field", "keyboard toggle"]);
   await expect(keysBar(page).getByRole("textbox")).toHaveCount(0);
 
   // Down again: only the keyboard went.

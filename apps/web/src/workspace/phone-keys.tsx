@@ -246,7 +246,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
             <div
               role="group"
               aria-label="Input card"
-              className="motion-arrive mx-1.5 mb-1 rounded-[1.625rem] border border-border bg-chrome/95 p-1 shadow-lg backdrop-blur-md [--arrive-duration:var(--duration-card)] [--arrive-ease:var(--ease-enter)] [--arrive-from:translateY(8px)]"
+              className="motion-arrive [--arrive-duration:var(--duration-card)] [--arrive-ease:var(--ease-enter)] [--arrive-from:translateY(8px)]"
             >
               <InputBox
                 fieldRef={cardField}

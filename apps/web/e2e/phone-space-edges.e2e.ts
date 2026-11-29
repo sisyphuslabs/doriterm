@@ -149,7 +149,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       }
     });
 
-    test("a cold open of a session in a space not read yet shows Back as the chevron alone, then the space's name", async ({
+    test("a cold open of a session in a space not read yet names Back plainly, then for the space once it is read", async ({
       page,
     }) => {
       const seeded = seedWebsite();
@@ -171,7 +171,8 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await expect(back).toHaveText("");
         release();
         await expect(back).toHaveAccessibleName("Back to website", { timeout: 15_000 });
-        await expect(back).toHaveText("website");
+        // Back stays the chevron alone: the row keeps its room for the title; the name says where it goes.
+        await expect(back).toHaveText("");
       } finally {
         Object.values(seeded).forEach((address) => endAgent("host", address));
       }

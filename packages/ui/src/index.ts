@@ -1,4 +1,15 @@
 export { cn } from "./lib/cn.ts";
+export {
+  DURATION,
+  type DurationToken,
+  EASE,
+  type EaseToken,
+  MOTION,
+  type MotionTiming,
+  motionTiming,
+  REDUCED_MOTION_QUERY,
+  reducedMotion,
+} from "./lib/motion.ts";
 export { SPINNER_DELAY_MS, useDelayedTrue } from "./lib/spinner-delay.ts";
 export { ShowGate, type ShowTiming } from "./lib/show-gate.ts";
 export { INDICATOR_MIN_MS, INDICATOR_TIMING, useShownAfter } from "./lib/use-shown-after.ts";

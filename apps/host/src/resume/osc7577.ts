@@ -30,8 +30,8 @@ const BEL = 0x07;
 const CAN = 0x18;
 const SUB = 0x1a;
 const OPENER = new TextEncoder().encode("\x1b]7577;");
-/** Body bytes a sequence may hold: the limit less the opener and the longest terminator (ESC \). */
-const MAX_BODY_BYTES = MAX_REPORT_BYTES - OPENER.byteLength - 2;
+/** Body bytes a sequence ended by BEL may hold: the limit less the opener and its one terminator byte. */
+const MAX_BODY_BYTES = MAX_REPORT_BYTES - OPENER.byteLength - 1;
 
 /**
  * Finds whole OSC 7577 bodies in a byte stream fed in chunks of any size. A sequence cut short (by another escape,
@@ -54,11 +54,12 @@ export class Osc7577Scanner {
       }
       if (this.#escape) {
         this.#escape = false;
-        if (byte === 0x5c) this.#end(found);
+        // ST is a byte longer than BEL, so a body that fills BEL's room is one byte too long for it.
+        if (byte === 0x5c) this.#end(found, this.#body.length < MAX_BODY_BYTES);
         else this.#restart(byte);
         continue;
       }
-      if (byte === BEL) this.#end(found);
+      if (byte === BEL) this.#end(found, true);
       else if (byte === ESC) this.#escape = true;
       else if (byte === CAN || byte === SUB) this.#reset();
       else if (this.#body.length < MAX_BODY_BYTES) this.#body.push(byte);
@@ -72,8 +73,8 @@ export class Osc7577Scanner {
     else this.#matched = byte === ESC ? 1 : 0;
   }
 
-  #end(found: Uint8Array[]): void {
-    if (!this.#overflow) found.push(Uint8Array.from(this.#body));
+  #end(found: Uint8Array[], fits: boolean): void {
+    if (fits && !this.#overflow) found.push(Uint8Array.from(this.#body));
     this.#reset();
   }
 
@@ -156,7 +157,8 @@ function parse(pairs: readonly string[], pid: number | undefined, time: number):
     const match = PAIR.exec(pair);
     if (match === null) return reject(`a malformed pair: ${JSON.stringify(pair)}`);
     const [, key = "", value = ""] = match;
-    if (values.has(key)) return reject(`the key ${key} repeats`);
+    // The mac already read was the last pair: another one before it repeats the key.
+    if (values.has(key) || key === "mac") return reject(`the key ${key} repeats`);
     values.set(key, value);
   }
   if (pid === undefined) return reject("the report has no usable pid");

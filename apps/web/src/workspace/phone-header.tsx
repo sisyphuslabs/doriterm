@@ -3,7 +3,7 @@ import { terminalSpaceName } from "@doriface/protocol";
 import { Button, NeedsYouPill, StatusChip, StatusIndicator } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useRef } from "react";
-import { useFittedLines } from "./fit-lines.ts";
+import { useFitsWithin, useFittedLines } from "./fit-lines.ts";
 import { agentStatus, nextNeedingYou, waitingBesides } from "./attention.ts";
 import { machineOf, type Session, spaceOfAddress, terminalTitle } from "./model.ts";
 import { useShown } from "./use-shown.ts";
@@ -12,6 +12,13 @@ import { PhoneSessionSheet } from "./phone-session-sheet.tsx";
 import { backWithMotion } from "./phone-back-motion.ts";
 import { readoutText, usePinchReadout } from "../terminal/pinch-readout.ts";
 import { PhoneTerminalLine } from "./phone-terminal-line.tsx";
+import { RouteChip } from "./route-chip.tsx";
+
+/** What the route chip takes beside the title: its own width and the row's gap. */
+const ROUTE_CHIP_ROOM_PX = 48;
+
+/** The needs-you pill outranks how the link runs: on a phone's row only one of them fits beside the title. */
+const routeChipShown = (waiting: number): boolean => waiting === 0;
 
 export interface PhoneHeaderProps {
   readonly terminal: Session;
@@ -36,7 +43,8 @@ export interface PhoneHeaderProps {
 }
 
 /**
- * The phone terminal's header: Back, labelled with where it goes, then the tab and its state and where it is, plus a
+ * The phone terminal's header, one compact row so the terminal keeps its rows: Back (its name says where it goes), the
+ * tab's title with its state dot and, muted beside it, where it is (or what the link is doing), then the route chip, a
  * compact count of the other agents that need you so a person can jump straight to them without going back to the list
  * (owner decision 2026-11-26, #2863). Switching tabs and the tab's place (n/m) stay in the bottom tabs bar alone, one
  * strip as in herdr-app (#466).
@@ -56,10 +64,12 @@ export function PhoneHeader({
   const [now = terminal] = useShown([terminal]);
   const title = tabTitle ?? terminalTitle(now);
   const heading = useRef<HTMLHeadingElement>(null);
-  // While the needs-you pill takes its share of the row, the title keeps one line and ends in an ellipsis: the pill must
-  // never make the header taller, or the terminal loses a row on a phone (#2865). Without it, two lines as before.
   const waiting = waitingBesides(terminals, terminal.address);
-  const titleLines = useFittedLines(heading, title, waiting > 0 ? 1 : 2);
+  // One line, ending in an ellipsis where it no longer fits (fitted in its own font, never cut by its box). The whole title
+  // sets the heading's basis (an unseen copy in it), so the width it is fitted to is the room the row gives it.
+  const titleLines = useFittedLines(heading, title, 1);
+  // The route chip yields its room to a title that would not fit beside it.
+  const chipFits = useFitsWithin(heading, title, ROUTE_CHIP_ROOM_PX);
   const machine = machineOf(terminal.address);
   // Where it is: the layout space whose tab shows it (#404), else where it runs.
   const { spaces } = useSpaceSelection();
@@ -71,51 +81,62 @@ export function PhoneHeader({
     <header
       data-titlebar
       data-phone-top
-      className="flex min-h-12 shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[env(safe-area-inset-top)] pr-1.5 pl-[var(--titlebar-inset-start,0.375rem)]"
+      className="group/header flex min-h-11 shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[env(safe-area-inset-top)] pr-1.5 pl-[var(--titlebar-inset-start,0.375rem)]"
     >
       <Button
         variant="ghost"
         aria-label={backTo === null ? "Back to agents" : backTo === "" ? "Back" : `Back to ${backTo}`}
-        className="max-w-[7.5rem] min-w-11 shrink-0 gap-0.5 px-1.5 text-foreground [&>span]:min-w-0"
+        className="min-w-11 shrink-0 px-1.5 text-foreground"
         onClick={(event) => backWithMotion(event.currentTarget, onBack)}
       >
         <ChevronLeft aria-hidden />
-        {/* Under 360 px the chevron alone: the title keeps the row (its accessible name still says where Back goes). */}
-        {backTo === "" ? null : <span className="min-w-0 truncate max-[359px]:hidden">{backTo ?? "Agents"}</span>}
+        {/* The chevron alone: the title keeps the row (its accessible name still says where Back goes). */}
       </Button>
-      {/* A container: the status chip shows its word only where the title keeps a readable share of the row (#479). */}
-      <div className="@container flex min-w-0 flex-1 flex-col py-1">
-        <div className="flex min-w-0 items-start gap-2">
-          {/*
-            The title names the screen: it takes the row and a second line, broken between words, before it ends in an
-            ellipsis (fitted in its own font, never cut by its box); whole in its tooltip and its accessible name (aria-label).
-          */}
-          <h1
-            ref={heading}
-            title={title}
-            aria-label={title}
-            className="min-w-0 flex-1 overflow-hidden text-base leading-tight font-semibold text-ellipsis whitespace-pre text-foreground"
-          >
-            <span data-title-lines>{titleLines.join("\n")}</span>
-          </h1>
-          <StatusChip status={agentStatus(terminal)} className="hidden @min-[22rem]:inline-flex" />
-          <StatusIndicator status={agentStatus(terminal)} className="mt-1 size-3.5 shrink-0 @min-[22rem]:hidden" />
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        {/* The title names the screen in one line, ending in an ellipsis; whole in its tooltip and accessible name. */}
+        <h1
+          ref={heading}
+          title={title}
+          aria-label={title}
+          className="min-w-0 overflow-hidden text-sm leading-5 font-semibold whitespace-pre text-foreground group-has-[[data-terminal-line]]/header:shrink-[999]"
+        >
+          <span data-title-lines>{titleLines.join("\n")}</span>
+          {/* The whole title, unseen and flat, sets the heading's basis: the place beside it gives way before the title does. */}
+          <span aria-hidden className="invisible block h-0 overflow-hidden">
+            {title}
+          </span>
+        </h1>
+        {/* The dot is the row's status; its word stays in the header for whoever reads it aloud. */}
+        <StatusChip status={agentStatus(terminal)} className="sr-only" />
+        {/* What the link is doing replaces the muted place in this same row, so the terminal keeps its rows (#2853). The
+            dot and the place give way first, as one: the title keeps its characters before the place keeps any. */}
+        <div className="flex min-w-3.5 grow shrink-[999] items-center gap-1 has-[[data-terminal-line]]:min-w-0 has-[[data-terminal-line]]:shrink">
+          {/* While the link has something to say the agent's state is not known either: the line speaks alone. */}
+          <StatusIndicator
+            status={agentStatus(terminal)}
+            className="size-2.5 shrink-0 group-has-[[data-terminal-line]]/header:hidden"
+          />
+          <PhoneTerminalLine
+            address={terminal.address}
+            connection={connection}
+            fallback={
+              <p
+                title={where}
+                data-pinch-readout={pinch === null ? undefined : ""}
+                className="min-w-0 truncate text-xs leading-tight text-muted-foreground tabular-nums"
+              >
+                {where}
+              </p>
+            }
+          />
         </div>
-        {/* What the link is doing is said in this same line, at its height, so the terminal keeps its rows (#2853). */}
-        <PhoneTerminalLine
-          address={terminal.address}
-          connection={connection}
-          fallback={
-            <p
-              title={where}
-              data-pinch-readout={pinch === null ? undefined : ""}
-              className="min-w-0 truncate text-xs leading-tight text-muted-foreground tabular-nums"
-            >
-              {where}
-            </p>
-          }
-        />
       </div>
+      {routeChipShown(waiting) && chipFits ? (
+        // While the link has something to say, "Local" or "Relay" would be stale: the line speaks instead.
+        <span className="contents group-has-[[data-terminal-line]]/header:hidden">
+          <RouteChip />
+        </span>
+      ) : null}
       <NeedsYouPill
         count={waiting}
         compact

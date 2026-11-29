@@ -69,7 +69,7 @@ for (const size of [
     const lineBox = await line.boundingBox();
     const termBox = await terminal.boundingBox();
     expect((lineBox?.y ?? 0) + (lineBox?.height ?? 0)).toBeLessThanOrEqual((termBox?.y ?? 0) + 0.5);
-    expect(await header.evaluate((el) => el.getBoundingClientRect().height)).toBe(48);
+    expect(await header.evaluate((el) => el.getBoundingClientRect().height)).toBe(45);
 
     link.restore();
     // Back: nothing says the link is down any more (a full reconnect may leave its note that output may be missing).

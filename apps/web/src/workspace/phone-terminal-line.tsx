@@ -80,6 +80,8 @@ function LineView({ line }: { readonly line: Line }) {
       {...{ [MARK[line.kind]]: "" }}
       role="status"
       data-terminal-line={line.kind}
+      // While it shows, the header's title gives up its room first and the route chip steps aside (phone-header.tsx);
+      // only past that do its words end in an ellipsis, never its action. The whole text is in the sheet they open.
       className="flex min-w-0 items-center gap-1 text-xs leading-tight"
     >
       <Sheet
@@ -111,13 +113,13 @@ function LineView({ line }: { readonly line: Line }) {
         )}
       </Sheet>
       {line.action === undefined ? null : (
-        // Text-high, so the line keeps the header's height. Its 44 pt touch target reaches up beside the title and down to the
-        // header's own padding, never past the header: the terminal pane under it would take the taps (#2908 review).
+        // Text-high, so the line keeps the header's height. Its 44 pt touch target is centred on the line, inside the one-row
+        // header, never past it: the terminal pane under it would take the taps (#2908 review).
         <button
           type="button"
           data-terminal-line-action
           onClick={() => void line.action?.run()}
-          className="relative shrink-0 font-semibold text-foreground after:absolute after:-inset-x-2 after:-top-6 after:-bottom-1 after:content-['']"
+          className="relative shrink-0 font-semibold text-foreground after:absolute after:-inset-x-2 after:top-[calc((100%-2.75rem)/2)] after:bottom-[calc((100%-2.75rem)/2)] after:content-['']"
         >
           {line.action.label}
         </button>

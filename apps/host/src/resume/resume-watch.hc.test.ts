@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { HcConnection } from "@doriface/client";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawnHcLink } from "../mesh/hc-machines.ts";
 import { meshProgram } from "../mesh/program.ts";
 import { createHcSession, stopLeftoverCores } from "../testing/hc-session.ts";
@@ -114,6 +114,15 @@ async function tokenedShell(connection: HcConnection, watcher: ReturnType<typeof
 const typeLine = (connection: HcConnection, terminal: string, words: readonly string[]) =>
   connection.call("terminal.send", { terminal, text: words.map((word) => `'${word}'`).join(" ") });
 
+/** Stops the core as the session's own stopCore does: it closes every connection, and ends every terminal, as it goes. */
+async function stopCore(): Promise<void> {
+  const control = session.connect();
+  await control.write(new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n'));
+  await control.reader.line();
+  control.end();
+  await control.exited;
+}
+
 describe.skipIf(process.platform === "win32")("resumeWatch with a real core", () => {
   test("after a reboot the program comes back in the user's shell, its arguments unchanged, and reports again", async () => {
     const first = startWatch();
@@ -133,12 +142,7 @@ describe.skipIf(process.platform === "win32")("resumeWatch with a real core", ()
     await first.instance.stop();
     rmSync(out);
     connection.close();
-    // As the session's own stopCore does: the core closes this connection as it shuts down.
-    const control = session.connect();
-    await control.write(new TextEncoder().encode('{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n'));
-    await control.reader.line();
-    control.end();
-    await control.exited;
+    await stopCore();
 
     const second = startWatch(first.stateDir);
     await second.instance.ensure();
@@ -159,6 +163,31 @@ describe.skipIf(process.platform === "win32")("resumeWatch with a real core", ()
     expect(terminal.name).toBe("opened-resume1");
     expect(second.logs.join("\n")).toContain("resume: resumed");
     connection.close();
+  });
+
+  test("a core that stops under a running host keeps its records, and they come back with it", async () => {
+    const watcher = startWatch();
+    await watcher.instance.ensure();
+    const connection = await HcConnection.open(spawnHcLink(core));
+    const shell = await tokenedShell(connection, watcher, "opened-resume4");
+    const out = join(scratch, "kept.txt");
+    await typeLine(connection, shell.address, [WRAP, RECORDER, out]);
+    await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record !== undefined);
+    await until(scratch, () => existsSync(out));
+    rmSync(out);
+    connection.close();
+
+    // The same watch keeps running while the core stops: its owner dies with the core, not by itself. A client comes
+    // back once the core is gone, which its socket going away shows; the watch may not have seen its own link close yet.
+    await stopCore();
+    const socket = session.env["HC_SOCKET"] ?? "";
+    await until(dirname(socket), () => !existsSync(socket));
+    expect(watcher.store().entry(shell.address)?.record?.argv).toEqual([WRAP, RECORDER, out]);
+
+    // A client connects again, the core comes back, and the program with it.
+    await watcher.instance.ensure();
+    await until(scratch, () => existsSync(out));
+    expect(watcher.store().entry(shell.address)).toBeUndefined();
   });
 
   test("a record of another user, or one whose reported directory is gone, is spent and never runs", async () => {

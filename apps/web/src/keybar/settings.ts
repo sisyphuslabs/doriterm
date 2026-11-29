@@ -1,8 +1,8 @@
-import { DEFAULT_KEY_IDS, SPECIAL_KEYS } from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, PREVIOUS_DEFAULT_KEY_IDS, SPECIAL_KEYS } from "./catalog.ts";
 import { MAX_TEXT_BYTES } from "./custom.ts";
 import { isPackId } from "./packs.ts";
 
-export const KEYBAR_VERSION = 1;
+export const KEYBAR_VERSION = 2;
 
 /** A key the person defined: the label it shows, what they typed, and the exact bytes it sends. */
 export interface CustomKey {
@@ -75,11 +75,29 @@ function distinctFavorites(entries: readonly CustomKey[]): readonly CustomKey[] 
 }
 
 /**
- * Reads a stored document. Anything unreadable falls back to the defaults, and a field that is missing takes its
+ * A version-1 row as the scrolling strip takes it: the old default row was never customized, so it becomes the new
+ * default; any other row keeps its order and gains the arrow pad's key at its end where it lacks one, so nobody loses the
+ * pad; an empty row stays empty, since its owner removed every key on purpose. A version-2 row is taken as stored, so a
+ * pad removed in Settings stays removed.
+ */
+const migrated = (version: unknown, keys: readonly string[]): readonly string[] =>
+  version === 1 ? fromVersion1(keys) : keys;
+
+function fromVersion1(keys: readonly string[]): readonly string[] {
+  const unchanged =
+    keys.length === PREVIOUS_DEFAULT_KEY_IDS.length &&
+    keys.every((id, index) => id === PREVIOUS_DEFAULT_KEY_IDS[index]);
+  if (unchanged) return DEFAULT_KEY_IDS;
+  return keys.length === 0 || keys.includes(PAD_KEY_ID) ? keys : [...keys, PAD_KEY_ID];
+}
+
+/**
+ * Reads a stored document, version 1 migrated as `fromVersion1` says. Anything unreadable falls back to the defaults, and a field that is missing takes its
  * default while a field that is present but empty stays empty: a person who removed every key keeps an empty bar.
  */
 export function reviveSettings(stored: unknown): KeyBarSettings {
-  if (field(stored, "version") !== KEYBAR_VERSION) return defaultSettings();
+  const version = field(stored, "version");
+  if (version !== KEYBAR_VERSION && version !== 1) return defaultSettings();
   const keys = onlyStrings(field(stored, "keys"));
   const packs = onlyStrings(field(stored, "packs"));
   const favorites = field(stored, "favorites");
@@ -87,7 +105,13 @@ export function reviveSettings(stored: unknown): KeyBarSettings {
   const kept = packs === null ? [] : distinct(packs, isPackId);
   return {
     version: KEYBAR_VERSION,
-    keys: keys === null ? DEFAULT_KEY_IDS : distinct(keys, (id) => SPECIAL_IDS.has(id)),
+    keys:
+      keys === null
+        ? DEFAULT_KEY_IDS
+        : migrated(
+            version,
+            distinct(keys, (id) => SPECIAL_IDS.has(id)),
+          ),
     packs: kept,
     activePack: typeof activePack === "string" && kept.includes(activePack) ? activePack : null,
     favorites:

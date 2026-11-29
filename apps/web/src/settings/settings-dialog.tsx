@@ -1,8 +1,7 @@
-import { cn } from "@doriface/ui";
+import { cn, MOTION } from "@doriface/ui";
 import { useRouter } from "@tanstack/react-router";
 import { createContext, use, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { SHEET_OUT, useLeaveMotion } from "../workspace/leave-motion.ts";
-import { BACK_MOTION } from "../workspace/phone-back-motion.ts";
+import { useLeaveMotion } from "../workspace/leave-motion.ts";
 import { useSettingsClose } from "./use-close-settings.ts";
 
 /** Settings is drawn in the dialog over the workspace (the desktop layout), not as the full-screen sheet of a phone. */
@@ -45,7 +44,7 @@ export function SettingsSheet({ children }: { readonly children: ReactNode }) {
   const sheet = useRef<HTMLDivElement>(null);
   useLeaveMotion(
     sheet,
-    { keyframes: [{ transform: "translateX(0)" }, { transform: "translateX(100%)" }], timing: BACK_MOTION },
+    { keyframes: [{ transform: "translateX(0)" }, { transform: "translateX(100%)" }], timing: MOTION.back },
     useSettingsLeft(),
   );
   return (
@@ -59,7 +58,7 @@ export function SettingsSheet({ children }: { readonly children: ReactNode }) {
       aria-modal="true"
       aria-label="Settings"
       data-settings-sheet
-      className="motion-arrive fixed inset-0 bg-background [--arrive-duration:var(--duration-push)] [--arrive-ease:var(--ease-standard)] [--arrive-from:translateX(100%)]"
+      className="motion-arrive fixed inset-0 bg-background motion-push"
     >
       {children}
     </div>
@@ -77,7 +76,7 @@ export function SettingsDialog({ children }: { readonly children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const left = useSettingsLeft();
   // The backdrop's picture first, so the panel's paints over it.
-  useLeaveMotion(backdrop, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: SHEET_OUT }, left);
+  useLeaveMotion(backdrop, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: MOTION.sheetOut }, left);
   useLeaveMotion(
     panel,
     {
@@ -85,7 +84,7 @@ export function SettingsDialog({ children }: { readonly children: ReactNode }) {
         { opacity: 1, transform: "none" },
         { opacity: 0, transform: "scale(0.97)" },
       ],
-      timing: SHEET_OUT,
+      timing: MOTION.sheetOut,
     },
     left,
   );

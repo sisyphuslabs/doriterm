@@ -139,6 +139,7 @@ describe("verifyReport: mac and time come first", () => {
 describe("verifyReport: strict parsing rejects", () => {
   const cases: [string, string][] = [
     ["a repeated key", `pid=7:pid=7:time=${T}:argv=${b64("nvim")}`],
+    ["a second mac before the last one", `pid=7:time=${T}:argv=${b64("nvim")}:mac=${"0".repeat(64)}`],
     ["a malformed pair", `pid=7:time=${T}:argv=${b64("nvim")}:oops`],
     ["a capital key", `pid=7:time=${T}:Argv=${b64("nvim")}`],
     ["no argv and no clear", `pid=7:time=${T}`],
@@ -201,12 +202,16 @@ describe("Osc7577Scanner", () => {
     expect(found.map((body) => new TextDecoder().decode(body))).toEqual([NVIM]);
   });
 
-  test("a report of exactly the limit, opener and ST included, is kept", () => {
-    const scanner = new Osc7577Scanner();
-    const filler = "A".repeat(MAX_REPORT_BYTES - "\x1b]7577;".length - 2);
-    expect(scanner.feed(bytes(seq(filler)))).toHaveLength(1);
-    expect(new Osc7577Scanner().feed(bytes(seq(`${filler}A`)))).toHaveLength(0);
-  });
+  for (const [name, st] of [
+    ["ST", "\x1b\\"],
+    ["BEL", "\x07"],
+  ] as const) {
+    test(`a report of exactly the limit, opener and ${name} included, is kept`, () => {
+      const filler = "A".repeat(MAX_REPORT_BYTES - "\x1b]7577;".length - st.length);
+      expect(new Osc7577Scanner().feed(bytes(seq(filler, st)))).toHaveLength(1);
+      expect(new Osc7577Scanner().feed(bytes(seq(`${filler}A`, st)))).toHaveLength(0);
+    });
+  }
 
   test("OSC 75770 and OSC 757 are not OSC 7577", () => {
     const scanner = new Osc7577Scanner();
