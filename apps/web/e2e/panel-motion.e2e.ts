@@ -99,26 +99,16 @@ test.describe("a touch phone", () => {
     await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
     await ready(page);
     const opening = await inserted(page, "[data-settings-sheet]");
-    const listUnder = await page.evaluateHandle(() => ({
-      seen: new Promise<string>((resolve) => {
-        new MutationObserver((records, observer) => {
-          if (
-            !records.some((r) =>
-              [...r.addedNodes].some((n) => n instanceof HTMLElement && n.matches("[data-settings-sheet]")),
-            )
-          )
-            return;
-          observer.disconnect();
-          resolve(getComputedStyle(document.querySelector("[data-workspace] h1") ?? document.body).visibility);
-        }).observe(document.body, { childList: true, subtree: true });
-      }),
-    }));
+    const underlay = await inserted(page, "[data-leaving]");
     await page.getByRole("link", { name: "Settings" }).click();
     // Opaque: a push that also faded would show the list through the screen mid-slide.
     expect((await opening()).motions).toEqual([{ what: "transform", duration: 320 }]);
-    // The sheet slides in over the list, which is hidden only once the push has played.
-    expect(await listUnder.evaluate((armed) => armed.seen)).toBe("visible");
+    // The workspace hides at once (#879); a still picture of the list lies under the sheet for the push.
+    const list = await underlay();
+    expect(list.firstInBody).toBe(true);
+    expect(list.motions).toEqual([{ what: "transform", duration: 320 }]);
     await expect(page.locator("[data-workspace] h1")).toBeHidden();
+    await expect(page.locator("[data-leaving]")).toHaveCount(0);
 
     const closing = await inserted(page, "[data-leaving]");
     await page.keyboard.press("Escape");

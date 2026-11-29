@@ -1,6 +1,13 @@
 import { MOTION } from "@doriface/ui";
 import { type ReactNode, type RefObject, useRef } from "react";
-import { useLeaveMotion } from "./leave-motion.ts";
+import { type LeaveMotion, useLeaveMotion } from "./leave-motion.ts";
+
+/** A screen a push covers: its picture lies still under the arriving screen for the length of the push. */
+export const UNDER_PUSH: LeaveMotion = {
+  keyframes: [{ transform: "none" }, { transform: "none" }],
+  timing: MOTION.push,
+  under: true,
+};
 
 const pushArriving = (): boolean => document.querySelector(".motion-push:not([data-arrived])") !== null;
 
@@ -10,11 +17,7 @@ const pushArriving = (): boolean => document.querySelector(".motion-push:not([da
  * never slides over an empty page. Under reduced motion the push cross-fades and nothing stays.
  */
 export function useStaysUnderPush(ref: RefObject<HTMLElement | null>): void {
-  useLeaveMotion(
-    ref,
-    { keyframes: [{ transform: "none" }, { transform: "none" }], timing: MOTION.push, under: true },
-    pushArriving,
-  );
+  useLeaveMotion(ref, UNDER_PUSH, pushArriving);
 }
 
 /** A phone screen's root that stays under a screen pushed over it (useStaysUnderPush). */
