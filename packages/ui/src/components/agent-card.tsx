@@ -4,6 +4,7 @@ import { AgentMark } from "./agent-mark.tsx";
 import type { Agent } from "./agent-row.tsx";
 import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
 import { AgentTreeGutter, guideCells } from "./agent-tree-guides.tsx";
+import { SpaceAvatar } from "./space-avatar.tsx";
 import { StatusChip, StatusIndicator } from "./status.tsx";
 
 export interface AgentCardProps extends Omit<ComponentProps<"button">, "onSelect" | "children" | "className"> {
@@ -69,50 +70,55 @@ export function AgentCard({
       <span
         data-card-body
         className={cn(
-          "flex min-w-0 flex-1 flex-col gap-0.5 rounded-xl border bg-surface py-2.5 pr-10 pl-3",
+          "flex min-w-0 flex-1 items-center gap-3 rounded-xl border bg-surface py-2.5 pr-10 pl-3",
           "transition-colors duration-(--duration-micro) group-hover:bg-hover",
           "group-focus-visible:outline-2 group-focus-visible:outline-solid group-focus-visible:-outline-offset-2 group-focus-visible:outline-ring",
           EDGE[agent.status],
           selected && "bg-selected",
         )}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          {blocked ? null : <StatusIndicator status={agent.status} />}
-          {brandKind === undefined ? null : (
-            <AgentMark kind={brandKind} size={14} className="-ml-1 shrink-0 text-muted-foreground" />
-          )}
-          <span
-            title={agent.name}
-            data-card-name
-            className={cn(
-              "min-w-0 truncate text-base font-semibold",
-              quiet ? "text-muted-foreground" : "text-foreground",
+        {agent.space === undefined || agent.spaceColor === undefined ? null : (
+          <SpaceAvatar name={agent.space} color={agent.spaceColor} className="size-8 rounded-lg text-sm" />
+        )}
+        <span data-card-lines className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-2">
+            {blocked ? null : <StatusIndicator status={agent.status} />}
+            {brandKind === undefined ? null : (
+              <AgentMark kind={brandKind} size={14} className="-ml-1 shrink-0 text-muted-foreground" />
             )}
-          >
-            {agent.name}
+            <span
+              title={agent.name}
+              data-card-name
+              className={cn(
+                "min-w-0 truncate text-base font-semibold",
+                quiet ? "text-muted-foreground" : "text-foreground",
+              )}
+            >
+              {agent.name}
+            </span>
+            {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
+            {blocked ? <StatusChip status="blocked" glyph={false} /> : null}
+            <span className="flex-1" />
+            {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
+            {agent.ownerless === true ? <OwnerlessMark /> : null}
+            {agent.pinned === true ? <PinnedMark /> : null}
+            {age === undefined ? null : (
+              <time data-numeric data-row-meta className="shrink-0 text-xs text-muted-foreground">
+                {age}
+              </time>
+            )}
           </span>
-          {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
-          {blocked ? <StatusChip status="blocked" glyph={false} /> : null}
-          <span className="flex-1" />
-          {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
-          {agent.ownerless === true ? <OwnerlessMark /> : null}
-          {agent.pinned === true ? <PinnedMark /> : null}
-          {age === undefined ? null : (
-            <time data-numeric data-row-meta className="shrink-0 text-xs text-muted-foreground">
-              {age}
-            </time>
+          {said === undefined ? null : (
+            <span data-card-said title={said} className="min-w-0 truncate text-sm text-foreground/80">
+              {said}
+            </span>
+          )}
+          {where === "" ? null : (
+            <span data-card-where title={where} className="min-w-0 truncate text-xs text-muted-foreground">
+              {where}
+            </span>
           )}
         </span>
-        {said === undefined ? null : (
-          <span data-card-said title={said} className="min-w-0 truncate text-sm text-foreground/80">
-            {said}
-          </span>
-        )}
-        {where === "" ? null : (
-          <span data-card-where title={where} className="min-w-0 truncate text-xs text-muted-foreground">
-            {where}
-          </span>
-        )}
       </span>
     </button>
   );

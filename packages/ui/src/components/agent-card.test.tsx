@@ -71,6 +71,11 @@ describe("AgentCard: one card per state on the phone (#3020)", () => {
     expect(markup).not.toContain("<time");
   });
 
+  test("leads with its space's avatar tile when the space has a colour, and draws none without one", () => {
+    expect(card("working", { spaceColor: "blue" })).toMatch(/size-8 rounded-lg[^"]*">W</);
+    expect(card("working")).not.toContain("size-8 rounded-lg");
+  });
+
   test("a sub-agent keeps the tree gutter left of its card, capped at the phone's two levels", () => {
     const markup = card("working", { depth: 3, guides: ["│", "│", "└"] });
     expect(markup).toContain('data-tree-guides="true" data-depth="2"');

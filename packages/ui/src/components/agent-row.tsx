@@ -4,6 +4,7 @@ import { AgentMark } from "./agent-mark.tsx";
 import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress, todoLabel } from "./agent-row-parts.tsx";
 import { AgentTreeGutter, guideCells, type AgentTreeGuide } from "./agent-tree-guides.tsx";
 import { useRowFloors } from "./row-floors.ts";
+import type { AvatarColor } from "./space-avatar.tsx";
 import { STATUS_LABEL, StatusChip, StatusIndicator, type AgentStatus } from "./status.tsx";
 
 export interface Agent {
@@ -14,6 +15,8 @@ export interface Agent {
   readonly detail?: string;
   /** The space the agent's terminal is in: the phone card's last line, beside the machine. */
   readonly space?: string;
+  /** The colour of that space's avatar, as the spaces list draws it: the phone card leads with that tile. */
+  readonly spaceColor?: AvatarColor;
   /** Shown for agents on another machine. */
   readonly machine?: string;
   /** Pre-formatted age: "<1m", "4m", "2h". */

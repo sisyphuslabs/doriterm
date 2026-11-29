@@ -5,19 +5,28 @@ import { devices, type Locator, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
+import { showAges } from "./sidebar-measure.ts";
 
 const SPACE = "panel3020";
 /** One agent per state, named for what it is doing, started least urgent first so feed order cannot pass the test. */
 const AGENTS = [
-  { name: "resting", state: "idle", section: "Idle", said: "Waiting for the next task" },
-  { name: "building", state: "working", section: "Working", said: "Running the web test suite" },
-  { name: "finished", state: "done", section: "Done", said: "All 128 tests passed" },
-  { name: "deploying", state: "blocked", section: "Needs you", said: "Approve the production deploy?" },
+  { name: "shell", state: "idle", section: "Idle", said: "Waiting for the next task" },
+  { name: "review", state: "working", section: "Working", said: "Reviewing the relay PR" },
+  { name: "tests", state: "done", section: "Done", said: "All 128 tests passed" },
+  { name: "deploy", state: "blocked", section: "Needs you", said: "Approve the production deploy" },
 ] as const;
 const ORDER = ["Needs you", "Done", "Working", "Idle"];
 const SHOTS = process.env["AGENT_PANEL_SHOTS"];
+const THEME = process.env["AGENT_PANEL_THEME"] === "day" ? "day" : "night";
 
-test.use({ serviceWorkers: "block" });
+test.use({ serviceWorkers: "block", colorScheme: THEME === "day" ? "light" : "dark" });
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript((chosen) => {
+    localStorage.setItem("doriface.appearance", JSON.stringify({ theme: chosen, custom: [] }));
+  }, THEME);
+  // Ages as a person sees them a while after the agents started, so the age column is drawn.
+  await showAges(page);
+});
 
 let started: string[] = [];
 test.beforeEach(() => {
@@ -49,7 +58,10 @@ async function expectPlaced(list: Locator) {
 
 /** A phone card as its state draws it: Needs you outlined with its chip, the others led by their glyph, three lines. */
 async function expectCard(list: Locator, agent: (typeof AGENTS)[number]) {
-  const card = list.locator(`[data-agent-card][data-status="${agent.state}"]`).filter({ hasText: agent.name });
+  const card = list
+    .locator(`[data-agent-card][data-status="${agent.state}"]`)
+    .filter({ hasText: agent.name })
+    .filter({ hasText: SPACE });
   await expect(card).toHaveCount(1);
   await expect(card.locator("[data-card-said]")).toHaveText(agent.said);
   await expect(card.locator("[data-card-where]")).toHaveText(SPACE);
@@ -70,7 +82,7 @@ async function shoot(page: Page, panel: Locator, name: string) {
   if (SHOTS === undefined) return;
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);
-  await panel.screenshot({ path: join(SHOTS, `${name}.png`), animations: "disabled" });
+  await panel.screenshot({ path: join(SHOTS, `${name}-${THEME}.png`), animations: "disabled" });
 }
 
 test.describe("desktop 1440", () => {
@@ -100,15 +112,18 @@ test.describe("tablet 820", () => {
 
 test.describe("phone 390", () => {
   const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
-  test.use(phone);
+  // The iPhone 14's width with room for every card, so the capture shows the whole list.
+  test.use({ ...phone, viewport: { width: phone.viewport.width, height: 1000 } });
 
   test("a card per state: Needs you outlined with its chip, the others led by their glyph", async ({ page }) => {
     await page.goto("/");
     const list = page.getByRole("region", { name: "Agents" });
     await expectPlaced(list);
     await Promise.all(AGENTS.map((agent) => expectCard(list, agent)));
+    await expect(list.locator("[data-agent-card] [data-card-lines]").first()).toBeVisible();
+    await expect(page.locator("[data-jump-field]")).toHaveText("Jump to a terminal…");
     await shoot(page, page.locator("main"), "agent-panel-390");
-    await list.locator("[data-agent-card]").filter({ hasText: "deploying" }).click();
+    await list.locator("[data-agent-card]").filter({ hasText: "deploy" }).filter({ hasText: SPACE }).click();
     await expect(page.getByRole("button", { name: "Back to agents" })).toBeVisible({ timeout: 15_000 });
   });
 });

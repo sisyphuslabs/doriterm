@@ -9,6 +9,7 @@ export const sameAgent = (a: Agent, b: Agent): boolean =>
   a.status === b.status &&
   a.detail === b.detail &&
   a.space === b.space &&
+  a.spaceColor === b.spaceColor &&
   a.machine === b.machine &&
   a.age === b.age &&
   a.pinned === b.pinned &&

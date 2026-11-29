@@ -145,6 +145,18 @@ export function PhoneShell(props: PhoneShellProps) {
                 {empty ? (
                   <PhoneEmpty host={connection.hello.core.name} onNew={onNew} onConnect={machines.openConnect} />
                 ) : null}
+                {empty ? null : (
+                  // The original phone list's jump field (#3020): it opens the palette, which jumps to any terminal.
+                  <button
+                    type="button"
+                    data-jump-field
+                    onClick={onPalette}
+                    className="mx-4 mt-1 mb-2 flex h-11 w-[calc(100%-2rem)] items-center gap-2 rounded-xl border bg-surface px-3 text-left text-base text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <Search aria-hidden className="size-4 shrink-0" />
+                    Jump to a terminal…
+                  </button>
+                )}
                 {empty && onlyThisMachine(machines.entries) ? null : (
                   <RovingLists>
                     <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} />
