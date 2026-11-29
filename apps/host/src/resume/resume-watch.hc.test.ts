@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { HcConnection } from "@doriface/client";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { spawnHcLink } from "../mesh/hc-machines.ts";
 import { meshProgram } from "../mesh/program.ts";
 import { createHcSession, stopLeftoverCores } from "../testing/hc-session.ts";
@@ -177,8 +177,11 @@ describe.skipIf(process.platform === "win32")("resumeWatch with a real core", ()
     rmSync(out);
     connection.close();
 
-    // The same watch keeps running while the core stops: its owner dies with the core, not by itself.
+    // The same watch keeps running while the core stops: its owner dies with the core, not by itself. A client comes
+    // back once the core is gone, which its socket going away shows; the watch may not have seen its own link close yet.
     await stopCore();
+    const socket = session.env["HC_SOCKET"] ?? "";
+    await until(dirname(socket), () => !existsSync(socket));
     expect(watcher.store().entry(shell.address)?.record?.argv).toEqual([WRAP, RECORDER, out]);
 
     // A client connects again, the core comes back, and the program with it.
