@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { swipe } from "./touch-swipe.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { inserted } from "./motion-watch.ts";
@@ -11,23 +12,6 @@ import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 test.use({ serviceWorkers: "block", ...PHONE });
 
 endOwnTerminals();
-
-/**
- * A one-finger swipe from (x0, y) to (x1, y) in `steps` moves over `ms` milliseconds of event time: the touches carry
- * their own timestamps, so the release speed the page measures is the one asked for, however fast the runner is.
- */
-async function swipe(page: Page, x0: number, x1: number, ms: number, steps = 12, y = 420): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  const t0 = Date.now() / 1000;
-  const at = (i: number): number => t0 + (ms / 1000) * (i / steps);
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }], timestamp: at(0) });
-  for (let i = 1; i <= steps; i++) {
-    const x = x0 + ((x1 - x0) * i) / steps;
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y }], timestamp: at(i) });
-  }
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: at(steps) });
-  await cdp.detach();
-}
 
 const agents = (page: Page) => page.getByRole("heading", { name: "Agents" });
 
