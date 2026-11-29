@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { currentWidthTier } from "../layout/width-tier.ts";
-import { SHEET_OUT, useLeaveMotion } from "./leave-motion.ts";
+import { MOTION } from "@doriface/ui";
+import { useLeaveMotion } from "./leave-motion.ts";
 import { Sidebar, type SidebarProps } from "./sidebar.tsx";
 
 type DrawerProps = Omit<SidebarProps, "rail" | "onExpand" | "drawer"> & { readonly onClose: () => void };
@@ -18,10 +19,10 @@ export function SidebarDrawer({ onClose, ...sidebar }: DrawerProps) {
   const scrim = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   // The scrim's picture first, so the panel's paints over it.
-  useLeaveMotion(scrim, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: SHEET_OUT }, closedInPlace);
+  useLeaveMotion(scrim, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: MOTION.sheetOut }, closedInPlace);
   useLeaveMotion(
     panel,
-    { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: SHEET_OUT },
+    { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: MOTION.sheetOut },
     closedInPlace,
   );
   return (

@@ -40,6 +40,8 @@ export interface PhoneNavigation {
    * terminal's entry (the terminal went away) was not pushed, whichever way the last move went.
    */
   readonly pushed: boolean;
+  /** Whether the open terminal was reached by a push (from the list or a space): only then does its screen slide in. */
+  readonly terminalPushed: boolean;
   /**
    * Leaves the open terminal, whose tab has closed: to `next` in its place (a switch, replacing its entry), else up to
    * the screen it was opened from (#1478).
@@ -103,12 +105,16 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   const index = useRouterState({ select: (state) => state.location.state[ENTRY_INDEX] });
   const under = useRouterState({ select: (state) => state.location.state.phoneUnder ?? null });
   landed ??= index;
-  // The direction of the last move between entries: a push raises the index, a pop or a Back lowers it.
+  // Whether the last move pushed an entry: a push raises the index; a pop or a Back lowers it, and a replace (a switch
+  // inside an open terminal) moves to another place at the same index, so neither slides a screen in.
+  const href = useRouterState({ select: (state) => state.location.href });
   const lastIndex = useRef(index);
+  const lastHref = useRef(href);
   const forward = useRef(false);
-  if (index !== lastIndex.current) {
+  if (href !== lastHref.current) {
     forward.current = index > lastIndex.current;
     lastIndex.current = index;
+    lastHref.current = href;
   }
   const route = phoneRoute(search);
   const listed = path === "/" ? route : PHONE_LIST;
@@ -300,6 +306,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     backFromSpace,
     dropSpace,
     pushed: forward.current && listed.terminal === null,
+    terminalPushed: forward.current,
     leave,
     sheet: sheetOn,
     showSheet,

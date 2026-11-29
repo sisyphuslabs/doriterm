@@ -1,3 +1,4 @@
+import { MOTION, reducedMotion as reduced } from "@doriface/ui";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { Direction } from "../layout/neighbor.ts";
 import type { Rect } from "../layout/rects.ts";
@@ -8,16 +9,12 @@ import type { Bump } from "./use-pane-moves.ts";
  * DESIGN.md section 6: splits and pane moves animate on touch (240 ms `--ease-standard`, via `layoutMotion`) and snap
  * on desktop (as herdr-app); a focus nudge stays 120 ms on `--ease-out` on every pointer.
  */
-const NUDGE_DURATION = 120;
-const NUDGE_EASE = "cubic-bezier(0.23, 1, 0.32, 1)";
 const NUDGE: Readonly<Record<Direction, string>> = {
   left: "translateX(-4px)",
   right: "translateX(4px)",
   up: "translateY(-4px)",
   down: "translateY(4px)",
 };
-
-const reduced = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export interface PaneMotion {
   readonly rect: Rect;
@@ -96,6 +93,6 @@ export function usePaneMotion(
     const keyframes = reduced()
       ? [{ opacity: 1 }, { opacity: 0.7 }, { opacity: 1 }]
       : [{ transform: "none" }, { transform: NUDGE[bump.direction] }, { transform: "none" }];
-    element.animate(keyframes, { duration: NUDGE_DURATION, easing: NUDGE_EASE });
+    element.animate(keyframes, MOTION.nudge);
   }, [ref, bump]);
 }

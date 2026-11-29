@@ -1,8 +1,5 @@
+import { MOTION, reducedMotion } from "@doriface/ui";
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { type MotionTiming, reducedMotion } from "./leave-motion.ts";
-
-/** DESIGN.md 6, Keyboard ride: --duration-card on --ease-standard (motion-tokens.test.ts). */
-export const RIDE_MOTION: MotionTiming = { duration: 240, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 
 /** How far a running motion has the element translated down, in CSS px (0 at rest). */
 const shiftOf = (element: HTMLElement): number => new DOMMatrixReadOnly(getComputedStyle(element).transform).m42;
@@ -41,6 +38,6 @@ export function useRideMotion(ref: RefObject<HTMLElement | null>, place: string)
     const from = before + shift - bottom;
     if (Math.abs(from) < 0.5) return;
     for (const motion of element.getAnimations()) motion.cancel();
-    element.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], RIDE_MOTION);
+    element.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], MOTION.ride);
   }, [ref, place]);
 }

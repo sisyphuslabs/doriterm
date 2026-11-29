@@ -154,7 +154,7 @@ function SpaceFrame(props: {
     <div className="h-dvh overflow-x-clip">
       <div
         {...(props.arrive ? {} : { "data-arrived": "" })}
-        className="motion-arrive flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left) [--arrive-from:translateX(100%)] [--arrive-duration:var(--duration-push)] [--arrive-ease:var(--ease-standard)]"
+        className="motion-arrive flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left) motion-push"
       >
         <header
           data-titlebar

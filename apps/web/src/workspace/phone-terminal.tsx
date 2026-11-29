@@ -222,7 +222,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
       <div
         ref={setScope}
         {...(arrive ? {} : { "data-arrived": "" })}
-        className="motion-arrive relative isolate flex h-dvh min-h-0 flex-col bg-card pr-(--safe-right) pl-(--safe-left) [--arrive-from:translateX(100%)] [--arrive-duration:var(--duration-push)] [--arrive-ease:var(--ease-standard)]"
+        className="motion-arrive relative isolate flex h-dvh min-h-0 flex-col bg-card pr-(--safe-right) pl-(--safe-left) motion-push"
       >
         {/* The header's session sheet carries the Read-only and Tabs rows (phone-session-extras.ts). */}
         <PhoneSessionExtrasContext value={extras}>

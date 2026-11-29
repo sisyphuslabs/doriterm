@@ -124,9 +124,18 @@
 
   :root[data-ready] .motion-arrive:not([data-arrived]) {
     @starting-style {
-      opacity: 0;
+      opacity: var(--arrive-opacity, 0);
       transform: var(--arrive-from, scale(0.97));
     }
+  }
+
+  /* A phone screen pushed over the one under it (DESIGN.md 6, Push): it slides in opaque from the trailing edge, so no
+     frame shows the screen underneath through it. Used with .motion-arrive inside a box that clips its x overflow. */
+  .motion-push {
+    --arrive-from: translateX(100%);
+    --arrive-opacity: 1;
+    --arrive-duration: var(--duration-push);
+    --arrive-ease: var(--ease-standard);
   }
 
   /* A leaving region's picture (leave-motion.ts) is inserted as it was drawn: nothing in it eases in from @starting-style
@@ -144,6 +153,11 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-property: opacity, background-color, color, border-color !important;
+  }
+
+  /* The push keeps no slide, so it cross-fades instead. */
+  .motion-push {
+    --arrive-opacity: 0;
   }
 
   /* Ongoing work stays perceivable without rotation, including compact status glyphs. */

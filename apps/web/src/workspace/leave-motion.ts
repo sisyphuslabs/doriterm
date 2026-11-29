@@ -1,19 +1,11 @@
+import { type MotionTiming, reducedMotion } from "@doriface/ui";
 import { type RefObject, useLayoutEffect, useRef } from "react";
-
-/** A motion's duration (ms) and curve, as a token pair in tokens.css names them (motion-tokens.test.ts). */
-export interface MotionTiming {
-  readonly duration: number;
-  readonly easing: string;
-}
 
 /** How a region leaves: its picture plays these keyframes once, then goes (DESIGN.md 6). */
 export interface LeaveMotion {
   readonly keyframes: Keyframe[];
   readonly timing: MotionTiming;
 }
-
-/** DESIGN.md 6: a panel or sheet leaves over --duration-sheet-out on --ease-exit (motion-tokens.test.ts). */
-export const SHEET_OUT: MotionTiming = { duration: 200, easing: "cubic-bezier(0.3, 0, 0.8, 0.15)" };
 
 /** Attributes that name a live thing (a terminal, a landmark, an element to find): a picture of the screen keeps none. */
 const IDENTITY = [
@@ -74,8 +66,6 @@ function play({ ghost, scrolled }: Picture, { keyframes, timing }: LeaveMotion):
   // goes when the motion's own time is up either way.
   setTimeout(remove, timing.duration + 100);
 }
-
-export const reducedMotion = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Takes a still copy of `region` where it stands now; the call it returns lays it over the page and plays `motion` on
