@@ -41,6 +41,8 @@ export const motionTiming = (duration: DurationToken, ease: EaseToken): MotionTi
 
 /** The script animations' timings, named by what moves (DESIGN.md 6). */
 export const MOTION = {
+  /** A phone screen pushed over the one under it (CSS: `.motion-push`). */
+  push: motionTiming("push", "standard"),
   /** Phone Back: the screen left slides off to the trailing edge, mirroring the push it came in by. */
   back: motionTiming("push", "standard"),
   /** A panel or sheet leaving as a picture of itself. */

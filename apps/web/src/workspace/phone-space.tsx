@@ -1,6 +1,6 @@
 import { AgentRow, Button, EmptyState, IconButton, Menu, ScrollArea, SidebarSection } from "@doriface/ui";
 import { ChevronLeft, Ellipsis, Plus, SquareTerminal } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import type { ListedSpace, Session } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import type { PhoneSection } from "./phone-route.ts";
@@ -10,6 +10,7 @@ import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
 import { useSpaceClosing } from "./space-close-context.ts";
 import { SpaceMenuItems } from "./space-actions.tsx";
+import { useStaysUnderPush } from "./push-underlay.tsx";
 import { useNow } from "./use-now.ts";
 import { useKeptScroll } from "./kept-scroll.ts";
 import { NotNowLine, notNowText } from "./not-now-line.tsx";
@@ -149,10 +150,13 @@ function SpaceFrame(props: {
   readonly actions?: ReactNode;
   readonly children: ReactNode;
 }) {
+  const screen = useRef<HTMLDivElement>(null);
+  useStaysUnderPush(screen);
   // The clip keeps the slide's first frames inside the screen: no sideways scroll or pan while it arrives.
   return (
     <div className="h-dvh overflow-x-clip">
       <div
+        ref={screen}
         {...(props.arrive ? {} : { "data-arrived": "" })}
         className="motion-arrive flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left) motion-push"
       >

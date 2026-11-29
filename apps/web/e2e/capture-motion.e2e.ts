@@ -224,15 +224,18 @@ for (const motion of CASES.filter((c) => only === undefined || only.includes(c.n
       recordVideo: { dir: join(OUT, ".video"), size: motion.context.viewport },
     });
     const slowPage = await connectedPage(slow);
+    const recording = Date.now();
     await motion.setup(slowPage);
     const cdp = await slow.newCDPSession(slowPage);
     await cdp.send("Animation.enable");
     await slowPage.waitForTimeout(400);
     await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
+    const actAt = (Date.now() - recording) / 1000;
     await motion.act(slowPage);
     await slowPage.waitForTimeout(4_500);
     const video = slowPage.video();
     await slow.close();
     if (video !== null) renameSync(await video.path(), join(OUT, `${motion.name}-slow.webm`));
+    writeFileSync(join(OUT, `${motion.name}-slow.json`), JSON.stringify({ actAt }));
   });
 }

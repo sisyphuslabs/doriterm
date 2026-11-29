@@ -126,8 +126,14 @@ test.describe("a touch phone", () => {
     await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
     await ready(page);
     const opening = await inserted(page, ".motion-push");
+    const underlay = await inserted(page, "[data-leaving]");
     await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
     expect((await opening()).motions).toEqual([{ what: "transform", duration: 320 }]);
+    // The list stays still under the arriving screen for the push, so it never slides over an empty page.
+    const list = await underlay();
+    expect(list.zIndex).toBe("-1");
+    expect(list.motions).toEqual([{ what: "transform", duration: 320 }]);
+    await expect(page.locator("[data-leaving]")).toHaveCount(0);
   });
 
   test.describe("under reduced motion", () => {

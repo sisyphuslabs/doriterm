@@ -5,6 +5,8 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
 export interface LeaveMotion {
   readonly keyframes: Keyframe[];
   readonly timing: MotionTiming;
+  /** Laid under the page instead of over it: the screen a push covers stays beneath the arriving screen. */
+  readonly under?: boolean;
 }
 
 /** Attributes that name a live thing (a terminal, a landmark, an element to find): a picture of the screen keeps none. */
@@ -47,7 +49,7 @@ function pictureOf(region: HTMLElement, box: DOMRect): Picture | null {
   ghost.setAttribute("aria-hidden", "true");
   ghost.setAttribute("inert", "");
   ghost.dataset["leaving"] = "";
-  ghost.style.cssText += `;position:fixed;inset:auto;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;margin:0;z-index:40;pointer-events:none;`;
+  ghost.style.cssText += `;position:fixed;inset:auto;left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px;margin:0;pointer-events:none;`;
   return { ghost, scrolled };
 }
 
@@ -55,7 +57,8 @@ function pictureOf(region: HTMLElement, box: DOMRect): Picture | null {
  * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
-function play({ ghost, scrolled }: Picture, { keyframes, timing }: LeaveMotion): void {
+function play({ ghost, scrolled }: Picture, { keyframes, timing, under = false }: LeaveMotion): void {
+  ghost.style.zIndex = under ? "-1" : "40";
   document.body.append(ghost);
   const elements = inOrder(ghost);
   for (const [place, top, left] of scrolled) elements[place]?.scrollTo({ top, left, behavior: "instant" });

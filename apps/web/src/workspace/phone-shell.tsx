@@ -22,6 +22,7 @@ import { PhoneTerminal } from "./phone-terminal.tsx";
 import { RovingLists } from "./roving-lists.tsx";
 import { usePhoneActions, type SessionVerb } from "./use-app-actions.ts";
 import { useMachinesContext } from "./use-machines.ts";
+import { PushUnderlay } from "./push-underlay.tsx";
 import type { MachineIds } from "./tab-keys.ts";
 
 export interface PhoneShellProps {
@@ -134,7 +135,7 @@ export function PhoneShell(props: PhoneShellProps) {
   }
   if (terminal === undefined) {
     return (
-      <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
+      <PushUnderlay className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
         <header
           data-titlebar
           data-phone-top
@@ -190,7 +191,7 @@ export function PhoneShell(props: PhoneShellProps) {
           />
         ) : null}
         <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />
-      </div>
+      </PushUnderlay>
     );
   }
   return (
