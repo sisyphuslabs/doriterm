@@ -18,6 +18,15 @@ async function openInputCard(page: Page): Promise<void> {
   await expect(field(page)).toBeFocused();
 }
 
+/**
+ * Puts the keyboard down with its key and waits for the page to come to rest: the keys slide down to dock as it goes
+ * (#2875), and a press on them before they stop lands where they were (#3014).
+ */
+async function hideKeyboard(page: Page): Promise<void> {
+  await key(page, "Hide keyboard").click();
+  await atRest(page);
+}
+
 /** Types a Hangul syllable the way the phone's keyboard composes one: the input method owns it until it commits. */
 async function compose(page: Page, syllable: string): Promise<void> {
   await page.evaluate((text) => {
@@ -108,7 +117,7 @@ test("the field lives in the card above the keys bar, and stays when the keyboar
   expect((term?.y ?? 0) + (term?.height ?? 0)).toBeLessThanOrEqual((cardBox?.y ?? 0) + 1);
 
   // Putting the keyboard down keeps the bar and the open input card (#2499, #2778).
-  await key(page, "Hide keyboard").click();
+  await hideKeyboard(page);
   await expect(key(page, "Hide keyboard")).toHaveCount(0);
   await expect(keysBar(page)).toBeVisible();
   await expect(field(page)).toBeVisible();
@@ -177,7 +186,7 @@ test("a press held in the terminal while typing gives the keyboard back as it li
 }) => {
   const terminal = await openPhoneTerminal(page);
   await openInputCard(page);
-  await key(page, "Hide keyboard").click();
+  await hideKeyboard(page);
   await key(page, "Show keyboard").click();
   await expect(page.locator("[data-terminal] textarea")).toBeFocused();
   await expect(field(page)).toBeVisible();
@@ -203,7 +212,7 @@ test("another pointer lifting during a held press in the terminal leaves that pr
 }) => {
   const terminal = await openPhoneTerminal(page);
   await openInputCard(page);
-  await key(page, "Hide keyboard").click();
+  await hideKeyboard(page);
   await key(page, "Show keyboard").click();
   await expect(page.locator("[data-terminal] textarea")).toBeFocused();
   await expect(field(page)).toBeVisible();
@@ -235,7 +244,7 @@ test("what is typed in the field is still there after the keyboard closes and op
   await openInputCard(page);
   await page.keyboard.type("git commit -m 초안");
   // The card stays on screen with the keyboard down (#2499), holding what was typed.
-  await key(page, "Hide keyboard").click();
+  await hideKeyboard(page);
   await expect(key(page, "Hide keyboard")).toHaveCount(0);
   await expect(field(page)).toHaveValue("git commit -m 초안");
   await key(page, "Show keyboard").click();
