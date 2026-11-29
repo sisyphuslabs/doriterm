@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+## v0.1.28 - 2026-11-29
+
+### Terminal
+
+- A pane split off right after the first terminal opened is the focused pane, as it holds the keyboard: a pane key, a
+  pane action from the palette, or closing the palette no longer acts on the pane it was split from. (#2942)
+- Program resume is sturdier: opening Doriterm again right after the core stopped now brings resumable programs back
+  at once instead of on a later connect, a resume report ended by BEL at the full 4096-byte size is read, and a
+  report that repeats its `mac` is refused. (#3016)
+- New keys for the phone's key bar: Shift Tab, ^R (reverse search), ^D (end of input) and ^Z (suspend), and the arrow
+  pad is now a key you can move or remove in Settings > Keyboard like any other. (#3027)
+
+### Fonts, Korean text and the terminal
+
+- On a phone's Korean keyboard, the syllable still being typed is drawn only in its own cells at the cursor: the
+  syllable before it no longer shows through it, also while the keyboard's suggestion bar comes and goes or the
+  terminal resizes. (#3019)
+
+### Phone
+
+- Opening a terminal slides its screen in again, mirroring the Back that slides it off; pushed screens stay opaque while
+  they slide, so the list no longer shows through them. (#3025)
+- Back, sheets and the drawer start moving on the first frame and leave at an even pace, instead of holding still after
+  the tap and then whipping off. (#3025)
+- With Reduce Motion on, sheets and pushed screens cross-fade instead of appearing in one frame. (#3025)
+- The terminal's key bar is one bar: the input card and keyboard buttons stay put at its right end, and every other
+  key scrolls in one strip with a fade at the edges, instead of pages with dots. (#3027)
+- The default keys are ctrl, shift, tab, esc, the arrow pad, Shift Tab, ^C, ^R, ^D, ^Z, alt and ~ | / -, then Return,
+  Switch session and Paste. A bar you never changed takes the new order; a bar you changed keeps its order and gains
+  the arrow pad at its end. (#3027)
+- The arrow pad opens right above its key wherever the strip is scrolled, and closes when the strip scrolls. (#3027)
+- The terminal's header is one compact row (Back, the session's name and place, how it is connected, and its menu),
+  so the terminal shows more rows. (#3027)
+- The input card is one slim line with the mic and Send inside it; it grows as the text wraps, up to five lines. (#3027)
+- Settings slides in opaque over a still picture of the screen under it; the list no longer shows through it while it
+  slides. (#3030)
+
+### Web app
+
+- A paired or joined browser, installed app or phone no longer shows Join a mesh for a moment at launch before its
+  workspace: until the app has read what the device is joined to, it shows a quiet start screen instead. (#3023)
+
 ## v0.1.27 - 2026-11-29
 
 ### Terminal
