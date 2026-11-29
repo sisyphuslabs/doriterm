@@ -64,17 +64,22 @@ describe("WsLink over a real socket", () => {
     const server = serveWsLinks({ keepaliveIdleMs: 150 });
     try {
       const linked = server.nextLink();
-      const client = new WebSocket(`ws://127.0.0.1:${server.port}`);
+      const client = await rawWsClient(server.port);
       const link = await linked;
       const held = Promise.withResolvers<void>();
       link.onData(() => held.promise);
-      await new Promise((resolve) => client.addEventListener("open", resolve));
-      client.send(Uint8Array.of(1));
-      client.send(Uint8Array.of(2));
+      let closed = false;
+      link.onClose(() => {
+        closed = true;
+      });
+      // One write, so the second message is queued behind the held first one at once, however loaded the box is: the
+      // reads are held back from the start, not from whenever a second write happens to arrive.
+      client.sendBinaries([Uint8Array.of(1), Uint8Array.of(2)]);
+      // Time is the behaviour here: three idle deadlines pass while the host holds its reads back.
       await Bun.sleep(450);
-      expect(client.readyState).toBe(WebSocket.OPEN);
+      expect(closed).toBe(false);
       held.resolve();
-      client.close(1000);
+      client.socket.destroy();
     } finally {
       await server.stop();
     }
@@ -114,9 +119,14 @@ describe("WsLink over a real socket", () => {
       client.socket.resume();
       await backlog;
       const marker = Uint8Array.of(7, 7, 7);
+      // The marker's frame is the last the server sends: look only at the newest bytes, not every byte received again
+      // on each read (the backlog drained before it is far larger than any socket buffer).
+      const markerFrame = Uint8Array.of(0x82, marker.byteLength, ...marker).toHex();
+      let tail = "";
       const seen = Promise.withResolvers<void>();
-      client.socket.on("data", () => {
-        if (serverFrames(client.received()).some((frame) => frame.payload.toHex() === marker.toHex())) seen.resolve();
+      client.socket.on("data", (chunk: Buffer) => {
+        tail = (tail + chunk.toString("hex")).slice(-markerFrame.length * 2);
+        if (tail.endsWith(markerFrame)) seen.resolve();
       });
       await link.send(marker);
       await seen.promise;
