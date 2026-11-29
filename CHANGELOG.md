@@ -20,6 +20,12 @@
   syllable before it no longer shows through it, also while the keyboard's suggestion bar comes and goes or the
   terminal resizes. (#3019)
 
+### Workspace
+
+- Agents are listed in one order everywhere: Needs you, Done, Working, Idle, then an unreachable machine's. A finished
+  agent you have not looked at now sits right under Needs you in the sidebar, as it already did in the tab strip and
+  the command palette. (#3020)
+
 ### Phone
 
 - Opening a terminal slides its screen in again, mirroring the Back that slides it off; pushed screens stay opaque while
@@ -27,6 +33,8 @@
 - Back, sheets and the drawer start moving on the first frame and leave at an even pace, instead of holding still after
   the tap and then whipping off. (#3025)
 - With Reduce Motion on, sheets and pushed screens cross-fade instead of appearing in one frame. (#3025)
+- The Agents screen shows each agent as a card: its state, name and age, what it said last, and its space and machine.
+  An agent that needs you is outlined and says so. (#3020)
 - The terminal's key bar is one bar: the input card and keyboard buttons stay put at its right end, and every other
   key scrolls in one strip with a fade at the edges, instead of pages with dots. (#3027)
 - The default keys are ctrl, shift, tab, esc, the arrow pad, Shift Tab, ^C, ^R, ^D, ^Z, alt and ~ | / -, then Return,
