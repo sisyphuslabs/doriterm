@@ -35,7 +35,7 @@ function startHelper(name: string, state: string, parent: string): string {
 }
 
 const rowNamed = (scope: Locator, name: string) =>
-  rows(scope).filter({ has: scope.page().locator(`[data-floor="name"][title="${name}"]`) });
+  rows(scope).filter({ has: scope.page().locator(`:is([data-floor="name"], [data-card-name])[title="${name}"]`) });
 
 const foldOf = (scope: Locator, name: string) => rowNamed(scope, name).locator("..").locator("[data-agent-fold]");
 

@@ -5,10 +5,12 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { AgentItem } from "./agent-item.tsx";
 import { publishAgentOrder } from "./agent-order.ts";
 import { ancestorsOf, hiddenUnder } from "./agent-tree.ts";
+import { spaceOfAddress } from "./model.ts";
 import { filterAgentGroups } from "./sidebar-filter.ts";
 import { agentGroups, type AgentSort, foldAgentGroups } from "./sidebar-model.ts";
 import { RAIL_GROUP_GAP } from "./sidebar-split.tsx";
-import { useAgentSort, useFolded } from "./sidebar-prefs.ts";
+import { useAgentSort, useFolded, useSpaceColors } from "./sidebar-prefs.ts";
+import { useSpaceSelection } from "./space-selection.ts";
 import { useSteadyAgents } from "./steady-agents.ts";
 import { useTodoOf } from "./todo-progress.ts";
 import { useAgentPlaces } from "./use-agent-places.ts";
@@ -65,8 +67,9 @@ export function PhoneSortMenu({ terminals }: { readonly terminals: readonly Term
 }
 
 /**
- * The agents, first in the sidebar: Pinned, then Needs you, Working, Idle, Done and Offline with counts (or one group
- * per space), each its own list. On the rail the rows are glyphs and the group titles are left to their labels.
+ * The agents, first in the sidebar: Pinned, then Needs you, Done, Working, Idle and Offline with counts (or one group
+ * per space), each its own list. On the rail the rows are glyphs and the group titles are left to their labels; on the
+ * phone (no heading) each agent is a card (#3020).
  */
 export function AgentsGroup({
   terminals: listed,
@@ -80,6 +83,9 @@ export function AgentsGroup({
   const now = useNow();
   const [sort] = useAgentSort();
   const todoOf = useTodoOf();
+  // The phone's cards lead with their space's avatar, in the colour the spaces list gives it (#3020).
+  const { spaces } = useSpaceSelection();
+  const spaceColors = useSpaceColors(useMemo(() => spaces.map((space) => space.id), [spaces]));
   // A row's place follows its state, never its title, so it is read from the list as shaped.
   const places = useAgentPlaces(listed);
   // One element for the life of the list: a renamed row leaves the sort menu as drawn (#2607).
@@ -93,11 +99,18 @@ export function AgentsGroup({
         Object.assign({}, group, {
           agents: group.agents.map((agent) => {
             const todo = todoOf(agent.id);
-            return todo === undefined ? agent : Object.assign({}, agent, { todo });
+            const space = heading ? undefined : spaceOfAddress(spaces, agent.id);
+            const spaceColor = space === undefined ? undefined : spaceColors[space.id];
+            return Object.assign(
+              {},
+              agent,
+              todo === undefined ? {} : { todo },
+              space === undefined || spaceColor === undefined ? {} : { space: space.name, spaceColor },
+            );
           }),
         }),
       ),
-    [terminals, now, sort, places, todoOf],
+    [terminals, now, sort, places, todoOf, heading, spaces, spaceColors],
   );
   const all = useSteadyAgents(built);
   const { terminalsLoaded, machinesListed, entries } = useMachinesContext();
@@ -159,6 +172,7 @@ export function AgentsGroup({
                   compactBlocked={group.compactBlocked}
                   onOpen={open}
                   rail={rail}
+                  card={!heading}
                   doubleClickRenames={heading}
                   depthCap={depthCap}
                   disclosure={tree}

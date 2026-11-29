@@ -1,4 +1,5 @@
 import {
+  AgentCard,
   AgentFold,
   AgentRow,
   IconButton,
@@ -70,6 +71,8 @@ export interface AgentItemProps {
   readonly compactBlocked: boolean;
   readonly onOpen: (address: string) => void;
   readonly rail: boolean;
+  /** The phone's Agents screen: the agent as a card with its state, what it said and where it runs (#3020). */
+  readonly card: boolean;
   /** A double-click asks for a new name, as a space row's does (#2658); not on the phone, where a tap opens the agent. */
   readonly doubleClickRenames: boolean;
   readonly depthCap: number;
@@ -91,6 +94,7 @@ export const AgentItem = memo(function AgentItem({
   compactBlocked,
   onOpen,
   rail,
+  card,
   doubleClickRenames,
   depthCap,
   disclosure,
@@ -105,25 +109,22 @@ export const AgentItem = memo(function AgentItem({
 }: AgentItemProps) {
   const ask = useAskSession();
   const grab = useTerminalGrab();
-  const row = (
-    <AgentRow
-      agent={agent}
-      selected={selected}
-      compactBlocked={compactBlocked}
-      onSelect={onOpen}
-      rail={rail}
-      depthCap={depthCap}
-      disclosure={disclosure}
-      {...(parentName === undefined ? {} : { parentName })}
-      {...(doubleClickRenames ? { onDoubleClick: () => ask({ kind: "rename", address: agent.id }) } : {})}
-      {...(grab === null
-        ? {}
-        : {
-            onPointerDown: (event: PointerEvent<HTMLElement>) => grab.onPointerDown(event, agent.id, agent.name),
-            onClickCapture: grab.onClickCapture,
-          })}
-    />
-  );
+  const shared = {
+    agent,
+    selected,
+    onSelect: onOpen,
+    depthCap,
+    disclosure,
+    ...(parentName === undefined ? {} : { parentName }),
+    ...(doubleClickRenames ? { onDoubleClick: () => ask({ kind: "rename", address: agent.id }) } : {}),
+    ...(grab === null
+      ? {}
+      : {
+          onPointerDown: (event: PointerEvent<HTMLElement>) => grab.onPointerDown(event, agent.id, agent.name),
+          onClickCapture: grab.onClickCapture,
+        }),
+  };
+  const row = card ? <AgentCard {...shared} /> : <AgentRow {...shared} compactBlocked={compactBlocked} rail={rail} />;
   // The rail has no room for the hover actions or tree controls, but its right-click opens the same menu (#699).
   if (rail) return <RowWithActions row={row} actions={null} menu={<AgentMenuItems agent={agent} />} />;
   const leading =

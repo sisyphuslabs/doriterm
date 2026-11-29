@@ -398,9 +398,15 @@ export const SHOTS: readonly Shot[] = [
       treeShot = [grandchild, child, parent];
       await page.goto("/");
       const needsYou = page.getByRole("region", { name: "Needs you", exact: true });
-      await expect(needsYou.locator('[data-floor="name"][title="release"]')).toBeVisible({ timeout: 20_000 });
-      await expect(needsYou.locator('[data-floor="name"][title="migrate"]')).toBeVisible({ timeout: 20_000 });
-      await expect(needsYou.locator('[data-floor="name"][title="lint"]')).toBeVisible({ timeout: 20_000 });
+      await expect(needsYou.locator(':is([data-floor="name"], [data-card-name])[title="release"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(needsYou.locator(':is([data-floor="name"], [data-card-name])[title="migrate"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(needsYou.locator(':is([data-floor="name"], [data-card-name])[title="lint"]')).toBeVisible({
+        timeout: 20_000,
+      });
       await expect(needsYou.locator('[data-tree-guides][data-depth="2"]')).toHaveCount(1);
     },
     cleanup: () => {
@@ -420,10 +426,18 @@ export const SHOTS: readonly Shot[] = [
       iconShot = [claude, gemini, omo, plain];
       await page.goto("/");
       const working = page.getByRole("region", { name: "Working", exact: true });
-      await expect(working.locator('[data-floor="name"][title="claude-run"]')).toBeVisible({ timeout: 20_000 });
-      await expect(working.locator('[data-floor="name"][title="gemini-run"]')).toBeVisible({ timeout: 20_000 });
-      await expect(working.locator('[data-floor="name"][title="omo-run"]')).toBeVisible({ timeout: 20_000 });
-      await expect(working.locator('[data-floor="name"][title="plain-run"]')).toBeVisible({ timeout: 20_000 });
+      await expect(working.locator(':is([data-floor="name"], [data-card-name])[title="claude-run"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(working.locator(':is([data-floor="name"], [data-card-name])[title="gemini-run"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(working.locator(':is([data-floor="name"], [data-card-name])[title="omo-run"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(working.locator(':is([data-floor="name"], [data-card-name])[title="plain-run"]')).toBeVisible({
+        timeout: 20_000,
+      });
       await expect(working.getByRole("img", { name: "omo" })).toBeVisible();
       await expect(working.getByRole("img", { name: "Claude" })).toBeVisible();
       await expect(working.getByRole("img", { name: "Gemini" })).toBeVisible();

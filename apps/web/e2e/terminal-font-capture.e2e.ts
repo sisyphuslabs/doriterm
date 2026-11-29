@@ -44,7 +44,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       if (width === 390) {
         // Only the phone shell renders this container (phone-shell.tsx, ScrollArea slot="agents-list" -> data-slot), so the
         // wide sidebar's identical AgentRows can never satisfy the count (#527: they did, before the phone had mounted).
-        const agents = page.locator("[data-slot='agents-list'] button:has([data-floor='name']):has(time)");
+        const agents = page.locator(
+          "[data-slot='agents-list'] button:has(:is([data-floor='name'], [data-card-name])):has(time)",
+        );
         // Wait for the compact tier's own switch: the width apps/web/src/layout/width-tier.ts reads, which commits the
         // phone tree a frame or more after setViewportSize resolves (and after Close settings' history.back() lands). The old
         // isVisible() read the screen before that commit, skipped the click and left the phone on the terminal (#527).

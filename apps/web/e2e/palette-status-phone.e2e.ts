@@ -37,7 +37,8 @@ test("on a 320 px touch phone the palette shows All and the two most urgent stat
 
   await page.getByRole("button", { name: "Command palette" }).click();
   await expect(states(page).getByRole("button")).toHaveCount(3, { timeout: 15_000 });
-  await expect(states(page).getByRole("button", { name: /^Done / })).toHaveCount(0);
+  // Needs you then Done are the two most urgent (#3020), so Working gets no segment.
+  await expect(states(page).getByRole("button", { name: /^Working / })).toHaveCount(0);
   const frame = await dialog(page).boundingBox();
   expect(frame).not.toBeNull();
   const segments = await states(page)
