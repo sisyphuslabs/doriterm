@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## v0.1.27 - 2026-11-29
+
+### Terminal
+
+- Korean typed quickly in a remote terminal shows each syllable as soon as it is typed, as English letters already did:
+  a syllable the macOS input method finished after the next one had started used to wait for the remote machine's echo,
+  so typing stuttered on a slow or Wi-Fi link. (#3010)
+
+### Workspace
+
+- The icon rail never cuts a row in half at the divider or the footer: its lists show whole rows and scroll a row at a
+  time. (#3001)
+
+### Machine mesh
+
+- Only your own devices approve an AI agent's first connection or open an invite that admits without asking: an
+  assistant connected over MCP can no longer answer an agent's join, open a device invite, or write the approval and
+  invite documents. A device invite also ends a recent `mesh pair --auto` window. (#2993)
+
+### Settings
+
+- Settings keeps one size at every width: on a wide phone the section cards reach the same edges as the search field,
+  on an iPad in portrait the dialog fills the height instead of leaving the lower part of the screen empty, and the
+  search field draws its "e.g. theme" hint whole. (#3001)
+
 ## v0.1.26 - 2026-11-28
 
 ### Terminal
