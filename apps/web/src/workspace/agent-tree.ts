@@ -1,4 +1,4 @@
-import type { AgentStatus, AgentTreeGuide } from "@doriface/ui";
+import { statusRank, type AgentStatus, type AgentTreeGuide } from "@doriface/ui";
 import { BY_ADDRESS } from "./adoption.ts";
 import { agentStatus, type Session } from "./attention.ts";
 
@@ -7,15 +7,6 @@ import { agentStatus, type Session } from "./attention.ts";
  * a top-level row from here, so it is drawn rather than lost. The views draw fewer levels still (#2746).
  */
 export const MAX_TREE_DEPTH = 16;
-
-/** The sections' own order (Needs you, Working, Idle, Done, Offline): what a parent's urgency is ranked by. */
-export const STATUS_RANK: Readonly<Record<AgentStatus, number>> = {
-  blocked: 0,
-  working: 1,
-  idle: 2,
-  done: 3,
-  unknown: 4,
-};
 
 export interface TreeRow {
   readonly address: string;
@@ -145,7 +136,7 @@ export function agentTree(
       if (row === undefined || row.depth !== depth + 1 || row.cut) continue;
       const kid = urgency[below] ?? "unknown";
       const read = kid === "done" ? "idle" : kid;
-      if (read !== "unknown" && (best === "unknown" || STATUS_RANK[read] < STATUS_RANK[best])) best = read;
+      if (read !== "unknown" && (best === "unknown" || statusRank(read) < statusRank(best))) best = read;
     }
     urgency[index] = best;
   }
@@ -202,7 +193,7 @@ export function hiddenUnder(
     count += 1;
     if (status === "blocked") blocked += 1;
     const read = status === "done" ? "idle" : status;
-    if (read !== "unknown" && STATUS_RANK[read] < STATUS_RANK[urgency]) urgency = read;
+    if (read !== "unknown" && statusRank(read) < statusRank(urgency)) urgency = read;
   }
   return { count, blocked, urgency };
 }

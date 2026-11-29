@@ -1,7 +1,7 @@
 import type { Agent, AgentStatus, AvatarColor, Space } from "@doriface/ui";
-import { AVATAR_COLORS } from "@doriface/ui";
+import { AVATAR_COLORS, STATUS_ORDER, statusRank } from "@doriface/ui";
 import type { AgentPlaces } from "./agent-places.ts";
-import { agentTree, foldRows, STATUS_RANK, withShape } from "./agent-tree.ts";
+import { agentTree, foldRows, withShape } from "./agent-tree.ts";
 import { agentStatus } from "./attention.ts";
 import type { MachineEntry } from "./machines.ts";
 import { type Session, toAgent } from "./model.ts";
@@ -37,9 +37,9 @@ export interface AgentGroup {
 
 const STATUS_GROUPS = [
   { key: "blocked", title: "Needs you", tone: "text-status-blocked-text" },
+  { key: "done", title: "Done", tone: "text-status-done-text" },
   { key: "working", title: "Working", tone: "text-status-working-text" },
   { key: "idle", title: "Idle" },
-  { key: "done", title: "Done", tone: "text-status-done-text" },
   { key: "offline", title: "Offline" },
 ] as const;
 
@@ -89,10 +89,11 @@ function branches(terminals: readonly Session[], nowMs: number, places: AgentPla
   return found;
 }
 
-const rankOf = (branch: Branch): number => (branch.section === "offline" ? 4 : STATUS_RANK[branch.section]);
+const rankOf = (branch: Branch): number =>
+  branch.section === "offline" ? STATUS_ORDER.length : statusRank(branch.section);
 
 /**
- * The agents list, pinned agents first in their own group, then by status (Needs you, Working, Idle, Done, Offline)
+ * The agents list, pinned agents first in their own group, then by status in STATUS_ORDER (Needs you, Done, Working, Idle, Offline)
  * or by space (each space's agents most urgent first). Empty groups are left out. A row is listed by its `places` entry
  * where it has one (`placeAgents`), so a turn between Working and Idle moves it only once it has held (#1949).
  *

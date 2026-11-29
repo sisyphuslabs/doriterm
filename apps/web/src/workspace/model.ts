@@ -8,7 +8,7 @@ import {
   terminalSpaceName,
 } from "@doriface/protocol";
 import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
-import { hasAgentMark, type Agent, type AgentStatus, type Space } from "@doriface/ui";
+import { hasAgentMark, STATUS_ORDER, type Agent, type AgentStatus, type Space } from "@doriface/ui";
 import { spaceKey } from "../layout/view.ts";
 import { isOpeningName } from "../terminal/opening-attach.ts";
 import { agentKind, commandWords } from "./agent-kind.ts";
@@ -162,19 +162,22 @@ export function formatAge(sinceMs: number, nowMs: number): string {
 export function toAgent(terminal: Terminal, nowMs: number): Agent {
   const machine = machineOf(terminal.address);
   const said = terminal.status?.msg ?? terminal.status?.title;
-  const detail = said === undefined || said === "" ? terminalSpaceName(terminal) : said;
+  const space = terminalSpaceName(terminal);
+  const detail = said === undefined || said === "" ? space : said;
   const agent: Agent = {
     id: terminal.address,
     name: terminalTitle(terminal),
     status: agentStatus(terminal),
     detail,
+    space,
     age: formatAge(terminal.status_ms ?? terminal.created_ms, nowMs),
     kind: markKind(terminal),
   };
   return machine === undefined ? agent : Object.assign(agent, { machine });
 }
 
-const ATTENTION: readonly AgentStatus[] = ["blocked", "working", "done"];
+/** The states a space's row draws, most urgent first in STATUS_ORDER; an idle or unreachable space draws none. */
+const ATTENTION: readonly AgentStatus[] = STATUS_ORDER.filter((status) => status !== "idle" && status !== "unknown");
 
 const remoteRank = (machine: string | undefined): number => (machine === undefined ? 0 : 1);
 

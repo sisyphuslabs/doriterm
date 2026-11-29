@@ -29,12 +29,12 @@ describe("agentGroups", () => {
     terminal("t5", "working", { space: "web" }),
   ];
 
-  test("by status: Needs you, Working, Idle, Done, each with its count, empty groups left out", () => {
+  test("by status: Needs you, Done, Working, Idle, each with its count, empty groups left out (#3020)", () => {
     expect(titles(agentGroups(fleet, 0, "status"))).toEqual([
       ["Needs you", 1],
+      ["Done", 1],
       ["Working", 2],
       ["Idle", 1],
-      ["Done", 1],
     ]);
   });
 
@@ -77,7 +77,7 @@ describe("agentGroups", () => {
       ["api", 4],
       ["web", 1],
     ]);
-    expect(groups[0]?.agents.map((agent) => agent.status)).toEqual(["blocked", "working", "idle", "done"]);
+    expect(groups[0]?.agents.map((agent) => agent.status)).toEqual(["blocked", "done", "working", "idle"]);
   });
 });
 
@@ -140,8 +140,9 @@ describe("agentGroups: sub-agents (#2746)", () => {
   });
 
   test("a branch a done sub-agent brings to Idle counts the agent it is placed by, so a listed section never says 0 (#2881)", () => {
+    // A done parent outranks what its done sub-agent reads as (idle), so it stays in Done and both done rows count (#3020).
     const done = agentGroups([terminal("t1", "done"), child("t2", "t1", "done")], 0, "status");
-    expect(drawn(done)).toEqual([["Idle", 1, ["t1@0", "t2@1"]]]);
+    expect(drawn(done)).toEqual([["Done", 2, ["t1@0", "t2@1"]]]);
     const unreported = agentGroups([terminal("t1", undefined), child("t2", "t1", "done")], 0, "status");
     expect(drawn(unreported)).toEqual([["Idle", 1, ["t1@0", "t2@1"]]]);
   });

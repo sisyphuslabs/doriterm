@@ -65,8 +65,9 @@ export function PhoneSortMenu({ terminals }: { readonly terminals: readonly Term
 }
 
 /**
- * The agents, first in the sidebar: Pinned, then Needs you, Working, Idle, Done and Offline with counts (or one group
- * per space), each its own list. On the rail the rows are glyphs and the group titles are left to their labels.
+ * The agents, first in the sidebar: Pinned, then Needs you, Done, Working, Idle and Offline with counts (or one group
+ * per space), each its own list. On the rail the rows are glyphs and the group titles are left to their labels; on the
+ * phone (no heading) each agent is a card (#3020).
  */
 export function AgentsGroup({
   terminals: listed,
@@ -159,6 +160,7 @@ export function AgentsGroup({
                   compactBlocked={group.compactBlocked}
                   onOpen={open}
                   rail={rail}
+                  card={!heading}
                   doubleClickRenames={heading}
                   depthCap={depthCap}
                   disclosure={tree}

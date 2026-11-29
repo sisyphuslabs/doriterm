@@ -1,0 +1,114 @@
+// The agent panel in every state on the real surface (#3020): one state order everywhere (Needs you, Done, Working,
+// Idle) on the desktop sidebar, the tablet drawer and the phone list, and a card per state on the phone.
+// AGENT_PANEL_SHOTS=<dir> also writes each surface's panel, cropped, for the PR.
+import { devices, type Locator, type Page } from "@playwright/test";
+import { join } from "node:path";
+import { endAgent, startAgent } from "./agents.ts";
+import { expect, test } from "./fixtures.ts";
+
+const SPACE = "panel3020";
+/** One agent per state, named for what it is doing, started least urgent first so feed order cannot pass the test. */
+const AGENTS = [
+  { name: "resting", state: "idle", section: "Idle", said: "Waiting for the next task" },
+  { name: "building", state: "working", section: "Working", said: "Running the web test suite" },
+  { name: "finished", state: "done", section: "Done", said: "All 128 tests passed" },
+  { name: "deploying", state: "blocked", section: "Needs you", said: "Approve the production deploy?" },
+] as const;
+const ORDER = ["Needs you", "Done", "Working", "Idle"];
+const SHOTS = process.env["AGENT_PANEL_SHOTS"];
+
+test.use({ serviceWorkers: "block" });
+
+let started: string[] = [];
+test.beforeEach(() => {
+  started = AGENTS.map((agent) => startAgent("host", agent.name, `${agent.state}:msg=${btoa(agent.said)}`, SPACE));
+});
+test.afterEach(() => {
+  for (const address of started) endAgent("host", address);
+  started = [];
+});
+
+async function sectionOrder(list: Locator): Promise<string[]> {
+  const titles = await list.locator("section > header h2").allTextContents();
+  return titles.filter((title) => ORDER.includes(title));
+}
+
+async function expectPlaced(list: Locator) {
+  await Promise.all(
+    AGENTS.map((agent) =>
+      expect(
+        list
+          .getByRole("region", { name: agent.section, exact: true })
+          .getByRole("button", { name: new RegExp(`\\b${agent.name}\\b`) })
+          .first(),
+      ).toBeVisible({ timeout: 20_000 }),
+    ),
+  );
+  expect(await sectionOrder(list)).toEqual(ORDER);
+}
+
+/** A phone card as its state draws it: Needs you outlined with its chip, the others led by their glyph, three lines. */
+async function expectCard(list: Locator, agent: (typeof AGENTS)[number]) {
+  const card = list.locator(`[data-agent-card][data-status="${agent.state}"]`).filter({ hasText: agent.name });
+  await expect(card).toHaveCount(1);
+  await expect(card.locator("[data-card-said]")).toHaveText(agent.said);
+  await expect(card.locator("[data-card-where]")).toHaveText(SPACE);
+  const box = await card.boundingBox();
+  expect(box?.height ?? 0, `${agent.name}'s card is at least a 44 px target`).toBeGreaterThanOrEqual(44);
+  const chip = card.getByText("Needs you", { exact: true });
+  if (agent.state === "blocked") {
+    await expect(chip).toBeVisible();
+    await expect(card.getByRole("img", { name: "Needs you" })).toHaveCount(0);
+    return;
+  }
+  await expect(chip).toHaveCount(0);
+  const word = { done: "Done", working: "Working", idle: "Idle" }[agent.state];
+  await expect(card.getByRole("img", { name: word, exact: true })).toBeVisible();
+}
+
+async function shoot(page: Page, panel: Locator, name: string) {
+  if (SHOTS === undefined) return;
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => document.fonts.ready);
+  await panel.screenshot({ path: join(SHOTS, `${name}.png`), animations: "disabled" });
+}
+
+test.describe("desktop 1440", () => {
+  test.use({ viewport: { width: 1440, height: 1200 }, deviceScaleFactor: 2 });
+
+  test("the sidebar lists Needs you, Done, Working, Idle, each agent under its own state", async ({ page }) => {
+    await page.goto("/");
+    const agents = page.getByRole("complementary", { name: "Workspace" }).getByRole("region", { name: "Agents" });
+    await expectPlaced(agents);
+    await shoot(page, agents, "agent-panel-1440");
+  });
+});
+
+test.describe("tablet 820", () => {
+  test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true, deviceScaleFactor: 2 });
+
+  test("the drawer's agents list keeps the same order and rows", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Show sidebar" }).click();
+    const drawer = page.locator("[data-sidebar-drawer]");
+    const agents = drawer.getByRole("region", { name: "Agents" });
+    await expectPlaced(agents);
+    await expect(agents.locator("[data-agent-card]")).toHaveCount(0);
+    await shoot(page, agents, "agent-panel-820");
+  });
+});
+
+test.describe("phone 390", () => {
+  const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
+  test.use(phone);
+
+  test("a card per state: Needs you outlined with its chip, the others led by their glyph", async ({ page }) => {
+    await page.goto("/");
+    const list = page.getByRole("region", { name: "Agents" });
+    await expectPlaced(list);
+    await Promise.all(AGENTS.map((agent) => expectCard(list, agent)));
+    await shoot(page, page.locator("main"), "agent-panel-390");
+    await list.locator("[data-agent-card]").filter({ hasText: "deploying" }).click();
+    await expect(page.getByRole("button", { name: "Back to agents" })).toBeVisible({ timeout: 15_000 });
+  });
+});

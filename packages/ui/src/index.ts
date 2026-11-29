@@ -5,15 +5,14 @@ export { INDICATOR_MIN_MS, INDICATOR_TIMING, useShownAfter } from "./lib/use-sho
 export { AgentFold, type AgentFoldProps } from "./components/agent-fold.tsx";
 export { AgentMark, type AgentMarkProps } from "./components/agent-mark.tsx";
 export { AGENT_MARKS, hasAgentMark, type AgentMarkEntry } from "./components/agent-marks.ts";
+export { AgentCard, type AgentCardProps } from "./components/agent-card.tsx";
+export { AgentRow, type Agent, type AgentRowProps } from "./components/agent-row.tsx";
 export {
   AGENT_TREE_DISCLOSURE_PX,
   AGENT_TREE_GUIDE_PX,
-  AgentRow,
   agentRowLead,
-  type Agent,
-  type AgentRowProps,
   type AgentTreeGuide,
-} from "./components/agent-row.tsx";
+} from "./components/agent-tree-guides.tsx";
 export {
   ApprovalBanner,
   approvalAnnouncement,
@@ -115,6 +114,8 @@ export { SidebarFooter, SidebarFooterItem, type SidebarFooterItemProps } from ".
 export { Spinner, DelayedSpinner, type SpinnerProps } from "./components/spinner.tsx";
 export {
   STATUS_LABEL,
+  STATUS_ORDER,
+  statusRank,
   StatusChip,
   StatusIndicator,
   type AgentStatus,

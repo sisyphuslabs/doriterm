@@ -4,15 +4,13 @@ import { ACTION_BY_ID } from "../keys/actions.ts";
 import type { Keymap } from "../keys/defaults.ts";
 import { triggersFor } from "../keys/keymap.ts";
 import { triggerKeys, type Platform } from "../keys/trigger.ts";
-import type { AgentStatus } from "@doriface/ui";
+import { statusRank } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type ListedSpace, machineOf, spaceOfAddress, terminalTitle } from "./model.ts";
 import { agentWhere } from "./palette-where.ts";
 import type { ShellAction } from "./shell-actions.ts";
 
 const AGENT = "agent:";
-/** The palette leads with the agent that needs you, as the sidebar sections do. */
-const URGENCY: Readonly<Record<AgentStatus, number>> = { blocked: 0, done: 1, working: 2, idle: 3, unknown: 4 };
 const HOST = "host:";
 /** The palette's General group: the app's own help and settings, after the hosts. */
 const GENERAL: ReadonlySet<string> = new Set(["app.help", "app.settings"]);
@@ -46,7 +44,8 @@ function command(source: PaletteSource, { id, unavailable }: ShellAction, group:
 export function paletteCommands(source: PaletteSource): Command[] {
   const agents = source.terminals
     .filter((terminal) => terminal.state === "live")
-    .toSorted((a, b) => URGENCY[agentStatus(a)] - URGENCY[agentStatus(b)])
+    // The palette leads with the agent that needs you, in the sidebar sections' order.
+    .toSorted((a, b) => statusRank(agentStatus(a)) - statusRank(agentStatus(b)))
     .map((terminal): Command => {
       const machine = machineOf(terminal.address);
       const id = `${AGENT}${terminal.address}`;
