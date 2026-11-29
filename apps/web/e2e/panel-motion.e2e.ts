@@ -19,13 +19,13 @@ test.describe("an iPad in portrait (medium)", () => {
     await ready(page);
     const opening = await inserted(page, "[data-sidebar-drawer]");
     await page.getByRole("button", { name: "Show sidebar" }).click();
-    expect((await opening()).motions).toContainEqual({ what: "transform", duration: 320 });
+    expect((await opening()).motions).toContainEqual({ what: "transform", duration: MOTION.push.duration });
     await expect(page.locator("[data-sidebar-drawer]")).toBeVisible();
 
     const closing = await inserted(page, "[data-leaving]:has(*)");
     await page.keyboard.press("Escape");
     const picture = await closing();
-    expect(picture.motions).toEqual([{ what: "transform", duration: 200 }]);
+    expect(picture.motions).toEqual([{ what: "transform", duration: MOTION.sheetOut.duration }]);
     expect(picture.opacity).toBe("1");
     await expect(page.locator("[data-sidebar-drawer]")).toHaveCount(0);
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
@@ -67,7 +67,7 @@ test.describe("a desktop", () => {
 
     const closing = await inserted(page, "[data-leaving]:has(*)");
     await page.keyboard.press("Escape");
-    expect((await closing()).motions).toEqual([{ what: "opacity,transform", duration: 200 }]);
+    expect((await closing()).motions).toEqual([{ what: "opacity,transform", duration: MOTION.sheetOut.duration }]);
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
   });
 
@@ -102,11 +102,11 @@ test.describe("a touch phone", () => {
     const underlay = await inserted(page, "[data-leaving]");
     await page.getByRole("link", { name: "Settings" }).click();
     // Opaque: a push that also faded would show the list through the screen mid-slide.
-    expect((await opening()).motions).toEqual([{ what: "transform", duration: 320 }]);
+    expect((await opening()).motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
     // The workspace hides at once (#879); a still picture of the list lies under the sheet for the push.
     const list = await underlay();
     expect(list.firstInBody).toBe(true);
-    expect(list.motions).toEqual([{ what: "transform", duration: 320 }]);
+    expect(list.motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
     await expect(page.locator("[data-workspace] h1")).toBeHidden();
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
 
@@ -135,11 +135,11 @@ test.describe("a touch phone", () => {
     const opening = await inserted(page, ".motion-push");
     const underlay = await inserted(page, "[data-leaving]");
     await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
-    expect((await opening()).motions).toEqual([{ what: "transform", duration: 320 }]);
+    expect((await opening()).motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
     // The list stays still under the arriving screen for the push, so it never slides over an empty page.
     const list = await underlay();
     expect(list.firstInBody).toBe(true);
-    expect(list.motions).toEqual([{ what: "transform", duration: 320 }]);
+    expect(list.motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
   });
 

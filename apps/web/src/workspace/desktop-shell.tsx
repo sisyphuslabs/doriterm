@@ -21,6 +21,7 @@ import { useTabRename } from "./tab-rename.tsx";
 import { DesktopStatusBar } from "./desktop-status-bar.tsx";
 import { SessionMenu } from "./session-menu.tsx";
 import { Sidebar } from "./sidebar.tsx";
+import { useSidebarSlide } from "./use-sidebar-slide.ts";
 import { SidebarDrawer } from "./sidebar-drawer.tsx";
 import { sidebarFilter } from "./sidebar-filter-field.tsx";
 import { SkipLinks } from "./skip-links.tsx";
@@ -106,6 +107,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const railed = medium || rail;
   const shown = medium || sidebar;
   const [drawer, setDrawer] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!medium) setDrawer(false);
   }, [medium]);
@@ -282,6 +284,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const divider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
 
   const toggleExpanded = medium ? drawer : sidebar;
+  useSidebarSlide(shown, !medium, content);
 
   return (
     // --titlebar-leading: where a titlebar row's own content starts, past the window buttons, the sidebar toggle and
@@ -355,7 +358,7 @@ export function DesktopShell(props: DesktopShellProps) {
             onClick={toggleSidebar}
           />
         </div>
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <WorkspaceTabBar
             layout={layout}
             tabs={tabList}

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { agentRow, endAgent, startShell } from "./agents.ts";
 import { expect, openNewTerminal, test, pressNewTab } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
@@ -221,19 +222,56 @@ test("moving a tab is not an arrival: a drag, a keyboard move and a menu move st
   await expect.poll(() => arrivals(page)).toContain("div:opacity");
 });
 
-test("showing the sidebar fades it in without moving it", async ({ page }) => {
+test("showing the sidebar slides it in from the leading edge with the content, iPadOS-style (#3032)", async ({
+  page,
+}) => {
   await page.goto("/");
   await openNewTerminal(page);
   await expect.poll(() => page.locator(":root").getAttribute("data-ready")).toBe("");
   await page.getByRole("button", { name: "Hide sidebar" }).click();
+  await atRest(page);
   const frames = sample(page, SIDEBAR);
   await page.getByRole("button", { name: "Show sidebar" }).click();
   const seen = await frames;
-  expect(Math.min(...seen.map((frame) => frame.opacity))).toBeLessThan(0.5);
-  // At rest after the transition ended (the sampler waits for it): a computed opacity can land a hair under 1.
-  expect(seen.at(-1)?.opacity).toBeCloseTo(1, 2);
-  expect(seen.every((frame) => frame.transform === "none")).toBe(true);
+  // It slides rather than fades: some frames are translated, none is faded out.
+  expect(seen.some((frame) => frame.transform !== "none")).toBe(true);
+  expect(Math.min(...seen.map((frame) => frame.opacity))).toBeGreaterThan(0.99);
+  expect(seen.at(-1)?.transform).toBe("none");
 });
+
+for (const reduced of [false, true]) {
+  test(`hiding and showing the sidebar resizes the terminal once each way${reduced ? " under reduced motion" : ""}`, async ({
+    page,
+  }) => {
+    if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await openNewTerminal(page);
+    await expect.poll(() => page.locator(":root").getAttribute("data-ready")).toBe("");
+    await atRest(page);
+    const sizes = (): Promise<number> =>
+      page.evaluate(() => {
+        const terminal = document.querySelector("[data-terminal]");
+        if (terminal === null) throw new Error("no terminal");
+        let changes = -1;
+        let width = -1;
+        new ResizeObserver(([entry]) => {
+          const next = Math.round(entry?.contentRect.width ?? 0);
+          if (next !== width) changes += 1;
+          width = next;
+          Reflect.set(window, "__sizes", changes);
+        }).observe(terminal);
+        return 0;
+      });
+    const count = (): Promise<number> => page.evaluate(() => Number(Reflect.get(window, "__sizes") ?? 0));
+    await sizes();
+    await page.getByRole("button", { name: "Hide sidebar" }).click();
+    await atRest(page);
+    expect(await count()).toBe(1);
+    await page.getByRole("button", { name: "Show sidebar" }).click();
+    await atRest(page);
+    expect(await count()).toBe(2);
+  });
+}
 
 test("a new tab scales and fades in, and settles at rest", async ({ page }) => {
   await page.goto("/");

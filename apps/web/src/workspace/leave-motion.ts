@@ -22,6 +22,8 @@ const IDENTITY = [
   "data-sidebar-drawer",
   "data-settings-sheet",
   "data-settings-dialog",
+  // A picture never drags the desktop window: the live titlebar under it keeps its own drag and no-drag regions.
+  "data-titlebar",
 ] as const;
 
 /** A picture of a region, and where each of its scrolled elements stood: a copy of the DOM keeps no scroll offsets. */

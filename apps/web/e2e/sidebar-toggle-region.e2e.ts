@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 
 /**
@@ -68,6 +69,8 @@ test("the toggle takes a click with the sidebar open, hidden and a rail, and the
 
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await expect(sidebar(page)).toBeHidden();
+  // The content slides over as the sidebar leaves (#3032): the regions are read once it has settled.
+  await atRest(page);
   const hidden = await toggleCentre(page);
   expect(await regionAt(page, hidden.x, hidden.y), "the toggle, sidebar hidden").toBe("no-drag");
   expect(await regionAt(page, EMPTY_STRETCH.x, EMPTY_STRETCH.y), "the strip, sidebar hidden").toBe("drag");
@@ -75,6 +78,7 @@ test("the toggle takes a click with the sidebar open, hidden and a rail, and the
 
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await expect(sidebar(page)).toBeVisible();
+  await atRest(page);
 
   const separator = page.getByRole("separator", { name: "Resize sidebar" });
   await separator.focus();

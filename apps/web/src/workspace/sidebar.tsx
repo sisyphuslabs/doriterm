@@ -2,6 +2,7 @@ import type { Terminal } from "@doriface/protocol";
 import { IconButton, SidebarFooter, SidebarFooterItem, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { PanelLeftOpen, Plus, Search, Settings } from "lucide-react";
+import { MOTION } from "@doriface/ui";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useAppearance } from "../appearance/appearance.ts";
 import { RegionBoundary } from "../crash/region-boundary.tsx";
@@ -15,6 +16,13 @@ import { SidebarEdge } from "./sidebar-edge.tsx";
 import { SidebarFilterField, useSidebarFilter } from "./sidebar-filter-field.tsx";
 import { RAIL_STEP } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
+import { useLeaveMotion } from "./leave-motion.ts";
+import { currentWidthTier } from "../layout/width-tier.ts";
+
+/** Hidden by its toggle on a wide screen (no sidebar left, not a tier change): it slides out, iPadOS-style (#3032). */
+const hiddenByToggle = (): boolean =>
+  currentWidthTier() === "wide" && document.querySelector('aside[aria-label="Workspace"]') === null;
+const SLIDE_OUT = { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: MOTION.push };
 
 export interface SidebarProps {
   readonly terminals: readonly Terminal[];
@@ -52,6 +60,7 @@ export function Sidebar({
   const query = rail ? "" : filter.query;
   const [dragging, setDragging] = useState(false);
   const aside = useRef<HTMLElement | null>(null);
+  useLeaveMotion(aside, SLIDE_OUT, () => !drawer && hiddenByToggle());
   const [railPx, setRailPx] = useState(RAIL_PX);
   useLayoutEffect(() => {
     if (rail && aside.current !== null) setRailPx(Math.round(aside.current.getBoundingClientRect().width));
