@@ -21,15 +21,15 @@ export interface InputBoxProps {
 /** Unsent lines by terminal, kept for this page's life: closing the keyboard unmounts the field, not the draft. */
 const drafts = new Map<string, string>();
 
-/** The tallest the field grows as it wraps, about four lines; past that it scrolls. */
-const MAX_HEIGHT_PX = 112;
+/** The tallest the field grows as it wraps: five 22 px lines and its padding; past that it scrolls inside. */
+const MAX_HEIGHT_PX = 5 * 22 + 20;
 
 /**
  * The phone's line into the terminal (#666): a text field takes what is typed, so the phone's own keyboard does the
  * input method, autocorrect and Hangul composition in a real field, and Send writes the line and presses Return. The
  * field sends nothing before Send, which is the difference from typing in the terminal itself; Enter only starts a new
  * line (#2766). It wraps and grows, so the whole draft is in view while it is written (#949). On the phone it lives in
- * the input card over the keys row, which its toggle opens (#2778).
+ * the input card over the keys row, which its toggle opens (#2778): one slim line with the mic and Send inline.
  */
 export function InputBox({ onSend, draftKey, fieldRef, accessory, className, style }: InputBoxProps) {
   const [text, setTextState] = useState(() => drafts.get(draftKey) ?? "");
@@ -42,7 +42,7 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
     setTextState(next);
   };
   const active = focused || text !== "";
-  // The field in use is as tall as its wrapped text, up to MAX_HEIGHT_PX; an idle field keeps its pill height (h-11).
+  // The field in use is as tall as its wrapped text, up to MAX_HEIGHT_PX; an idle field keeps its one-line height.
   useLayoutEffect(() => {
     const element = field.current;
     if (element === null) return;
@@ -69,12 +69,17 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
     onSend(line);
     setText("");
   };
-  // As the Herdr app's card: the field takes the whole width, and under it the mic and Enter sit at the end. The rows and
-  // the two buttons keep the 0.5rem the phone chrome leaves between two pressable controls (#1506).
+  // One slim line, as a phone's message field: the pill holds the field, then the mic and Send inline at its end, so the
+  // card is one 44 px row over the keys until the text wraps. The icons sit on the last line as the field grows.
   return (
-    <div className={cn("flex flex-col gap-2 px-1.5 py-1", className)} style={style}>
-      {/* A row of its own, so the field's height is its cross size: the pill's h-11, or what the wrap sets. */}
-      <div className="flex items-end">
+    <div className={cn("px-1.5 py-1", className)} style={style}>
+      <div
+        className={cn(
+          "flex min-h-11 items-end gap-0.5 border border-input bg-chrome/95 pr-1 shadow-lg backdrop-blur-md",
+          "focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-solid focus-within:outline-ring",
+          active ? "rounded-[1.375rem]" : "rounded-full",
+        )}
+      >
         <textarea
           ref={(node) => {
             field.current = node;
@@ -100,33 +105,30 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
           onCompositionEnd={() => {
             composing.current = false;
           }}
-          className={cn(
-            "min-h-11 min-w-0 flex-1 resize-none border border-input bg-chrome/95 px-3.5 font-mono text-base leading-6 wrap-break-word whitespace-pre-wrap text-foreground",
-            "shadow-lg outline-none backdrop-blur-md placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
-            // The idle pill fits its one line exactly: py-2.5 leaves the 24 px line 2 px taller than the h-11 pill's
-            // content box, and a scrollable textarea draws a scrollbar bar inside it (#2670).
-            active ? "rounded-[1.375rem] py-2.5" : "h-11 rounded-full py-2",
-          )}
+          // py-2.5 around the 24 px line makes the idle pill's 42 px content box exactly one line, so no scrollbar shows (#2670).
+          className="h-[2.625rem] min-w-0 flex-1 resize-none bg-transparent py-2.5 pl-3.5 font-mono text-base leading-[1.375rem] wrap-break-word whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground"
           placeholder="Type"
         />
-      </div>
-      <div data-slot="input-actions" className="flex items-center justify-end gap-2">
         {/* As Send: a press here keeps the field's focus, so the keyboard stays up and the card does not move under the
-            finger before the press ends (the mic's tap was lost to that move). */}
-        <span className="contents" onMouseDown={(event) => event.preventDefault()}>
-          {accessory}
-        </span>
-        <Button
-          type="button"
-          variant="primary"
-          aria-label="Send"
-          // A press that moved focus to this button would put the phone's keyboard down mid-sentence.
+            finger before the press ends (the mic's tap was lost to that move). Inline, the mic takes the small size. */}
+        <span
+          data-slot="input-actions"
+          className="flex shrink-0 items-center gap-0.5 pb-px [&_button]:size-10 [&_button]:min-w-10"
           onMouseDown={(event) => event.preventDefault()}
-          onClick={send}
-          className="size-11 shrink-0 rounded-full p-0"
         >
-          <CornerDownLeft aria-hidden className="size-5" />
-        </Button>
+          {accessory}
+          <Button
+            type="button"
+            variant="primary"
+            aria-label="Send"
+            // A press that moved focus to this button would put the phone's keyboard down mid-sentence.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={send}
+            className="size-8 shrink-0 rounded-full p-0 [&_svg:not([data-slot=spinner])]:size-4"
+          >
+            <CornerDownLeft aria-hidden />
+          </Button>
+        </span>
       </div>
     </div>
   );
