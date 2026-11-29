@@ -58,8 +58,11 @@ function pictureOf(region: HTMLElement, box: DOMRect): Picture | null {
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
 function play({ ghost, scrolled }: Picture, { keyframes, timing, under = false }: LeaveMotion): void {
-  ghost.style.zIndex = under ? "-1" : "40";
-  document.body.append(ghost);
+  // Under: first in the body, so the page's later positioned layers (the arriving screen, transformed while it slides)
+  // paint over it while it still paints over every background. Over: last, above everything.
+  ghost.style.zIndex = under ? "0" : "40";
+  if (under) document.body.prepend(ghost);
+  else document.body.append(ghost);
   const elements = inOrder(ghost);
   for (const [place, top, left] of scrolled) elements[place]?.scrollTo({ top, left, behavior: "instant" });
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });
