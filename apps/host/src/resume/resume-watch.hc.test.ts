@@ -65,6 +65,8 @@ function until(dir: string, check: () => boolean, ms = 4_500): Promise<void> {
     if (check()) done.resolve();
   });
   const timer = setTimeout(() => done.reject(new Error(`not reached in ${ms} ms: ${check.toString()}`)), ms);
+  // A change between the first look and the watch starting fires no event: look again now the watch is on.
+  if (check()) done.resolve();
   return done.promise.finally(() => {
     clearTimeout(timer);
     watcher.close();
@@ -184,8 +186,14 @@ describe.skipIf(process.platform === "win32")("resumeWatch with a real core", ()
     await watcher.instance.ensure();
     const connection = await HcConnection.open(spawnHcLink(core));
     const out = join(scratch, "kept.txt");
-    // The program is the terminal's first process, so neither its start nor its resume waits on a typed line.
-    const shell = await tokenedShell(connection, watcher, "opened-resume4", [WRAP, RECORDER, out]);
+    // The program is the terminal's first process, so neither its start nor its resume waits on a typed line. It starts
+    // the moment the run answers, before the host watches its output, so it waits on a FIFO and becomes the wrapper (the
+    // same pid: still the first process) only once the test knows the watch is there: a report before it is lost.
+    const watched = join(scratch, "core-stop-watched");
+    expect(await Bun.spawn(["mkfifo", watched]).exited).toBe(0);
+    const gate = `read line < ${watched}; exec "$0" "$@"`;
+    const shell = await tokenedShell(connection, watcher, "opened-resume4", ["sh", "-c", gate, WRAP, RECORDER, out]);
+    await writeFile(watched, "watched\n");
     await until(watcher.stateDir, () => watcher.store().entry(shell.address)?.record !== undefined);
     await until(scratch, () => existsSync(out));
     rmSync(out);
