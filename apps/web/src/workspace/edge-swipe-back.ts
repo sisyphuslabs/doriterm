@@ -11,6 +11,11 @@ const CLAIM = 10;
 const PARALLAX = 0.3;
 /** A release faster than this (CSS px per second) decides by its direction, whatever the distance. */
 const FLICK = 500;
+/**
+ * A swipe moves at once: a finger held this long before it moves sideways is a long-press (a selection in the first
+ * columns, #1368), and stays the program's.
+ */
+const HOLD = 250;
 /** The window the release velocity is measured over, in ms. */
 const WINDOW = 100;
 
@@ -83,6 +88,12 @@ function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () =>
     return;
   }
   const timing = springTiming(SPRING.screen, Math.max(0, velocity) / Math.max(1, width - x));
+  // Back mounts the real screen under the pictures; the one underneath goes over the page (just under the leaving one) so
+  // the real screen's positioned rows never show through it before it lands.
+  if (under !== null) {
+    under.style.zIndex = "39";
+    document.body.append(under);
+  }
   const picture = pictureOf(screen);
   if (picture !== null) {
     const ghost = layDown(picture, false);
@@ -97,7 +108,7 @@ function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () =>
  * Back by swiping from the leading edge of a pushed phone screen (DESIGN.md 6, Edge swipe), as an iOS app does: the
  * screen follows the finger with the screen underneath sliding in after it; a release past half way, or a flick, goes
  * back at the finger's speed, else the screen springs back. Once claimed, the swipe is the screen's own: the program
- * under the finger sees its touch cancelled. Touch screens only; under reduced motion it still follows the finger and
+ * under the finger sees its touch cancelled; a finger held still first is a long-press and stays the program's. Touch screens only; under reduced motion it still follows the finger and
  * settles without travel.
  */
 export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement | null>, back: () => void): void {
@@ -130,7 +141,8 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
       if (swipe === null || cancelling || touch === undefined) return;
       const [dx, dy] = [touch.clientX - swipe.x0, touch.clientY - swipe.y0];
       if (!swipe.claimed) {
-        if (Math.abs(dy) > CLAIM && Math.abs(dy) >= dx) swipe = null;
+        const held = event.timeStamp - (swipe.samples[0]?.t ?? event.timeStamp) > HOLD;
+        if (held || (Math.abs(dy) > CLAIM && Math.abs(dy) >= dx)) swipe = null;
         if (swipe === null || dx < CLAIM || dx < Math.abs(dy) * 1.2) return;
         swipe.claimed = true;
         cancelling = true;

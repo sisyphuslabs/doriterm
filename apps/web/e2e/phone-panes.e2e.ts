@@ -33,6 +33,8 @@ async function openSplit(page: Page, names: readonly string[]): Promise<string[]
 
 const half = (page: Page, address: string) => page.locator(`[data-split-half="${address}"]`);
 const box = async (page: Page, address: string) => {
+  // A half is measured where it settles: the split tab's screen is pushed in on a spring (DESIGN.md 6, Push).
+  await atRest(page);
   const found = await half(page, address).boundingBox();
   if (found === null) throw new Error(`no half for ${address}`);
   return found;
