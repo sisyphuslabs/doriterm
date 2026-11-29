@@ -64,7 +64,7 @@ async function expectCard(list: Locator, agent: (typeof AGENTS)[number]) {
     .filter({ hasText: SPACE });
   await expect(card).toHaveCount(1);
   await expect(card.locator("[data-card-said]")).toHaveText(agent.said);
-  await expect(card.locator("[data-card-where]")).toHaveText(SPACE);
+  await expect(card.locator("[data-card-where]").getByTitle(SPACE, { exact: true })).toHaveText(SPACE);
   const box = await card.boundingBox();
   expect(box?.height ?? 0, `${agent.name}'s card is at least a 44 px target`).toBeGreaterThanOrEqual(44);
   const chip = card.getByText("Needs you", { exact: true });

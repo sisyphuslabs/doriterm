@@ -61,13 +61,14 @@ describe("AgentCard: one card per state on the phone (#3020)", () => {
     const markup = card("working", { machine: "build-box" });
     expect(textOf(markup, "<time")).toBe("3m");
     expect(textOf(markup, "data-card-said")).toBe("Approve the production deploy");
-    expect(textOf(markup, "data-card-where")).toBe("website · build-box");
+    expect(markup).toMatch(/data-card-where[\s\S]*title="website"[\s\S]*title="build-box"/);
   });
 
   test("with nothing said the detail is the space's name, drawn once, and an age under a minute is not drawn", () => {
     const markup = card("idle", { detail: "website", age: "<1m" });
     expect(textOf(markup, "data-card-said")).toBeNull();
-    expect(textOf(markup, "data-card-where")).toBe("website");
+    expect(markup).toMatch(/data-card-where[\s\S]*title="website"/);
+    expect(markup).not.toContain(">·<");
     expect(markup).not.toContain("<time");
   });
 

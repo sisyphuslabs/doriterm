@@ -54,7 +54,7 @@ export function AgentCard({
   const quiet = (agent.status === "idle" || agent.status === "unknown") && !selected;
   // With nothing said, the detail is the space's name, which the last line already says.
   const said = agent.detail === undefined || agent.detail === agent.space ? undefined : agent.detail;
-  const where = [agent.space, agent.machine].filter((part) => part !== undefined && part !== "").join(" · ");
+  const where = [agent.space, agent.machine].filter((part): part is string => part !== undefined && part !== "");
   return (
     <button
       {...props}
@@ -113,9 +113,17 @@ export function AgentCard({
               {said}
             </span>
           )}
-          {where === "" ? null : (
-            <span data-card-where title={where} className="min-w-0 truncate text-xs text-muted-foreground">
-              {where}
+          {where.length === 0 ? null : (
+            // Each part keeps its own tooltip and gives way on its own, the machine first, as on the desktop row.
+            <span data-card-where className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+              {where.map((part, index) => (
+                <span key={part} className={cn("flex min-w-0 items-center gap-1", index > 0 && "shrink-2")}>
+                  {index > 0 ? <span aria-hidden>·</span> : null}
+                  <span title={part} className="min-w-0 truncate">
+                    {part}
+                  </span>
+                </span>
+              ))}
             </span>
           )}
         </span>
