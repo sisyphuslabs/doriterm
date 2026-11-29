@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { agentRow, endAgent, startShell } from "./agents.ts";
 import { seedSpaces } from "./layout-doc.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import {
   expectTouchTargets,
@@ -26,6 +27,8 @@ async function openDown(page: Page, width: number) {
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
   const terminal = page.locator("[data-terminal]");
   await expect(terminal).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
   return terminal;
 }
 

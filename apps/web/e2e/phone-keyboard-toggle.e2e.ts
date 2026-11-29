@@ -1,5 +1,6 @@
 import { devices, type Page } from "@playwright/test";
 import { endAgent, startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { fakeSoftKeyboard, key, keysBar, openShortcutPacks, showKeyboard } from "./phone-key-bar.ts";
@@ -15,6 +16,8 @@ async function openTerminal(page: Page) {
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
   const terminal = page.locator("[data-terminal]");
   await expect(terminal).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
   return { input: page.locator("[data-terminal] textarea") };
 }
 

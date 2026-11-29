@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
 
@@ -90,6 +91,8 @@ test("at 390 the keys are one panel with the keyboard down and up: the same stru
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
   const terminal = page.locator("[data-terminal]");
   await expect(terminal).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
 
   // Down: the panel sits under the terminal, on the screen's bottom (no tabs bar, #2879), its toggle raising the keyboard.
   await expect(keysBar(page).getByRole("button", { name: "Show keyboard", exact: true })).toBeVisible();
