@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -46,6 +47,8 @@ test("a split tab opens as split focus: both terminals stacked, one tap moves th
   await expect(page.locator("[data-terminal]:visible")).toHaveCount(2, { timeout: 20_000 });
   await expect(half(page, top)).toHaveAttribute("data-focused", "true");
   await expect(half(page, bottom)).toHaveAttribute("data-focused", "false");
+  // The split slides in like any terminal screen (#3024): its halves are measured once it has landed.
+  await atRest(page);
   const [upper, lower] = [await box(page, top), await box(page, bottom)];
   expect(upper.y + upper.height).toBeLessThanOrEqual(lower.y);
   expect(Math.abs(upper.x - lower.x)).toBeLessThan(1);
@@ -70,6 +73,7 @@ test("in landscape the halves sit side by side", async ({ page }) => {
   const [left, right] = await openSplit(page, ["beside-left", "beside-right"]);
   if (left === undefined || right === undefined) throw new Error("two shells");
   await expect(page.locator("[data-split-focus='beside']")).toBeVisible({ timeout: 20_000 });
+  await atRest(page);
   const [one, two] = [await box(page, left), await box(page, right)];
   expect(one.x + one.width).toBeLessThanOrEqual(two.x);
   expect(Math.abs(one.y - two.y)).toBeLessThan(1);
