@@ -18,11 +18,12 @@ const BAR_KEYS = [
   "Shift",
   "Tab",
   "Escape",
-  "Arrow left",
-  "Arrow up",
-  "Arrow down",
-  "Arrow right",
   "Arrow keys",
+  "Shift Tab",
+  "Control C",
+  "Control R",
+  "Control D",
+  "Control Z",
   "Paste",
   "Switch session",
   "Return",
@@ -30,21 +31,23 @@ const BAR_KEYS = [
   "Type in a field",
 ];
 const PAD_KEYS = ["Delete", "Up arrow", "Clear screen", "Left arrow", "Enter", "Right arrow", "Down arrow"];
-/** Return, the keyboard toggle and the input-card toggle live in the fixed Actions pill. */
-const FIXED_KEYS = ["Return", "Hide keyboard", "Type in a field"];
+/** The input-card toggle and the keyboard toggle are pinned at the bar's right end; every other key scrolls. */
+const FIXED_KEYS = ["Type in a field", "Hide keyboard"];
 const SCROLL_KEYS = BAR_KEYS.length - FIXED_KEYS.length;
 const names = (scope: Locator) =>
   scope.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? ""));
 
-async function expectPagedKey(page: Page, scroller: Locator, label: string): Promise<void> {
+async function expectScrolledKey(page: Page, scroller: Locator, label: string): Promise<void> {
   const button = key(page, label);
   await button.scrollIntoViewIfNeeded();
   await expect(button).toBeInViewport({ ratio: 1 });
-  expect(Number(await scroller.getAttribute("data-page"))).toBeGreaterThan(1);
+  expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 }
 
 for (const width of [390, 320]) {
-  test(`at ${width} the keys bar is two pills of 44 pt keys in one row inside the screen`, async ({ page }) => {
+  test(`at ${width} the keys bar is one bar of 44 pt keys: a scrolling strip and a pinned pair, inside the screen`, async ({
+    page,
+  }) => {
     await openPhoneTerminal(page, width);
     const bar = keysBar(page);
     await expect(bar).toBeVisible();
@@ -67,9 +70,9 @@ for (const width of [390, 320]) {
         })
         .map((button) => button.getAttribute("aria-label"));
     });
-    // The key pill shows one page at a time; the rest are reached by paging sideways.
+    // The strip shows what fits; the rest are reached by scrolling it sideways.
     if (width === 390) {
-      // The keys in the row's own order, of which the first page fits: the row pages for the rest (#195, #2778).
+      // The keys in the row's own order, of which the first few fit: the strip scrolls for the rest (#195).
       expect(shown.slice(0, 3)).toEqual(
         process.platform === "darwin" ? ["Control", "Command", "Shift"] : ["Control", "Shift", "Tab"],
       );
@@ -232,23 +235,22 @@ test("a press on an empty cell or the padding of the pad's bubble keeps the term
   await expect(pad).toBeVisible();
 });
 
-test("paging the key pill sideways moves its dots and reveals ~ | / -", async ({ page }) => {
+test("the strip scrolls freely, with no pages or dots, and reveals ~ | / - at its end", async ({ page }) => {
   await openPhoneTerminal(page);
   const keysPill = keysBar(page).getByRole("group", { name: "Keys", exact: true });
   const scroller = keysPill.locator('[data-slot="terminal-keys-scroll"]');
-  const total = Number(await scroller.getAttribute("data-pages"));
-  expect(total).toBeGreaterThan(1);
-  await expect(scroller).toHaveAttribute("data-page", "1");
-  await expect(keysPill.locator('[data-slot="page-dot"]')).toHaveCount(total);
-  await expect(scroller.locator('[data-slot="key-page"]')).toHaveCount(total);
+  await expect(keysPill.locator('[data-slot="page-dot"], [data-slot="key-page"]')).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-overflow-end", "");
+  await expect(scroller).not.toHaveAttribute("data-overflow-start", "");
+  expect(await scroller.evaluate((el) => getComputedStyle(el).scrollSnapType)).toBe("none");
 
+  await expectScrolledKey(page, scroller, "Tilde");
+  await expectScrolledKey(page, scroller, "Vertical bar");
+  await expectScrolledKey(page, scroller, "Slash");
+  await expectScrolledKey(page, scroller, "Hyphen");
   await scroller.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
-  await expect(scroller).toHaveAttribute("data-page", String(total));
-  // Paging through the key pill reveals each character key fully inside the viewport.
-  await expectPagedKey(page, scroller, "Tilde");
-  await expectPagedKey(page, scroller, "Vertical bar");
-  await expectPagedKey(page, scroller, "Slash");
-  await expectPagedKey(page, scroller, "Hyphen");
+  await expect(scroller).toHaveAttribute("data-overflow-start", "");
+  await expect(scroller).not.toHaveAttribute("data-overflow-end", "");
 });
 
 test("reduced motion moves the bar without animating it", async ({ page }) => {

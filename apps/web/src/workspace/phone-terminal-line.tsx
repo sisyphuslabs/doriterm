@@ -80,7 +80,8 @@ function LineView({ line }: { readonly line: Line }) {
       {...{ [MARK[line.kind]]: "" }}
       role="status"
       data-terminal-line={line.kind}
-      className="flex min-w-0 items-center gap-1 text-xs leading-tight"
+      // Whole, never cut: while the link is down its words outrank the title, which gives up characters instead.
+      className="flex shrink-0 items-center gap-1 text-xs leading-tight"
     >
       <Sheet
         title={line.label}
@@ -111,13 +112,13 @@ function LineView({ line }: { readonly line: Line }) {
         )}
       </Sheet>
       {line.action === undefined ? null : (
-        // Text-high, so the line keeps the header's height. Its 44 pt touch target reaches up beside the title and down to the
-        // header's own padding, never past the header: the terminal pane under it would take the taps (#2908 review).
+        // Text-high, so the line keeps the header's height. Its 44 pt touch target is centred on the line, inside the one-row
+        // header, never past it: the terminal pane under it would take the taps (#2908 review).
         <button
           type="button"
           data-terminal-line-action
           onClick={() => void line.action?.run()}
-          className="relative shrink-0 font-semibold text-foreground after:absolute after:-inset-x-2 after:-top-6 after:-bottom-1 after:content-['']"
+          className="relative shrink-0 font-semibold text-foreground after:absolute after:-inset-x-2 after:top-[calc((100%-2.75rem)/2)] after:bottom-[calc((100%-2.75rem)/2)] after:content-['']"
         >
           {line.action.label}
         </button>

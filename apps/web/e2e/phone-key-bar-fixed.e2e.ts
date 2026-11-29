@@ -13,18 +13,16 @@ const SCROLLED = [
   "Shift",
   "Tab",
   "Escape",
-  "Arrow left",
-  "Arrow up",
-  "Arrow down",
-  "Arrow right",
+  "Arrow keys",
+  "Shift Tab",
+  "Return",
   "Switch session",
   "Paste",
 ] as const;
 const fixedSlots = (page: Page) => [
   page.getByLabel("Type into the terminal"),
-  key(page, "Return"),
-  key(page, "Hide keyboard"),
   key(page, "Type in a field"),
+  key(page, "Hide keyboard"),
 ];
 
 for (const width of [320, 390]) {
@@ -42,7 +40,6 @@ for (const width of [320, 390]) {
         SCROLLED.map((name) => expect(scroller(page).getByRole("button", { name, exact: true })).toHaveCount(1)),
       );
       await expect(scroller(page).getByRole("textbox")).toHaveCount(0);
-      await expect(scroller(page).getByRole("button", { name: "Return", exact: true })).toHaveCount(0);
       await expect(scroller(page).getByRole("button", { name: "Hide keyboard", exact: true })).toHaveCount(0);
       await expect(scroller(page).getByRole("button", { name: "Type in a field", exact: true })).toHaveCount(0);
       await expectTouchTargets(keysBar(page));
@@ -51,7 +48,7 @@ for (const width of [320, 390]) {
       const dimensions = await row.evaluate((el) => ({ client: el.clientWidth, scroll: el.scrollWidth }));
       expect(dimensions.scroll).toBeGreaterThan(dimensions.client);
 
-      // The actions pill stays fixed at the right and the input card stays fixed above the row while keys scroll.
+      // The pinned pair stays fixed at the right and the input card stays fixed above the row while keys scroll.
       await atRest(page);
       const before = await Promise.all(fixedSlots(page).map(box));
       await row.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
@@ -62,13 +59,12 @@ for (const width of [320, 390]) {
         expect(slot?.x ?? -1).toBeGreaterThanOrEqual(0);
         expect((slot?.x ?? 0) + (slot?.width ?? Infinity)).toBeLessThanOrEqual(width);
       }
-      const [field, ret, keyboard, toggle] = after;
+      const [field, card, keyboard] = after;
       const rowBox = await box(row);
       expect((field?.y ?? 0) + (field?.height ?? 0)).toBeLessThanOrEqual((keyboard?.y ?? 0) + 1);
-      expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual(ret?.x ?? 0);
-      expect((ret?.x ?? 0) + (ret?.width ?? 0)).toBeLessThanOrEqual((keyboard?.x ?? 0) + 1);
-      expect((keyboard?.x ?? 0) + (keyboard?.width ?? 0)).toBeLessThanOrEqual((toggle?.x ?? 0) + 1);
-      expect(toggle?.x ?? 0).toBeGreaterThan(width - 60);
+      expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual(card?.x ?? 0);
+      expect((card?.x ?? 0) + (card?.width ?? 0)).toBeLessThanOrEqual((keyboard?.x ?? 0) + 1);
+      expect(keyboard?.x ?? 0).toBeGreaterThan(width - 60);
       await page.screenshot({ path: testInfo.outputPath("phone-keys-scrolled.png") });
     });
   }
@@ -77,10 +73,13 @@ for (const width of [320, 390]) {
 test("scrolled-in keys and the fixed slots both reach the terminal", async ({ page }) => {
   const terminal = await openPhoneTerminal(page);
   await page.keyboard.type("cat -v\r");
-  await key(page, "Arrow left").click();
-  await key(page, "Arrow up").click();
-  await key(page, "Arrow down").click();
-  await key(page, "Arrow right").click();
+  // The four arrows live in the pad now, which its key in the strip opens.
+  await key(page, "Arrow keys").click();
+  await key(page, "Left arrow").click();
+  await key(page, "Up arrow").click();
+  await key(page, "Down arrow").click();
+  await key(page, "Right arrow").click();
+  await key(page, "Arrow keys").click();
   await page.keyboard.type("q\r");
   await expect(terminal).toContainText(/\^\[\[D\^\[\[A\^\[\[B\^\[\[Cq/, { timeout: 15_000 });
 
@@ -102,7 +101,9 @@ test("ctrl and shift stay latched for the arrow that follows them", async ({ pag
   await shift.click();
   await expect(ctrl).toHaveAttribute("aria-pressed", "true");
   await expect(shift).toHaveAttribute("aria-pressed", "true");
-  await key(page, "Arrow right").click();
+  // The arrows live in the pad: its Right arrow is the key the latched modifiers apply to.
+  await key(page, "Arrow keys").click();
+  await key(page, "Right arrow").click();
   await expect(ctrl).toHaveAttribute("aria-pressed", "false");
   await expect(shift).toHaveAttribute("aria-pressed", "false");
   await page.keyboard.type("q\r");

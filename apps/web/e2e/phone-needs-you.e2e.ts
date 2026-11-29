@@ -37,7 +37,7 @@ async function openShellBesideBlocked(page: Page, suffix: string): Promise<numbe
 // The header's second line also says Reconnecting while the host link is down (#2887): with the pill beside a long title,
 // that line takes the place of the machine and space, and the header still never grows.
 for (const width of [390, 320]) {
-  test(`at ${width} px a dropped link reads Reconnecting in the header beside the pill, and the header stays 48 px`, async ({
+  test(`at ${width} px a dropped link reads Reconnecting in the header beside the pill, and the header stays 45 px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -61,12 +61,12 @@ for (const width of [390, 320]) {
 
 /**
  * The pill never costs the terminal a row (#2865): beside it the title keeps one line, ending in an ellipsis, and the
- * header stays at its 48 px minimum, as tall as without the pill for a title that fits one line.
+ * header stays at its 45 px row (44 and its rule), as tall as without the pill for a title that fits one line.
  */
 async function expectHeaderNoTaller(bar: Locator): Promise<void> {
   const lines = await bar.locator("[data-title-lines]").evaluate((el) => (el.textContent ?? "").split("\n"));
   expect(lines).toHaveLength(1);
-  await expect.poll(async () => (await laidOutBox(bar)).height).toBe(48);
+  await expect.poll(async () => (await laidOutBox(bar)).height).toBe(45);
 }
 
 test("at 390 px the phone header shows a tappable compact needs-you pill that opens the blocked agent", async ({

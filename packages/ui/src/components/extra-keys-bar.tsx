@@ -65,8 +65,9 @@ export interface ExtraKeysBarProps {
 const PAD_KEY_ID = "arrows";
 
 /** Where the open pad sits over the bar, and where its tail points: centred over its key as drawn now, kept on the bar. */
-function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: number; tail: number } | null {
-  if (anchor === null || bar === null) return null;
+function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: number; tail: number } {
+  // Not measured yet (a first or server render): the bar's start, tail at the pad's middle.
+  if (anchor === null || bar === null) return { left: 0, tail: PAD_WIDTH_PX / 2 };
   const rect = anchor.getBoundingClientRect();
   const box = bar.getBoundingClientRect();
   const centre = rect.left + rect.width / 2 - box.left;
@@ -120,6 +121,13 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
   );
   const own = [...packKeys, ...keys];
   const place = padOpen ? padPlace(arrows.current, bar.current) : null;
+  // A scroll closes the pad only once it has moved its key: a scroll that lands as the pad opens (a fling's tail, a
+  // scroll-into-view before the tap) leaves the pad where it was drawn.
+  const closeIfMoved = (): void => {
+    if (place === null) return;
+    const now = padPlace(arrows.current, bar.current);
+    if (Math.abs(now.left + now.tail - place.left - place.tail) > 4) props.onPad?.();
+  };
   const setBar = (element: HTMLDivElement | null): void => {
     bar.current = element;
     if (typeof props.ref === "function") props.ref(element);
@@ -143,7 +151,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
       )}
       <div className="flex h-[3.25rem] items-center rounded-full border border-border bg-chrome/95 pl-1 shadow-lg backdrop-blur-md">
         <div role="group" aria-label="Keys" className="flex min-w-0 flex-1">
-          <KeyStrip onScroll={() => (padOpen ? props.onPad?.() : undefined)}>
+          <KeyStrip onScroll={closeIfMoved}>
             {own.map(textKey)}
             {own.some((entry) => entry.id === PAD_KEY_ID) ? null : padKey}
             <button

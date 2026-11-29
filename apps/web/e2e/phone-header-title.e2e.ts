@@ -75,6 +75,21 @@ for (const [script, title] of Object.entries(TITLES)) {
       await expect(heading).toHaveAttribute("title", title);
       await expect(bar.getByText("Needs you")).toBeAttached();
 
+      console.log(
+        "PROBE",
+        JSON.stringify(
+          await bar.evaluate((el) =>
+            [...el.querySelectorAll("*")]
+              .filter((c) => c.parentElement === el || c.parentElement?.parentElement === el)
+              .map((c) => [
+                c.tagName,
+                (c.getAttribute("aria-label") ?? c.className.toString()).slice(0, 30),
+                Math.round(c.getBoundingClientRect().left),
+                Math.round(c.getBoundingClientRect().width),
+              ]),
+          ),
+        ),
+      );
       expect(await shownCharacters(page)).toBeGreaterThanOrEqual(12);
       // Nothing of the title sits under the controls beside it.
       const headingRight = await heading.evaluate((el) => el.getBoundingClientRect().right);

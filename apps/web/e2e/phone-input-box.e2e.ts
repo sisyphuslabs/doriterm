@@ -126,16 +126,18 @@ test("a long line in the field is shown whole, and the keys stay reachable under
   await openInputCard(page);
   const line = "echo the quick brown fox jumps over the lazy dog 한글 $((6*7))";
   await page.keyboard.type(line);
-  // The field takes the card's width and wraps, so nothing typed is scrolled out of sight.
+  // The field takes most of the card's width (the mic and Send sit inline at its end) and wraps, so nothing typed is
+  // scrolled out of sight.
+  const cardWidth = (await card(page).boundingBox())?.width ?? Infinity;
   const shown = await field(page).evaluate((el) => ({
     width: el.getBoundingClientRect().width,
     hidden: el.scrollWidth - el.clientWidth,
     clipped: el.scrollHeight - el.clientHeight,
   }));
-  expect(shown.width).toBeGreaterThan(300);
+  expect(shown.width).toBeGreaterThan(cardWidth * 0.65);
   expect(shown.hidden).toBeLessThanOrEqual(1);
   expect(shown.clipped).toBeLessThanOrEqual(1);
-  // The key pill keeps its page of keys reachable under the card beside the three action buttons.
+  // The strip keeps its keys reachable under the card beside the two pinned buttons.
   const keysInView = await keysBar(page)
     .locator('[data-slot="terminal-keys-scroll"]')
     .evaluate((el) => {
@@ -146,7 +148,7 @@ test("a long line in the field is shown whole, and the keys stay reachable under
       }).length;
     });
   expect(keysInView).toBeGreaterThanOrEqual(4);
-  await expect(keysBar(page).getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(3);
+  await expect(keysBar(page).getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(2);
   // The terminal ends above the grown input card, and the card ends above the key row.
   const [cardBox, bar, term] = await Promise.all([
     card(page).boundingBox(),

@@ -1,9 +1,9 @@
 import type { HcConnection } from "@doriface/client";
 import { terminalSpaceName } from "@doriface/protocol";
-import { Button, NeedsYouPill, StatusIndicator } from "@doriface/ui";
+import { Button, NeedsYouPill, StatusChip, StatusIndicator } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import { type ReactNode, useRef } from "react";
-import { useFittedLines } from "./fit-lines.ts";
+import { useFitsWithin, useFittedLines } from "./fit-lines.ts";
 import { agentStatus, nextNeedingYou, waitingBesides } from "./attention.ts";
 import { machineOf, type Session, spaceOfAddress, terminalTitle } from "./model.ts";
 import { useShown } from "./use-shown.ts";
@@ -13,6 +13,12 @@ import { backWithMotion } from "./phone-back-motion.ts";
 import { readoutText, usePinchReadout } from "../terminal/pinch-readout.ts";
 import { PhoneTerminalLine } from "./phone-terminal-line.tsx";
 import { RouteChip } from "./route-chip.tsx";
+
+/** What the route chip takes beside the title: its own width and the row's gap. */
+const ROUTE_CHIP_ROOM_PX = 48;
+
+/** The needs-you pill outranks how the link runs: on a phone's row only one of them fits beside the title. */
+const routeChipShown = (waiting: number): boolean => waiting === 0;
 
 export interface PhoneHeaderProps {
   readonly terminal: Session;
@@ -58,10 +64,12 @@ export function PhoneHeader({
   const [now = terminal] = useShown([terminal]);
   const title = tabTitle ?? terminalTitle(now);
   const heading = useRef<HTMLHeadingElement>(null);
-  // While the needs-you pill takes its share of the row, the title keeps one line and ends in an ellipsis: the pill must
-  // never make the header taller, or the terminal loses a row on a phone (#2865). Without it, two lines as before.
   const waiting = waitingBesides(terminals, terminal.address);
+  // One line, ending in an ellipsis where it no longer fits (fitted in its own font, never cut by its box). The whole title
+  // sets the heading's basis (an unseen copy in it), so the width it is fitted to is the room the row gives it.
   const titleLines = useFittedLines(heading, title, 1);
+  // The route chip yields its room to a title that would not fit beside it.
+  const chipFits = useFitsWithin(heading, title, ROUTE_CHIP_ROOM_PX);
   const machine = machineOf(terminal.address);
   // Where it is: the layout space whose tab shows it (#404), else where it runs.
   const { spaces } = useSpaceSelection();
@@ -84,19 +92,26 @@ export function PhoneHeader({
         <ChevronLeft aria-hidden />
         {/* The chevron alone: the title keeps the row (its accessible name still says where Back goes). */}
       </Button>
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1">
         {/* The title names the screen in one line, ending in an ellipsis; whole in its tooltip and accessible name. */}
         <h1
           ref={heading}
           title={title}
           aria-label={title}
-          className="max-w-[60%] min-w-0 shrink-0 overflow-hidden text-sm leading-tight font-semibold text-ellipsis whitespace-pre text-foreground"
+          className="min-w-0 overflow-hidden text-sm leading-5 font-semibold whitespace-pre text-foreground"
         >
           <span data-title-lines>{titleLines.join("\n")}</span>
+          {/* The whole title, unseen and flat, sets the heading's basis: the place beside it gives way before the title does. */}
+          <span aria-hidden className="block h-0 overflow-hidden">
+            {title}
+          </span>
         </h1>
-        <StatusIndicator status={agentStatus(terminal)} className="size-2.5 shrink-0 self-center" />
-        {/* What the link is doing replaces the muted place in this same row, so the terminal keeps its rows (#2853). */}
-        <div className="min-w-0 flex-1">
+        {/* The dot is the row's status; its word stays in the header for whoever reads it aloud. */}
+        <StatusChip status={agentStatus(terminal)} className="sr-only" />
+        {/* What the link is doing replaces the muted place in this same row, so the terminal keeps its rows (#2853). The
+            dot and the place give way first, as one: the title keeps its characters before the place keeps any. */}
+        <div className="flex min-w-2.5 grow shrink-[999] items-center gap-1">
+          <StatusIndicator status={agentStatus(terminal)} className="size-2.5 shrink-0" />
           <PhoneTerminalLine
             address={terminal.address}
             connection={connection}
@@ -112,7 +127,7 @@ export function PhoneHeader({
           />
         </div>
       </div>
-      <RouteChip />
+      {routeChipShown(waiting) && chipFits ? <RouteChip /> : null}
       <NeedsYouPill
         count={waiting}
         compact

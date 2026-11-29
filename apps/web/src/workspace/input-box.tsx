@@ -21,8 +21,8 @@ export interface InputBoxProps {
 /** Unsent lines by terminal, kept for this page's life: closing the keyboard unmounts the field, not the draft. */
 const drafts = new Map<string, string>();
 
-/** The tallest the field grows as it wraps: five 22 px lines and its padding; past that it scrolls inside. */
-const MAX_HEIGHT_PX = 5 * 22 + 20;
+/** The tallest the field grows as it wraps: five 22 px lines and its 11 px padding above and below; past that it scrolls. */
+const MAX_HEIGHT_PX = 5 * 22 + 22;
 
 /**
  * The phone's line into the terminal (#666): a text field takes what is typed, so the phone's own keyboard does the
@@ -75,7 +75,8 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
     <div className={cn("px-1.5 py-1", className)} style={style}>
       <div
         className={cn(
-          "flex min-h-11 items-end gap-0.5 border border-input bg-chrome/95 pr-1 shadow-lg backdrop-blur-md",
+          // A ring, not a border, draws the pill's edge, so the 44 pt field and buttons make the whole row 44 pt tall.
+          "flex min-h-11 items-end bg-chrome/95 shadow-lg ring-1 ring-input backdrop-blur-md",
           "focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-solid focus-within:outline-ring",
           active ? "rounded-[1.375rem]" : "rounded-full",
         )}
@@ -105,15 +106,15 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
           onCompositionEnd={() => {
             composing.current = false;
           }}
-          // py-2.5 around the 24 px line makes the idle pill's 42 px content box exactly one line, so no scrollbar shows (#2670).
-          className="h-[2.625rem] min-w-0 flex-1 resize-none bg-transparent py-2.5 pl-3.5 font-mono text-base leading-[1.375rem] wrap-break-word whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground"
+          // 11 px above and below the 22 px line make the idle field exactly 44 pt and one line, so no scrollbar shows (#2670).
+          className="h-11 min-w-0 flex-1 resize-none bg-transparent py-[11px] pl-3.5 font-mono text-base leading-[1.375rem] wrap-break-word whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground"
           placeholder="Type"
         />
         {/* As Send: a press here keeps the field's focus, so the keyboard stays up and the card does not move under the
             finger before the press ends (the mic's tap was lost to that move). Inline, the mic takes the small size. */}
         <span
           data-slot="input-actions"
-          className="flex shrink-0 items-center gap-0.5 pb-px [&_button]:size-10 [&_button]:min-w-10"
+          className="flex shrink-0 items-center gap-2 [&_button]:size-11 [&_button]:min-w-11"
           onMouseDown={(event) => event.preventDefault()}
         >
           {accessory}
@@ -124,7 +125,7 @@ export function InputBox({ onSend, draftKey, fieldRef, accessory, className, sty
             // A press that moved focus to this button would put the phone's keyboard down mid-sentence.
             onMouseDown={(event) => event.preventDefault()}
             onClick={send}
-            className="size-8 shrink-0 rounded-full p-0 [&_svg:not([data-slot=spinner])]:size-4"
+            className="shrink-0 rounded-full p-0 [&_svg:not([data-slot=spinner])]:size-5"
           >
             <CornerDownLeft aria-hidden />
           </Button>

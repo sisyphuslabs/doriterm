@@ -19,7 +19,7 @@ export function RouteChip() {
       data-route-chip={state.path}
       className="contents"
     >
-      <Badge className="rounded-full px-2">{sessionPathWord(state.path)}</Badge>
+      <Badge className="rounded-full px-1.5">{sessionPathWord(state.path)}</Badge>
     </span>
   );
 }
