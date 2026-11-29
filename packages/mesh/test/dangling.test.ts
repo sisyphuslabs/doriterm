@@ -27,6 +27,10 @@ const A = keyOf("A");
 const MESH = meshIdOf(rec("F"));
 const ghost = (i: number): string =>
   base64urlEncode(new Uint8Array(32).fill(i % 256).map((b, j) => (j === 0 ? i >> 8 : b)));
+// Signed once as the file loads: the cap test measures the door's merge of a full pool, not 258 ed25519 signatures.
+const overflowing = Array.from({ length: MAX_DANGLING + 2 }, (_, i) =>
+  signRecord({ v: 2, mesh: MESH, type: "ack", by: A.pub, n: 3 + i, prev: [ghost(i)] }, A.secret),
+);
 
 describe("design section 3.3 steps 4-5: the dangling pool", () => {
   test("door holds a record whose signer is not admitted yet, and still refuses a bad one", () => {
@@ -65,13 +69,10 @@ describe("design section 3.3 steps 4-5: the dangling pool", () => {
   });
 
   test(`the pool holds at most ${MAX_DANGLING} records and drops the oldest first`, () => {
-    const waiting = Array.from({ length: MAX_DANGLING + 2 }, (_, i) =>
-      signRecord({ v: 2, mesh: MESH, type: "ack", by: A.pub, n: 3 + i, prev: [ghost(i)] }, A.secret),
-    );
-    const first = mergeAtDoor([rec("F"), rec("aB")], waiting.slice(0, 2), waiting.slice(2));
+    const first = mergeAtDoor([rec("F"), rec("aB")], overflowing.slice(0, 2), overflowing.slice(2));
     expect(first.dangling.length).toBe(MAX_DANGLING);
-    expect(hashes(first.dropped)).toEqual(hashes(waiting.slice(0, 2)));
-    expect(hashes(first.dangling)).toEqual(hashes(waiting.slice(2)));
+    expect(hashes(first.dropped)).toEqual(hashes(overflowing.slice(0, 2)));
+    expect(hashes(first.dangling)).toEqual(hashes(overflowing.slice(2)));
   });
 
   test(`a full log (${MAX_RECORDS} records) refuses new records instead of holding them`, () => {
