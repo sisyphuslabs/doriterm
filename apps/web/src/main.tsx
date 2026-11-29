@@ -9,6 +9,7 @@ import { CrashProbe } from "./crash/crash-probe.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
 import { RenderBoundary } from "./crash/render-boundary.tsx";
 import { DIRECT_PATH_ENABLED } from "./connection/direct-switch.ts";
+import { bootState } from "./connection/boot-state.ts";
 import { connectionStore } from "./connection/store.ts";
 import {
   closeDesktopWindow,
@@ -95,13 +96,18 @@ const desktop = desktopBridge();
 // This computer's host, if it dies while the app runs, is started again before the link to it is tried again (#515).
 if (desktop !== null)
   connectionStore.restartsLocalHost({ start: () => desktop.startLocalHost(), failure: startFailure });
+// The workspace route waits for bootState, so it never chooses Join a mesh from a connection not loaded yet (#3022).
 if (desktop === null) {
-  void restoreMembership().then(() => {
-    followRoster();
-    return bootConnection(desktop, connectionStore);
-  });
+  void restoreMembership()
+    .then(() => {
+      followRoster();
+      return bootConnection(desktop, connectionStore);
+    })
+    .finally(() => bootState.settle());
 } else {
+  // The desktop boot shows its own state before the first render: connecting while this computer's host starts.
   void bootConnection(desktop, connectionStore);
+  bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */
 function paintBars(): void {

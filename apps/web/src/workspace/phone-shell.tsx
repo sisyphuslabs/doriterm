@@ -22,6 +22,7 @@ import { PhoneTerminal } from "./phone-terminal.tsx";
 import { RovingLists } from "./roving-lists.tsx";
 import { usePhoneActions, type SessionVerb } from "./use-app-actions.ts";
 import { useMachinesContext } from "./use-machines.ts";
+import { PushUnderlay } from "./push-underlay.tsx";
 import type { MachineIds } from "./tab-keys.ts";
 
 export interface PhoneShellProps {
@@ -35,8 +36,10 @@ export interface PhoneShellProps {
    * address names is not read yet; null for the list.
    */
   readonly space: ListedSpace | "loading" | null;
-  /** Whether the screen in view was reached by a push, the only arrival a pushed screen slides in for. */
+  /** Whether the space screen in view was reached by a push, the only arrival a pushed screen slides in for. */
   readonly pushed: boolean;
+  /** Whether the open terminal was reached by a push: its screen slides in as the space screen's does. */
+  readonly terminalPushed: boolean;
   /** The list the phone shows, its bottom tab bar's current tab; a space screen's Back goes to it. */
   readonly section: PhoneSection;
   readonly onSection: (section: PhoneSection) => void;
@@ -69,8 +72,20 @@ export interface PhoneShellProps {
 /** Phones: the agents list first; a space opens its own screen, and a terminal shows full screen with extra keys. */
 export function PhoneShell(props: PhoneShellProps) {
   const { connection, terminals, open, space, panes, tabTitle, onOpen, onBack, onNew, onNewInSpace, onPalette } = props;
-  const { onSession, onSpaceBack, onCloseTab, onLeave, pushed, backTo, section, onSection, sheet, onSheet, ids } =
-    props;
+  const {
+    onSession,
+    onSpaceBack,
+    onCloseTab,
+    onLeave,
+    pushed,
+    terminalPushed,
+    backTo,
+    section,
+    onSection,
+    sheet,
+    onSheet,
+    ids,
+  } = props;
   // The open terminal registers its dictation here, so the palette and a bound key reach it from this shell's handler.
   const dictate = useRef<(() => void) | null>(null);
   usePhoneActions(onNew, onSession, () => (dictate.current === null ? false : (dictate.current(), true)));
@@ -120,7 +135,7 @@ export function PhoneShell(props: PhoneShellProps) {
   }
   if (terminal === undefined) {
     return (
-      <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
+      <PushUnderlay className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
         <header
           data-titlebar
           data-phone-top
@@ -176,7 +191,7 @@ export function PhoneShell(props: PhoneShellProps) {
           />
         ) : null}
         <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />
-      </div>
+      </PushUnderlay>
     );
   }
   return (
@@ -184,7 +199,7 @@ export function PhoneShell(props: PhoneShellProps) {
     // its panes instead, so moving the split focus between them keeps both terminals mounted.
     <PhoneTerminal
       key={panes.length > 1 && panes.includes(terminal.address) ? `split:${panes.join(" ")}` : terminal.address}
-      arrive={pushed}
+      arrive={terminalPushed}
       connection={connection}
       terminal={terminal}
       terminals={terminals}

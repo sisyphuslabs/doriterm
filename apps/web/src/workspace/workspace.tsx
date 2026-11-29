@@ -459,6 +459,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                         onLeave={() => phone.leave(null)}
                         onSpaceBack={phone.backFromSpace}
                         pushed={phone.pushed}
+                        terminalPushed={phone.terminalPushed}
                         section={phone.section}
                         onSection={phone.showSection}
                         onNew={newTab}

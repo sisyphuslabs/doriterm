@@ -1,3 +1,4 @@
+import { MOTION } from "@doriface/ui";
 import { expect, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
@@ -31,7 +32,11 @@ test("Back slides the terminal screen off over the list, then leaves nothing beh
   await page.getByRole("button", { name: "Back to agents" }).click();
   // The list is there at once, under the sliding copy.
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
-  expect(await watch.evaluate((armed) => armed.slid)).toEqual({ inert: true, duration: 200, named: 0 });
+  expect(await watch.evaluate((armed) => armed.slid)).toEqual({
+    inert: true,
+    duration: MOTION.back.duration,
+    named: 0,
+  });
   await expect(page.locator("[data-leaving]")).toHaveCount(0);
 });
 

@@ -109,11 +109,11 @@
 
   --shadow-overlay: var(--overlay-shadow);
 
+  /* --- Motion curves (DESIGN.md 6): the same values as src/lib/motion.ts EASE (motion.test.ts). --- */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  /* --- Motion curves (redesign T4, #2787; DESIGN.md 6). --- */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
   --animate-spin-status: spin 900ms linear infinite;
 }
@@ -200,13 +200,12 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
+  /* --- Motion durations (DESIGN.md 6): the same values as src/lib/motion.ts DURATION (motion.test.ts). --- */
   --duration-micro: 120ms;
   --duration-standard: 220ms;
-  /* --- Motion durations (redesign T4, #2787; DESIGN.md 6, mirrored in motion-tokens.test.ts). --- */
   --duration-press: 100ms;
   --duration-color: 150ms;
   --duration-push: 320ms;
-  --duration-back: 200ms;
   --duration-sheet-in: 320ms;
   --duration-sheet-out: 200ms;
   --duration-split: 240ms;

@@ -1,3 +1,4 @@
+import { MOTION } from "@doriface/ui";
 import { createRootRoute, createRoute, createRouter, Outlet, useRouterState } from "@tanstack/react-router";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -59,6 +60,20 @@ function SettingsSlot({
 }
 
 /**
+ * Whether the phone's Settings sheet covers the workspace: once its push has played, so the sheet slides in over the
+ * list as any pushed screen does (DESIGN.md 6, Push) rather than over an emptied page.
+ */
+function useSheetCovers(sheet: boolean): boolean {
+  const [pushed, setPushed] = useState(false);
+  useEffect(() => {
+    if (!sheet) return setPushed(false);
+    const done = setTimeout(() => setPushed(true), MOTION.push.duration);
+    return () => clearTimeout(done);
+  }, [sheet]);
+  return sheet && pushed;
+}
+
+/**
  * The workspace stays mounted under Settings, inert, so leaving Settings shows its terminals as they were: no pane
  * attaches again and replays its history (seconds over the relay), the scroll stays where it was, and the keyboard goes
  * back to the focused pane's terminal, as it did when the workspace mounted again. On a wide, tall enough screen Settings
@@ -70,6 +85,7 @@ function Root() {
   const settings = path === "/settings";
   const asSheet = useSettingsSheet();
   const sheet = settings && asSheet;
+  const covered = useSheetCovers(sheet);
   const [frame] = useState(() => Object.assign(document.createElement("div"), { className: "h-full" }));
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);
@@ -98,7 +114,7 @@ function Root() {
           the dialog is read (aria-modal). */}
       <div
         data-workspace
-        className={sheet ? "invisible contents [&_*]:invisible!" : "contents"}
+        className={covered ? "invisible contents [&_*]:invisible!" : "contents"}
         inert={settings}
         aria-hidden={settings || undefined}
       >

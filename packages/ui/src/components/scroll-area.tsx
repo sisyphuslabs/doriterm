@@ -31,7 +31,7 @@ export function ScrollArea({ children, className, viewportClassName, slot, viewp
       </BaseScrollArea.Viewport>
       <BaseScrollArea.Scrollbar
         orientation="vertical"
-        className="flex w-2 justify-center p-0.5 opacity-0 transition-opacity data-hovering:opacity-100 data-scrolling:opacity-100"
+        className="flex w-2 justify-center p-0.5 opacity-0 transition-opacity duration-(--duration-color) ease-out data-hovering:opacity-100 data-scrolling:opacity-100"
       >
         <BaseScrollArea.Thumb className="w-full rounded-full bg-input" />
       </BaseScrollArea.Scrollbar>

@@ -1,7 +1,5 @@
-import { type MotionTiming, pictureToLeave, reducedMotion } from "./leave-motion.ts";
-
-/** DESIGN.md 6: Back slides the leaving screen off over --duration-back on --ease-exit (motion-tokens.test.ts). */
-export const BACK_MOTION: MotionTiming = { duration: 200, easing: "cubic-bezier(0.3, 0, 0.8, 0.15)" };
+import { MOTION, reducedMotion } from "@doriface/ui";
+import { pictureToLeave } from "./leave-motion.ts";
 
 const moves = (): boolean => matchMedia("(pointer: coarse)").matches && !reducedMotion();
 
@@ -16,7 +14,7 @@ export function backWithMotion(from: Element | null, go: () => void): void {
   if (!(screen instanceof HTMLElement) || !moves()) return go();
   const leave = pictureToLeave(screen, {
     keyframes: [{ transform: "translateX(0)" }, { transform: "translateX(100%)" }],
-    timing: BACK_MOTION,
+    timing: MOTION.back,
   });
   go();
   leave();
