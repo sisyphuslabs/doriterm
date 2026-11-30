@@ -80,7 +80,9 @@ describe("session actions", () => {
       },
     };
     const { calls, connection } = recorder();
-    await Promise.all(["t1", "t2", "t4"].map((address) => renameTerminalAndTab(connection, layout, address, " deploy ")));
+    await Promise.all(
+      ["t1", "t2", "t4"].map((address) => renameTerminalAndTab(connection, layout, address, " deploy ")),
+    );
     expect(calls.map((call) => call.params)).toEqual(
       ["t1", "t2", "t4"].map((terminal) => ({ terminal, labels: { "herdr.name": "deploy" } })),
     );

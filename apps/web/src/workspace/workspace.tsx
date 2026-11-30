@@ -311,7 +311,12 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const phoneTitle =
     phoneTab === null
       ? null
-      : phoneTabTitle(tabName(phoneTab.tab.name, terminals.find((terminal) => terminal.address === phoneSole)));
+      : phoneTabTitle(
+          tabName(
+            phoneTab.tab.name,
+            terminals.find((terminal) => terminal.address === phoneSole),
+          ),
+        );
   usePushPresence(inView);
   useNoticeOpen(connectionStore.settings.mode === "relay" ? connectionStore.settings.hostId : undefined, opened);
   // What this screen reads for attention: a finish it has looked at reads idle here, and only here (#611).
