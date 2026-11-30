@@ -2,11 +2,14 @@
 /**
  * Probes a deployed web app (apps/web/wrangler.jsonc) against the build in apps/web/dist: the shell at / and at a client
  * route (/pair, the SPA fallback), the Worker's /healthz, the manifest's scope, the service worker and the caching
- * headers. It retries while the origin still serves something else, since a first deploy's custom domain takes a while
- * to answer.
+ * headers, and /build.json, the version and commit the build names. The shell loads the build's entry script and the
+ * served sw.js precaches it, so an installed app's next load offers this build rather than keeping a stale shell. It
+ * retries while the origin still serves something else, since a first deploy's custom domain takes a while to answer.
+ * Once the origin passes, the version, commit and entry it serves go to the job summary (GITHUB_STEP_SUMMARY).
  *
  * Usage: bun .github/scripts/probe-web.ts <origin> [attempts]
  */
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 
 const DIST = join(import.meta.dir, "..", "..", "apps", "web", "dist");
@@ -28,9 +31,17 @@ function declaredPolicy(headersFile: string): string {
   return policy;
 }
 
-function probes(index: string, worker: string, policy: string): readonly Probe[] {
-  const asset = /\/assets\/[^"]+\.js/.exec(index)?.[0];
-  if (asset === undefined) throw new Error("dist/index.html names no /assets/*.js");
+/** The build's entry script: the module the shell loads. */
+function entryOf(index: string): string {
+  const entry = /<script type="module"[^>]*\ssrc="(\/assets\/[^"]+\.js)"/.exec(index)?.[1];
+  if (entry === undefined) throw new Error("dist/index.html loads no /assets/*.js module");
+  return entry;
+}
+
+function probes(index: string, worker: string, policy: string, build: string): readonly Probe[] {
+  const asset = entryOf(index);
+  // The precache list sw.js carries names its URLs relative to the scope, without the leading slash.
+  if (!worker.includes(asset.slice(1))) throw new Error(`dist/sw.js does not precache ${asset}`);
   const shell = (response: Response, body: string): string | undefined => {
     if (!header(response, "content-type").startsWith("text/html")) return "not text/html";
     // Byte-equal: an edge that injected a script (Web Analytics) into the page fails here.
@@ -71,6 +82,14 @@ function probes(index: string, worker: string, policy: string): readonly Probe[]
       },
     },
     {
+      path: "/build.json",
+      check: (response, body) => {
+        if (!header(response, "content-type").includes("json")) return "not json";
+        if (!header(response, "cache-control").includes("no-cache")) return "cached without revalidation";
+        return body === build ? undefined : "not this build's build.json";
+      },
+    },
+    {
       path: asset,
       check: (response) => (header(response, "cache-control").includes("immutable") ? undefined : "not immutable"),
     },
@@ -92,11 +111,35 @@ if (!/^https:\/\/[^/]+$/.test(origin) || !Number.isInteger(attempts) || attempts
   console.error("usage: bun .github/scripts/probe-web.ts <https origin> [attempts]");
   process.exit(2);
 }
+const index = await Bun.file(join(DIST, "index.html")).text();
+const build = await Bun.file(join(DIST, "build.json")).text();
 const checks = probes(
-  await Bun.file(join(DIST, "index.html")).text(),
+  index,
   await Bun.file(join(DIST, "sw.js")).text(),
   declaredPolicy(await Bun.file(join(DIST, "_headers")).text()),
+  build,
 );
+
+/** What the origin now serves, for the job summary: every row was just compared with this build. */
+function summarize(): void {
+  const summary = process.env["GITHUB_STEP_SUMMARY"];
+  if (summary === undefined || summary === "") return;
+  const named = Object(JSON.parse(build));
+  const version = String(Reflect.get(named, "version"));
+  const commit: unknown = Reflect.get(named, "commit");
+  const rows = [
+    `## Live: ${origin}`,
+    "",
+    "| Field | Value |",
+    "| --- | --- |",
+    `| Version | ${version} |`,
+    `| Commit | ${typeof commit === "string" ? commit : "none named"} |`,
+    `| Entry script | ${entryOf(index)} |`,
+    "| sw.js | this build's, precaching the entry |",
+    "",
+  ];
+  appendFileSync(summary, rows.join("\n"));
+}
 
 /** One round of every probe; the next round starts WAIT_MS later, until one passes or the attempts run out. */
 async function attempt(n: number): Promise<boolean> {
@@ -109,6 +152,7 @@ async function attempt(n: number): Promise<boolean> {
   if (failed.length === 0) {
     for (const result of results) console.log(result.line);
     console.log(`${origin}: serves this build (attempt ${n})`);
+    summarize();
     return true;
   }
   console.log(`attempt ${n}: ${failed.map((result) => `${result.line} [${result.failure}]`).join("; ")}`);

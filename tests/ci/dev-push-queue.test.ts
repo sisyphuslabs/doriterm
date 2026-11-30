@@ -35,17 +35,31 @@ test("the workflows a dev push starts are the ones this policy covers", () => {
     "ci.yml",
     "deploy-get.yml",
     "deploy-landing.yml",
-    "deploy-web.yml",
     "from-zero.yml",
   ]);
 });
 
+/** CI's run on a dev push, completed with success: what starts deploy-web.yml's production path (#3103). */
+const greenCiOnDev: Event = {
+  github: {
+    event_name: "workflow_run",
+    ref: "refs/heads/dev",
+    run_id: 104,
+    event: { workflow_run: { conclusion: "success", event: "push" } },
+  },
+};
+
 // A deploy must not be lost: each waiting dev deploy is kept, in order (#2361, #1783, #868).
 test("every dev deploy waits its turn: none is cancelled, running or waiting", () => {
-  for (const file of ["deploy-get.yml", "deploy-landing.yml", "deploy-web.yml"]) {
-    const concurrency = onDevPush.find((entry) => entry.file === file)?.workflow.concurrency;
+  const deploys = [
+    ["deploy-get.yml", push],
+    ["deploy-landing.yml", push],
+    ["deploy-web.yml", greenCiOnDev],
+  ] as const;
+  for (const [file, event] of deploys) {
+    const concurrency = workflows.find((entry) => entry.file === file)?.workflow.concurrency;
     if (concurrency === undefined) throw new Error(`${file} has no concurrency group`);
-    expect({ file, ...policy(concurrency, push) }).toEqual({ file, cancels: false, queue: "max" });
+    expect({ file, ...policy(concurrency, event) }).toEqual({ file, cancels: false, queue: "max" });
   }
 });
 
