@@ -1,4 +1,4 @@
-import { devices, type Locator } from "@playwright/test";
+import { devices, type Locator, type Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 
 // A tap is not a hover (#3107): on a touch screen a tapped row or button goes back to its resting look once the finger is
@@ -11,8 +11,20 @@ const RESTING = "rgba(0, 0, 0, 0)";
 const drawn = (row: Locator) =>
   row.evaluate((element) => ({
     fill: getComputedStyle(element).backgroundColor,
-    press: getComputedStyle(element, "::before").content === "none" ? "0" : getComputedStyle(element, "::before").opacity,
+    press:
+      getComputedStyle(element, "::before").content === "none" ? "0" : getComputedStyle(element, "::before").opacity,
   }));
+
+/** Taps a list row open, taps Back, and reads the row as the list shows it again. */
+async function tapAndReturn(page: Page, name: string): Promise<void> {
+  const row = page.locator("[data-settings-list]").getByRole("button", { name, exact: true });
+  await row.tap();
+  const back = page.getByRole("button", { name: "Settings", exact: true });
+  await expect(back).toBeVisible();
+  await back.tap();
+  await expect(row).toBeVisible();
+  await expect.poll(() => drawn(row)).toEqual({ fill: RESTING, press: "0" });
+}
 
 test.describe("on an iPhone", () => {
   const { defaultBrowserType: _engine, ...iphone } = devices["iPhone 15 Pro"];
@@ -23,13 +35,8 @@ test.describe("on an iPhone", () => {
     await page.goto("/settings");
     const list = page.locator("[data-settings-list]");
     for (const name of ["Voice input", "Keyboard", "Appearance"]) {
-      const row = list.getByRole("button", { name, exact: true });
-      await row.tap();
-      const back = page.getByRole("button", { name: "Settings", exact: true });
-      await expect(back).toBeVisible();
-      await back.tap();
-      await expect(row).toBeVisible();
-      await expect.poll(() => drawn(row)).toEqual({ fill: RESTING, press: "0" });
+      // oxlint-disable-next-line no-await-in-loop -- one tap lifts before the next row is tapped
+      await tapAndReturn(page, name);
     }
     // The section's Back button, a ghost button with a hover fill, rests too after its tap brought the list back.
     await list.getByRole("button", { name: "Keyboard", exact: true }).tap();
@@ -68,12 +75,12 @@ test.describe("with a mouse", () => {
 
   test("a Settings button still shows its hover fill", async ({ page }) => {
     await page.goto("/settings");
-    const item = page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Keyboard", exact: true });
+    const item = page
+      .getByRole("navigation", { name: "Settings" })
+      .getByRole("button", { name: "Keyboard", exact: true });
     await expect(item).toBeVisible();
     const atRest = await item.evaluate((element) => getComputedStyle(element).backgroundColor);
     await item.hover();
-    await expect
-      .poll(() => item.evaluate((element) => getComputedStyle(element).backgroundColor))
-      .not.toBe(atRest);
+    await expect.poll(() => item.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(atRest);
   });
 });
