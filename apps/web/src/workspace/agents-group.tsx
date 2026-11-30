@@ -186,12 +186,14 @@ export function AgentsGroup({
         {groups.length === 0 ? null : <PhoneFilterPills groups={groups} filter={filter} onFilter={setFilter} />}
         {shown.map((group) => {
           const at = groups.indexOf(group);
-          if (group.key === "idle" && filter === "all" && !idleOpen)
+          // The fold keeps idle agents below the news; with nothing else listed there is nothing to keep them below.
+          const onlyIdle = shown.every((each) => each.key === "idle");
+          if (group.key === "idle" && filter === "all" && !idleOpen && !onlyIdle)
             return <IdleFold key="idle" count={group.count} open={false} onToggle={() => setIdleOpen(true)} />;
           return (
             <div key={group.key} className="flex flex-col gap-2">
               <PhoneAgentSection group={group}>{rowsOf(group, at)}</PhoneAgentSection>
-              {group.key === "idle" && filter === "all" ? (
+              {group.key === "idle" && filter === "all" && !onlyIdle ? (
                 <IdleFold count={group.count} open onToggle={() => setIdleOpen(false)} />
               ) : null}
             </div>
