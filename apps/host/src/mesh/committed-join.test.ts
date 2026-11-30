@@ -1,3 +1,4 @@
+import { NOT_ASKED, READY, type Readiness } from "./format-readiness.ts";
 import { base64urlEncode } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { parseRecord, type Signed, signCard, type View } from "@doriface/mesh";
@@ -18,7 +19,7 @@ async function begin(
   auto = false,
   kind: "client" | "machine" = "client",
   sas = true,
-  formatReady: (records?: readonly Signed[], view?: View) => boolean = () => true,
+  formatReady: (records?: readonly Signed[], view?: View) => Readiness = () => READY,
   a = side("alpha"),
 ) {
   const c = side("browser");
@@ -162,8 +163,8 @@ test("an approved join that reaches its transaction after expiry signs nothing",
 });
 
 /** Ready while the roster holds no machine that has not answered: here, any admitted machine has not (#1436). */
-const readyFor = (records?: readonly Signed[]): boolean =>
-  (records ?? []).every((record) => parseRecord(record)?.type !== "admit");
+const readyFor = (records?: readonly Signed[]): Readiness =>
+  (records ?? []).every((record) => parseRecord(record)?.type !== "admit") ? READY : NOT_ASKED;
 
 test("a client approved after a machine was admitted meanwhile is refused by the roster it is written over (#1436)", async () => {
   const a = side("alpha");
@@ -184,7 +185,7 @@ test("a machine admission does not ask the in-transaction client format check (#
   const asked: number[] = [];
   const run = await begin(true, "machine", true, (records?: readonly Signed[]) => {
     if (records !== undefined) asked.push(records.length);
-    return true;
+    return READY;
   });
   expect(await run.served).toBe("resolved");
   expect(run.a.mesh.read()?.records.map((record) => parseRecord(record)?.type)).toEqual(["found", "admit"]);
@@ -213,7 +214,7 @@ test("a client admission hands its transaction's own view to the in-transaction 
     true,
     (records?: readonly Signed[], view?: View) => {
       if (records !== undefined) views.push(view);
-      return true;
+      return READY;
     },
     a,
   );

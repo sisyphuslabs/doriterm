@@ -1,6 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import type { Terminal as TerminalEntry } from "@doriface/protocol";
-import { type AgentStatus, cn, IconButton, TabBar, useToastManager, type WorkspaceTab } from "@doriface/ui";
+import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useToastManager, type WorkspaceTab } from "@doriface/ui";
 import { Columns2, PanelLeft, Rows2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actionChosen } from "../keys/dispatcher.ts";
@@ -9,64 +8,42 @@ import { useWidthTier } from "../layout/width-tier.ts";
 import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
 import { VoiceDock } from "../voice/voice-dock.tsx";
-import { agentStatus } from "./attention.ts";
-import { machineOf, programKind, type Session, tabTitle, terminalTitle } from "./model.ts";
+import { nextNeedingYou, waitingBesides } from "./attention.ts";
+import { machineOf, type Session, tabTitleKey } from "./model.ts";
 import { NewTabMenu } from "./new-tab-menu.tsx";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { NoTerminal } from "./no-terminal.tsx";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { usePaneSends } from "./pane-sends.ts";
-import { panelId, SplitPanes } from "./split-panes.tsx";
+import { SplitPanes } from "./split-panes.tsx";
 import { useTabRename } from "./tab-rename.tsx";
+import { useRenameMigration } from "./rename-migration.ts";
 import { DesktopStatusBar } from "./desktop-status-bar.tsx";
 import { SessionMenu } from "./session-menu.tsx";
+import { renameSession, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
 import { Sidebar } from "./sidebar.tsx";
+import { useSidebarSlide } from "./use-sidebar-slide.ts";
+import { SidebarDrawer } from "./sidebar-drawer.tsx";
 import { sidebarFilter } from "./sidebar-filter-field.tsx";
 import { SkipLinks } from "./skip-links.tsx";
-import { frontIcon, Titled } from "./tab-live.tsx";
+import { Titled } from "./tab-live.tsx";
 import { useShown } from "./use-shown.ts";
+import { tabEntry } from "./tab-entry.ts";
 import { useAppActions, type SessionVerb } from "./use-app-actions.ts";
 import { useArrivalReady, workspaceSettled } from "./use-arrival-ready.ts";
 import { behindModal, useFocusSidebar } from "./use-focus-sidebar.ts";
 import { useSidebarShown, useSidebarSize } from "./layout-store.ts";
-import { findTerminal, type LayoutTab } from "./layout-model.ts";
+import { findTerminal } from "./layout-model.ts";
 import type { MachineIds } from "./tab-keys.ts";
 import { readDisplay } from "../terminal/display.ts";
 import { attachAhead, openingCallsOf } from "../terminal/opening-attach.ts";
 import type { Axis } from "@doriface/protocol/layout";
 import type { Layout, PaneTarget } from "./use-layout.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
-
-/** A tab's glyph: the state that most needs the person among its panes, as the sidebar sections rank them. */
-const URGENCY: readonly AgentStatus[] = ["blocked", "done", "working", "idle", "unknown"];
-
-/**
- * A tab as the strip draws it: its name, else its agent's title (#1541), else its place in its space (1, 2, ...), with the icon of its agent,
- * else of its first pane's program, and the state that most needs the person among its panes. No machine label: the bar
- * shows one space's tabs, and a space is one machine's (#404, #478).
- */
-function tabEntry(tab: LayoutTab, position: number, byAddress: ReadonlyMap<string, Session>): WorkspaceTab {
-  const shown = tab.panes.flatMap((pane) => {
-    const terminal = pane.address === null ? undefined : byAddress.get(pane.address);
-    return terminal === undefined ? [] : [terminal];
-  });
-  const agent = shown.find((terminal) => programKind(terminal) === "agent");
-  const first = shown[0];
-  const lead = agent ?? first;
-  const icon = lead === undefined ? undefined : frontIcon(lead);
-  const statuses = new Set(shown.map(agentStatus));
-  const status = URGENCY.find((each) => statuses.has(each));
-  return {
-    id: tab.key,
-    arrivalKey: tab.mount ?? tab.key,
-    title: tabTitle(tab.name, position, agent),
-    controls: panelId(tab.key),
-    pinned: tab.pinned,
-    ...(icon === undefined ? {} : { icon }),
-    ...(status === undefined ? {} : { status }),
-  };
-}
+import { SpaceDragProvider } from "./space-drop.tsx";
+import { TerminalDragProvider } from "./terminal-drag.tsx";
+import { WorkspaceTabBar } from "./workspace-tab-bar.tsx";
 
 /** The tab whose button has keyboard focus, which Move tab left/right moves instead of the active one. */
 const focusedTab = (): string | null =>
@@ -96,13 +73,12 @@ export interface DesktopShellProps {
   /** Closes several tabs at once ("Close tabs to the right", "Close other tabs"), asking once (#1561). */
   readonly onCloseTabs: (keys: readonly string[]) => void;
   readonly onClosePane: (address: string) => void;
+  /** The terminal whose close waits for its tab to be placed: its tab shows the close as taken (#2913). */
+  readonly closeWaiting?: string | null;
   readonly onEnd: (address: string, end: TerminalEnd) => void;
   readonly onPalette: () => void;
   readonly onSession: SessionVerb;
 }
-
-const agentTitle = (terminal: TerminalEntry): string =>
-  programKind(terminal) === "agent" ? terminalTitle(terminal) : "";
 
 const viewKey = (address: string, pid: number | null): string => `${address}#${pid ?? ""}`;
 
@@ -134,6 +110,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const railed = medium || rail;
   const shown = medium || sidebar;
   const [drawer, setDrawer] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!medium) setDrawer(false);
   }, [medium]);
@@ -184,12 +161,23 @@ export function DesktopShell(props: DesktopShellProps) {
   }, []);
   const showsEnded = (terminal: { readonly address: string; readonly pid?: number | null }): boolean =>
     endedViews.has(viewKey(terminal.address, terminal.pid ?? null));
-  // An agent's tab is named after it, so its title as it stands; every other terminal's title stays out of the shell
-  // (#2607).
-  const named = useShown(terminals, agentTitle);
+  // A tab is named after its agent or a lane's given name, so those as they stand; any other title, and a foreground
+  // change alone, stays out of the shell (#2607).
+  const named = useShown(terminals, tabTitleKey);
   const byAddress = new Map(named.map((terminal) => [terminal.address, terminal]));
-  const tabList: WorkspaceTab[] = layout.shown.map((tab, position) => tabEntry(tab, position, byAddress));
-  const tabRename = useTabRename(layout, tabList);
+  const tabList: WorkspaceTab[] = layout.shown.map((tab, position) =>
+    tabEntry(tab, position, byAddress, props.closeWaiting ?? null),
+  );
+  const renameTerminal = useCallback(
+    (address: string, name: string) => renameSession(sessionCalls(connection), address, name),
+    [connection],
+  );
+  const tabRename = useTabRename(
+    layout,
+    tabList,
+    renameTerminal,
+    (address) => terminals.find((terminal) => terminal.address === address)?.labels[TITLE_LABEL] ?? "",
+  );
   useAppActions({
     terminals,
     layout,
@@ -239,13 +227,37 @@ export function DesktopShell(props: DesktopShellProps) {
     openTerminal(address);
     setDrawer(false);
   };
+  useRenameMigration(loaded && layout.restored, layout.tabs, terminals, renameTerminal);
   useArrivalReady(
     workspaceSettled(loaded, { open: layout.tabs.map((tab) => tab.key), restored: layout.restored }, live.length),
   );
   const splitRightKeys = useActionKeys("pane.split:right");
   const splitDownKeys = useActionKeys("pane.split:down");
   const cannotSplit = focusedTerminal === undefined || layout.active?.readOnly != null;
-  const split = (
+  const split = medium ? (
+    <Menu
+      align="end"
+      disabled={cannotSplit}
+      trigger={<IconButton label="Split pane" icon={<Columns2 />} disabled={cannotSplit} />}
+    >
+      <MenuItem
+        icon={<Columns2 />}
+        {...(splitRightKeys === undefined ? {} : { keys: splitRightKeys })}
+        disabled={cannotSplit}
+        onClick={() => onSplit("row")}
+      >
+        Split right
+      </MenuItem>
+      <MenuItem
+        icon={<Rows2 />}
+        {...(splitDownKeys === undefined ? {} : { keys: splitDownKeys })}
+        disabled={cannotSplit}
+        onClick={() => onSplit("column")}
+      >
+        Split down
+      </MenuItem>
+    </Menu>
+  ) : (
     <>
       <IconButton
         label="Split right"
@@ -263,8 +275,29 @@ export function DesktopShell(props: DesktopShellProps) {
       />
     </>
   );
+  const waiting = waitingBesides(terminals, focusedAddress ?? "");
+  const openNextNeedingYou = (): void => {
+    const next = nextNeedingYou(terminals, focusedAddress);
+    if (next !== null) openTerminal(next);
+  };
+  const needsYou = waiting > 0 ? <NeedsYouPill count={waiting} compact={medium} onOpen={openNextNeedingYou} /> : null;
+  const sessionControls =
+    focusedTerminal === undefined ? null : (
+      <>
+        {nothingToType ? null : (
+          <Titled terminal={focusedTerminal}>
+            {(title) => <DictateButton voice={voice} target={title} size="sm" ref={mic} />}
+          </Titled>
+        )}
+        <Titled terminal={focusedTerminal}>
+          {(title) => <SessionMenu address={focusedTerminal.address} title={title} />}
+        </Titled>
+      </>
+    );
+  const divider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
 
   const toggleExpanded = medium ? drawer : sidebar;
+  useSidebarSlide(shown, !medium, content);
 
   return (
     // --titlebar-leading: where a titlebar row's own content starts, past the window buttons, the sidebar toggle and
@@ -275,191 +308,177 @@ export function DesktopShell(props: DesktopShellProps) {
         medium && "[--sidebar-rail-width:var(--sidebar-rail-width-medium)]",
       )}
     >
-      <SkipLinks onSidebar={focusSidebar} />
-      <FirstRunGuideCard
-        className="absolute right-4 bottom-10 z-30 m-0 w-72 shadow-lg"
-        listVisible={shown}
-        live={terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address)}
-        ids={ids}
-        onNew={onNew}
-      />
-      {shown ? (
-        // While the drawer covers the rail, the drawer is the one Workspace landmark: the rail takes no focus or reading.
-        <div className="contents" inert={medium && drawer} aria-hidden={medium && drawer ? true : undefined}>
-          <Sidebar
-            terminals={terminals}
-            active={focusedAddress}
-            onOpen={openTerminal}
-            onPalette={onPalette}
-            {...(medium ? { rail: true, onExpand: () => setDrawer((open) => !open) } : {})}
+      <TerminalDragProvider>
+        <SpaceDragProvider>
+          <SkipLinks onSidebar={focusSidebar} />
+          <FirstRunGuideCard
+            className="absolute right-4 bottom-10 z-30 m-0 w-72 shadow-lg"
+            listVisible={shown}
+            live={terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address)}
+            ids={ids}
+            onNew={onNew}
           />
-        </div>
-      ) : null}
-      {medium && drawer ? (
-        <>
-          <button
-            type="button"
-            aria-label="Close sidebar"
-            className="absolute inset-0 z-30 bg-black/30"
-            onClick={() => setDrawer(false)}
-          />
-          <div
-            data-sidebar-drawer
-            className="absolute top-(--safe-top) bottom-(--safe-bottom) left-(--safe-left) z-40 flex"
-          >
-            <Sidebar
-              drawer
+          {shown ? (
+            // While the drawer covers the rail, the drawer is the one Workspace landmark: the rail takes no focus or reading.
+            <div className="contents" inert={medium && drawer} aria-hidden={medium && drawer ? true : undefined}>
+              <Sidebar
+                terminals={terminals}
+                active={focusedAddress}
+                onOpen={openTerminal}
+                onPalette={onPalette}
+                {...(medium ? { rail: true, onExpand: () => setDrawer((open) => !open) } : {})}
+              />
+            </div>
+          ) : null}
+          {medium && drawer ? (
+            <SidebarDrawer
               terminals={terminals}
               active={focusedAddress}
               onOpen={openFromDrawer}
               onPalette={onPalette}
+              onClose={() => setDrawer(false)}
             />
-          </div>
-        </>
-      ) : null}
-      {/* The titlebar's leading strip, beside the toggle and, with the sidebar hidden, before it: it keeps the chrome and
+          ) : null}
+          {/* The titlebar's leading strip, beside the toggle and, with the sidebar hidden, before it: it keeps the chrome and
           the window drag where the tab strip's own box used to reach (#643). It comes before the toggle so the toggle's
           no-drag box is listed after it, and the strip below starts past both of them. Its width is the strip's margin,
           so the two tile: the strip's own padding-left is what the row's px-2.5 gives it, and its content therefore
           starts where it did before (--titlebar-leading, or 0.625rem past the rail). */}
-      {shown && !railed ? null : (
-        <div
-          data-titlebar
-          className={cn(
-            "absolute top-(--safe-top) h-(--tabbar-height) border-b border-border bg-chrome",
-            railed
-              ? "left-[calc(var(--safe-left)+var(--sidebar-rail-width))] w-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))] pl-[max(0rem,calc(var(--titlebar-inset-start,0.5rem)-var(--sidebar-rail-width)))]"
-              : "left-(--safe-left) w-[max(0rem,calc(var(--titlebar-leading)-0.625rem))] pl-[var(--titlebar-inset-start,0.5rem)]",
-          )}
-        />
-      )}
-      {/* One sidebar toggle in the same place whether the sidebar is open or not, right after the window buttons (#415). It
-          comes after the sidebar in the DOM so the skip links stay the first Tab stops and it is the stop just before the tabs. */}
-      <div
-        data-titlebar
-        className={cn(
-          "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
-          medium && drawer ? "z-40" : "z-10",
-        )}
-      >
-        <IconButton
-          label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
-          aria-expanded={toggleExpanded}
-          {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
-          icon={<PanelLeft />}
-          onClick={toggleSidebar}
-        />
-      </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <TabBar
-          tabs={tabList}
-          activeId={layout.active?.key ?? ""}
-          {...(newTabKeys === undefined ? {} : { newTabKeys })}
-          onSelect={layout.selectTab}
-          onClose={onCloseTab}
-          onPin={(key, pinned) =>
-            void layout.pinTab(key, pinned).catch((cause: unknown) =>
-              toasts.add({
-                type: "error",
-                title: pinned ? "The tab was not pinned" : "The tab was not unpinned",
-                description: cause instanceof Error ? cause.message : String(cause),
-              }),
-            )
-          }
-          onCloseSet={(key, which) => onCloseTabs(layout.closeSetOf(key, which))}
-          onNew={onNew}
-          newDisabled={props.newDisabled}
-          newMenu={
-            <NewTabMenu
-              connection={connection}
-              newTabKeys={newTabKeys}
-              onNew={onNew}
-              onAgent={onNewAgent}
-              onSpace={onNewSpace}
+          {shown && !railed ? null : (
+            <div
+              data-titlebar
+              className={cn(
+                "absolute top-(--safe-top) h-(--tabbar-height) border-b border-border bg-chrome",
+                railed
+                  ? "left-[calc(var(--safe-left)+var(--sidebar-rail-width))] w-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))] pl-[max(0rem,calc(var(--titlebar-inset-start,0.5rem)-var(--sidebar-rail-width)))]"
+                  : "left-(--safe-left) w-[max(0rem,calc(var(--titlebar-leading)-0.625rem))] pl-[var(--titlebar-inset-start,0.5rem)]",
+              )}
             />
-          }
-          onRename={tabRename.open}
-          onMove={layout.moveTab}
-          moveKeys={{
-            ...(moveLeftKeys === undefined ? {} : { left: moveLeftKeys }),
-            ...(moveRightKeys === undefined ? {} : { right: moveRightKeys }),
-          }}
-          moved={layout.lastMove === null ? null : { id: layout.lastMove.key, count: layout.lastMove.count }}
-          {...(shown && !railed
-            ? {}
-            : {
-                // The strip starts past the toggle rather than under it: Electron lists the strip's drag box after the
-                // toggle's no-drag one and the later box wins, so a click on the toggle would drag the window (#643).
-                className: shown
-                  ? "ml-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))]"
-                  : "ml-[max(0rem,calc(var(--titlebar-leading)-0.625rem))]",
-              })}
-          trailing={
-            <>
-              {focusedTerminal === undefined || nothingToType ? null : (
-                <Titled terminal={focusedTerminal}>
-                  {(title) => <DictateButton voice={voice} target={title} size="sm" ref={mic} />}
-                </Titled>
-              )}
-              {focusedTerminal === undefined ? null : (
-                <Titled terminal={focusedTerminal}>
-                  {(title) => <SessionMenu address={focusedTerminal.address} title={title} />}
-                </Titled>
-              )}
-              {split}
-            </>
-          }
-        />
-        {tabRename.dialog}
-        {/* The page's one main landmark: the panes, between the tab strip and the status bar (#1378). */}
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {layout.tabs.length > 0 ? null : nothingOpen ? (
-            <NoTerminal onNew={onNew} />
-          ) : (
-            <QuietBusy label="Restoring your tabs" text="Restoring your tabs…" className="flex-1" />
           )}
-          <SplitPanes
-            connection={connection}
-            terminals={terminals}
-            layout={layout}
-            titles={new Map(tabList.map((tab) => [tab.id, tab.title]))}
-            onEnd={onEnd}
-            onSplit={onSplit}
-            onClose={onClosePane}
-            onEnded={onEnded}
-            sends={sends}
-            dock={
-              focusedTerminal === undefined || nothingToType ? null : (
-                <Titled terminal={focusedTerminal}>
-                  {(title) => (
-                    <VoiceDock
-                      voice={voice}
-                      target={title}
-                      onType={(text) => {
-                        sends.type(focusedTerminal.address, text);
-                        document.querySelector<HTMLElement>(FOCUSED_TERMINAL_INPUT)?.focus();
-                      }}
-                      onClose={() => mic.current?.focus()}
-                      className="pb-2"
-                    />
-                  )}
-                </Titled>
-              )
-            }
-          />
-        </main>
-        <DesktopStatusBar
-          connection={connection}
-          terminals={terminals}
-          live={live}
-          loaded={loaded}
-          focusedAddress={focusedAddress}
-          focusedTerminal={focusedTerminal}
-          focusedMachine={focusedMachine}
-          onOpen={openTerminal}
-          onPalette={onPalette}
-        />
-      </div>
+          {/* One sidebar toggle in the same place whether the sidebar is open or not, right after the window buttons (#415). It
+          comes after the sidebar in the DOM so the skip links stay the first Tab stops and it is the stop just before the tabs. */}
+          <div
+            data-titlebar
+            className={cn(
+              "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
+              medium && drawer ? "z-40" : "z-10",
+            )}
+          >
+            <IconButton
+              label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
+              aria-expanded={toggleExpanded}
+              {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
+              icon={<PanelLeft />}
+              onClick={toggleSidebar}
+            />
+          </div>
+          <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <WorkspaceTabBar
+              layout={layout}
+              tabs={tabList}
+              activeId={layout.active?.key ?? ""}
+              {...(newTabKeys === undefined ? {} : { newTabKeys })}
+              onSelect={layout.selectTab}
+              onClose={onCloseTab}
+              onPin={(key, pinned) =>
+                void layout.pinTab(key, pinned).catch((cause: unknown) =>
+                  toasts.add({
+                    type: "error",
+                    title: pinned ? "The tab was not pinned" : "The tab was not unpinned",
+                    description: cause instanceof Error ? cause.message : String(cause),
+                  }),
+                )
+              }
+              onCloseSet={(key, which) => onCloseTabs(layout.closeSetOf(key, which))}
+              onNew={onNew}
+              newDisabled={props.newDisabled}
+              newMenu={
+                <NewTabMenu
+                  connection={connection}
+                  newTabKeys={newTabKeys}
+                  onNew={onNew}
+                  onAgent={onNewAgent}
+                  onSpace={onNewSpace}
+                />
+              }
+              onRename={tabRename.open}
+              onMove={layout.moveTab}
+              moveKeys={{
+                ...(moveLeftKeys === undefined ? {} : { left: moveLeftKeys }),
+                ...(moveRightKeys === undefined ? {} : { right: moveRightKeys }),
+              }}
+              moved={layout.lastMove === null ? null : { id: layout.lastMove.key, count: layout.lastMove.count }}
+              {...(shown && !railed
+                ? {}
+                : {
+                    // The strip starts past the toggle rather than under it: Electron lists the strip's drag box after the
+                    // toggle's no-drag one and the later box wins, so a click on the toggle would drag the window (#643).
+                    className: shown
+                      ? "ml-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))]"
+                      : "ml-[max(0rem,calc(var(--titlebar-leading)-0.625rem))]",
+                  })}
+              trailing={
+                <>
+                  {needsYou}
+                  {needsYou === null ? null : divider}
+                  {split}
+                  {sessionControls === null ? null : divider}
+                  {sessionControls}
+                </>
+              }
+            />
+            {tabRename.dialog}
+            {/* The page's one main landmark: the panes, between the tab strip and the status bar (#1378). */}
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {layout.tabs.length > 0 ? null : nothingOpen ? (
+                <NoTerminal onNew={onNew} />
+              ) : (
+                <QuietBusy label="Restoring your tabs" text="Restoring your tabs…" className="flex-1" />
+              )}
+              <SplitPanes
+                connection={connection}
+                terminals={terminals}
+                layout={layout}
+                titles={new Map(tabList.map((tab) => [tab.id, tab.title]))}
+                onEnd={onEnd}
+                onSplit={onSplit}
+                onClose={onClosePane}
+                onEnded={onEnded}
+                sends={sends}
+                dock={
+                  focusedTerminal === undefined || nothingToType ? null : (
+                    <Titled terminal={focusedTerminal}>
+                      {(title) => (
+                        <VoiceDock
+                          voice={voice}
+                          target={title}
+                          onType={(text) => {
+                            sends.type(focusedTerminal.address, text);
+                            document.querySelector<HTMLElement>(FOCUSED_TERMINAL_INPUT)?.focus();
+                          }}
+                          onClose={() => mic.current?.focus()}
+                          className="pb-2"
+                        />
+                      )}
+                    </Titled>
+                  )
+                }
+              />
+            </main>
+            <DesktopStatusBar
+              connection={connection}
+              terminals={terminals}
+              live={live}
+              loaded={loaded}
+              focusedAddress={focusedAddress}
+              focusedTerminal={focusedTerminal}
+              focusedMachine={focusedMachine}
+              onOpen={openTerminal}
+              onPalette={onPalette}
+            />
+          </div>
+        </SpaceDragProvider>
+      </TerminalDragProvider>
     </div>
   );
 }

@@ -1,5 +1,12 @@
 import type { HcConnection } from "@doriface/client";
-import type { Axis } from "@doriface/protocol/layout";
+import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
+import { Button } from "@doriface/ui";
+import { DevicesHub } from "../devices/devices-hub.tsx";
+import { ViewerPane } from "../viewer/viewer-pane.tsx";
+import { BROWSER_MOD } from "../browser/browser-kind.ts";
+import { BrowserPane } from "../browser/browser-pane.tsx";
+import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
+import type { JsonObject } from "@doriface/protocol";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
@@ -14,6 +21,8 @@ export interface PaneActions {
   readonly split: (axis: Axis, tab: string, pane: string) => void;
   readonly zoom: (tab: string, pane: string) => void;
   readonly close: (address: string) => void;
+  readonly closePanel: (tab: string, pane: string) => void;
+  readonly setPanelProps: (tab: string, pane: string, props: JsonObject) => void;
   readonly end: (address: string, end: TerminalEnd) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
@@ -24,6 +33,8 @@ export interface PaneSlotProps {
   readonly pane: string;
   /** herdr-app's panel this pane shows instead of a terminal, or null. */
   readonly mod: string | null;
+  /** The panel's own state (`content.props`), e.g. a viewer's path and machine. */
+  readonly props: JsonObject | null;
   readonly terminal: Session | undefined;
   readonly split: boolean;
   readonly focused: boolean;
@@ -39,8 +50,23 @@ export interface PaneSlotProps {
 }
 
 function PaneSlot(props: PaneSlotProps) {
-  const { connection, tab, pane, mod, terminal, split, focused, shown, claimed, zoomed, actions, sends, dock, onGrab } =
-    props;
+  const {
+    connection,
+    tab,
+    pane,
+    mod,
+    props: panel,
+    terminal,
+    split,
+    focused,
+    shown,
+    claimed,
+    zoomed,
+    actions,
+    sends,
+    dock,
+    onGrab,
+  } = props;
   const onFocus = useCallback(() => actions.focus(tab, pane), [actions, tab, pane]);
   const onSplit = useCallback((axis: Axis) => actions.split(axis, tab, pane), [actions, tab, pane]);
   const onZoom = useCallback(() => actions.zoom(tab, pane), [actions, tab, pane]);
@@ -68,16 +94,46 @@ function PaneSlot(props: PaneSlotProps) {
       />
     );
   }
-  const text = mod !== null ? `herdr-app's ${mod} panel opens in herdr-app.` : "Waiting for this terminal to start…";
+  if (mod === DEVICES_MOD) return <DevicesHub />;
+  const page = panel?.["url"];
+  if (mod === BROWSER_MOD && typeof page === "string") {
+    return (
+      <BrowserPane
+        id={`${tab}/${pane}`}
+        url={page}
+        shown={shown}
+        onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
+        onClose={() => actions.closePanel(tab, pane)}
+      />
+    );
+  }
+  const viewer = mod === null ? null : viewerKindOfMod(mod);
+  const path = panel?.["path"];
+  if (viewer !== null && typeof path === "string") {
+    const on = panel?.["on"];
+    return <ViewerPane connection={connection} kind={viewer} path={path} on={typeof on === "string" ? on : null} />;
+  }
+  // A panel this build cannot draw is kept in the document (another client wrote it); it says whose it is (#3091).
+  const text =
+    mod === null
+      ? "Waiting for this terminal to start…"
+      : mod.startsWith("doriterm.")
+        ? `This version of Doriterm can't show the ${mod.slice("doriterm.".length)} panel. Update Doriterm, or open it on another device.`
+        : `herdr-app's ${mod} panel opens in herdr-app.`;
   return (
     <section
       aria-label={mod === null ? "Starting terminal" : `${mod} panel`}
       data-focused={focused}
       tabIndex={-1}
       onFocus={onFocus}
-      className="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+      className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
     >
-      {text}
+      <p className="max-w-measure">{text}</p>
+      {mod === null ? null : (
+        <Button size="sm" onClick={() => actions.closePanel(tab, pane)}>
+          Close panel
+        </Button>
+      )}
     </section>
   );
 }

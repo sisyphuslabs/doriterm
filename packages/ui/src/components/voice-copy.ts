@@ -10,6 +10,7 @@ export type VoiceError =
   | "network"
   | "language"
   | "service"
+  | "soniox-key"
   | "device"
   | "mic-system"
   | "speech-system"
@@ -62,6 +63,13 @@ export const VOICE_ERROR_COPY: Readonly<Record<VoiceError, ErrorCopy>> = {
     title: () => "Speech recognition is turned off",
     body: () => "The browser or the system refused speech recognition. Nothing was typed.",
     retry: true,
+  },
+  "soniox-key": {
+    tone: "warning",
+    title: () => "No Soniox key on this device",
+    body: () =>
+      "This device can't open the Soniox key in the mesh vault. Add the key in Settings > Voice input, or pick another way to recognize speech there. Nothing was typed.",
+    retry: false,
   },
   device: {
     tone: "warning",

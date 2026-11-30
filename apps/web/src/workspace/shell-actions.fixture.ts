@@ -20,7 +20,7 @@ export const spaces = (calls: string[] = []) => ({
   spaceKeys: ["space:spc1", "space:spc2", "space:spc3"] as const,
   onSelectSpace: (key: string) => calls.push(key),
 });
-export const pane = { id: "p1", address: "t1", mod: null };
+export const pane = { id: "p1", address: "t1", mod: null, props: null };
 export const tab: LayoutTab = {
   key: "tb1",
   id: "tb1",
@@ -43,8 +43,11 @@ export const layout: Layout = {
   zoomed: null,
   selectTab: noop,
   focusPane: noop,
-  openTerminal: noop,
-  placeTerminal: noop,
+  openTerminal: () => Promise.resolve(),
+  placeTerminal: () => Promise.resolve(),
+  openPanel: () => Promise.resolve(),
+  closePanel: () => Promise.resolve(),
+  setPanelProps: () => Promise.resolve(),
   split: noop,
   dropPane: noop,
   closeTab: noop,
@@ -60,6 +63,10 @@ export const layout: Layout = {
   toggleZoom: () => true,
   move: () => Promise.resolve(false),
   swap: () => true,
+  takesTerminal: () => false,
+  dropTerminal: () => Promise.resolve(false),
+  spaceDrop: () => null,
+  moveToSpace: () => Promise.resolve(false),
   moveTab: noop,
   renameTab: () => Promise.resolve(),
   pinTab: () => Promise.resolve(),

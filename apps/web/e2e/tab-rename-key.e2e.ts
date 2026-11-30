@@ -23,6 +23,12 @@ function oneTab(name: string): string {
   return terminal;
 }
 
+function renamedInHc(address: string): unknown {
+  const got: unknown = JSON.parse(hcOn("host", ["get", address, "--json"]));
+  const labels = typeof got === "object" && got !== null ? Reflect.get(got, "labels") : undefined;
+  return typeof labels === "object" && labels !== null ? Reflect.get(labels, "herdr.name") : undefined;
+}
+
 /** doriface's own rename chord (#702), the one besides F2 that each platform binds to tab.rename. */
 const renameChord = (platform: "mac" | "other"): string =>
   chordOf(triggersFor(platform, "tab.rename").find((trigger) => trigger !== "f2") ?? "");
@@ -56,5 +62,7 @@ for (const { platform, chord } of PLATFORMS) {
     await page.keyboard.press("Enter");
     await expect(question).toHaveCount(0);
     await expect(tabBar(page)).toHaveText([new RegExp(`${name}-renamed`)]);
+    // A tab of one terminal is renamed where every client reads a rename: the terminal's herdr.name label.
+    await expect.poll(() => renamedInHc(terminal)).toBe(`${name}-renamed`);
   });
 }

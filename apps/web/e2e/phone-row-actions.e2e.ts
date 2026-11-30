@@ -1,6 +1,7 @@
 import { devices, type Locator, type Page } from "@playwright/test";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
+import { showAges } from "./sidebar-measure.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
 test.use({ ...phone, serviceWorkers: "block" });
@@ -12,10 +13,16 @@ const reached = (page: Page, points: readonly { readonly x: number; readonly y: 
     points,
   );
 
-/** The right-most point anything the row draws reaches: every child of the row's own button, the way it is laid out. */
+/**
+ * The right-most point anything the row draws reaches: every child of the row's own button, the way it is laid out. An
+ * agent card (#3020) frames its More on purpose, so for a card it is its lines: what the card writes, not its frame.
+ */
 const drawnEdge = (row: Locator) =>
   row.evaluate((button) => {
-    const rights = [...button.children].map((child) => child.getBoundingClientRect().right);
+    const drawn = button.matches("[data-agent-card]")
+      ? [...button.querySelectorAll("[data-card-body] > span")]
+      : [...button.children];
+    const rights = drawn.map((child) => child.getBoundingClientRect().right);
     return rights.length === 0 ? Number.NEGATIVE_INFINITY : Math.max(...rights);
   });
 
@@ -29,6 +36,7 @@ test("on the phone an agent row draws More alone, which takes a tap just inside 
   const long = startAgent("host", "longrow", "idle", "a-long-space-name-for-the-detail");
   const blocked = startAgent("host", "blockrow", "blocked");
   try {
+    await showAges(page);
     await page.goto("/");
     const row = page.getByRole("button", { name: /tapme/ }).first();
     const more = page.getByRole("button", { name: "More for tapme" });

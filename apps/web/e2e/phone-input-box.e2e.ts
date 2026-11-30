@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { atRest } from "./at-rest.ts";
 import { Touch } from "./touch.ts";
 import { commandModifier, pressWithCommand } from "./platform-keys.ts";
 import { key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
@@ -12,8 +13,18 @@ const value = (page: Page) => page.locator("[data-terminal]").evaluate((el) => e
 
 async function openInputCard(page: Page): Promise<void> {
   await key(page, "Type in a field").click();
+  await atRest(page);
   await expect(field(page)).toBeVisible();
   await expect(field(page)).toBeFocused();
+}
+
+/**
+ * Puts the keyboard down with its key and waits for the page to come to rest: the keys slide down to dock as it goes
+ * (#2875), and a press on them before they stop lands where they were (#3014).
+ */
+async function hideKeyboard(page: Page): Promise<void> {
+  await key(page, "Hide keyboard").click();
+  await atRest(page);
 }
 
 /** Types a Hangul syllable the way the phone's keyboard composes one: the input method owns it until it commits. */
@@ -71,6 +82,7 @@ test("Enter starts a new line in the field and sends nothing; Send sends the who
   expect(await value(page)).not.toContain("first");
   await key(page, "Send").click();
   await expect(terminal).toContainText("second", { timeout: 15_000 });
+  await expect(terminal).toContainText("first");
   await expect(field(page)).toHaveValue("");
   await expect(field(page)).toBeFocused();
 });
@@ -91,6 +103,7 @@ test("the field lives in the card above the keys bar, and stays when the keyboar
   const terminal = await openPhoneTerminal(page);
   await expect(card(page)).toHaveCount(0);
   await openInputCard(page);
+  await atRest(page);
   const [box, cardBox, bar, term] = await Promise.all([
     field(page).boundingBox(),
     card(page).boundingBox(),
@@ -104,7 +117,7 @@ test("the field lives in the card above the keys bar, and stays when the keyboar
   expect((term?.y ?? 0) + (term?.height ?? 0)).toBeLessThanOrEqual((cardBox?.y ?? 0) + 1);
 
   // Putting the keyboard down keeps the bar and the open input card (#2499, #2778).
-  await key(page, "Hide keyboard").click();
+  await hideKeyboard(page);
   await expect(key(page, "Hide keyboard")).toHaveCount(0);
   await expect(keysBar(page)).toBeVisible();
   await expect(field(page)).toBeVisible();
@@ -113,6 +126,7 @@ test("the field lives in the card above the keys bar, and stays when the keyboar
   await expect(field(page)).toBeVisible();
   await expect(page.locator("[data-terminal] textarea")).toBeFocused();
   await key(page, "Type in a field").click();
+  await atRest(page);
   await expect(card(page)).toHaveCount(0);
 });
 
@@ -121,16 +135,18 @@ test("a long line in the field is shown whole, and the keys stay reachable under
   await openInputCard(page);
   const line = "echo the quick brown fox jumps over the lazy dog 한글 $((6*7))";
   await page.keyboard.type(line);
-  // The field takes the card's width and wraps, so nothing typed is scrolled out of sight.
+  // The field takes most of the card's width (the mic and Send sit inline at its end) and wraps, so nothing typed is
+  // scrolled out of sight.
+  const cardWidth = (await card(page).boundingBox())?.width ?? Infinity;
   const shown = await field(page).evaluate((el) => ({
     width: el.getBoundingClientRect().width,
     hidden: el.scrollWidth - el.clientWidth,
     clipped: el.scrollHeight - el.clientHeight,
   }));
-  expect(shown.width).toBeGreaterThan(300);
+  expect(shown.width).toBeGreaterThan(cardWidth * 0.65);
   expect(shown.hidden).toBeLessThanOrEqual(1);
   expect(shown.clipped).toBeLessThanOrEqual(1);
-  // The key pill keeps its page of keys reachable under the card beside the three action buttons.
+  // The strip keeps its keys reachable under the card beside the two pinned buttons.
   const keysInView = await keysBar(page)
     .locator('[data-slot="terminal-keys-scroll"]')
     .evaluate((el) => {
@@ -141,7 +157,7 @@ test("a long line in the field is shown whole, and the keys stay reachable under
       }).length;
     });
   expect(keysInView).toBeGreaterThanOrEqual(4);
-  await expect(keysBar(page).getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(3);
+  await expect(keysBar(page).getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(2);
   // The terminal ends above the grown input card, and the card ends above the key row.
   const [cardBox, bar, term] = await Promise.all([
     card(page).boundingBox(),
@@ -170,10 +186,12 @@ test("a press held in the terminal while typing gives the keyboard back as it li
 }) => {
   const terminal = await openPhoneTerminal(page);
   await openInputCard(page);
-  await key(page, "Hide keyboard").click();
+  await hideKeyboard(page);
   await key(page, "Show keyboard").click();
   await expect(page.locator("[data-terminal] textarea")).toBeFocused();
   await expect(field(page)).toBeVisible();
+  // Read where the terminal is once the keys have ridden up over its bottom edge (#2875).
+  await atRest(page);
   const box = await terminal.boundingBox();
   if (box === null) throw new Error("the terminal is not laid out");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -194,10 +212,12 @@ test("another pointer lifting during a held press in the terminal leaves that pr
 }) => {
   const terminal = await openPhoneTerminal(page);
   await openInputCard(page);
-  await key(page, "Hide keyboard").click();
+  await hideKeyboard(page);
   await key(page, "Show keyboard").click();
   await expect(page.locator("[data-terminal] textarea")).toBeFocused();
   await expect(field(page)).toBeVisible();
+  // Read where the terminal is once the keys have ridden up over its bottom edge (#2875).
+  await atRest(page);
   const box = await terminal.boundingBox();
   if (box === null) throw new Error("the terminal is not laid out");
   const frames = (): Promise<void> =>
@@ -224,7 +244,7 @@ test("what is typed in the field is still there after the keyboard closes and op
   await openInputCard(page);
   await page.keyboard.type("git commit -m 초안");
   // The card stays on screen with the keyboard down (#2499), holding what was typed.
-  await key(page, "Hide keyboard").click();
+  await hideKeyboard(page);
   await expect(key(page, "Hide keyboard")).toHaveCount(0);
   await expect(field(page)).toHaveValue("git commit -m 초안");
   await key(page, "Show keyboard").click();

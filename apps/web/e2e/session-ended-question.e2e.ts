@@ -34,9 +34,10 @@ async function recordEndedTitles(page: Page): Promise<void> {
 
 /**
  * A new shell is titled by its argv (/bin/sh) until its process name (bash on macOS, sh elsewhere) arrives, then falls back to
- * its argv: waiting for the name first makes the name each question asks with known.
+ * its argv: waiting for the name first makes the name each question asks with known. A terminal nobody named goes by
+ * `program · folder` on every surface (#3056), and the e2e core starts its shells in its HOME, `<run dir>/home` (host.ts).
  */
-const NAME = process.platform === "darwin" ? "bash" : "sh";
+const NAME = `${process.platform === "darwin" ? "bash" : "sh"} · home`;
 const named = (page: Page) =>
   expect(page.locator('[data-focused="true"]')).toHaveAttribute("aria-label", `${NAME} terminal`, { timeout: 15_000 });
 

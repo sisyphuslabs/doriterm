@@ -109,8 +109,14 @@
 
   --shadow-overlay: var(--overlay-shadow);
 
+  /* --- Motion curves (DESIGN.md 6): the same values as src/lib/motion.ts EASE (motion.test.ts). --- */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  /* Springs (#3032) as the cubic-beziers that play them (motion.ts SPRING_BEZIER, #3088): the screen and the sheet spring. */
+  --ease-spring-screen: cubic-bezier(0.29, 0.483, 0.029, 1);
+  --ease-spring-sheet: cubic-bezier(0.347, 0.59, 0.028, 1);
   --animate-spin-status: spin 900ms linear infinite;
 }
 
@@ -161,14 +167,52 @@
   --avatar-ink: #ffffff;
   --tabbar-height: 2.625rem;
   --statusbar-height: 1.75rem;
+  /* --- Settings (#2914): one set, a fine value here and a coarse one below, so no surface draws its own sizes. Fine
+     follows the Herdr desktop app's Settings (flat rows under small uppercase captions, a 190 px navigation); coarse
+     follows its phone app (a large title alone, sentence-case captions over inset cards, rows of one height). Where
+     Herdr's own size would break a rule of ours it moves the least that keeps it: the heading steps stay 1.25x apart
+     (#1578), so the fine title is 18 px not 16 and the captions 11/12 px not 12/13; reading prose keeps its 14 px
+     floor on desktop, so a description is 14 px not 12.5. --- */
+  --settings-title: 1.125rem;
+  --settings-title-weight: 600;
+  --settings-caption: 0.6875rem;
+  --settings-caption-weight: 600;
+  --settings-caption-case: uppercase;
+  --settings-caption-inset: 0px;
+  --settings-row-min: 2.75rem;
+  --settings-row-title: 0.875rem;
+  --settings-row-detail: 0.875rem;
+  --settings-row-y: 0.625rem;
+  --settings-card-bg: transparent;
+  --settings-card-radius: 0px;
+  --settings-card-inset: 0px;
+  --settings-group-gap: 1.5rem;
+  /* Wide enough for the search to draw its label and placeholder whole (#3001); Herdr's 190 px cuts ours. */
+  --settings-nav-width: 13.75rem;
+  --settings-nav-item: 0.84375rem;
+  --settings-nav-item-y: 0.4375rem;
+  --settings-nav-radius: 7px;
+  --settings-icon: 0.9375rem;
+  --settings-tile: 0.9375rem;
+  --settings-tile-radius: 0px;
+  --settings-chevron: 0.875rem;
   /* Device safe areas; a preview frame sets them to a real device's insets. */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 
+  /* --- Motion durations (DESIGN.md 6): the same values as src/lib/motion.ts DURATION (motion.test.ts). --- */
   --duration-micro: 120ms;
   --duration-standard: 220ms;
+  --duration-press: 100ms;
+  --duration-color: 150ms;
+  --duration-split: 240ms;
+  --duration-handle: 150ms;
+  --duration-card: 240ms;
+  --duration-settle: 120ms;
+  --duration-spring-screen: 618ms;
+  --duration-spring-sheet: 600ms;
   --overlay-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.28), 0 2px 6px rgb(0 0 0 / 0.12);
 }
 
@@ -189,6 +233,28 @@
     --control-lg: 3rem;
     --row: 2.75rem;
     --hit: 2.75rem;
+    --settings-title: 1.75rem;
+    --settings-title-weight: 700;
+    --settings-caption: 0.75rem;
+    --settings-caption-weight: 400;
+    --settings-caption-case: none;
+    --settings-caption-inset: 1rem;
+    --settings-row-min: 3.25rem;
+    --settings-row-title: 1.0625rem;
+    --settings-row-detail: 0.9375rem;
+    --settings-row-y: 0.625rem;
+    --settings-card-bg: var(--raised);
+    --settings-card-radius: 14px;
+    --settings-card-inset: 1rem;
+    --settings-group-gap: 1.75rem;
+    --settings-nav-width: 16rem;
+    --settings-nav-item: 1.0625rem;
+    --settings-nav-item-y: 0.5rem;
+    --settings-nav-radius: 10px;
+    --settings-icon: 1.0625rem;
+    --settings-tile: 1.75rem;
+    --settings-tile-radius: 7px;
+    --settings-chevron: 1rem;
   }
 }
 

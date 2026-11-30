@@ -1,5 +1,6 @@
 import { devices, type Page } from "@playwright/test";
 import { endAgent, startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { fakeSoftKeyboard, key, keysBar, openShortcutPacks, showKeyboard } from "./phone-key-bar.ts";
@@ -15,6 +16,8 @@ async function openTerminal(page: Page) {
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
   const terminal = page.locator("[data-terminal]");
   await expect(terminal).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
   return { input: page.locator("[data-terminal] textarea") };
 }
 
@@ -99,7 +102,10 @@ test("Show keyboard on a field focused for typing outside a tap still asks for t
   page,
 }) => {
   // A program that asks for focus reports (mode 1004) and shows what it is sent: `cat -v` writes a focus-out as ^[[O.
-  const report = "printf 'reporting\\n\\033[?1004h'; exec cat -v";
+  // The terminal's own echo is off, so the grid holds only what the program heard: with it on, the line discipline draws
+  // each typed line (focus reports included, as ^[[O) before cat writes it, and a count taken between the two reads the
+  // echo's copy alone and the later one twice (#2891).
+  const report = "stty -echo; printf 'reporting\\n\\033[?1004h'; exec cat -v";
   const out = hcOn("host", ["run", "--bg", "--name", "keysfocus", "--label", "space=api", "--", "sh", "-c", report]);
   const address = String((JSON.parse(out) as { address: string }).address);
   try {

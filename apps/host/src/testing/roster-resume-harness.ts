@@ -1,3 +1,4 @@
+import { READY } from "../mesh/format-readiness.ts";
 import { base64urlEncode, rawStaticKey, secureLink, type SecureLink } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { signCard } from "@doriface/mesh";
@@ -39,7 +40,7 @@ export function fixture(options: { readonly changed?: () => void; readonly log?:
     hc: { hc: "unused" },
     relay: { url: undefined },
     floor: () => undefined,
-    formatReady: () => true,
+    formatReady: () => READY,
     log: options.log ?? log,
   });
   stops.push(() => {

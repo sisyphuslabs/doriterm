@@ -85,6 +85,8 @@ function Half(props: {
   const [now = session] = useShown([session]);
   const title = terminalTitle(now);
   const status = agentStatus(session);
+  // Muted beside the name, as P3 draws it: what the agent runs, else the folder a shell is in.
+  const beside = now.status?.app || (now.cwd.split("/").findLast(Boolean) ?? "");
   // The half out of focus takes no touch of its own: the first tap only moves the focus, raising no keyboard.
   const take = (event: PointerEvent<HTMLDivElement>): void => {
     if (focused || (event.target instanceof Element && event.target.closest("button") !== null)) return;
@@ -100,8 +102,8 @@ function Half(props: {
       style={{ flexGrow: share, flexBasis: 0 }}
       onPointerDownCapture={take}
       className={cn(
-        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-card",
-        focused ? "border-ring" : "border-border",
+        "flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg bg-card",
+        focused ? "border-2 border-ring" : "border border-border",
       )}
     >
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border bg-chrome pr-0.5 pl-2.5">
@@ -112,11 +114,14 @@ function Half(props: {
           aria-label={focused ? `${title}, in focus` : `Focus ${title}`}
           onClick={() => onFocus(session.address)}
           className={cn(
-            "min-w-0 flex-1 truncate text-left text-sm",
+            "flex min-w-0 flex-1 items-baseline gap-1.5 text-left text-sm",
             focused ? "font-semibold text-foreground" : "text-muted-foreground",
           )}
         >
-          {title}
+          <span className="min-w-0 shrink-0 truncate">{title}</span>
+          {beside === "" || beside === title ? null : (
+            <span className="min-w-0 truncate text-xs font-normal text-muted-foreground">{beside}</span>
+          )}
         </button>
         {status === "blocked" ? <StatusChip status={status} /> : null}
         <IconButton

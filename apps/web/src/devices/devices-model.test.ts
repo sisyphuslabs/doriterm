@@ -1,0 +1,98 @@
+import type { MachineView } from "@doriface/protocol";
+import { describe, expect, test } from "bun:test";
+import type { MachineEntry } from "../workspace/machines.ts";
+import type { ListedSpace } from "../workspace/model.ts";
+import { deviceRows, machineCounts, machineRows, machineStateOf, reachableMachines } from "./devices-model.ts";
+
+const NOW = Date.UTC(2026, 10, 30, 12);
+const HOUR = 3_600_000;
+
+const entry = (name: string, state: string, local = false): MachineEntry => ({
+  id: local ? "local" : `machine:${name}`,
+  core: `${name}-core`,
+  name,
+  local,
+  state,
+  first: undefined,
+});
+
+const view = (name: string, state: string, fields: Partial<MachineView> = {}): MachineView => ({
+  name,
+  state,
+  host: name,
+  id: `${name}-id`,
+  target: "build-box.example",
+  version: "0.1.22",
+  ...fields,
+});
+
+const space = (id: string, machine: string | undefined, addresses: readonly string[]): ListedSpace => ({
+  id,
+  name: id,
+  tabs: addresses.length,
+  ...(machine === undefined ? {} : { machine }),
+  addresses,
+  tabPanes: addresses.map((address) => [address]),
+  tabNames: addresses.map(() => ""),
+  tabPins: addresses.map(() => false),
+  dir: "",
+});
+
+describe("machineRows", () => {
+  const entries = [
+    entry("studio", "connected", true),
+    entry("build-box", "connected"),
+    entry("gpu-1", "needs_login"),
+    entry("laptop", "unreachable"),
+    entry("odd", "rebooting"),
+  ];
+  const views = [
+    view("build-box", "connected", { via: true }),
+    view("gpu-1", "needs_login"),
+    view("laptop", "unreachable", { since_ms: NOW - 2 * HOUR }),
+    view("odd", "rebooting"),
+  ];
+  const spaces = [
+    space("s1", undefined, ["t1", "t2"]),
+    space("s2", undefined, ["t3"]),
+    space("s3", "build-box", ["build-box/t1"]),
+  ];
+  const counts = machineCounts(spaces, (address) => address !== "t3");
+  const rows = machineRows(entries, views, counts, NOW);
+
+  test("each state takes its one action, and a word hc did not define reads as connecting, never a fifth state", () => {
+    expect(rows.map((row) => [row.name, row.state, row.action])).toEqual([
+      ["studio", "connected", "open"],
+      ["build-box", "connected", "open"],
+      ["gpu-1", "needs_login", "sign-in"],
+      ["laptop", "unreachable", "retry"],
+      ["odd", "connecting", "wait"],
+    ]);
+    expect(machineStateOf("connected")).toBe("connected");
+  });
+
+  test("a connected machine counts its live terminals and spaces, and Open selects its first space", () => {
+    expect(rows[0]).toMatchObject({ detail: "2 terminals · 2 spaces", space: "s1", subline: "This machine" });
+    expect(rows[1]).toMatchObject({ detail: "1 terminal · 1 space", space: "s3", subline: "via command · hc 0.1.22" });
+  });
+
+  test("an unreachable machine says when it was last seen, and a machine with no spaces leaves Open to start one", () => {
+    expect(rows[3]).toMatchObject({ subline: "ssh · last seen 2h ago", detail: "Asleep or offline", space: undefined });
+    expect(rows[2]?.detail).toBe("Sign in to reach it");
+  });
+
+  test("the sidebar count is the machines that answer now, out of all", () => {
+    expect(reachableMachines(entries)).toEqual({ value: 2, spoken: "2 of 5 machines reachable" });
+  });
+});
+
+test("paired devices show their short id and how long ago they paired; a bad date leaves the age out", () => {
+  const rows = deviceRows(
+    [
+      { id: "a1b2", name: "iPhone", pairedAt: new Date(NOW - 3 * 24 * HOUR).toISOString() },
+      { id: "c3d4", name: "Browser", pairedAt: "not a date" },
+    ],
+    NOW,
+  );
+  expect(rows.map((row) => row.subline)).toEqual(["a1b2 · paired 3d ago", "c3d4"]);
+});

@@ -19,14 +19,15 @@ import { PhoneHeader } from "./phone-header.tsx";
 import { PaneSwitcher } from "./phone-pane-switcher.tsx";
 import { focusPair } from "./split-focus.ts";
 import { SplitFocusView } from "./split-focus-view.tsx";
-import { PhoneTabSwitcher, useSpaceTabs } from "./phone-tab-switcher.tsx";
-import { KEYS_BAR_HEIGHT, keysBottom, PhoneKeys, ROUND_BUTTON_CLEARANCE } from "./phone-keys.tsx";
+import { PhoneSessionExtrasContext } from "./phone-session-extras.ts";
+import { PhoneTabsChip, useTabsPlace } from "./phone-tab-switcher.tsx";
+import { KEYS_BAR_HEIGHT, keysBottom, PhoneKeys } from "./phone-keys.tsx";
 import { keysPlacement } from "./phone-keys-placement.ts";
-import { ConnectionLine } from "./reconnect-status.tsx";
 import { afterEnd } from "./session-actions.ts";
 import { afterGrace } from "./use-dead-panes.ts";
 import { useQuietKeyboard } from "./use-quiet-keyboard.ts";
 import { useStickyKeys } from "./use-sticky-keys.ts";
+import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
 
 export interface PhoneTerminalProps {
   readonly connection: HcConnection;
@@ -53,6 +54,8 @@ export interface PhoneTerminalProps {
   readonly onSheet: (open: boolean) => void;
   /** Where this terminal registers its dictation for the shell's palette row and bound key; null while it takes none. */
   readonly dictate: RefObject<(() => void) | null>;
+  /** Reached by a push: slides in from the trailing edge; false on a cold open or switch. */
+  readonly arrive: boolean;
 }
 
 /** One session full screen on a phone, its terminal kept clear of the soft keyboard and the keys bar riding on it. */
@@ -71,7 +74,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
     onNewInSpace,
     dictate,
   } = props;
-  const { sheet, onSheet } = props;
+  const { sheet, onSheet, arrive } = props;
   // Split focus (design proposal section 6): a split tab shows two of its panes at once, the open one in focus, until
   // one of them fills the screen; Back from there returns to the split.
   const [seen, setSeen] = useState<{ readonly open: string; readonly before: string | null }>({
@@ -92,6 +95,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
     port.current = next;
   }, []);
   const [scope, setScope] = useState<HTMLDivElement | null>(null);
+  useEdgeSwipeBack(scope, back);
   const keyboard = useSoftKeyboard(scope);
   // A mouse-only device has no soft keyboard to ride on: its keys bar is opened and closed by hand (#287).
   const mouseOnly = useMouseOnly();
@@ -104,6 +108,8 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   // it the keyboard, and the keys stay where they were under it.
   const [heldUp, setHeldUp] = useState(false);
   const [pad, setPad] = useState(false);
+  // The input card (#2778) is held here: while it is open the mic sits in it, beside Enter, not in the header.
+  const [card, setCard] = useState(false);
   // The keys bar as drawn, which grows while its field has a row of its own; the terminal keeps clear of all of it.
   const [barHeight, setBarHeight] = useState(0);
   const [packs, setPacks] = useState(false);
@@ -141,11 +147,20 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   const hold = (open: boolean): void => {
     if (open) setHeldUp(riding);
   };
-  const tabs = useSpaceTabs(terminals, terminal.address);
-  const inTab = tabs.some((tab) => tab.includes(terminal.address));
   const held = (menu || packs) && heldUp;
-  const placed = keysPlacement({ riding, held, mouseOnly, ended, dictating, browsing, offline, inTab, pad });
-  const { keysOpen, tabsBar, docked, jumpClearance: keysControls } = placed;
+  const placed = keysPlacement({ riding, held, mouseOnly, ended, dictating, browsing, offline, pad });
+  const { keysOpen, docked, jumpClearance: keysControls } = placed;
+  // The session sheet's rows from this screen: Read-only for a touch terminal that takes typing (browse-mode.ts), and
+  // the tabs switch for a terminal in a tab, which the sheet offers on a portrait phone, where the header keeps no room
+  // for its chip.
+  const place = useTabsPlace(terminals, terminal.address, tabTitle ?? title);
+  const extras = {
+    browse: mouseOnly || offline || ended ? null : { browsing, setBrowsing },
+    tabs: place === null ? null : { ...place, openSwitch: () => onSheet(true) },
+  };
+  // The card is on screen only with its keys bar (not while dictation holds that place, nor with the bar put away): only
+  // then does the header give it the mic, so one mic is always within reach.
+  const cardShown = card && !dictating && !offline && !ended && (keysOpen || docked !== null);
 
   // One terminal of the screen: the open one, or in a split the half out of focus, which takes no keys of its own.
   const view = (session: Session, focused: boolean) => {
@@ -203,125 +218,139 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   };
 
   return (
-    // isolate: the keys float above the terminal (z-10) but stay under a dialog and its backdrop, which portal to the body.
-    <div
-      ref={setScope}
-      className="relative isolate flex h-dvh min-h-0 flex-col bg-card pr-(--safe-right) pl-(--safe-left)"
-    >
-      <PhoneHeader
-        terminal={terminal}
-        terminals={terminals}
-        host={connection.hello.core.name}
-        tabTitle={tabTitle}
-        backTo={full && panes.length > 1 ? "Split" : backTo}
-        onBack={back}
-        onOpen={onOpen}
-        action={untyped ? null : <DictateButton voice={voice} target={title} ref={mic} />}
-      />
-      <ConnectionLine address={terminal.address} {...(offline ? {} : { connection })} />
-      {pair === null || panes.length > 2 ? (
-        <PaneSwitcher panes={panes} open={terminal.address} onOpen={onOpen} />
-      ) : null}
-      {/* The page's one main landmark: the terminal, under its header (#1378). */}
-      <main
-        className="relative flex min-h-0 flex-1 flex-col"
-        style={
-          keysOpen
-            ? {
-                paddingBottom: `calc(${keysBottom(keyboard.inset)} + ${barHeight > 0 ? `${barHeight}px` : KEYS_BAR_HEIGHT})`,
-              }
-            : undefined
-        }
+    // The clip keeps a push's first frames inside the screen (DESIGN.md 6). isolate: the keys float above the terminal
+    // (z-10) but stay under a dialog and its backdrop, which portal to the body.
+    <div className="h-dvh overflow-x-clip">
+      <div
+        ref={setScope}
+        {...(arrive ? {} : { "data-arrived": "" })}
+        className="motion-arrive relative isolate flex h-dvh min-h-0 flex-col bg-card pr-(--safe-right) pl-(--safe-left) motion-push"
       >
-        {pair === null ? (
-          view(terminal, true)
-        ) : (
-          <SplitFocusView
-            pair={pair}
-            focused={terminal.address}
-            ratioKey={panes.join(" ")}
-            terminal={view}
-            onFocus={onOpen}
-            onExpand={(address) => {
-              setFull(true);
-              if (address !== terminal.address) onOpen(address);
+        {/* The header's session sheet carries the Read-only and Tabs rows (phone-session-extras.ts). */}
+        <PhoneSessionExtrasContext value={extras}>
+          <PhoneHeader
+            terminal={terminal}
+            terminals={terminals}
+            host={connection.hello.core.name}
+            tabTitle={tabTitle}
+            backTo={full && panes.length > 1 ? "Split" : backTo}
+            onBack={back}
+            onOpen={onOpen}
+            connection={offline ? undefined : connection}
+            action={
+              <>
+                {place === null ? null : (
+                  <PhoneTabsChip
+                    terminals={terminals}
+                    place={place}
+                    active={terminal.address}
+                    onOpen={onOpen}
+                    sheet={sheet}
+                    onSheet={onSheet}
+                    onNewInSpace={onNewInSpace}
+                    onCloseTab={onCloseTab}
+                  />
+                )}
+                {untyped || cardShown ? null : <DictateButton voice={voice} target={title} ref={mic} />}
+              </>
+            }
+          />
+        </PhoneSessionExtrasContext>
+        {pair === null || panes.length > 2 ? (
+          <PaneSwitcher panes={panes} open={terminal.address} onOpen={onOpen} />
+        ) : null}
+        {/* The page's one main landmark: the terminal, under its header (#1378). */}
+        <main
+          className="relative flex min-h-0 flex-1 flex-col"
+          style={
+            keysOpen
+              ? {
+                  paddingBottom: `calc(${keysBottom(keyboard.inset)} + ${barHeight > 0 ? `${barHeight}px` : KEYS_BAR_HEIGHT})`,
+                }
+              : undefined
+          }
+        >
+          {pair === null ? (
+            view(terminal, true)
+          ) : (
+            <SplitFocusView
+              pair={pair}
+              focused={terminal.address}
+              ratioKey={panes.join(" ")}
+              terminal={view}
+              onFocus={onOpen}
+              onExpand={(address) => {
+                setFull(true);
+                if (address !== terminal.address) onOpen(address);
+              }}
+            />
+          )}
+          {browsing ? (
+            <p
+              role="status"
+              className="pointer-events-none absolute top-2 right-4 z-10 rounded-full border border-border bg-chrome/90 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-lg backdrop-blur-md"
+            >
+              Read-only
+            </p>
+          ) : null}
+        </main>
+        {dictating ? (
+          // Dictation takes the keys' place, riding on the soft keyboard when it is up; the transcript is typed past the
+          // sticky modifiers, as written.
+          <VoiceDock
+            voice={voice}
+            target={title}
+            onType={(text) => {
+              port.current?.send(text);
+              port.current?.focus();
             }}
+            // The mic is the card's again once the dock goes (the card comes back), else the header's: focused after
+            // that render, so the focus never falls to the page with the one it would have reached.
+            onClose={() => requestAnimationFrame(() => mic.current?.focus())}
+            className="pb-[max(0.5rem,var(--safe-bottom))]"
+            {...(keyboard.inset > 0 ? { style: { marginBottom: `${keyboard.inset}px` } } : {})}
+          />
+        ) : offline || ended ? null : (
+          // Docked, the keys sit under the terminal on the home inset (#2499, #2879).
+          <PhoneKeys
+            port={port}
+            open={keysOpen}
+            docked={docked}
+            inset={keyboard.inset}
+            host={host}
+            sticky={sticky}
+            terminals={terminals}
+            current={terminal.address}
+            onOpen={onOpen}
+            onMenu={(open) => {
+              hold(open);
+              setMenu(open);
+            }}
+            pad={pad}
+            onPad={setPad}
+            onBarHeight={setBarHeight}
+            onPacks={() => {
+              hold(true);
+              setPacks(true);
+            }}
+            browsing={browsing}
+            card={card}
+            onCard={setCard}
+            {...(untyped ? {} : { mic: <DictateButton voice={voice} target={title} ref={mic} /> })}
+            {...(mouseOnly ? { onKeys: setKeysShown } : { onBrowse: setBrowsing })}
           />
         )}
-        {browsing ? (
-          <p
-            role="status"
-            className="pointer-events-none absolute top-2 right-4 z-10 rounded-full border border-border bg-chrome/90 px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-lg backdrop-blur-md"
-          >
-            Read-only
-          </p>
-        ) : null}
-      </main>
-      {dictating ? (
-        // Dictation takes the keys' place, riding on the soft keyboard when it is up; the transcript is typed past the
-        // sticky modifiers, as written.
-        <VoiceDock
-          voice={voice}
-          target={title}
-          onType={(text) => {
-            port.current?.send(text);
-            port.current?.focus();
-          }}
-          onClose={() => mic.current?.focus()}
-          className="pb-[max(0.5rem,var(--safe-bottom))]"
-          {...(keyboard.inset > 0 ? { style: { marginBottom: `${keyboard.inset}px` } } : {})}
-        />
-      ) : offline || ended ? null : (
-        // Before the tabs bar: docked, the keys sit under the terminal and over the bar (#2499).
-        <PhoneKeys
-          port={port}
-          open={keysOpen}
-          docked={docked}
-          inset={keyboard.inset}
-          host={host}
-          sticky={sticky}
-          terminals={terminals}
-          current={terminal.address}
-          onOpen={onOpen}
-          onMenu={(open) => {
-            hold(open);
-            setMenu(open);
-          }}
-          pad={pad}
-          onPad={setPad}
-          onBarHeight={setBarHeight}
-          onPacks={() => {
-            hold(true);
-            setPacks(true);
-          }}
-          browsing={browsing}
-          {...(mouseOnly ? { onKeys: setKeysShown } : { onBrowse: setBrowsing })}
-        />
-      )}
-      {tabsBar ? (
-        <PhoneTabSwitcher
-          terminals={terminals}
-          tabs={tabs}
-          active={terminal.address}
-          title={tabTitle ?? title}
-          onOpen={onOpen}
-          clearance={ROUND_BUTTON_CLEARANCE}
-          onCloseTab={onCloseTab}
-          onNewInSpace={onNewInSpace}
-          sheet={sheet}
-          onSheet={onSheet}
-        />
-      ) : null}
-      {offline || ended ? null : (
-        <PackSheet
-          open={packs}
-          onOpenChange={(open) => {
-            setPacks(open);
-            if (!open) requestAnimationFrame(() => port.current?.focus());
-          }}
-          settings={keyBar}
-        />
-      )}
+        {offline || ended ? null : (
+          <PackSheet
+            open={packs}
+            onOpenChange={(open) => {
+              setPacks(open);
+              if (!open) requestAnimationFrame(() => port.current?.focus());
+            }}
+            settings={keyBar}
+          />
+        )}
+      </div>
     </div>
   );
 }

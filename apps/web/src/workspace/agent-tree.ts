@@ -1,22 +1,12 @@
-import type { AgentStatus, AgentTreeGuide } from "@doriface/ui";
+import { statusRank, type AgentStatus, type AgentTreeGuide } from "@doriface/ui";
 import { BY_ADDRESS } from "./adoption.ts";
 import { agentStatus, type Session } from "./attention.ts";
-import { machineOf } from "./model.ts";
 
 /**
  * The deepest a row is nested. hc never makes a chain this deep in use; a deeper one, or a feed gone wrong, goes on as
  * a top-level row from here, so it is drawn rather than lost. The views draw fewer levels still (#2746).
  */
 export const MAX_TREE_DEPTH = 16;
-
-/** The sections' own order (Needs you, Working, Idle, Done, Offline): what a parent's urgency is ranked by. */
-export const STATUS_RANK: Readonly<Record<AgentStatus, number>> = {
-  blocked: 0,
-  working: 1,
-  idle: 2,
-  done: 3,
-  unknown: 4,
-};
 
 export interface TreeRow {
   readonly address: string;
@@ -28,14 +18,21 @@ export interface TreeRow {
   readonly descendants: number;
   /** The most urgent of this row and its live descendants; its own status for a leaf. */
   readonly urgency: AgentStatus;
+  /**
+   * hc names a parent for it that is no longer a live terminal: its parent ended or went away, so it is released, a
+   * top-level row of its own, never nested again under the stale `parent` hc keeps (#2990).
+   */
+  readonly ownerless: boolean;
 }
 
-/** A parent as the child's own core names it, on the child's machine: `t3` under `box/t9` is `box/t3`. */
+/**
+ * A parent as the feed's core names it, an address like the terminals' own: bare on this machine, `box/t3` on an added
+ * one, wherever the child runs. The core rewrites what the child's machine recorded, so a child on `box` started from
+ * this machine's `t3` reads `t3` (#2779).
+ */
 function parentAddress(terminal: Session): string | null {
   const parent = terminal.parent ?? null;
-  if (parent === null || parent === "" || parent.includes("/")) return parent === "" ? null : parent;
-  const machine = machineOf(terminal.address);
-  return machine === undefined ? parent : `${machine}/${parent}`;
+  return parent === "" ? null : parent;
 }
 
 /** Each listed terminal's parent where that parent is listed too and the chain above it does not come back to it. */
@@ -90,13 +87,20 @@ export function treeShape(depths: readonly number[]): {
  * hc says started it (`parent`), children in start order. A child whose parent is not listed, a self-parent and a cycle
  * are top-level rows. `statusOf` is the status a row is placed by, its own and before bubbling; a child's `done` reads as
  * idle for its parent, so a helper finishing does not pull a working parent out of Working, and an offline descendant
- * never bubbles.
+ * never bubbles. A row `apart` (one listed in another section than its parent, such as a pinned one) lends its urgency
+ * to nobody above it; one inside a row already apart is listed with it and bubbles as usual.
  */
 export function agentTree(
   terminals: readonly Session[],
   statusOf: (terminal: Session) => AgentStatus = agentStatus,
+  apart: (terminal: Session) => boolean = () => false,
 ): readonly TreeRow[] {
   const live = terminals.filter((terminal) => terminal.state === "live");
+  const liveAddresses = new Set(live.map((terminal) => terminal.address));
+  const isOwnerless = (terminal: Session): boolean => {
+    const parent = parentAddress(terminal);
+    return parent !== null && !liveAddresses.has(parent);
+  };
   const parents = parentsOf(live);
   const children = new Map<string, Session[]>();
   for (const terminal of live) {
@@ -106,18 +110,19 @@ export function agentTree(
   for (const list of children.values())
     list.sort((a, b) => a.created_ms - b.created_ms || BY_ADDRESS.compare(a.address, b.address));
   const roots = live.filter((terminal) => !parents.has(terminal.address));
-  const flat: { readonly terminal: Session; readonly depth: number }[] = [];
-  const visit = (terminal: Session, depth: number): void => {
+  const flat: { readonly terminal: Session; readonly depth: number; readonly cut: boolean }[] = [];
+  const visit = (terminal: Session, depth: number, inside: boolean): void => {
     if (depth > MAX_TREE_DEPTH) {
       roots.push(terminal);
       return;
     }
-    flat.push({ terminal, depth });
-    for (const child of children.get(terminal.address) ?? []) visit(child, depth + 1);
+    const own = apart(terminal);
+    flat.push({ terminal, depth, cut: depth > 0 && own && !inside });
+    for (const child of children.get(terminal.address) ?? []) visit(child, depth + 1, inside || own);
   };
   for (let index = 0; index < roots.length; index += 1) {
     const root = roots[index];
-    if (root !== undefined) visit(root, 0);
+    if (root !== undefined) visit(root, 0, false);
   }
   const { guides, descendants } = treeShape(flat.map((row) => row.depth));
   const urgency: AgentStatus[] = [];
@@ -128,10 +133,10 @@ export function agentTree(
     const last = index + (descendants[index] ?? 0);
     for (let below = index + 1; below <= last; below += 1) {
       const row = flat[below];
-      if (row === undefined || row.depth !== depth + 1) continue;
+      if (row === undefined || row.depth !== depth + 1 || row.cut) continue;
       const kid = urgency[below] ?? "unknown";
       const read = kid === "done" ? "idle" : kid;
-      if (read !== "unknown" && (best === "unknown" || STATUS_RANK[read] < STATUS_RANK[best])) best = read;
+      if (read !== "unknown" && (best === "unknown" || statusRank(read) < statusRank(best))) best = read;
     }
     urgency[index] = best;
   }
@@ -141,6 +146,7 @@ export function agentTree(
     guides: guides[index] ?? [],
     descendants: descendants[index] ?? 0,
     urgency: urgency[index] ?? "unknown",
+    ownerless: isOwnerless(row.terminal),
   }));
 }
 
@@ -187,7 +193,7 @@ export function hiddenUnder(
     count += 1;
     if (status === "blocked") blocked += 1;
     const read = status === "done" ? "idle" : status;
-    if (read !== "unknown" && STATUS_RANK[read] < STATUS_RANK[urgency]) urgency = read;
+    if (read !== "unknown" && statusRank(read) < statusRank(urgency)) urgency = read;
   }
   return { count, blocked, urgency };
 }

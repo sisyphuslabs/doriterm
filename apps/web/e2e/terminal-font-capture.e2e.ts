@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { showAges } from "./sidebar-measure.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
 // Each case goes through Settings, types a printf and takes a DPR 2 full-page screenshot: no single step hangs, but on a
@@ -20,6 +21,8 @@ for (const colorScheme of ["light", "dark"] as const) {
   for (const width of [1440, 390]) {
     test(`configured Nerd Font at 16 points, ${colorScheme} ${width}`, async ({ page }, testInfo) => {
       await page.emulateMedia({ colorScheme });
+      // The phone list finds the row by its age, which a row younger than a minute does not draw (#2864).
+      await showAges(page);
       await page.goto("/");
       const opened = await openNewTerminal(page);
       const address = (await opened.getAttribute("data-terminal")) ?? "";
@@ -41,7 +44,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       if (width === 390) {
         // Only the phone shell renders this container (phone-shell.tsx, ScrollArea slot="agents-list" -> data-slot), so the
         // wide sidebar's identical AgentRows can never satisfy the count (#527: they did, before the phone had mounted).
-        const agents = page.locator("[data-slot='agents-list'] button:has([data-floor='name']):has(time)");
+        const agents = page.locator(
+          "[data-slot='agents-list'] button:has(:is([data-floor='name'], [data-card-name])):has(time)",
+        );
         // Wait for the compact tier's own switch: the width apps/web/src/layout/width-tier.ts reads, which commits the
         // phone tree a frame or more after setViewportSize resolves (and after Close settings' history.back() lands). The old
         // isVisible() read the screen before that commit, skipped the click and left the phone on the terminal (#527).

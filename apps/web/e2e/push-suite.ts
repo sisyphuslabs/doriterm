@@ -6,6 +6,7 @@ import { E2E_LAYOUT_PORT } from "./config.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { askHost, stubPushManager, TestPushService } from "./push.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 /** Registers the suite's hooks; call once at a spec file's top level. The getter is valid inside tests. */
 export function pushSuite(): {
@@ -29,6 +30,8 @@ export function pushSuite(): {
     await context.grantPermissions(["notifications"]);
     if (service !== undefined) await stubPushManager(page, service);
     await page.addInitScript(() => {
+      // Turn on and Turn off record their action here, so a spec waits for it to be done (recordPushStep, #2934).
+      Reflect.set(globalThis, "__dorifacePushSteps", []);
       const ask = Notification.requestPermission.bind(Notification);
       Reflect.set(globalThis, "permissionAsks", 0);
       Notification.requestPermission = () => {
@@ -61,7 +64,7 @@ export async function openSettings(page: Page): Promise<void> {
   await page.goto("/settings");
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.goto("/settings");
-  await settingsSection(page, "Notifications").click();
+  await openSettingsSection(page, "Notifications");
 }
 
 export const pushState = (page: Page) => page.locator("[data-push-state]");
@@ -72,19 +75,24 @@ export const pushState = (page: Page) => page.locator("[data-push-state]");
  */
 export const pushButton = (page: Page, name: string) => pushState(page).getByRole("button", { name, exact: true });
 
-/** A Settings section's entry: the side navigation from `md` up, the tab strip below it. */
-export const settingsSection = (page: Page, name: string) =>
-  page
-    .getByRole("navigation", { name: "Settings", exact: true })
-    .getByRole("button", { name, exact: true })
-    .or(page.getByRole("tablist").getByRole("tab", { name, exact: true }))
-    // Both exist in the DOM at every width; only one is shown.
-    .filter({ visible: true });
+export { openSettingsSection } from "./settings-sections.ts";
+
+/**
+ * Waits for the Turn on or Turn off the page started (recordPushStep): its round trips to the host can take longer than
+ * any fixed read on a loaded machine, so the state is read once the action is done (#2934).
+ */
+export async function pushStepsDone(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const steps: unknown = Reflect.get(globalThis, "__dorifacePushSteps");
+    if (Array.isArray(steps)) await Promise.all(steps);
+  });
+}
 
 export async function turnOn(page: Page): Promise<void> {
   await openSettings(page);
   await expect(pushState(page)).toHaveAttribute("data-push-state", "off");
   await pushButton(page, "Turn on").click();
+  await pushStepsDone(page);
   await expect(pushState(page)).toHaveAttribute("data-push-state", "on");
 }
 

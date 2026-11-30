@@ -13,7 +13,10 @@ import type { PaneSends } from "./pane-sends.ts";
 import { type PaneActions, PlacedPane } from "./pane-slot.tsx";
 import { PaneDivider } from "./pane-divider.tsx";
 import { linePosition } from "./line-position.ts";
-import { usePaneDrag } from "./use-pane-drag.ts";
+import { arriveFrom } from "./tab-arrive-from.ts";
+import { landsAfter } from "./terminal-drop.ts";
+import { targetIn, usePaneDrag } from "./use-pane-drag.ts";
+import { useTabStripDrop, useTerminalDrag, useTerminalDropSurface } from "./terminal-drag.tsx";
 import type { Layout, PaneTarget } from "./use-layout.ts";
 
 /** Space between panes, px: the gap shows the canvas, so panes read as separate cards. */
@@ -108,6 +111,8 @@ function usePaneActions(props: SplitPanesProps): PaneActions {
       latest.current.layout.toggleZoom();
     },
     close: (address) => latest.current.onClose(address),
+    closePanel: (tab, pane) => void latest.current.layout.closePanel(tab, pane),
+    setPanelProps: (tab, pane, panel) => void latest.current.layout.setPanelProps(tab, pane, panel),
     end: (address, end) => latest.current.onEnd(address, end),
     ended: (address, pid) => latest.current.onEnded(address, pid),
   }));
@@ -131,11 +136,44 @@ export function SplitPanes(props: SplitPanesProps) {
   const byAddress = new Map(terminals.map((terminal) => [terminal.address, terminal]));
   // Each tab's panes as last laid out, in the box's coordinates: what a pane drag measures its drop zones against.
   const laidOut = useRef(new Map<string, ReadonlyMap<string, Rect>>());
+  const stripDrop = useTabStripDrop();
   const { drag, grab } = usePaneDrag(
     ref,
     (tab) => laidOut.current.get(tab),
     (_tab, pane, target) => void layout.move(pane, target.pane, target.zone),
+    stripDrop === null
+      ? undefined
+      : {
+          over: stripDrop.inStrip,
+          drop: (tab, pane) => {
+            const rect = laidOut.current.get(tab)?.get(pane);
+            const origin = ref.current?.getBoundingClientRect();
+            void layout.detachPane?.(tab, pane).then((made) => {
+              if (made !== null && rect !== undefined && origin !== undefined)
+                arriveFrom(made, { x: origin.left + rect.x, y: origin.top + rect.y });
+              return made;
+            });
+          },
+        },
   );
+  // Over the strip, a hollow tab opens where the pane will land as a tab of its own (landsAfter, as the write puts it).
+  const slotAfter = drag?.onStrip === true ? landsAfter(layout.shown, drag.tab) : null;
+  useEffect(() => {
+    stripDrop?.setSlot(slotAfter === null ? null : { after: slotAfter, label: "Move to new tab" });
+    return () => stripDrop?.setSlot(null);
+  }, [slotAfter, stripDrop]);
+  // A terminal dragged from the sidebar or tab strip drops on the tab in view, as a pane dragged by its header does.
+  const fromList = useTerminalDrag();
+  useTerminalDropSurface({
+    targetAt: (address, x, y) => {
+      const tab = layout.active;
+      if (tab === null || layout.zoomed !== null || !layout.takesTerminal(address, tab.key)) return null;
+      const own = tab.panes.find((pane) => pane.address === address)?.id ?? "";
+      const target = targetIn(ref.current, laidOut.current.get(tab.key), own, x, y);
+      return target === null ? null : { tab: tab.key, ...target };
+    },
+    drop: (address, target) => void layout.dropTerminal(address, target),
+  });
   // A divider drag lays panes out on every move; like a window resize it plays no motion, its release included: the
   // dropped drag stays on screen until its write lands, and that render changes the frame, so it moves no pane either.
   const frame = `${box.width}x${box.height}${preview === null ? "" : `:${preview.delta}`}`;
@@ -153,7 +191,8 @@ export function SplitPanes(props: SplitPanesProps) {
           // herdr-app drags panes only in a split tab that is not zoomed, and only where the layout takes edits.
           const movable =
             selected && zoomed === null && tab.panes.length > 1 && !tab.transient && tab.readOnly === null;
-          const dropping = drag?.tab === tab.key ? drag.target : null;
+          const dropping =
+            drag?.tab === tab.key ? drag.target : fromList?.target?.tab === tab.key ? fromList.target : null;
           const dropOn = dropping === null ? undefined : panes.get(dropping.pane);
           return (
             <div
@@ -182,6 +221,7 @@ export function SplitPanes(props: SplitPanesProps) {
                     tab={tab.key}
                     pane={pane.id}
                     mod={pane.mod}
+                    props={pane.props}
                     terminal={pane.address === null ? undefined : byAddress.get(pane.address)}
                     split={tab.panes.length > 1}
                     focused={selected && layout.focused?.id === pane.id}
@@ -220,7 +260,9 @@ export function SplitPanes(props: SplitPanesProps) {
                     />
                   ))
                 : null}
-              {drag?.tab === tab.key ? <div aria-hidden className="absolute inset-0 z-10 cursor-grabbing" /> : null}
+              {drag?.tab === tab.key || (selected && fromList !== null) ? (
+                <div aria-hidden className="absolute inset-0 z-10 cursor-grabbing" />
+              ) : null}
               {dropping !== null && dropOn !== undefined ? (
                 <div
                   aria-hidden

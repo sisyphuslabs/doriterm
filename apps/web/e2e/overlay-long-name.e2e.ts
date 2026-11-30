@@ -2,6 +2,7 @@
 // the tooltip, the menus, the dialogs and the statement that a session already ended, on a phone and on a desktop.
 import type { Locator, Page } from "@playwright/test";
 import { agentRow, endAgent, startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { setConfirmClose } from "./close-confirm.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -138,6 +139,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       });
       const keyboard = page.getByRole("button", { name: "Show keyboard" });
       await expect(keyboard).toBeVisible({ timeout: 15_000 });
+      // The terminal slides in (#3024), so a box read before it lands can sit past the screen's right edge.
+      await atRest(page);
       const button = await keyboard.boundingBox();
       expect(button, "the Show keyboard button has a box").not.toBeNull();
 
@@ -162,11 +165,11 @@ for (const colorScheme of ["light", "dark"] as const) {
         x: (button?.x ?? 0) + (button?.width ?? 0) / 2,
         y: (button?.y ?? 0) + (button?.height ?? 0) / 2,
       };
-      const onTop = await page.evaluate(
-        ({ x, y }) => document.elementFromPoint(x, y)?.closest("[aria-label='Show keyboard']") !== null,
-        centre,
-      );
-      expect(onTop, "the Show keyboard button is drawn above the open dialog").toBe(false);
+      const hit = await page.evaluate(({ x, y }) => {
+        const top = document.elementFromPoint(x, y);
+        return top === null ? "nothing" : top.closest("[aria-label='Show keyboard']") === null ? "modal" : "keys";
+      }, centre);
+      expect(hit, "what is drawn at the Show keyboard button's centre while the dialog is open").toBe("modal");
 
       const end = ask.getByRole("button", { name: "End session" });
       await end.scrollIntoViewIfNeeded();

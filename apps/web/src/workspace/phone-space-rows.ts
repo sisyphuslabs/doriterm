@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus } from "@doriface/ui";
+import { statusRank, type Agent } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type ListedSpace, liveAddresses, liveTabsOf, type Session, terminalTitle, toAgent } from "./model.ts";
 
@@ -30,9 +30,8 @@ export function nextAfterClosing(tabs: readonly (readonly string[])[], closing: 
   return (kept[at] ?? kept.at(-1))?.[0] ?? null;
 }
 
-/** Most urgent first: a split tab reads as the pane that most needs the person. */
-const URGENCY: readonly AgentStatus[] = ["blocked", "working", "done", "idle", "unknown"];
-const urgency = (terminal: Session): number => URGENCY.indexOf(agentStatus(terminal));
+/** Most urgent first, in STATUS_ORDER: a split tab reads as the pane that most needs the person. */
+const urgency = (terminal: Session): number => statusRank(agentStatus(terminal));
 
 /**
  * A space screen's rows: one per tab that shows a live terminal, in tab order. A row is named by its tab, else by the

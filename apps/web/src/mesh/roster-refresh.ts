@@ -1,67 +1,196 @@
 import { JOINER_EXPECTS, MeshLines, byDeadline } from "@doriface/mesh/join";
-import { loadBrowserIdentity } from "../mesh/identity.ts";
+import { type BrowserIdentity, loadBrowserIdentity } from "../mesh/identity.ts";
 import { connectionStore } from "../connection/store.ts";
+import type { MemberTarget } from "../connection/settings.ts";
 import { deviceStore } from "../storage/idb.ts";
 import { deviceName } from "../pair/device-name.ts";
+import { ASKING, admissionOf, setAdmission } from "./admission.ts";
+import { DEFAULT_SLOT, slotKeys } from "./identity-slots.ts";
 import { openRosterSession } from "./join.ts";
-import { membershipBundle, prepareMembership, forgetMembership } from "./membership-state.ts";
+import { enrollFor } from "./join-claim.ts";
+import { forgetMembership } from "./membership-lifecycle.ts";
+import { inViewSlot, membershipBundle, prepareMembership } from "./membership-state.ts";
 import type { MembershipStore } from "./membership.ts";
-import { exchangeRoster } from "./roster-client.ts";
+import { exchangeRoster, type RosterContext } from "./roster-client.ts";
 import { meshNameOf } from "./member-name.ts";
 
 const tried = new WeakSet<object>();
-const failures = new Map<string, string>();
 /** When each settling machine was last asked for the roster. */
 const asked = new Map<string, number>();
 const SETTLING_ASK_MS = 60_000;
-export const rosterFailure = (hostId: string) => failures.get(hostId);
+/** After an admission that did not take this browser in, the next try: 5 s, 30 s, 2 min, then every 10 min. */
+export const ADMIT_RETRY_MS: readonly number[] = [5_000, 30_000, 120_000, 600_000];
 
-async function nameForBrowser(): Promise<string> {
-  const name = membershipBundle()?.snapshot().self?.name ?? (await deviceStore.get("mesh.browser-name"));
+async function nameForBrowser(bundle: MembershipStore): Promise<string> {
+  const name = bundle.snapshot().self?.name ?? (await deviceStore.get("mesh.browser-name"));
   return typeof name === "string" ? name : meshNameOf(deviceName());
 }
 
 type Entry = ReturnType<typeof connectionStore.entries>[number];
 
-async function refreshFrom(entry: Entry, claimed: (bundle: MembershipStore) => boolean): Promise<void> {
-  const bundle = await prepareMembership();
-  if (!claimed(bundle)) return;
-  const identity = await loadBrowserIdentity();
-  const secure = await openRosterSession({ ...entry.target, relayUrl: connectionStore.settings.relayUrl }, identity);
+/** What a roster conversation needs from the page; the tests replace it to see which identity each one runs as. */
+export interface RosterDeps {
+  readonly prepare: (slot: string) => Promise<MembershipStore>;
+  readonly identity: (slot: string) => Promise<BrowserIdentity>;
+  readonly talk: (member: MemberTarget, context: RosterContext) => Promise<void>;
+  readonly forget: (slot: string) => Promise<void>;
+  readonly bundle: (slot: string) => MembershipStore | undefined;
+  /** Enrolls a store that holds no mesh before a roster may take it in (`enrollFor`); undefined when it may not. */
+  readonly enroll: (bundle: MembershipStore) => Promise<(() => Promise<void>) | undefined>;
+  /** The name this browser gives a machine it asks (`nameForBrowser`). */
+  readonly name: (bundle: MembershipStore) => Promise<string>;
+}
+
+async function talkTo(member: MemberTarget, context: RosterContext): Promise<void> {
+  const relayUrl = connectionStore.settings.relayUrl;
+  const secure = await openRosterSession({ ...member, relayUrl }, context.identity);
   const lines = new MeshLines(secure, JOINER_EXPECTS);
   try {
-    await byDeadline(
-      exchangeRoster(lines, {
-        identity,
-        bundle,
-        source: entry.target,
-        relayUrl: connectionStore.settings.relayUrl,
-        name: await nameForBrowser(),
-        action: "refresh",
-      }),
-      Date.now() + 30_000,
-      "The roster did not arrive in time.",
-    );
-    failures.delete(entry.target.hostId);
+    const late =
+      context.action === "leave"
+        ? "The machine did not confirm leaving in time."
+        : "The roster did not arrive in time.";
+    await byDeadline(exchangeRoster(lines, context), Date.now() + 30_000, late);
   } finally {
     lines.close(1000, "roster complete");
   }
 }
 
+const BROWSER: RosterDeps = {
+  prepare: prepareMembership,
+  // Through `slotKeys`: an enrolled identity is only read here, never created again (review of #2890).
+  identity: (slot) => loadBrowserIdentity(slotKeys(deviceStore, slot)),
+  talk: talkTo,
+  forget: (slot) => forgetMembership(slot),
+  bundle: membershipBundle,
+  enroll: enrollFor,
+  name: nameForBrowser,
+};
+
+/** A machine learned from a mesh is asked as that mesh's member, with the keys that mesh knows; a paired one as before. */
+export async function refreshFrom(
+  entry: Entry,
+  claimed: (bundle: MembershipStore) => boolean,
+  deps: RosterDeps = BROWSER,
+): Promise<void> {
+  const slot = entry.target.keySlot ?? DEFAULT_SLOT;
+  const bundle = await deps.prepare(slot);
+  if (!claimed(bundle)) return;
+  // A roster that would take this browser in is an enrollment, made before the keys are loaded for it.
+  const finish = bundle.snapshot().phase === "empty" ? await deps.enroll(bundle) : async () => undefined;
+  if (finish === undefined) return;
+  try {
+    const identity = await deps.identity(slot);
+    await deps.talk(entry.target, {
+      identity,
+      bundle,
+      source: entry.target,
+      relayUrl: connectionStore.settings.relayUrl,
+      name: await deps.name(bundle),
+      action: "refresh",
+    });
+  } finally {
+    await finish();
+  }
+}
+
+/** Runs `run` after `ms`; returns what cancels it. */
+export type Wait = (ms: number, run: () => void) => () => void;
+const timer: Wait = (ms, run) => {
+  const id = setTimeout(run, ms);
+  return () => clearTimeout(id);
+};
+
+/** One open session to a machine, and whether it is still the open one. */
+export interface OpenSession {
+  readonly entry: Entry;
+  readonly session: object;
+  readonly live: () => boolean;
+}
+
+export interface Following {
+  readonly stop: () => void;
+  /** Settles once nothing more is asked on this session: the browser is in, the session closed, or it was stopped. */
+  readonly done: Promise<void>;
+}
+
 /**
- * A member's own open session triggers one bounded refresh; older hosts leave the existing roster untouched. A machine
- * that keeps refusing this browser while it is settling is asked too, at most once a minute: a machine that removed
- * the browser still serves it the records up to that removal on the roster stream, and that refresh is how the browser
- * learns it was removed (design 10.3). A machine that has not learned the browser yet refuses the session.
+ * One open session's roster conversation. A member refreshes once, as before (`claimRefresh`). A browser the machine has
+ * not taken in yet (an owner-paired device whose identity holds no mesh, a legacy one included) is admitted on that
+ * session and asked again on `ADMIT_RETRY_MS` while the session stays open, never only on the next reconnect; where it
+ * stands is published (`admission.ts`), so a connected device shows that it is being added, or the machine's reason it
+ * is not yet, instead of being told to join (#3069).
+ */
+export function followSession(open: OpenSession, deps: RosterDeps = BROWSER, wait: Wait = timer): Following {
+  const { entry, session, live } = open;
+  const hostId = entry.target.hostId;
+  const slot = entry.target.keySlot ?? DEFAULT_SLOT;
+  const done = Promise.withResolvers<void>();
+  let tries = 0;
+  let stopped = false;
+  let cancel: (() => void) | undefined;
+  const run = async (): Promise<void> => {
+    const attempt = { admitting: false };
+    try {
+      await refreshFrom(
+        entry,
+        (bundle) => {
+          if (stopped || !live()) return false;
+          if (bundle.snapshot().phase !== "empty") return tries === 0 && bundle.claimRefresh(hostId, session);
+          attempt.admitting = true;
+          if (admissionOf(hostId) === undefined) setAdmission(hostId, ASKING);
+          return true;
+        },
+        deps,
+      );
+    } catch (error) {
+      if (attempt.admitting) setAdmission(hostId, { kind: "refused", reason: messageOf(error) });
+    }
+    tries += 1;
+    const waiting = attempt.admitting && !stopped && live() && deps.bundle(slot)?.snapshot().phase === "empty";
+    if (!waiting) {
+      if (attempt.admitting) setAdmission(hostId, undefined);
+      return done.resolve();
+    }
+    const last = ADMIT_RETRY_MS.length - 1;
+    cancel = wait(ADMIT_RETRY_MS[Math.min(tries - 1, last)] ?? ADMIT_RETRY_MS[last] ?? 600_000, () => void run());
+  };
+  void run();
+  return {
+    stop: () => {
+      stopped = true;
+      cancel?.();
+      done.resolve();
+    },
+    done: done.promise,
+  };
+}
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const isOpen = (hostId: string, session: object): boolean =>
+  connectionStore
+    .entries()
+    .some(
+      (entry) => entry.target.hostId === hostId && entry.state.phase === "open" && entry.state.connection === session,
+    );
+
+/**
+ * Every open session gets its roster conversation (`followSession`); older hosts leave the existing roster untouched. A
+ * machine that keeps refusing this browser while it is settling is asked too, at most once a minute: a machine that
+ * removed the browser still serves it the records up to that removal on the roster stream, and that refresh is how the
+ * browser learns it was removed (design 10.3). A machine that has not learned the browser yet refuses the session.
  */
 export function followRoster(): () => void {
   let stopped = false;
-  const refresh = (entry: Entry, claimed: (bundle: MembershipStore) => boolean): void => {
-    void refreshFrom(entry, (bundle) => !stopped && claimed(bundle)).catch((error: unknown) => {
-      failures.set(entry.target.hostId, error instanceof Error ? error.message : String(error));
-    });
-  };
+  const following = new Map<object, Following>();
   const read = (): void => {
+    for (const [session, follow] of following) {
+      if (connectionStore.entries().some((entry) => entry.state.phase === "open" && entry.state.connection === session))
+        continue;
+      follow.stop();
+      following.delete(session);
+    }
     for (const entry of connectionStore.entries()) {
       const { state } = entry;
       if (state.phase === "failed" && state.settling === true) {
@@ -69,13 +198,15 @@ export function followRoster(): () => void {
         const now = Date.now();
         if (now - (asked.get(hostId) ?? 0) < SETTLING_ASK_MS) continue;
         asked.set(hostId, now);
-        refresh(entry, (bundle) => bundle.snapshot().phase === "joined");
+        // A refusal here is the expected answer of a machine that does not know this browser; it is asked again in a minute.
+        void refreshFrom(entry, (bundle) => !stopped && bundle.snapshot().phase === "joined").catch(() => undefined);
         continue;
       }
       if (state.phase !== "open" || state.path === "loopback" || tried.has(state.connection)) continue;
       const session = state.connection;
       tried.add(session);
-      refresh(entry, (bundle) => bundle.claimRefresh(entry.target.hostId, session));
+      const hostId = entry.target.hostId;
+      following.set(session, followSession({ entry, session, live: () => !stopped && isOpen(hostId, session) }));
     }
   };
   const off = connectionStore.subscribe(read);
@@ -83,32 +214,34 @@ export function followRoster(): () => void {
   return () => {
     stopped = true;
     off();
+    for (const follow of following.values()) follow.stop();
+    following.clear();
   };
 }
 
-/** Leave reaches any online machine, and local custody is deleted only after the verified revoke arrives. */
-export async function leaveMembership(): Promise<void> {
-  const bundle = membershipBundle();
+/**
+ * Leaves one mesh (the one in view) through any of its online machines, as that mesh's own identity, and forgets that
+ * mesh only after the verified revoke arrives; every other mesh this browser holds stays.
+ */
+export async function leaveMembership(
+  slot: string = inViewSlot(),
+  entries: readonly Entry[] = connectionStore.entries(),
+  deps: RosterDeps = BROWSER,
+): Promise<void> {
+  const bundle = deps.bundle(slot);
   if (bundle === undefined || bundle.snapshot().phase !== "joined") throw new Error("This browser is not in a mesh.");
-  const target = connectionStore
-    .entries()
-    .find(
-      (entry) =>
-        entry.state.phase === "open" &&
-        bundle.snapshot().machines.some((member) => member.hostId === entry.target.hostId),
-    );
+  const target = entries.find(
+    (entry) =>
+      entry.state.phase === "open" &&
+      bundle.snapshot().machines.some((member) => member.hostId === entry.target.hostId),
+  );
   if (target === undefined) throw new Error("No machine is reachable. You can forget this mesh here.");
-  const identity = await loadBrowserIdentity();
-  const session = await openRosterSession({ ...target.target, relayUrl: connectionStore.settings.relayUrl }, identity);
-  const lines = new MeshLines(session, JOINER_EXPECTS);
-  try {
-    await byDeadline(
-      exchangeRoster(lines, { identity, bundle, source: target.target, name: await nameForBrowser(), action: "leave" }),
-      Date.now() + 30_000,
-      "The machine did not confirm leaving in time.",
-    );
-  } finally {
-    lines.close(1000, "leave complete");
-  }
-  await forgetMembership();
+  await deps.talk(target.target, {
+    identity: await deps.identity(slot),
+    bundle,
+    source: target.target,
+    name: await deps.name(bundle),
+    action: "leave",
+  });
+  await deps.forget(slot);
 }

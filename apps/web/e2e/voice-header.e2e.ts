@@ -1,5 +1,6 @@
 import { devices, type Page } from "@playwright/test";
 import { agentRow, endAgent, startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 import { removeSpeech, stubSpeech } from "./speech-stub.ts";
 
@@ -22,6 +23,8 @@ async function openShell(page: Page): Promise<void> {
   await page.goto("/");
   await agentRow(page, NAME, false).click();
   await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("$", { timeout: 15_000 });
+  // The terminal screen is pushed in on a spring (DESIGN.md 6, Push): the header is measured where it settles.
+  await atRest(page);
 }
 
 for (const width of [390, 320]) {
@@ -34,8 +37,8 @@ for (const width of [390, 320]) {
     const bar = header(page);
     // One line at 390; at 320 the mic may push #207's second row to wrap, and the header grows instead of hiding it (#207).
     const held = await laidOutBox(bar);
-    if (width === 390) expect(held.height).toBeCloseTo(48, 0);
-    else expect(held.height).toBeGreaterThanOrEqual(48 - 0.5);
+    if (width === 390) expect(held.height).toBeCloseTo(45, 0);
+    else expect(held.height).toBeGreaterThanOrEqual(45 - 0.5);
     // Its rows never spill; the header's own scrollHeight is not compared, as in #207's check: the buttons' 44 px hit
     // areas reach past it by design, and nothing there is cut.
     const spills = await bar.evaluate((el) =>

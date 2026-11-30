@@ -2,6 +2,365 @@
 
 ## Unreleased
 
+## v0.1.30 - 2026-11-30
+
+### Terminal
+
+- On an iPhone, the Korean syllable still being typed is drawn at the same size as the syllables already in the
+  terminal, also after the terminal resizes. (#3046)
+- Typing Korean on a phone now draws the syllable being typed exactly as the grid draws it once committed: same
+  size, same cells, same baseline, drawn by the preedit overlay instead of the input field's own text. (#3071)
+
+### Machine mesh
+
+- Settings > Machines no longer warns that the status document disagrees with machine.list for a machine that was
+  removed from the mesh and joined it again under the same name, or for a member whose line state comes from a newer
+  host. A removed key whose own line is still connected is still flagged. (#3065, #1820)
+- A browser or phone paired to a machine and connected to it is taken into that machine's mesh while it stays
+  connected, retrying on its own, and Settings shows it being added, or the machine's reason it has not been yet, instead
+  of asking it to join a mesh. A machine that is switched off no longer stops new devices from joining after a restart
+  once it has said it reads the current format; a refusal names the machines that still have to. (#3070)
+- A host no longer starts a line to every attached machine of another member on every poll: failed adds back off (30 s doubling to 30 min), at most 4 run at once and 6 a minute, and a machine its own core does not reach is not added at all. (#3079)
+
+### Phone
+
+- Opening a space or a terminal on a phone no longer shows the Spaces list and the new screen drawn over each other:
+  the new screen always covers the one beneath it, which slides a third of the way off and dims, as on iOS, and comes
+  back the same way on Back. (#3045)
+- On the Agents list, each filter pill takes a tap anywhere in its 44 px box, the state glyph is read out again, the space and the machine each keep their own tooltip and a few characters, and a long word in an agent's summary wraps instead of running past the card. (#3080)
+
+### Reliability
+
+- A layout change you make right after the page lost one read of the layout (a slow or dropped link) is saved again
+  instead of being refused or, for a pane whose program ended, silently put off until something else reloaded the
+  layout. When the layout still cannot be read, the notice now says why. (#2437)
+
+### MCP clients
+
+- An MCP client now sees one tool, `doriterm`, which runs any Doriterm command the way the `hc` CLI takes it (`["ls"]`,
+  `["send","t3","hi"]`, `["file","read","/etc/hostname"]`, `["mesh","status"]`). The Doriterm skill comes attached as its
+  manual, as MCP resources and a prompt. Commands that need a person (attach, stopping the core, removing a machine) and
+  any path into the host's private state are refused. `doriface-host connect --mcp` no longer takes `--tools`. (#2789)
+- An MCP client can list a folder, stat a path, find files by name, search file contents and read a binary file in
+  parts (`file_list`, `file_stat`, `file_glob`, `file_grep`, `file_read_bytes`), on this machine or another one, and
+  `host_status` answers the host's version, id, relay and paired devices. (#2735)
+
+## v0.1.29 - 2026-11-30
+
+### Terminal
+
+- A new terminal opened with nothing focused (the first tab, or New tab from the phone's Agents list) starts in your
+  home folder. It used to start wherever herdr-core happened to be started from, which could be `/tmp`, so files
+  saved there were lost on the next restart. (#3040)
+- The host's service on macOS and Linux runs from your home folder. (#3040)
+
+### Workspace
+
+- Hiding and showing the sidebar slides it with the terminals beside it, and the terminals resize once instead of on
+  every frame. (#3036)
+
+### Phone
+
+- Screens, Back and sheets move on iOS springs, and a release carries the speed of your finger. (#3036)
+- Swipe from the left edge of a terminal, a space or Settings to go back; the screen follows your finger and springs
+  back if you let go early. (#3036)
+- Drag a bottom sheet down by its title to dismiss it. (#3036)
+
+## v0.1.28 - 2026-11-29
+
+### Terminal
+
+- A pane split off right after the first terminal opened is the focused pane, as it holds the keyboard: a pane key, a
+  pane action from the palette, or closing the palette no longer acts on the pane it was split from. (#2942)
+- Program resume is sturdier: opening Doriterm again right after the core stopped now brings resumable programs back
+  at once instead of on a later connect, a resume report ended by BEL at the full 4096-byte size is read, and a
+  report that repeats its `mac` is refused. (#3016)
+- New keys for the phone's key bar: Shift Tab, ^R (reverse search), ^D (end of input) and ^Z (suspend), and the arrow
+  pad is now a key you can move or remove in Settings > Keyboard like any other. (#3027)
+
+### Fonts, Korean text and the terminal
+
+- On a phone's Korean keyboard, the syllable still being typed is drawn only in its own cells at the cursor: the
+  syllable before it no longer shows through it, also while the keyboard's suggestion bar comes and goes or the
+  terminal resizes. (#3019)
+
+### Workspace
+
+- Agents are listed in one order everywhere: Needs you, Done, Working, Idle, then an unreachable machine's. A finished
+  agent you have not looked at now sits right under Needs you in the sidebar, as it already did in the tab strip and
+  the command palette. (#3020)
+
+### Phone
+
+- Opening a terminal slides its screen in again, mirroring the Back that slides it off; pushed screens stay opaque while
+  they slide, so the list no longer shows through them. (#3025)
+- Back, sheets and the drawer start moving on the first frame and leave at an even pace, instead of holding still after
+  the tap and then whipping off. (#3025)
+- With Reduce Motion on, sheets and pushed screens cross-fade instead of appearing in one frame. (#3025)
+- The Agents screen shows each agent as a card: its state, name and age, what it said last, and its space and machine.
+  An agent that needs you is outlined and says so. (#3020)
+- The terminal's key bar is one bar: the input card and keyboard buttons stay put at its right end, and every other
+  key scrolls in one strip with a fade at the edges, instead of pages with dots. (#3027)
+- The default keys are ctrl, shift, tab, esc, the arrow pad, Shift Tab, ^C, ^R, ^D, ^Z, alt and ~ | / -, then Return,
+  Switch session and Paste. A bar you never changed takes the new order; a bar you changed keeps its order and gains
+  the arrow pad at its end. (#3027)
+- The arrow pad opens right above its key wherever the strip is scrolled, and closes when the strip scrolls. (#3027)
+- The terminal's header is one compact row (Back, the session's name and place, how it is connected, and its menu),
+  so the terminal shows more rows. (#3027)
+- The input card is one slim line with the mic and Send inside it; it grows as the text wraps, up to five lines. (#3027)
+- Settings slides in opaque over a still picture of the screen under it; the list no longer shows through it while it
+  slides. (#3030)
+
+### Web app
+
+- A paired or joined browser, installed app or phone no longer shows Join a mesh for a moment at launch before its
+  workspace: until the app has read what the device is joined to, it shows a quiet start screen instead. (#3023)
+
+## v0.1.27 - 2026-11-29
+
+### Terminal
+
+- Korean typed quickly in a remote terminal shows each syllable as soon as it is typed, as English letters already did:
+  a syllable the macOS input method finished after the next one had started used to wait for the remote machine's echo,
+  so typing stuttered on a slow or Wi-Fi link. (#3010)
+
+### Workspace
+
+- The icon rail never cuts a row in half at the divider or the footer: its lists show whole rows and scroll a row at a
+  time. (#3001)
+
+### Machine mesh
+
+- Only your own devices approve an AI agent's first connection or open an invite that admits without asking: an
+  assistant connected over MCP can no longer answer an agent's join, open a device invite, or write the approval and
+  invite documents. A device invite also ends a recent `mesh pair --auto` window. (#2993)
+
+### Settings
+
+- Settings keeps one size at every width: on a wide phone the section cards reach the same edges as the search field,
+  on an iPad in portrait the dialog fills the height instead of leaving the lower part of the screen empty, and the
+  search field draws its "e.g. theme" hint whole. (#3001)
+
+## v0.1.26 - 2026-11-28
+
+### Terminal
+
+- Keep the filled page dot within the phone's keys row when a resize reduces the number of pages. (#2811)
+- On an iPhone, Korean typed in the terminal no longer repeats a syllable or loses the space after it when the
+  keyboard's key release arrives before its edits, on the 2-set and 천지인 keyboards alike. (#2854)
+- A program can now ask to come back after a restart. Doriterm gives each terminal it starts its own OSC 7577 token,
+  and a program that reports how to resume itself (the Program Resume Protocol) is started again in your shell after
+  the core restarts or the machine reboots, once, with its arguments exactly as reported. Reports without the
+  terminal's token are ignored, nothing runs as another user or as root, and `doriface-host --no-resume` turns it off.
+  See docs/program-resume.md. (#2857)
+- A terminal's own answers to a program's questions (its replies to queries, its focus reports) no longer count as you
+  typing: they no longer make that window size the terminal for everyone, and the terminal core can tell them from your
+  keys. (#2883)
+- On a slow or busy page, a program's full redraw (an agent's transcript after a resize) is no longer let go halfway
+  and drawn climbing up the screen line by line: it is drawn once, whole. (#2901)
+- Choosing a theme in Settings → Appearance now repaints open terminals, including split panes and scrollback, without reopening them. (#2971)
+- A phone or iPad only watching a terminal that a desktop is using draws it at the desktop's size, so an agent's
+  status line, spinner and rules are no longer left behind in copies; the first typing or keyboard makes the phone's own
+  size the terminal's, as before. (#2974)
+- A phone opening a terminal no other device is using draws it at the screen's size and gives the program that size
+  as the page settles (the terminal font arriving, the browser's bars settling, a rotation, coming back from another
+  app), with nothing to tap first. (#2988)
+- With a terminal open on two devices, a window that reconnects no longer takes the terminal's size from the device
+  you are using: a pane in the background keeps its own grid until you focus it there (#2995).
+- On a busy computer, resizing a terminal (dragging a split or the window) while a program had left the screen
+  mid-update no longer freezes the screen until the drag stops: the update shows a second after the program's last
+  output, as on an idle computer. (#2941)
+- With a terminal core that marks where its paint ends, reopening a terminal on a slow link or a busy phone draws its
+  history once, whole, however long it takes to arrive, instead of sometimes climbing up the screen line by line.
+  (#2794)
+- On a Mac, resizing a terminal (dragging a split or the window) while a program had left the screen mid-update no
+  longer freezes the screen for up to 20 seconds: it shows the update a second after it began, as on other machines.
+  (#2922)
+
+### Workspace
+
+- A space the app makes for a terminal no tab shows (a lane an agent opens for new work) is now named after the work
+  itself, its directory or the program it started, and only an existing Home space still takes them as before, instead
+  of every such terminal landing in a generic Home. Two such directories that end the same way are told apart by
+  their parent folder, as other folder spaces are. (#2670)
+- A lane's tab (a command started with a name, as agents start their lanes) now reads the lane's name from the first
+  tab on, and follows it when the lane is renamed. The label truncates with its whole title on hover. A bare shell
+  keeps its place as a number, renamed or not, and a program's window title never names a tab. (#2670)
+- A pinned sub-agent no longer moves its parent into its own section, an added machine keeps its folded agents until
+  its terminals arrive, and on a phone the fold control no longer takes taps meant for the agent's status. (#2799)
+- Drag an agent from the sidebar onto the panes to make it a pane there: near an edge it goes beside that pane, in the
+  middle the two trade places, with the same preview as dragging a pane by its header. On touch, hold the row first.
+  (#2817)
+- On an iPad in portrait the sidebar drawer slides in from the edge with its backdrop fading in, and slides back out when it closes; Escape closes it again. (#2875)
+- Settings fades and scales in over the workspace on a wide screen and fades out when it closes. (#2875)
+- A split pane's header and the dimming of the other panes follow focus over a short colour change. (#2875)
+- Closing a just-opened tab before the machine has placed it in a space now waits until it is placed, with the tab's
+  close button showing the close was taken, and then asks "Close space?" as closing a space's last tab always does,
+  instead of ending the shell without asking. (#2911, #2913)
+- A terminal ended or closed before the machine placed its tab no longer leaves a tab behind that waits for a terminal
+  that is gone. (#2913)
+- Turn off **Show app name** in Settings → Appearance to keep the workspace icon without the Doriterm name beside it. (#2970)
+- A tab whose program ended because its holder process died or the core stopped now goes by itself, as one that exited
+  does, instead of waiting to be shown and then saying "This session ended" (#2986).
+- Close tab on a pane that says "This session ended" always closes it, as does closing that tab, even after an earlier
+  layout write was refused; if the layout still refuses the change, it says so again instead of doing nothing (#2986).
+- A sub-agent no longer goes away when the agent that started it ends: it keeps running, listed on its own with an
+  ownerless mark, until you close it. (#2991)
+- The Agents list's Needs you count now says what the Agents badge says: an agent listed there only because one of
+  its sub-agents needs you is shown but not counted. Every status section counts its agents whose own state is that
+  section's, and an agent placed there by a sub-agent only when nothing else under it is counted, so a listed section
+  never shows 0. (#2881)
+- A sub-agent an agent starts on another machine is listed under that agent, folds with it and counts toward its
+  urgency, as a sub-agent on the same machine does. Before, it was a row of its own. (#2779)
+- Drag a top tab onto a pane edge to split it there, or onto the center to swap terminals. If the tab has several panes,
+  only its focused terminal moves. Drag a split pane's header back to the tab strip to give it a tab of its own (#2924).
+
+### Machine mesh
+
+- A macOS or Linux member no longer dials its peers with herdr's Windows command line: `doriface-host connect` now
+  exits 255 when it could not reach a member (no host running, a refusal, a line closed before the member spoke), the
+  code herdr reads as "the connection itself failed", so it keeps the one reason instead of trying the member again as
+  a Windows machine, a second try per failed redial that could pin a member as Windows until its core restarted. (#2019)
+- One machine can be in several meshes: `DORITERM_PROFILE=<name>` (or the setup skill's `--profile <name>`) runs a
+  separate host with its own keys, state dir, hc session and port, and every `doriface-host` command follows it.
+  Profiles share the OS user, so they are not a security boundary between meshes. (#2858)
+- A browser or phone can be a member of several meshes at once, each knowing it by keys of its own, so no mesh can link it to its identity in another. Joining another mesh adds it instead of refusing (two joins at once, in two tabs, still get two identities), and with more than one mesh Settings lists them with Show to pick the one in view and every machine row names its mesh. Leaving or forgetting one mesh keeps the others, deletes that mesh's keys and its saved push route, and drops it in every open tab; a leave cut short is finished on the next start. A browser's existing membership moves over unchanged. A machine you also pair this browser with directly is reached with the pairing key, so that machine sees both identities. (#2890)
+- After Approve on a join waiting in Settings > Machines, the row now says what the host made of it: still sending,
+  waiting for the joining device to confirm the code, no longer held there (it expired or was answered elsewhere, so a
+  new invite is needed), or the host's reason for refusing it, with the answers offered again. A refused or stale
+  approval used to read "Waiting for <name> to confirm the code" for good. (#2936)
+- A device or machine asking to join now reaches you wherever you are: a card rises over the workspace on every device
+  you use, with the name, the code to compare and what approving gives, and Approve or Deny answers it on the machine
+  that opened the invite. Settings > Machines lists joins waiting on any machine of the mesh, not only on the one this
+  app is attached to, where an invite opened on another machine used to wait unseen until it expired. (#2939)
+- A browser or phone that just joined your mesh now shows under Browsers and phones in Settings > Machines, with when
+  it last opened a session, instead of as an offline machine "not added here". Where a revoke of a member could be
+  decided now sits behind "If its key is lost" rather than under every new member. (#2939)
+- Connect a device is the one place to connect a phone, a browser or a computer. A phone or browser gets an invite as a
+  QR code and a link that opens in any browser, and waits for your approval; a computer runs one command that joins
+  without asking, or takes an invite it already has. It replaces Add machine and Add a browser or phone. (#2939)
+- Asking for a phone's invite and then a computer's command in the same sheet no longer fails with "document is at
+  version 2, not 1": the request is written again on a fresh read. (#2939)
+- A host whose `mesh.json` cannot be read now starts anyway, instead of not starting at all. It admits no member from that file and never writes over it. `mesh status` and the MCP mesh status say "mesh state unreadable: <file> (<why>); fix or remove it", and a mesh offer or join is refused with that reason before anything is dialed. Once the file is repaired (or removed), the running host picks it up without a restart. (#2951)
+- A machine added to one mesh member over ssh or a `--via` command (an InstaBox box, say) is now listed on every
+  machine member, under the same name and marked temporary as it is there, and goes away everywhere when it is removed.
+  The others reach it through the member it was added to, which runs its own ssh or via command, so no key, target or
+  command leaves that member. A member that leaves the mesh takes its machines with it; one that stays unreachable for
+  five minutes does too. (#2997)
+- Connect a device has an AI agent tab: OmO first, with a prompt that sets OmO up; then one prompt to paste into any
+  agent that can run a command, and the config for Claude Code, Codex, Cursor or any other agent by hand. (#2939)
+- The first connection of an AI agent now waits for your approval: the agent shows a code, and the approval card on any
+  of your devices shows the same code and what approving gives. A denial or the invite running out leaves nothing
+  paired, and `doriface-host connect` says so and exits with an error. It waits as long as the invite lives, and a
+  computer in no mesh shows the request too, on the card and in Settings > Machines. (#2939)
+
+### Phone
+
+- The Type field no longer draws a thin unlabeled bar down its right edge: the idle pill fits its one line exactly,
+  where it used to be 2 px too short for it and so drew a scroll strip inside itself. (#2670)
+- Pinching a terminal with two fingers now changes its text size (8 to 24 pt) instead of zooming the page. The size is kept on this device, a two-finger double tap puts it back, and the columns change once, when the fingers lift. (#2796)
+- A phone that only watches a terminal no longer resizes it for the computer you type on; it takes the size once you start typing on it. (#2796)
+- Screens slide in from the edge and slide back out on Back; sheets, presses, the answer card and colour changes follow the redesign's timings. On a desktop, splits and pane moves change at once, as in herdr-app. (#2796)
+- In the iOS home-screen app and Safari the keys bar stays on the soft keyboard when the page scrolls after the
+  keyboard came up; the empty band over the keyboard still showed some of the time. (#2847)
+- The input card is drawn as in the Herdr app: the field across the full width, and under it the mic and then Enter. While the card is open the mic is there rather than in the header. One tap on Type in a field now raises the keyboard, and Enter with nothing written presses Return. (#2851)
+- A reconnect no longer shows a "Reconnected" toast; the terminal is already back and redrawn. (#2853)
+- The arrow pad is Doriterm's own 3x3 again (Delete, Up, Clear; Left, Enter, Right; Down) inside the bubble over the arrow key, instead of the inverted T. (#2852)
+- Coming back to the app after its connection dropped in the background picks the session up within about a second and a half instead of holding your typing for 10 seconds first, and time spent in another app no longer counts against carrying the session on, so it is not given up the moment you return. (#2853)
+- A network blip that recovers within a second shows nothing, and "Offline" waits that second too. On a phone terminal, "Reconnecting" is said in the header's line under the title, so the terminal keeps its rows while it reconnects. (#2853)
+- In the iPhone home-screen app the top blur stays off the headers on every screen, also after pulling the page down
+  and with the keyboard up: each screen's header is itself the edge iOS colours the status bar from, and the page no
+  longer stretches past its top. (#2867)
+- In the iPhone home-screen app the system no longer blurs the top of the screen over the headers: an agent's title
+  and its status in the terminal's header read sharp, and the status bar takes the header's colour. (#2867)
+- A line of only spaces sent from the input card now reaches the program as written (a pager pages on a space, a
+  prompt can read it), instead of being sent as a bare Return. An empty card still presses Return alone. (#2869)
+- Send in the input card ends the line once: line breaks left at the end of the field are no longer sent as extra
+  Returns that could answer the next prompt. (#2876)
+- A tap on an empty cell or the padding of the arrow pad's bubble no longer puts the soft keyboard down. (#2876)
+- Settings slides in from the right like any other screen and slides off when you leave it; Back's sliding screen no longer flashes before it slides. (#2875)
+- The keys panel and the input card rise and fall with the keyboard instead of jumping. (#2539)
+- With Reduce Motion on, these movements become fades or happen at once. (#2875)
+- A phone terminal shows more of its output: its bottom is the keys row alone, as in the Herdr app, so 390x844 shows
+  about four more rows and a phone on its side 15 rows instead of 11. The tab's place (`n/m`) and the switch to other
+  tabs moved to a chip in the header, and Read-only to the header's "..." sheet. (#2884)
+- An app added to the iPhone Home Screen asks iOS to keep its storage at every launch, Settings > This device says whether
+  the browser keeps it, and the Join screen explains that iOS may have cleared the app's data when it asks to pair again. (#2897)
+- In an app added to the iPhone or iPad Home Screen, an invite refused as already used now says that tapping it opened it in Safari,
+  and to ask for a new code and type it into the app. (#2899)
+- Settings > This device can show the top-edge readout, so an app added to the iPhone Home Screen (which has no address bar)
+  can show what iOS finds at the top of the screen when the header looks blurred. (#2900)
+- A phone terminal keeps every row through a reconnect. Offline, why the machine can't be reached (with Try again) and the note that output may be missing are now said in the header's second line, where Reconnecting already was; tap the line for the whole explanation. (#2904)
+- A connection that comes back within a second shows nothing: the app tries again at 250, 500 and 1000 ms and says a lost connection only once it has lasted a second and a half. (#2904)
+- After an outage of a few seconds, the app finds the connection within 3 seconds of its return, so "Can't connect" no longer stays up for several seconds after the network is back. (#2928)
+
+### Settings
+
+- Voice input can use Soniox. Its API key is kept in the mesh vault: encrypted on the device that saves it, copied
+  between your machines only as ciphertext, and opened on each of your devices with a key held by the OS (Keychain,
+  DPAPI) or a browser key that cannot be read out. The key is never shown again, and removing a device moves the vault
+  to a new key and asks you to replace the Soniox key. (#2793)
+- Every Settings section now uses one type scale, one row height and one spacing scale. The title matches the section
+  titles, rows line up the same way in every section, and buttons in rows and toolbars are all the same height. (#2878)
+- Settings is laid out like the Herdr apps. On a phone it opens on a list of sections under short captions (Connection,
+  Look, Input, More), each a row with a coloured icon that opens the section's page, with Done at the top and one
+  search row under the title. On a tablet or a computer the same groups label the side navigation. Rows sit on rounded
+  cards on touch screens and stay flat with a mouse, every row has one height, and a value at the end of a row is the
+  size of its title. (#2914)
+
+### Connection and offline wording
+
+- A machine now keeps a dropped session for 10 minutes instead of 2 for the device to come back to, so a phone that spent a few minutes in another app carries its terminals on where they were instead of redrawing them with "Some output may be missing". A machine keeps at most 16 such sessions at once, each holding its terminal process (about 6-8 MB) until it ends, and ends the one that has waited longest first. Under a plan's session limit, a device that opens a new session replaces the one it left waiting instead of being refused. This takes the host from this release; the app needs no update for it. (#2853)
+
+### Host install
+
+- Installing herdr-core (from the app or `doriface-host --install-hc`) now takes it only from Doriterm's mirror of the releases Doriterm signed, and checks that signature against the keys built into this version before downloading anything. A tampered download, one signed by anyone else, or an older version than the one installed is refused, and on a Mac herdr's own code signature is checked before the new binary first runs. (#2945)
+- `doriface-host --local-only` runs a host with no relay at all: only this computer reaches it, and pairing a device or joining a mesh is refused with the reason instead of handing out a relay link. (#2945)
+- The host keeps herdr-core current by itself: when it starts on an hc older than the version this release recommends (0.1.22) and hc is the user's own install, it runs `hc update` in the background. Terminals keep running through it, and the host checks that the new version reports and that every terminal is still there. Package-manager installs are left alone; set `DORIFACE_HC_AUTO_UPDATE=0` to turn it off. (#2812)
+
+### Top bar
+
+- The top bar has one order: the tabs with New tab right after the last one, then on the right a "N needs you" pill that opens the next agent waiting for you, the split buttons, and the mic and session menu, divided by hairlines. On a tablet the two split buttons are one Split pane menu. A strip with more tabs than fit fades at its hidden edge and offers All tabs. On a phone, the terminal header shows a compact count of other agents that need you so you can jump straight to them. (#2863)
+
+### Agents
+
+- The agent list is quieter: every section header starts on its rows' edge with its count after the title, a row shows one status glyph (product marks such as Claude, Gemini and omo stay; the generic agent mark goes), an age under a minute is not written, and the tree's guides are one continuous hairline. (#2864)
+- MCP is off on a machine until you turn it on (`doriface-host mcp on`, or Settings > MCP clients), so pairing a phone no longer also lets an assistant drive that machine. A machine that already has paired devices keeps MCP on after the update, so assistants that are already connected keep working; a setting you wrote is never changed. (#2945)
+
+## v0.1.25 - 2026-11-25
+
+### Workspace
+
+- omo agents now show omo's own cat mark instead of a placeholder, in the agents list, tabs and on the phone. (#2814)
+
+### Phone
+
+- In the iOS home-screen app the keys bar sits right on the soft keyboard again; it stood about a header's height
+  above it, an empty band, when iOS scrolled the page to show the Type field. (#2820)
+- A phone brought back to a terminal (from another app, or the phone unlocked) gives its program the phone's size
+  again. After a desktop had used the same terminal, an agent's output was drawn for the desktop's width and its lines
+  were copied once per redraw on the phone. (#2819)
+
+### Connection and offline wording
+
+- A pane's "Opening…" that appears after a second now stays at least half a second, even when the terminal attaches
+  right after it appeared, so it never blinks over the terminal. (#2768, #2785)
+- `doriface-host` (the host, `connect` and `connect --mcp`) reaches the relay through the proxy the environment names
+  (`WSS_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`, minus `NO_PROXY`), so a machine or sandbox that only lets traffic out through
+  a proxy, such as a cloud agent's VM, no longer fails every dial with 1006. A proxy that re-signs TLS needs its CA in
+  `NODE_EXTRA_CA_CERTS`. (#2735)
+
+### Phone, iPad and foldables
+
+- A split tab on a phone opens both of its terminals at once, stacked when the phone is upright and side by side when
+  it is on its side. One tap moves the focus, and the keys bar, dictation and keyboard go with it; a handle sets how
+  much each half gets, and each half's expand button fills the screen with it until Back. (#2790)
+- An iPad in portrait, an iPad window at half width and an open foldable (Galaxy Z Fold, iPhone Duo) get the tablet
+  layout: the sidebar is a rail whose expand opens a drawer over the terminals, and a side-by-side split stacks top to
+  bottom. A phone turned on its side keeps the phone layout. Folding or unfolding keeps the terminal you had open.
+  (#2790)
+- On a dual-screen device a two-pane split puts one pane on each screen, its line on the hinge. (#2790)
+
 ## v0.1.24 - 2026-11-24
 
 ### Workspace

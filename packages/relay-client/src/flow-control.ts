@@ -23,3 +23,32 @@ export function keepAlive(ws: WebSocket, intervalMs: number): () => void {
   ws.addEventListener("close", stop, { once: true });
   return stop;
 }
+
+/**
+ * Calls `onSilent` once nothing has arrived on `ws` for `afterMs`, counting from now. A socket whose path died without a
+ * FIN or RST (a laptop that slept, a VPN or route that dropped) never fires `close`, so only the relay's `pong` to each
+ * `ping`, or any other message, shows the far side is still there (#2378).
+ */
+export function readDeadline(ws: WebSocket, afterMs: number, onSilent: () => void): () => void {
+  let heardAt = Date.now();
+  const heard = (): void => {
+    heardAt = Date.now();
+  };
+  const check = (): void => {
+    const quiet = Date.now() - heardAt;
+    if (quiet < afterMs) {
+      timer = setTimeout(check, afterMs - quiet);
+      return;
+    }
+    stop();
+    onSilent();
+  };
+  let timer = setTimeout(check, afterMs);
+  const stop = (): void => {
+    clearTimeout(timer);
+    ws.removeEventListener("message", heard);
+  };
+  ws.addEventListener("message", heard);
+  ws.addEventListener("close", stop, { once: true });
+  return stop;
+}

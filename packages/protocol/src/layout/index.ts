@@ -5,6 +5,7 @@ export {
   LAYOUT_DOC,
   moveSpace,
   moveTab,
+  moveTabToSpace,
   readDocument,
   removeSpace,
   removeTab,
@@ -28,14 +29,19 @@ export {
 } from "./node.ts";
 export type { Axis, Node } from "./node.ts";
 export {
+  DEVICES_MOD,
   equalize,
   MIN_SHARE,
+  modBlock,
   movePane,
   nodeAt,
+  paneNode,
   panesOf,
   pathTo,
+  placeBeside,
   removePane,
   replaceAt,
+  replacePane,
   resizeAt,
   splitPane,
   swapPanes,

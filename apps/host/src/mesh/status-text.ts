@@ -71,6 +71,11 @@ export function formatMeshStatus(status: MeshStatus): string {
   const out = [`mesh ${status.meshId}, ${status.members.length} members`];
   out.push(status.sync === "ok" ? "sync: ok" : "sync: STUCK");
   for (const reason of status.stuck) out.push(`  STUCK: ${stuckLine(reason, nameOf)}`);
+  const uplink = status.uplink;
+  if (uplink !== undefined && uplink.state !== "up") {
+    const why = uplink.reason === null ? "" : ` (${uplink.reason})`;
+    out.push(`relay uplink ${uplink.state} since ${uplink.since}${why}: the other members see this host offline`);
+  }
   if (status.budget.waiting > 0) out.push(`waiting for dial budget: ${status.budget.waiting} dials`);
   if (status.budget.halvedUntil !== null) out.push(`relay rate limit until ${status.budget.halvedUntil}`);
   out.push("members:", ...status.members.map((member) => memberLine(member, nameOf)));

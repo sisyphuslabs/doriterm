@@ -6,16 +6,32 @@ import { useAgentsShare } from "./layout-store.ts";
 /** One arrow press moves the divider this many CSS px, as the sidebar edge's does. */
 const STEP = 16;
 
+/**
+ * The icon rail's lists never cut a row at the divider or the footer (#3001): a list is as tall as the whole rows that
+ * fit (`--rail-step` is a row and its gap; the rail's groups sit a whole step apart, see RAIL_GROUP_GAP), and it comes
+ * to rest with a row at its top. Its content grows to the list's height (see RAIL_PAD), so a list with no rows is still
+ * a region as tall as its pane, never a 0 px one with its heading hidden on the rail.
+ */
+const RAIL_LIST = "max-h-[round(down,100%,var(--rail-step))]";
+const RAIL_VIEW = { viewportClassName: "flex flex-col *:grow snap-y snap-mandatory [&_:is(button,a)]:snap-start" };
+/** A rail list's padding box: it ends on a row's end, and its one section grows to fill it. */
+export const RAIL_PAD = "flex flex-col px-2 pb-px *:grow";
+/** A row and the 1 px gap under it, and the gap between two groups on the rail: one empty row. */
+export const RAIL_STEP = "[--rail-step:calc(var(--row)+1px)]";
+export const RAIL_GROUP_GAP = "gap-[calc(var(--rail-step)+1px)]";
+
 export interface SidebarSplitProps {
   readonly spaces: ReactNode;
   readonly agents: ReactNode;
+  /** The icon rail: each list shows whole rows only and scrolls a row at a time. */
+  readonly rail?: boolean;
 }
 
 /**
  * Spaces on top, Agents docked at the bottom, with herdr-app's divider between them: drag it, or focus it and use the
  * arrows (Home and End for the limits) to share the height; each section keeps a minimum, and a double-click resets.
  */
-export function SidebarSplit({ spaces, agents }: SidebarSplitProps) {
+export function SidebarSplit({ spaces, agents, rail = false }: SidebarSplitProps) {
   const [share, setShare] = useAgentsShare();
   const root = useRef<HTMLDivElement | null>(null);
   const [total, setTotal] = useState(0);
@@ -57,7 +73,7 @@ export function SidebarSplit({ spaces, agents }: SidebarSplitProps) {
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       <div data-sidebar-pane="spaces" className="flex min-h-0 flex-1 flex-col">
-        <ScrollArea slot="spaces-list" className="flex-1">
+        <ScrollArea slot="spaces-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
           {spaces}
         </ScrollArea>
       </div>
@@ -84,7 +100,7 @@ export function SidebarSplit({ spaces, agents }: SidebarSplitProps) {
         )}
       />
       <div data-sidebar-pane="agents" className="flex min-h-0 flex-col pt-2" style={{ flex: `0 0 ${shown * 100}%` }}>
-        <ScrollArea slot="agents-list" className="flex-1">
+        <ScrollArea slot="agents-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
           {agents}
         </ScrollArea>
       </div>

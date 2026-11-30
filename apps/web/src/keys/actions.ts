@@ -70,6 +70,8 @@ export const ACTIONS: readonly ActionDef[] = [
   app("app.palette", "Command palette", "toggle_command_palette"),
   app("app.settings", "Open settings", "open_config"),
   app("app.help", "Keyboard shortcuts"),
+  // No default chord: herdr-app has no Devices hub, and every free chord is a terminal program's (#3091).
+  app("app.devices", "Open Devices"),
   app("app.zoom_in", "Larger terminal text", "increase_font_size:1"),
   app("app.zoom_out", "Smaller terminal text", "decrease_font_size:1"),
   app("app.zoom_reset", "Reset terminal text size", "reset_font_size"),

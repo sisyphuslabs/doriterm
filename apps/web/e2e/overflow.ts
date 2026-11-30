@@ -59,6 +59,9 @@ export function findOverflows(skip: readonly string[]): Overflow[] {
   const elements = [...document.body.querySelectorAll("*")].filter(
     (el) =>
       !skip.some((selector) => el.closest(selector) !== null) &&
+      // A leaving picture (leave-motion.ts) is an inert copy moving off while its motion plays, then gone: the covered
+      // screen's parallax takes it a third of the way past the leading edge.
+      el.closest("[data-leaving]") === null &&
       el.checkVisibility({ visibilityProperty: true }) &&
       !hidden(el),
   );
@@ -156,12 +159,16 @@ export function findOverflows(skip: readonly string[]): Overflow[] {
     const ellipsis = style.textOverflow === "ellipsis" && !/flex|grid/.test(style.display);
     const truncated = ellipsis && el.scrollWidth > el.clientWidth + slack;
     if (truncated && !titled(el)) report("untitled", el, el.scrollWidth - el.clientWidth);
+    // A line-clamped box ends its last line in an ellipsis (the phone card's two-line summary, #3061 item 4): its cut
+    // lines are truncated as a one-line ellipsis is, and owe a title the same way. Text cut sideways is still clipped.
+    const clamped = style.webkitLineClamp !== "none" && el.scrollHeight > el.clientHeight + slack;
+    if (clamped && !titled(el)) report("untitled", el, el.scrollHeight - el.clientHeight);
     const overX = x > slack && !scrolling.has(style.overflowX);
     const overY = y > slack && !scrolling.has(style.overflowY);
     if (overX && style.overflowX === "visible") report("spill", el, x);
     else if (overX && !truncated) report("clipped", el, x);
     if (overY && style.overflowY === "visible") report("spill", el, y);
-    else if (overY) report("clipped", el, y);
+    else if (overY && !clamped) report("clipped", el, y);
   }
   const page = document.scrollingElement ?? document.documentElement;
   if (page.scrollWidth > width + slack) report("viewport", document.body, page.scrollWidth - width);

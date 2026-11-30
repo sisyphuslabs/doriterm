@@ -1,4 +1,4 @@
-import { isJsonObject } from "../json.ts";
+import { isJsonObject, type JsonObject } from "../json.ts";
 import {
   childrenOf,
   idOf,
@@ -16,10 +16,20 @@ export interface PaneRef {
   /** The terminal's address in this machine's document, or null for a herdr-app panel. */
   readonly terminal: string | null;
   readonly mod: string | null;
+  /** A panel's own state (`content.props`, as herdr-app keeps it); null for a terminal or a panel without any. */
+  readonly props: JsonObject | null;
 }
 
 export function terminalBlock(id: string, address: string): Node {
   return { content: { terminal: address }, id, type: "block" };
+}
+
+/** The panel kind of the Devices hub: a tab holding it shows every machine and paired device (#3091). */
+export const DEVICES_MOD = "doriterm.devices";
+
+/** A pane that shows a panel instead of a terminal, as herdr-app writes its `files` and `changes` mods. */
+export function modBlock(id: string, mod: string, props?: JsonObject): Node {
+  return { content: props === undefined ? { mod } : { mod, props }, id, type: "block" };
 }
 
 function paneOf(node: Node): PaneRef | null {
@@ -27,7 +37,8 @@ function paneOf(node: Node): PaneRef | null {
   if (typeOf(node) !== "block" || !isJsonObject(content)) return null;
   const terminal = typeof content["terminal"] === "string" ? content["terminal"] : null;
   const mod = typeof content["mod"] === "string" ? content["mod"] : null;
-  return terminal === null && mod === null ? null : { id: idOf(node), terminal, mod };
+  const props = mod !== null && isJsonObject(content["props"]) ? content["props"] : null;
+  return terminal === null && mod === null ? null : { id: idOf(node), terminal, mod, props };
 }
 
 export function panesOf(root: Node): readonly PaneRef[] {
@@ -179,8 +190,37 @@ export function swapPanes(root: Node, a: string, b: string): Node | null {
   return replaceAt(once, pathB, () => inSlotOf(nodeA, nodeB));
 }
 
+/** The pane `id` of the tree (a block, never a container), or null when the tree has no such pane. */
+export function paneNode(root: Node, id: string): Node | null {
+  const path = pathTo(root, id);
+  const node = path === null ? null : nodeAt(root, path);
+  return node === null || isContainer(node) ? null : node;
+}
+
+/**
+ * The tree with pane `id` replaced by `node` in its place, which keeps the place's size: the move of a pane from another
+ * tab into this one, or a swap across tabs. Null when `id` is not a pane of this tree.
+ */
+export function replacePane(root: Node, id: string, node: Node): Node | null {
+  const path = pathTo(root, id);
+  const old = path === null ? null : nodeAt(root, path);
+  if (path === null || old === null || isContainer(old)) return null;
+  return replaceAt(root, path, () => inSlotOf(node, old));
+}
+
 /** A side of a pane another is dropped on: the drop puts it there, sharing that pane's place. */
 export type Edge = "left" | "right" | "top" | "bottom";
+
+/**
+ * The tree with `block` beside pane `target` on `edge` of it: it splits the target's place along the edge's axis, before
+ * the target for left and top, as herdr-app's `move_pane` puts a dropped pane. Null when the target is not a pane here.
+ */
+export function placeBeside(root: Node, target: string, edge: Edge, block: Node, containerId: string): Node | null {
+  const axis: Axis = edge === "left" || edge === "right" ? "row" : "column";
+  const split = splitPane(root, target, axis, withoutField(block, "size"), containerId);
+  if (split === null) return null;
+  return edge === "left" || edge === "top" ? swapPanes(split, idOf(block), target) : split;
+}
 
 /**
  * The tree with pane `source` moved beside pane `target` on `edge` of it, herdr-app's `move_pane` with an edge: the
@@ -196,11 +236,7 @@ export function movePane(root: Node, source: string, target: string, edge: Edge,
   const targetNode = targetPath === null ? null : nodeAt(root, targetPath);
   if (moving === null || isContainer(moving) || targetNode === null || isContainer(targetNode)) return null;
   const without = removePane(root, source);
-  if (without === null) return null;
-  const axis: Axis = edge === "left" || edge === "right" ? "row" : "column";
-  const split = splitPane(without, target, axis, withoutField(moving, "size"), containerId);
-  if (split === null) return null;
-  return edge === "left" || edge === "top" ? swapPanes(split, source, target) : split;
+  return without === null ? null : placeBeside(without, target, edge, moving, containerId);
 }
 
 const halved = (node: Node, share: number): Node =>

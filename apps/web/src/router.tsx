@@ -1,4 +1,12 @@
-import { createRootRoute, createRoute, createRouter, Outlet, useRouterState } from "@tanstack/react-router";
+import { reducedMotion } from "@doriface/ui";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Outlet,
+  useRouterState,
+} from "@tanstack/react-router";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { connectionStore } from "./connection/store.ts";
@@ -7,11 +15,11 @@ import { TerminalsOnScreen } from "./device/keep-awake.ts";
 import { ActionsPaused } from "./keys/dispatcher.ts";
 import { keyboardIsIdle, mayTakeFocus } from "./terminal/may-take-focus.ts";
 import { capturePairingLink } from "./pair/link-capture.ts";
-import { PairRoute } from "./routes/pair-route.tsx";
-import { JoinLanding } from "./pair/join-landing.tsx";
-import { SettingsRoute } from "./routes/settings-route.tsx";
-import { SettingsDialog, SettingsInDialog, useSettingsSheet } from "./settings/settings-dialog.tsx";
+import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
+import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
+import { pictureToLeave } from "./workspace/leave-motion.ts";
+import { UNDER_PUSH } from "./workspace/push-underlay.tsx";
 
 /** Where the settings body was scrolled to when its frame was taken out of the page, and which element scrolled. */
 interface KeptScroll {
@@ -58,6 +66,25 @@ function SettingsSlot({
 }
 
 /**
+ * The phone's Settings sheet is pushed over the workspace, which it hides at once (#879): a picture of the screen it
+ * covers stays under it for the push (DESIGN.md 6, Push), so the sheet never slides over an emptied page.
+ */
+function usePictureUnderSheet(sheet: boolean, workspace: RefObject<HTMLDivElement | null>): void {
+  useLayoutEffect(() => {
+    const screen = workspace.current?.firstElementChild;
+    if (!sheet || !(screen instanceof HTMLElement) || reducedMotion()) return;
+    if (!document.documentElement.hasAttribute("data-ready")) return;
+    pictureToLeave(screen, UNDER_PUSH)();
+  }, [sheet, workspace]);
+}
+
+/** Settings' keys, held here for as long as Settings shows, including while its screen's chunk still loads (#3101). */
+function SettingsKeys() {
+  useSettingsKeys();
+  return null;
+}
+
+/**
  * The workspace stays mounted under Settings, inert, so leaving Settings shows its terminals as they were: no pane
  * attaches again and replays its history (seconds over the relay), the scroll stays where it was, and the keyboard goes
  * back to the focused pane's terminal, as it did when the workspace mounted again. On a wide, tall enough screen Settings
@@ -69,34 +96,27 @@ function Root() {
   const settings = path === "/settings";
   const asSheet = useSettingsSheet();
   const sheet = settings && asSheet;
+  const workspace = useRef<HTMLDivElement>(null);
+  usePictureUnderSheet(sheet, workspace);
   const [frame] = useState(() => Object.assign(document.createElement("div"), { className: "h-full" }));
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);
   useEffect(() => {
-    if (settings) return;
+    if (path !== "/") return;
     // Back at the workspace while a reconnect waits out its back-off: try now, not up to 10 s on (#403).
     connectionStore.retryNow();
     const input = document.querySelector<HTMLElement>('[data-focused="true"] [data-terminal] textarea');
     const terminal = input?.closest<HTMLElement>("[data-terminal]");
     if (input && terminal && mayTakeFocus(terminal) && keyboardIsIdle(terminal)) input.focus({ preventScroll: true });
-  }, [settings]);
+  }, [path]);
   if (path !== "/" && !settings) return <Outlet />;
   return (
     <>
+      {settings ? <SettingsKeys /> : null}
       {sheet ? (
-        // No z-index: a menu or dialog Settings portals to the body paints in DOM order, and a layer above it would
-        // cover the menu (the workspace behind is invisible, so this layer only has to paint over nothing). It is a modal
-        // dialog named Settings, as the wide screen's is: the workspace under it is hidden from assistive tech, so the
-        // sheet is the page's one landmark (#1378).
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Settings"
-          data-settings-sheet
-          className="fixed inset-0 bg-background"
-        >
+        <SettingsSheet>
           <SettingsSlot frame={frame} refocus={refocus} scroll={scroll} />
-        </div>
+        </SettingsSheet>
       ) : null}
       {/* The view on screen is #root's first child: the desktop window waits for `#root > *` to paint, and the
           workspace kept under the phone's sheet is invisible, so it must not come first there. Under the sheet every
@@ -107,6 +127,7 @@ function Root() {
           the dialog is read (aria-modal). */}
       <div
         data-workspace
+        ref={workspace}
         className={sheet ? "invisible contents [&_*]:invisible!" : "contents"}
         inert={settings}
         aria-hidden={settings || undefined}
@@ -136,12 +157,26 @@ function Root() {
   );
 }
 
+/**
+ * The screens a first paint never shows load as chunks of their own, so the workspace's first screen waits for none of
+ * their code (#3091). A navigation to one waits for its chunk before it commits (the router loads a lazy component as
+ * part of the route), so Settings never slides in empty. The service worker precaches every chunk of the build, so on
+ * an installed app that wait reads from the local cache.
+ */
+const SCREENS = {
+  pair: lazyRouteComponent(() => import("./routes/pair-route.tsx"), "PairRoute"),
+  perf: lazyRouteComponent(() => import("./routes/perf-route.tsx"), "PerfRoute"),
+  join: lazyRouteComponent(() => import("./pair/join-landing.tsx"), "JoinLanding"),
+  settings: lazyRouteComponent(() => import("./routes/settings-route.tsx"), "SettingsRoute"),
+};
+
 const root = createRootRoute({ component: Root });
 const routes = [
   createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
-  createRoute({ getParentRoute: () => root, path: "/pair", component: PairRoute }),
-  createRoute({ getParentRoute: () => root, path: "/join", component: JoinLanding }),
-  createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsRoute }),
+  createRoute({ getParentRoute: () => root, path: "/pair", component: SCREENS.pair }),
+  createRoute({ getParentRoute: () => root, path: "/perf", component: SCREENS.perf }),
+  createRoute({ getParentRoute: () => root, path: "/join", component: SCREENS.join }),
+  createRoute({ getParentRoute: () => root, path: "/settings", component: SCREENS.settings }),
 ];
 
 // The router reads the URL once, here, and main.tsx renders and dials out only after this module has run: a pairing

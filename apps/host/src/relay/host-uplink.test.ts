@@ -52,3 +52,34 @@ test.each([
     await uplink.stop();
   }
 });
+
+test("the uplink's status follows it: up once answered, reconnecting with the close's reason, stopped on a final close (#2378)", async () => {
+  answered = Promise.withResolvers();
+  const uplink = new HostUplink({ relayUrl: `http://127.0.0.1:${relay.port}`, identity, log: () => {} });
+  let told = Promise.withResolvers<void>();
+  const changed = async (): Promise<void> => {
+    await told.promise;
+    told = Promise.withResolvers();
+  };
+  await uplink.start({ onSession: () => {}, onConnected: () => {}, onStatus: () => told.resolve() });
+  try {
+    expect(uplink.status.state).toBe("reconnecting");
+    const first = await answered.promise;
+    await changed();
+    expect(uplink.status).toMatchObject({ state: "up", reason: null });
+    answered = Promise.withResolvers();
+    first.close(4408, "idle");
+    await changed();
+    expect(uplink.status).toMatchObject({ state: "reconnecting", reason: "4408: idle" });
+    (await answered.promise).close(4409, "replaced");
+    await changed();
+    expect(uplink.status.state).toBe("up");
+    await changed();
+    expect(uplink.status).toMatchObject({
+      state: "stopped",
+      reason: "4409: another doriface-host with this identity took over the uplink",
+    });
+  } finally {
+    await uplink.stop();
+  }
+});

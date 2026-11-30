@@ -40,6 +40,8 @@ export interface PhoneNavigation {
    * terminal's entry (the terminal went away) was not pushed, whichever way the last move went.
    */
   readonly pushed: boolean;
+  /** Whether the open terminal was reached by a push (from the list or a space): only then does its screen slide in. */
+  readonly terminalPushed: boolean;
   /**
    * Leaves the open terminal, whose tab has closed: to `next` in its place (a switch, replacing its entry), else up to
    * the screen it was opened from (#1478).
@@ -103,12 +105,16 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   const index = useRouterState({ select: (state) => state.location.state[ENTRY_INDEX] });
   const under = useRouterState({ select: (state) => state.location.state.phoneUnder ?? null });
   landed ??= index;
-  // The direction of the last move between entries: a push raises the index, a pop or a Back lowers it.
+  // Whether the last move pushed an entry: a push raises the index; a pop or a Back lowers it, and a replace (a switch
+  // inside an open terminal) moves to another place at the same index, so neither slides a screen in.
+  const href = useRouterState({ select: (state) => state.location.href });
   const lastIndex = useRef(index);
+  const lastHref = useRef(href);
   const forward = useRef(false);
-  if (index !== lastIndex.current) {
+  if (href !== lastHref.current) {
     forward.current = index > lastIndex.current;
     lastIndex.current = index;
+    lastHref.current = href;
   }
   const route = phoneRoute(search);
   const listed = path === "/" ? route : PHONE_LIST;
@@ -203,15 +209,15 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
       // Agents list below it, so that one is replaced by the agents in place.
       // After a reload `spacesOverAgents` is gone, but the entry's own record of what is under it is not (#1695).
       const overAgents = spacesOverAgents === index || under === phoneHref(PHONE_LIST);
-      if (section === "agents" && listed.section === "spaces" && atRoot && overAgents) {
+      if (section === "agents" && listed.section !== "agents" && atRoot && overAgents) {
         spacesOverAgents = null;
         router.history.back();
         return;
       }
       if (section === "agents") return go(PHONE_LIST, true);
-      // From the agents, Spaces is entered (one entry); within Spaces, its tab goes back to its own list in place.
-      if (listed.section !== "spaces") spacesOverAgents = index + 1;
-      return go({ section: "spaces", space: null, terminal: null, sheet: false }, listed.section === "spaces");
+      // From the agents, Spaces or Devices is entered (one entry); from either of those the other replaces it in place.
+      if (listed.section === "agents") spacesOverAgents = index + 1;
+      return go({ section, space: null, terminal: null, sheet: false }, listed.section !== "agents");
     },
     [go, index, listed, router, under],
   );
@@ -300,6 +306,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     backFromSpace,
     dropSpace,
     pushed: forward.current && listed.terminal === null,
+    terminalPushed: forward.current,
     leave,
     sheet: sheetOn,
     showSheet,
