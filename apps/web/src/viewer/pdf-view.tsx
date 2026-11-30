@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { formatSize } from "./viewer-kind.ts";
-import { findInPages } from "./pdf-find.ts";
+import { usePdfFind } from "./use-pdf-find.ts";
 import type { ViewerControl } from "./viewer-control.ts";
 import { effectiveFactor, stepZoom } from "./viewer-zoom.ts";
 
@@ -95,32 +95,6 @@ export function PdfView({
     };
   }, [data]);
   const pages = doc?.numPages ?? 0;
-  const [finding, setFinding] = useState(false);
-  const findInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (finding) findInput.current?.focus();
-  }, [finding]);
-  const [query, setQuery] = useState("");
-  const [current, setCurrent] = useState(0);
-  const [texts, setTexts] = useState<readonly string[]>([]);
-  useEffect(() => {
-    if (doc === null || !finding || texts.length > 0) return;
-    let live = true;
-    const read = async () => {
-      const all = await Promise.all(
-        Array.from({ length: doc.numPages }, async (_, index) => {
-          const content = await (await doc.getPage(index + 1)).getTextContent();
-          return content.items.map((item) => ("str" in item ? item.str : "")).join(" ");
-        }),
-      );
-      if (live) setTexts(all);
-    };
-    void read();
-    return () => {
-      live = false;
-    };
-  }, [doc, finding, texts.length]);
-  const matches = findInPages(texts, query);
   const show = (target: number) => {
     setPage(target);
     scroller.current?.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ block: "start" });
@@ -158,7 +132,7 @@ export function PdfView({
       End: () => goTo(pages),
       ...(command
         ? {
-            f: () => setFinding(true),
+            f: () => find.setFinding(true),
             "=": () => control.onChange({ zoom: stepZoom(factor, 1) }),
             "-": () => control.onChange({ zoom: stepZoom(factor, -1) }),
             "0": () => control.onChange({ zoom: "actual" }),
@@ -170,18 +144,7 @@ export function PdfView({
     event.preventDefault();
     run();
   };
-  const step = (by: 1 | -1) => {
-    if (matches.length === 0) return;
-    const next = (current + by + matches.length) % matches.length;
-    setCurrent(next);
-    const match = matches[next];
-    if (match !== undefined) goTo(match.page);
-  };
-  useEffect(() => {
-    setCurrent(0);
-    const first = matches[0];
-    if (first !== undefined) goTo(first.page);
-  }, [query, texts]);
+  const find = usePdfFind(doc, goTo);
   const meta = pages === 0 ? formatSize(size) : `Page ${page} of ${pages}`;
   return (
     <>
@@ -191,23 +154,23 @@ export function PdfView({
           label="Find in PDF"
           keys={["Mod", "F"]}
           icon={<Search aria-hidden />}
-          pressed={finding}
-          onClick={() => setFinding((open) => !open)}
+          pressed={find.finding}
+          onClick={() => find.setFinding((open) => !open)}
         />
       </ViewerHeader>
-      {finding ? (
+      {find.finding ? (
         <FindBar
-          query={query}
-          onQueryChange={setQuery}
-          inputRef={findInput}
+          query={find.query}
+          onQueryChange={find.setQuery}
+          inputRef={find.input}
           scope="PDF"
           result={
-            query.trim() === "" ? null : { current: matches.length === 0 ? null : current + 1, total: matches.length }
+            find.query.trim() === "" ? null : { current: find.matches.length === 0 ? null : find.current + 1, total: find.matches.length }
           }
-          onNext={() => step(1)}
-          onPrevious={() => step(-1)}
+          onNext={() => find.step(1)}
+          onPrevious={() => find.step(-1)}
           onClose={() => {
-            setFinding(false);
+            find.setFinding(false);
             scroller.current?.focus();
           }}
           className="border-b border-border"
