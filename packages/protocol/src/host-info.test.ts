@@ -67,10 +67,24 @@ describe("hostInfoFor", () => {
   });
 
   test("writes the architecture as uname names it and a Mac's release from its Darwin kernel", () => {
-    expect(hostInfoFor("darwin", { arch: "arm64", kernel: "25.6.0" })).toEqual({ v: 1, os: "darwin", arch: "arm64", release: "26" });
-    expect(hostInfoFor("darwin", { arch: "x64", kernel: "24.1.0" })).toEqual({ v: 1, os: "darwin", arch: "x86_64", release: "15" });
+    expect(hostInfoFor("darwin", { arch: "arm64", kernel: "25.6.0" })).toEqual({
+      v: 1,
+      os: "darwin",
+      arch: "arm64",
+      release: "26",
+    });
+    expect(hostInfoFor("darwin", { arch: "x64", kernel: "24.1.0" })).toEqual({
+      v: 1,
+      os: "darwin",
+      arch: "x86_64",
+      release: "15",
+    });
     // Linux's kernel release is not the name people know it by, so it writes none.
-    expect(hostInfoFor("linux", { arch: "x64", kernel: "6.8.0-45-generic" })).toEqual({ v: 1, os: "linux", arch: "x86_64" });
+    expect(hostInfoFor("linux", { arch: "x64", kernel: "6.8.0-45-generic" })).toEqual({
+      v: 1,
+      os: "linux",
+      arch: "x86_64",
+    });
   });
 });
 

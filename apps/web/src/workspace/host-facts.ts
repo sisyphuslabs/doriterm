@@ -37,7 +37,9 @@ export function useHostInfos(connection: HcConnection, views: readonly MachineVi
     const machines: (string | null)[] = [null, ...(connected === "" ? [] : connected.split("\n"))];
     const read = (only: readonly (string | null)[]): void => {
       void (async () => {
-        const reads = await Promise.all(only.map(async (machine) => [machine, await readOne(connection, machine)] as const));
+        const reads = await Promise.all(
+          only.map(async (machine) => [machine, await readOne(connection, machine)] as const),
+        );
         if (!live) return;
         setInfos((before) => {
           const next = new Map([...before].filter(([machine]) => machines.includes(machine)));
