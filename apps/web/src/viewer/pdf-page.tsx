@@ -2,7 +2,6 @@ import { Spinner } from "@doriface/ui";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type MatchRect, matchRects, type PageMatch } from "./pdf-match-rects.ts";
-import "./pdf-text-layer.css";
 
 type Drawn =
   | { readonly phase: "rendering"; readonly width: number | null; readonly height: number | null }
