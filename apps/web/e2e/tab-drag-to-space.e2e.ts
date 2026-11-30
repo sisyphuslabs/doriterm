@@ -101,20 +101,43 @@ test("the tab in view dragged onto another space takes focus with it", async ({ 
   expect(spaceTabs("alpha")).toEqual(["a2"]);
 });
 
-test("a space on another machine refuses the tab: dimmed, its reason on hover, and a drop says why", async ({
+test("a space on another machine refuses the tab: dimmed with no slot or wash, a not-allowed cursor, one reason over it, and a drop says why", async ({
   page,
 }) => {
   await openSpaces(page);
   await carryTo(page, "a1", "remote");
   const remote = row(page, "remote");
   await expect(remote).toHaveAttribute("data-space-drop", "refused");
-  await expect(remote.locator("[data-space-drop-refused]")).toHaveText(
-    "Can't move here: this space is on another machine, and a tab only moves between spaces of its own machine.",
+  // Exactly one reason line on the page, and it lies over the refusing space.
+  const reason = page.locator("[data-space-drop-refused]");
+  await expect(reason).toHaveCount(1);
+  await expect(reason).toHaveText(`Can't move here: on ${MACHINE_NAME}`);
+  const [line, box] = await Promise.all([laidOutBox(reason), laidOutBox(remote)]);
+  expect(line.y).toBeGreaterThanOrEqual(box.y);
+  expect(line.y + line.height).toBeLessThanOrEqual(box.y + box.height);
+  // Nothing on it reads as a target: no slot anywhere, the row dimmed, no wash on any of its parts.
+  await expect(page.locator("[data-space-drop-slot]")).toHaveCount(0);
+  const dim = remote.locator("[data-space-dim]");
+  expect(Number(await dim.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1);
+  const washes = await dim.evaluate((el) =>
+    [el, ...el.querySelectorAll("*")]
+      .map((each) => getComputedStyle(each).backgroundColor)
+      .filter((bg) => !/^rgba\(0, 0, 0, 0\)$|^transparent$/.test(bg)),
   );
-  await expect(remote.locator("[data-space-drop-slot]")).toHaveCount(0);
+  expect(washes).toEqual([]);
+  const middle = await laidOutBox(remote);
+  const cursor = await page.evaluate(
+    ([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      return el === null ? null : getComputedStyle(el).cursor;
+    },
+    [middle.x + middle.width / 2, middle.y + middle.height / 2] as const,
+  );
+  expect(cursor).toBe("not-allowed");
   await page.mouse.up();
   await expect(page.getByText(/^Can't move to remote/)).toBeVisible();
   expect(spaceTabs("alpha")).toEqual(["a1", "a2"]);
   await expect(inView(page, "a1")).toHaveAttribute("aria-selected", "true");
   await expect(remote).not.toHaveAttribute("data-space-drop");
+  await expect(reason).toHaveCount(0);
 });

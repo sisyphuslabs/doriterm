@@ -121,10 +121,11 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       const tab = tabs.find((each) => each.key === key);
       if (tab === undefined || tab.spaceKey === space) return null;
       const there = tabs.filter((each) => each.spaceKey === space && !each.transient);
-      if (there.length === 0 || there.some((each) => each.machine !== tab.machine))
-        return { kind: "refused", reason: OTHER_MACHINE };
+      const elsewhere = there.find((each) => each.machine !== tab.machine);
+      if (there.length === 0 || elsewhere !== undefined)
+        return { kind: "refused", reason: OTHER_MACHINE, line: `on ${elsewhere?.machine ?? "another machine"}` };
       if (tab.transient || tab.readOnly !== null || layoutOf(tab.machine)?.readOnly !== null)
-        return { kind: "refused", reason: NOT_SAVED };
+        return { kind: "refused", reason: NOT_SAVED, line: "this tab's layout cannot change right now" };
       // As moveTabToSpace places it: last, or a pinned tab last of the pinned ones.
       return { kind: "lands", index: tab.pinned ? there.filter((each) => each.pinned).length : there.length };
     },

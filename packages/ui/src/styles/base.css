@@ -181,3 +181,10 @@
     opacity: 0.65;
   }
 }
+
+/* A tab dragged over a space that refuses it (apps/web space-drop.tsx): the cursor says no wherever the pointer is
+   captured, over the grabbing tab included. */
+:root[data-drop-refused],
+:root[data-drop-refused] * {
+  cursor: not-allowed !important;
+}

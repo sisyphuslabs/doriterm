@@ -105,9 +105,9 @@ export function SpaceList({ spaces, move, onDoubleClick, className, row }: Space
       )}
       {spaces.map((space, index) => {
         const place = onMove === undefined ? STILL : rowPlacement(space.id, index, drag, settle);
-        // A tab dragged out of the strip: a space it cannot move to dims (from the tokens, never a fade), and the space
-        // under it says what a drop does there.
-        const { mark, note } = spaceDropOf(tabDrag, space.id);
+        // A tab dragged out of the strip: a space it cannot move to dims as a whole and shows no wash, so nothing on it
+        // reads as a target; the space under the pointer says what a drop does there (space-drop.tsx).
+        const { mark, note, over } = spaceDropOf(tabDrag, space.id);
         return (
           <div
             key={space.id}
@@ -118,18 +118,23 @@ export function SpaceList({ spaces, move, onDoubleClick, className, row }: Space
             {...(onMove === undefined ? {} : { "data-drag-id": space.id })}
             {...(drag?.id === space.id ? { "data-dragging": "" } : {})}
             style={place.offset === 0 ? undefined : { translate: `0 ${place.offset}px` }}
-            className={cn(
-              "relative",
-              mark === "refused" && "[&_button]:text-muted-foreground [&_svg]:text-disabled-glyph",
-              place.className,
-            )}
+            className={cn("relative", place.className)}
             {...(onMove === undefined
               ? {}
               : { onPointerDown: (event) => onPointerDown(event, space.id, index), onClickCapture })}
             {...(onDoubleClick === undefined ? {} : { onDoubleClick: () => onDoubleClick(space) })}
           >
-            {row(space, reorderOf(space, index))}
+            <div
+              data-space-dim={mark === "refused" ? "" : undefined}
+              className={cn(
+                "transition-opacity duration-(--duration-color)",
+                mark === "refused" && "opacity-40 [&_*]:bg-transparent!",
+              )}
+            >
+              {row(space, reorderOf(space, index))}
+            </div>
             {note}
+            {over}
           </div>
         );
       })}
