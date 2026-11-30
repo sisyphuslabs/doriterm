@@ -2,6 +2,7 @@ import { fallbacks } from "@doriface/mesh";
 import type { MachineView } from "@doriface/protocol";
 import { addRefusalOf, messageOf } from "./add-refusal.ts";
 import { ATTACHED_DOC, type AttachedMachine, attachedDocOf, type LineForms, parseAttachedDoc } from "./attached-doc.ts";
+import { ATTACHED_ADD_LIMITS, AddPacer, type Paced, runLimited } from "./attached-pacing.ts";
 import type { Clock } from "./clock.ts";
 import type { HcMachines } from "./hc-machines.ts";
 import { machinesOf, type MeshView } from "./mesh-view.ts";
@@ -27,22 +28,26 @@ interface Seen {
   readonly at: number;
 }
 
-type Wanted = AttachedLine & { readonly temporary: boolean };
+type Wanted = AttachedLine & Omit<AttachedMachine, "name">;
 
 const keyOf = (line: AttachedLine): string => `${line.hostId} ${line.name}`;
+const pacedOf = (line: Wanted): Paced => ({ key: keyOf(line), entry: `${line.temporary} ${line.state ?? "unknown"}` });
+/** Its member's core reaches it, or that member's document predates the state (#3075). */
+const reachable = (line: Wanted): boolean => line.state === undefined || line.state === "connected";
 
 /**
  * Keeps the machines attached to other members' cores in this core's list (#2997): each run writes this host's own
  * document, reads every other machine member's through its mesh line, removes what no member lists any more, and adds
  * what is missing as a line through that member. A member out of the view takes its machines away at once; one whose
- * document cannot be read keeps them for ATTACHED_GRACE_MS. Runs coalesce as the reconciler's do.
+ * document cannot be read keeps them for ATTACHED_GRACE_MS. Runs coalesce as the reconciler's do. A machine its own core
+ * does not reach is not added, and adds that fail are paced by an AddPacer (#3075).
  */
 export class AttachedMirror {
   readonly #options: AttachedMirrorOptions;
   readonly #seen = new Map<string, Seen>();
   /** Adds that need more than a retry (the machine is here already, a name herdr refused), until it is not wanted. */
   readonly #held = new Set<string>();
-  readonly #failed = new Map<string, string>();
+  readonly #pacer: AddPacer;
   #view: MeshView | undefined;
   #running: Promise<void> = Promise.resolve();
   #queued = false;
@@ -51,6 +56,7 @@ export class AttachedMirror {
 
   constructor(options: AttachedMirrorOptions) {
     this.#options = options;
+    this.#pacer = new AddPacer(options.clock);
   }
 
   viewChanged(view: MeshView): Promise<void> {
@@ -93,11 +99,8 @@ export class AttachedMirror {
     await this.#read(view, list);
     const wanted = inView ? this.#wanted() : [];
     const wantedKeys = new Set(wanted.map(keyOf));
-    for (const key of [...this.#held, ...this.#failed.keys()]) {
-      if (wantedKeys.has(key)) continue;
-      this.#held.delete(key);
-      this.#failed.delete(key);
-    }
+    for (const key of this.#held) if (!wantedKeys.has(key)) this.#held.delete(key);
+    this.#pacer.keep(wantedKeys);
     const here = this.#here(list);
     const stale = here.filter(({ line }) => !wantedKeys.has(keyOf(line)));
     await Promise.all(
@@ -107,8 +110,12 @@ export class AttachedMirror {
       }),
     );
     const present = new Set(here.map(({ line }) => keyOf(line)));
-    const missing = wanted.filter((line) => !present.has(keyOf(line)) && !this.#held.has(keyOf(line)));
-    await Promise.all(missing.map((line) => this.#add(line, [line.name, ...fallbacks(line.name, line.hostId)])));
+    const missing = wanted.filter(
+      (line) => reachable(line) && !present.has(keyOf(line)) && !this.#held.has(keyOf(line)),
+    );
+    await runLimited(this.#pacer.due(missing, pacedOf), ATTACHED_ADD_LIMITS.concurrency, (line) =>
+      this.#add(line, [line.name, ...fallbacks(line.name, line.hostId)]),
+    );
   }
 
   /** Reads each other machine member's document through its line; a member that left is forgotten. */
@@ -135,9 +142,7 @@ export class AttachedMirror {
   }
 
   #wanted(): readonly Wanted[] {
-    return [...this.#seen].flatMap(([hostId, seen]) =>
-      seen.machines.map((machine) => ({ hostId, name: machine.name, temporary: machine.temporary })),
-    );
+    return [...this.#seen].flatMap(([hostId, seen]) => seen.machines.map((machine) => ({ hostId, ...machine })));
   }
 
   #here(list: readonly MachineView[]): readonly { readonly machine: MachineView; readonly line: AttachedLine }[] {
@@ -154,9 +159,11 @@ export class AttachedMirror {
     const key = keyOf(line);
     const [name, ...rest] = names;
     if (name === undefined) return this.#hold(key, `"${line.name}" and its fallbacks are used on this core`);
+    // Out of budget: tried again on a later run, with no failure counted.
+    if (!this.#pacer.take()) return;
     try {
       await machines.add(name, attachedVia(program, stateDir, line), line.temporary);
-      this.#failed.delete(key);
+      this.#pacer.succeeded(key);
       log(`mesh: added attached machine ${name}`);
     } catch (error) {
       const refusal = addRefusalOf(error, name);
@@ -164,8 +171,8 @@ export class AttachedMirror {
       if (refusal.kind === "migrate") return this.#hold(key, "this core reaches that machine already");
       if (refusal.kind === "stuck") return this.#hold(key, refusal.reason);
       const reason = `${refusal.refused}: ${refusal.message}`;
-      if (this.#failed.get(key) !== reason) log(`mesh: adding attached machine ${name} failed (${reason}); retrying`);
-      this.#failed.set(key, reason);
+      if (this.#pacer.failed(pacedOf(line), reason))
+        log(`mesh: adding attached machine ${name} failed (${reason}); retrying`);
     }
   }
 

@@ -13,7 +13,11 @@ export const ATTACHED_DOC = "doriface-attached";
 
 export const ATTACHED_DOC_VERSION = 1;
 
-export type AttachedMachine = { readonly name: string; readonly temporary: boolean };
+/**
+ * `state` is the machine's state on the member's own core (connecting, connected, needs_login or unreachable), so a
+ * reader adds only what that core reaches (#3075). A document from a host before it has none: read as unknown.
+ */
+export type AttachedMachine = { readonly name: string; readonly temporary: boolean; readonly state?: string };
 
 export type AttachedDoc = {
   readonly v: typeof ATTACHED_DOC_VERSION;
@@ -52,7 +56,7 @@ export const attachedDocOf = (
   self,
   machines: list
     .filter((machine) => shareable(machine, view, forms))
-    .map((machine) => ({ name: machine.name, temporary: machine.temporary === true })),
+    .map((machine) => ({ name: machine.name, temporary: machine.temporary === true, state: machine.state })),
 });
 
 /** The machines `value` lists for the member `hostId`, or undefined when it is not that member's document. */
@@ -63,9 +67,10 @@ export function parseAttachedDoc(value: JsonValue, hostId: string): readonly Att
   const parsed: AttachedMachine[] = [];
   for (const entry of machines) {
     if (!isJsonObject(entry)) return undefined;
-    const { name, temporary } = entry;
+    const { name, temporary, state } = entry;
     if (typeof name !== "string" || !checkName(name) || typeof temporary !== "boolean") return undefined;
-    parsed.push({ name, temporary });
+    if (state !== undefined && typeof state !== "string") return undefined;
+    parsed.push(state === undefined ? { name, temporary } : { name, temporary, state });
   }
   return parsed;
 }
