@@ -82,7 +82,8 @@ export function PhoneAgentSection(props: { readonly group: AgentGroup; readonly 
       </header>
       <div
         data-agent-group-card
-        className="mx-2 flex flex-col divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
+        // No clip: a row's More keeps its 44 px touch area past the card's edge; the end rows round their own wash.
+        className="mx-2 flex flex-col divide-y divide-border rounded-xl border border-border bg-surface [&>:first-child_[data-card-body]]:rounded-t-xl [&>:last-child_[data-card-body]]:rounded-b-xl"
       >
         {props.children}
       </div>
