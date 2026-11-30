@@ -23,7 +23,7 @@ export function terminalBlock(id: string, address: string): Node {
 }
 
 /** The panel kind of the Devices hub: a tab holding it shows every machine and paired device (#3091). */
-export const DEVICES_MOD = "devices";
+export const DEVICES_MOD = "doriterm.devices";
 
 /** A pane that shows a panel instead of a terminal, as herdr-app writes its `files` and `changes` mods. */
 export function modBlock(id: string, mod: string): Node {

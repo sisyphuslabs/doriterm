@@ -70,7 +70,13 @@ function PaneSlot(props: PaneSlotProps) {
     );
   }
   if (mod === DEVICES_MOD) return <DevicesHub />;
-  const text = mod !== null ? `herdr-app's ${mod} panel opens in herdr-app.` : "Waiting for this terminal to start…";
+  // A panel this build cannot draw is kept in the document (another client wrote it); it says whose it is (#3091).
+  const text =
+    mod === null
+      ? "Waiting for this terminal to start…"
+      : mod.startsWith("doriterm.")
+        ? `This version of Doriterm can't show the ${mod.slice("doriterm.".length)} panel. Update Doriterm, or open it on another device.`
+        : `herdr-app's ${mod} panel opens in herdr-app.`;
   return (
     <section
       aria-label={mod === null ? "Starting terminal" : `${mod} panel`}
