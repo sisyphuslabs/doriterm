@@ -12,7 +12,7 @@ test.each(["connected", "resumed", "disconnected"] as const)(
   "a committed client admission propagates to the other running host when %s",
   async (mode) => {
     const f = await twoHosts();
-    expect(f.syncA.formatReady()).toBe(true);
+    expect(f.syncA.formatReady().kind).toBe("ready");
     const joined = await beginClient(f);
     const { pending } = joined;
     if (mode === "connected") {

@@ -5,7 +5,7 @@ import { connectionStore, useConnection } from "../connection/store.ts";
 import { desktopKeyholderCall } from "../desktop/bridge.ts";
 import { loadSignKey } from "../mesh/identity.ts";
 import { slotKeys } from "../mesh/identity-slots.ts";
-import { selectedContext } from "../mesh/membership-state.ts";
+import { selectedContext, useSelectedMesh } from "../mesh/membership-state.ts";
 import { deviceStore } from "../storage/idb.ts";
 import { callOver } from "./vault-channel.ts";
 import { MeshVault, type MeshVaultSnapshot } from "./mesh-vault.ts";
@@ -45,12 +45,17 @@ export const meshVault = new MeshVault({
   now: () => new Date().toISOString(),
 });
 
-/** The mesh vault as Settings shows it; syncs whenever this page's connection opens. */
+/**
+ * The mesh vault as Settings shows it; syncs whenever this page's connection opens, and again once the selected
+ * machine's membership arrives on that connection (a paired device admitted while connected, #3069).
+ */
 export function useMeshVault(): MeshVaultSnapshot {
   const connection = useConnection();
   const open = connection.phase === "open" ? connection.connection : null;
+  const mesh = useSelectedMesh();
   useEffect(() => {
-    void (open === null ? meshVault.offline() : meshVault.sync());
-  }, [open]);
+    if (open === null) meshVault.offline();
+    else void meshVault.sync();
+  }, [open, mesh]);
   return useSyncExternalStore(meshVault.subscribe, () => meshVault.snapshot);
 }

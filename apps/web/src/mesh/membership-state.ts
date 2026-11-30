@@ -45,6 +45,14 @@ connectionStore.subscribe(notify);
 export const selectedContext = (): MeshContext | undefined =>
   contextOf(connectionStore.settings, new Map([...stores].map(([slot, store]) => [slot, store.snapshot()])));
 
+/** The selected machine's membership as one string, so a view acts again when that membership appears or changes. */
+export function useSelectedMesh(): string {
+  return useSyncExternalStore(subscribe, () => {
+    const context = selectedContext();
+    return context === undefined ? "" : `${context.slot}\n${context.view.mesh}`;
+  });
+}
+
 /** The mesh in view: the selected machine's; else the one picked last, else the first held, else the default identity. */
 export function inViewSlot(): string {
   const picked = inView !== undefined && held.some((mesh) => mesh.slot === inView) ? inView : undefined;

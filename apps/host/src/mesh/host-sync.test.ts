@@ -7,13 +7,18 @@ import { join } from "node:path";
 import type { RelayProofs } from "@doriface/relay-client";
 import { viewOf } from "@doriface/mesh";
 import { MeshStore } from "../state/mesh.ts";
-import { CLIENT_ADMISSION_FORMAT } from "./format-readiness.ts";
+import { CLIENT_ADMISSION_FORMAT, READY } from "./format-readiness.ts";
 import { HostSync } from "./host-sync.ts";
 import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
 import { meshOf, type Peer, peer, storeOf } from "./testing/mesh-peers.ts";
 
 /** A host's own sync over `store`, where every dial is recorded and fails: what matters is what it reads of the mesh. */
-function hostSyncOver(owner: Peer, store: MeshStore, proofs?: RelayProofs) {
+function hostSyncOver(
+  owner: Peer,
+  store: MeshStore,
+  proofs?: RelayProofs,
+  stateDir = mkdtempSync(join(tmpdir(), "dh-host-sync-")),
+) {
   const clock = new FakeClock();
   const dialed: string[] = [];
   const logs: string[] = [];
@@ -29,7 +34,7 @@ function hostSyncOver(owner: Peer, store: MeshStore, proofs?: RelayProofs) {
       ...(proofs === undefined ? {} : { proofs }),
     },
     hc: { hc: "hc-not-installed" },
-    stateDir: mkdtempSync(join(tmpdir(), "dh-host-sync-")),
+    stateDir,
     program: "/opt/doriface-host",
     openFrom: () => false,
     closeRevoked: () => undefined,
@@ -202,16 +207,16 @@ describe("the format a client's admission needs, asked before sync runs (#1415)"
   test("a host with no mesh is ready: the join founds a roster of one, and nobody is in it to hold it back", () => {
     const empty = new MeshStore(mkdtempSync(join(tmpdir(), "dh-no-mesh-")), { log: () => undefined, durable: false });
     const { sync } = hostSyncOver(peer("b"), empty);
-    expect(sync.formatReady()).toBe(true);
+    expect(sync.formatReady().kind).toBe("ready");
     sync.stop();
   });
 
   test("a one-machine mesh is ready, and a machine that has not answered still blocks it", () => {
     const b = peer("b");
     const alone = hostSyncOver(b, storeOf(b, meshOf([b]).records));
-    expect(alone.sync.formatReady()).toBe(true);
+    expect(alone.sync.formatReady().kind).toBe("ready");
     const both = hostSyncOver(b, storeOf(b, meshOf([peer("a"), peer("b")]).records));
-    expect(both.sync.formatReady()).toBe(false);
+    expect(both.sync.formatReady().kind).toBe("blocked");
     alone.sync.stop();
     both.sync.stop();
   });
@@ -225,9 +230,9 @@ describe("the format a client's admission needs, asked before sync runs (#1415)"
     expect(gossip).toBeDefined();
     gossip?.heard(a.signPub, [], {}, [CLIENT_ADMISSION_FORMAT]);
     gossip?.heard(c.signPub, [], {}, [CLIENT_ADMISSION_FORMAT - 1]);
-    expect(sync.formatReady()).toBe(false);
+    expect(sync.formatReady().kind).toBe("blocked");
     gossip?.heard(c.signPub, [], {}, [CLIENT_ADMISSION_FORMAT - 1, CLIENT_ADMISSION_FORMAT]);
-    expect(sync.formatReady()).toBe(true);
+    expect(sync.formatReady().kind).toBe("ready");
     sync.stop();
   });
 
@@ -240,11 +245,39 @@ describe("the format a client's admission needs, asked before sync runs (#1415)"
     if (gossip === undefined) throw new Error("sync did not start");
     gossip.heard(a.signPub, [], {}, [CLIENT_ADMISSION_FORMAT]);
     gossip.heard(c.signPub, [], {}, [CLIENT_ADMISSION_FORMAT]);
-    expect(sync.formatReady()).toBe(true);
+    expect(sync.formatReady().kind).toBe("ready");
     // A machine admitted on this host a moment ago: on disk, but not yet in gossip's view, and it has not answered.
     const onDisk = meshOf([a, b, c, d]).records;
-    expect(sync.formatReady(onDisk)).toBe(false);
+    expect(sync.formatReady(onDisk).kind).toBe("blocked");
     sync.stop();
+  });
+
+  test("a machine's answer outlives this host's restart: an offline machine does not hold a client back (#3069)", async () => {
+    const [a, b, c] = [peer("a"), peer("b"), peer("c")];
+    const { records } = meshOf([a, b, c]);
+    const stateDir = mkdtempSync(join(tmpdir(), "dh-host-sync-"));
+    const before = hostSyncOver(b, storeOf(b, records), undefined, stateDir);
+    before.sync.changed();
+    await before.clock.advance(1);
+    before.sync.gossip?.heard(a.signPub, [], {}, [CLIENT_ADMISSION_FORMAT]);
+    before.sync.gossip?.heard(c.signPub, [], {}, [CLIENT_ADMISSION_FORMAT]);
+    await before.sync.stop();
+    // b starts again while a and c are off: neither says anything to it, and a client is still let in.
+    const after = hostSyncOver(b, storeOf(b, records), undefined, stateDir);
+    expect(after.sync.formatReady()).toEqual(READY);
+    after.sync.changed();
+    await after.clock.advance(1);
+    // A machine that comes back on an older build is believed: it holds clients back again, by name.
+    after.sync.gossip?.heard(c.signPub, [], {}, [CLIENT_ADMISSION_FORMAT - 1]);
+    expect(after.sync.formatReady()).toEqual({ kind: "blocked", missing: ["c"] });
+    await after.sync.stop();
+  });
+
+  test("a machine that never answered is named in the refusal", () => {
+    const [a, b] = [peer("a"), peer("b")];
+    const { sync } = hostSyncOver(b, storeOf(b, meshOf([a, b]).records));
+    expect(sync.formatReady()).toEqual({ kind: "blocked", missing: ["a"] });
+    void sync.stop();
   });
 
   test("an admission's roster comes from the view the transaction holds, not a second evaluation of its records (#2263)", async () => {
@@ -259,8 +292,8 @@ describe("the format a client's admission needs, asked before sync runs (#1415)"
     const records = meshOf([a, b, c, d]).records;
     // Evaluated afresh, the records hold d, which has not answered. The view handed in is from before d joined, so it
     // reads ready only if the check takes that view instead of evaluating the records again.
-    expect(sync.formatReady(records)).toBe(false);
-    expect(sync.formatReady(records, viewOf(meshOf([a, b, c]).records))).toBe(true);
+    expect(sync.formatReady(records).kind).toBe("blocked");
+    expect(sync.formatReady(records, viewOf(meshOf([a, b, c]).records)).kind).toBe("ready");
     sync.stop();
   });
 });
