@@ -4,14 +4,19 @@
  *
  * Production deploys only a dev commit whose whole CI run is green. A CI run on dev that completed with success starts
  * deploy-web.yml through workflow_run (the job's `if` admits nothing else: a failed or cancelled run is not green), and a
- * manual production run is refused unless CI has a successful push run for the commit it would deploy. Production never
- * moves backwards: what it serves names its commit (/build.json, emitted by apps/web/vite.config.ts), and a commit that
- * does not descend from it is never deployed there. Dev CI runs can finish out of order (a slow macOS job on an older
+ * manual production run deploys nothing unless CI has a successful push run for the commit it would deploy. Production
+ * never moves backwards: what it serves names its commit (/build.json's sha, emitted by apps/web/vite.config.ts), and a
+ * commit that does not descend from it is never deployed there. Dev CI runs can finish out of order (a slow macOS job on an older
  * commit), so an older green run that arrives after a newer one went live is skipped, not deployed over it.
  *
  * A green CI run deploys only when a web input changed between the commit production serves and the one CI passed, so a
  * web change whose own CI was red still ships with the next green commit after it. A production that names no commit
  * (the build before /build.json existed, or a host that does not answer) gets the green commit.
+ *
+ * "Not green yet" and "would move production back" are skips, not failures: the gate job succeeds with the reason in
+ * its summary and the deploy jobs are skipped, so a commit still waiting for CI never shows as a red run (a red run
+ * pages as CI_RED). Only a misuse (a manual run started on another branch) fails here; a failed deploy, probe or
+ * readback still fails its own job.
  *
  * Env: EVENT (workflow_run, workflow_dispatch or pull_request), REF, HEAD_SHA, PRODUCTION (the manual input),
  * GITHUB_REPOSITORY and GITHUB_TOKEN (to read CI runs), GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
@@ -68,12 +73,12 @@ export function decide(facts: Facts): Decision {
       if (!facts.production) return { kind: "deploy", production: false, reason: "a manual run for staging only" };
       if (!facts.ciGreen)
         return {
-          kind: "refuse",
-          reason: `CI has no successful push run for ${head}: production deploys only a commit whose whole CI run is green`,
+          kind: "skip",
+          reason: `dev CI not green for ${head}: production deploys only a commit whose whole CI run is green`,
         };
       if (live !== null && !facts.liveIsAncestor)
         return {
-          kind: "refuse",
+          kind: "skip",
           reason: `production serves ${live}, which ${head} does not descend from: production never moves backwards`,
         };
       return { kind: "deploy", production: true, reason: `a manual production run for ${head}, green in CI` };
@@ -116,8 +121,8 @@ async function liveCommit(): Promise<string | null> {
     console.log(`::warning title=Deploy web gate::${LIVE} -> ${response.status}: production names no commit`);
     return null;
   }
-  const commit: unknown = Reflect.get(Object(JSON.parse(body)), "commit");
-  return typeof commit === "string" && /^[0-9a-f]{40}$/.test(commit) ? commit : null;
+  const sha: unknown = Reflect.get(Object(JSON.parse(body)), "sha");
+  return typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
 }
 
 /** Whether CI (ci.yml) has a successful run of a push for this commit; a re-run that passed counts. */

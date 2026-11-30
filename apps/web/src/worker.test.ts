@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import worker, { type Env } from "./worker.ts";
+import worker, { type Env, STORAGE_MARK_COOKIE } from "./worker.ts";
 
 const ORIGIN = "https://app.doriterm.com";
 
@@ -41,3 +41,47 @@ test.each(["/", "/pair", "/healthz/", "/healthz/x", "/HEALTHZ", "/healthzz"])(
     expect(a.seen).toEqual([request]);
   },
 );
+
+const mark = (method: string, headers: Record<string, string> = {}): Request =>
+  new Request(`${ORIGIN}/storage-mark`, { method, headers });
+
+test("POST /storage-mark sets an HttpOnly first-party marker that script cannot write or read", async () => {
+  const a = assets();
+  const response = await worker.fetch(mark("POST", { Origin: ORIGIN }), a.env);
+  expect(response.status).toBe(204);
+  expect(response.headers.get("set-cookie")).toBe(
+    `${STORAGE_MARK_COOKIE}=1; Max-Age=34560000; Path=/storage-mark; Secure; HttpOnly; SameSite=Strict`,
+  );
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(a.seen).toEqual([]);
+});
+
+test.each([
+  { cookie: undefined, paired: false },
+  { cookie: `theme=dark; ${STORAGE_MARK_COOKIE}=1`, paired: true },
+  { cookie: `${STORAGE_MARK_COOKIE}=0`, paired: false },
+  { cookie: `x${STORAGE_MARK_COOKIE}=1`, paired: false },
+])("GET /storage-mark with cookie $cookie says paired=$paired", async ({ cookie, paired }) => {
+  const response = await worker.fetch(mark("GET", cookie === undefined ? {} : { Cookie: cookie }), assets().env);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ paired });
+});
+
+test("DELETE /storage-mark expires the marker", async () => {
+  const response = await worker.fetch(mark("DELETE", { Origin: ORIGIN }), assets().env);
+  expect([response.status, response.headers.get("set-cookie")]).toEqual([
+    204,
+    `${STORAGE_MARK_COOKIE}=; Max-Age=0; Path=/storage-mark; Secure; HttpOnly; SameSite=Strict`,
+  ]);
+});
+
+test.each(["POST", "DELETE"])("another site cannot %s the marker", async (method) => {
+  const response = await worker.fetch(mark(method, { Origin: "https://evil.example" }), assets().env);
+  expect([response.status, response.headers.get("set-cookie")]).toEqual([403, null]);
+});
+
+test("any other method on the marker is refused", async () => {
+  const env = assets().env;
+  const put = await worker.fetch(mark("PUT", { Origin: ORIGIN }), env);
+  expect([put.status, put.headers.get("allow")]).toEqual([405, "GET, POST, DELETE"]);
+});

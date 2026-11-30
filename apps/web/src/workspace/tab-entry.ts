@@ -1,7 +1,7 @@
 import { STATUS_ORDER, type WorkspaceTab } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import type { LayoutTab } from "./layout-model.ts";
-import { programKind, type Session, tabTitle } from "./model.ts";
+import { programKind, type Session, tabName, tabTitle } from "./model.ts";
 import { panelId } from "./split-panes.tsx";
 import { frontIcon } from "./tab-live.tsx";
 
@@ -31,7 +31,7 @@ export function tabEntry(
   return {
     id: tab.key,
     arrivalKey: tab.mount ?? tab.key,
-    title: tabTitle(tab.name, position, agent, first),
+    title: tabTitle(tabName(tab.name, tab.panes.length === 1 ? first : undefined), position, agent, first),
     controls: panelId(tab.key),
     pinned: tab.pinned,
     ...(icon === undefined ? {} : { icon }),

@@ -30,6 +30,16 @@ export function conversationTitle(title: string | undefined, program: string, cw
 }
 
 /**
+ * A tab's name. A tab of one terminal is that terminal, so the terminal's rename label names it before the name saved in
+ * the layout: every client writes that label (this app's tab and session Rename, herdr-app, `hc label`), and a rename
+ * made on any of them reads the same on the strip, the phone's lists and its header.
+ */
+export function tabName(saved: string, sole: Terminal | undefined): string {
+  const renamed = sole?.labels[TITLE_LABEL];
+  return renamed !== undefined && renamed !== "" && !isHandle(renamed) ? renamed : saved;
+}
+
+/**
  * The one name a terminal goes by on every surface (tab, Agents card, Spaces, phone header, notifications), as Ovis
  * reads it: the rename a person gave it (the `herdr.name` label), else its agent's conversation title, else the name it
  * was started with, else `program · folder`. Internal handles (`opened-`, `restored-`, `mv-`, raw ids) never show.

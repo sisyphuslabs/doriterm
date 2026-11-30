@@ -15,6 +15,20 @@
   }
 }
 
+/*
+ * Hover belongs to a mouse or a trackpad. Tailwind's own `hover:` asks only for `(hover: hover)`, which some touch
+ * screens claim, and WebKit keeps a tapped element's hover until the next tap elsewhere: on a phone a row or button
+ * tapped once would keep its hover fill. Every `hover:` (and with it `group-hover:` and `peer-hover:`) is drawn only
+ * for a fine pointer that can hover; touch gets its feedback from `active:` while the finger is down.
+ */
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

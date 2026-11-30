@@ -187,11 +187,17 @@ export function AgentsGroup({
     return (
       <section aria-label="Agents" className="flex flex-col gap-5 pt-1">
         {groups.length === 0 ? null : <PhoneFilterPills groups={groups} filter={filter} onFilter={setFilter} />}
+        {queryBlank || shown.length > 0 ? null : (
+          <p role="status" className="px-4 py-6 text-center text-base text-muted-foreground">
+            No terminals match “{query.trim()}”
+          </p>
+        )}
         {shown.map((group) => {
           const at = groups.indexOf(group);
           // The fold keeps a crowd of idle agents below the news. With nothing else listed there is nothing to keep them
           // below, and a few rows take no more room than the button that would hide them.
-          const onlyIdle = shown.every((each) => each.key === "idle") || group.count <= IDLE_SHOWN_UP_TO;
+          // A search never hides a match behind the fold.
+          const onlyIdle = !queryBlank || shown.every((each) => each.key === "idle") || group.count <= IDLE_SHOWN_UP_TO;
           if (group.key === "idle" && filter === "all" && !idleOpen && !onlyIdle)
             return <IdleFold key="idle" count={group.count} open={false} onToggle={() => setIdleOpen(true)} />;
           return (

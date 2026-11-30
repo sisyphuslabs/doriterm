@@ -29,10 +29,11 @@ test("a green CI run deploys production only forward, and only when the web buil
   expect(kind({ ...ciGreenRun, webChanged: false })).toBe("skip");
 });
 
-test("a manual production run is refused without green CI for its commit, or when it would move production back", () => {
+// A commit still waiting for CI is not a failure: a refused run went red and paged duty as CI_RED.
+test("a manual production run skips, never fails, without green CI for its commit or when it would move production back", () => {
   expect(kind(manual)).toBe("deploy production");
-  expect(kind({ ...manual, ciGreen: false })).toBe("refuse");
-  expect(kind({ ...manual, liveIsAncestor: false })).toBe("refuse");
+  expect(kind({ ...manual, ciGreen: false })).toBe("skip");
+  expect(kind({ ...manual, liveIsAncestor: false })).toBe("skip");
   expect(kind({ ...manual, ref: "refs/heads/feature" })).toBe("refuse");
   expect(kind({ ...manual, ciGreen: false, production: false })).toBe("deploy staging");
   expect(kind({ ...manual, ref: "refs/heads/feature", production: false })).toBe("refuse");

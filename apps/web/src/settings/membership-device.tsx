@@ -7,6 +7,7 @@ import { runsInstalled } from "../device/install.ts";
 import { forgetMembership } from "../mesh/membership-lifecycle.ts";
 import { showMachine, useBrowserMembership, useHeldMeshes } from "../mesh/membership-state.ts";
 import { leaveMembership } from "../mesh/roster-refresh.ts";
+import { forgetStorageMark } from "../storage/storage-mark.ts";
 import { useMesh } from "../mesh/use-mesh.ts";
 import { fingerprintOf } from "../pair/fragment.ts";
 import { MeshDevice, MeshMachineList, sortedMachines } from "./mesh-device.tsx";
@@ -51,6 +52,7 @@ export function LeaveMeshDialog({ open, close }: { readonly open: boolean; reado
     try {
       if (local) await forgetMembership();
       else await leaveMembership();
+      if (!othersStay) await forgetStorageMark();
       window.location.assign(othersStay ? "/settings#machines" : "/join");
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));

@@ -60,19 +60,20 @@ const themeColor = {
 };
 
 /**
- * /build.json names the version and the commit this build is: deploy-web.yml's gate reads it to deploy production only
- * forward (.github/scripts/deploy-web-gate.ts), and its probe reads it back after a deploy. The commit is
+ * /build.json names the version, the commit (sha) and the build time (builtAt) of this build: deploy-web.yml's gate reads it to deploy production only
+ * forward (.github/scripts/deploy-web-gate.ts), and its readback asserts the sha is the commit just deployed. The sha is
  * DORIFACE_BUILD_COMMIT, which the deploy sets; a build without it names none. It is not precached, so a new commit
  * alone does not change sw.js.
  */
 const buildInfo: Plugin = {
   name: "doriface-build-info",
   generateBundle() {
-    const commit = process.env["DORIFACE_BUILD_COMMIT"] || null;
+    const sha = process.env["DORIFACE_BUILD_COMMIT"] || null;
+    const builtAt = new Date().toISOString();
     this.emitFile({
       type: "asset",
       fileName: "build.json",
-      source: `${JSON.stringify({ version: buildVersion, commit })}\n`,
+      source: `${JSON.stringify({ version: buildVersion, sha, builtAt })}\n`,
     });
   },
 };

@@ -38,6 +38,17 @@ const PLATFORMS = [
   { platform: "Linux x86_64", chord: renameChord("other") },
 ] as const;
 
+test("a rename another client makes on a one-pane tab's terminal names that tab here, over its saved name", async ({
+  page,
+}) => {
+  const terminal = oneTab("named-here");
+  await page.goto("/");
+  await expect(tabBar(page)).toHaveText([/named-here/], { timeout: 20_000 });
+  // herdr-app, hc or a phone writes a rename as the terminal's herdr.name label; the layout keeps the old tab name.
+  hcOn("host", ["label", terminal, "herdr.name=named-elsewhere"]);
+  await expect(tabBar(page)).toHaveText([/named-elsewhere/], { timeout: 20_000 });
+});
+
 for (const { platform, chord } of PLATFORMS) {
   test(`${chord} on ${platform} opens the tab's rename question from its terminal, and the page stays`, async ({
     page,

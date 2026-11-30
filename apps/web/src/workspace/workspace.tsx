@@ -36,13 +36,13 @@ import { machineIds } from "./tab-keys.ts";
 import { findTerminal } from "./layout-model.ts";
 import { useLayout, withoutClaim, type PaneTarget } from "./use-layout.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
-import { afterEnd } from "./session-actions.ts";
+import { afterEnd, renameTerminalAndTab, sessionCalls } from "./session-actions.ts";
 import { afterGrace, useDeadPanes } from "./use-dead-panes.ts";
 import { useDropOnce } from "./use-drop-once.ts";
 import { useLayoutDocs } from "./use-layout-docs.ts";
 import { GitFactsContext, useGitFacts } from "./git-facts.ts";
 import { TodoProgressContext, useTodoProgress } from "./todo-progress.ts";
-import { layoutSpaces, liveTabs, phoneTabTitle, spaceOfAddress } from "./model.ts";
+import { layoutSpaces, liveTabs, phoneTabTitle, spaceOfAddress, tabName } from "./model.ts";
 import { nextAfterClosing } from "./phone-space-rows.ts";
 import { SpaceSelectionContext } from "./space-selection.ts";
 import { useSpaceMove } from "./space-order.ts";
@@ -307,7 +307,16 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [firstClosing] = closingTabs;
   const closingSetTab =
     firstClosing === undefined ? undefined : { ...firstClosing, panes: closingTabs.flatMap((tab) => tab.panes) };
-  const phoneTitle = phoneTab === null ? null : phoneTabTitle(phoneTab.tab.name);
+  const phoneSole = phoneTab?.tab.panes.length === 1 ? phoneTab.tab.panes[0]?.address : undefined;
+  const phoneTitle =
+    phoneTab === null
+      ? null
+      : phoneTabTitle(
+          tabName(
+            phoneTab.tab.name,
+            terminals.find((terminal) => terminal.address === phoneSole),
+          ),
+        );
   usePushPresence(inView);
   useNoticeOpen(connectionStore.settings.mode === "relay" ? connectionStore.settings.hostId : undefined, opened);
   // What this screen reads for attention: a finish it has looked at reads idle here, and only here (#611).
@@ -560,6 +569,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
               views={views}
               terminals={terminals}
               ask={ask}
+              rename={(address, name) => renameTerminalAndTab(sessionCalls(connection), layout, address, name)}
               onDone={done}
               onDrop={(address) => {
                 // A tab's only pane closes as its tab (closeTab), so its drop is that tab's close going ahead.

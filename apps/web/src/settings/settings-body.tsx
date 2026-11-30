@@ -2,6 +2,7 @@ import { cn } from "@doriface/ui";
 import type { ReactNode } from "react";
 import { desktopMcp } from "../desktop/mcp-bridge.ts";
 import { AppearanceSection } from "./appearance-section.tsx";
+import { BrowserMcpSection, browserMcpOffered } from "./browser-mcp-section.tsx";
 import { ConnectionSection } from "./connection-section.tsx";
 import { DeviceSection } from "./device-section.tsx";
 import { DevicesSection } from "./devices-section.tsx";
@@ -83,6 +84,11 @@ export function SectionBody({
           {!joinedBrowser && desktopMcp() !== null ? (
             <Group title="MCP">
               <McpSection />
+            </Group>
+          ) : null}
+          {browserMcpOffered({ joinedBrowser, desktop: desktopMcp() !== null }) ? (
+            <Group title="MCP">
+              <BrowserMcpSection />
             </Group>
           ) : null}
           {!joinedBrowser ? (
