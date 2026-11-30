@@ -54,10 +54,7 @@ export function ApprovalOverlay({
         </div>
       ) : null}
       {approval === undefined ? null : (
-        <div
-          data-approval={terminal.address}
-          className={PLACED[placement]}
-        >
+        <div data-approval={terminal.address} className={PLACED[placement]}>
           <ApprovalBanner
             prompt={approval.mark.prompt}
             state={approval.state}
