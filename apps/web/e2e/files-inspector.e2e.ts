@@ -49,6 +49,14 @@ test("a changed file opened from Files shows read-only beside the terminal, mark
   const viewer = page.getByRole("region", { name: "deploy.ts viewer" });
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("production", { timeout: 15_000 });
   await expect(deploy).toHaveAttribute("aria-selected", "true");
+  const terminalBox = await page.locator("[data-terminal]").first().boundingBox();
+  const viewerBox = await viewer.boundingBox();
+  expect(terminalBox !== null && viewerBox !== null && viewerBox.x > terminalBox.x + terminalBox.width - 1).toBe(true);
+  await tree.getByRole("treeitem", { name: "README.md" }).click();
+  await expect(page.getByRole("region", { name: "README.md viewer" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("region", { name: "deploy.ts viewer" })).toHaveCount(0);
+  await expect(page.locator("[data-terminal]").first()).toBeVisible();
+  await deploy.click();
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: info.outputPath("files-inspector-1440-night.png") });
   await page.emulateMedia({ colorScheme: "light" });
