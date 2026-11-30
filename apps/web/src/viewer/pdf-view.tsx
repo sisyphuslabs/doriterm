@@ -81,8 +81,8 @@ export function PdfView({
     const box = scroller.current;
     if (box === null) return;
     const top = box.getBoundingClientRect().top;
-    const shown = [...box.querySelectorAll<HTMLCanvasElement>("[data-page]")].findLast(
-      (canvas) => canvas.getBoundingClientRect().top - top <= box.clientHeight / 2,
+    const shown = [...box.querySelectorAll<HTMLElement>("[data-page]")].findLast(
+      (sheet) => sheet.getBoundingClientRect().top - top <= box.clientHeight / 2,
     );
     if (shown === undefined) return;
     const now = Number(shown.dataset["page"]);
