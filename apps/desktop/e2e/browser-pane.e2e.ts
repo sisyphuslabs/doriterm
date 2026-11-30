@@ -137,6 +137,8 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
         Promise.resolve(),
       );
       await page.emulateMedia({ colorScheme: null });
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1440, 900));
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1440);
       // A dialog over the page: the native view would draw over it, so it is taken off the window until the dialog closes.
       await page.getByRole("button", { name: "Command palette" }).first().click();
       await expect.poll(() => viewUrls(app)).toEqual([]);
