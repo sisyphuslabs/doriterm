@@ -8,8 +8,13 @@ type Concurrency = { group: string; "cancel-in-progress"?: string | boolean; que
 type Job = { needs?: string; if?: string; concurrency?: Concurrency; steps: Step[] };
 type Workflow = { concurrency: Concurrency; jobs: Record<string, Job> };
 type Route = { pattern: string; zone_id?: string; custom_domain?: boolean };
-type Assets = { directory: string; not_found_handling?: string };
-type Wrangler = { assets: Assets; routes: Route[]; env: { staging: { assets: Assets; routes: Route[] } } };
+type Assets = { directory: string; binding?: string; not_found_handling?: string; run_worker_first?: string[] };
+type Wrangler = {
+  main?: string;
+  assets: Assets;
+  routes: Route[];
+  env: { staging: { assets: Assets; routes: Route[] } };
+};
 
 const ROOT = join(import.meta.dir, "..", "..");
 const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", "deploy-web.yml"), "utf8")) as Workflow;
@@ -121,7 +126,9 @@ test("each host is probed only after that job's deploy succeeded, and a failed p
   }
 });
 
-test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback, so /pair loads the app", () => {
+// #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell.
+test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback, and /healthz runs the Worker", () => {
+  expect(wrangler.main).toBe("src/worker.ts");
   const DORITERM_ZONE = "79ae74d5937b2858a42f6261887e436e";
   expect(wrangler.routes).toEqual([
     { pattern: "app.doriterm.com", zone_id: DORITERM_ZONE, custom_domain: true },
@@ -132,7 +139,12 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
     { pattern: "doriface-staging.omo.dev", custom_domain: true },
   ]);
   for (const assets of [wrangler.assets, wrangler.env.staging.assets]) {
-    expect(assets).toEqual({ directory: "./dist", not_found_handling: "single-page-application" });
+    expect(assets).toEqual({
+      directory: "./dist",
+      binding: "ASSETS",
+      not_found_handling: "single-page-application",
+      run_worker_first: ["/healthz"],
+    });
   }
 });
 

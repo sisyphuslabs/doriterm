@@ -1,16 +1,21 @@
 // The hosted web app (#700): this package's production build (dist/, `bun run build`) served as Workers static assets,
-// with no Worker code. .github/workflows/deploy-web.yml deploys it to staging, probes it, then deploys production.
+// with a Worker (src/worker.ts) that answers only /healthz (#3043). .github/workflows/deploy-web.yml deploys it to
+// staging, probes it, then deploys production.
 // The app's own host is app.doriterm.com (staging.app.doriterm.com for staging, #857); the omo.dev hosts keep serving the
 // same bytes so installed apps and links printed there keep working. Custom domains create their DNS record and
 // certificate on deploy; the doriterm.com routes name their zone by id, which the deploy token can use without listing
 // zones. Self-hosters: put your own hostnames in "routes", or delete them to serve from workers.dev.
 {
   "name": "doriface-web",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-11-06",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     // Every client route (/pair, /settings, ...) answers with index.html, as the service worker's navigation route does.
     "not_found_handling": "single-page-application",
+    // The uptime check's liveness route is the Worker's own answer, never the shell (#3043).
+    "run_worker_first": ["/healthz"],
   },
   "workers_dev": false,
   "preview_urls": false,
@@ -21,7 +26,12 @@
   "env": {
     "staging": {
       "name": "doriface-web-staging",
-      "assets": { "directory": "./dist", "not_found_handling": "single-page-application" },
+      "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/healthz"],
+      },
       "workers_dev": false,
       "preview_urls": false,
       "routes": [
