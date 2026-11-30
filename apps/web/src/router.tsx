@@ -152,8 +152,8 @@ function Root() {
 /**
  * The screens a first paint never shows load as chunks of their own, so the workspace's first screen waits for none of
  * their code (#3091). A navigation to one waits for its chunk before it commits (the router loads a lazy component as
- * part of the route), so Settings never slides in empty; and each is fetched once the page is idle, so that wait is
- * normally already over.
+ * part of the route), so Settings never slides in empty. The service worker precaches every chunk of the build, so on
+ * an installed app that wait reads from the local cache.
  */
 const SCREENS = {
   pair: lazyRouteComponent(() => import("./routes/pair-route.tsx"), "PairRoute"),
@@ -170,16 +170,6 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: "/join", component: SCREENS.join }),
   createRoute({ getParentRoute: () => root, path: "/settings", component: SCREENS.settings }),
 ];
-
-const loadScreens = (): void => {
-  for (const screen of Object.values(SCREENS)) void screen.preload?.();
-};
-
-/** Fetches the lazy screens' chunks once the page has nothing else to do (a timer where idle callbacks are missing). */
-export function preloadScreens(): void {
-  if (typeof requestIdleCallback === "function") requestIdleCallback(loadScreens, { timeout: 4000 });
-  else setTimeout(loadScreens, 2000);
-}
 
 // The router reads the URL once, here, and main.tsx renders and dials out only after this module has run: a pairing
 // link leaves the address bar and the history first. A link opened later on the same page arrives as a hashchange.
