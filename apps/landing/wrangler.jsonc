@@ -12,7 +12,8 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/healthz"],
+    // The pages come through the Worker too, which gzips their HTML (src/worker.ts htmlCompressed).
+    "run_worker_first": ["/healthz", "/", "/docs/*"],
   },
   "workers_dev": false,
   "preview_urls": false,
@@ -28,7 +29,8 @@
         "directory": "./dist",
         "binding": "ASSETS",
         "html_handling": "auto-trailing-slash",
-        "run_worker_first": ["/healthz"],
+        // The pages come through the Worker too, which gzips their HTML (src/worker.ts htmlCompressed).
+        "run_worker_first": ["/healthz", "/", "/docs/*"],
       },
       "workers_dev": false,
       "preview_urls": false,

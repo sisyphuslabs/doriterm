@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { gunzipSync } from "node:zlib";
 import worker, { type Env } from "./worker.ts";
 
 const ORIGIN = "https://doriterm.com";
@@ -33,7 +34,7 @@ test("HEAD /healthz answers 200 with no body, and any other method is refused", 
 });
 
 test.each(["/", "/mockup/", "/healthz/", "/healthz/x", "/HEALTHZ", "/healthzz"])(
-  "%s is the same request handed to the assets",
+  "%s is the same request handed to the assets, and their answer comes back as it was without gzip",
   async (path) => {
     const a = assets();
     const request = new Request(`${ORIGIN}${path}`);
@@ -41,3 +42,43 @@ test.each(["/", "/mockup/", "/healthz/", "/healthz/x", "/HEALTHZ", "/healthzz"])
     expect(a.seen).toEqual([request]);
   },
 );
+
+const page = "<!doctype html><title>Doriterm</title>" + "<p>Every machine you own.</p>".repeat(400);
+
+function assetsAnswering(body: string, type: string, extra: Record<string, string> = {}): Env {
+  const fetch = (): Promise<Response> =>
+    Promise.resolve(
+      new Response(body, { headers: { "Content-Type": type, "Cache-Control": "no-transform", ...extra } }),
+    );
+  return { ASSETS: { fetch } };
+}
+
+test("a page's HTML goes gzipped to a browser that takes gzip, its other headers kept", async () => {
+  const request = new Request(`${ORIGIN}/`, { headers: { "Accept-Encoding": "gzip, br" } });
+  const response = await worker.fetch(request, assetsAnswering(page, "text/html; charset=utf-8"));
+  expect(response.headers.get("content-encoding")).toBe("gzip");
+  expect(response.headers.get("cache-control")).toBe("no-transform");
+  expect(response.headers.get("vary")).toContain("Accept-Encoding");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  expect(bytes.length).toBeLessThan(page.length / 4);
+  expect(new TextDecoder().decode(gunzipSync(bytes))).toBe(page);
+});
+
+test("what is not HTML, already encoded, or for a browser without gzip passes through as it was", async () => {
+  const gzip = { "Accept-Encoding": "gzip" };
+  const css = await worker.fetch(
+    new Request(`${ORIGIN}/docs/docs.css`, { headers: gzip }),
+    assetsAnswering("a{}", "text/css"),
+  );
+  expect(css.headers.get("content-encoding")).toBeNull();
+  const encoded = await worker.fetch(
+    new Request(`${ORIGIN}/`, { headers: gzip }),
+    assetsAnswering(page, "text/html", { "Content-Encoding": "br" }),
+  );
+  expect(encoded.headers.get("content-encoding")).toBe("br");
+  const plain = await worker.fetch(
+    new Request(`${ORIGIN}/`, { headers: { "Accept-Encoding": "identity" } }),
+    assetsAnswering(page, "text/html"),
+  );
+  expect([plain.headers.get("content-encoding"), await plain.text()]).toEqual([null, page]);
+});
