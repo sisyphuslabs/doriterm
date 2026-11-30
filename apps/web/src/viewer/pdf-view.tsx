@@ -27,7 +27,6 @@ async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
   }).promise;
 }
 
-
 /** A PDF read in place: white pages in both themes, "Page N of M" in the header, keys and controls to page (screen 5). */
 export function PdfView({
   path,
