@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+## v0.1.30 - 2026-11-30
+
+### Terminal
+
+- On an iPhone, the Korean syllable still being typed is drawn at the same size as the syllables already in the
+  terminal, also after the terminal resizes. (#3046)
+- Typing Korean on a phone now draws the syllable being typed exactly as the grid draws it once committed: same
+  size, same cells, same baseline, drawn by the preedit overlay instead of the input field's own text. (#3071)
+
+### Machine mesh
+
+- Settings > Machines no longer warns that the status document disagrees with machine.list for a machine that was
+  removed from the mesh and joined it again under the same name, or for a member whose line state comes from a newer
+  host. A removed key whose own line is still connected is still flagged. (#3065, #1820)
+- A browser or phone paired to a machine and connected to it is taken into that machine's mesh while it stays
+  connected, retrying on its own, and Settings shows it being added, or the machine's reason it has not been yet, instead
+  of asking it to join a mesh. A machine that is switched off no longer stops new devices from joining after a restart
+  once it has said it reads the current format; a refusal names the machines that still have to. (#3070)
+- A host no longer starts a line to every attached machine of another member on every poll: failed adds back off (30 s doubling to 30 min), at most 4 run at once and 6 a minute, and a machine its own core does not reach is not added at all. (#3079)
+
+### Phone
+
+- Opening a space or a terminal on a phone no longer shows the Spaces list and the new screen drawn over each other:
+  the new screen always covers the one beneath it, which slides a third of the way off and dims, as on iOS, and comes
+  back the same way on Back. (#3045)
+- On the Agents list, each filter pill takes a tap anywhere in its 44 px box, the state glyph is read out again, the space and the machine each keep their own tooltip and a few characters, and a long word in an agent's summary wraps instead of running past the card. (#3080)
+
+### Reliability
+
+- A layout change you make right after the page lost one read of the layout (a slow or dropped link) is saved again
+  instead of being refused or, for a pane whose program ended, silently put off until something else reloaded the
+  layout. When the layout still cannot be read, the notice now says why. (#2437)
+
+### MCP clients
+
+- An MCP client now sees one tool, `doriterm`, which runs any Doriterm command the way the `hc` CLI takes it (`["ls"]`,
+  `["send","t3","hi"]`, `["file","read","/etc/hostname"]`, `["mesh","status"]`). The Doriterm skill comes attached as its
+  manual, as MCP resources and a prompt. Commands that need a person (attach, stopping the core, removing a machine) and
+  any path into the host's private state are refused. `doriface-host connect --mcp` no longer takes `--tools`. (#2789)
+- An MCP client can list a folder, stat a path, find files by name, search file contents and read a binary file in
+  parts (`file_list`, `file_stat`, `file_glob`, `file_grep`, `file_read_bytes`), on this machine or another one, and
+  `host_status` answers the host's version, id, relay and paired devices. (#2735)
+
 ## v0.1.29 - 2026-11-30
 
 ### Terminal
