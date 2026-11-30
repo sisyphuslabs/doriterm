@@ -82,7 +82,7 @@ export function PdfView({
     const shown = [...box.querySelectorAll<HTMLCanvasElement>("[data-page]")].findLast(
       (canvas) => canvas.getBoundingClientRect().top - top <= box.clientHeight / 2,
     );
-    if (shown !== undefined) setPage(Number(shown.dataset.page));
+    if (shown !== undefined) setPage(Number(shown.dataset["page"]));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const command = event.metaKey || event.ctrlKey;
