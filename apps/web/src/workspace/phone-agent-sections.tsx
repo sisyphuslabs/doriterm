@@ -72,22 +72,24 @@ export function PhoneAgentSection(props: { readonly group: AgentGroup; readonly 
   const { group } = props;
   const status = STATUS_OF[group.key];
   return (
-    <section aria-label={group.title} className="flex flex-col gap-2">
-      <header className="flex items-center gap-2 px-4 text-sm font-medium">
+    <div className="flex flex-col gap-2">
+      <header aria-hidden className="flex items-center gap-2 px-4 text-sm font-medium">
         {status === undefined ? null : <StatusIndicator status={status} decorative />}
         <h2 className={cn("min-w-0 flex-1 truncate text-muted-foreground", group.tone)}>{group.title}</h2>
         <span data-numeric className="text-muted-foreground">
           {group.count}
         </span>
       </header>
-      <div
+      {/* The card is the list (roving.ts): its rows are its direct children, one Tab stop, actions on ArrowRight. */}
+      <section
+        aria-label={group.title}
         data-agent-group-card
         // No clip: a row's More keeps its 44 px touch area past the card's edge; the end rows round their own wash.
         className="mx-2 flex flex-col divide-y divide-border rounded-xl border border-border bg-surface [&>:first-child_[data-card-body]]:rounded-t-xl [&>:last-child_[data-card-body]]:rounded-b-xl"
       >
         {props.children}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
 
