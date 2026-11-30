@@ -107,12 +107,17 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
       // Design review captures (mockup 03): the app's page and the native view's own capture with its box, per width
       // and theme; the window capture leaves child views out, so the review composites them.
       const captureFor = async (width: number, scheme: "light" | "dark"): Promise<void> => {
-        await app.evaluate(
-          ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, 900),
-          { width },
-        );
+        const resize = async (to: number): Promise<void> => {
+          await app.evaluate(
+            ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, 900),
+            { width: to },
+          );
+          await expect.poll(() => page.evaluate(() => innerWidth)).toBe(to);
+        };
+        // The app keeps its own theme choice: pin the one this capture is for and reload at full width, where the
+        // sidebar shows the space; then narrow the window to the capture's width.
+        await resize(1440);
         await page.emulateMedia({ colorScheme: scheme });
-        // The app keeps its own theme choice; pin the one this capture is for, then let the page pick it up.
         await page.evaluate((mode) => {
           localStorage.setItem(
             "doriface.appearance",
@@ -123,7 +128,7 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
         await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 30_000 });
         await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
         await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
-        await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
+        await resize(width);
         const name = `${width}-${scheme === "light" ? "day" : "night"}`;
         const box = await page.locator('[data-slot="browser-view"]').boundingBox();
         writeFileSync(test.info().outputPath(`chrome-${name}.png`), await page.screenshot());
