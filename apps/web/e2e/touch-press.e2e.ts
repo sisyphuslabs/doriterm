@@ -34,10 +34,9 @@ test.describe("on an iPhone", () => {
     test.skip(browserName !== "webkit", "touch emulation with iOS hover rules is WebKit's");
     await page.goto("/settings");
     const list = page.locator("[data-settings-list]");
-    for (const name of ["Voice input", "Keyboard", "Appearance"]) {
-      // oxlint-disable-next-line no-await-in-loop -- one tap lifts before the next row is tapped
-      await tapAndReturn(page, name);
-    }
+    await tapAndReturn(page, "Voice input");
+    await tapAndReturn(page, "Keyboard");
+    await tapAndReturn(page, "Appearance");
     // The section's Back button, a ghost button with a hover fill, rests too after its tap brought the list back.
     await list.getByRole("button", { name: "Keyboard", exact: true }).tap();
     const back = page.getByRole("button", { name: "Settings", exact: true });
@@ -47,26 +46,39 @@ test.describe("on an iPhone", () => {
     await expect.poll(() => back.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(RESTING);
   });
 
-  test("a row's press fill reaches the card's edges and takes its corners", async ({ page, browserName }) => {
+  test("a row's press fill is neither cut on the left nor square on the right", async ({ page, browserName }) => {
     test.skip(browserName !== "webkit", "touch emulation with iOS hover rules is WebKit's");
     await page.goto("/settings");
-    const card = page.locator("[data-settings-list] [data-settings-card]").first();
-    const rows = card.locator("[data-list-row]");
-    const shape = await card.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const first = element.querySelector("[data-list-row]");
-      if (first === null) return null;
-      const layer = getComputedStyle(first, "::before");
+    // Voice input closes its card, the row the owner pressed: its fill must fit the card and round both bottom corners.
+    const row = page.locator("[data-settings-list]").getByRole("button", { name: "Voice input", exact: true });
+    const shape = await row.evaluate((element) => {
+      const card = element.closest("[data-settings-card]");
+      const scroller = element.closest("[data-radix-scroll-area-viewport], [data-slot=scroll-area-viewport]") ?? document.scrollingElement;
+      if (card === null || scroller === null) return null;
+      const own = element.getBoundingClientRect();
+      const layer = getComputedStyle(element, "::before");
+      const left = own.left + Number.parseFloat(layer.left);
+      const right = own.right - Number.parseFloat(layer.right);
+      const box = card.getBoundingClientRect();
+      const view = scroller.getBoundingClientRect();
+      const token = getComputedStyle(card).borderBottomLeftRadius;
       return {
-        reach: Math.round(first.getBoundingClientRect().left + Number.parseFloat(layer.left)) - Math.round(box.left),
-        corner: layer.borderTopLeftRadius,
-        card: getComputedStyle(element).borderTopLeftRadius,
+        leftOnCard: Math.round(left - box.left),
+        rightOnCard: Math.round(box.right - right),
+        insideScroller: left >= view.left && right <= view.right,
+        token,
+        corners: [layer.borderBottomLeftRadius, layer.borderBottomRightRadius],
       };
     });
-    expect(await rows.count()).toBeGreaterThan(0);
     expect(shape).not.toBeNull();
-    expect(shape?.reach).toBe(0);
-    expect(shape?.corner).toBe(shape?.card);
+    expect(shape?.token).not.toBe("0px");
+    expect(shape).toEqual({
+      leftOnCard: 0,
+      rightOnCard: 0,
+      insideScroller: true,
+      token: shape?.token,
+      corners: [shape?.token, shape?.token],
+    });
   });
 });
 
