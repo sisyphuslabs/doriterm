@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { transcriptOf } from "./transcript.ts";
-import { sonioxRecognizer, sonioxSocketUrl, type SonioxSocket } from "./soniox-recognizer.ts";
+import { sonioxRecognizer, sonioxSocketUrl, type SonioxCapture, type SonioxSocket } from "./soniox-recognizer.ts";
 
 class FakeSocket extends EventTarget implements SonioxSocket {
-  readonly sent: (string | Blob)[] = [];
+  readonly sent: (string | ArrayBuffer)[] = [];
   closed = false;
   readonly url: string;
   readonly protocols: readonly string[];
@@ -12,7 +12,7 @@ class FakeSocket extends EventTarget implements SonioxSocket {
     this.url = url;
     this.protocols = protocols;
   }
-  send(data: string | Blob): void {
+  send(data: string | ArrayBuffer): void {
     this.sent.push(data);
     this.dispatchEvent(new Event("sent"));
   }
@@ -24,74 +24,95 @@ class FakeSocket extends EventTarget implements SonioxSocket {
   }
 }
 
-class FakeRecorder extends EventTarget {
-  stopped = false;
-  start(): void {}
-  stop(): void {
-    this.stopped = true;
+class FakeCapture extends EventTarget implements SonioxCapture {
+  closed = false;
+  readonly #failure: DOMException | undefined;
+  constructor(failure?: DOMException) {
+    super();
+    this.#failure = failure;
+  }
+  async open(): Promise<void> {
+    if (this.#failure !== undefined) throw this.#failure;
+  }
+  close(): void {
+    this.closed = true;
   }
   chunk(): void {
-    this.dispatchEvent(Object.assign(new Event("dataavailable"), { data: new Blob(["audio"]) }));
+    this.dispatchEvent(Object.assign(new Event("data"), { data: new Int16Array([1, -1, 2]).buffer }));
   }
 }
 
 const KEY = { apiKey: "sk-test", model: "stt-rt-v6", baseUrl: "https://api.soniox.com" };
 
-function rig({ key }: { readonly key: typeof KEY | undefined } = { key: KEY }) {
+interface RigOptions {
+  readonly key?: typeof KEY | undefined;
+  readonly continuous?: boolean;
+  readonly micFailure?: DOMException;
+  readonly opens?: boolean;
+}
+
+function rig({ key = KEY, continuous = true, micFailure, opens = true }: RigOptions = {}) {
   const sockets: FakeSocket[] = [];
-  const { promise: started, resolve: configured } = Promise.withResolvers<FakeSocket>();
-  const recorder = new FakeRecorder();
+  const { promise: configured, resolve: sentFirst } = Promise.withResolvers<FakeSocket>();
+  const { promise: dialed, resolve: dial } = Promise.withResolvers<FakeSocket>();
+  const capture = new FakeCapture(micFailure);
   const Recognizer = sonioxRecognizer({
     key: async () => key,
     socket: (url, protocols) => {
       const socket = new FakeSocket(url, protocols);
       sockets.push(socket);
-      socket.addEventListener("sent", () => configured(socket), { once: true });
-      queueMicrotask(() => socket.dispatchEvent(new Event("open")));
+      socket.addEventListener("sent", () => sentFirst(socket), { once: true });
+      if (opens) queueMicrotask(() => socket.dispatchEvent(new Event("open")));
+      dial(socket);
       return socket;
     },
-    recorder: async () => recorder,
+    capture: () => capture,
   });
   const session = new Recognizer();
   session.lang = "ko-KR";
+  session.continuous = continuous;
   const events: { type: string; text?: string; error?: unknown }[] = [];
-  for (const type of ["start", "speechstart", "result", "error", "end"])
+  for (const type of ["start", "speechstart", "speechend", "result", "error", "end"])
     session.addEventListener(type, (event) =>
       events.push({ type, text: transcriptOf(Reflect.get(event, "results")), error: Reflect.get(event, "error") }),
     );
   const ended = new Promise<void>((resolve) => session.addEventListener("end", () => resolve()));
-  return { session, sockets, recorder, events, ended, started };
+  const recording = new Promise((resolve) => session.addEventListener("start", resolve, { once: true }));
+  const errorOf = () => events.find((event) => event.type === "error")?.error;
+  return { session, sockets, capture, events, ended, configured, dialed, recording, errorOf };
 }
 
 describe("Soniox dictation", () => {
-  test("connects with the key in the protocols list (never the start message) and streams to a transcript", async () => {
-    const { session, recorder, events, ended, started } = rig();
-    const recording = new Promise((resolve) => session.addEventListener("start", resolve, { once: true }));
+  test("connects with the key in the protocols list and streams 16 kHz mono PCM to a transcript", async () => {
+    const { session, capture, events, ended, configured, recording } = rig();
     session.start();
-    const socket = await started;
+    const socket = await configured;
     await recording;
     expect(socket.url).toBe("wss://stt-rt.soniox.com/transcribe-websocket");
     expect(socket.protocols).toEqual(["soniox-api-key", "sk-test"]);
-    const start = JSON.parse(String(socket.sent[0]));
-    expect(start).toEqual({ model: "stt-rt-v6", audio_format: "auto", language_hints: ["ko"] });
+    // Raw PCM on every engine: iOS records only MP4, which Soniox's `auto` cannot read (#3067).
+    expect(JSON.parse(String(socket.sent[0]))).toEqual({
+      model: "stt-rt-v6",
+      audio_format: "pcm_s16le",
+      sample_rate: 16000,
+      num_channels: 1,
+      language_hints: ["ko"],
+    });
     expect(String(socket.sent[0])).not.toContain("sk-test");
 
-    recorder.chunk();
-    expect(socket.sent[1]).toBeInstanceOf(Blob);
+    capture.chunk();
+    expect(socket.sent[1]).toBeInstanceOf(ArrayBuffer);
     socket.answer({
       tokens: [
         { text: "안녕", is_final: true },
         { text: "하세", is_final: false },
       ],
     });
-    socket.answer({
-      tokens: [
-        { text: "하세요", is_final: true },
-        { text: "<end>", is_final: true },
-      ],
-    });
+    socket.answer({ tokens: [{ text: "하세요", is_final: true }] });
     session.stop();
-    expect(recorder.stopped).toBe(true);
+    expect(capture.closed).toBe(true);
+    expect(socket.sent.at(-1)).toBe("");
+    capture.chunk();
     expect(socket.sent.at(-1)).toBe("");
     socket.answer({ tokens: [], finished: true });
     await ended;
@@ -102,19 +123,80 @@ describe("Soniox dictation", () => {
     ]);
   });
 
-  test("a Soniox error frame ends the session with an error, and no key means no connection", async () => {
+  test("one utterance asks for endpoint detection and ends the take itself when the speaker stops", async () => {
+    const { session, capture, events, ended, configured, recording } = rig({ continuous: false });
+    session.start();
+    const socket = await configured;
+    await recording;
+    expect(JSON.parse(String(socket.sent[0]))).toMatchObject({ enable_endpoint_detection: true });
+    socket.answer({
+      tokens: [
+        { text: "ls", is_final: true },
+        { text: "<end>", is_final: true },
+      ],
+    });
+    expect(events.map((event) => event.type)).toEqual(["start", "speechstart", "result", "speechend"]);
+    expect(capture.closed).toBe(true);
+    expect(socket.sent.at(-1)).toBe("");
+    socket.answer({ tokens: [], finished: true });
+    await ended;
+    expect(events.filter((event) => event.type === "result").at(-1)?.text).toBe("ls");
+    expect(events.some((event) => event.type === "error")).toBe(false);
+  });
+
+  test("a Soniox error frame ends the session with an error, and no key says so without dialling", async () => {
     const failing = rig();
     failing.session.start();
-    const socket = await failing.started;
+    const socket = await failing.configured;
     socket.answer({ error_code: 401, error_type: "unauthenticated", error_message: "bad key" });
     await failing.ended;
-    expect(failing.events.find((event) => event.type === "error")?.error).toBe("not-allowed");
+    expect(failing.errorOf()).toBe("not-allowed");
+    expect(failing.capture.closed).toBe(true);
 
     const keyless = rig({ key: undefined });
     keyless.session.start();
     await keyless.ended;
     expect(keyless.sockets).toEqual([]);
-    expect(keyless.events.find((event) => event.type === "error")?.error).toBe("service-not-allowed");
+    expect(keyless.errorOf()).toBe("soniox-key");
+    expect(keyless.capture.closed).toBe(true);
+  });
+
+  test("a refused or missing microphone is the mic's failure, not the service's", async () => {
+    const denied = rig({ micFailure: new DOMException("denied", "NotAllowedError") });
+    denied.session.start();
+    await denied.ended;
+    expect(denied.errorOf()).toBe("not-allowed");
+    expect(denied.sockets[0]?.closed).toBe(true);
+
+    const none = rig({ micFailure: new DOMException("no device", "NotFoundError") });
+    none.session.start();
+    await none.ended;
+    expect(none.errorOf()).toBe("audio-capture");
+  });
+
+  test("a socket that closes before anything was heard is a network failure", async () => {
+    const { session, ended, configured, recording, errorOf } = rig();
+    session.start();
+    const socket = await configured;
+    await recording;
+    socket.dispatchEvent(new Event("close"));
+    await ended;
+    expect(errorOf()).toBe("network");
+  });
+
+  test("Done before the socket opens sends nothing on it, and ends the stream once it is up", async () => {
+    const { session, capture, ended, dialed, configured } = rig({ opens: false });
+    session.start();
+    const socket = await dialed;
+    session.stop();
+    expect(socket.sent).toEqual([]);
+    socket.dispatchEvent(new Event("open"));
+    await configured;
+    await Promise.resolve();
+    expect(socket.sent.at(-1)).toBe("");
+    expect(capture.closed).toBe(true);
+    socket.answer({ tokens: [], finished: true });
+    await ended;
   });
 
   test("the socket address follows the Base URL, only on Soniox's own https hosts", () => {

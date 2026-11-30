@@ -2,21 +2,27 @@ import type { SonioxKey } from "../vault/mesh-vault.ts";
 import type { Recognizer, RecognizerClass } from "./recognizer.ts";
 
 export interface SonioxSocket extends EventTarget {
-  send(data: string | Blob): void;
+  send(data: string | ArrayBuffer): void;
   close(): void;
 }
 
-/** The parts of a MediaRecorder this recognizer uses: compressed audio chunks, which Soniox reads with `auto`. */
-export interface SonioxRecorder extends EventTarget {
-  start(timeslice: number): void;
-  stop(): void;
+/**
+ * The microphone as 16 kHz mono `pcm_s16le`: `data` events carry an ArrayBuffer, `ended` says the mic went away. Made in
+ * the tap that starts the dictation; `open` asks for the mic, `close` releases it, before or after `open` settles.
+ */
+export interface SonioxCapture extends EventTarget {
+  open(): Promise<void>;
+  close(): void;
 }
+
+/** What the capture sends, as Soniox's start message names it. */
+export const SONIOX_AUDIO = { audio_format: "pcm_s16le", sample_rate: 16_000, num_channels: 1 } as const;
 
 export interface SonioxDeps {
   /** The key from the mesh vault, opened in memory for this one session; undefined when this device cannot open it. */
   readonly key: () => Promise<SonioxKey | undefined>;
   readonly socket: (url: string, protocols: readonly string[]) => SonioxSocket;
-  readonly recorder: () => Promise<SonioxRecorder>;
+  readonly capture: () => SonioxCapture;
 }
 
 /** Whether a host is Soniox's own: the key in the vault is only ever sent there, whoever wrote the Base URL. */
@@ -31,9 +37,10 @@ export function sonioxSocketUrl(baseUrl: string): string {
   return `wss://${host}/transcribe-websocket`;
 }
 
-const CHUNK_MS = 250;
 /** Soniox control tokens (endpoint, manual finalization), not words. */
 const CONTROL = /^<\w+>$/;
+/** The token endpoint detection sends when the speaker stopped. */
+const ENDPOINT = "<end>";
 
 const emit = (target: EventTarget, type: string, fields: Record<string, unknown> = {}): void => {
   target.dispatchEvent(Object.assign(new Event(type), fields));
@@ -45,6 +52,20 @@ function codeFor(errorType: unknown): string {
   if (errorType === "max_concurrent_connections_reached") return "busy";
   return "network";
 }
+
+/** A failure to start the microphone as the Web Speech API's code: refused, or none to record from. */
+function captureCode(cause: unknown): string {
+  if (!(cause instanceof DOMException)) return "network";
+  if (cause.name === "NotAllowedError" || cause.name === "SecurityError") return "not-allowed";
+  if (["NotFoundError", "NotReadableError", "OverconstrainedError", "AbortError"].includes(cause.name))
+    return "audio-capture";
+  return "network";
+}
+
+const endpointIn = (value: unknown): boolean => {
+  const tokens: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "tokens") : undefined;
+  return Array.isArray(tokens) && tokens.some((token: unknown) => Reflect.get(Object(token), "text") === ENDPOINT);
+};
 
 interface Token {
   readonly text: string;
@@ -63,8 +84,9 @@ function tokensOf(value: unknown): readonly Token[] {
 
 /**
  * Dictation through Soniox: the device opens Soniox's WebSocket itself with the key from the mesh vault (in the protocols
- * list, never in a message), records compressed audio and streams it; audio and key never pass through Doriterm. It fires
- * the events a browser recognizer fires, so `Dictation` drives it unchanged.
+ * list, never in a message), captures raw PCM and streams it; audio and key never pass through Doriterm. It fires the
+ * events a browser recognizer fires, so `Dictation` drives it unchanged: with `continuous` off, Soniox's endpoint
+ * detection ends the take when the speaker stops, as a browser recognizer ends one utterance.
  */
 export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
   return class SonioxRecognizer extends EventTarget implements Recognizer {
@@ -72,19 +94,28 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
     continuous = true;
     interimResults = true;
     #socket: SonioxSocket | null = null;
-    #recorder: SonioxRecorder | null = null;
+    #capture: SonioxCapture | null = null;
     #final = "";
     #heard = false;
+    #streaming = false;
     #done = false;
     #stopping = false;
 
     start(): void {
-      void this.#open().catch(() => this.#finish("network"));
+      try {
+        this.#capture = deps.capture();
+      } catch (cause) {
+        return this.#finish(captureCode(cause));
+      }
+      void this.#open(this.#capture).catch((cause: unknown) => this.#finish(captureCode(cause)));
     }
 
     stop(): void {
       this.#stopping = true;
-      this.#recorder?.stop();
+      // Before the stream runs there is nothing to end yet; the open path stops once it gets there.
+      if (!this.#streaming || this.#done) return;
+      this.#streaming = false;
+      this.#capture?.close();
       // An empty text frame ends the stream; Soniox answers with the last tokens and `finished`, then closes.
       this.#socket?.send("");
     }
@@ -93,28 +124,30 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
       this.#finish("aborted");
     }
 
-    async #open(): Promise<void> {
+    async #open(capture: SonioxCapture): Promise<void> {
       const key = await deps.key();
       if (this.#done) return;
-      if (key === undefined || key.apiKey === "") return this.#finish("service-not-allowed");
+      if (key === undefined || key.apiKey === "") return this.#finish("soniox-key");
       const socket = deps.socket(sonioxSocketUrl(key.baseUrl), ["soniox-api-key", key.apiKey]);
       this.#socket = socket;
       socket.addEventListener("message", (event) => this.#hear(Reflect.get(event, "data")));
       socket.addEventListener("error", () => this.#finish("network"));
-      socket.addEventListener("close", () => this.#finish(null));
-      await new Promise<void>((resolve) => socket.addEventListener("open", () => resolve(), { once: true }));
+      // Closed before Soniox said `finished`, with nothing heard and no Done: the service went away, not the speaker.
+      socket.addEventListener("close", () => this.#finish(this.#heard || this.#stopping ? null : "network"));
+      const opened = new Promise<void>((resolve) => socket.addEventListener("open", () => resolve(), { once: true }));
+      // The mic and the socket open together, so the permission prompt does not wait on the connection.
+      await Promise.all([opened, capture.open()]);
       if (this.#done) return;
       const language = this.lang.split("-")[0] ?? "";
       const hints = language === "" ? {} : { language_hints: [language] };
-      socket.send(JSON.stringify({ model: key.model, audio_format: "auto", ...hints }));
-      const recorder = await deps.recorder();
-      if (this.#done) return recorder.stop();
-      this.#recorder = recorder;
-      recorder.addEventListener("dataavailable", (event) => {
+      const endpoint = this.continuous ? {} : { enable_endpoint_detection: true };
+      socket.send(JSON.stringify({ model: key.model, ...SONIOX_AUDIO, ...hints, ...endpoint }));
+      capture.addEventListener("data", (event) => {
         const data: unknown = Reflect.get(event, "data");
-        if (data instanceof Blob && data.size > 0 && !this.#done) socket.send(data);
+        if (data instanceof ArrayBuffer && data.byteLength > 0 && this.#streaming) socket.send(data);
       });
-      recorder.start(CHUNK_MS);
+      capture.addEventListener("ended", () => this.stop());
+      this.#streaming = true;
       emit(this, "start");
       if (this.#stopping) this.stop();
     }
@@ -131,6 +164,7 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
       const errorType: unknown =
         typeof value === "object" && value !== null ? Reflect.get(value, "error_type") : undefined;
       if (errorType !== undefined) return this.#finish(codeFor(errorType));
+      const endpoint = !this.continuous && endpointIn(value);
       const tokens = tokensOf(value);
       let interim = "";
       for (const token of tokens) {
@@ -146,13 +180,18 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
         ];
         emit(this, "result", { resultIndex: 0, results });
       }
-      if (typeof value === "object" && value !== null && Reflect.get(value, "finished") === true) this.#finish(null);
+      if (typeof value === "object" && value !== null && Reflect.get(value, "finished") === true) return this.#finish(null);
+      if (endpoint && this.#streaming) {
+        emit(this, "speechend");
+        this.stop();
+      }
     }
 
     #finish(error: string | null): void {
       if (this.#done) return;
       this.#done = true;
-      this.#recorder?.stop();
+      this.#streaming = false;
+      this.#capture?.close();
       this.#socket?.close();
       if (error !== null) emit(this, "error", { error });
       emit(this, "end");
