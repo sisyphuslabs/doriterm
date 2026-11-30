@@ -42,7 +42,11 @@ test("while this machine's host is out of the mesh, the bar says Mesh offline wi
     await expect(connected(page)).toBeVisible({ timeout: 15_000 });
 
     const since = new Date(Date.now() - 5 * 60_000).toISOString();
-    uplinkIs({ state: "stopped", since, reason: "4409: another doriface-host with this identity took over the uplink" });
+    uplinkIs({
+      state: "stopped",
+      since,
+      reason: "4409: another doriface-host with this identity took over the uplink",
+    });
     const offline = bar(page).locator("[data-mesh-offline]");
     await expect(offline).toHaveAttribute("data-mesh-offline", "stopped");
     await expect(offline).toHaveAttribute("title", /4409: another doriface-host/);

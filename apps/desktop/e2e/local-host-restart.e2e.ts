@@ -183,7 +183,11 @@ test("while the app's host is out of the mesh, the bar says so, the app restarts
   if (first === undefined) throw new Error("the app runs no doriface-host");
   try {
     const since = new Date(Date.now() - 20 * 60_000).toISOString();
-    meshDocWithUplink({ state: "stopped", since, reason: "4409: another doriface-host with this identity took over the uplink" });
+    meshDocWithUplink({
+      state: "stopped",
+      since,
+      reason: "4409: another doriface-host with this identity took over the uplink",
+    });
     const offline = bar(page).locator("[data-mesh-offline]");
     await expect(offline).toBeVisible({ timeout: 15_000 });
     await expect(connected(page)).toHaveCount(0);

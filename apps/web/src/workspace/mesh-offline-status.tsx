@@ -35,7 +35,13 @@ export function meshOfflineDetail(uplink: MeshUplink, now: number): string {
  * Takes Connected's place while this machine's host is out of the mesh (#2378): this page reaches the host, but no other
  * device does, so Connected would say a state the mesh does not share.
  */
-export function MeshOfflineStatus({ uplink, recovery }: { readonly uplink: MeshUplink; readonly recovery: MeshRecovery }) {
+export function MeshOfflineStatus({
+  uplink,
+  recovery,
+}: {
+  readonly uplink: MeshUplink;
+  readonly recovery: MeshRecovery;
+}) {
   const failed = recovery.failure === null ? "" : ` Restarting it failed: ${recovery.failure}`;
   const detail = `${meshOfflineDetail(uplink, Date.now())}${failed}`;
   const restarting = recovery.step === "restarting";

@@ -136,7 +136,11 @@ export class HostUplink implements PairingSlotRegistrar {
       }
       case "stopped":
         if (state.code === 1000) return false;
-        this.#status = { state: "stopped", since: now, reason: `${state.code}: ${FINAL_REASONS[state.code] ?? "gave up"}` };
+        this.#status = {
+          state: "stopped",
+          since: now,
+          reason: `${state.code}: ${FINAL_REASONS[state.code] ?? "gave up"}`,
+        };
         return true;
     }
   }
