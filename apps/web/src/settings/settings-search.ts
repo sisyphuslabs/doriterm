@@ -6,6 +6,7 @@ import type { SectionId } from "./settings-sections.tsx";
  * as well, so it is not repeated here. Keep a section's words next to its rows when they change.
  */
 const SECTION_WORDS: Readonly<Record<SectionId, readonly string[]>> = {
+  links: ["web links", "email addresses", "hyperlink", "url", "open in", "browser", "mailto", "copy link"],
   device: [
     "host",
     "this device",
