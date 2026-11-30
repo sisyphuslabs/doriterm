@@ -64,7 +64,11 @@ export function PdfView({
       (opened) => {
         if (!current) return;
         setDoc(opened);
-        void opened.getPage(1).then((first) => current && setPageWidth(first.getViewport({ scale: 1 }).width));
+        const measure = async () => {
+          const first = await opened.getPage(1);
+          if (current) setPageWidth(first.getViewport({ scale: 1 }).width);
+        };
+        void measure();
       },
       (error: unknown) => current && setFailed(error instanceof Error ? error.message : String(error)),
     );
@@ -87,11 +91,11 @@ export function PdfView({
     if (doc !== null && wanted !== undefined && wanted !== page) show(clampPage(wanted, doc.numPages));
   }, [doc, wanted]);
   const onScroll = () => {
-    const box = scroller.current;
-    if (box === null) return;
-    const top = box.getBoundingClientRect().top;
-    const shown = [...box.querySelectorAll<HTMLElement>("[data-page]")].findLast(
-      (sheet) => sheet.getBoundingClientRect().top - top <= box.clientHeight / 2,
+    const element = scroller.current;
+    if (element === null) return;
+    const top = element.getBoundingClientRect().top;
+    const shown = [...element.querySelectorAll<HTMLElement>("[data-page]")].findLast(
+      (sheet) => sheet.getBoundingClientRect().top - top <= element.clientHeight / 2,
     );
     if (shown === undefined) return;
     const now = Number(shown.dataset["page"]);

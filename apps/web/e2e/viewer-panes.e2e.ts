@@ -72,11 +72,12 @@ test("a viewer of a file that is gone says so and offers Retry (#3091)", async (
   await expect(viewer.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
+const pdfText = (lines: readonly string[]): string =>
+  lines.map((line, at) => `BT /F1 ${at === 0 ? 20 : 11} Tf 48 ${740 - at * 22} Td (${line}) Tj ET`).join("\n");
+
 function twoPagePdf(): Buffer {
-  const text = (lines: readonly string[]): string =>
-    lines.map((line, at) => `BT /F1 ${at === 0 ? 20 : 11} Tf 48 ${740 - at * 22} Td (${line}) Tj ET`).join("\n");
   const body = Array.from({ length: 12 }, (_, at) => `Section ${at + 1}: the deploy waits for an approval.`);
-  const streams = [text(["Release spec v2", ...body]), text(["Appendix", "Rollback steps for build-box."])];
+  const streams = [pdfText(["Release spec v2", ...body]), pdfText(["Appendix", "Rollback steps for build-box."])];
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
