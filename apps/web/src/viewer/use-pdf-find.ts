@@ -54,7 +54,7 @@ export function usePdfFind(doc: PDFDocumentProxy | null, goTo: (page: number) =>
       live = false;
     };
   }, [doc, finding, runs.length]);
-  const matches = findInPages(runs.map(pageText), query);
+  const matches = useMemo(() => findInPages(runs.map(pageText), query), [runs, query]);
   const step = (by: 1 | -1) => {
     if (matches.length === 0) return;
     const next = (current + by + matches.length) % matches.length;

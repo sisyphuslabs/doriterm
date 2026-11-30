@@ -28,16 +28,22 @@ export function findInPages(pages: readonly string[], query: string): readonly P
   });
 }
 
-/** Where a match starts on its page: the run it begins in, narrowed to its characters by their share of the run. */
-export function boxOf(runs: readonly PdfRun[], match: PdfMatch): PdfBox | null {
+/**
+ * Where a match starts on its page: the run it begins in, narrowed to its characters by their drawn width (`measure`,
+ * the share of the run's own width that the prefix and the match take), so the box hugs the glyphs.
+ */
+export function boxOf(runs: readonly PdfRun[], match: PdfMatch, measure: Measure = byCount): PdfBox | null {
   let start = 0;
   for (const run of runs) {
     const end = start + run.str.length;
     if (match.index < end && run.str.length > 0) {
       const from = match.index - start;
       const to = Math.min(run.str.length, from + match.length);
-      const share = run.width / run.str.length;
-      return { x: run.x + from * share, y: run.y, width: (to - from) * share, height: run.height };
+      const whole = measure(run.str, run.font) || run.str.length;
+      const scale = run.width / whole;
+      const left = measure(run.str.slice(0, from), run.font) * scale;
+      const width = measure(run.str.slice(from, to), run.font) * scale;
+      return { x: run.x + left, y: run.y, width, height: run.height };
     }
     start = end + 1;
   }

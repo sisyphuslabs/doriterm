@@ -1,7 +1,7 @@
 import { Spinner } from "@doriface/ui";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
-import type { PdfBox } from "./pdf-find.ts";
+import type { PdfHighlight } from "./use-pdf-find.ts";
 
 type Drawn =
   | { readonly phase: "rendering"; readonly width: number | null; readonly height: number | null }
@@ -13,12 +13,12 @@ export function PdfPage({
   doc,
   number,
   factor,
-  highlight,
+  highlights,
 }: {
   readonly doc: PDFDocumentProxy;
   readonly number: number;
   readonly factor: number;
-  readonly highlight: PdfBox | null;
+  readonly highlights: readonly PdfHighlight[];
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [drawn, setDrawn] = useState<Drawn>({ phase: "rendering", width: null, height: null });
@@ -26,7 +26,7 @@ export function PdfPage({
   const mark = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     mark.current?.scrollIntoView({ block: "center" });
-  }, [highlight, pageHeight]);
+  }, [highlights, pageHeight]);
   useEffect(() => {
     let task: { cancel(): void } | null = null;
     let current = true;
@@ -76,20 +76,27 @@ export function PdfPage({
           Page {number} could not be drawn: {drawn.reason}
         </p>
       ) : null}
-      {highlight !== null && pageHeight !== null ? (
-        <span
-          ref={mark}
-          data-slot="pdf-find-current"
-          aria-hidden
-          className="pointer-events-none absolute rounded-[2px] bg-selection mix-blend-multiply outline outline-1 outline-ring"
-          style={{
-            left: highlight.x * factor,
-            top: (pageHeight - highlight.y - highlight.height) * factor,
-            width: highlight.width * factor,
-            height: highlight.height * factor,
-          }}
-        />
-      ) : null}
+      {pageHeight === null
+        ? null
+        : highlights.map(({ box, current }) => (
+            <span
+              key={`${box.x}:${box.y}`}
+              ref={current ? mark : undefined}
+              data-slot={current ? "pdf-find-current" : "pdf-find-match"}
+              aria-hidden
+              className={
+                current
+                  ? "pointer-events-none absolute rounded-[2px] bg-pdf-match-current outline outline-1 outline-pdf-match-edge"
+                  : "pointer-events-none absolute rounded-[2px] bg-pdf-match"
+              }
+              style={{
+                left: box.x * factor,
+                top: (pageHeight - box.y - box.height) * factor,
+                width: box.width * factor,
+                height: box.height * factor,
+              }}
+            />
+          ))}
     </div>
   );
 }

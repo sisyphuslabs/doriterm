@@ -5,13 +5,14 @@ import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { formatSize } from "./viewer-kind.ts";
-import { usePdfFind } from "./use-pdf-find.ts";
+import { type PdfHighlight, usePdfFind } from "./use-pdf-find.ts";
 import type { ViewerControl } from "./viewer-control.ts";
 import { PdfPage } from "./pdf-page.tsx";
 import { useBoxSize } from "./use-box-size.ts";
 import { effectiveFactor, MIN_ZOOM, stepZoom } from "./viewer-zoom.ts";
 
 const SCROLL_SETTLE_MS = 300;
+const NO_HIGHLIGHTS: readonly PdfHighlight[] = [];
 
 async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
   const pdfjs = await import("pdfjs-dist");
@@ -182,7 +183,7 @@ export function PdfView({
               doc={doc}
               number={index + 1}
               factor={factor}
-              highlight={find.highlight?.page === index + 1 ? find.highlight.box : null}
+              highlights={find.highlights.get(index + 1) ?? NO_HIGHLIGHTS}
             />
           ))
         )}
