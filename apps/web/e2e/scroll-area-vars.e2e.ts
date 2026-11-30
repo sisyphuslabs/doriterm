@@ -22,9 +22,10 @@ test("a scroll writes the overflow distances on the viewport alone, not into the
     });
     const read = () =>
       viewport.evaluate((element) => {
-        const row = element.querySelector("button");
-        const value = (target: Element) => getComputedStyle(target).getPropertyValue("--scroll-area-overflow-y-start");
-        return { viewport: value(element), row: row === null ? null : value(row) };
+        const [own, row] = [element, element.querySelector("button")].map((target) =>
+          target === null ? null : getComputedStyle(target).getPropertyValue("--scroll-area-overflow-y-start"),
+        );
+        return { viewport: own, row };
       });
     await expect.poll(async () => (await read()).viewport).not.toBe("0px");
     expect((await read()).row).toBe("0px");
