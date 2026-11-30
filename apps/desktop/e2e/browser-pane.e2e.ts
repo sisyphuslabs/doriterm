@@ -40,7 +40,16 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
     try {
       const page = await app.firstWindow();
       await page.waitForSelector("#root > *");
-      execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], { env, input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "doc.set", params: { name: "herdr-app", version: 0, value: doc } })}\n` });
+      const call = (method: string, params: object): unknown => {
+        const reply = execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
+          env,
+          input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })}\n`,
+        }).toString();
+        const line = reply.split("\n").find((each) => each.includes('"id":1'));
+        return line === undefined ? undefined : Reflect.get(Object(JSON.parse(line)), "result");
+      };
+      const version = Reflect.get(Object(call("doc.get", { name: "herdr-app" })), "version");
+      call("doc.set", { name: "herdr-app", version: typeof version === "number" ? version : 0, value: doc });
       await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
       const capture = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0]?.capturePage())?.toPNG().toString("base64"));
