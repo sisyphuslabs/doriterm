@@ -174,6 +174,7 @@ export function PhoneShell(props: PhoneShellProps) {
                   <button
                     type="button"
                     data-jump-field
+                    aria-label="Command palette"
                     onClick={onPalette}
                     className="mx-4 mt-1 mb-3 flex h-11 w-[calc(100%-2rem)] items-center gap-2.5 rounded-full bg-selected px-4 text-left text-base text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
                   >

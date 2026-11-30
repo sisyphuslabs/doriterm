@@ -120,7 +120,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
       ) : (
         <>
           <ScrollArea slot="space-tabs" className="flex-1" viewportRef={tabsViewport}>
-            <div className="flex flex-col gap-3 px-3 pt-3 pb-3">
+            <section aria-label="Tabs" className="flex flex-col gap-3 px-3 pt-3 pb-3">
               {maps.map(({ at, shape }) => (
                 <TabMap
                   key={at}
@@ -131,7 +131,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
                   onOpen={onOpen}
                 />
               ))}
-            </div>
+            </section>
           </ScrollArea>
           <div className="flex shrink-0 flex-col gap-2 px-4 pt-2 pb-[max(1rem,calc(var(--safe-bottom)+0.5rem))]">
             {waiting === null ? null : <NotNowLine action="New tab" why={waiting} />}

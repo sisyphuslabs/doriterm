@@ -41,7 +41,8 @@ interface Place {
  * An agent card: its name leads, after its space's avatar initial (#3020). A space row leads with its avatar's initial too,
  * so it is matched by name anywhere.
  */
-const AGENT_ROW = /^\s*.?keep\d\d/;
+// A row's text may start with its tile's glyph (the phone card's ">_" for an agent with no mark).
+const AGENT_ROW = /^\s*\S{0,2}keep\d\d/;
 const SPACE_ROW = /keep\d\d/;
 
 /** Where the list is: its offset and the first seeded row in view, an agent's or a space's (headers are not counted). */
