@@ -62,6 +62,8 @@ export const layout: Layout = {
   swap: () => true,
   takesTerminal: () => false,
   dropTerminal: () => Promise.resolve(false),
+  spaceDrop: () => null,
+  moveToSpace: () => Promise.resolve(false),
   moveTab: noop,
   renameTab: () => Promise.resolve(),
   pinTab: () => Promise.resolve(),

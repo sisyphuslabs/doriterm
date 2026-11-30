@@ -5,6 +5,7 @@ export {
   LAYOUT_DOC,
   moveSpace,
   moveTab,
+  moveTabToSpace,
   readDocument,
   removeSpace,
   removeTab,

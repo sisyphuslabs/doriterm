@@ -4,6 +4,7 @@ import { resolveKeymap } from "../keys/keymap.ts";
 import { useOverrides } from "../keys/keymap-store.ts";
 import { currentPlatform } from "../keys/trigger.ts";
 import { reorderKeys, reorderStep } from "./reorder-keys.ts";
+import { spaceDropOf, useSpaceDrag } from "./space-drop.tsx";
 
 /** What a space row needs to move: present only when its machine's list holds more than one space it may reorder. */
 export interface SpaceReorder {
@@ -54,6 +55,7 @@ export function SpaceList({ spaces, move, onDoubleClick, className, row }: Space
   const keymap = useMemo(() => resolveKeymap(currentPlatform(), overrides), [overrides]);
   const chips = reorderKeys(currentPlatform(), keymap);
   const onMove = move === undefined || spaces.length < 2 ? undefined : move;
+  const tabDrag = useSpaceDrag().state;
   const moveTo = (space: Space, to: number): void => {
     if (onMove === undefined) return;
     onMove(space.id, to);
@@ -103,20 +105,31 @@ export function SpaceList({ spaces, move, onDoubleClick, className, row }: Space
       )}
       {spaces.map((space, index) => {
         const place = onMove === undefined ? STILL : rowPlacement(space.id, index, drag, settle);
+        // A tab dragged out of the strip: a space it cannot move to dims (from the tokens, never a fade), and the space
+        // under it says what a drop does there.
+        const { mark, note } = spaceDropOf(tabDrag, space.id);
         return (
           <div
             key={space.id}
             data-space-row
+            data-space-key={space.id}
+            data-space-name={space.name}
+            {...(mark === undefined ? {} : { "data-space-drop": mark })}
             {...(onMove === undefined ? {} : { "data-drag-id": space.id })}
             {...(drag?.id === space.id ? { "data-dragging": "" } : {})}
             style={place.offset === 0 ? undefined : { translate: `0 ${place.offset}px` }}
-            className={cn("relative", place.className)}
+            className={cn(
+              "relative",
+              mark === "refused" && "[&_button]:text-muted-foreground [&_svg]:text-disabled-glyph",
+              place.className,
+            )}
             {...(onMove === undefined
               ? {}
               : { onPointerDown: (event) => onPointerDown(event, space.id, index), onClickCapture })}
             {...(onDoubleClick === undefined ? {} : { onDoubleClick: () => onDoubleClick(space) })}
           >
             {row(space, reorderOf(space, index))}
+            {note}
           </div>
         );
       })}

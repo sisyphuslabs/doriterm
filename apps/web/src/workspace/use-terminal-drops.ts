@@ -1,9 +1,10 @@
-import { freshId } from "@doriface/protocol/layout";
+import { freshId, moveTabToSpace } from "@doriface/protocol/layout";
 import { useCallback } from "react";
 import type { Zone } from "../layout/drop-zone.ts";
 import { tabKey } from "../layout/view.ts";
 import { landingPane, type LayoutTab, localOf } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
+import type { SpaceDrop } from "./space-drop.tsx";
 import { paneToTabWrite, terminalDropWrite } from "./terminal-drop.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
@@ -28,6 +29,13 @@ export interface TerminalDrops {
    * the new tab's key once the write landed, else null.
    */
   readonly detachPane?: (tab: string, pane: string) => Promise<string | null>;
+  /** Where tab `key` lands dropped on space `space` (a `spaceKey`), or why it cannot; null on its own space. */
+  readonly spaceDrop: (key: string, space: string) => SpaceDrop | null;
+  /**
+   * Moves tab `key` to the end of space `space` (shown as `name`) and says so, or says why it cannot; focus goes with it
+   * only when it was the tab in view. True once the write landed.
+   */
+  readonly moveToSpace: (key: string, space: string, name: string) => Promise<boolean>;
   /** The terminal address of the focused pane of tab `key`, or null when that pane shows no terminal. */
   readonly focusedTerminalOf?: (key: string) => string | null;
 }
@@ -37,11 +45,16 @@ export interface TerminalDropsContext {
   readonly focused: Readonly<Record<string, string>>;
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
   readonly show: (key: string, pane: string | null) => void;
+  /** The tab in view. */
+  readonly active: string | null;
   /** Says an outcome the person would otherwise have to look for. */
   readonly told: (message: string) => void;
 }
 
-export function useTerminalDrops({ tabs, focused, layoutOf, show, told }: TerminalDropsContext): TerminalDrops {
+const OTHER_MACHINE = "this space is on another machine, and a tab only moves between spaces of its own machine.";
+const NOT_SAVED = "this tab's layout cannot be changed right now.";
+
+export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }: TerminalDropsContext): TerminalDrops {
   const writable = useCallback(
     (address: string, key: string): { readonly tab: LayoutTab; readonly layout: MachineLayout } | null => {
       const tab = tabs.find((each) => each.key === key);
@@ -103,6 +116,44 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, told }: Termin
     [focused, layoutOf, show, tabs, told],
   );
 
+  const spaceDrop = useCallback(
+    (key: string, space: string): SpaceDrop | null => {
+      const tab = tabs.find((each) => each.key === key);
+      if (tab === undefined || tab.spaceKey === space) return null;
+      const there = tabs.filter((each) => each.spaceKey === space && !each.transient);
+      if (there.length === 0 || there.some((each) => each.machine !== tab.machine))
+        return { kind: "refused", reason: OTHER_MACHINE };
+      if (tab.transient || tab.readOnly !== null || layoutOf(tab.machine)?.readOnly !== null)
+        return { kind: "refused", reason: NOT_SAVED };
+      // As moveTabToSpace places it: last, or a pinned tab last of the pinned ones.
+      return { kind: "lands", index: tab.pinned ? there.filter((each) => each.pinned).length : there.length };
+    },
+    [layoutOf, tabs],
+  );
+
+  const moveToSpace = useCallback(
+    async (key: string, space: string, name: string): Promise<boolean> => {
+      const drop = spaceDrop(key, space);
+      const tab = tabs.find((each) => each.key === key);
+      const docSpace = tabs.find((each) => each.spaceKey === space && !each.transient)?.space;
+      const layout = tab === undefined ? undefined : layoutOf(tab.machine);
+      if (drop === null || tab === undefined) return false;
+      if (drop.kind === "refused" || docSpace === undefined || layout === undefined) {
+        told(`Can't move to ${name}: ${drop.kind === "refused" ? drop.reason : NOT_SAVED}`);
+        return false;
+      }
+      const hadFocus = active === key;
+      const written = await layout.edit((doc) =>
+        doc === null ? null : moveTabToSpace(doc, tab.id, docSpace, layout.pins),
+      );
+      if (!written) return false;
+      if (hadFocus) show(key, landingPane(tabs, focused, key));
+      told(`Moved to ${name}`);
+      return true;
+    },
+    [active, focused, layoutOf, show, spaceDrop, tabs, told],
+  );
+
   const focusedTerminalOf = useCallback(
     (key: string): string | null => {
       const tab = tabs.find((each) => each.key === key);
@@ -113,5 +164,5 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, told }: Termin
     [focused, tabs],
   );
 
-  return { takesTerminal, dropTerminal, detachPane, focusedTerminalOf };
+  return { takesTerminal, dropTerminal, detachPane, spaceDrop, moveToSpace, focusedTerminalOf };
 }
