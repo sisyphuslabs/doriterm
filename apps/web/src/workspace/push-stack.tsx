@@ -137,7 +137,10 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       if (element === undefined) continue;
       if (layer.role === "current") {
         // A screen back in view keeps nothing of the motion that took it away (a push's cover holds its end state).
-        if (element.dataset["moving"] !== undefined) for (const motion of element.getAnimations()) motion.cancel();
+        if (element.dataset["moving"] !== undefined) {
+          for (const motion of element.getAnimations()) motion.cancel();
+          for (const over of element.querySelectorAll(":scope > [data-shade]")) over.remove();
+        }
         delete element.dataset["moving"];
         continue;
       }
