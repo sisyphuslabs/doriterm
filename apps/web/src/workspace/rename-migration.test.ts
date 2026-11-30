@@ -4,11 +4,28 @@ import type { LayoutTab } from "./layout-model.ts";
 import { pendingRenames } from "./rename-migration.ts";
 
 const terminal = (address: string, labels: Record<string, string> = {}): Terminal => ({
-  address, argv: ["sh"], cols: 80, rows: 24, created_ms: 0, cwd: "/w", labels, screen: "exact", state: "live",
+  address,
+  argv: ["sh"],
+  cols: 80,
+  rows: 24,
+  created_ms: 0,
+  cwd: "/w",
+  labels,
+  screen: "exact",
+  state: "live",
 });
 const tab = (name: string, addresses: readonly (string | null)[], transient = false): LayoutTab => ({
-  key: name, id: name, space: "s", spaceKey: "s", machine: null, name, root: { kind: "leaf" } as never, pinned: false,
-  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null })), readOnly: null, transient,
+  key: name,
+  id: name,
+  space: "s",
+  spaceKey: "s",
+  machine: null,
+  name,
+  root: { kind: "leaf" } as never,
+  pinned: false,
+  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null })),
+  readOnly: null,
+  transient,
 });
 
 describe("pendingRenames", () => {
