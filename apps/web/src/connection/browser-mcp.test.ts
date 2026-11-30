@@ -51,8 +51,17 @@ test("against the host's own MCP server, the browser lists terminals with a read
     hostVersion: "test",
     runHc: async (argv) => {
       ran.push(argv);
-      const terminals = [{ address: "t7", state: "live" }, { address: "t9", state: "live" }];
-      return { exitCode: 0, stdout: JSON.stringify({ machines: [], terminals }), stderr: "", truncated: false, timedOut: false };
+      const terminals = [
+        { address: "t7", state: "live" },
+        { address: "t9", state: "live" },
+      ];
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({ machines: [], terminals }),
+        stderr: "",
+        truncated: false,
+        timedOut: false,
+      };
     },
   });
   expect(await listBrowserMcpTerminals(browser, new AbortController().signal)).toEqual(["t7", "t9"]);

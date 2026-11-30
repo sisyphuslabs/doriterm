@@ -40,7 +40,8 @@ const HOST_TOOL = "doriterm";
 /** The addresses in `hc ls --json` output; anything else is not a terminal list. */
 function terminalAddresses(stdout: string): readonly string[] {
   const listing: unknown = JSON.parse(stdout);
-  if (!isJsonObject(listing) || !Array.isArray(listing["terminals"])) throw new Error("The host did not return a terminal list.");
+  if (!isJsonObject(listing) || !Array.isArray(listing["terminals"]))
+    throw new Error("The host did not return a terminal list.");
   return listing["terminals"].map((term: unknown) => {
     if (!isJsonObject(term) || typeof term["address"] !== "string") throw new Error("Invalid terminal address.");
     return term["address"];
