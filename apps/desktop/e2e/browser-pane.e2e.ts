@@ -54,17 +54,17 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
       await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 30_000 });
       await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
-      const pageOf = ({ BrowserWindow, WebContentsView }: typeof import("electron")) =>
-        BrowserWindow.getAllWindows()[0]?.contentView.children.find((view) => view instanceof WebContentsView);
       await expect
-        .poll(() => app.evaluate((electronModule) => {
-          const view = pageOf(electronModule);
-          return view instanceof electronModule.WebContentsView ? view.webContents.getTitle() : "";
-        }))
+        .poll(() =>
+          app.evaluate(({ BrowserWindow, WebContentsView }) => {
+            const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find((each) => each instanceof WebContentsView);
+            return view instanceof WebContentsView ? view.webContents.getTitle() : "";
+          }),
+        )
         .toBe("Pane page");
-      const capture = await app.evaluate(async (electronModule) => {
-        const view = pageOf(electronModule);
-        return view instanceof electronModule.WebContentsView ? (await view.webContents.capturePage()).toPNG().toString("base64") : undefined;
+      const capture = await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
+        const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find((each) => each instanceof WebContentsView);
+        return view instanceof WebContentsView ? (await view.webContents.capturePage()).toPNG().toString("base64") : undefined;
       });
       if (capture !== undefined) writeFileSync(test.info().outputPath("browser-pane.png"), Buffer.from(capture, "base64"));
       // A dialog over the page: the native view would draw over it, so it is taken off the window until the dialog closes.
