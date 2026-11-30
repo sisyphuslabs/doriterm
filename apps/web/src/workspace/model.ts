@@ -85,7 +85,7 @@ export function asksBeforeClosing(confirm: string, sessions: readonly Session[])
 /**
  * A tab's title on the desktop strip: its own name, else the title of the agent it runs (#1541), else the name its first
  * pane was given when that pane was started with a command, a lane's above all (#2670), else its place in its space
- * counted from 1 (#466). A shell opened bare keeps the number even when renamed, as herdr-app's strip does, and no
+ * counted from 1 (#466). A bare shell's own title never names it (its rename reaches `name` through tabName), and no
  * window title counts: a prompt's flaps with every command. It does not follow the pane in focus (the phone reads
  * {@link phoneTabTitle}).
  */
