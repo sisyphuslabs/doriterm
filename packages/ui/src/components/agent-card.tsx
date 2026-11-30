@@ -84,8 +84,11 @@ export function AgentCard({
         {UNREAD.has(agent.status) ? (
           <span data-card-unread aria-hidden className="absolute top-5 left-2 size-2 rounded-full bg-status-done" />
         ) : null}
-        {/* The glyph sits on the tile's corner inside a box that holds both, so nothing reaches past the card's lines. */}
-        <span className="relative mt-0.5 size-10 shrink-0">
+        {/*
+          The glyph sits on the tile's corner inside a box that holds both, so nothing spills; the box's extra 4 px lies in
+          the gap after it, so the first line keeps the tile's 36 px width.
+        */}
+        <span className="relative mt-0.5 -mr-1 size-10 shrink-0">
           <span
             data-card-tile
             className="flex size-9 items-center justify-center rounded-lg bg-selected text-muted-foreground"
@@ -111,8 +114,9 @@ export function AgentCard({
               data-card-name
               data-floor="name"
               className={cn(
-                // The name gives way last: the space and the machine shrink first, down to their floors (P1 item 3).
-                "max-w-[60%] min-w-0 shrink-[0.25] truncate text-base leading-snug font-semibold",
+                // The name gives way last (P1 item 3): its near-zero weight leaves the shrinking to the space and the machine until
+                // their floors stop them; flex then hands whatever is still short to the name.
+                "max-w-[60%] min-w-0 shrink-[0.001] truncate text-base leading-snug font-semibold",
                 quiet ? "text-muted-foreground" : "text-foreground",
               )}
             >
