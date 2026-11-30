@@ -28,7 +28,15 @@ const ROW = cn(
   "@xl/hub:grid-cols-[auto_minmax(0,1fr)_minmax(0,12rem)_7.5rem_6rem] @xl/hub:gap-x-4",
 );
 
-function Section({ title, count, children }: { readonly title: string; readonly count: number; readonly children: ReactNode }) {
+function Section({
+  title,
+  count,
+  children,
+}: {
+  readonly title: string;
+  readonly count: number;
+  readonly children: ReactNode;
+}) {
   const id = `devices-${title.toLowerCase().replace(/\s+/g, "-")}`;
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2">

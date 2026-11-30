@@ -95,7 +95,9 @@ export function machineCounts(
     for (const address of space.addresses) if (live(address)) count.terminals.add(address);
     counts.set(machine, count);
   }
-  return new Map([...counts].map(([machine, c]) => [machine, { spaces: c.spaces, terminals: c.terminals.size, first: c.first }]));
+  return new Map(
+    [...counts].map(([machine, c]) => [machine, { spaces: c.spaces, terminals: c.terminals.size, first: c.first }]),
+  );
 }
 
 /** Machine rows in the order the sidebar lists them (`entries`), this machine first. */
@@ -129,7 +131,10 @@ export function machineRows(
 }
 
 /** The sidebar entry's count: the machines that answer now, out of all listed. */
-export function reachableMachines(entries: readonly MachineEntry[]): { readonly value: number; readonly spoken: string } {
+export function reachableMachines(entries: readonly MachineEntry[]): {
+  readonly value: number;
+  readonly spoken: string;
+} {
   const value = entries.filter((entry) => entry.state === "connected").length;
   return { value, spoken: `${value} of ${entries.length} machines reachable` };
 }

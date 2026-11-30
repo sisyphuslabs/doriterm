@@ -145,9 +145,7 @@ export function PhoneShell(props: PhoneShellProps) {
           data-phone-top
           className="flex h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-2 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
         >
-          <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">
-            {PHONE_TITLE[section]}
-          </h1>
+          <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">{PHONE_TITLE[section]}</h1>
           <IconButton
             label={NEW_TAB.label}
             icon={<Plus />}
@@ -164,42 +162,46 @@ export function PhoneShell(props: PhoneShellProps) {
           {section === "devices" ? (
             <DevicesHub heading={false} />
           ) : (
-          <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
-            <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
-            {section === "spaces" ? (
-              <RovingLists>
-                <PhoneSpaceLists onOpen={onOpen} />
-              </RovingLists>
-            ) : machines.terminalsLoaded ? (
-              <>
-                {
-                  // The jump field is always at the top (P1): it opens the palette, the phone's way to every command.
-                  <button
-                    type="button"
-                    data-jump-field
-                    aria-label="Command palette"
-                    onClick={onPalette}
-                    className="mx-4 mt-1 mb-3 flex h-11 w-[calc(100%-2rem)] items-center gap-2.5 rounded-full bg-selected px-4 text-left text-base text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    <Search aria-hidden className="size-4 shrink-0" />
-                    Jump to a terminal…
-                  </button>
-                }
-                {empty ? (
-                  <PhoneEmpty host={connection.hello.core.name} onNew={onNew} onConnect={() => machines.openConnect()} />
-                ) : null}
-                {empty && onlyThisMachine(machines.entries) ? null : (
-                  <RovingLists>
-                    <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} />
-                  </RovingLists>
-                )}
-              </>
-            ) : machines.terminalsError !== null ? (
-              <TerminalsLoadError cause={machines.terminalsError} onRetry={machines.retryTerminals} />
-            ) : (
-              <PhoneListLoading />
-            )}
-          </ScrollArea>
+            <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
+              <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
+              {section === "spaces" ? (
+                <RovingLists>
+                  <PhoneSpaceLists onOpen={onOpen} />
+                </RovingLists>
+              ) : machines.terminalsLoaded ? (
+                <>
+                  {
+                    // The jump field is always at the top (P1): it opens the palette, the phone's way to every command.
+                    <button
+                      type="button"
+                      data-jump-field
+                      aria-label="Command palette"
+                      onClick={onPalette}
+                      className="mx-4 mt-1 mb-3 flex h-11 w-[calc(100%-2rem)] items-center gap-2.5 rounded-full bg-selected px-4 text-left text-base text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <Search aria-hidden className="size-4 shrink-0" />
+                      Jump to a terminal…
+                    </button>
+                  }
+                  {empty ? (
+                    <PhoneEmpty
+                      host={connection.hello.core.name}
+                      onNew={onNew}
+                      onConnect={() => machines.openConnect()}
+                    />
+                  ) : null}
+                  {empty && onlyThisMachine(machines.entries) ? null : (
+                    <RovingLists>
+                      <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} />
+                    </RovingLists>
+                  )}
+                </>
+              ) : machines.terminalsError !== null ? (
+                <TerminalsLoadError cause={machines.terminalsError} onRetry={machines.retryTerminals} />
+              ) : (
+                <PhoneListLoading />
+              )}
+            </ScrollArea>
           )}
         </main>
         {/*
