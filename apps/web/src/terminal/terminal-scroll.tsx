@@ -10,7 +10,7 @@ import {
   scrollRows,
   scrollTopAtRow,
 } from "./scrollbar.ts";
-import { type TerminalScroll, useScrollState } from "./terminal-scroll-state.ts";
+import { scrollTerminal, type TerminalScroll, useScrollState } from "./terminal-scroll-state.ts";
 
 /** Herdr's thumb and rail: 4 px on a 1 px rail, 2 px in from the edge. */
 const THUMB_WIDTH = 4;
