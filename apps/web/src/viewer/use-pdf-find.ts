@@ -17,12 +17,17 @@ export type PdfFind = {
   readonly highlights: ReadonlyMap<number, readonly PdfHighlight[]>;
 };
 
-/** Glyph widths from a canvas in the run's own font, so a highlight hugs the letters it covers. */
+/**
+ * Glyph widths from a canvas in the face pdf.js drew the run with (registered under the run's font name), so a
+ * highlight hugs the letters it covers; the style's generic family only when that face is not loaded.
+ */
 function canvasMeasure(): Measure {
   const context = document.createElement("canvas").getContext("2d");
   return (text, font) => {
     if (context === null) return text.length;
-    context.font = `100px ${font || "sans-serif"}`;
+    const [face = "", fallback = ""] = font.split("|");
+    const loaded = face !== "" && document.fonts.check(`100px "${face}"`);
+    context.font = loaded ? `100px "${face}"` : `100px ${fallback || "sans-serif"}`;
     return context.measureText(text).width;
   };
 }
@@ -40,7 +45,7 @@ async function readRuns(doc: PDFDocumentProxy): Promise<readonly (readonly PdfRu
                 y: Number(item.transform[5] ?? 0),
                 width: item.width,
                 height: item.height,
-                font: content.styles[item.fontName]?.fontFamily ?? "",
+                font: `${item.fontName}|${content.styles[item.fontName]?.fontFamily ?? ""}`,
               },
             ]
           : [],

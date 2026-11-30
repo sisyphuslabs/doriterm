@@ -7,7 +7,7 @@ export type PdfRun = {
   readonly y: number;
   readonly width: number;
   readonly height: number;
-  /** The font the run is drawn in, for measuring part of it; empty when pdf.js gave none. */
+  /** `<pdf.js face name>|<generic family>` the run is drawn in, for measuring part of it. */
   readonly font: string;
 };
 
