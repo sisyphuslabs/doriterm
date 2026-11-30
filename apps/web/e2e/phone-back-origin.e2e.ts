@@ -14,8 +14,7 @@ test.use({ ...iPhone, serviceWorkers: "block" });
 
 const title = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
-const spacesTab = (page: Page) =>
-  page.getByRole("navigation").getByRole("button", { name: "Spaces", exact: true });
+const spacesTab = (page: Page) => page.getByRole("navigation").getByRole("button", { name: "Spaces", exact: true });
 
 /**
  * A leading-edge swipe as touch events dispatched in the page: CDP touch input exists only in Chromium, and the swipe is
@@ -35,10 +34,16 @@ async function edgeSwipe(page: Page): Promise<void> {
       target.dispatchEvent(event);
     };
     fire("touchstart", 4);
-    for (let step = 1; step <= 12; step++) {
-      fire("touchmove", 4 + (256 * step) / 12);
-      await new Promise((frame) => requestAnimationFrame(frame));
-    }
+    // Each move lands a frame after the one before it, so the swipe measures a finger's speed, not one burst.
+    const moves = Array.from({ length: 12 }, (_, step) => 4 + (256 * (step + 1)) / 12);
+    await moves.reduce<Promise<void>>(
+      (before, x) =>
+        before.then(() => {
+          fire("touchmove", x);
+          return new Promise((frame) => requestAnimationFrame(() => frame()));
+        }),
+      Promise.resolve(),
+    );
     fire("touchend", 260);
   });
 }
@@ -64,7 +69,10 @@ async function openFromSpaces(page: Page): Promise<void> {
   await expect(title(page, "Agents")).toBeVisible({ timeout: 20_000 });
   await spacesTab(page).click();
   await expect(title(page, "Spaces")).toBeVisible();
-  await page.getByRole("button", { name: /^website\b/ }).first().click();
+  await page
+    .getByRole("button", { name: /^website\b/ })
+    .first()
+    .click();
   await expect(title(page, "website")).toBeVisible({ timeout: 10_000 });
   await page.getByRole("region", { name: "Tabs" }).getByRole("button").first().click();
   await expect(page.getByRole("button", { name: "Back to website" })).toBeVisible({ timeout: 20_000 });
