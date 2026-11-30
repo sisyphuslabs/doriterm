@@ -6,7 +6,7 @@ import {
   parseChanges,
   parseDiff,
   statusArgv,
-  type Changes,
+  type ChangesSummary,
   type DiffLine,
 } from "@doriface/protocol";
 
@@ -36,7 +36,7 @@ export const readChanges = async (
   connection: HcConnection,
   folder: string,
   on: string | null,
-): Promise<GitRead<Changes>> => mapped(await run(connection, statusArgv(folder), on), parseChanges);
+): Promise<GitRead<ChangesSummary>> => mapped(await run(connection, statusArgv(folder), on), parseChanges);
 
 export const readDiff = async (
   connection: HcConnection,

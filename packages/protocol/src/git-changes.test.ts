@@ -31,8 +31,8 @@ test("status names the branch and every changed file with its added and removed 
   const changes = parseChanges(sh(dir, ...statusArgv(dir)).out);
   expect(changes.branch).toBe("main");
   expect(changes.files).toEqual([
-    { path: "deploy.ts", state: "modified", added: 2, removed: 1 },
-    { path: "notes.md", state: "new", added: 1, removed: 0 },
+    { path: "deploy.ts", status: "M", added: 2, removed: 1 },
+    { path: "notes.md", status: "?", added: 1, removed: 0 },
   ]);
 });
 

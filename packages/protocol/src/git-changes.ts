@@ -41,35 +41,38 @@ export const commitArgv = (folder: string, message: string): readonly string[] =
 
 export const GIT_REFUSALS: Readonly<Record<number, string>> = { 3: "no such folder", 128: "not a git repository" };
 
-export type FileState = "modified" | "new" | "deleted" | "renamed";
+/** Shapes of the panel contract (CONTRACT.md section 3); they move to `panels/props.ts` when C1 lands. */
+export type ChangeStatus = "M" | "A" | "D" | "R" | "U" | "?";
 
-export interface ChangedFile {
+export interface ChangesFile {
   readonly path: string;
-  readonly state: FileState;
+  readonly status: ChangeStatus;
   readonly added: number;
   readonly removed: number;
 }
 
-export interface Changes {
-  readonly branch: string | null;
+export interface ChangesSummary {
+  readonly branch: string;
   readonly ahead: number;
   readonly behind: number;
-  readonly files: readonly ChangedFile[];
+  readonly files: readonly ChangesFile[];
 }
 
-function stateOf(code: string): FileState {
-  if (code === "??" || code.includes("A")) return "new";
-  if (code.includes("D")) return "deleted";
-  if (code.includes("R")) return "renamed";
-  return "modified";
+function statusOf(code: string): ChangeStatus {
+  if (code === "??") return "?";
+  if (code.includes("U") || code === "AA" || code === "DD") return "U";
+  if (code.includes("R")) return "R";
+  if (code.includes("A")) return "A";
+  if (code.includes("D")) return "D";
+  return "M";
 }
 
-function branchLine(line: string): Pick<Changes, "branch" | "ahead" | "behind"> {
+function branchLine(line: string): Pick<ChangesSummary, "branch" | "ahead" | "behind"> {
   const head = line.slice(3);
   const name = head.startsWith("No commits yet on ") ? head.slice(18) : head.split("...")[0]?.split(" ")[0];
   const count = (word: string) => Number(new RegExp(`${word} (\\d+)`).exec(head)?.[1] ?? 0);
   return {
-    branch: name === undefined || name === "HEAD" ? null : name,
+    branch: name ?? "HEAD",
     ahead: count("ahead"),
     behind: count("behind"),
   };
@@ -90,12 +93,12 @@ function counts(numstat: string, fresh: string): Map<string, readonly [number, n
 }
 
 /** The status script's output as the branch and every changed file, in git's order. */
-export function parseChanges(out: string): Changes {
+export function parseChanges(out: string): ChangesSummary {
   const [status = "", numstat = "", fresh = ""] = out.split(PART);
   const entries = status.split(NUL);
-  let head: Pick<Changes, "branch" | "ahead" | "behind"> = { branch: null, ahead: 0, behind: 0 };
+  let head: Pick<ChangesSummary, "branch" | "ahead" | "behind"> = { branch: "HEAD", ahead: 0, behind: 0 };
   const lines = counts(numstat, fresh);
-  const files: ChangedFile[] = [];
+  const files: ChangesFile[] = [];
   for (let at = 0; at < entries.length; at += 1) {
     const entry = entries[at] ?? "";
     if (entry === "") continue;
@@ -107,7 +110,7 @@ export function parseChanges(out: string): Changes {
     const path = entry.slice(3);
     if (code.includes("R") || code.includes("C")) at += 1; // the next entry is the old path
     const [added, removed] = lines.get(path) ?? [0, 0];
-    files.push({ path, state: stateOf(code), added, removed });
+    files.push({ path, status: statusOf(code), added, removed });
   }
   return { ...head, files };
 }

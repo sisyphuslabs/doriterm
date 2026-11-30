@@ -1,11 +1,11 @@
 import type { HcConnection } from "@doriface/client";
-import type { ChangedFile, Changes } from "@doriface/protocol";
+import type { ChangesFile, ChangesSummary } from "@doriface/protocol";
 import { Button, cn, EmptyState, Input, Spinner } from "@doriface/ui";
 import { FileText, FileWarning } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { commitAll, readChanges, type GitRead } from "./read-changes.ts";
 
-type Shown = GitRead<Changes> | "reading";
+type Shown = GitRead<ChangesSummary> | "reading";
 
 export function useChanges(connection: HcConnection, folder: string, on: string | null) {
   const [shown, setShown] = useState<Shown>("reading");
@@ -25,8 +25,8 @@ export function useChanges(connection: HcConnection, folder: string, on: string 
   return { shown, reread };
 }
 
-const where = (changes: Changes): string => {
-  const parts = [changes.branch ?? "detached HEAD"];
+const where = (changes: ChangesSummary): string => {
+  const parts = [changes.branch];
   if (changes.ahead > 0) parts.push(`${changes.ahead} ahead`);
   if (changes.behind > 0) parts.push(`${changes.behind} behind`);
   return parts.join(" \u00b7 ");
@@ -34,9 +34,9 @@ const where = (changes: Changes): string => {
 
 const filesLabel = (count: number): string => `${count} ${count === 1 ? "file" : "files"}`;
 
-function Counts({ file }: { readonly file: ChangedFile }) {
-  if (file.state === "new") return <span className="shrink-0 text-xs text-brand">New</span>;
-  if (file.state === "deleted") return <span className="shrink-0 text-xs text-muted-foreground">Deleted</span>;
+function Counts({ file }: { readonly file: ChangesFile }) {
+  if (file.status === "?" || file.status === "A") return <span className="shrink-0 text-xs text-brand">New</span>;
+  if (file.status === "D") return <span className="shrink-0 text-xs text-muted-foreground">Deleted</span>;
   return (
     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
       +{file.added} {"\u2212"}
@@ -137,7 +137,7 @@ export function ChangesList(props: {
     return (
       <div data-slot="changes" className="flex flex-col gap-1 p-3">
         <p className="text-sm text-muted-foreground">{where(changes)}</p>
-        <p className="text-sm text-foreground">Nothing to commit. The tree matches {changes.branch ?? "HEAD"}.</p>
+        <p className="text-sm text-foreground">Nothing to commit. The tree matches {changes.branch}.</p>
       </div>
     );
   }

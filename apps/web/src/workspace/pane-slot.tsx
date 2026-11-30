@@ -6,6 +6,8 @@ import { ViewerPane } from "../viewer/viewer-pane.tsx";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { BrowserPane } from "../browser/browser-pane.tsx";
 import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
+import { CHANGES_MOD } from "../changes/changes-kind.ts";
+import { DiffPane } from "../changes/diff-pane.tsx";
 import type { JsonObject } from "@doriface/protocol";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
@@ -104,6 +106,21 @@ function PaneSlot(props: PaneSlotProps) {
         shown={shown}
         onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
         onClose={() => actions.closePanel(tab, pane)}
+      />
+    );
+  }
+  const folder = panel?.["folder"];
+  const changed = panel?.["path"];
+  if (mod === CHANGES_MOD && typeof folder === "string" && typeof changed === "string") {
+    const on = panel?.["on"];
+    return (
+      <DiffPane
+        connection={connection}
+        folder={folder}
+        path={changed}
+        on={typeof on === "string" ? on : null}
+        mode={panel?.["mode"] === "split" ? "split" : "inline"}
+        onMode={(mode) => actions.setPanelProps(tab, pane, { mode })}
       />
     );
   }
