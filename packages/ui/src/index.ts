@@ -20,6 +20,7 @@ export { AgentMark, type AgentMarkProps } from "./components/agent-mark.tsx";
 export { AGENT_MARKS, hasAgentMark, type AgentMarkEntry } from "./components/agent-marks.ts";
 export { AgentCard, type AgentCardProps } from "./components/agent-card.tsx";
 export { AgentRow, type Agent, type AgentRowProps } from "./components/agent-row.tsx";
+export { PinnedMark } from "./components/agent-row-parts.tsx";
 export {
   AGENT_TREE_DISCLOSURE_PX,
   AGENT_TREE_GUIDE_PX,

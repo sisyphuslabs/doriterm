@@ -25,6 +25,9 @@ import { useMachinesContext } from "./use-machines.ts";
 import { useNow } from "./use-now.ts";
 import { useShown } from "./use-shown.ts";
 
+/** Idle agents up to this many are listed as they are; more fold behind "Show N idle terminals" (P1). */
+const IDLE_SHOWN_UP_TO = 3;
+
 export interface AgentsGroupProps {
   readonly terminals: readonly Terminal[];
   readonly active: string | null;
@@ -186,8 +189,9 @@ export function AgentsGroup({
         {groups.length === 0 ? null : <PhoneFilterPills groups={groups} filter={filter} onFilter={setFilter} />}
         {shown.map((group) => {
           const at = groups.indexOf(group);
-          // The fold keeps idle agents below the news; with nothing else listed there is nothing to keep them below.
-          const onlyIdle = shown.every((each) => each.key === "idle");
+          // The fold keeps a crowd of idle agents below the news. With nothing else listed there is nothing to keep them
+          // below, and a few rows take no more room than the button that would hide them.
+          const onlyIdle = shown.every((each) => each.key === "idle") || group.count <= IDLE_SHOWN_UP_TO;
           if (group.key === "idle" && filter === "all" && !idleOpen && !onlyIdle)
             return <IdleFold key="idle" count={group.count} open={false} onToggle={() => setIdleOpen(true)} />;
           return (

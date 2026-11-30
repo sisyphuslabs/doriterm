@@ -1,4 +1,4 @@
-import { cn, StatusChip, StatusIndicator, statusRank } from "@doriface/ui";
+import { cn, PinnedMark, StatusChip, StatusIndicator, statusRank } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type Session, terminalTitle } from "./model.ts";
 import { tabLabel } from "./phone-space-rows.ts";
@@ -9,6 +9,7 @@ export interface TabMapProps {
   readonly name: string;
   /** The tab's live panes as laid out. */
   readonly shape: TabShape;
+  readonly pinned: boolean;
   readonly live: ReadonlyMap<string, Session>;
   readonly tails: ReadonlyMap<string, readonly string[]>;
   readonly onOpen: (address: string) => void;
@@ -19,7 +20,7 @@ export interface TabMapProps {
  * tab's real proportions, each cell its terminal's name and last lines at 11 px. The pane that waits on the person has
  * the blocked edge; a tap on a cell opens that pane, on the header the pane that most needs the person.
  */
-export function TabMap({ name, shape, live, tails, onOpen }: TabMapProps) {
+export function TabMap({ name, shape, pinned, live, tails, onOpen }: TabMapProps) {
   const sessions = shapePanes(shape).flatMap((address) => live.get(address) ?? []);
   const lead = sessions.reduce<Session | undefined>(
     (best, each) => (best === undefined || statusRank(agentStatus(each)) < statusRank(agentStatus(best)) ? each : best),
@@ -44,6 +45,7 @@ export function TabMap({ name, shape, live, tails, onOpen }: TabMapProps) {
         <span className="min-w-0 truncate text-base font-semibold text-foreground">{label}</span>
         <span className="shrink-0 text-sm text-muted-foreground">{`${count} ${count === 1 ? "pane" : "panes"}`}</span>
         <span className="flex-1" />
+        {pinned ? <PinnedMark /> : null}
         {status === "blocked" || status === "working" ? <StatusChip status={status} glyph={false} /> : null}
       </button>
       <div data-tab-map-shape className={cn("flex", count === 1 ? "h-36" : "h-44")}>
@@ -53,7 +55,7 @@ export function TabMap({ name, shape, live, tails, onOpen }: TabMapProps) {
   );
 }
 
-function ShapeView(props: Omit<TabMapProps, "name">) {
+function ShapeView(props: Omit<TabMapProps, "name" | "pinned">) {
   const { shape } = props;
   if (shape.kind === "pane") {
     const session = props.live.get(shape.address);

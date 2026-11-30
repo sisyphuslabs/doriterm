@@ -126,6 +126,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
                   key={at}
                   name={space.tabNames[at] ?? ""}
                   shape={shape}
+                  pinned={space.tabPins[at] === true}
                   live={live}
                   tails={tails}
                   onOpen={onOpen}
