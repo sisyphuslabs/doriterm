@@ -6,10 +6,14 @@ test.use({ serviceWorkers: "block" });
 const footerOf = (page: Page) =>
   page.getByRole("complementary", { name: "Workspace" }).locator('[data-slot="sidebar-footer"]');
 
-test("Devices in the sidebar footer opens the hub as a tab that stays after a reload (#3091)", async ({ page }, info) => {
+test("Devices in the sidebar footer opens the hub as a tab that stays after a reload (#3091)", async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await footerOf(page).getByRole("button", { name: /^Devices, \d+ of \d+ machines reachable$/ }).click();
+  await footerOf(page)
+    .getByRole("button", { name: /^Devices, \d+ of \d+ machines reachable$/ })
+    .click();
   const hub = page.locator('[data-slot="devices-hub"]');
   await expect(hub.getByRole("heading", { name: "Devices", level: 1 })).toBeVisible();
   const machines = hub.getByRole("region", { name: /^Machines/ });
@@ -26,14 +30,18 @@ test("Devices in the sidebar footer opens the hub as a tab that stays after a re
   await expect(page.getByRole("tab", { name: /Devices/ })).toBeVisible({ timeout: 15_000 });
 
   // A second open shows the same tab rather than adding another.
-  await footerOf(page).getByRole("button", { name: /^Devices/ }).click();
+  await footerOf(page)
+    .getByRole("button", { name: /^Devices/ })
+    .click();
   await expect(page.getByRole("tab", { name: /Devices/ })).toHaveCount(1);
 });
 
 test("the hub's header opens Connect a device on the kind it names (#3091)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await footerOf(page).getByRole("button", { name: /^Devices/ }).click();
+  await footerOf(page)
+    .getByRole("button", { name: /^Devices/ })
+    .click();
   const hub = page.locator('[data-slot="devices-hub"]');
   const dialog = page.getByRole("dialog", { name: "Connect a device" });
 
@@ -63,7 +71,12 @@ test("at 390 px the phone's Devices tab shows the hub under its own title (#3091
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Devices" }).click();
   await expect(page.getByRole("heading", { name: "Devices", level: 1 })).toHaveCount(1);
   const hub = page.locator('[data-slot="devices-hub"]');
-  await expect(hub.getByRole("region", { name: /^Machines/ }).getByRole("listitem").filter({ hasText: "studio" })).toContainText("Connected");
+  await expect(
+    hub
+      .getByRole("region", { name: /^Machines/ })
+      .getByRole("listitem")
+      .filter({ hasText: "studio" }),
+  ).toContainText("Connected");
   await expect(hub.getByRole("button", { name: "Add machine" })).toBeVisible();
   const overflow = await hub.evaluate((element) => element.scrollWidth - element.clientWidth);
   expect(overflow).toBe(0);

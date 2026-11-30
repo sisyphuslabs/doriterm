@@ -64,7 +64,8 @@ function sublineOf(entry: MachineEntry, view: MachineView | undefined, state: Ma
   if (entry.local) return "This machine";
   const parts = [routeOf(view)];
   if (state === "unreachable" && typeof view?.since_ms === "number") parts.push(`last seen ${ago(view.since_ms, now)}`);
-  else if (view !== undefined && view.version !== "") parts.push(view.version.startsWith("hc ") ? view.version : `hc ${view.version}`);
+  else if (view !== undefined && view.version !== "")
+    parts.push(view.version.startsWith("hc ") ? view.version : `hc ${view.version}`);
   return parts.filter((part) => part !== "").join(" · ");
 }
 
