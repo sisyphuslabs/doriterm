@@ -105,7 +105,7 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   await terminal.getByRole("textbox").focus();
   await page.keyboard.type(`cd ${dir}`);
   await page.keyboard.press("Enter");
-  await page.keyboard.press(process.platform === "darwin" ? "Meta+i" : "Control+i");
+  await page.getByRole("button", { name: "Show inspector" }).click({ timeout: 15_000 });
   await page.getByRole("tab", { name: "Changes" }).click();
   const files = page.getByRole("list", { name: "Changed files" });
   await expect(files.getByRole("button")).toHaveText(
