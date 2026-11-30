@@ -176,7 +176,6 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
           <MachineOffline machine={sessionMachine} />
         ) : (
           <>
-            <ApprovalOverlay connection={connection} terminal={session} />
             <TerminalView
               key={sessionKey}
               connection={connection}
@@ -211,6 +210,8 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
               // The header already has Back; this one closes the ended session.
               closeLabel="Close"
             />
+            {/* Under the output and over the keys, as in the mockup, so the card hides no line of the terminal. */}
+            <ApprovalOverlay connection={connection} terminal={session} placement="below" />
           </>
         )}
       </RegionBoundary>
