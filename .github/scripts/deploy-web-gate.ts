@@ -140,8 +140,9 @@ async function webChanged(from: string, to: string): Promise<boolean> {
   return (await Bun.$`git diff --name-only ${from} ${to} -- ${WEB_INPUTS}`.text()).trim() !== "";
 }
 
+const env = (name: string): string => process.env[name] ?? "";
+
 if (import.meta.main) {
-  const env = (name: string): string => process.env[name] ?? "";
   const event = parseEvent(env("EVENT"));
   const head = env("HEAD_SHA");
   const production = env("PRODUCTION") === "true";
