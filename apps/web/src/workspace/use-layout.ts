@@ -64,6 +64,7 @@ export interface Layout extends PaneMoves, TerminalDrops {
    */
   readonly placeTerminal: (address: string) => Promise<unknown>;
   readonly openPanel: Panels["openPanel"];
+  readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
   readonly closePanel: Panels["closePanel"];
   readonly setPanelProps: Panels["setPanelProps"];
   /** Puts a terminal started for a pane (the focused one unless `target` names another) beside it, and focuses it. */
@@ -468,6 +469,7 @@ export function useLayout(
     openTerminal,
     placeTerminal,
     ...panels,
+    layoutOf,
     split,
     dropPane,
     closeTab,

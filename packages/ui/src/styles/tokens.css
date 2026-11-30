@@ -148,6 +148,8 @@
   --row: 1.875rem;
   --hit: 1.5rem;
   --sidebar-width: 16.75rem;
+  /* A space's inspector column (Files, Changes, Worktrees), at the trailing end of the panes (#3130). */
+  --inspector-width: 18.75rem;
   /* The sidebar dragged narrow: an icon rail. The macOS desktop app widens it to clear the window buttons. */
   --sidebar-rail-width: 2.75rem;
   /* --- Layout tiers (redesign T3, #2788). Widths: compact < 600, medium 600-1023, wide >= 1024 (apps/web/src/layout/

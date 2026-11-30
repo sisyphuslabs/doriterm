@@ -21,10 +21,13 @@ describe("panel state readers", () => {
   });
 
   test("a mistyped optional field reads as absent and the rest is kept", () => {
-    expect(readViewerState({ path: "~/a.pdf", on: "build-box", page: 0, zoom: "huge", wrap: "yes", rotate: 45 })).toEqual(
-      { path: "~/a.pdf", on: "build-box" },
-    );
-    expect(readFilesState({ folder: "~/w", expanded: ["src", 4], filter: "dep" })).toEqual({ folder: "~/w", filter: "dep" });
+    expect(
+      readViewerState({ path: "~/a.pdf", on: "build-box", page: 0, zoom: "huge", wrap: "yes", rotate: 45 }),
+    ).toEqual({ path: "~/a.pdf", on: "build-box" });
+    expect(readFilesState({ folder: "~/w", expanded: ["src", 4], filter: "dep" })).toEqual({
+      folder: "~/w",
+      filter: "dep",
+    });
   });
 
   test("valid optional fields are read", () => {
@@ -35,7 +38,11 @@ describe("panel state readers", () => {
       scroll: { line: 12 },
       rotate: 90,
     });
-    expect(readChangesState({ folder: "~/w", mode: "split", draft: "" })).toEqual({ folder: "~/w", mode: "split", draft: "" });
+    expect(readChangesState({ folder: "~/w", mode: "split", draft: "" })).toEqual({
+      folder: "~/w",
+      mode: "split",
+      draft: "",
+    });
     expect(readBrowserState({ url: "http://localhost:5173", via: "build-box", zoom: 1.25 })).toEqual({
       url: "http://localhost:5173",
       via: "build-box",

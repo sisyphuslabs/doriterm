@@ -1,10 +1,4 @@
-export {
-  formatPanelAddress,
-  inspectorAddress,
-  LOCAL_MACHINE,
-  paneAddress,
-  parsePanelAddress,
-} from "./address.ts";
+export { formatPanelAddress, inspectorAddress, LOCAL_MACHINE, paneAddress, parsePanelAddress } from "./address.ts";
 export type { PanelAddress, ParsedPanelAddress } from "./address.ts";
 export { isPanelEvent, panelEventsBetween } from "./events.ts";
 export type { PanelDocs, PanelEvent } from "./events.ts";
@@ -41,6 +35,7 @@ export {
   inspectorOf,
   readActor,
   readUiDoc,
+  readUiDocument,
   UI_DOC,
   withHold,
   withInspector,

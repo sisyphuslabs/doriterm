@@ -1,6 +1,8 @@
 import type { HcConnection } from "@doriface/client";
 import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useToastManager, type WorkspaceTab } from "@doriface/ui";
-import { Columns2, PanelLeft, Rows2 } from "lucide-react";
+import { Columns2, PanelLeft, PanelRight, Rows2 } from "lucide-react";
+import { InspectorColumn } from "../inspector/inspector-column.tsx";
+import { TOGGLE_INSPECTOR, useInspector } from "../inspector/use-inspector.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actionChosen } from "../keys/dispatcher.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
@@ -205,6 +207,11 @@ export function DesktopShell(props: DesktopShellProps) {
   const focusedMachine =
     (focusedAddress === null ? undefined : machineOf(focusedAddress)) ?? connection.hello.core.name;
   const focusedTerminal = focusedAddress === null ? undefined : byAddress.get(focusedAddress);
+  const inspector = useInspector({
+    layout,
+    folder: focusedTerminal === undefined ? null : (focusedTerminal.foreground?.cwd ?? focusedTerminal.cwd),
+  });
+  const inspectorKeys = useActionKeys(TOGGLE_INSPECTOR);
   // As on the phone: a focused terminal that is gone, whose machine is offline, or whose view showed it had ended has
   // nothing to type into, so a dictation under way ends (its recognizer aborted) and no mic or bound key starts one (#254, #258).
   const nothingToType =
@@ -421,6 +428,16 @@ export function DesktopShell(props: DesktopShellProps) {
                 <>
                   {needsYou}
                   {needsYou === null ? null : divider}
+                  {inspector === null ? null : (
+                    <IconButton
+                      label={inspector.context.state.open ? "Hide inspector" : "Show inspector"}
+                      aria-expanded={inspector.context.state.open}
+                      {...(inspectorKeys === undefined ? {} : { keys: inspectorKeys })}
+                      icon={<PanelRight />}
+                      disabled={inspector.readOnly !== null}
+                      onClick={inspector.toggle}
+                    />
+                  )}
                   {split}
                   {sessionControls === null ? null : divider}
                   {sessionControls}
@@ -435,35 +452,38 @@ export function DesktopShell(props: DesktopShellProps) {
               ) : (
                 <QuietBusy label="Restoring your tabs" text="Restoring your tabs…" className="flex-1" />
               )}
-              <SplitPanes
-                connection={connection}
-                terminals={terminals}
-                layout={layout}
-                titles={new Map(tabList.map((tab) => [tab.id, tab.title]))}
-                onEnd={onEnd}
-                onSplit={onSplit}
-                onClose={onClosePane}
-                onEnded={onEnded}
-                sends={sends}
-                dock={
-                  focusedTerminal === undefined || nothingToType ? null : (
-                    <Titled terminal={focusedTerminal}>
-                      {(title) => (
-                        <VoiceDock
-                          voice={voice}
-                          target={title}
-                          onType={(text) => {
-                            sends.type(focusedTerminal.address, text);
-                            document.querySelector<HTMLElement>(FOCUSED_TERMINAL_INPUT)?.focus();
-                          }}
-                          onClose={() => mic.current?.focus()}
-                          className="pb-2"
-                        />
-                      )}
-                    </Titled>
-                  )
-                }
-              />
+              <div className="flex min-h-0 min-w-0 flex-1">
+                <SplitPanes
+                  connection={connection}
+                  terminals={terminals}
+                  layout={layout}
+                  titles={new Map(tabList.map((tab) => [tab.id, tab.title]))}
+                  onEnd={onEnd}
+                  onSplit={onSplit}
+                  onClose={onClosePane}
+                  onEnded={onEnded}
+                  sends={sends}
+                  dock={
+                    focusedTerminal === undefined || nothingToType ? null : (
+                      <Titled terminal={focusedTerminal}>
+                        {(title) => (
+                          <VoiceDock
+                            voice={voice}
+                            target={title}
+                            onType={(text) => {
+                              sends.type(focusedTerminal.address, text);
+                              document.querySelector<HTMLElement>(FOCUSED_TERMINAL_INPUT)?.focus();
+                            }}
+                            onClose={() => mic.current?.focus()}
+                            className="pb-2"
+                          />
+                        )}
+                      </Titled>
+                    )
+                  }
+                />
+                {inspector?.context.state.open === true ? <InspectorColumn inspector={inspector} /> : null}
+              </div>
             </main>
             <DesktopStatusBar
               connection={connection}

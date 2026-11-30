@@ -1,6 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject, MachineView } from "@doriface/protocol";
 import { type DocEdit, type DocState, type EditShown, type LayoutDoc, storedPins } from "@doriface/protocol/layout";
+import { readUiDoc, type UiDoc } from "@doriface/protocol/panels";
 import { docCalls } from "../roster/doc-calls.ts";
 import { useRoster } from "../roster/use-roster.ts";
 import { offlineReason, stateReason } from "./machine-state.ts";
@@ -22,6 +23,9 @@ export interface MachineLayout {
   readonly pins?: ReadonlySet<string>;
   /** Edits the machine's pins document (`pinEdit`). */
   readonly editPins?: (change: DocEdit) => Promise<boolean>;
+  /** The machine's `doriterm.ui` document (inspector column per space, panel holds, #3130). */
+  readonly ui?: UiDoc;
+  readonly editUi?: (change: DocEdit) => Promise<boolean>;
 }
 
 /** Why a machine's layout takes no edits while it is still being read. */
@@ -87,6 +91,7 @@ export function useLayoutDocs(
     const machineId = view === null ? null : view.id;
     const live = roster.docs.live(machineId);
     const livePins = roster.pins.live(machineId);
+    const liveUi = roster.ui.live(machineId);
     const state = live?.state;
     const kept = roster.docs.kept(machineId);
     const why = machineId === null ? LAYOUT_LOADING : noEditsWhy(machineId, shown);
@@ -106,6 +111,8 @@ export function useLayoutDocs(
       edit: docEdit(live, why),
       pins: storedPins(roster.pins.kept(machineId) ?? null),
       editPins: docEdit(livePins, why),
+      ui: readUiDoc(roster.ui.kept(machineId) ?? null),
+      editUi: docEdit(liveUi, why),
     };
   });
   return { layouts };

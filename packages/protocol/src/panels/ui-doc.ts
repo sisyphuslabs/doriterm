@@ -1,4 +1,5 @@
 import { isJsonObject, type JsonObject, type JsonValue } from "../json.ts";
+import type { ReadDocument } from "../layout/document.ts";
 import { parsePanelAddress } from "./address.ts";
 import { readChangesState, readFilesState, type ChangesState, type FilesState } from "./state.ts";
 
@@ -73,6 +74,14 @@ export function readUiDoc(value: JsonValue): UiDoc {
     }),
   );
   return { raw, inspector, holds };
+}
+
+/** The `doriterm.ui` document for the layout sync (`LayoutDoc`): a document that is no object cannot be edited. */
+export function readUiDocument(value: JsonValue): ReadDocument {
+  if (value === null) return { kind: "empty" };
+  return isJsonObject(value)
+    ? { kind: "ok", doc: value }
+    : { kind: "unreadable", reason: "the document is not an object" };
 }
 
 export const inspectorOf = (doc: UiDoc, space: string): InspectorState => doc.inspector[space] ?? DEFAULT_INSPECTOR;

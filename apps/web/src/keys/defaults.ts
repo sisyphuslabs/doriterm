@@ -46,6 +46,8 @@ const MAC: readonly [string, string][] = [
   ["super+]", "agent.next"],
   ["super+[", "agent.prev"],
   ["super+b", "layout.toggle:sidebar"],
+  // Only on macOS: elsewhere Ctrl+Shift+I is the browser's developer tools, which a page cannot take (#3130).
+  ["super+i", "layout.toggle:inspector"],
   ["super+shift+.", "layout.focus:sidebar"],
   // Ghostty takes Cmd+Shift+F for its own search, so the filter takes Cmd+Alt+F.
   ["super+alt+f", "layout.filter:sidebar"],

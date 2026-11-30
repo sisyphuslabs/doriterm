@@ -134,7 +134,11 @@ export function readFilesState(props: JsonValue | null | undefined): FilesState 
   return {
     ...target(props),
     folder,
-    ...present({ expanded: texts(props, "expanded"), selected: texts(props, "selected"), filter: text(props, "filter") }),
+    ...present({
+      expanded: texts(props, "expanded"),
+      selected: texts(props, "selected"),
+      filter: text(props, "filter"),
+    }),
   };
 }
 

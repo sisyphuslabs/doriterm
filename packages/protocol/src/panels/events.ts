@@ -29,7 +29,11 @@ interface Placed {
   readonly state: JsonObject;
 }
 
-const KIND_OF_TAB: Readonly<Record<InspectorTab, PanelKind>> = { files: "files", changes: "changes", worktrees: "changes" };
+const KIND_OF_TAB: Readonly<Record<InspectorTab, PanelKind>> = {
+  files: "files",
+  changes: "changes",
+  worktrees: "changes",
+};
 
 /** Prop names whose change has its own event; any other change of a panel's props is `updated`. */
 const PROP_EVENTS: Readonly<Partial<Record<PanelKind, Readonly<Record<string, string>>>>> = {
@@ -50,7 +54,11 @@ function placed(machine: string, docs: PanelDocs): ReadonlyMap<string, Placed> {
     const inspector = inspectorOf(docs.ui, space);
     if (!inspector.open) continue;
     const { tab, files, changes } = inspector;
-    const state: JsonObject = { tab, ...(files === undefined ? {} : { files }), ...(changes === undefined ? {} : { changes }) };
+    const state: JsonObject = {
+      tab,
+      ...(files === undefined ? {} : { files }),
+      ...(changes === undefined ? {} : { changes }),
+    };
     found.set(inspectorAddress(machine, space), { kind: KIND_OF_TAB[tab], state });
   }
   return found;

@@ -6,10 +6,19 @@ import { readUiDoc, type Actor } from "./ui-doc.ts";
 const agent: Actor = { kind: "agent", terminal: "t9" };
 
 const layout = (panes: readonly JsonObject[]): JsonObject => ({
-  spaces: [{ id: "spc1", name: "website", tabs: [{ id: "tb1", name: "deploy", root: { id: "s1", type: "row", children: panes } }] }],
+  spaces: [
+    {
+      id: "spc1",
+      name: "website",
+      tabs: [{ id: "tb1", name: "deploy", root: { id: "s1", type: "row", children: panes } }],
+    },
+  ],
 });
 const block = (id: string, content: JsonObject): JsonObject => ({ id, type: "block", content });
-const docs = (panes: readonly JsonObject[], ui: JsonObject = {}): PanelDocs => ({ layout: layout(panes), ui: readUiDoc(ui) });
+const docs = (panes: readonly JsonObject[], ui: JsonObject = {}): PanelDocs => ({
+  layout: layout(panes),
+  ui: readUiDoc(ui),
+});
 const types = (before: PanelDocs, after: PanelDocs): readonly string[] =>
   panelEventsBetween("local", before, after, agent).map((event) => `${event.type} ${event.pane}`);
 
@@ -44,7 +53,10 @@ describe("panel events between two document versions", () => {
     expect(types(closed, open)).toEqual(["panel.files.opened local/spc1/inspector"]);
     const changes = docs([], { inspector: { spc1: { open: true, tab: "changes" } } });
     expect(types(open, changes)).toEqual(["panel.changes.opened local/spc1/inspector"]);
-    const held = docs([], { inspector: { spc1: { open: true, tab: "changes" } }, holds: { "local/spc1/inspector": agent } });
+    const held = docs([], {
+      inspector: { spc1: { open: true, tab: "changes" } },
+      holds: { "local/spc1/inspector": agent },
+    });
     expect(types(changes, held)).toEqual(["panel.changes.held local/spc1/inspector"]);
     expect(types(held, changes)).toEqual(["panel.changes.released local/spc1/inspector"]);
   });
