@@ -5,7 +5,10 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { formatSize } from "./viewer-kind.ts";
 import { findInPages } from "./pdf-find.ts";
+import type { ViewerControl } from "./viewer-control.ts";
 import { effectiveFactor, stepZoom } from "./viewer-zoom.ts";
+
+const SCROLL_SETTLE_MS = 300;
 
 type PdfDocument = PDFDocumentProxy;
 
@@ -64,16 +67,22 @@ export function PdfView({
   where,
   data,
   size,
+  control,
 }: {
   readonly path: string;
   readonly where: string;
   readonly data: Uint8Array;
   readonly size: number;
+  readonly control: ViewerControl;
 }) {
   const [doc, setDoc] = useState<PdfDocument | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [factor, setFactor] = useState(1);
+  const [page, setPage] = useState(control.state?.page ?? 1);
+  const factor = effectiveFactor(control.state?.zoom ?? "actual", 1);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (settle.current !== null) clearTimeout(settle.current);
+  }, []);
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let current = true;
@@ -112,11 +121,19 @@ export function PdfView({
     };
   }, [doc, finding, texts.length]);
   const matches = findInPages(texts, query);
-  const goTo = (next: number) => {
-    const target = clampPage(next, pages);
+  const show = (target: number) => {
     setPage(target);
     scroller.current?.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ block: "start" });
   };
+  const goTo = (next: number) => {
+    const target = clampPage(next, pages);
+    show(target);
+    if (target !== control.state?.page) control.onChange({ page: target });
+  };
+  const wanted = control.state?.page;
+  useEffect(() => {
+    if (doc !== null && wanted !== undefined && wanted !== page) show(clampPage(wanted, doc.numPages));
+  }, [doc, wanted]);
   const onScroll = () => {
     const box = scroller.current;
     if (box === null) return;
@@ -124,7 +141,13 @@ export function PdfView({
     const shown = [...box.querySelectorAll<HTMLCanvasElement>("[data-page]")].findLast(
       (canvas) => canvas.getBoundingClientRect().top - top <= box.clientHeight / 2,
     );
-    if (shown !== undefined) setPage(Number(shown.dataset["page"]));
+    if (shown === undefined) return;
+    const now = Number(shown.dataset["page"]);
+    setPage(now);
+    if (settle.current !== null) clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      if (now !== control.state?.page) control.onChange({ page: now });
+    }, SCROLL_SETTLE_MS);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const command = event.metaKey || event.ctrlKey;
@@ -136,9 +159,9 @@ export function PdfView({
       ...(command
         ? {
             f: () => setFinding(true),
-            "=": () => setFactor(effectiveFactor(stepZoom(factor, 1), factor)),
-            "-": () => setFactor(effectiveFactor(stepZoom(factor, -1), factor)),
-            "0": () => setFactor(1),
+            "=": () => control.onChange({ zoom: stepZoom(factor, 1) }),
+            "-": () => control.onChange({ zoom: stepZoom(factor, -1) }),
+            "0": () => control.onChange({ zoom: "actual" }),
           }
         : {}),
     };

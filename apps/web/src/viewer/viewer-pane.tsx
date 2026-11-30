@@ -6,6 +6,7 @@ import { ImageView } from "./image-view.tsx";
 import { PdfView } from "./pdf-view.tsx";
 import { readFile, tooLargeMessage, type FileRead } from "./read-file.ts";
 import { TextView } from "./text-view.tsx";
+import type { ViewerControl } from "./viewer-control.ts";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
 
@@ -49,12 +50,13 @@ type BodyProps = {
   readonly where: string;
   readonly size: number;
   readonly data: Uint8Array;
+  readonly control: ViewerControl;
 };
 
-function Body({ kind, path, where, size, data }: BodyProps) {
+function Body({ kind, path, where, size, data, control }: BodyProps) {
   const blob = useBlobUrl(kind === "image" ? data : null, imageType(path));
-  if (kind === "image") return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} />;
-  if (kind === "pdf") return <PdfView path={path} where={where} data={data} size={size} />;
+  if (kind === "image") return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} control={control} />;
+  if (kind === "pdf") return <PdfView path={path} where={where} data={data} size={size} control={control} />;
   const header = <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} />;
   if (kind === "text") {
     if (looksBinary(data))
@@ -83,11 +85,13 @@ export function ViewerPane({
   kind,
   path,
   on,
+  control,
 }: {
   readonly connection: HcConnection;
   readonly kind: ViewerKind;
   readonly path: string;
   readonly on: string | null;
+  readonly control: ViewerControl;
 }) {
   const [attempt, setAttempt] = useState(0);
   const shown = useFile(connection, path, on, attempt);
@@ -132,7 +136,7 @@ export function ViewerPane({
           }
         />
       ) : (
-        <Body kind={kind} path={path} where={where} size={shown.size} data={shown.data} />
+        <Body kind={kind} path={path} where={where} size={shown.size} data={shown.data} control={control} />
       )}
     </section>
   );

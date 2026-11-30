@@ -1,4 +1,5 @@
 import { Button } from "@doriface/ui";
+import type { ViewerZoom } from "@doriface/protocol/panels";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -8,19 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ViewerControl } from "./viewer-control.ts";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize } from "./viewer-kind.ts";
-import {
-  effectiveFactor,
-  FIT,
-  fitFactor,
-  percent,
-  rotate,
-  scaleZoom,
-  type Size,
-  stepZoom,
-  type Zoom,
-} from "./viewer-zoom.ts";
+import { clampZoom, effectiveFactor, fitFactor, percent, rotate, type Size, stepZoom } from "./viewer-zoom.ts";
 
 function useBoxSize(): [RefObject<HTMLDivElement | null>, Size] {
   const ref = useRef<HTMLDivElement>(null);
@@ -37,32 +29,52 @@ function useBoxSize(): [RefObject<HTMLDivElement | null>, Size] {
   return [ref, size];
 }
 
+const WHEEL_SETTLE_MS = 200;
 const isCommand = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
 
-/** An image at fit or a chosen zoom, turned in quarter turns, driven by header, keys, wheel and pinch (screen 5). */
+/**
+ * An image at fit or a chosen zoom, turned in quarter turns, driven by header, keys, wheel and pinch (screen 5).
+ * Zoom and rotation live in the pane's props; a pinch or wheel draws a live zoom and writes it once when it settles,
+ * so a gesture is one layout change, not one per frame.
+ */
 export function ImageView({
   path,
   where,
   url,
   size,
+  control,
 }: {
   readonly path: string;
   readonly where: string;
   readonly url: string;
   readonly size: number;
+  readonly control: ViewerControl;
 }) {
   const [box, boxSize] = useBoxSize();
   const [natural, setNatural] = useState<Size | null>(null);
-  const [zoom, setZoom] = useState<Zoom>(FIT);
-  const [turns, setTurns] = useState(0);
+  const [live, setLive] = useState<number | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchFrom = useRef<number | null>(null);
+  const wheelEnd = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (wheelEnd.current !== null) clearTimeout(wheelEnd.current);
+  }, []);
+  const stored: ViewerZoom = control.state?.zoom ?? "fit";
+  const rotation = control.state?.rotate ?? 0;
   const fit =
-    natural === null ? 1 : fitFactor(natural, { width: boxSize.width - 32, height: boxSize.height - 32 }, turns);
-  const factor = effectiveFactor(zoom, fit);
+    natural === null ? 1 : fitFactor(natural, { width: boxSize.width - 32, height: boxSize.height - 32 }, rotation);
+  const factor = live ?? effectiveFactor(stored, fit);
   const meta = [natural === null ? null : `${natural.width} × ${natural.height}`, formatSize(size)]
     .filter((part) => part !== null)
     .join(" · ");
+  const setZoom = (zoom: ViewerZoom) => {
+    setLive(null);
+    control.onChange({ zoom });
+  };
+  const commitLive = (value: number) => {
+    setLive(null);
+    control.onChange({ zoom: value });
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!isCommand(event)) return;
@@ -70,10 +82,10 @@ export function ImageView({
       "=": () => setZoom(stepZoom(factor, 1)),
       "+": () => setZoom(stepZoom(factor, 1)),
       "-": () => setZoom(stepZoom(factor, -1)),
-      "0": () => setZoom({ mode: "factor", factor: 1 }),
-      "9": () => setZoom(FIT),
-      r: () => setTurns((n) => rotate(n, 1)),
-      l: () => setTurns((n) => rotate(n, -1)),
+      "0": () => setZoom("actual"),
+      "9": () => setZoom("fit"),
+      r: () => control.onChange({ rotate: rotate(rotation, 1) }),
+      l: () => control.onChange({ rotate: rotate(rotation, -1) }),
     };
     const run = action[event.key.toLowerCase()];
     if (run === undefined) return;
@@ -83,7 +95,10 @@ export function ImageView({
   const onWheel = (event: WheelEvent<HTMLDivElement>) => {
     if (!event.ctrlKey) return;
     event.preventDefault();
-    setZoom(scaleZoom(factor, Math.exp(-event.deltaY / 100)));
+    const next = clampZoom(factor * Math.exp(-event.deltaY / 100));
+    setLive(next);
+    if (wheelEnd.current !== null) clearTimeout(wheelEnd.current);
+    wheelEnd.current = setTimeout(() => commitLive(next), WHEEL_SETTLE_MS);
   };
   const spread = () => {
     const [a, b] = [...pointers.current.values()];
@@ -99,18 +114,19 @@ export function ImageView({
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const now = spread();
     if (now === null || pinchFrom.current === null || pinchFrom.current === 0) return;
-    setZoom(scaleZoom(factor, now / pinchFrom.current));
+    setLive(clampZoom(factor * (now / pinchFrom.current)));
     pinchFrom.current = now;
   };
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     pointers.current.delete(event.pointerId);
     pinchFrom.current = spread();
+    if (pointers.current.size === 0 && live !== null) commitLive(live);
   };
 
   return (
     <>
       <ViewerHeader kind="image" path={path} where={where} meta={meta}>
-        <Button variant="ghost" size="sm" aria-pressed={zoom.mode === "fit"} onClick={() => setZoom(FIT)}>
+        <Button variant="ghost" size="sm" aria-pressed={stored === "fit" && live === null} onClick={() => setZoom("fit")}>
           Fit
         </Button>
         <Button
@@ -118,7 +134,7 @@ export function ImageView({
           size="sm"
           aria-label={`Zoom ${percent(factor)}, show actual size`}
           className="tabular-nums"
-          onClick={() => setZoom({ mode: "factor", factor: 1 })}
+          onClick={() => setZoom("actual")}
         >
           {percent(factor)}
         </Button>
@@ -132,7 +148,7 @@ export function ImageView({
         tabIndex={0}
         onKeyDown={onKeyDown}
         onWheel={onWheel}
-        onDoubleClick={() => setZoom(zoom.mode === "fit" ? { mode: "factor", factor: 1 } : FIT)}
+        onDoubleClick={() => setZoom(stored === "fit" ? "actual" : "fit")}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -149,7 +165,7 @@ export function ImageView({
           style={{
             width: natural === null ? undefined : natural.width * factor,
             height: natural === null ? undefined : natural.height * factor,
-            transform: `rotate(${turns * 90}deg)`,
+            transform: `rotate(${rotation}deg)`,
           }}
           className="max-w-none rounded-sm"
         />
