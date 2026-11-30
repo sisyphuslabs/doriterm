@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
+import { Button } from "@doriface/ui";
 import { DevicesHub } from "../devices/devices-hub.tsx";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
@@ -15,6 +16,7 @@ export interface PaneActions {
   readonly split: (axis: Axis, tab: string, pane: string) => void;
   readonly zoom: (tab: string, pane: string) => void;
   readonly close: (address: string) => void;
+  readonly closePanel: (tab: string, pane: string) => void;
   readonly end: (address: string, end: TerminalEnd) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
@@ -83,9 +85,14 @@ function PaneSlot(props: PaneSlotProps) {
       data-focused={focused}
       tabIndex={-1}
       onFocus={onFocus}
-      className="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+      className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
     >
-      {text}
+      <p className="max-w-measure">{text}</p>
+      {mod === null ? null : (
+        <Button size="sm" onClick={() => actions.closePanel(tab, pane)}>
+          Close panel
+        </Button>
+      )}
     </section>
   );
 }

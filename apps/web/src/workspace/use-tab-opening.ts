@@ -1,5 +1,5 @@
 import type { JsonObject, Terminal } from "@doriface/protocol";
-import { addTab as addDocTab, docSpaces, freshId, modBlock, type NewSpace } from "@doriface/protocol/layout";
+import { addTab as addDocTab, docSpaces, editTab, freshId, modBlock, removePane, removeTab, type NewSpace } from "@doriface/protocol/layout";
 import { type SetStateAction, useCallback } from "react";
 import { spaceKey, tabKey } from "../layout/view.ts";
 import { findTerminal, keepTransient, localOf, type LayoutTab } from "./layout-model.ts";
@@ -40,6 +40,8 @@ export interface TabOpening {
    * after the selected tab of this machine's space in view, else in its first space. Settles once that write is saved.
    */
   readonly openPanel: (mod: string, name: string) => Promise<unknown>;
+  /** Takes a panel pane (no program runs in it) out of its tab; the tab goes with it when it was the tab's only pane. */
+  readonly closePanel: (tabKey: string, pane: string) => Promise<unknown>;
 }
 
 /** Opening a terminal in a tab: a new tab beside the one in view, in a named space, or where its labels place it. */
@@ -193,5 +195,18 @@ export function useTabOpening({
     },
     [active, layoutOf, show, tabs],
   );
-  return { addTab, openTerminal, placeTerminal, openPanel };
+  const closePanel = useCallback(
+    (tabKey: string, pane: string): Promise<unknown> => {
+      const tab = tabs.find((each) => each.key === tabKey);
+      const layout = tab === undefined ? undefined : layoutOf(tab.machine);
+      if (tab === undefined || layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
+      return layout.edit((doc) => {
+        if (doc === null) return null;
+        const lone = tab.panes.length === 1;
+        return lone ? removeTab(doc, tab.id) : editTab(doc, tab.id, (root) => removePane(root, pane));
+      });
+    },
+    [layoutOf, tabs],
+  );
+  return { addTab, openTerminal, placeTerminal, openPanel, closePanel };
 }

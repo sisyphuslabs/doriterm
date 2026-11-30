@@ -63,6 +63,7 @@ export interface Layout extends PaneMoves, TerminalDrops {
    */
   readonly placeTerminal: (address: string) => Promise<unknown>;
   readonly openPanel: TabOpening["openPanel"];
+  readonly closePanel: TabOpening["closePanel"];
   /** Puts a terminal started for a pane (the focused one unless `target` names another) beside it, and focuses it. */
   readonly split: (axis: Axis, address: string, target?: PaneTarget, pane?: string) => void;
   /** Takes the terminal's pane out of its tab, and the tab when it was the last pane; the terminal is untouched. */
@@ -288,7 +289,7 @@ export function useLayout(
     [setLoose, show],
   );
 
-  const { addTab, openTerminal, placeTerminal, openPanel } = useTabOpening({
+  const { addTab, openTerminal, placeTerminal, openPanel, closePanel } = useTabOpening({
     active,
     tabs,
     terminals,
@@ -464,6 +465,7 @@ export function useLayout(
     openTerminal,
     placeTerminal,
     openPanel,
+    closePanel,
     split,
     dropPane,
     closeTab,
