@@ -1,0 +1,141 @@
+# Panels: panes that are not terminals
+
+Status: design as built, 2026-11-30. Tracked in #3091 (Devices hub #3092, viewers #3099, browser #3100).
+
+A pane in Doriterm shows either a terminal or a panel: the Devices hub, a file, image or PDF viewer, a web page. This
+page says where a panel lives, what a client that does not know it does, and how a new kind is added.
+
+## 1. herdr-core stores layouts and does not read them
+
+herdr-core (hc) keeps the window layout as a named JSON document, `herdr-app`, with `doc.get` and `doc.set`: any JSON
+value up to 1 MiB, written only at the version last read (`DocSetParams`, `packages/protocol/src/__generated__/hc-api.ts`).
+hc never looks inside it. It has no list of pane kinds, no plugin registry and no capability negotiation. Every
+client that draws the window (Doriterm web and desktop, herdr-app) reads the same document and gives it its meaning.
+
+```mermaid
+flowchart LR
+  subgraph core["hc on the machine"]
+    doc[("doc 'herdr-app'<br/>opaque JSON")]
+    caps["capabilities<br/>terminal.*, file.*, machine.exec"]
+  end
+  web["Doriterm web / desktop"] -- doc.get / doc.set --> doc
+  app["herdr-app"] -- doc.get / doc.set --> doc
+  sdk["doriterm SDK (agents)<br/>dt.workspace.*, dt.devices.show"] -- doc.get / doc.set --> doc
+  web -- reads files, runs commands --> caps
+  relay["relay"] -. carries bytes only .- web
+```
+
+Meaning lives in two places only: in the clients, which know what a panel draws, and in hc's capabilities on the
+machine that owns a resource (a file is read there, a command runs there). The relay carries encrypted bytes and
+knows nothing of panels.
+
+## 2. A pane is a block
+
+A tab's root is a tree of rows and columns whose leaves are blocks. A block holds one of two contents:
+
+```json
+{ "id": "p1", "type": "block", "content": { "terminal": "t3" } }
+{ "id": "p2", "type": "block", "content": { "mod": "doriterm.file", "props": { "path": "~/notes.md", "on": "build-box" } } }
+```
+
+- `terminal` names a terminal on the document's machine.
+- `mod` names a panel kind. This is the shape herdr-app's own panels (`files`, `changes`) already use, so both clients
+  share one format.
+- **A panel's state lives only in `content.props`.** herdr-app reads a mod block as exactly `mod` and `props`
+  (`Content::Mod { name, props }` in herdr-app `src/layout.rs`), so anything else under `content` would be lost the
+  next time herdr-app writes that tab. `props` round-trips through every client.
+
+Parsing: `paneOf` in `packages/protocol/src/layout/tree.ts` reads `terminal`, `mod` and `props`; `modBlock(id, mod,
+props)` writes one.
+
+## 3. The `doriterm.` namespace
+
+Every Doriterm panel is named `doriterm.<name>`. herdr-app's panels have bare names, so a Doriterm kind can never take
+one of theirs, and a client can tell a Doriterm panel from someone else's by its name alone.
+
+| Kind | Props | Draws | Opened from |
+|---|---|---|---|
+| `doriterm.devices` | none | every machine (hc's `connected`, `connecting`, `needs_login`, `unreachable`) and every paired device, one action each | sidebar Devices, palette Open Devices, phone Devices tab, `dt.devices.show()` |
+| `doriterm.file` | `{ path, on? }` | a read-only text file | a file path a terminal prints (Settings, Links, File paths) |
+| `doriterm.image` | `{ path, on? }` | an image, by extension | as above |
+| `doriterm.pdf` | `{ path, on? }` | a PDF | as above |
+| `doriterm.browser` | `{ url }` | a web page; in the desktop app a view in its own session, in a browser tab an Open in new tab offer | a web link (Settings, Links, Web links: Browser pane, desktop app only) |
+
+- `path` is absolute or starts with `~/` (that machine's home); `on` is the machine (hc's name for it), absent for the
+  document's own machine. A viewer reads the file there through `machine.exec`, with the byte script shared with the
+  host's MCP `file_read_bytes` (`packages/protocol/src/file-bytes.ts`), and stops at about 8 MB.
+- `url` is http or https only; the desktop shell refuses anything else (`apps/desktop/src/shared/browser.ts`). The
+  pane writes the address back to `props.url` as the page navigates, so a reload or another device reopens it there.
+- One tab per target: opening a panel whose kind and target (`path` and `on`, or `url`) are already shown selects
+  that tab instead of adding another (`samePanelTarget`, `apps/web/src/workspace/layout-model.ts`).
+
+Where they are drawn: `apps/web/src/workspace/pane-slot.tsx` routes each kind; writes go through
+`apps/web/src/workspace/use-panels.ts` (`openPanel`, `closePanel`, `setPanelProps`).
+
+### Versioning
+
+There is no version field. Props change only by adding optional fields; a field never changes meaning or type. A
+change that would break older clients takes a new kind name (`doriterm.file2`), and the old kind keeps working until
+no supported client writes it. `setPanelProps` merges into the existing props and keeps every field it did not set,
+so a field written by a newer client survives an older one's edit.
+
+### What each client does
+
+| Client | `doriterm.*` panel it knows | `doriterm.*` panel it does not know | Other unknown mod |
+|---|---|---|---|
+| Doriterm web and desktop | draws it | keeps the block; says "This version of Doriterm can't show the X panel. Update Doriterm, or open it on another device." with Close panel | says "herdr-app's X panel opens in herdr-app." with Close panel |
+| herdr-app (0.1.18) | none | draws "X did not load … Fix the files" in red (`src/window.rs`); leaves the block as written. A friendlier placeholder is herdrdev/herdr-app#1639 | its own mods |
+| herdr TUI (`herdr` 0.9.5) | does not read the `herdr-app` document at all | | |
+
+The browser pane is the one kind that draws differently by surface: a page from another site cannot be shown inside
+a web page, so in a browser tab it offers Open in new tab (design proposal, screen 3).
+
+## 4. Unknown panels: keep, say, never rewrite
+
+A client that meets a `mod` it cannot draw:
+
+1. Keeps the block, its `props` and every other field exactly as read. Edits to other tabs and panes write the
+   document as read with only their own change, so unknown fields survive them (`packages/protocol/src/layout/
+   document.test.ts`, the fixture with unknown fields).
+2. Draws a placeholder in the pane's place that names the panel and what to do, and offers Close panel.
+3. Removes the block only when the person presses Close panel (`closePanel`). It never drops, renames or "repairs" a
+   block on load.
+
+Covered by `apps/web/e2e/unknown-panel.e2e.ts`: an unknown `doriterm.*` block with props shows the update message and
+closes on request.
+
+## 5. Adding a panel kind
+
+1. **Name** it `doriterm.<name>`; check that no herdr-app default mod has that name.
+2. **Props**: write the schema in this page's table. Parse props where the pane reads them and treat anything that
+   does not fit as the unknown-panel case above. The current kinds check each field's type in `pane-slot.tsx`; a new
+   kind parses with a zod schema (zod is already a dependency of the web app).
+3. **Draw** it: a component under `apps/web/src/<name>/`, routed in `pane-slot.tsx`; state that must survive a reload
+   or reach another device goes through `setPanelProps`, never into component state alone.
+4. **Open** it: a call on the machines context or an action in `apps/web/src/keys/actions.ts` (it then appears in the
+   command palette), using `openPanel(mod, name, props)`.
+5. **Agents**: a `dt.<area>.show()` (or `open`) in the doriterm SDK (sisyphuslabs/doriterm-ultimate), going through
+   the workspace journal so `dt.workspace.undo()` takes it back, as `dt.devices.show()` does
+   (`scripts/src/devices.ts`). Every UI action has an SDK call.
+6. **Links**: if a kind of link should open in it, add the link kind and target in `apps/web/src/links/link-targets.ts`
+   and its row in Settings, Links; offer the target only where it works (`targetsFor`).
+7. **Capabilities**: anything it reads or runs happens through hc on the machine that owns it (`machine.exec`,
+   `file.read`), with its grants; never through the relay and never from the client's own machine by accident.
+8. **Tests**: unit tests for its props and model; an e2e that opens it from its entry point and from a document
+   another client wrote; the placeholder case is already covered for every unknown kind. A desktop-only kind gets a
+   desktop e2e on the packaged app (`apps/desktop/e2e/browser-pane.e2e.ts`).
+9. **Changelog** fragment and this page's table.
+
+## 6. Limits and next
+
+- **A remote machine's localhost in the browser pane.** The design's "via build-box" pane needs an hc capability that
+  forwards a port on the pane's machine, whose bytes the relay carries without knowing what they are. hc has none yet;
+  until then `localhost` in a browser pane is the computer running Doriterm.
+- **Props schemas in code.** The three current kinds check props field by field; moving them to one zod schema per
+  kind, shared with the SDK, is the next cleanup.
+- **Panels are built in, not plugins.** herdr-app's mods are local JavaScript files on the machine running the app,
+  found by name in its mods folder. Doriterm has no such loader: every panel ships in the app and is reviewed with it,
+  because a panel runs inside the app with its connection to every machine. A plugin model, if it comes, needs a
+  sandbox and a grant model first; the `doriterm.` namespace leaves room for one (`<vendor>.<name>`).
+- **herdr-app shows Doriterm panels as an error.** Tracked as herdrdev/herdr-app#1639: a "belongs to Doriterm"
+  placeholder for `doriterm.*`, keeping the block untouched.
