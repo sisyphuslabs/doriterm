@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## v0.1.29 - 2026-11-30
+
+### Terminal
+
+- A new terminal opened with nothing focused (the first tab, or New tab from the phone's Agents list) starts in your
+  home folder. It used to start wherever herdr-core happened to be started from, which could be `/tmp`, so files
+  saved there were lost on the next restart. (#3040)
+- The host's service on macOS and Linux runs from your home folder. (#3040)
+
+### Workspace
+
+- Hiding and showing the sidebar slides it with the terminals beside it, and the terminals resize once instead of on
+  every frame. (#3036)
+
+### Phone
+
+- Screens, Back and sheets move on iOS springs, and a release carries the speed of your finger. (#3036)
+- Swipe from the left edge of a terminal, a space or Settings to go back; the screen follows your finger and springs
+  back if you let go early. (#3036)
+- Drag a bottom sheet down by its title to dismiss it. (#3036)
+
 ## v0.1.28 - 2026-11-29
 
 ### Terminal
