@@ -20,7 +20,7 @@ const box = async (page: Page, selector: string) => {
   return found;
 };
 
-test("at 390, the approval banner keeps the top and the voice strip the bottom, both usable at once", async ({
+test("at 390, the approval banner sits under the output and the voice strip at the bottom, both usable at once (#3165)", async ({
   page,
 }) => {
   const name = `asks-${crypto.randomUUID().slice(0, 8)}`;
@@ -44,12 +44,12 @@ test("at 390, the approval banner keeps the top and the voice strip the bottom, 
 
   const top = await box(page, `[data-approval="${asking.address}"]`);
   const bottom = await box(page, "[data-voice-strip]");
-  const screen = await box(page, `[data-terminal="${asking.address}"]`);
+  const screen = await box(page, `[data-terminal-frame="${asking.address}"]`);
   const viewport = page.viewportSize();
   if (viewport === null) throw new Error("no viewport");
-  // No overlap: the banner ends above the strip, which ends at the screen's bottom edge.
+  // No overlap: the banner sits under the output and ends above the strip, which ends at the screen's bottom edge.
   expect(top.y + top.height).toBeLessThanOrEqual(bottom.y);
-  expect(top.y).toBeLessThan(screen.y + 24);
+  expect(top.y).toBeGreaterThanOrEqual(screen.y + screen.height - 1);
   expect(bottom.y + bottom.height).toBeGreaterThan(viewport.height - 80);
   expect(bottom.y + bottom.height).toBeLessThanOrEqual(viewport.height + 1);
 

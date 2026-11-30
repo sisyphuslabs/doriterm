@@ -7,9 +7,13 @@
 // permission: `1` allows, Esc or `4` (its No row) declines, and `x` stands for a person answering in the terminal before the status catches
 // up (the dialog goes, the status stays blocked). question: a row's number answers; `4` puts the cursor on "Type
 // something.", where pasted text and Enter answer. steps: two questions, then Claude Code's review, where `1` submits.
-// multi: numbers toggle boxes, → moves to the review, `1` submits.
+// multi: numbers toggle boxes, → moves to the review, `1` submits. codex: Codex's command approval (`app: codex`), where
+// `1`/`y`, `2`/`p` and `3`/Esc answer. keys: an omo agent blocked on `Continue? [Y/n]`, a prompt no card is drawn for.
+//
+// With `later` after the scenario it reports working and asks only once it reads `g`, so a view can be open and settled
+// first. Every SIGWINCH (the pty resized) is logged to <log>.winch as `<cols>x<rows>` (#3165).
 import { appendFileSync } from "node:fs";
-import { CLAUDE_PROMPT_SCREEN } from "../../../packages/protocol/src/testing/approval-screens.ts";
+import { CLAUDE_PROMPT_SCREEN, CODEX_PROMPT_SCREEN } from "../../../packages/protocol/src/testing/approval-screens.ts";
 import {
   CLAUDE_MULTI_SCREEN,
   CLAUDE_QUESTION_SCREEN,
@@ -19,8 +23,9 @@ import {
   CLAUDE_STEPS_SECOND_SCREEN,
 } from "../../../packages/protocol/src/testing/prompt-screens.ts";
 
-const [log, scenario = "permission"] = process.argv.slice(2);
-if (log === undefined) throw new Error("usage: fake-permission-agent.ts <log> [permission|question|steps|multi]");
+const [log, scenario = "permission", when] = process.argv.slice(2);
+if (log === undefined) throw new Error("usage: fake-permission-agent.ts <log> [scenario] [later]");
+process.on("SIGWINCH", () => appendFileSync(`${log}.winch`, `${process.stdout.columns}x${process.stdout.rows}\n`));
 
 const ESC = "\u001B";
 const RIGHT = `${ESC}[C`;
@@ -155,10 +160,41 @@ function multi(): Step {
   };
 }
 
-const SCENARIOS: Readonly<Record<string, () => Step>> = { permission, question, steps, multi };
+function codex(): Step {
+  const asked = CODEX_PROMPT_SCREEN.split("\n");
+  report("state=working:app=codex");
+  draw(asked);
+  report("state=blocked:kind=permission:app=codex");
+  const answered = (line: string) => {
+    draw([...asked.slice(0, 8), line, ""]);
+    report("state=idle:app=codex");
+  };
+  return (key) => {
+    if (key === "1" || key === "y") answered("✔ You approved codex to run touch probe-a.txt this time");
+    else if (key === "2" || key === "p") answered("✔ You approved codex to always run commands that start with touch");
+    else if (key === "3" || key === ESC) answered("✗ You canceled the request to run touch probe-a.txt");
+  };
+}
+
+function keys(): Step {
+  draw(["$ bun run deploy --env production", "✓ build    passed", "✓ tests    passed  128/128", "Continue? [Y/n] "]);
+  report("state=blocked:kind=permission:app=omo");
+  return (key) => {
+    if (key !== "\r") return;
+    process.stdout.write("\r\ncontinuing\r\n");
+    report("state=working:app=omo");
+  };
+}
+
+const SCENARIOS: Readonly<Record<string, () => Step>> = { permission, question, steps, multi, codex, keys };
 const start = SCENARIOS[scenario];
 if (start === undefined) throw new Error(`no scenario ${scenario}`);
-const step = start();
+let step: Step | null = null;
+if (when === "later") {
+  const app = scenario === "codex" ? "codex" : scenario === "keys" ? "omo" : "claude-code";
+  report(`state=working:app=${app}`);
+  process.stdout.write("working…\r\n");
+} else step = start();
 
 process.stdin.setRawMode(true);
 // oxlint-disable-next-line no-control-regex -- escape sequences are exactly what is split out
@@ -166,6 +202,7 @@ const KEYSTROKE = /\u001B\[[\d;]*[A-Za-z~]|\u001B|[\s\S]/gu;
 process.stdin.on("data", (bytes: Buffer) => {
   for (const key of bytes.toString("utf8").match(KEYSTROKE) ?? []) {
     appendFileSync(log, `${JSON.stringify(key)}\n`);
-    step(key);
+    if (step !== null) step(key);
+    else if (key === "g") step = start();
   }
 });

@@ -95,7 +95,7 @@ test.describe("phone", () => {
       await agentRow(page, "asker-below", false).click({ timeout: 20_000 });
       await expect(strip(page)).toBeVisible({ timeout: 15_000 });
       const card = await strip(page).boundingBox();
-      const output = await page.locator(`[data-terminal="${address}"]`).boundingBox();
+      const output = await page.locator(`[data-terminal-frame="${address}"]`).boundingBox();
       const bar = await keysBar(page).boundingBox();
       if (card === null || output === null || bar === null) throw new Error("strip, output or key bar not laid out");
       expect(card.y).toBeGreaterThanOrEqual(output.y + output.height - 1);

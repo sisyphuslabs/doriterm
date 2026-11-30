@@ -1,4 +1,5 @@
 import type { HcConnection } from "@doriface/client";
+import type { ReactNode } from "react";
 import type { TerminalEnd } from "./terminal-end.ts";
 import type { TerminalPort } from "./terminal-port.ts";
 
@@ -49,4 +50,9 @@ export interface TerminalViewProps {
   readonly onEnded?: () => void;
   /** A CSS length the jump-to-bottom button keeps above the terminal's bottom, for controls floating over it. */
   readonly jumpClearance?: string;
+  /**
+   * Laid out under the output inside the pane (a phone's answer to a waiting agent, #3165): the grid keeps the whole
+   * pane's size while it is there, so it never resizes the pty (grid-frame.tsx).
+   */
+  readonly below?: ReactNode;
 }
