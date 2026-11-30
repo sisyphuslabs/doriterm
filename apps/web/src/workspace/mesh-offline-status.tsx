@@ -1,7 +1,9 @@
 import type { MeshUplink } from "@doriface/protocol";
-import { INDICATOR_MIN_MS, type ShowTiming, StatusBarItem, useShownAfter } from "@doriface/ui";
+import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, useShownAfter } from "@doriface/ui";
 import { CloudOff } from "lucide-react";
+import type { MeshRecovery } from "./mesh-recovery.ts";
 import { formatAge } from "./model.ts";
+import { RetryButton } from "./retry-button.tsx";
 
 /**
  * How long the uplink may be redialing before the bar says so: a stable uplink the relay ends redials within a second
@@ -33,13 +35,24 @@ export function meshOfflineDetail(uplink: MeshUplink, now: number): string {
  * Takes Connected's place while this machine's host is out of the mesh (#2378): this page reaches the host, but no other
  * device does, so Connected would say a state the mesh does not share.
  */
-export function MeshOfflineStatus({ uplink }: { readonly uplink: MeshUplink }) {
-  const detail = meshOfflineDetail(uplink, Date.now());
+export function MeshOfflineStatus({ uplink, recovery }: { readonly uplink: MeshUplink; readonly recovery: MeshRecovery }) {
+  const failed = recovery.failure === null ? "" : ` Restarting it failed: ${recovery.failure}`;
+  const detail = `${meshOfflineDetail(uplink, Date.now())}${failed}`;
+  const restarting = recovery.step === "restarting";
   return (
-    <span role="status" data-mesh-offline={uplink.state} className="flex min-w-0" title={detail}>
-      <StatusBarItem icon={<CloudOff aria-hidden />}>
-        <span className="text-foreground">Mesh offline</span>
+    <span
+      role="status"
+      data-mesh-offline={uplink.state}
+      data-mesh-recovery={recovery.step}
+      className="flex min-w-0 items-center gap-2"
+      title={detail}
+    >
+      <StatusBarItem icon={restarting ? <Spinner /> : <CloudOff aria-hidden />}>
+        <span className="text-foreground">
+          {restarting ? "Mesh offline · restarting this computer's host" : "Mesh offline"}
+        </span>
       </StatusBarItem>
+      {recovery.step === "retry" ? <RetryButton size="sm" onRetry={recovery.retry} /> : null}
     </span>
   );
 }

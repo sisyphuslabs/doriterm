@@ -49,6 +49,8 @@ export interface IpcReplySender extends IpcSender {
 export interface IpcDeps extends PasteInviteDeps {
   readonly origin: string;
   readonly startLocalHost: () => Promise<LocalHostEndpoint>;
+  /** Ends the local host; the page's retry starts the next one. */
+  readonly restartLocalHost: () => Promise<void>;
   /** This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. */
   readonly pairOffer: (request: PairOfferRequest) => Promise<PairOfferAnswer>;
   /** Every device this computer has stored, and revoking one of them from here. */
@@ -91,6 +93,7 @@ export interface IpcHandlers {
   /** A link a terminal printed: any host, but only http, https and mailto (`terminalLinkTarget`). */
   openLink(event: IpcSender, candidate: unknown): Promise<boolean>;
   startLocalHost(event: IpcSender): Promise<LocalHostEndpoint | LocalHostStartFailed>;
+  restartLocalHost(event: IpcSender): Promise<void>;
   /**
    * This computer's pairing offer; anything but the two known requests is refused rather than guessed at. `open`
    * replaces a pending offer and `state` reads it.
@@ -184,6 +187,10 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
         if (error instanceof LocalHostStartError) return { failure: error.failure };
         throw error;
       }
+    },
+    async restartLocalHost(event) {
+      assertAppFrame(event, deps.origin);
+      await deps.restartLocalHost();
     },
     async pairOffer(event, candidate) {
       assertAppFrame(event, deps.origin);

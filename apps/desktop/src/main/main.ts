@@ -299,6 +299,7 @@ function ready(): void {
   registerIpc({
     origin,
     startLocalHost: () => localHost.start(),
+    restartLocalHost: () => localHost.stop(),
     pairOffer: async (request) => {
       try {
         return await requestPairOffer(await localHost.start(), request);

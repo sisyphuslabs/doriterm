@@ -8,6 +8,8 @@ export const Channel = {
   /** A link a terminal printed, opened in the system browser (http, https, mailto). */
   openLink: "doriface:open-link",
   startLocalHost: "doriface:start-local-host",
+  /** Renderer to main: end this computer's doriface-host; the page's next retry starts a new one (#2378). */
+  restartLocalHost: "doriface:restart-local-host",
   setWindowBackground: "doriface:set-window-background",
   closeWindow: "doriface:close-window",
   /** Renderer to main: whether Keep running in the background is on (#1500). */
@@ -408,6 +410,11 @@ export interface DorifaceBridge {
   openLink(url: string): Promise<boolean>;
   /** Starts (or reuses) doriface-host + hc on this machine; resolves with why it did not start otherwise. */
   startLocalHost(): Promise<LocalHostEndpoint | LocalHostStartFailed>;
+  /**
+   * Ends this computer's doriface-host once it has exited: the page's link to it drops, and its retry starts a new host
+   * and reattaches (#515), so a host the mesh cannot reach gets a fresh uplink (#2378).
+   */
+  restartLocalHost(): Promise<void>;
   /**
    * This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. Never throws; a host that
    * cannot answer is an `unavailable` answer.

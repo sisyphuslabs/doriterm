@@ -80,6 +80,9 @@ const bridge: DorifaceBridge = {
     if (!isLocalHostEndpoint(answer)) throw new Error("the main process returned no local host endpoint");
     return { url: answer.url, token: answer.token };
   },
+  async restartLocalHost() {
+    await ipcRenderer.invoke(Channel.restartLocalHost);
+  },
   async pairOffer(request) {
     const answer: unknown = await ipcRenderer.invoke(Channel.pairOffer, request);
     if (!isPairOfferAnswer(answer)) throw new Error("the main process returned no pairing offer");

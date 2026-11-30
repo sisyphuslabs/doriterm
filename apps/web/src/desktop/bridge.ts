@@ -65,6 +65,8 @@ function failureOf(value: unknown): HostStartFailure | undefined {
 
 export interface DesktopBridge {
   startLocalHost(): Promise<LocalHostEndpoint>;
+  /** Ends this computer's host, so the page's retry starts a new one (#2378); absent from a shell that predates it. */
+  readonly restartLocalHost?: () => Promise<void>;
 }
 
 /** What one forward capability answers: the URL the page dials, or why the shell will not forward (#449). */
@@ -245,7 +247,11 @@ export function desktopBridge(scope: object = globalThis): DesktopBridge | null 
   if (typeof bridge !== "object" || bridge === null) return null;
   const start: unknown = Reflect.get(bridge, "startLocalHost");
   if (typeof start !== "function") return null;
+  const restart: unknown = Reflect.get(bridge, "restartLocalHost");
   return {
+    ...(typeof restart === "function"
+      ? { restartLocalHost: async () => void (await Reflect.apply(restart, bridge, [])) }
+      : {}),
     startLocalHost: async () => {
       const answer: unknown = await Reflect.apply(start, bridge, []);
       const failure = failureOf(answer);

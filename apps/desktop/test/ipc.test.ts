@@ -33,6 +33,7 @@ const setup = (
   const opened: string[] = [];
   const painted: string[] = [];
   let starts = 0;
+  let restarts = 0;
   let closes = 0;
   const pairs: PairOfferRequest[] = [];
   const revokes: string[] = [];
@@ -60,6 +61,9 @@ const setup = (
     startLocalHost: async () => {
       starts += 1;
       return start();
+    },
+    restartLocalHost: async () => {
+      restarts += 1;
     },
     pairOffer: async (request) => {
       pairs.push(request);
@@ -121,6 +125,7 @@ const setup = (
     targets,
     background,
     starts: () => starts,
+    restarts: () => restarts,
     closes: () => closes,
     chooses: () => chooses,
     installs: () => installs,
@@ -148,6 +153,7 @@ describe("IPC sender gate", () => {
         expect(handlers.openExternal(event, "https://github.com/")).rejects.toThrow("refused IPC"),
         expect(handlers.openLink(event, "https://example.com/")).rejects.toThrow("refused IPC"),
         expect(handlers.startLocalHost(event)).rejects.toThrow("refused IPC"),
+        expect(handlers.restartLocalHost(event)).rejects.toThrow("refused IPC"),
         expect(handlers.pairOffer(event, "open")).rejects.toThrow("refused IPC"),
         expect(handlers.pairedDevices(event)).rejects.toThrow("refused IPC"),
         expect(handlers.mcp(event, "on")).rejects.toThrow("refused IPC"),
@@ -265,6 +271,13 @@ describe("IPC sender gate", () => {
     const { handlers, starts } = setup();
     expect(await handlers.startLocalHost(app)).toBe(endpoint);
     expect(starts()).toBe(1);
+  });
+
+  test("the app origin can restart the local host, which ends it for the page's retry to start again (#2378)", async () => {
+    const { handlers, restarts, starts } = setup();
+    await handlers.restartLocalHost(app);
+    expect(restarts()).toBe(1);
+    expect(starts()).toBe(0);
   });
 
   test("a host that did not start answers with its failure as a value; any other error still rejects", async () => {

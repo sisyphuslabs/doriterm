@@ -3,6 +3,7 @@ import type { HcConnection } from "@doriface/client";
 import { Button, Kbd, StatusBar, StatusBarItem } from "@doriface/ui";
 import { Monitor } from "lucide-react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
+import { desktopBridge } from "../desktop/bridge.ts";
 import { useMeshUplink } from "../mesh/use-mesh-uplink.ts";
 import { useMachineLine } from "../terminal/use-machine-line.ts";
 import { agentStatus, nextNeedingYou } from "./attention.ts";
@@ -11,6 +12,10 @@ import { HistoryGapStatus } from "./history-gap-status.tsx";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { MachineDownHelp } from "./machine-down.tsx";
 import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
+import { useMeshRecovery } from "./mesh-recovery.ts";
+
+/** The desktop shell's restart of this computer's host, read once: absent in a browser and in an older shell. */
+const restartThisHost = desktopBridge()?.restartLocalHost;
 import {
   ConnectedStatus,
   ConnectionPathItem,
@@ -49,7 +54,9 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
   // The focused terminal's machine past its grace: the bar says so, never the page's own Connected beside its name.
   const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
   const away = useMachineLine(connection, watched ?? "", watched !== null);
-  const meshOffline = useMeshOffline(useMeshUplink(connection));
+  const uplink = useMeshUplink(connection);
+  const meshOffline = useMeshOffline(uplink);
+  const recovery = useMeshRecovery(uplink, meshOffline !== null && !reconnecting, restartThisHost);
   return (
     <StatusBar
       start={
@@ -103,7 +110,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
           {away !== null || offline !== undefined ? null : meshOffline === null || reconnecting ? (
             <ConnectedStatus />
           ) : (
-            <MeshOfflineStatus uplink={meshOffline} />
+            <MeshOfflineStatus uplink={meshOffline} recovery={recovery} />
           )}
           {reconnecting ? null : <HistoryGapStatus address={focusedAddress} />}
           <ConnectionPathItem />
