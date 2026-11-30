@@ -77,9 +77,9 @@ function Row({
       <span className="flex min-w-0 flex-col">
         <span className="truncate text-base font-medium text-foreground">{name}</span>
         <span className="truncate text-sm text-muted-foreground">{subline}</span>
-        <span className="mt-1.5 flex min-w-0 items-center gap-2 @xl/hub:hidden">
+        <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @xl/hub:hidden">
           {chip}
-          <span className="truncate text-sm text-muted-foreground">{detail}</span>
+          <span className="text-sm text-muted-foreground">{detail}</span>
         </span>
       </span>
       <span className="hidden truncate text-sm text-muted-foreground @xl/hub:block">{detail}</span>
