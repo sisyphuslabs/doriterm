@@ -1,17 +1,19 @@
 import { IconButton, Input } from "@doriface/ui";
-import { Search, X } from "lucide-react";
+import { Command, Search, X } from "lucide-react";
 import { useId, useRef } from "react";
 
 export interface PhoneJumpFieldProps {
   readonly query: string;
   readonly onQuery: (query: string) => void;
+  /** Opens the command palette, from the field's end while it is empty. */
+  readonly onPalette: () => void;
 }
 
 /**
  * The phone list's search, in place: what is typed narrows the agents below it, as the desktop sidebar's filter does,
- * with no sheet over the list. The text is at least 16 px so iOS does not zoom on focus; Escape clears, then lets go of focus.
+ * with no sheet over the list; its end holds the palette while empty and a clear button once typed in. The text is at least 16 px so iOS does not zoom on focus; Escape clears, then lets go of focus.
  */
-export function PhoneJumpField({ query, onQuery }: PhoneJumpFieldProps) {
+export function PhoneJumpField({ query, onQuery, onPalette }: PhoneJumpFieldProps) {
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
   return (
@@ -43,7 +45,15 @@ export function PhoneJumpField({ query, onQuery }: PhoneJumpFieldProps) {
         }}
         className="h-11 rounded-full border-transparent bg-selected pr-12 pl-10 text-base [&::-webkit-search-cancel-button]:hidden"
       />
-      {query === "" ? null : (
+      {query === "" ? (
+        <IconButton
+          label="Command palette"
+          icon={<Command />}
+          size="md"
+          className="absolute top-1/2 right-0.5 -translate-y-1/2 rounded-full"
+          onClick={onPalette}
+        />
+      ) : (
         <IconButton
           label="Clear search"
           icon={<X />}

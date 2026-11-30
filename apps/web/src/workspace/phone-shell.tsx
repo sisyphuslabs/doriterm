@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
-import { Command, Monitor, Plus } from "lucide-react";
+import { Monitor, Plus } from "lucide-react";
 import { PhoneSettingsButton } from "./phone-tab-bar.tsx";
 import { useRef, useState } from "react";
 import { PhoneJumpField } from "./phone-jump-field.tsx";
@@ -150,13 +150,6 @@ export function PhoneShell(props: PhoneShellProps) {
         >
           <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">{PHONE_TITLE[section]}</h1>
           <IconButton
-            label="Command palette"
-            icon={<Command />}
-            size="md"
-            className="rounded-full bg-selected"
-            onClick={onPalette}
-          />
-          <IconButton
             label={NEW_TAB.label}
             icon={<Plus />}
             size="md"
@@ -180,8 +173,8 @@ export function PhoneShell(props: PhoneShellProps) {
                 </RovingLists>
               ) : machines.terminalsLoaded ? (
                 <>
-                  {/* The jump field is always at the top (P1) and searches the list in place; the palette is in the header. */}
-                  <PhoneJumpField query={query} onQuery={setQuery} />
+                  {/* The jump field is always at the top (P1) and searches the list in place; the palette is at its end. */}
+                  <PhoneJumpField query={query} onQuery={setQuery} onPalette={onPalette} />
                   {empty ? (
                     <PhoneEmpty
                       host={connection.hello.core.name}
