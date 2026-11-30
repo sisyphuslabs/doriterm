@@ -11,16 +11,17 @@ export {
   readFilesState,
   readSessionsState,
   readViewerState,
+  statusOf,
 } from "./state.ts";
 export type {
   BrowserState,
   ChangesFile,
   ChangesState,
   ChangesSummary,
+  ChangeStatus,
   DevicesState,
   FilesEntry,
   FilesState,
-  GitLetter,
   PaletteState,
   PanelStateOf,
   SessionsState,

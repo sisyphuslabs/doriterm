@@ -1,6 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { panelKindOfMod, viewerAsOfMod } from "./kinds.ts";
-import { readBrowserState, readChangesState, readFilesState, readViewerState } from "./state.ts";
+import { readBrowserState, readChangesState, readFilesState, readViewerState, statusOf } from "./state.ts";
+
+describe("statusOf", () => {
+  test.each([
+    ["??", "?"],
+    ["UU", "U"],
+    ["AA", "U"],
+    ["DD", "U"],
+    ["R ", "R"],
+    ["A ", "A"],
+    [" D", "D"],
+    [" M", "M"],
+    ["MM", "M"],
+  ])("porcelain %p reads as %p", (code, status) => {
+    expect(statusOf(code)).toBe(status);
+  });
+});
 
 describe("panel kinds", () => {
   test("shipped mods keep their kinds and unknown mods are no panel", () => {

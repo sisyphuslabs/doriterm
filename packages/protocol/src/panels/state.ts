@@ -1,33 +1,43 @@
 import { isJsonObject, type JsonObject, type JsonValue } from "../json.ts";
 
 /** The machine that owns a panel's resource; absent means the machine whose document holds the panel. */
-export interface Target {
+export type Target = {
   readonly on?: string;
+};
+
+export type ChangeStatus = "M" | "A" | "D" | "R" | "U" | "?";
+
+/** A path's status from its two-letter `git status --porcelain` code, as the Changes panel and the file tree mark it. */
+export function statusOf(code: string): ChangeStatus {
+  if (code === "??") return "?";
+  if (code.includes("U") || code === "AA" || code === "DD") return "U";
+  if (code.includes("R")) return "R";
+  if (code.includes("A")) return "A";
+  if (code.includes("D")) return "D";
+  return "M";
 }
 
-export type GitLetter = "M" | "A" | "D" | "R" | "U" | "?";
-
-export interface FilesState extends Target {
+export type FilesState = Target & {
   /** Absolute or `~/…`, on `on`. */
   readonly folder: string;
   /** Folders shown open, relative to `folder`. */
   readonly expanded?: readonly string[];
   readonly selected?: readonly string[];
   readonly filter?: string;
-}
+};
 
-export interface FilesEntry {
+export type FilesEntry = {
   readonly path: string;
   readonly name: string;
   readonly type: "dir" | "file" | "link";
   readonly size?: number;
-  readonly git?: GitLetter;
-}
+  readonly git?: ChangeStatus;
+};
 
 /** herdr-app's bounds for a file tree: a result past either carries `limited: true` and says so. */
 export const FILES_LIMITS = { perFolder: 500, total: 5000 } as const;
 
-export interface ChangesState extends Target {
+export type ChangesState = Target & {
   readonly folder: string;
   /** The file whose diff the pane shows. */
   readonly path?: string;
@@ -36,26 +46,28 @@ export interface ChangesState extends Target {
   readonly since?: string;
   /** The commit message being typed, so a reload or another device keeps it. */
   readonly draft?: string;
-}
+};
 
-export interface ChangesFile {
+export type ChangesFile = {
   readonly path: string;
-  readonly status: GitLetter;
+  readonly status: ChangeStatus;
   readonly added: number;
   readonly removed: number;
-}
+};
 
-export interface ChangesSummary {
+export type ChangesSummary = {
   readonly branch: string;
   readonly ahead: number;
   readonly behind: number;
   readonly files: readonly ChangesFile[];
-}
+  /** The work tree's top folder (`git rev-parse --show-toplevel`); paths in `files` are relative to it. */
+  readonly root?: string;
+};
 
 export type ViewerZoom = number | "fit" | "actual";
 export type ViewerScroll = { readonly line: number } | { readonly x: number; readonly y: number };
 
-export interface ViewerState extends Target {
+export type ViewerState = Target & {
   readonly path: string;
   readonly zoom?: ViewerZoom;
   readonly scroll?: ViewerScroll;
@@ -63,28 +75,28 @@ export interface ViewerState extends Target {
   readonly page?: number;
   readonly wrap?: boolean;
   readonly rotate?: 0 | 90 | 180 | 270;
-}
+};
 
-export interface BrowserState {
+export type BrowserState = {
   /** http or https only. */
   readonly url: string;
   /** The machine whose localhost the page reaches through an hc forward; absent means this computer. */
   readonly via?: string;
   readonly zoom?: number;
-}
+};
 
 export type DevicesState = Readonly<Record<string, never>>;
 
-export interface SessionsState extends Target {
+export type SessionsState = Target & {
   readonly selected?: readonly string[];
-}
+};
 
 /** The palette is an overlay: this state lives in the device's memory and is never written to a document. */
-export interface PaletteState {
+export type PaletteState = {
   readonly query: string;
-}
+};
 
-export interface PanelStateOf {
+export type PanelStateOf = {
   readonly files: FilesState;
   readonly changes: ChangesState;
   readonly browser: BrowserState;
@@ -92,7 +104,7 @@ export interface PanelStateOf {
   readonly devices: DevicesState;
   readonly palette: PaletteState;
   readonly sessions: SessionsState;
-}
+};
 
 const text = (props: JsonObject, key: string): string | undefined => {
   const value = props[key];

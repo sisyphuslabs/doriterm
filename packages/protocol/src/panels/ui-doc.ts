@@ -19,22 +19,22 @@ export type Actor =
   | { readonly kind: "agent"; readonly terminal: string };
 
 /** One space's inspector column. Its width is per device and is not here. */
-export interface InspectorState {
+export type InspectorState = {
   readonly open: boolean;
   readonly tab: InspectorTab;
   readonly files?: FilesState;
   readonly changes?: ChangesState;
-}
+};
 
 export const DEFAULT_INSPECTOR: InspectorState = { open: false, tab: "files" };
 
-export interface UiDoc {
+export type UiDoc = {
   /** The document as read, every field kept, so a write changes only what it names. */
   readonly raw: JsonObject;
   readonly inspector: Readonly<Record<string, InspectorState>>;
   /** Which actor drives a panel, by panel address (the pane header's agent chip). */
   readonly holds: Readonly<Record<string, Actor>>;
-}
+};
 
 const isTab = (value: JsonValue | undefined): value is InspectorTab => INSPECTOR_TABS.some((tab) => tab === value);
 

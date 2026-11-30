@@ -37,7 +37,7 @@ const KIND_OF_TAB: Readonly<Record<InspectorTab, PanelKind>> = {
 
 /** Prop names whose change has its own event; any other change of a panel's props is `updated`. */
 const PROP_EVENTS: Readonly<Partial<Record<PanelKind, Readonly<Record<string, string>>>>> = {
-  viewer: { zoom: "zoomed", scroll: "scrolled", page: "paged" },
+  viewer: { zoom: "zoomed", scroll: "scrolled", page: "paged", rotate: "rotated" },
   browser: { url: "navigated" },
   files: { selected: "selected" },
 };

@@ -36,15 +36,16 @@ describe("panel events between two document versions", () => {
 
   test("a prop change is named by its own event, anything else is updated", () => {
     const before = docs([viewer({ path: "~/a.pdf", page: 1 })]);
-    const after = docs([viewer({ path: "~/a.pdf", page: 2, zoom: 2, extra: true })]);
+    const after = docs([viewer({ path: "~/a.pdf", page: 2, zoom: 2, rotate: 90, extra: true })]);
     expect(types(before, after)).toEqual([
       "panel.viewer.paged local/tb1/p2",
       "panel.viewer.zoomed local/tb1/p2",
+      "panel.viewer.rotated local/tb1/p2",
       "panel.viewer.updated local/tb1/p2",
     ]);
     const event = panelEventsBetween("local", before, after, agent)[0];
     expect(event?.actor).toEqual(agent);
-    expect(event?.state).toEqual({ path: "~/a.pdf", page: 2, zoom: 2, extra: true });
+    expect(event?.state).toEqual({ path: "~/a.pdf", page: 2, zoom: 2, rotate: 90, extra: true });
   });
 
   test("the inspector opens, switches tab and is held like a pane", () => {
