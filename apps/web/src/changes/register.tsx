@@ -7,7 +7,7 @@ function tabContext(ctx: InspectorContext): ChangesTabContext {
   return {
     connection: ctx.connection,
     on: ctx.machine === LOCAL_MACHINE ? null : ctx.machine,
-    folder: ctx.folder,
+    folder: ctx.folder ?? (changes?.folder === undefined || changes.folder === "" ? null : changes.folder),
     draft: changes?.draft ?? "",
     selected: changes?.path ?? null,
     openPanel: ctx.openPanel,
