@@ -48,12 +48,28 @@ export const BEZIER_TOLERANCE = 0.03;
 const along = (p1: number, p2: number, t: number): number =>
   3 * p1 * t * (1 - t) ** 2 + 3 * p2 * t * t * (1 - t) + t ** 3;
 
-/** Where a cubic-bezier timing function stands at progress `x`, as CSS evaluates it. */
+const slopeAlong = (p1: number, p2: number, t: number): number =>
+  3 * p1 * (1 - t) ** 2 + 6 * (p2 - p1) * t * (1 - t) + 3 * (1 - p2) * t * t;
+
+/**
+ * Where a cubic-bezier timing function stands at progress `x`, as CSS evaluates it: the curve's parameter for `x` by
+ * Newton's method, as browsers solve it, halving the interval instead where the slope is too flat to step on. A
+ * release's spring is fitted by evaluating this some hundred thousand times, so it has to take a few steps, not 24.
+ */
 export function bezierAt([x1, y1, x2, y2]: Bezier, x: number): number {
+  let t = x;
+  for (let step = 0; step < 8; step++) {
+    const off = along(x1, x2, t) - x;
+    if (Math.abs(off) < 1e-7) return along(y1, y2, t);
+    const slope = slopeAlong(x1, x2, t);
+    if (Math.abs(slope) < 1e-6) break;
+    t -= off / slope;
+    if (t < 0 || t > 1) break;
+  }
   let low = 0;
   let high = 1;
   for (let step = 0; step < 24; step++) {
-    const t = (low + high) / 2;
+    t = (low + high) / 2;
     if (along(x1, x2, t) < x) low = t;
     else high = t;
   }

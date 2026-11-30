@@ -15,6 +15,30 @@ const GIVE = { response: 0.45, dampingFraction: 0.9 };
 const samples = (spring: typeof CRITICAL, velocity = 0): number[] =>
   Array.from({ length: 1001 }, (_, i) => springAt(spring, i / 1000, velocity));
 
+test("a timing curve is read where CSS reads it, steep and flat curves included", () => {
+  const along = (p1: number, p2: number, t: number): number =>
+    3 * p1 * t * (1 - t) ** 2 + 3 * p2 * t * t * (1 - t) + t ** 3;
+  const byHalving = ([x1, y1, x2, y2]: readonly number[], x: number): number => {
+    let [low, high] = [0, 1];
+    for (let step = 0; step < 60; step++) {
+      const t = (low + high) / 2;
+      if (along(x1 ?? 0, x2 ?? 0, t) < x) low = t;
+      else high = t;
+    }
+    return along(y1 ?? 0, y2 ?? 0, (low + high) / 2);
+  };
+  const curves = [
+    [0.29, 0.483, 0.029, 1],
+    [0.161, 0.981, 0.332, 1],
+    [1, 0, 0, 1],
+    [0, 1, 1, 0],
+    [0.42, 0, 1, 1],
+    [0.99, 0.01, 0.99, 0.01],
+  ] as const;
+  for (const curve of curves)
+    for (let i = 0; i <= 100; i++) expect(bezierAt(curve, i / 100)).toBeCloseTo(byHalving(curve, i / 100), 5);
+});
+
 test("a spring starts at 0 and comes to rest at 1", () => {
   for (const spring of [CRITICAL, GIVE]) {
     expect(springAt(spring, 0)).toBeCloseTo(0, 10);
