@@ -60,12 +60,13 @@ test("the apex and www serve the landing and staging.doriterm.com its staging co
   expect(wrangler.env.staging.routes).toEqual([{ pattern: "staging.doriterm.com", custom_domain: true, zone_id }]);
 });
 
-// #3043: the uptime check reads /healthz, which must be the Worker's answer, not an asset or a 404.
-test("/healthz runs the Worker before any asset, on production and staging", () => {
+// #3043: the uptime check reads /healthz, which must be the Worker's answer, not an asset or a 404. #3098: the pages run
+// it first too, so their HTML goes gzipped; the rest of the assets (hashed, already compressed) do not.
+test("/healthz and the pages run the Worker before the assets, on production and staging", () => {
   expect(wrangler.main).toBe("src/worker.ts");
   for (const assets of [wrangler.assets, wrangler.env.staging.assets]) {
     expect(assets.binding).toBe("ASSETS");
-    expect(assets.run_worker_first).toEqual(["/healthz"]);
+    expect(assets.run_worker_first).toEqual(["/healthz", "/", "/docs/*"]);
   }
 });
 
