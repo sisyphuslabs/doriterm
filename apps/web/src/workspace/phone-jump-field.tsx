@@ -9,7 +9,7 @@ export interface PhoneJumpFieldProps {
 
 /**
  * The phone list's search, in place: what is typed narrows the agents below it, as the desktop sidebar's filter does,
- * with no sheet over the list. The text is 16 px so iOS does not zoom on focus; Escape clears, then lets go of focus.
+ * with no sheet over the list. The text is at least 16 px so iOS does not zoom on focus; Escape clears, then lets go of focus.
  */
 export function PhoneJumpField({ query, onQuery }: PhoneJumpFieldProps) {
   const field = useRef<HTMLInputElement>(null);
