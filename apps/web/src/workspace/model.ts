@@ -113,7 +113,8 @@ function laneName(terminal: Terminal): string | undefined {
     return undefined;
   const renamed = terminal.labels[TITLE_LABEL];
   if (renamed !== undefined && renamed !== "") return renamed;
-  const given = terminal.name === undefined || terminal.name === null || isHandle(terminal.name) ? undefined : terminal.name;
+  const given =
+    terminal.name === undefined || terminal.name === null || isHandle(terminal.name) ? undefined : terminal.name;
   return given === undefined || given === null || given === "" ? undefined : given;
 }
 
