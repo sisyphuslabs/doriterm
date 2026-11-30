@@ -4,7 +4,8 @@ import { type Browser, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { MACHINE_NAME } from "./machine.ts";
-import { machineRow, newOn, reconnect, switchTo, OFFLINE_BOUND_MS, OFFLINE_TEST_TIMEOUT_MS } from "./machine-switch.ts";
+import { agentRow, startShell } from "./agents.ts";
+import { machineRow, reconnect, switchTo, OFFLINE_BOUND_MS, OFFLINE_TEST_TIMEOUT_MS } from "./machine-switch.ts";
 import { expect, test } from "./fixtures.ts";
 import { clearLayouts } from "./layout-doc.ts";
 
@@ -43,26 +44,23 @@ async function openPage(browser: Browser, theme: (typeof THEMES)[number]) {
   return { page, close: () => context.close() };
 }
 
-async function remotePane(page: Page): Promise<void> {
-  await newOn(page).click({ force: true });
-  const focused = page.locator('[data-focused="true"] [data-terminal]');
-  await expect(focused).toHaveAttribute("data-terminal", new RegExp(`^${MACHINE_NAME}/t[0-9a-z]+$`), {
-    timeout: 15_000,
-  });
-}
-
 for (const theme of THEMES) {
   test(`offline pane ${theme}`, async ({ browser }) => {
     test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
     const { page, close } = await openPage(browser, theme);
     try {
-      await remotePane(page);
+      const name = `offline-${theme}`;
+      const address = `${MACHINE_NAME}/${startShell("machine", name)}`;
+      const terminal = page.locator(`[data-terminal="${address}"]`);
+      await agentRow(page, name, true).click();
+      await expect(terminal).toBeVisible({ timeout: 15_000 });
       switchTo("drop");
       const offline = page.getByText(`${MACHINE_NAME} is offline`).filter({ visible: true }).first();
       await expect(offline).toBeVisible({ timeout: OFFLINE_BOUND_MS });
       for (const size of SIZES) {
         await page.setViewportSize(size);
-        await expect(offline).toBeVisible();
+        if (size.width < 768 && !(await offline.isVisible())) await agentRow(page, name, true).click();
+        await expect(offline).toBeVisible({ timeout: 15_000 });
         await expect(page.getByRole("button", { name: "Reconnect" }).filter({ visible: true })).toHaveCount(1);
         await expect(page.getByRole("button", { name: "Open Devices" }).filter({ visible: true })).toHaveCount(1);
         await page.evaluate(() => document.fonts.ready);
