@@ -34,7 +34,20 @@ export async function openBrowserMcp(settings: ConnectionSettings, signal: Abort
   }
 }
 
-/** This one-shot probe issues one request at a time. It never evaluates or calls a tool supplied by the host. */
+/** The host's one MCP tool (apps/host/src/mcp/one-tool.ts): hc's own words in `args`, `{ exitCode, stdout, stderr }` back. */
+const HOST_TOOL = "doriterm";
+
+/** The addresses in `hc ls --json` output; anything else is not a terminal list. */
+function terminalAddresses(stdout: string): readonly string[] {
+  const listing: unknown = JSON.parse(stdout);
+  if (!isJsonObject(listing) || !Array.isArray(listing["terminals"])) throw new Error("The host did not return a terminal list.");
+  return listing["terminals"].map((term: unknown) => {
+    if (!isJsonObject(term) || typeof term["address"] !== "string") throw new Error("Invalid terminal address.");
+    return term["address"];
+  });
+}
+
+/** This one-shot probe issues one request at a time: a read-only `hc ls`, never a command the host names. */
 export async function listBrowserMcpTerminals(link: ByteLink, signal: AbortSignal): Promise<readonly string[]> {
   let id = 0;
   const request = (method: string, params: object) =>
@@ -94,26 +107,21 @@ export async function listBrowserMcpTerminals(link: ByteLink, signal: AbortSigna
     if (
       !isJsonObject(tools) ||
       !Array.isArray(tools["tools"]) ||
-      !tools["tools"].some((t: unknown) => isJsonObject(t) && t["name"] === "doriterm_call")
+      !tools["tools"].some((t: unknown) => isJsonObject(t) && t["name"] === HOST_TOOL)
     ) {
-      throw new Error("This host does not offer doriterm_call.");
+      throw new Error(`This host does not offer ${HOST_TOOL}.`);
     }
-    const answer = await request("tools/call", {
-      name: "doriterm_call",
-      arguments: { tool: "terminal_list", arguments: {} },
-    });
+    const answer = await request("tools/call", { name: HOST_TOOL, arguments: { args: ["ls", "--json"] } });
     if (
       !isJsonObject(answer) ||
       answer["isError"] !== false ||
       !isJsonObject(answer["structuredContent"]) ||
-      !Array.isArray(answer["structuredContent"]["terminals"])
+      answer["structuredContent"]["exitCode"] !== 0 ||
+      typeof answer["structuredContent"]["stdout"] !== "string"
     ) {
       throw new Error("The host did not return a terminal list.");
     }
-    return answer["structuredContent"]["terminals"].map((term: unknown) => {
-      if (!isJsonObject(term) || typeof term["address"] !== "string") throw new Error("Invalid terminal address.");
-      return term["address"];
-    });
+    return terminalAddresses(answer["structuredContent"]["stdout"]);
   } finally {
     link.close();
   }
