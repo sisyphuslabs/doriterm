@@ -2,7 +2,8 @@
 /**
  * Probes a deployed web app (apps/web/wrangler.jsonc) against the build in apps/web/dist: the shell at / and at a client
  * route (/pair, the SPA fallback), the Worker's /healthz, the manifest's scope, the service worker and the caching
- * headers, and /build.json, the version and commit the build names. The shell loads the build's entry script and the
+ * headers, and /build.json, the version, commit (sha) and build time the build names; with EXPECTED_SHA set (the
+ * production readback) that sha must be the commit just deployed. The shell loads the build's entry script and the
  * served sw.js precaches it, so an installed app's next load offers this build rather than keeping a stale shell. It
  * retries while the origin still serves something else, since a first deploy's custom domain takes a while to answer.
  * Once the origin passes, the version, commit and entry it serves go to the job summary (GITHUB_STEP_SUMMARY).
@@ -113,6 +114,14 @@ if (!/^https:\/\/[^/]+$/.test(origin) || !Number.isInteger(attempts) || attempts
 }
 const index = await Bun.file(join(DIST, "index.html")).text();
 const build = await Bun.file(join(DIST, "build.json")).text();
+const expectedSha = process.env["EXPECTED_SHA"] ?? "";
+const builtSha: unknown = Reflect.get(Object(JSON.parse(build)), "sha");
+if (expectedSha !== "" && builtSha !== expectedSha) {
+  console.error(
+    `::error title=Web probe::build.json names ${String(builtSha)}, not the deployed commit ${expectedSha}`,
+  );
+  process.exit(1);
+}
 const checks = probes(
   index,
   await Bun.file(join(DIST, "sw.js")).text(),
@@ -126,14 +135,15 @@ function summarize(): void {
   if (summary === undefined || summary === "") return;
   const named = Object(JSON.parse(build));
   const version = String(Reflect.get(named, "version"));
-  const commit: unknown = Reflect.get(named, "commit");
+  const builtAt = String(Reflect.get(named, "builtAt"));
   const rows = [
     `## Live: ${origin}`,
     "",
     "| Field | Value |",
     "| --- | --- |",
     `| Version | ${version} |`,
-    `| Commit | ${typeof commit === "string" ? commit : "none named"} |`,
+    `| Commit (build.json sha) | ${typeof builtSha === "string" ? builtSha : "none named"} |`,
+    `| Built at | ${builtAt} |`,
     `| Entry script | ${entryOf(index)} |`,
     "| sw.js | this build's, precaching the entry |",
     "",

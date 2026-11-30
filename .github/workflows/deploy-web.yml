@@ -16,8 +16,10 @@ name: Deploy web
 #   from it is skipped, so an older commit's CI that finishes after a newer one's cannot roll production back;
 # - a green commit deploys only when a web input changed since the commit production serves (the paths the push trigger
 #   used to filter on, now diffed from what is live), so a web change whose own CI was red ships with the next green one.
-# A manual run deploys dev only and can stop at staging; with production it is refused unless CI has a successful push
-# run for its commit, and it too never moves production backwards. A pull request from this repository labelled
+# A manual run deploys dev only and can stop at staging; with production it deploys nothing unless CI has a successful
+# push run for its commit, and it too never moves production backwards. A "not green yet" or "would move back" ends
+# as a skip: the gate succeeds with the reason in its summary and the deploy jobs are skipped, so it never pages as a
+# red run; a failed deploy, probe or readback stays red. A pull request from this repository labelled
 # deploy-staging deploys its head to staging only, so a change can be seen live before it merges.
 on:
   workflow_run:
@@ -201,7 +203,11 @@ jobs:
       # installed app's next load offers this build) and the build.json naming this commit; the job summary shows what is
       # live. A host that does not fails the job.
       - name: Read back production (app.doriterm.com)
+        env:
+          EXPECTED_SHA: ${{ needs.gate.outputs.sha }}
         run: bun .github/scripts/probe-web.ts https://app.doriterm.com
       - name: Read back production (doriface.omo.dev)
         if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        env:
+          EXPECTED_SHA: ${{ needs.gate.outputs.sha }}
         run: bun .github/scripts/probe-web.ts https://doriface.omo.dev
