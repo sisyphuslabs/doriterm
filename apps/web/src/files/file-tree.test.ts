@@ -1,0 +1,47 @@
+import { TREE_LIMIT } from "@doriface/protocol";
+import { expect, test } from "bun:test";
+import { emptyTree, toggled, treeRows, withFolder } from "./file-tree.ts";
+
+const read = (names: readonly string[], dirs: readonly string[] = [], limited = false) => ({
+  phase: "read" as const,
+  entries: [...dirs.map((name) => ({ kind: "dir" as const, name })), ...names.map((name) => ({ kind: "file" as const, name }))],
+  limited,
+});
+
+const shape = (state: ReturnType<typeof emptyTree>) =>
+  treeRows(state).rows.map((row) => `${"  ".repeat(row.depth)}${row.kind === "entry" ? row.entry.name : row.kind === "status" ? row.read.phase : "more"}`);
+
+test("the root reads first, then shows its entries; an opened folder reads, then nests its entries", () => {
+  let tree = emptyTree();
+  expect(shape(tree)).toEqual(["reading"]);
+  tree = withFolder(tree, "", read(["README.md"], ["src"]));
+  expect(shape(tree)).toEqual(["src", "README.md"]);
+  tree = toggled(tree, "src");
+  expect(shape(tree)).toEqual(["src", "  reading", "README.md"]);
+  tree = withFolder(tree, "src", read(["deploy.ts"]));
+  expect(shape(tree)).toEqual(["src", "  deploy.ts", "README.md"]);
+});
+
+test("closing a folder hides its entries and opening it again shows them without a new read", () => {
+  let tree = toggled(withFolder(withFolder(emptyTree(), "", read([], ["src"])), "src", read(["a.ts"])), "src");
+  expect(shape(tree)).toEqual(["src", "  a.ts"]);
+  tree = toggled(tree, "src");
+  expect(shape(tree)).toEqual(["src"]);
+  expect(shape(toggled(tree, "src"))).toEqual(["src", "  a.ts"]);
+});
+
+test("a failed folder keeps its row in place, so an unreadable folder never reads as empty", () => {
+  const tree = withFolder(toggled(withFolder(emptyTree(), "", read([], ["secret"])), "secret"), "secret", {
+    phase: "failed",
+    reason: "permission denied",
+  });
+  expect(shape(tree)).toEqual(["secret", "  failed"]);
+});
+
+test("a cut folder ends with a notice, and the tree stops at TREE_LIMIT entries", () => {
+  expect(shape(withFolder(emptyTree(), "", read(["a"], [], true)))).toEqual(["a", "more"]);
+  const many = Array.from({ length: TREE_LIMIT + 3 }, (_, i) => `f${i}`);
+  const all = treeRows(withFolder(emptyTree(), "", read(many)));
+  expect(all.rows).toHaveLength(TREE_LIMIT);
+  expect(all.limited).toBe(true);
+});
