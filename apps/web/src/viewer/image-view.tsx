@@ -5,7 +5,7 @@ import { useBoxSize } from "./use-box-size.ts";
 import type { ViewerControl } from "./viewer-control.ts";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize } from "./viewer-kind.ts";
-import { clampZoom, effectiveFactor, fitFactor, percent, rotate, type Size, stepZoom } from "./viewer-zoom.ts";
+import { clampZoom, effectiveFactor, fitFactor, percent, rotate, type Rotation, type Size, stepZoom } from "./viewer-zoom.ts";
 
 const WHEEL_SETTLE_MS = 200;
 const isCommand = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
@@ -40,8 +40,18 @@ export function ImageView({
     },
     [],
   );
-  const stored: ViewerZoom = control.state?.zoom ?? "fit";
-  const rotation = control.state?.rotate ?? 0;
+  const [pendingZoom, setPendingZoom] = useState<ViewerZoom | null>(null);
+  const [pendingRotation, setPendingRotation] = useState<Rotation | null>(null);
+  const savedZoom = control.state?.zoom;
+  const savedRotation = control.state?.rotate;
+  useEffect(() => {
+    if (pendingZoom !== null && savedZoom === pendingZoom) setPendingZoom(null);
+  }, [savedZoom, pendingZoom]);
+  useEffect(() => {
+    if (pendingRotation !== null && savedRotation === pendingRotation) setPendingRotation(null);
+  }, [savedRotation, pendingRotation]);
+  const stored: ViewerZoom = pendingZoom ?? savedZoom ?? "fit";
+  const rotation: Rotation = pendingRotation ?? savedRotation ?? 0;
   const fit = natural === null ? 1 : fitFactor(natural, boxSize, rotation);
   const factor = live ?? effectiveFactor(stored, fit);
   const fitted = stored === "fit" && live === null;
@@ -50,11 +60,14 @@ export function ImageView({
     .join(" · ");
   const setZoom = (zoom: ViewerZoom) => {
     setLive(null);
+    setPendingZoom(zoom);
     control.onChange({ zoom });
   };
-  const commitLive = (value: number) => {
-    setLive(null);
-    control.onChange({ zoom: value });
+  const commitLive = (value: number) => setZoom(value);
+  const turn = (by: 1 | -1) => {
+    const next = rotate(rotation, by);
+    setPendingRotation(next);
+    control.onChange({ rotate: next });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -65,8 +78,8 @@ export function ImageView({
       "-": () => setZoom(stepZoom(factor, -1)),
       "0": () => setZoom("actual"),
       "9": () => setZoom("fit"),
-      r: () => control.onChange({ rotate: rotate(rotation, 1) }),
-      l: () => control.onChange({ rotate: rotate(rotation, -1) }),
+      r: () => turn(1),
+      l: () => turn(-1),
     };
     const run = action[event.key.toLowerCase()];
     if (run === undefined) return;
