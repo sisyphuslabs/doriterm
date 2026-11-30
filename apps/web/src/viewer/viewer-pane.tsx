@@ -3,6 +3,7 @@ import { Button, EmptyState, Spinner } from "@doriface/ui";
 import { FileWarning } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ImageView } from "./image-view.tsx";
+import { PdfView } from "./pdf-view.tsx";
 import { readFile, type FileRead } from "./read-file.ts";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
@@ -50,8 +51,9 @@ type BodyProps = {
 };
 
 function Body({ kind, path, where, size, data }: BodyProps) {
-  const blob = useBlobUrl(kind === "text" ? null : data, kind === "pdf" ? "application/pdf" : imageType(path));
+  const blob = useBlobUrl(kind === "image" ? data : null, imageType(path));
   if (kind === "image") return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} />;
+  if (kind === "pdf") return <PdfView path={path} where={where} data={data} size={size} />;
   const header = <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} />;
   if (kind === "text") {
     if (looksBinary(data))
@@ -73,13 +75,7 @@ function Body({ kind, path, where, size, data }: BodyProps) {
       </>
     );
   }
-  if (blob === null) return null;
-  return (
-    <>
-      {header}
-      <iframe title={fileName(path)} src={blob} className="min-h-0 flex-1 border-0 bg-white" />
-    </>
-  );
+  return null;
 }
 
 /**
