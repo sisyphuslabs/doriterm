@@ -9,7 +9,7 @@ import { useActionHandler } from "../keys/dispatcher.ts";
 import { ClipboardWaits } from "./clipboard-waits.ts";
 import { heldSelection } from "./held-selection.ts";
 import { pasteClipboardImage } from "./paste-files.ts";
-import { scrollTerminal } from "./terminal-scroll-state.ts";
+import { scrollTerminal } from "./terminal-scroll.tsx";
 import type { TerminalInputPath } from "./use-terminal-input.ts";
 
 /** Select alls still being made, per terminal; Copy waits for its terminal's. */

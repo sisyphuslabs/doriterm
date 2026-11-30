@@ -4,7 +4,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { findMatches, type FindMatch, MatchCache, matchAtOrBefore, stepMatch } from "./find.ts";
 import type { CellSource } from "./links.ts";
 import { scrollTopAtRow, type ScrollBox } from "./scrollbar.ts";
-import { type TerminalScroll, useScrollState } from "./terminal-scroll-state.ts";
+import { type TerminalScroll, useScrollState } from "./terminal-scroll.tsx";
 
 /** Each terminal's last query, so reopening its find bar shows it selected (herdr-app keeps one per terminal). */
 const queries = new Map<string, string>();

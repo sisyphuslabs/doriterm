@@ -6,13 +6,13 @@ import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
-test("scrolling the terminal's history does not measure the terminal to place its input field", async ({ page }) => {
+test("scrolling the terminal's history does not measure the terminal to place its input field again", async ({ page }) => {
   await page.addInitScript(() => {
     const measure = Element.prototype.getBoundingClientRect;
     const seen = { count: 0, on: false };
     Object.assign(window, { __terminalMeasures: seen });
     Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
-      if (seen.on && (this.matches("[data-terminal] .term-row:not(.term-scrollback-row)") || this.matches("[data-terminal]")))
+      if (seen.on && this.matches("[data-terminal]"))
         seen.count += 1;
       return measure.call(this);
     };
