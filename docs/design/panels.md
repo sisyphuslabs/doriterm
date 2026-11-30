@@ -53,13 +53,13 @@ props)` writes one.
 Every Doriterm panel is named `doriterm.<name>`. herdr-app's panels have bare names, so a Doriterm kind can never take
 one of theirs, and a client can tell a Doriterm panel from someone else's by its name alone.
 
-| Kind | Props | Draws | Opened from |
-|---|---|---|---|
-| `doriterm.devices` | none | every machine (hc's `connected`, `connecting`, `needs_login`, `unreachable`) and every paired device, one action each | sidebar Devices, palette Open Devices, phone Devices tab, `dt.devices.show()` |
-| `doriterm.file` | `{ path, on? }` | a read-only text file | a file path a terminal prints (Settings, Links, File paths) |
-| `doriterm.image` | `{ path, on? }` | an image, by extension | as above |
-| `doriterm.pdf` | `{ path, on? }` | a PDF | as above |
-| `doriterm.browser` | `{ url }` | a web page; in the desktop app a view in its own session, in a browser tab an Open in new tab offer | a web link (Settings, Links, Web links: Browser pane, desktop app only) |
+| Kind               | Props           | Draws                                                                                                                 | Opened from                                                                   |
+| ------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `doriterm.devices` | none            | every machine (hc's `connected`, `connecting`, `needs_login`, `unreachable`) and every paired device, one action each | sidebar Devices, palette Open Devices, phone Devices tab, `dt.devices.show()` |
+| `doriterm.file`    | `{ path, on? }` | a read-only text file                                                                                                 | a file path a terminal prints (Settings, Links, File paths)                   |
+| `doriterm.image`   | `{ path, on? }` | an image, by extension                                                                                                | as above                                                                      |
+| `doriterm.pdf`     | `{ path, on? }` | a PDF                                                                                                                 | as above                                                                      |
+| `doriterm.browser` | `{ url }`       | a web page; in the desktop app a view in its own session, in a browser tab an Open in new tab offer                   | a web link (Settings, Links, Web links: Browser pane, desktop app only)       |
 
 - `path` is absolute or starts with `~/` (that machine's home); `on` is the machine (hc's name for it), absent for the
   document's own machine. A viewer reads the file there through `machine.exec`, with the byte script shared with the
@@ -81,11 +81,11 @@ so a field written by a newer client survives an older one's edit.
 
 ### What each client does
 
-| Client | `doriterm.*` panel it knows | `doriterm.*` panel it does not know | Other unknown mod |
-|---|---|---|---|
-| Doriterm web and desktop | draws it | keeps the block; says "This version of Doriterm can't show the X panel. Update Doriterm, or open it on another device." with Close panel | says "herdr-app's X panel opens in herdr-app." with Close panel |
-| herdr-app (0.1.18) | none | draws "X did not load … Fix the files" in red (`src/window.rs`); leaves the block as written. A friendlier placeholder is herdrdev/herdr-app#1639 | its own mods |
-| herdr TUI (`herdr` 0.9.5) | does not read the `herdr-app` document at all | | |
+| Client                    | `doriterm.*` panel it knows                   | `doriterm.*` panel it does not know                                                                                                               | Other unknown mod                                               |
+| ------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Doriterm web and desktop  | draws it                                      | keeps the block; says "This version of Doriterm can't show the X panel. Update Doriterm, or open it on another device." with Close panel          | says "herdr-app's X panel opens in herdr-app." with Close panel |
+| herdr-app (0.1.18)        | none                                          | draws "X did not load … Fix the files" in red (`src/window.rs`); leaves the block as written. A friendlier placeholder is herdrdev/herdr-app#1639 | its own mods                                                    |
+| herdr TUI (`herdr` 0.9.5) | does not read the `herdr-app` document at all |                                                                                                                                                   |                                                                 |
 
 The browser pane is the one kind that draws differently by surface: a page from another site cannot be shown inside
 a web page, so in a browser tab it offers Open in new tab (design proposal, screen 3).
