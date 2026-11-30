@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { boxOf, findInPages, pageText, type PdfRun } from "./pdf-find.ts";
 
 const WIDE = new Set(["W", "M"]);
+const measure = (text: string): number => [...text].reduce((sum, char) => sum + (WIDE.has(char) ? 20 : 10), 0);
 
 test("find lists every match across pages in reading order, ignoring case", () => {
   expect(findInPages(["Release spec", "no hit", "spec SPEC"], "Spec")).toEqual([
@@ -24,7 +25,6 @@ test("a match is boxed over its characters in the run it starts in", () => {
 
 test("a match is boxed by drawn glyph width, so wide letters before it push it right", () => {
   const runs: PdfRun[] = [{ str: "WWii", x: 0, y: 0, width: 60, height: 10, font: "Helvetica" }];
-  const measure = (text: string) => [...text].reduce((sum, char) => sum + (WIDE.has(char) ? 20 : 10), 0);
   const [match] = findInPages([pageText(runs)], "ii");
   expect(match === undefined ? null : boxOf(runs, match, measure)).toEqual({ x: 40, y: 0, width: 20, height: 10 });
 });
