@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { Terminal } from "@doriface/protocol";
+import { terminal as listed } from "../roster/fake-core.test-support.ts";
 import { NO_TERMINALS } from "../roster/terminals-state.ts";
 import { lastContact, stillRunning, stillRunningDetail } from "./machine-offline-copy.ts";
 
-const terminal = (address: string, finished_ms: number | null = null): Terminal =>
-  ({ address, argv: ["zsh"], cols: 80, created_ms: 0, cwd: "~", labels: {}, finished_ms }) as Terminal;
+const terminal = (address: string, finished_ms: number | null = null) => listed(address, { finished_ms });
 
 describe("an unreachable machine's pane", () => {
   test("counts only that machine's terminals still running, and nothing before the core's first answer", () => {

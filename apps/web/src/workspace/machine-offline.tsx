@@ -26,9 +26,8 @@ const nothing = (): (() => void) => () => undefined;
 export function MachineOffline({ machine, className }: MachineOfflineProps) {
   const { views, retry, remove } = useMachinesContext();
   const live = use(LiveTerminalsContext);
-  const running = useSyncExternalStore(live?.subscribe ?? nothing, () =>
-    stillRunning(live?.state ?? NO_TERMINALS, machine),
-  );
+  const read = (): number | undefined => stillRunning(live?.state ?? NO_TERMINALS, machine);
+  const running = useSyncExternalStore(live?.subscribe ?? nothing, read, read);
   const view = views.find((entry) => entry.name === machine);
   const cause = view === undefined ? undefined : machineCause(view);
   const unexplained = cause === undefined || cause.unexplained === true;
