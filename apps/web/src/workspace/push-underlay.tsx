@@ -37,7 +37,13 @@ export function coveredPicture(): Picture | null {
   return covered === null ? null : copyOf(covered);
 }
 
-const pushArriving = (): boolean => document.querySelector(".motion-push:not([data-arrived])") !== null;
+/**
+ * A screen sliding in over the one that goes. A picture of a screen (leave-motion.ts) is never one: Back's still copy of
+ * the screen it takes away keeps that screen's classes, and taken for a push it laid the leaving screen's tabs under the
+ * list for the length of a push, over the list once Back's own copies were gone, and kept it as the covered screen.
+ */
+const pushArriving = (): boolean =>
+  document.querySelector(".motion-push:not([data-arrived]):not([data-leaving])") !== null;
 
 /**
  * When the screen in `ref` is dropped for a screen pushed over it, its picture stays still under the arriving screen for
