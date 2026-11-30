@@ -60,18 +60,16 @@ export function PdfView({
   );
   useEffect(() => {
     let current = true;
-    openPdf(data).then(
-      (opened) => {
-        if (!current) return;
-        setDoc(opened);
-        const measure = async () => {
-          const first = await opened.getPage(1);
-          if (current) setPageWidth(first.getViewport({ scale: 1 }).width);
-        };
-        void measure();
-      },
-      (error: unknown) => current && setFailed(error instanceof Error ? error.message : String(error)),
-    );
+    const open = async () => {
+      const opened = await openPdf(data);
+      if (!current) return;
+      setDoc(opened);
+      const first = await opened.getPage(1);
+      if (current) setPageWidth(first.getViewport({ scale: 1 }).width);
+    };
+    open().catch((error: unknown) => {
+      if (current) setFailed(error instanceof Error ? error.message : String(error));
+    });
     return () => {
       current = false;
     };
