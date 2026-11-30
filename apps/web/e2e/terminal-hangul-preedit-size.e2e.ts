@@ -6,40 +6,38 @@ import { openPhoneTerminal, PHONE, resizeSeen, showKeyboard } from "./phone-key-
 test.use({ serviceWorkers: "block", ...PHONE });
 
 /**
- * The size the syllable still being typed is drawn at, against the size the grid draws a committed syllable at: "" when
- * the field that draws it (WebKit's Korean keyboard sends no composition events, so the field paints the syllable
- * itself) is drawn at the committed cell's font size, with its family, letter spacing and weight.
+ * What the field that holds the syllable still being typed paints, while the preedit overlay draws it: "" when the
+ * field keeps the touch font floor that stops iOS zooming the page as it focuses (#1380) and paints none of its own
+ * text, caret or background, and nothing scales it, so its raster cannot decide the drawn glyph's size or place
+ * (#3071). The drawing itself is measured against the committed cell by terminal-hangul-preedit-box.e2e.ts.
  */
-async function composingSize(terminal: Locator): Promise<string> {
+async function fieldPaintsNothing(terminal: Locator): Promise<string> {
   return terminal.evaluate((element) => {
     const field = element.querySelector("textarea");
-    const cell = [...element.querySelectorAll(".term-grid .term-wide")].find((each) => each.textContent === "\u{D55C}");
-    if (!(field instanceof HTMLTextAreaElement) || cell === undefined) return "no field or committed cell";
+    if (!(field instanceof HTMLTextAreaElement)) return "no field";
     const drawn = getComputedStyle(field);
-    const grid = getComputedStyle(cell);
-    // A touch screen's field may keep a 16px font for iOS and be scaled down to the drawn size: compare what is drawn.
-    const scale = new DOMMatrix(drawn.transform === "none" ? undefined : drawn.transform).a;
-    const size = Number.parseFloat(drawn.fontSize) * scale;
-    const problems =
-      Math.abs(size - Number.parseFloat(grid.fontSize)) > 0.05 ? [`size: field ${size}px, cell ${grid.fontSize}`] : [];
-    for (const key of ["fontFamily", "letterSpacing", "fontWeight"] as const)
-      if (drawn[key] !== grid[key]) problems.push(`${key}: field ${drawn[key]}, cell ${grid[key]}`);
+    const problems: string[] = [];
+    if (Number.parseFloat(drawn.fontSize) < 16) problems.push(`font-size: ${drawn.fontSize} is under the zoom floor`);
+    if (drawn.transform !== "none") problems.push(`transform: ${drawn.transform}`);
+    if (drawn.backgroundColor !== "rgba(0, 0, 0, 0)") problems.push(`background: ${drawn.backgroundColor} paints`);
+    for (const key of ["color", "caretColor"] as const)
+      if (drawn[key] !== "rgba(0, 0, 0, 0)") problems.push(`${key}: ${drawn[key]} paints`);
     return problems.join("; ");
   });
 }
 
-test("iphone: the syllable still being typed is drawn at the size of a committed one, before and after a resize", async ({
+test("iphone: the field under a syllable being typed paints nothing and keeps the zoom floor, before and after a resize", async ({
   page,
 }) => {
   const terminal = await openPhoneTerminal(page, 390);
   const field = terminal.getByRole("textbox");
   await page.keyboard.type("cat\r");
-  // 한 is committed into the grid; ㄱ is the syllable still being typed after it.
+  // \u{D55C} is committed into the grid; \u{3131} is the syllable still being typed after it.
   await typeHangul(field, "iphone", HANGEUL.slice(0, 4));
   await expect(terminal.locator(".term-grid .term-wide", { hasText: "\u{D55C}" }).first()).toBeVisible();
-  await expect.poll(() => composingSize(terminal)).toBe("");
+  await expect.poll(() => fieldPaintsNothing(terminal)).toBe("");
   await showKeyboard(page, 336);
-  await expect.poll(() => composingSize(terminal)).toBe("");
+  await expect.poll(() => fieldPaintsNothing(terminal)).toBe("");
   await resizeSeen(page, { width: 360, height: 844 });
-  await expect.poll(() => composingSize(terminal)).toBe("");
+  await expect.poll(() => fieldPaintsNothing(terminal)).toBe("");
 });

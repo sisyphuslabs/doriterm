@@ -11,6 +11,9 @@ function preeditCells(element: HTMLElement, codepoints: readonly PreeditCodepoin
     const cell = element.ownerDocument.createElement("span");
     if (codepoint.wide) {
       cell.className = "term-wide";
+      // The committed cell's own box: two cells wide, the glyph centered in them (.term-wide), so the overlay's box
+      // and ink sit where the grid sits the same glyph once committed.
+      cell.style.width = "calc(2 * var(--term-cell-width, 1ch))";
       const factor = scale?.(codepoint.text) ?? 1;
       if (factor !== 1) cell.style.fontSize = `${factor}em`;
     }
@@ -92,25 +95,41 @@ export function usePreedit(wt: WTerm | null, predicted: PredictedCursor | null =
       if (shown.style.left !== left) shown.style.left = left;
       if (shown.style.top !== top) shown.style.top = top;
     };
+    const show = (text: string): void => {
+      if (composing === "") {
+        changed.observe(grid, { childList: true, subtree: true, characterData: true, attributes: true });
+        resized.observe(element);
+      }
+      composing = text;
+      void draw(composing);
+    };
     const onUpdate = (event: CompositionEvent): void => {
       if (event.data === "") {
         clear();
         return;
       }
-      if (composing === "") {
-        changed.observe(grid, { childList: true, subtree: true, characterData: true, attributes: true });
-        resized.observe(element);
+      show(event.data);
+    };
+    // A WebKit Korean keyboard composes with no composition events: the input handler tells the element what syllable
+    // is still being typed ("wterm-preedit", "" when none), and the field below paints none of it, so this overlay is
+    // what draws it, at the cells' own metrics (#3071).
+    const onLocal = (event: Event): void => {
+      const text = (event as CustomEvent<string>).detail ?? "";
+      if (text === "") {
+        clear();
+        return;
       }
-      composing = event.data;
-      void draw(composing);
+      show(text);
     };
     input.addEventListener("compositionupdate", onUpdate);
     input.addEventListener("compositionend", clear);
     input.addEventListener("blur", clear);
+    element.addEventListener("wterm-preedit", onLocal);
     return () => {
       input.removeEventListener("compositionupdate", onUpdate);
       input.removeEventListener("compositionend", clear);
       input.removeEventListener("blur", clear);
+      element.removeEventListener("wterm-preedit", onLocal);
       unpredict?.();
       clear();
       widths.dispose();
