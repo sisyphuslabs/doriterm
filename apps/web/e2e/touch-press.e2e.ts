@@ -53,7 +53,9 @@ test.describe("on an iPhone", () => {
     const row = page.locator("[data-settings-list]").getByRole("button", { name: "Voice input", exact: true });
     const shape = await row.evaluate((element) => {
       const card = element.closest("[data-settings-card]");
-      const scroller = element.closest("[data-radix-scroll-area-viewport], [data-slot=scroll-area-viewport]") ?? document.scrollingElement;
+      const scroller =
+        element.closest("[data-radix-scroll-area-viewport], [data-slot=scroll-area-viewport]") ??
+        document.scrollingElement;
       if (card === null || scroller === null) return null;
       const own = element.getBoundingClientRect();
       const layer = getComputedStyle(element, "::before");
