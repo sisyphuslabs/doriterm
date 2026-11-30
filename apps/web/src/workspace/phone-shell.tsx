@@ -62,7 +62,8 @@ export interface PhoneShellProps {
  */
 export function PhoneShell(props: PhoneShellProps) {
   const { connection, terminals, open, space, panes, tabTitle, onOpen, onBack, onNew, onNewInSpace, onPalette } = props;
-  const { onSession, onSpaceBack, onCloseTab, onLeave, pushed, terminalPushed, backTo, section, sheet, onSheet } = props;
+  const { onSession, onSpaceBack, onCloseTab, onLeave, pushed, terminalPushed, backTo, section, sheet, onSheet } =
+    props;
   // The open terminal registers its dictation here, so the palette and a bound key reach it from this shell's handler.
   const dictate = useRef<(() => void) | null>(null);
   usePhoneActions(onNew, onSession, () => (dictate.current === null ? false : (dictate.current(), true)));

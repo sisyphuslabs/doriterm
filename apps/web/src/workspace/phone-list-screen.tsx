@@ -84,7 +84,11 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
                 {/* The jump field is always at the top (P1) and searches the list in place; the palette is at its end. */}
                 <PhoneJumpField query={query} onQuery={onQuery} onPalette={onPalette} />
                 {empty ? (
-                  <PhoneEmpty host={connection.hello.core.name} onNew={onNew} onConnect={() => machines.openConnect()} />
+                  <PhoneEmpty
+                    host={connection.hello.core.name}
+                    onNew={onNew}
+                    onConnect={() => machines.openConnect()}
+                  />
                 ) : null}
                 {empty && onlyThisMachine(machines.entries) ? null : (
                   <RovingLists>

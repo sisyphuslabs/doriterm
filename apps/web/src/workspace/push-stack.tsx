@@ -93,9 +93,11 @@ function moved(layers: readonly Layer[], screen: PhoneScreen, move: Move): Layer
  * out twice, and a list keeps its scroll because it never leaves the page (#3090).
  */
 export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
-  const [state, setState] = useState<{ readonly was: PhoneScreen; readonly layers: readonly Layer[]; readonly move: Move }>(
-    () => ({ was: screen, layers: [{ key: screen.key, node: screen.node, role: "current" }], move: "replace" }),
-  );
+  const [state, setState] = useState<{
+    readonly was: PhoneScreen;
+    readonly layers: readonly Layer[];
+    readonly move: Move;
+  }>(() => ({ was: screen, layers: [{ key: screen.key, node: screen.node, role: "current" }], move: "replace" }));
   const [peeking, setPeeking] = useState(false);
   let { layers } = state;
   if (state.was.key !== screen.key) {
@@ -104,7 +106,9 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
     setState({ was: screen, layers, move });
     if (peeking) setPeeking(false);
   } else if (state.was !== screen) {
-    layers = layers.map((layer): Layer => (layer.role === "current" ? { key: layer.key, node: screen.node, role: "current" } : layer));
+    layers = layers.map((layer): Layer =>
+      layer.role === "current" ? { key: layer.key, node: screen.node, role: "current" } : layer,
+    );
     setState({ was: screen, layers, move: state.move });
   }
   const back = screen.back;
@@ -114,7 +118,10 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       : layers;
   const elements = useRef(new Map<string, HTMLElement>());
   const drop = (key: string): void =>
-    setState((now) => ({ ...now, layers: now.layers.filter((layer) => layer.key !== key || layer.role === "current") }));
+    setState((now) => ({
+      ...now,
+      layers: now.layers.filter((layer) => layer.key !== key || layer.role === "current"),
+    }));
   useLayoutEffect(() => {
     const { move } = state;
     for (const layer of state.layers) {
