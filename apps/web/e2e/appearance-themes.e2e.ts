@@ -52,12 +52,12 @@ const showList = (page: Page, kind: "Dark" | "Light") =>
     .getByRole("button", { name: new RegExp(`^${kind} \\d+$`) })
     .click();
 
-test("the library lists twenty dark and twenty light themes, and a search narrows them", async ({ page }) => {
+test("the library lists twenty dark and twenty-one light themes, and a search narrows them", async ({ page }) => {
   await openAppearance(page);
   await showList(page, "Dark");
   await expect(list(page, "Dark").getByRole("radio")).toHaveCount(20);
   await showList(page, "Light");
-  await expect(list(page, "Light").getByRole("radio")).toHaveCount(20);
+  await expect(list(page, "Light").getByRole("radio")).toHaveCount(21);
   await page.getByRole("searchbox", { name: "Search themes" }).fill("solarized");
   await expect(list(page, "Light").getByRole("radio")).toHaveText([/Solarized Light/]);
   await expect(page.getByLabel("Theme list").getByRole("button", { name: "Dark 1" })).toBeVisible();
@@ -114,12 +114,47 @@ test("following the system shows the dark pick when dark and the light pick when
   await expect.poll(async () => (await backgrounds(page)).terminal, { message: "terminal on light" }).toBe(tomorrow);
 });
 
+test("a fresh profile marks Nord as the default and keeps the terminal on dark Nord under a light app (#3121)", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await openAppearance(page);
+  await expect(page.getByLabel("Terminal appearance").getByRole("button", { name: "Always dark" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await showList(page, "Dark");
+  await expect(list(page, "Dark").getByRole("radio", { name: /^Nord Nord · MIT · Default$/ })).toBeChecked();
+  await showList(page, "Light");
+  await expect(list(page, "Light").getByRole("radio", { name: /^Nord Light Nord · MIT · Default$/ })).toBeChecked();
+  await expect(page.getByRole("note")).toHaveCount(0);
+
+  // The app follows the light system; the terminal keeps the dark Nord pick.
+  await page.getByLabel("Appearance", { exact: true }).getByRole("button", { name: "System" }).click();
+  await page.goto("/");
+  await openNewTerminal(page);
+  const nord = await computed(page, "#2e3440");
+  await expect.poll(async () => (await backgrounds(page)).terminal).toBe(nord);
+  expect(await page.evaluate(() => document.documentElement.style.colorScheme)).toBe("light");
+
+  // Match app gives the terminal the light pick, live.
+  await openAppearance(page);
+  await page.getByLabel("Terminal appearance").getByRole("button", { name: "Match app" }).click();
+  await page.goto("/");
+  await openNewTerminal(page);
+  const nordLight = await computed(page, "#e5e9f0");
+  await expect.poll(async () => (await backgrounds(page)).terminal).toBe(nordLight);
+});
+
 test("a picked theme whose terminal colours are faint names the remedy, and the note goes with it", async ({
   page,
 }) => {
   await openAppearance(page);
   await page.getByLabel("Appearance", { exact: true }).getByRole("button", { name: "Light" }).click();
+  // The note names only themes a terminal draws: the light pick does once the terminals match the app.
+  await page.getByLabel("Terminal appearance").getByRole("button", { name: "Match app" }).click();
   await showList(page, "Light");
+  await list(page, "Light").getByRole("radio", { name: "Day Doriterm", exact: true }).click();
   const note = page.getByRole("note");
   await expect(note).toHaveCount(0);
   await list(page, "Light")

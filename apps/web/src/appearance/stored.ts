@@ -4,6 +4,8 @@ import { themeChoices, type CustomTheme } from "./choices.ts";
 export type AppearanceMode = "system" | "light" | "dark";
 /** Row height of the UI chrome (sidebar, lists, menus); the terminal font is its own setting. */
 export type Density = "compact" | "comfortable" | "spacious";
+/** "dark" keeps the terminals on the dark pick whatever the app shows; "app" gives them the app's theme. */
+export type TerminalAppearance = "dark" | "app";
 
 export interface Appearance {
   /** "system" uses `light` or `dark` as the device asks; "light" and "dark" pin one of them. */
@@ -11,6 +13,7 @@ export interface Appearance {
   /** The theme id used when the appearance is dark, and when it is light. */
   readonly dark: string;
   readonly light: string;
+  readonly terminal: TerminalAppearance;
   readonly density: Density;
   /** Whether the Doriterm name shows beside the app icon in the workspace sidebar title bar. */
   readonly showWordmark: boolean;
@@ -19,8 +22,9 @@ export interface Appearance {
 
 export const DEFAULT_APPEARANCE: Appearance = {
   mode: "dark",
-  dark: "night",
-  light: "day",
+  dark: "nord",
+  light: "nord-light",
+  terminal: "dark",
   density: "comfortable",
   showWordmark: true,
   custom: [],
@@ -28,6 +32,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
 
 const MODES: readonly AppearanceMode[] = ["system", "light", "dark"];
 const DENSITIES: readonly Density[] = ["compact", "comfortable", "spacious"];
+const TERMINALS: readonly TerminalAppearance[] = ["dark", "app"];
 
 function isCustomTheme(value: unknown): value is CustomTheme {
   return (
@@ -45,7 +50,8 @@ const text = (record: object, key: string): string | undefined => {
 
 /**
  * The stored appearance, from what localStorage held. Before #198 it was `{ theme }`: "system", or one pinned theme,
- * which becomes the pick of its own kind with the mode pinned to that kind.
+ * which becomes the pick of its own kind with the mode pinned to that kind. Nothing stored gives the defaults; a stored
+ * appearance from before the terminal had its own setting keeps the terminal on the app's theme, as it was then.
  */
 export function parseAppearance(stored: unknown): Appearance {
   if (typeof stored !== "object" || stored === null) return DEFAULT_APPEARANCE;
@@ -57,6 +63,7 @@ export function parseAppearance(stored: unknown): Appearance {
   const base = {
     dark: pick(text(stored, "dark"), false) ?? DEFAULT_APPEARANCE.dark,
     light: pick(text(stored, "light"), true) ?? DEFAULT_APPEARANCE.light,
+    terminal: TERMINALS.find((entry) => entry === text(stored, "terminal")) ?? "app",
     density: DENSITIES.find((entry) => entry === text(stored, "density")) ?? DEFAULT_APPEARANCE.density,
     showWordmark: Reflect.get(stored, "showWordmark") !== false,
     custom,
@@ -74,6 +81,11 @@ export function parseAppearance(stored: unknown): Appearance {
 export function activeThemeId(appearance: Appearance, systemDark: boolean): string {
   const dark = appearance.mode === "dark" || (appearance.mode === "system" && systemDark);
   return dark ? appearance.dark : appearance.light;
+}
+
+/** The theme id the terminals draw with: the dark pick when they stay dark, else the app's. */
+export function terminalThemeId(appearance: Appearance, systemDark: boolean): string {
+  return appearance.terminal === "dark" ? appearance.dark : activeThemeId(appearance, systemDark);
 }
 
 const customPaletteKeys = new WeakMap<CustomTheme, string | null>();
@@ -101,7 +113,7 @@ function customPaletteKey(entry: CustomTheme): string | null {
  * a custom theme in view changes its terminal colours, and stays equal across density or inactive-kind edits.
  */
 export function activePaletteKey(appearance: Appearance, systemDark: boolean): string {
-  const id = activeThemeId(appearance, systemDark);
+  const id = terminalThemeId(appearance, systemDark);
   for (let index = appearance.custom.length - 1; index >= 0; index -= 1) {
     const entry = appearance.custom[index];
     if (entry === undefined || entry.id !== id) continue;

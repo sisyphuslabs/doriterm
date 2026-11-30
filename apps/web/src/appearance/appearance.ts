@@ -1,12 +1,12 @@
 import { themeVariables } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { themeChoices } from "./choices.ts";
-import { activePaletteKey, activeThemeId, parseAppearance, type Appearance } from "./stored.ts";
+import { activePaletteKey, activeThemeId, parseAppearance, terminalThemeId, type Appearance } from "./stored.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
 
 export { themeChoices } from "./choices.ts";
 export { activePaletteKey } from "./stored.ts";
-export type { Appearance, AppearanceMode, Density } from "./stored.ts";
+export type { Appearance, AppearanceMode, Density, TerminalAppearance } from "./stored.ts";
 
 const KEY = "doriface.appearance";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
@@ -26,7 +26,8 @@ const systemDark = (): boolean => matchMedia(DARK_QUERY).matches;
 
 /**
  * Writes the theme on screen as variables onto <html>, so the UI and every terminal re-theme without a reload, and the
- * density as `data-ui-density`, which tokens.css turns into row heights.
+ * density as `data-ui-density`, which tokens.css turns into row heights. The terminals' `--term-*` variables and their
+ * `--term-scheme` come from the terminal's own theme, which is the dark pick while they stay dark under a light app.
  */
 export function applyAppearance(
   appearance: Appearance,
@@ -36,10 +37,15 @@ export function applyAppearance(
   root.dataset["uiDensity"] = appearance.density;
   for (const name of Array.from(root.style)) if (name.startsWith("--")) root.style.removeProperty(name);
   root.style.removeProperty("color-scheme");
-  const choice = themeChoices(appearance.custom).get(activeThemeId(appearance, dark));
+  const choices = themeChoices(appearance.custom);
+  const choice = choices.get(activeThemeId(appearance, dark));
   if (choice === undefined) return;
   for (const [name, value] of Object.entries(themeVariables(choice.theme))) root.style.setProperty(`--${name}`, value);
   root.style.setProperty("color-scheme", choice.theme.light ? "light" : "dark");
+  const terminal = choices.get(terminalThemeId(appearance, dark)) ?? choice;
+  for (const [name, value] of Object.entries(themeVariables(terminal.theme)))
+    if (name.startsWith("term-")) root.style.setProperty(`--${name}`, value);
+  root.style.setProperty("--term-scheme", terminal.theme.light ? "light" : "dark");
   // Every theme-color meta (the page starts with one): the theme in view already accounts for the system scheme and the user's pick.
   for (const meta of root.ownerDocument.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
     meta.content = choice.theme.roles.chrome;

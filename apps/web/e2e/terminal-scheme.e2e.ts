@@ -34,6 +34,16 @@ async function switchTo(page: Page, scheme: "light" | "dark", before: string): P
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
 
+/** Starts from the Night pick these repaint cases measure against, since a fresh profile opens in Nord (#3121). */
+const startOnNight = (page: Page) =>
+  page.addInitScript(() => {
+    if (localStorage.getItem("doriface.appearance") === null)
+      localStorage.setItem(
+        "doriface.appearance",
+        JSON.stringify({ mode: "dark", dark: "night", light: "day", terminal: "app", custom: [] }),
+      );
+  });
+
 test.describe("phone", () => {
   test.use({ ...phone });
 
@@ -223,6 +233,7 @@ test("same-kind Appearance theme and custom theme edits repaint split panes and 
     ]);
 
     const link = await routeHcSocket(page);
+    await startOnNight(page);
     await page.goto("/");
     await spaceRow(page, "alpha").click();
 
@@ -418,6 +429,7 @@ test("same-kind Appearance theme and custom theme edits repaint split panes and 
 });
 
 test("terminal config colour overrides survive live Appearance theme switches (#2966)", async ({ page }) => {
+  await startOnNight(page);
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   const address = (await terminal.getAttribute("data-terminal")) ?? "";

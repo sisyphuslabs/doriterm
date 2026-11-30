@@ -859,6 +859,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
+          # setup-bun's cache restore on windows-11-arm comes back without bun.exe and the job re-saves the same key, so the arm64 leg opts out
+          no-cache: ${{ matrix.arch == 'arm64' }}
       - run: bun install --frozen-lockfile
       - name: Real-ACL suite (every case must run; a skip fails the job)
         shell: bash
