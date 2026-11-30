@@ -26,6 +26,8 @@ export interface PhoneScreen {
 type Role = "current" | "under" | "leaving" | "peek";
 
 interface Layer {
+  /** This mount of the screen: a screen that comes back while its last mount still slides away is a new mount. */
+  readonly id: string;
   readonly key: string;
   readonly node: ReactNode;
   readonly role: Role;
@@ -73,6 +75,9 @@ const settled = (layer: HTMLElement): Promise<unknown> =>
 
 type Move = "push" | "pop" | "swipe" | "replace";
 
+let mounts = 0;
+const mountOf = (key: string): string => `${key}#${++mounts}`;
+
 function moveOf(screen: PhoneScreen, was: PhoneScreen, peeking: boolean): Move {
   if (peeking && was.back?.key === screen.key) return "swipe";
   if (was.back?.key === screen.key) return backMoves() ? "pop" : "replace";
@@ -80,15 +85,18 @@ function moveOf(screen: PhoneScreen, was: PhoneScreen, peeking: boolean): Move {
 }
 
 /** The layers after a move from `was` to `screen`: no layer moves in the page, so no scrolled list loses its place. */
-function moved(layers: readonly Layer[], screen: PhoneScreen, move: Move): Layer[] {
-  const current: Layer = { key: screen.key, node: screen.node, role: "current" };
-  const kept = layers.filter((layer) => layer.role === "current" || layer.role === "peek");
+function moved(layers: readonly Layer[], screen: PhoneScreen, move: Move, peek: string | null): Layer[] {
+  // A swipe's screen is the very one it showed under the finger; any other arrival is a mount of its own, even of a
+  // screen still sliding away (it went on without it: a terminal kept while its line was down missed what it printed).
+  const id = move === "swipe" && peek !== null ? peek : mountOf(screen.key);
+  const current: Layer = { id, key: screen.key, node: screen.node, role: "current" };
+  const kept = layers.filter((layer) => layer.role === "current");
   switch (move) {
     case "push":
-      return [...kept.map((layer): Layer => ({ key: layer.key, node: layer.node, role: "under" })), current];
+      return [...kept.map((layer): Layer => ({ id: layer.id, key: layer.key, node: layer.node, role: "under" })), current];
     case "pop":
     case "swipe":
-      return [current, ...kept.map((layer): Layer => ({ key: layer.key, node: layer.node, role: "leaving" }))];
+      return [current, ...kept.map((layer): Layer => ({ id: layer.id, key: layer.key, node: layer.node, role: "leaving" }))];
     case "replace":
       return [current];
   }
@@ -105,35 +113,34 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
     readonly was: PhoneScreen;
     readonly layers: readonly Layer[];
     readonly move: Move;
-  }>(() => ({ was: screen, layers: [{ key: screen.key, node: screen.node, role: "current" }], move: "replace" }));
-  const [peeking, setPeeking] = useState(false);
+  }>(() => ({
+    was: screen,
+    layers: [{ id: mountOf(screen.key), key: screen.key, node: screen.node, role: "current" }],
+    move: "replace",
+  }));
+  const [peeking, setPeeking] = useState<string | null>(null);
   let { layers } = state;
   if (state.was.key !== screen.key) {
-    const move = moveOf(screen, state.was, peeking);
-    layers = moved(layers, screen, move);
+    const move = moveOf(screen, state.was, peeking !== null);
+    layers = moved(layers, screen, move, peeking);
     setState({ was: screen, layers, move });
-    if (peeking) setPeeking(false);
+    if (peeking !== null) setPeeking(null);
   } else if (state.was !== screen) {
     layers = layers.map((layer): Layer =>
-      layer.role === "current" ? { key: layer.key, node: screen.node, role: "current" } : layer,
+      layer.role === "current" ? { id: layer.id, key: layer.key, node: screen.node, role: "current" } : layer,
     );
     setState({ was: screen, layers, move: state.move });
   }
   const back = screen.back;
   const shown: readonly Layer[] =
-    peeking && back !== null && !layers.some((layer) => layer.key === back.key)
-      ? [{ key: back.key, node: back.node, role: "peek" }, ...layers]
-      : layers;
+    peeking !== null && back !== null ? [{ id: peeking, key: back.key, node: back.node, role: "peek" }, ...layers] : layers;
   const elements = useRef(new Map<string, HTMLElement>());
-  const drop = (key: string): void =>
-    setState((now) => ({
-      ...now,
-      layers: now.layers.filter((layer) => layer.key !== key || layer.role === "current"),
-    }));
+  const drop = (id: string): void =>
+    setState((now) => ({ ...now, layers: now.layers.filter((layer) => layer.id !== id || layer.role === "current") }));
   useLayoutEffect(() => {
     const { move } = state;
     for (const layer of state.layers) {
-      const element = elements.current.get(layer.key);
+      const element = elements.current.get(layer.id);
       if (element === undefined) continue;
       if (layer.role === "current") {
         // A screen back in view keeps nothing of the motion that took it away (a push's cover holds its end state).
@@ -157,23 +164,26 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
           ...MOTION.back,
           fill: "forwards",
         });
-        const current = elements.current.get(state.was.key);
+        const shown = state.layers.find((each) => each.role === "current");
+        const current = shown === undefined ? undefined : elements.current.get(shown.id);
         if (current !== undefined) {
           current.animate([{ transform: `translateX(${-PARALLAX * 100}%)` }, { transform: "none" }], MOTION.back);
           shade(current, [COVERED_SHADE, 0], MOTION.back);
         }
       }
-      const key = layer.key;
-      settled(element).then(() => drop(key));
+      const id = layer.id;
+      settled(element).then(() => drop(id));
     }
   }, [state]);
   const peek = useMemo<PeekBack>(
     () => ({
       show: () => {
-        flushSync(() => setPeeking(true));
-        return back === null ? null : (elements.current.get(back.key) ?? null);
+        if (back === null) return null;
+        const id = mountOf(back.key);
+        flushSync(() => setPeeking(id));
+        return elements.current.get(id) ?? null;
       },
-      hide: () => setPeeking(false),
+      hide: () => setPeeking(null),
     }),
     [back],
   );
@@ -181,10 +191,10 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
     <PeekContext value={peek}>
       {shown.map((layer) => (
         <div
-          key={layer.key}
+          key={layer.id}
           ref={(element) => {
-            if (element === null) elements.current.delete(layer.key);
-            else elements.current.set(layer.key, element);
+            if (element === null) elements.current.delete(layer.id);
+            else elements.current.set(layer.id, element);
           }}
           data-push-layer={layer.role}
           className={layer.role === "current" ? undefined : "fixed inset-0 overflow-hidden"}
