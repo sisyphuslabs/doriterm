@@ -61,3 +61,4 @@ export {
   type ApprovalRecord,
 } from "./approval-answer.ts";
 export * from "./git-changes.ts";
+export * from "./git-worktrees.ts";

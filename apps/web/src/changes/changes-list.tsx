@@ -48,10 +48,17 @@ function Counts({ file }: { readonly file: ChangesFile }) {
 function CommitBox(props: {
   readonly count: number;
   readonly phone: boolean;
+  readonly draft: string;
+  readonly onDraft: (draft: string) => void;
   readonly onCommit: (message: string) => Promise<GitRead<null>>;
 }) {
-  const { count, phone, onCommit } = props;
-  const [message, setMessage] = useState("");
+  const { count, phone, draft, onDraft, onCommit } = props;
+  const [message, setTyped] = useState(draft);
+  useEffect(() => setTyped(draft), [draft]);
+  const setMessage = (next: string) => {
+    setTyped(next);
+    onDraft(next);
+  };
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const submit = async () => {
@@ -112,8 +119,10 @@ export function ChangesList(props: {
   readonly onSelect: (path: string) => void;
   readonly phone?: boolean;
   readonly diffOf?: (path: string) => ReactNode;
+  readonly draft: string;
+  readonly onDraft: (draft: string) => void;
 }) {
-  const { connection, folder, on, selected, onSelect, phone = false, diffOf } = props;
+  const { connection, folder, on, selected, onSelect, phone = false, diffOf, draft, onDraft } = props;
   const { shown, reread } = useChanges(connection, folder, on);
   if (shown === "reading") {
     return (
@@ -180,6 +189,8 @@ export function ChangesList(props: {
       <CommitBox
         count={changes.files.length}
         phone={phone}
+        draft={draft}
+        onDraft={onDraft}
         onCommit={async (message) => {
           const done = await commitAll(connection, folder, message, on);
           if (done.kind === "read") reread();

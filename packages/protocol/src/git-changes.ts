@@ -15,6 +15,8 @@ printf '\\000--\\000'
 git ls-files -o --exclude-standard -z | xargs -0 -n1 sh -c 'printf "%s\\t%s\\000" "$(wc -l < "$1" | tr -d " ")" "$1"' sh`;
 
 const DIFF_SCRIPT = `cd "$1" || exit 3
+git rev-parse --git-dir >/dev/null 2>&1 || exit 128
+[ -e "$2" ] || git ls-files --error-unmatch -- "$2" >/dev/null 2>&1 || git cat-file -e HEAD:"$2" 2>/dev/null || exit 4
 if git ls-files --error-unmatch -- "$2" >/dev/null 2>&1; then git diff HEAD --no-color -- "$2"
 else git diff --no-index --no-color -- /dev/null "$2"; [ $? -le 1 ]; fi`;
 
@@ -39,7 +41,11 @@ export const commitArgv = (folder: string, message: string): readonly string[] =
   message,
 ];
 
-export const GIT_REFUSALS: Readonly<Record<number, string>> = { 3: "no such folder", 128: "not a git repository" };
+export const GIT_REFUSALS: Readonly<Record<number, string>> = {
+  3: "no such folder",
+  4: "no such file in this repository",
+  128: "not a git repository",
+};
 
 /** Shapes of the panel contract (CONTRACT.md section 3); they move to `panels/props.ts` when C1 lands. */
 export type ChangeStatus = "M" | "A" | "D" | "R" | "U" | "?";

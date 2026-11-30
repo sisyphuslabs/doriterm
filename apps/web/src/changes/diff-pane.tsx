@@ -84,6 +84,40 @@ function useDiff(connection: HcConnection, folder: string, path: string, on: str
   return read;
 }
 
+export function DiffCard(props: {
+  readonly connection: HcConnection;
+  readonly folder: string;
+  readonly path: string;
+  readonly on: string | null;
+}) {
+  const { connection, folder, path, on } = props;
+  const [attempt, setAttempt] = useState(0);
+  const read = useDiff(connection, folder, path, on, attempt);
+  return (
+    <div
+      aria-label={`${path} diff`}
+      role="region"
+      data-slot="diff-card"
+      className="overflow-x-auto rounded-lg border border-border bg-card px-2 py-2 font-mono text-xs leading-[17px]"
+    >
+      {read === "reading" ? (
+        <p role="status" className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
+          <Spinner /> Reading the diff…
+        </p>
+      ) : read.kind === "refused" ? (
+        <p className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
+          Can't read the diff: {read.reason}
+          <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+            Retry
+          </Button>
+        </p>
+      ) : (
+        <Inline lines={read.value} />
+      )}
+    </div>
+  );
+}
+
 /** One changed file's diff against HEAD, read on its machine through hc, as a pane of the layout (design screen 2). */
 export function DiffPane(props: {
   readonly connection: HcConnection;

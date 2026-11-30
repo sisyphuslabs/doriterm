@@ -59,6 +59,13 @@ test("a new file diffs as all added lines", () => {
   expect(parseDiff(sh(dir, ...diffArgv(dir, "notes.md")).out).map((line) => line.kind)).toEqual(["added", "added"]);
 });
 
+test("outside a repository, or for a path git does not know, the diff refuses instead of reading as no change", () => {
+  const plain = mkdtempSync(join(tmpdir(), "git-changes-plain-"));
+  expect(sh(plain, ...diffArgv(plain, "x.ts")).code).toBe(128);
+  const dir = repo();
+  expect(sh(dir, ...diffArgv(dir, "missing.ts")).code).toBe(4);
+});
+
 test("commit stages every change and commits it with the message as an argument, never a shell line", () => {
   const dir = repo();
   writeFileSync(join(dir, "notes.md"), "x\n");
