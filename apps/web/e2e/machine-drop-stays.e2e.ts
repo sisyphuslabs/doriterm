@@ -152,6 +152,13 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     // One way to dial now, one to the Devices hub; a machine added by hand also offers Remove (#2456), not a retry.
     await expect(pane.getByRole("button", { name: "Reconnect" })).toHaveCount(1);
     await expect(pane.getByRole("button")).toHaveText(["Reconnect", "Open Devices", /^Remove/]);
+    // Remove asks first: nothing leaves until the question is answered, and Cancel keeps the machine and its pane.
+    await pane.getByRole("button", { name: `Remove ${MACHINE_NAME}\u2026` }).click();
+    const question = page.getByRole("dialog", { name: `Remove ${MACHINE_NAME}?` });
+    await expect(question).toBeVisible();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(pane.getByText(`${MACHINE_NAME} is offline`)).toBeVisible();
     // The page's own link is up, but beside the machine's name the bar speaks for the machine: it is offline.
     await expect(down).toHaveCount(0);
     await expect(bar).toContainText(`${MACHINE_NAME} is offline`);
