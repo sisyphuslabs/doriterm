@@ -63,13 +63,13 @@ function Body({ kind, path, where, size, data }: BodyProps) {
       );
     return (
       <>
-      {header}
-      <pre
-        data-slot="viewer-text"
-        className="min-h-0 flex-1 overflow-auto p-4 font-mono text-sm leading-5 text-foreground"
-      >
-        {new TextDecoder().decode(data)}
-      </pre>
+        {header}
+        <pre
+          data-slot="viewer-text"
+          className="min-h-0 flex-1 overflow-auto p-4 font-mono text-sm leading-5 text-foreground"
+        >
+          {new TextDecoder().decode(data)}
+        </pre>
       </>
     );
   }

@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { effectiveFactor, FIT, fitFactor, MAX_ZOOM, MIN_ZOOM, percent, rotate, scaleZoom, stepZoom } from "./viewer-zoom.ts";
+import {
+  effectiveFactor,
+  FIT,
+  fitFactor,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  percent,
+  rotate,
+  scaleZoom,
+  stepZoom,
+} from "./viewer-zoom.ts";
 
 test("fit shrinks a large image into the pane, never enlarges a small one, and swaps axes when turned", () => {
   const box = { width: 400, height: 300 };

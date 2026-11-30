@@ -1,5 +1,13 @@
 import { Button } from "@doriface/ui";
-import { type KeyboardEvent, type PointerEvent, type RefObject, type WheelEvent, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+  type WheelEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize } from "./viewer-kind.ts";
 import {
@@ -49,7 +57,8 @@ export function ImageView({
   const [turns, setTurns] = useState(0);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchFrom = useRef<number | null>(null);
-  const fit = natural === null ? 1 : fitFactor(natural, { width: boxSize.width - 32, height: boxSize.height - 32 }, turns);
+  const fit =
+    natural === null ? 1 : fitFactor(natural, { width: boxSize.width - 32, height: boxSize.height - 32 }, turns);
   const factor = effectiveFactor(zoom, fit);
   const meta = [natural === null ? null : `${natural.width} × ${natural.height}`, formatSize(size)]
     .filter((part) => part !== null)
@@ -133,7 +142,9 @@ export function ImageView({
           src={url}
           alt=""
           draggable={false}
-          onLoad={(event) => setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+          onLoad={(event) =>
+            setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })
+          }
           style={{
             width: natural === null ? undefined : natural.width * factor,
             height: natural === null ? undefined : natural.height * factor,

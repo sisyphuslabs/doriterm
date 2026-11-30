@@ -32,7 +32,10 @@ export function stepZoom(current: number, direction: 1 | -1): Zoom {
 }
 
 /** A pinch or Ctrl-wheel gesture scales the shown factor continuously. */
-export const scaleZoom = (current: number, scale: number): Zoom => ({ mode: "factor", factor: clampZoom(current * scale) });
+export const scaleZoom = (current: number, scale: number): Zoom => ({
+  mode: "factor",
+  factor: clampZoom(current * scale),
+});
 
 export const percent = (factor: number): string => `${Math.round(factor * 100)}%`;
 
