@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileBytesArgv, parseFileBytes } from "./file-bytes.ts";
 
-const run = (argv: readonly string[]) => {
-  const done = Bun.spawnSync([...argv]);
+const run = (argv: readonly string[], env?: Record<string, string>) => {
+  const done = Bun.spawnSync([...argv], env === undefined ? {} : { env: { ...process.env, ...env } });
   return { code: done.exitCode, out: new Uint8Array(done.stdout) };
 };
 
@@ -24,4 +24,12 @@ test("a missing file exits 3 and a folder exits 4, so neither is read", () => {
   const dir = mkdtempSync(join(tmpdir(), "file-bytes-"));
   expect(run(fileBytesArgv(join(dir, "nope"), 0, 10)).code).toBe(3);
   expect(run(fileBytesArgv(dir, 0, 10)).code).toBe(4);
+});
+
+test("a path from ~/ is read from the machine's home", () => {
+  const home = mkdtempSync(join(tmpdir(), "file-bytes-home-"));
+  writeFileSync(join(home, "n.txt"), "hi");
+  const { code, out } = run(fileBytesArgv("~/n.txt", 0, 10), { HOME: home });
+  expect(code).toBe(0);
+  expect(new TextDecoder().decode(parseFileBytes(out).data)).toBe("hi");
 });

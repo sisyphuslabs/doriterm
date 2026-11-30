@@ -7,7 +7,7 @@
 export const STAT_FN = `st() { l=; [ "$1" = -L ] && { l=-L; shift; }; if stat -c %s / >/dev/null 2>&1; then stat $l -c '%F\t%s\t%Y' -- "$1"; else stat $l -f '%HT\t%z\t%m' -- "$1"; fi; }`;
 
 /** A leading ~/ is the machine's home. Exit 3: no such file; exit 4: not a regular file. Prints the stat line, a newline, then the bytes asked for. */
-export const BYTES_SCRIPT = `${STAT_FN}; case "$1" in "~/"*) set -- "$HOME/${1#\~/}" "$2" "$3";; esac; [ -e "$1" ] || exit 3; [ -f "$1" ] || exit 4; st -L "$1"; tail -c +$(($2 + 1)) -- "$1" | head -c $3`;
+export const BYTES_SCRIPT = `${STAT_FN}; case "$1" in "~/"*) set -- "$HOME/\${1#"~/"}" "$2" "$3";; esac; [ -e "$1" ] || exit 3; [ -f "$1" ] || exit 4; st -L "$1"; tail -c +$(($2 + 1)) -- "$1" | head -c $3`;
 
 /** The argv that reads `length` bytes of `path` from `offset`; paths go in as arguments, never into a shell line. */
 export const fileBytesArgv = (path: string, offset: number, length: number): readonly string[] => [
