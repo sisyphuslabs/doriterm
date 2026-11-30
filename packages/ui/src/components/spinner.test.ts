@@ -38,6 +38,35 @@ describe("putting a spinner in step", () => {
     expect(late.writes).toBe(1);
   });
 
+  // A read brings the page's style up to date and a write makes it stale: spinners read and written one at a time had
+  // the page recalculate its style once per spinner.
+  test("reads every spinner's animations before it writes any start time", () => {
+    const log: string[] = [];
+    const spinner = (name: string) =>
+      ({
+        getAnimations: () => {
+          log.push(`read ${name}`);
+          const animation = fakeAnimation(4_250);
+          return [
+            {
+              get playState() {
+                return animation.playState;
+              },
+              get startTime() {
+                return animation.startTime;
+              },
+              set startTime(value: number) {
+                log.push(`write ${name}`);
+                animation.startTime = value;
+              },
+            },
+          ];
+        },
+      }) as unknown as Element;
+    inStep(spinner("a"), spinner("b"), spinner("c"));
+    expect(log).toEqual(["read a", "read b", "read c", "write a", "write b", "write c"]);
+  });
+
   // Writing a paused turn's start time would set it going again (the landing's motion toggle pauses spinners, #1179).
   test("leaves a paused turn as it stands", () => {
     const paused = fakeAnimation(4_250, "paused");

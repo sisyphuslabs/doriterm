@@ -11,14 +11,34 @@ export interface SpinnerProps {
 /**
  * Starts every spinner's turn (or reduced-motion pulse) at the document timeline's zero, so all the spinners on a page
  * stand at the same angle at the same moment however late each one mounted (#1565). An animation already there is left
- * alone, so a re-render writes nothing (#1555). A paused turn is left as it stands: setting its start time would set it
- * going again (the landing's motion toggle pauses the mockups' spinners, #1179).
+ * alone (#1555). A paused turn is left as it stands: setting its start time would set it going again (the landing's
+ * motion toggle pauses the mockups' spinners, #1179).
+ *
+ * Every element's animations are read before any start time is written: reading them brings the page's style up to
+ * date, and each write makes it stale again, so reading and writing one spinner at a time recalculated the page's style
+ * once per spinner on screen.
  */
-export function inStep(element: Pick<Element, "getAnimations"> | null): void {
-  if (element === null || typeof element.getAnimations !== "function") return;
-  for (const animation of element.getAnimations()) {
+export function inStep(...elements: readonly (Pick<Element, "getAnimations"> | null)[]): void {
+  const animations = elements.flatMap((element) =>
+    element === null || typeof element.getAnimations !== "function" ? [] : element.getAnimations(),
+  );
+  for (const animation of animations) {
     if (animation.playState !== "paused" && animation.startTime !== 0) animation.startTime = 0;
   }
+}
+
+/** The spinners mounted in this commit, put in step together once it is done (inStep). */
+const mounted = new Set<Element>();
+
+function inStepOnMount(element: Element | null): void {
+  if (element === null) return;
+  if (mounted.size === 0)
+    queueMicrotask(() => {
+      const batch = [...mounted];
+      mounted.clear();
+      inStep(...batch);
+    });
+  mounted.add(element);
 }
 
 /**
@@ -31,7 +51,8 @@ export function inStep(element: Pick<Element, "getAnimations"> | null): void {
  */
 export function Spinner({ className, label }: SpinnerProps) {
   const turn = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => inStep(turn.current));
+  // On mount only: a re-render leaves the turn as it is, and a turn CSS replaces starts again through onAnimationStart.
+  useLayoutEffect(() => inStepOnMount(turn.current), []);
   return (
     <span
       ref={turn}
