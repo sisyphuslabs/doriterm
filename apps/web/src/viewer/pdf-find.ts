@@ -7,7 +7,14 @@ export type PdfRun = {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  /** The font the run is drawn in, for measuring part of it; empty when pdf.js gave none. */
+  readonly font: string;
 };
+
+/** The drawn width of `text` in `font`, in any unit; only ratios within one run are used. */
+export type Measure = (text: string, font: string) => number;
+
+const byCount: Measure = (text) => text.length;
 
 /** A box in PDF units to draw a highlight over. */
 export type PdfBox = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
