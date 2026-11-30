@@ -1,8 +1,9 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
 
-const footerOf = (page: import("@playwright/test").Page) =>
+const footerOf = (page: Page) =>
   page.getByRole("complementary", { name: "Workspace" }).locator('[data-slot="sidebar-footer"]');
 
 test("Devices in the sidebar footer opens the hub as a tab that stays after a reload (#3091)", async ({ page }, info) => {
