@@ -131,3 +131,33 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
     "Deploy from the build box",
   );
 });
+
+for (const width of [1440, 768]) {
+  for (const scheme of ["dark", "light"] as const) {
+    test(`capture: Changes tab at ${width} ${scheme} (#3128)`, async ({ page }, info) => {
+      test.skip(process.env["CAPTURE"] !== "1", "captures run only with CAPTURE=1");
+      const dir = repo();
+      setCoreDoc("doriterm.ui", { v: 1 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/");
+      const terminal = await openNewTerminal(page);
+      await terminal.getByRole("textbox").focus();
+      await page.keyboard.type(`cd ${dir}`);
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Show inspector" }).click({ timeout: 15_000 });
+      await page.getByRole("tab", { name: "Changes" }).click();
+      const files = page.getByRole("list", { name: "Changed files" });
+      await files.getByRole("button", { name: /src\/deploy\.ts/ }).click({ timeout: 15_000 });
+      await expect(
+        page.getByRole("region", { name: "src/deploy.ts diff" }).locator('[data-slot="diff-body"]'),
+      ).toBeVisible({ timeout: 15_000 });
+      await page.screenshot({ path: info.outputPath(`changes-${width}-${scheme}.png`) });
+      await files.getByRole("button", { name: /package\.json/ }).hover();
+      await page.screenshot({ path: info.outputPath(`changes-${width}-${scheme}-row-hover.png`) });
+      await page.getByRole("textbox", { name: "Commit message" }).focus();
+      await page.keyboard.press("Tab");
+      await page.screenshot({ path: info.outputPath(`changes-${width}-${scheme}-commit-focus-disabled.png`) });
+    });
+  }
+}
