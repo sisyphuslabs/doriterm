@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { VitePWA, type ManifestOptions } from "vite-plugin-pwa";
-import { night, resolveTheme } from "../../packages/ui/src/theme/index.ts";
+import { BUILTIN_PALETTES, resolveTheme } from "../../packages/ui/src/theme/index.ts";
 
-const nightTheme = resolveTheme(night);
+/** The theme a fresh install opens in (DEFAULT_APPEARANCE: dark mode, the Nord pick, #3121). */
+const launchTheme = resolveTheme(BUILTIN_PALETTES.nord);
 
 /**
  * The version this build is (#1556): DORIFACE_BUILD_VERSION when a build is given one (release.yml's desktop job sets
@@ -35,8 +36,8 @@ const manifest: Partial<ManifestOptions> & { readonly version: string } = {
   scope: "/",
   // The dark default (DEFAULT_APPEARANCE in src/appearance/stored.ts), matching the Night meta a first launch starts
   // with; a person who picks Light keeps it once the app loads (#1403).
-  background_color: nightTheme.roles.background,
-  theme_color: nightTheme.roles.chrome,
+  background_color: launchTheme.roles.background,
+  theme_color: launchTheme.roles.chrome,
   icons: [
     { src: "icon-192.png", sizes: "192x192", type: "image/png" },
     { src: "icon-512.png", sizes: "512x512", type: "image/png" },
@@ -49,13 +50,13 @@ const manifest: Partial<ManifestOptions> & { readonly version: string } = {
 };
 
 /**
- * The browser's title/status bar colour at first launch. A fresh install opens in the dark Night theme, so the meta the
- * page starts with is Night's too; applyAppearance() re-points it to whatever theme is in view once the app runs (#1403).
+ * The browser's title/status bar colour at first launch. A fresh install opens in the dark Nord theme, so the meta the
+ * page starts with is Nord's too; applyAppearance() re-points it to whatever theme is in view once the app runs (#1403).
  */
 const themeColor = {
   name: "doriface-theme-color",
   transformIndexHtml: () => [
-    { tag: "meta", attrs: { name: "theme-color", content: nightTheme.roles.chrome }, injectTo: "head" as const },
+    { tag: "meta", attrs: { name: "theme-color", content: launchTheme.roles.chrome }, injectTo: "head" as const },
   ],
 };
 
