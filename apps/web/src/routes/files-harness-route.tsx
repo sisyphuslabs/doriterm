@@ -64,7 +64,7 @@ function PhoneFrame() {
           <span
             key={label}
             aria-current={label === "Files" ? "page" : undefined}
-            className="flex min-h-(--control) flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
+            className="flex min-h-(--control) flex-1 flex-col items-center justify-center gap-0.5 text-2xs font-normal text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
           >
             <Icon aria-hidden className="size-5" />
             {label}

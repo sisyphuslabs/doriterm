@@ -25,6 +25,9 @@ export type TreeRow =
   | { readonly kind: "status"; readonly path: string; readonly depth: number; readonly read: FolderRead }
   | { readonly kind: "limited"; readonly path: string; readonly depth: number };
 
+/** Git's own folder is never part of the work tree a person reads (design review, #3124). */
+const visible = (entry: DirEntry): boolean => !(entry.kind === "dir" && entry.name === ".git");
+
 const child = (folder: string, name: string): string => (folder === "" ? name : `${folder}/${name}`);
 
 /**
@@ -41,7 +44,7 @@ export function treeRows(state: TreeState): { readonly rows: readonly TreeRow[];
       rows.push({ kind: "status", path: folder, depth, read });
       return;
     }
-    for (const entry of read.entries) {
+    for (const entry of read.entries.filter(visible)) {
       if (shown >= TREE_LIMIT) {
         limited = true;
         return;

@@ -78,27 +78,29 @@ export function PhoneFiles({ tree, title, where, recent, onBack, onSearch, onEnt
           <p className="p-2 text-base text-muted-foreground">This folder is empty.</p>
         ) : (
           <ul aria-label="Files" className="flex flex-col">
-            {read.entries.map((entry) => {
-              const letter = mark(entry);
-              return (
-                <li key={entry.name}>
-                  <button
-                    type="button"
-                    className={ROW}
-                    aria-label={letter === undefined ? entry.name : `${entry.name}, ${WORDS[letter]}`}
-                    onClick={() => onEntry(entry)}
-                  >
-                    <EntryIcon entry={entry} />
-                    <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-                    {letter === undefined ? null : (
-                      <span aria-hidden className="shrink-0 pr-1 text-sm font-medium text-status-working-text">
-                        {letter}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
+            {read.entries
+              .filter((entry) => !(entry.kind === "dir" && entry.name === ".git"))
+              .map((entry) => {
+                const letter = mark(entry);
+                return (
+                  <li key={entry.name}>
+                    <button
+                      type="button"
+                      className={ROW}
+                      aria-label={letter === undefined ? entry.name : `${entry.name}, ${WORDS[letter]}`}
+                      onClick={() => onEntry(entry)}
+                    >
+                      <EntryIcon entry={entry} />
+                      <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                      {letter === undefined ? null : (
+                        <span aria-hidden className="shrink-0 pr-1 text-sm font-medium text-status-working-text">
+                          {letter}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
           </ul>
         )}
         {read.phase === "read" && read.limited ? (

@@ -61,6 +61,13 @@ test("a changed file opened from Files shows read-only beside the terminal, mark
   await page.screenshot({ path: info.outputPath("files-inspector-1440-night.png") });
   await page.emulateMedia({ colorScheme: "light" });
   await page.screenshot({ path: info.outputPath("files-inspector-1440-day.png") });
+  await expect(tree.getByRole("treeitem", { name: ".git" })).toHaveCount(0);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(tree).toBeVisible();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: info.outputPath("files-inspector-768-night.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.screenshot({ path: info.outputPath("files-inspector-768-day.png") });
 });
 
 test("on a core without file.watch Files says live updates need a newer core, and reads again on focus (#3123)", async ({

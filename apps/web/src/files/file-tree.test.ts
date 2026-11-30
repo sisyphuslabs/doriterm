@@ -51,3 +51,7 @@ test("a cut folder ends with a notice, and the tree stops at TREE_LIMIT entries"
   expect(all.rows).toHaveLength(TREE_LIMIT);
   expect(all.limited).toBe(true);
 });
+
+test("git's own folder is not shown", () => {
+  expect(shape(withFolder(emptyTree(), "", read(["a.ts"], [".git", "src"])))).toEqual(["src", "a.ts"]);
+});
