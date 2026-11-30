@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { evaluate, type Value } from "./gh-expression.ts";
 import { executableName } from "./support/electron-builder.ts";
 
 type Job = {
@@ -24,23 +25,52 @@ const PLATFORM_RUNNER = /^(windows|macos)-/;
 // Desktop, Windows and macOS jobs prove a change once it has merged to dev, never on the pull request itself.
 function isPlatformJob(id: string, job: Job): boolean {
   const runners = [job["runs-on"] ?? "", ...(job.strategy?.matrix?.include ?? []).map((row) => row.runner ?? "")];
-  return id.startsWith("desktop") || runners.some((runner) => PLATFORM_RUNNER.test(runner));
+  return (
+    id.startsWith("desktop") || runners.some((runner) => PLATFORM_RUNNER.test(runner) || runner.includes("'macos-"))
+  );
 }
 
 const platformJobs = Object.entries(ci.jobs).filter(([id, job]) => isPlatformJob(id, job));
 
-test("the desktop, Windows and macOS jobs run only on a push to dev", () => {
+const event = (name: string, ref: string): Record<string, Value> => ({ github: { event_name: name, ref } });
+const runsOn = (job: Job, contexts: Record<string, Value>): Value =>
+  evaluate(job.if ?? "true", { contexts, status: "success" });
+
+// The macOS jobs also run on the nightly schedule, every one of them, whatever the paths (#3166).
+test("the desktop, Windows and macOS jobs run on a push to dev, never on a pull request or a merge group", () => {
   expect(ci.on.push?.branches).toEqual(["dev"]);
   expect(platformJobs.map(([id]) => id)).toEqual(
-    expect.arrayContaining(["desktop", "desktop-macos", "windows-private-state"]),
+    expect.arrayContaining(["desktop", "desktop-macos", "windows-private-state", "install-macos", "ios"]),
   );
   for (const [id, job] of platformJobs) {
-    const condition = job.if ?? "";
-    const onlyOnPush =
-      condition.includes("github.event_name == 'push'") &&
-      !condition.includes("||") &&
-      !/pull_request|merge_group/.test(condition);
-    expect({ id, onlyOnPush }).toEqual({ id, onlyOnPush: true });
+    const runs = {
+      push: Boolean(runsOn(job, event("push", "refs/heads/dev"))),
+      pullRequest: Boolean(runsOn(job, event("pull_request", "refs/pull/7/merge"))),
+      mergeGroup: Boolean(runsOn(job, event("merge_group", "refs/heads/gh-readonly-queue/dev/x"))),
+      otherBranch: Boolean(runsOn(job, event("push", "refs/heads/feature"))),
+    };
+    expect({ id, ...runs }).toEqual({ id, push: true, pullRequest: false, mergeGroup: false, otherBranch: false });
+  }
+});
+
+// A macOS job whose inputs did not change must not wait for a macOS runner: it runs on Linux and reports success (#3166).
+test("each macOS job takes a Mac only when macos-scope says its inputs changed, and runs nightly", () => {
+  for (const [id, flag, mac] of [
+    ["desktop-macos", "desktop", "macos-latest"],
+    ["install-macos", "install", "macos-latest"],
+    ["ios", "ios", "macos-15"],
+  ] as const) {
+    const job = ci.jobs[id];
+    if (job === undefined) throw new Error(`missing ${id}`);
+    const runner = (value: string): Value =>
+      evaluate(job["runs-on"] ?? "", { contexts: { needs: { "macos-scope": { outputs: { [flag]: value } } } } });
+    expect({ id, needs: job.needs, changed: runner("true"), unchanged: runner("false") }).toEqual({
+      id,
+      needs: "macos-scope",
+      changed: mac,
+      unchanged: "ubuntu-latest",
+    });
+    expect({ id, nightly: Boolean(runsOn(job, event("schedule", "refs/heads/dev"))) }).toEqual({ id, nightly: true });
   }
 });
 
