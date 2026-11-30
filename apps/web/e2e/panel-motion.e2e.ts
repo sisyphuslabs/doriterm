@@ -105,12 +105,15 @@ test.describe("a touch phone", () => {
     expect((await opening()).motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
     // The list itself, not a copy, moves off under the sheet for the push and dims by a shade's opacity, which the
     // compositor plays (#3090); then the workspace is hidden (#879).
-    const under = await page.locator("[data-workspace] > *").first().evaluate((screen) => ({
-      slide: screen.getAnimations().map((motion) => Number(motion.effect?.getComputedTiming().duration ?? 0)),
-      shade: (screen.querySelector(":scope > div[inert]")?.getAnimations() ?? []).map((motion) =>
-        Number(motion.effect?.getComputedTiming().duration ?? 0),
-      ),
-    }));
+    const under = await page
+      .locator("[data-workspace] > *")
+      .first()
+      .evaluate((screen) => ({
+        slide: screen.getAnimations().map((motion) => Number(motion.effect?.getComputedTiming().duration ?? 0)),
+        shade: (screen.querySelector(":scope > div[inert]")?.getAnimations() ?? []).map((motion) =>
+          Number(motion.effect?.getComputedTiming().duration ?? 0),
+        ),
+      }));
     expect(under).toEqual({ slide: [MOTION.push.duration], shade: [MOTION.push.duration] });
     await expect(page.locator("[data-workspace] h1")).toBeHidden();
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
@@ -130,7 +133,9 @@ test.describe("a touch phone", () => {
     await page.getByRole("button", { name: "Back to agents" }).click();
     expect(await leaving()).toEqual({ inert: true, slide: MOTION.back.duration, shade: 0, terminals: 1 });
     expect(
-      await page.locator('[data-push-layer="leaving"] .motion-push').evaluate((screen) => getComputedStyle(screen).opacity),
+      await page
+        .locator('[data-push-layer="leaving"] .motion-push')
+        .evaluate((screen) => getComputedStyle(screen).opacity),
     ).toBe("1");
   });
 

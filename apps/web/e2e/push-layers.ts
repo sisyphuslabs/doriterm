@@ -55,7 +55,12 @@ export async function layerTaking(
           const found = [record.target, ...record.addedNodes].some((node) => node instanceof Element && check(node));
           if (found) return observer.disconnect();
         }
-      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-push-layer"] });
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["data-push-layer"],
+      });
     });
     return { seen };
   }, role);

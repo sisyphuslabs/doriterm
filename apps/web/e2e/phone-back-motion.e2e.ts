@@ -32,7 +32,12 @@ test("under reduced motion Back only pops: nothing slides", async ({ page }) => 
   await page.evaluate(() => {
     new MutationObserver(() => {
       if (document.querySelector('[data-push-layer="leaving"]') !== null) Reflect.set(window, "__left", true);
-    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-push-layer"] });
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-push-layer"],
+    });
   });
   await page.getByRole("button", { name: "Back to agents" }).click();
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();

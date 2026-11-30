@@ -36,7 +36,12 @@ test("a slow swipe from the edge past half the screen goes back, the screen leav
               .join(","),
           ),
         );
-      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-push-layer"] });
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["data-push-layer"],
+      });
     }),
   }));
   await swipe(page, 4, 260, 900);
@@ -93,7 +98,12 @@ test.describe("under reduced motion", () => {
         const layer = document.querySelector('[data-push-layer="leaving"]');
         if (layer !== null && layer.getAnimations({ subtree: true }).some((motion) => motion.effect !== null))
           Reflect.set(window, "__slid", true);
-      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-push-layer"] });
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["data-push-layer"],
+      });
     });
     await swipe(page, 4, 260, 900);
     await expect(agents(page)).toBeVisible();
