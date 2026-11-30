@@ -20,7 +20,10 @@ test("a stranger with empty storage is offered Join a mesh and Paste invite", ()
 });
 
 function render(): string {
-  const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory({ initialEntries: ["/"] }) });
+  const router = createRouter({
+    routeTree: createRootRoute(),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
   return renderToStaticMarkup(
     <RouterContextProvider router={router}>
       <FirstRun />
