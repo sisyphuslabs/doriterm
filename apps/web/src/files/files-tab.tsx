@@ -1,0 +1,82 @@
+import type { HcConnection } from "@doriface/client";
+import { LOCAL_MACHINE } from "@doriface/protocol/panels";
+import { EmptyState } from "@doriface/ui";
+import { FolderX, Unplug } from "lucide-react";
+import { useConnection } from "../connection/store.ts";
+import { registerInspectorTab, type InspectorContext } from "../inspector/inspector-registry.ts";
+import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
+import { FileTreeView } from "./file-tree-view.tsx";
+import { useFileTree } from "./use-file-tree.ts";
+
+const under = (folder: string, path: string): string => `${folder.replace(/\/+$/, "")}/${path}`;
+
+interface FilesTabProps {
+  readonly context: InspectorContext;
+  readonly folder: string;
+  readonly connection: HcConnection;
+}
+
+function FilesTab({ context, folder, connection }: FilesTabProps) {
+  const on = context.machine === LOCAL_MACHINE ? null : context.machine;
+  const saved = context.state.files?.folder === folder ? context.state.files : undefined;
+  const tree = useFileTree(connection, folder, on, saved?.expanded ?? []);
+  const save = (next: { readonly expanded?: readonly string[]; readonly selected?: readonly string[] }) =>
+    void context.setState({ files: { ...saved, folder, ...(on === null ? {} : { on }), ...next } });
+  const open = (path: string) => {
+    const full = under(folder, path);
+    save({ selected: [path] });
+    void context.openPanel(
+      VIEWER_MODS[viewerKind(full)],
+      fileName(full),
+      on === null ? { path: full } : { path: full, on },
+    );
+  };
+  const toggle = (path: string) => {
+    tree.toggle(path);
+    const expanded = new Set(saved?.expanded ?? []);
+    if (!expanded.delete(path)) expanded.add(path);
+    save({ expanded: [...expanded] });
+  };
+  return (
+    <FileTreeView
+      tree={{ ...tree, toggle }}
+      rootName={fileName(folder)}
+      selected={saved?.selected?.[0] ?? null}
+      onOpen={open}
+    />
+  );
+}
+
+/** The tab reads through the live connection, or the last one while it redials; with none it says so, never empty. */
+function FilesTabBody({ context }: { readonly context: InspectorContext }) {
+  const state = useConnection();
+  const connection = state.phase === "open" ? state.connection : state.phase === "connecting" ? state.stale : null;
+  if (connection === null) {
+    return (
+      <EmptyState
+        icon={<Unplug aria-hidden />}
+        title="Not connected"
+        description="Files lists this space's folder once Doriterm reaches its machine."
+      />
+    );
+  }
+  if (context.folder === null) {
+    return (
+      <EmptyState
+        icon={<FolderX aria-hidden />}
+        title="Folder not known yet"
+        description="Files shows the folder of the focused terminal once its machine reports it."
+      />
+    );
+  }
+  return (
+    <FilesTab
+      key={`${context.machine}:${context.folder}`}
+      context={context}
+      folder={context.folder}
+      connection={connection}
+    />
+  );
+}
+
+registerInspectorTab({ id: "files", label: "Files", render: (context) => <FilesTabBody context={context} /> });

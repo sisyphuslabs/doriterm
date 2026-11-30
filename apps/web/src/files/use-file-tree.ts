@@ -17,7 +17,12 @@ export interface FileTree {
 }
 
 /** A folder's lazy tree on its machine: the root reads at once, a folder when it is first opened. */
-export function useFileTree(connection: HcConnection, root: string, on: string | null): FileTree {
+export function useFileTree(
+  connection: HcConnection,
+  root: string,
+  on: string | null,
+  expanded: readonly string[] = [],
+): FileTree {
   const [state, setState] = useState<TreeState>(emptyTree);
   const [marks, setMarks] = useState<GitMarks | null>(null);
   const live = useRef(0);
@@ -45,13 +50,20 @@ export function useFileTree(connection: HcConnection, root: string, on: string |
   useEffect(() => {
     live.current += 1;
     const run = live.current;
-    setState(emptyTree());
+    const tree = emptyTree();
+    setState({
+      open: new Set(["", ...expanded]),
+      folders: new Map([...tree.folders, ...expanded.map((path) => [path, { phase: "reading" as const }] as const)]),
+    });
     setMarks(null);
     load("");
+    for (const path of expanded) load(path);
     readMarks(connection, root, on).then(
       (read) => run === live.current && setMarks(read),
       () => run === live.current && setMarks(null),
     );
+    // The saved folders seed a fresh tree only; later toggles are this tree's own, so they are not a dependency.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, root, on, load]);
 
   const toggle = useCallback(
