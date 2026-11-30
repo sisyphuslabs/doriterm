@@ -48,6 +48,11 @@ test("a folder is marked when anything under it changed, a clean file is not", (
   expect(markAt(marks, "src/other.ts", false)).toBeUndefined();
 });
 
+test("a conflicted path reads U", () => {
+  const top = new TextEncoder().encode("/r\0UU a.ts\0AA b.ts\0");
+  expect(Object.fromEntries(parseGitMarks(top).marks)).toEqual({ "a.ts": "U", "b.ts": "U" });
+});
+
 test("a folder outside any repository exits NOT_A_REPO", () => {
   expect(sh(gitMarksArgv(mkdtempSync(join(tmpdir(), "no-repo-")))).code).toBe(NOT_A_REPO);
 });

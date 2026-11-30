@@ -1,0 +1,81 @@
+import type { HcConnection } from "@doriface/client";
+import type { GitMarks } from "@doriface/protocol";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { emptyTree, toggled, type TreeState, withFolder } from "./file-tree.ts";
+import { readFolder, readMarks } from "./read-folder.ts";
+
+const join = (root: string, path: string): string =>
+  path === "" ? root : `${root.endsWith("/") ? root : `${root}/`}${path}`;
+
+export interface FileTree {
+  readonly state: TreeState;
+  readonly marks: GitMarks | null;
+  /** The root's path relative to the repository top, to look marks up by ("" at the top). */
+  readonly base: string;
+  readonly toggle: (path: string) => void;
+  readonly retry: (path: string) => void;
+}
+
+/** A folder's lazy tree on its machine: the root reads at once, a folder when it is first opened. */
+export function useFileTree(connection: HcConnection, root: string, on: string | null): FileTree {
+  const [state, setState] = useState<TreeState>(emptyTree);
+  const [marks, setMarks] = useState<GitMarks | null>(null);
+  const live = useRef(0);
+  const current = useRef(state);
+  current.current = state;
+
+  const load = useCallback(
+    (path: string) => {
+      const run = live.current;
+      readFolder(connection, join(root, path), on).then(
+        (read) => run === live.current && setState((before) => withFolder(before, path, read)),
+        (error: unknown) =>
+          run === live.current &&
+          setState((before) =>
+            withFolder(before, path, {
+              phase: "failed",
+              reason: error instanceof Error ? error.message : String(error),
+            }),
+          ),
+      );
+    },
+    [connection, root, on],
+  );
+
+  useEffect(() => {
+    live.current += 1;
+    const run = live.current;
+    setState(emptyTree());
+    setMarks(null);
+    load("");
+    readMarks(connection, root, on).then(
+      (read) => run === live.current && setMarks(read),
+      () => run === live.current && setMarks(null),
+    );
+  }, [connection, root, on, load]);
+
+  const toggle = useCallback(
+    (path: string) => {
+      const unread = !current.current.folders.has(path);
+      setState((before) => toggled(before, path));
+      if (unread) load(path);
+    },
+    [load],
+  );
+
+  const retry = useCallback(
+    (path: string) => {
+      setState((before) => withFolder(before, path, { phase: "reading" }));
+      load(path);
+    },
+    [load],
+  );
+
+  const base = marks === null ? "" : relativeTo(marks.top, root);
+  return { state, marks, base, toggle, retry };
+}
+
+const relativeTo = (top: string, root: string): string => {
+  const clean = root.replace(/\/+$/, "");
+  return clean === top ? "" : clean.startsWith(`${top}/`) ? clean.slice(top.length + 1) : "";
+};

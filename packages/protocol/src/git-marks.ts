@@ -10,7 +10,7 @@ export const gitMarksArgv = (folder: string): readonly string[] => ["sh", "-c", 
 
 export const NOT_A_REPO = 5;
 
-export type ChangeMark = "M" | "A" | "D" | "R" | "?";
+export type ChangeMark = "M" | "A" | "D" | "R" | "U" | "?";
 
 export interface GitMarks {
   /** The repository's top folder, as the machine spells it. */
@@ -21,6 +21,7 @@ export interface GitMarks {
 
 const markOf = (xy: string): ChangeMark => {
   if (xy === "??") return "?";
+  if (xy.includes("U") || xy === "AA" || xy === "DD") return "U";
   if (xy.includes("R")) return "R";
   if (xy.includes("D")) return "D";
   if (xy.includes("A")) return "A";
