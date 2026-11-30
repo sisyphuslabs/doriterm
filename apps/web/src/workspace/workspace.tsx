@@ -41,6 +41,7 @@ import { afterGrace, useDeadPanes } from "./use-dead-panes.ts";
 import { useDropOnce } from "./use-drop-once.ts";
 import { useLayoutDocs } from "./use-layout-docs.ts";
 import { GitFactsContext, useGitFacts } from "./git-facts.ts";
+import { HostInfoContext, useHostInfos } from "./host-facts.ts";
 import { TodoProgressContext, useTodoProgress } from "./todo-progress.ts";
 import { layoutSpaces, liveTabs, phoneTabTitle, spaceOfAddress, tabName } from "./model.ts";
 import { nextAfterClosing } from "./phone-space-rows.ts";
@@ -95,6 +96,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // Opened and re-read on what hc said: a document read while its line was down is read again once the line is back.
   const { layouts } = useLayoutDocs(connection, heardMachines, views);
   const gitOf = useGitFacts(connection, views);
+  const hostOf = useHostInfos(connection, views);
   const todoOf = useTodoProgress(connection, fed.terminals);
   const order = useMachineOrder(connection, listed);
   const entries = order.entries;
@@ -441,6 +443,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   }, [spaceGone, dropSpace]);
   return (
     <MachinesContext value={machines}>
+      <HostInfoContext value={hostOf}>
       <GitFactsContext value={gitOf}>
         <TodoProgressContext value={todoOf}>
           <SpaceSelectionContext value={spaceSelection}>
@@ -641,6 +644,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
           </SpaceSelectionContext>
         </TodoProgressContext>
       </GitFactsContext>
+      </HostInfoContext>
     </MachinesContext>
   );
 }

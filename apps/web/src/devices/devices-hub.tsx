@@ -5,6 +5,7 @@ import { CHIP, Row, Section } from "./hub-rows.tsx";
 import { PairedSection } from "./paired-section.tsx";
 import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-devices.tsx";
 import { useNow } from "../workspace/use-now.ts";
+import { useHostInfoOf } from "../workspace/host-facts.ts";
 import { useMachinesContext } from "../workspace/use-machines.ts";
 import { LiveTerminalsContext } from "../workspace/use-shown.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
@@ -96,7 +97,11 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
     () => machineCounts(spaces, (address) => live?.get(address)?.state === "live"),
     [spaces, live],
   );
-  const rows = useMemo(() => machineRows(machines.entries, machines.views, counts, now), [machines, counts, now]);
+  const hostOf = useHostInfoOf();
+  const rows = useMemo(
+    () => machineRows(machines.entries, machines.views, counts, now, hostOf),
+    [machines, counts, now, hostOf],
+  );
   const devices = paired.view.kind === "listed" ? deviceRows(paired.view.devices, now) : [];
   return (
     <section

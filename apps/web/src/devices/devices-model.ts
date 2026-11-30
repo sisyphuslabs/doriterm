@@ -1,4 +1,4 @@
-import type { MachineView } from "@doriface/protocol";
+import { type HostInfo, type MachineView, systemName } from "@doriface/protocol";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import type { MachineEntry } from "../workspace/machines.ts";
 import { formatAge, type ListedSpace } from "../workspace/model.ts";
@@ -80,13 +80,20 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
 
 function routeOf(view: MachineView | undefined): string {
   if (view === undefined) return "";
-  if (view.via === true) return "via command";
+  if (view.via === true) return RELAY_LINE.test(view.target) ? "via relay" : "via command";
   return view.target === "" ? "via relay" : "ssh";
 }
 
 /** "Linux · x86_64 · via relay"; an unreachable machine says when it was last seen in place of its route. */
-function sublineOf(entry: MachineEntry, view: MachineView | undefined, state: MachineStateName, now: number): string {
-  const { os, arch } = factsOf(view);
+function sublineOf(
+  entry: MachineEntry,
+  view: MachineView | undefined,
+  info: HostInfo | undefined,
+  state: MachineStateName,
+  now: number,
+): string {
+  const os = info === undefined ? undefined : systemName(info);
+  const arch = info?.arch;
   if (entry.local) return ["This machine", os].filter((part) => part !== undefined).join(" · ");
   const seen =
     state === "unreachable" && typeof view?.since_ms === "number" ? `last seen ${ago(view.since_ms, now)}` : undefined;
@@ -131,13 +138,14 @@ export function machineRows(
   views: readonly MachineView[],
   counts: ReadonlyMap<string | null, MachineCount>,
   now: number,
+  hostOf: (machine: string | null) => HostInfo | undefined = () => undefined,
 ): MachineRow[] {
   return entries.map((entry) => {
     const machine = entry.local ? null : entry.name;
     const view = entry.local ? undefined : views.find((each) => each.name === entry.name);
     const state = machineStateOf(entry.state);
     const count = counts.get(machine);
-    const { load } = factsOf(view);
+    const load = loadOf(view);
     const terminals = plural(count?.terminals ?? 0, "terminal");
     const detail =
       state !== "connected"
@@ -151,7 +159,7 @@ export function machineRows(
       name: entry.name,
       local: entry.local,
       state,
-      subline: sublineOf(entry, view, state, now),
+      subline: sublineOf(entry, view, hostOf(machine), state, now),
       detail,
       action: ACTION_OF[state],
       space: count?.first,

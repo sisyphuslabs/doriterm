@@ -1,4 +1,4 @@
-import type { MachineView } from "@doriface/protocol";
+import type { HostInfo, MachineView } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import type { MachineEntry } from "../workspace/machines.ts";
 import type { ListedSpace } from "../workspace/model.ts";
@@ -86,22 +86,28 @@ describe("machineRows", () => {
   });
 });
 
-test("a machine hc describes reads as the mockup draws it: system, architecture, route, and load when connected", () => {
-  const described = { os: "Linux", arch: "x86_64", load: 3.14 } as const;
-  const [row] = machineRows(
-    [entry("build-box", "connected")],
-    [Object.assign(view("build-box", "connected", { target: "" }), described)],
+test("a machine reads as the mockup draws it: its host's system and architecture, the relay, and load when hc gives it", () => {
+  const relay = "'/opt/doriface/bin/doriface-host' connect --mesh h-box";
+  const hosts = new Map<string | null, HostInfo>([
+    [null, { v: 1, os: "darwin", release: "26", arch: "arm64" }],
+    ["build-box", { v: 1, os: "linux", arch: "x86_64" }],
+    ["laptop", { v: 1, os: "darwin" }],
+  ]);
+  const rows = machineRows(
+    [entry("studio", "connected", true), entry("build-box", "connected"), entry("laptop", "unreachable")],
+    [
+      Object.assign(view("build-box", "connected", { target: relay, via: true }), { load: 3.14 }),
+      view("laptop", "unreachable", { since_ms: NOW - 2 * HOUR }),
+    ],
     machineCounts([space("s", "build-box", ["build-box/t1", "build-box/t2"])], () => true),
     NOW,
+    (machine) => hosts.get(machine),
   );
-  expect(row).toMatchObject({ subline: "Linux · x86_64 · via relay", detail: "2 terminals · load 3.1" });
-  const [asleep] = machineRows(
-    [entry("laptop", "unreachable")],
-    [Object.assign(view("laptop", "unreachable", { since_ms: NOW - 2 * HOUR }), { os: "macOS" })],
-    new Map(),
-    NOW,
-  );
-  expect(asleep?.subline).toBe("macOS · last seen 2h ago");
+  expect(rows.map((row) => [row.subline, row.detail])).toEqual([
+    ["This machine · macOS 26", "0 terminals · 0 spaces"],
+    ["Linux · x86_64 · via relay", "2 terminals · load 3.1"],
+    ["macOS · last seen 2h ago", "Asleep or offline"],
+  ]);
 });
 
 test("paired devices show what they run in, when they paired, what they may do and whether they are on now", () => {
