@@ -118,6 +118,9 @@ test("the image viewer shows Fit and the zoom, and Cmd/Ctrl+= zooms in (screen 5
   await page.keyboard.press(`${mod}+=`);
   await expect(viewer.getByRole("button", { name: /^Zoom 125%/ })).toBeVisible();
   await expect(viewer.getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press(`${mod}+=`);
+  await page.keyboard.press(`${mod}+=`);
+  await expect(viewer.getByRole("button", { name: /^Zoom 200%/ })).toBeVisible();
 });
 
 test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ page }) => {

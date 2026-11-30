@@ -1,3 +1,4 @@
+import type { ViewerZoom } from "@doriface/protocol/panels";
 import { FindBar, IconButton } from "@doriface/ui";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { Search } from "lucide-react";
@@ -40,7 +41,16 @@ export function PdfView({
   const [scroller, box] = useBoxSize();
   const [pageWidth, setPageWidth] = useState<number | null>(null);
   const fit = pageWidth === null || box.width === 0 ? 1 : Math.max(MIN_ZOOM, box.width / pageWidth);
-  const factor = effectiveFactor(control.state?.zoom ?? "fit", fit);
+  const [pendingZoom, setPendingZoom] = useState<ViewerZoom | null>(null);
+  const savedZoom = control.state?.zoom;
+  useEffect(() => {
+    if (pendingZoom !== null && savedZoom === pendingZoom) setPendingZoom(null);
+  }, [savedZoom, pendingZoom]);
+  const factor = effectiveFactor(pendingZoom ?? savedZoom ?? "fit", fit);
+  const zoomTo = (zoom: ViewerZoom) => {
+    setPendingZoom(zoom);
+    control.onChange({ zoom });
+  };
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -101,9 +111,9 @@ export function PdfView({
       ...(command
         ? {
             f: () => find.setFinding(true),
-            "=": () => control.onChange({ zoom: stepZoom(factor, 1) }),
-            "-": () => control.onChange({ zoom: stepZoom(factor, -1) }),
-            "0": () => control.onChange({ zoom: "actual" }),
+            "=": () => zoomTo(stepZoom(factor, 1)),
+            "-": () => zoomTo(stepZoom(factor, -1)),
+            "0": () => zoomTo("actual"),
           }
         : {}),
     };
