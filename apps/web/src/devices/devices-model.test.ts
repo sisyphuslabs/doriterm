@@ -90,14 +90,14 @@ test("a machine hc describes reads as the mockup draws it: system, architecture,
   const described = { os: "Linux", arch: "x86_64", load: 3.14 } as const;
   const [row] = machineRows(
     [entry("build-box", "connected")],
-    [{ ...view("build-box", "connected", { target: "" }), ...described }],
+    [Object.assign(view("build-box", "connected", { target: "" }), described)],
     machineCounts([space("s", "build-box", ["build-box/t1", "build-box/t2"])], () => true),
     NOW,
   );
   expect(row).toMatchObject({ subline: "Linux · x86_64 · via relay", detail: "2 terminals · load 3.1" });
   const [asleep] = machineRows(
     [entry("laptop", "unreachable")],
-    [{ ...view("laptop", "unreachable", { since_ms: NOW - 2 * HOUR }), os: "macOS" }],
+    [Object.assign(view("laptop", "unreachable", { since_ms: NOW - 2 * HOUR }), { os: "macOS" })],
     new Map(),
     NOW,
   );
