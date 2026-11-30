@@ -3,10 +3,22 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { evaluate, type Value } from "./gh-expression.ts";
 
-type Step = { id?: string; name?: string; if?: string; run?: string; uses?: string };
+type Step = {
+  id?: string;
+  name?: string;
+  if?: string;
+  run?: string;
+  uses?: string;
+  with?: Record<string, string | number>;
+  env?: Record<string, string>;
+};
 type Concurrency = { group: string; "cancel-in-progress"?: string | boolean; queue?: string };
-type Job = { needs?: string; if?: string; concurrency?: Concurrency; steps: Step[] };
-type Workflow = { concurrency: Concurrency; jobs: Record<string, Job> };
+type Job = { needs?: string | string[]; if?: string; concurrency?: Concurrency; steps: Step[] };
+type Workflow = {
+  on: Record<string, { workflows?: string[]; types?: string[]; branches?: string[] } | null>;
+  concurrency: Concurrency;
+  jobs: Record<string, Job>;
+};
 type Route = { pattern: string; zone_id?: string; custom_domain?: boolean };
 type Assets = { directory: string; binding?: string; not_found_handling?: string; run_worker_first?: string[] };
 type Wrangler = {
@@ -24,7 +36,25 @@ const runs = (job: Job): string[] => job.steps.flatMap((step) => (step.run === u
 
 /** The github and inputs contexts of one event that starts this workflow. */
 type Event = { github: Record<string, Value>; inputs?: Record<string, Value> };
-const push: Event = { github: { event_name: "push", ref: "refs/heads/dev", run_id: 101 } };
+/** CI's run on one event, completed with one conclusion, as workflow_run delivers it. */
+const ciRun = (conclusion: string, event = "push", repo = "sisyphuslabs/doriterm"): Event => ({
+  github: {
+    event_name: "workflow_run",
+    ref: "refs/heads/dev",
+    run_id: 101,
+    repository: "sisyphuslabs/doriterm",
+    event: {
+      workflow_run: {
+        conclusion,
+        event,
+        head_branch: "dev",
+        head_sha: "0123456789abcdef0123456789abcdef01234567",
+        head_repository: { full_name: repo },
+      },
+    },
+  },
+});
+const push = ciRun("success");
 const pullRequest: Event = {
   github: { event_name: "pull_request", ref: "refs/pull/7/merge", run_id: 102, event: { pull_request: { number: 7 } } },
 };
@@ -39,6 +69,9 @@ const cancels = (event: Event): Value =>
 // A group keeps one pending run, so whatever shares dev's group can replace a pending dev push run (#868, #884).
 test("only what deploys dev to production shares dev's concurrency group, and dev deploys are never cancelled", () => {
   expect([group(push), cancels(push)]).toEqual(["deploy-web-dev", false]);
+  for (const red of [ciRun("failure"), ciRun("cancelled"), ciRun("success", "pull_request")]) {
+    expect(group(red)).toBe("deploy-web-run-101");
+  }
   expect([group(dispatch("refs/heads/dev", true)), cancels(dispatch("refs/heads/dev", true))]).toEqual([
     "deploy-web-dev",
     false,
@@ -69,26 +102,58 @@ test("every run deploys and probes staging in one queue, where no run cancels a 
   }
 });
 
-test("a manual run from any branch but dev stops before it builds or deploys anything", () => {
-  const { staging } = workflow.jobs;
-  if (staging === undefined) throw new Error("deploy-web.yml lacks a staging job");
-  const stops = (event: Event): boolean => {
-    const first = staging.steps[0];
-    return (
-      first?.if !== undefined && evaluate(first.if, { contexts: event }) === true && /exit 1\s*$/.test(first.run ?? "")
-    );
-  };
-  expect(evaluate(staging.if ?? "true", { contexts: dispatch("refs/heads/feature", true) })).toBe(true);
-  expect([stops(dispatch("refs/heads/feature", false)), stops(dispatch("refs/heads/dev", false)), stops(push)]).toEqual(
-    [true, false, false],
-  );
+// #3103: a push to dev deployed production while that commit's CI was still running, and then red.
+test("a push deploys nothing: production follows CI's run on dev, and only a run that completed with success", () => {
+  expect(Object.keys(workflow.on).toSorted()).toEqual(["pull_request", "workflow_dispatch", "workflow_run"]);
+  expect(workflow.on["workflow_run"]).toEqual({ workflows: ["CI"], types: ["completed"], branches: ["dev"] });
+  const { gate } = workflow.jobs;
+  if (gate?.if === undefined) throw new Error("deploy-web.yml lacks a gate job with an if:");
+  const admitted = (event: Event): Value => evaluate(gate.if ?? "", { contexts: event });
+  expect(admitted(ciRun("success"))).toBe(true);
+  for (const event of [
+    ciRun("failure"),
+    ciRun("cancelled"),
+    ciRun("timed_out"),
+    ciRun("success", "pull_request"),
+    ciRun("success", "merge_group"),
+    ciRun("success", "push", "someone/fork"),
+  ]) {
+    expect({ event: event.github["event"], admitted: admitted(event) }).toEqual({
+      event: event.github["event"],
+      admitted: false,
+    });
+  }
+  const decide = gate.steps.find((step) => step.run === "bun .github/scripts/deploy-web-gate.ts");
+  expect(decide?.env?.["HEAD_SHA"]).toBe("${{ github.event.workflow_run.head_sha || github.sha }}");
+});
+
+test("every job checks out the commit CI passed, never dev's moving tip, and the build names that commit", () => {
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+    expect({ name, ref: checkout?.with?.["ref"] }).toEqual({ name, ref: "${{ github.event.workflow_run.head_sha }}" });
+  }
+  const build = workflow.jobs["staging"]?.steps.find((step) => step.name === "Build apps/web");
+  expect(build?.env?.["DORIFACE_BUILD_COMMIT"]).toBe("${{ needs.gate.outputs.sha }}");
+  expect(workflow.jobs["staging"]?.needs).toBe("gate");
+  expect(workflow.jobs["staging"]?.if).toBe("needs.gate.outputs.staging == 'true'");
 });
 
 test("production deploys only from dev, after staging was deployed and probed, from staging's own build", () => {
   const { staging, production } = workflow.jobs;
   if (staging === undefined || production === undefined) throw new Error("deploy-web.yml lacks a job");
-  expect(production.needs).toBe("staging");
-  expect(production.if).toContain("github.ref == 'refs/heads/dev'");
+  expect(production.needs).toEqual(["gate", "staging"]);
+  const deploys = (event: Event, gate: string): Value =>
+    evaluate(production.if ?? "", {
+      contexts: { ...event, needs: { gate: { outputs: { production: gate } } } },
+    });
+  expect(deploys(push, "true")).toBe(true);
+  expect(deploys(push, "false")).toBe(false);
+  expect(deploys(pullRequest, "true")).toBe(false);
+  expect(deploys(dispatch("refs/heads/feature", true), "true")).toBe(false);
+  expect(production.steps.filter((step) => step.run?.includes("probe-web.ts")).map((step) => step.name)).toEqual([
+    "Read back production (app.doriterm.com)",
+    "Read back production (doriface.omo.dev)",
+  ]);
   expect(runs(staging).slice(-3)).toEqual([
     'bunx "$WRANGLER" deploy --env staging',
     "bun .github/scripts/probe-web.ts https://staging.app.doriterm.com",
@@ -106,7 +171,8 @@ test("production deploys only from dev, after staging was deployed and probed, f
 
 // #929: a deploy that failed leaves nothing new to probe; each probe retries for minutes, so probing then only burns time.
 test("each host is probed only after that job's deploy succeeded, and a failed probe does not skip the next host", () => {
-  for (const job of Object.values(workflow.jobs)) {
+  for (const job of [workflow.jobs["staging"], workflow.jobs["production"]]) {
+    if (job === undefined) throw new Error("deploy-web.yml lacks a deploy job");
     const deploy = job.steps.findIndex((step) => step.run?.startsWith('bunx "$WRANGLER" deploy'));
     const deployId = job.steps[deploy]?.id;
     const probes = job.steps.slice(deploy + 1).filter((step) => step.run?.includes("probe-web.ts"));
@@ -126,8 +192,9 @@ test("each host is probed only after that job's deploy succeeded, and a failed p
   }
 });
 
-// #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell.
-test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback, and /healthz runs the Worker", () => {
+// #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell; so must
+// /storage-mark, the paired-device marker (#3114).
+test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback; /healthz and /storage-mark run the Worker", () => {
   expect(wrangler.main).toBe("src/worker.ts");
   const DORITERM_ZONE = "79ae74d5937b2858a42f6261887e436e";
   expect(wrangler.routes).toEqual([
@@ -143,7 +210,7 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
       directory: "./dist",
       binding: "ASSETS",
       not_found_handling: "single-page-application",
-      run_worker_first: ["/healthz"],
+      run_worker_first: ["/healthz", "/storage-mark"],
     });
   }
 });

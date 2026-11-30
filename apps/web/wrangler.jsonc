@@ -14,8 +14,8 @@
     "binding": "ASSETS",
     // Every client route (/pair, /settings, ...) answers with index.html, as the service worker's navigation route does.
     "not_found_handling": "single-page-application",
-    // The uptime check's liveness route is the Worker's own answer, never the shell (#3043).
-    "run_worker_first": ["/healthz"],
+    // The uptime check's liveness route and the paired-device marker are the Worker's own answers, never the shell (#3043).
+    "run_worker_first": ["/healthz", "/storage-mark"],
   },
   "workers_dev": false,
   "preview_urls": false,
@@ -30,7 +30,7 @@
         "directory": "./dist",
         "binding": "ASSETS",
         "not_found_handling": "single-page-application",
-        "run_worker_first": ["/healthz"],
+        "run_worker_first": ["/healthz", "/storage-mark"],
       },
       "workers_dev": false,
       "preview_urls": false,

@@ -12,6 +12,7 @@
     "../../.github/scripts/changelog-fragments.ts",
     "../../.github/scripts/lint-ratchet.ts",
     "../../.github/scripts/oxlint",
+    "../../.github/scripts/deploy-web-gate.ts",
     "../../.github/scripts/get-deploy.ts",
     "../../.github/scripts/probe-get.ts",
     "../../.github/scripts/pre-push.ts",
