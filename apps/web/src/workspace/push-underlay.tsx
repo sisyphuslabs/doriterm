@@ -2,9 +2,17 @@ import { MOTION } from "@doriface/ui";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { type LeaveMotion, type Picture, pictureOf, useLeaveMotion } from "./leave-motion.ts";
 
-/** A screen a push covers: its picture lies still under the arriving screen for the length of the push. */
+/** How far the covered screen moves while a screen is pushed over it, as a share of its width: a third, as on iOS. */
+export const PARALLAX = 0.3;
+/** The covered screen dims as it is covered, as on iOS; it is under an opaque screen, so no text crosses text. */
+export const COVERED_DIM = "brightness(0.85)";
+
+/** A screen a push covers: its picture moves a third of the way off and dims under the arriving screen. */
 export const UNDER_PUSH: LeaveMotion = {
-  keyframes: [{ transform: "none" }, { transform: "none" }],
+  keyframes: [
+    { transform: "none", filter: "none" },
+    { transform: `translateX(${-PARALLAX * 100}%)`, filter: COVERED_DIM },
+  ],
   timing: MOTION.push,
   under: true,
 };

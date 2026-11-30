@@ -130,8 +130,13 @@
   }
 
   /* A phone screen pushed over the one under it (DESIGN.md 6, Push): it slides in opaque from the trailing edge, so no
-     frame shows the screen underneath through it. Used with .motion-arrive inside a box that clips its x overflow. */
+     frame shows the screen underneath through it. Used with .motion-arrive inside a box that clips its x overflow.
+     It always stacks over the picture of the screen it covers (laid at z-index 0, push-underlay.tsx), also once its
+     slide has settled or when no slide ran: a settled screen is no stacking context, and its positioned rows would
+     paint over that picture while its text and background paint under it, both lists at once. */
   .motion-push {
+    position: relative;
+    z-index: 1;
     --arrive-from: translateX(100%);
     --arrive-opacity: 1;
     --arrive-duration: var(--duration-spring-screen);

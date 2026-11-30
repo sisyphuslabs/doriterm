@@ -1,14 +1,12 @@
 import { reducedMotion, SPRING, springTiming } from "@doriface/ui";
 import { type RefObject, useEffect, useRef } from "react";
 import { layDown, pictureOf, SWIPED } from "./leave-motion.ts";
-import { coveredPicture } from "./push-underlay.tsx";
+import { coveredPicture, PARALLAX } from "./push-underlay.tsx";
 
 /** How close to the screen's leading edge a swipe has to start, in CSS px (the system's own edge on iOS is ~20). */
 const EDGE = 20;
 /** How far a finger travels before the swipe is told apart from a scroll or a tap. */
 const CLAIM = 10;
-/** The screen underneath starts a third of the way in and slides into place with the finger, as on iOS. */
-const PARALLAX = 0.3;
 /** A release faster than this (CSS px per second) decides by its direction, whatever the distance. */
 const FLICK = 500;
 /**
