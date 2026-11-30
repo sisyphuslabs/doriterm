@@ -52,21 +52,21 @@ function useViewOverBox(id: string, url: string, shown: boolean): RefObject<HTML
 
 /**
  * A web page as a pane (#3091, design screen 3). In the desktop app the page runs in a view of its own session laid
- * over the pane; a browser tab cannot show another site inside the app, so there the pane offers a new tab. `on` is
- * the machine whose terminal opened it: the address bar says "via" that machine, and that machine's localhost is
- * never loaded from this computer under its name (browser-route.ts). `onNavigated` keeps the address in the props.
+ * over the pane; a browser tab cannot show another site inside the app, so there the pane offers a new tab. `via` is
+ * the machine whose localhost the page is: the address bar says so, and that page is never loaded from this computer
+ * under its name (browser-route.ts). `onNavigated` keeps the address in the props.
  */
 export function BrowserPane({
   id,
   url,
-  on,
+  via,
   shown,
   onNavigated,
   onClose,
 }: {
   readonly id: string;
   readonly url: string;
-  readonly on: string | null;
+  readonly via: string | null;
   readonly shown: boolean;
   readonly onNavigated: (url: string) => void;
   readonly onClose: () => void;
@@ -75,7 +75,7 @@ export function BrowserPane({
   const [page, setPage] = useState<PageState | null>(null);
   const [typed, setTyped] = useState(() => shownAddress(url));
   const current = page?.url ?? url;
-  const route = browserRoute(current, on);
+  const route = browserRoute(current, via);
   const loads = browser !== null && route.kind === "direct";
   const box = useViewOverBox(id, url, shown && loads);
   useEffect(() => {
@@ -92,7 +92,7 @@ export function BrowserPane({
     event.preventDefault();
     const next = addressToUrl(typed);
     if (next === null) return;
-    if (loads && browserRoute(next, on).kind === "direct") void browser.command(id, { kind: "navigate", url: next });
+    if (loads && browserRoute(next, via).kind === "direct") void browser.command(id, { kind: "navigate", url: next });
     else onNavigated(next);
   };
   const loading = page?.loading === true;
@@ -135,7 +135,9 @@ export function BrowserPane({
             spellCheck={false}
             className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
           />
-          {on === null ? null : <span className="shrink-0 text-xs text-muted-foreground">via {on}</span>}
+          {route.kind === "remote-loopback" ? (
+            <span className="shrink-0 text-xs text-muted-foreground">via {route.machine}</span>
+          ) : null}
         </label>
         <IconButton label="Close browser" icon={<X />} onClick={onClose} />
       </form>

@@ -43,7 +43,7 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
                   {
                     id: "p-r",
                     type: "block",
-                    content: { mod: "doriterm.browser", props: { url: "http://localhost:5173/", on: "build-box" } },
+                    content: { mod: "doriterm.browser", props: { url: "http://localhost:5173/", via: "build-box" } },
                   },
                 ],
               },

@@ -1,7 +1,8 @@
 /**
- * How a browser pane reaches its page. A pane opened from another machine's terminal shows that machine's localhost
- * only through that machine (design, screen 3: "via build-box"); loading it here would show this computer's page
- * under the other machine's name. Until hc carries a port of the pane's machine, such a page is not loaded at all.
+ * How a browser pane reaches its page (CONTRACT BrowserState.via). `via` is the machine whose localhost the page is:
+ * the address bar says "via" it (design screen 3), and that page is reached only through that machine (hc forward,
+ * R3). Until the machine's core can forward a port, such a page is not loaded at all, so this computer's localhost is
+ * never shown under another machine's name.
  */
 export type BrowserRoute =
   | { readonly kind: "direct" }
@@ -9,10 +10,19 @@ export type BrowserRoute =
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"]);
 
-/** `on` is the machine the pane was opened from, null for this one. */
-export function browserRoute(url: string, on: string | null): BrowserRoute {
+const loopbackPage = (url: string): URL | null => {
   const page = URL.parse(url);
-  if (on === null || page === null || !LOOPBACK.has(page.hostname)) return { kind: "direct" };
+  return page !== null && LOOPBACK.has(page.hostname) ? page : null;
+};
+
+/** The machine a page opened from `on`'s terminal is reached through: set only for that machine's own localhost. */
+export function viaOf(url: string, on: string | null): string | null {
+  return on !== null && loopbackPage(url) !== null ? on : null;
+}
+
+export function browserRoute(url: string, via: string | null): BrowserRoute {
+  const page = loopbackPage(url);
+  if (via === null || page === null) return { kind: "direct" };
   const port = page.port === "" ? (page.protocol === "https:" ? 443 : 80) : Number(page.port);
-  return { kind: "remote-loopback", machine: on, port };
+  return { kind: "remote-loopback", machine: via, port };
 }

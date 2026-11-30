@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserRoute } from "./browser-route.ts";
+import { browserRoute, viaOf } from "./browser-route.ts";
 
 test("a page from this machine, or a public page, loads straight from this computer", () => {
   expect(browserRoute("http://localhost:5173/", null)).toEqual({ kind: "direct" });
@@ -19,4 +19,10 @@ test("another machine's loopback page needs that machine to carry it, so it is n
     machine: "build-box",
     port: 80,
   });
+});
+
+test("a page opened from another machine's terminal goes via that machine only when it is that machine's localhost", () => {
+  expect(viaOf("http://localhost:5173/", "build-box")).toBe("build-box");
+  expect(viaOf("https://example.com/", "build-box")).toBeNull();
+  expect(viaOf("http://localhost:5173/", null)).toBeNull();
 });
