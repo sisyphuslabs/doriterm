@@ -75,14 +75,14 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
     const { defaultBrowserType: _engine, ...metrics } = device;
     test.use({ ...metrics, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-    test("the Agents list has the bar: two tabs, Agents current with the Needs-you count, each a full target", async ({
+    test("the Agents list has the bar: three tabs, Agents current with the Needs-you count, each a full target", async ({
       page,
     }) => {
       const seeded = seed();
       try {
         await openAgents(page);
         await expect(bar(page)).toBeVisible();
-        await expect(bar(page).locator("a, button")).toHaveCount(2);
+        await expect(bar(page).locator("a, button")).toHaveCount(3);
         await expect(agentsTab(page)).toHaveAttribute("aria-current", "page");
         await expect(spacesTab(page)).not.toHaveAttribute("aria-current", /.*/);
         await expect(settingsTab(page)).not.toHaveAttribute("aria-current", /.*/);

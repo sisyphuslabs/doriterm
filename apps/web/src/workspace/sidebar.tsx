@@ -138,7 +138,7 @@ export function Sidebar({
           rail={rail}
           icon={<MonitorSmartphone aria-hidden />}
           label="Devices"
-          count={reachableMachines(machines.entries)}
+          {...(machines.machinesListed ? { count: reachableMachines(machines.entries) } : {})}
           onClick={machines.openDevices}
         />
         <SidebarFooterItem

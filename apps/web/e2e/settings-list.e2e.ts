@@ -56,6 +56,7 @@ for (const width of [390, 320]) {
       "Keyboard",
       "Keybindings",
       "Voice input",
+      "Links",
       "Notifications",
     ]);
     expect(drawn.clipped).toEqual([]);
