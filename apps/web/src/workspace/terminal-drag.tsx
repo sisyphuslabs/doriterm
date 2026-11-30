@@ -1,4 +1,4 @@
-import { cancelTap, ROW_DRAG_THRESHOLD_PX, ROW_TOUCH_HOLD_MS } from "@doriface/ui";
+import { cancelTap, ROW_DRAG_THRESHOLD_PX, ROW_TOUCH_HOLD_MS, type TabDropSlot } from "@doriface/ui";
 import {
   createContext,
   type PointerEvent as ReactPointerEvent,
@@ -44,10 +44,10 @@ export interface TerminalDragSession {
   readonly cancel: () => void;
 }
 
-/** Hit-testing and highlight state for dropping a dragged pane header onto the top tab strip. */
+/** Hit-testing for dropping a dragged pane header onto the top tab strip, and the hollow tab it shows there. */
 export interface TabStripDrop {
   readonly inStrip: (x: number, y: number) => boolean;
-  readonly setActive: (active: boolean) => void;
+  readonly setSlot: (slot: TabDropSlot | null) => void;
 }
 
 interface Grabbing extends TerminalGrab {
@@ -59,7 +59,7 @@ interface Grabbing extends TerminalGrab {
 
 const GrabContext = createContext<Grabbing | null>(null);
 const DragContext = createContext<TerminalDrag | null>(null);
-const StripDropContext = createContext<boolean>(false);
+const StripDropContext = createContext<TabDropSlot | null>(null);
 
 /**
  * Lets an agent row of the sidebar be dragged onto the panes, where it becomes a pane (herdr-app's pane drag, from the
@@ -69,7 +69,7 @@ const StripDropContext = createContext<boolean>(false);
  */
 export function TerminalDragProvider({ children }: { readonly children: ReactNode }) {
   const [drag, setDrag] = useState<TerminalDrag | null>(null);
-  const [stripActive, setStripActive] = useState(false);
+  const [stripSlot, setStripSlot] = useState<TabDropSlot | null>(null);
   const surface = useRef<TerminalDropSurface | null>(null);
   const strip = useRef<HTMLElement | null>(null);
   const swallowClick = useRef(false);
@@ -186,7 +186,7 @@ export function TerminalDragProvider({ children }: { readonly children: ReactNod
         const box = element.getBoundingClientRect();
         return box.width > 0 && box.height > 0 && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
       },
-      setActive: setStripActive,
+      setSlot: setStripSlot,
     }),
     [],
   );
@@ -197,7 +197,7 @@ export function TerminalDragProvider({ children }: { readonly children: ReactNod
   );
   return (
     <GrabContext.Provider value={grabbing}>
-      <StripDropContext.Provider value={stripActive}>
+      <StripDropContext.Provider value={stripSlot}>
         <DragContext.Provider value={drag}>
           {children}
           {drag === null ? null : <DragChip drag={drag} />}
@@ -280,7 +280,7 @@ export function useTabStripDrop(): TabStripDrop | null {
   return useContext(GrabContext)?.stripDrop ?? null;
 }
 
-/** True while a dragged pane header hovers over the top tab strip. */
-export function useStripDropActive(): boolean {
+/** While a dragged pane header hovers over the top tab strip, the hollow tab it shows where it will land. */
+export function useStripDropSlot(): TabDropSlot | null {
   return useContext(StripDropContext);
 }

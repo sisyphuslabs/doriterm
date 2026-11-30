@@ -23,8 +23,11 @@ export interface TerminalDrops {
   readonly takesTerminal: (address: string, tab: string) => boolean;
   /** Makes the terminal a pane at `target` (terminal-drop.ts) and focuses it; true once the write landed. */
   readonly dropTerminal: (address: string, target: TerminalDropTarget) => Promise<boolean>;
-  /** Moves pane `pane` out of split tab `tab` into a new tab in its space, and focuses it; true once the write landed. */
-  readonly detachPane?: (tab: string, pane: string) => Promise<boolean>;
+  /**
+   * Moves pane `pane` out of split tab `tab` into a new tab in its space, says so, and focuses it only when it had focus;
+   * the new tab's key once the write landed, else null.
+   */
+  readonly detachPane?: (tab: string, pane: string) => Promise<string | null>;
   /** The terminal address of the focused pane of tab `key`, or null when that pane shows no terminal. */
   readonly focusedTerminalOf?: (key: string) => string | null;
 }
@@ -34,9 +37,11 @@ export interface TerminalDropsContext {
   readonly focused: Readonly<Record<string, string>>;
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
   readonly show: (key: string, pane: string | null) => void;
+  /** Says an outcome the person would otherwise have to look for. */
+  readonly told: (message: string) => void;
 }
 
-export function useTerminalDrops({ tabs, focused, layoutOf, show }: TerminalDropsContext): TerminalDrops {
+export function useTerminalDrops({ tabs, focused, layoutOf, show, told }: TerminalDropsContext): TerminalDrops {
   const writable = useCallback(
     (address: string, key: string): { readonly tab: LayoutTab; readonly layout: MachineLayout } | null => {
       const tab = tabs.find((each) => each.key === key);
@@ -73,11 +78,13 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show }: TerminalDrop
   );
 
   const detachPane = useCallback(
-    async (key: string, pane: string): Promise<boolean> => {
+    async (key: string, pane: string): Promise<string | null> => {
       const tab = tabs.find((each) => each.key === key);
-      if (tab === undefined || tab.transient || tab.readOnly !== null || tab.panes.length < 2) return false;
+      if (tab === undefined || tab.transient || tab.readOnly !== null || tab.panes.length < 2) return null;
       const layout = layoutOf(tab.machine);
-      if (layout === undefined || layout.readOnly !== null) return false;
+      if (layout === undefined || layout.readOnly !== null) return null;
+      // Focus goes with the pane only when it had it: moving another pane out leaves the person where they were.
+      const hadFocus = landingPane(tabs, focused, key) === pane;
       const newTab = freshId("tb");
       let createdTab: string | null = null;
       let createdPane: string | null = null;
@@ -87,12 +94,13 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show }: TerminalDrop
         createdPane = write?.pane ?? null;
         return write?.doc ?? null;
       });
-      if (written && createdTab !== null && createdPane !== null) {
-        show(tabKey(layout.machineId, createdTab), createdPane);
-      }
-      return written;
+      if (!written || createdTab === null || createdPane === null) return null;
+      const made = tabKey(layout.machineId, createdTab);
+      if (hadFocus) show(made, createdPane);
+      told("Moved to a new tab");
+      return made;
     },
-    [layoutOf, show, tabs],
+    [focused, layoutOf, show, tabs, told],
   );
 
   const focusedTerminalOf = useCallback(

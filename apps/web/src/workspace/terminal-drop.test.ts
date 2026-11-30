@@ -1,7 +1,7 @@
 import type { JsonObject } from "@doriface/protocol";
 import { childrenOf, idOf, panesOf, tabsOf, typeOf, type Node } from "@doriface/protocol/layout";
 import { describe, expect, test } from "bun:test";
-import { paneToTabWrite, terminalDropWrite } from "./terminal-drop.ts";
+import { landsAfter, paneToTabWrite, terminalDropWrite } from "./terminal-drop.ts";
 
 /** A layout document of one space whose tabs are rows of terminal panes (local addresses); pane ids are `p<terminal>`. */
 const docOf = (tabs: readonly (readonly string[])[]): JsonObject => ({
@@ -115,5 +115,23 @@ describe("a split pane dragged onto the tab strip", () => {
     expect(paneToTabWrite(doc, "tb0", "pgone", "tbn")).toBeNull();
     expect(paneToTabWrite(doc, "tb-gone", "pt1", "tbn")).toBeNull();
     expect(paneToTabWrite(null, "tb0", "pt1", "tbn")).toBeNull();
+  });
+});
+
+/** A strip of `count` tabs `t0`, `t1`, ..., the first `pinned` of them pinned. */
+const shown = (pinned: number, count: number) =>
+  Array.from({ length: count }, (_, at) => ({ key: `t${at}`, pinned: at < pinned }));
+
+describe("landsAfter", () => {
+  test("a pane leaving a tab lands right after it, as paneToTabWrite adds the tab", () => {
+    expect(landsAfter(shown(0, 3), "t1")).toBe("t1");
+  });
+
+  test("a pane leaving a pinned tab lands after the last pinned tab, never between pinned tabs", () => {
+    expect(landsAfter(shown(3, 4), "t0")).toBe("t2");
+  });
+
+  test("a tab the strip does not show has no landing place", () => {
+    expect(landsAfter(shown(0, 2), "gone")).toBeNull();
   });
 });

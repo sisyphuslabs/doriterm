@@ -98,6 +98,20 @@ export function terminalDropWrite(
   return placed === null ? null : { doc: placed, pane: from.pane };
 }
 
+/**
+ * The tab (by key, of the strip's `shown` tabs in order) a pane leaving tab `key` lands right after as a tab of its own,
+ * as paneToTabWrite's addTab places it: after `key`, and never before the last pinned tab. Null when `key` is not shown.
+ */
+export function landsAfter(
+  shown: readonly { readonly key: string; readonly pinned: boolean }[],
+  key: string,
+): string | null {
+  const at = shown.findIndex((each) => each.key === key);
+  if (at === -1) return null;
+  const pinnedEnd = shown.filter((each) => each.pinned).length;
+  return shown[Math.max(at, pinnedEnd - 1)]?.key ?? null;
+}
+
 /** What to save when a pane leaves a split tab for a new tab of its own, and that new tab and pane. */
 export interface PaneToTabWrite {
   readonly doc: JsonObject;

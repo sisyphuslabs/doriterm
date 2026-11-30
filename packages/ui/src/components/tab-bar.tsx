@@ -2,13 +2,14 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from "rea
 import { cn } from "../lib/cn.ts";
 import { useTabActions } from "./tab-actions.ts";
 import { type TabDragOut, useTabDrag } from "./tab-drag.ts";
-import { DropCaret, DropIndicator, placement } from "./tab-drop.tsx";
+import { DropCaret, DropIndicator, DropSlot, placement, type TabDropSlot } from "./tab-drop.tsx";
 import { TabItem, type WorkspaceTab } from "./tab-item.tsx";
 import { TabNewButton } from "./tab-new-button.tsx";
 import { TabOverflowMenu } from "./tab-overflow-menu.tsx";
 import { type TabOverflow, useTabOverflow } from "./tab-overflow.ts";
 
 export type { TabDragOut } from "./tab-drag.ts";
+export type { TabDropSlot } from "./tab-drop.tsx";
 export type { WorkspaceTab } from "./tab-item.tsx";
 
 /**
@@ -68,8 +69,8 @@ export interface TabBarProps {
   readonly barRef?: RefObject<HTMLDivElement | null>;
   /** Handles a tab dragged past the strip's lower edge onto another drop surface. */
   readonly onDragOut?: TabDragOut;
-  /** True while a dragged pane header hovers over the strip to become a new tab. */
-  readonly dropActive?: boolean;
+  /** While a dragged pane header hovers over the strip: the hollow tab where it will land as a tab of its own. */
+  readonly dropSlot?: TabDropSlot | null;
   readonly className?: string;
 }
 
@@ -98,7 +99,7 @@ export function TabBar({
   overflow = true,
   barRef,
   onDragOut,
-  dropActive = false,
+  dropSlot = null,
   className,
 }: TabBarProps) {
   const bar = useRef<HTMLDivElement>(null);
@@ -171,6 +172,11 @@ export function TabBar({
     { pinnedDrag, restDrag, touching },
     { buttons, handedOn, setMenuFor },
   );
+  // The hollow tab follows the tab it goes after, in that tab's own group, so the tabs after it make room.
+  const slotAfter = (tab: WorkspaceTab, index: number): ReactNode[] =>
+    tab.id === dropSlot?.after
+      ? [tabItem(tab, index), <DropSlot key="drop-slot" slot={dropSlot} />]
+      : [tabItem(tab, index)];
   const lastUnpinned = tabs.findLastIndex((tab) => tab.pinned !== true);
 
   // One tab, in whichever group it sits: `index` is its place among all the tabs, which the menu's moves use.
@@ -215,10 +221,10 @@ export function TabBar({
         if (barRef !== undefined) barRef.current = element;
       }}
       data-titlebar
-      {...(dropActive ? { "data-tab-strip-drop": "" } : {})}
+      {...(dropSlot === null ? {} : { "data-tab-strip-drop": "" })}
       className={cn(
         "flex h-(--tabbar-height) shrink-0 items-center gap-[3px] border-b border-border bg-chrome px-2.5",
-        dropActive && "cursor-grabbing bg-ring/10 ring-2 ring-inset ring-ring",
+        dropSlot !== null && "cursor-grabbing",
         className,
       )}
     >
@@ -248,7 +254,7 @@ export function TabBar({
           >
             {pinnedDrag.drag === null ? null : <DropIndicator drag={pinnedDrag.drag} />}
             {pinnedDrag.drag === null ? null : <DropCaret drag={pinnedDrag.drag} />}
-            {tabs.slice(0, pins).map((tab, index) => tabItem(tab, index))}
+            {tabs.slice(0, pins).flatMap((tab, index) => slotAfter(tab, index))}
           </div>
         )}
         {/* herdr-app's #tab-scroll: tabs alone scroll, with a scrollbar once they overflow, and gap(3) between them.
@@ -265,7 +271,7 @@ export function TabBar({
         >
           {restDrag.drag === null ? null : <DropIndicator drag={restDrag.drag} />}
           {restDrag.drag === null ? null : <DropCaret drag={restDrag.drag} />}
-          {tabs.slice(pins).map((tab, index) => tabItem(tab, index + pins))}
+          {tabs.slice(pins).flatMap((tab, index) => slotAfter(tab, index + pins))}
         </div>
       </div>
 

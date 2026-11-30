@@ -1,21 +1,21 @@
 import { TabBar, type TabBarProps, type TabDragOut } from "@doriface/ui";
 import { useMemo, useRef } from "react";
-import { useStripDropActive, useTabStripDropTarget, useTerminalDragSession } from "./terminal-drag.tsx";
+import { useStripDropSlot, useTabStripDropTarget, useTerminalDragSession } from "./terminal-drag.tsx";
 import type { Layout } from "./use-layout.ts";
 
-export interface WorkspaceTabBarProps extends Omit<TabBarProps, "barRef" | "onDragOut" | "dropActive"> {
+export interface WorkspaceTabBarProps extends Omit<TabBarProps, "barRef" | "onDragOut" | "dropSlot"> {
   readonly layout: Layout;
 }
 
 /**
  * The desktop tab strip wired to the shared terminal drag context: dragging a tab past the strip's lower edge drives
  * TerminalDragProvider so the active tab's panes preview and take the drop, and dragging a pane header onto the strip
- * highlights it and detaches that pane into a new tab.
+ * shows a hollow tab where it lands and detaches that pane into a new tab there.
  */
 export function WorkspaceTabBar({ layout, tabs, ...props }: WorkspaceTabBarProps) {
   const bar = useRef<HTMLDivElement>(null);
   const session = useTerminalDragSession();
-  const dropActive = useStripDropActive();
+  const dropSlot = useStripDropSlot();
   useTabStripDropTarget(bar);
 
   const latest = useRef({ layout, tabs, session });
@@ -51,7 +51,7 @@ export function WorkspaceTabBar({ layout, tabs, ...props }: WorkspaceTabBarProps
       tabs={tabs}
       barRef={bar}
       {...(dragOut === undefined ? {} : { onDragOut: dragOut })}
-      dropActive={dropActive}
+      dropSlot={dropSlot}
     />
   );
 }

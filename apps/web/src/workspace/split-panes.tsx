@@ -13,6 +13,8 @@ import type { PaneSends } from "./pane-sends.ts";
 import { type PaneActions, PlacedPane } from "./pane-slot.tsx";
 import { PaneDivider } from "./pane-divider.tsx";
 import { linePosition } from "./line-position.ts";
+import { arriveFrom } from "./tab-arrive-from.ts";
+import { landsAfter } from "./terminal-drop.ts";
 import { targetIn, usePaneDrag } from "./use-pane-drag.ts";
 import { useTabStripDrop, useTerminalDrag, useTerminalDropSurface } from "./terminal-drag.tsx";
 import type { Layout, PaneTarget } from "./use-layout.ts";
@@ -139,13 +141,25 @@ export function SplitPanes(props: SplitPanesProps) {
     (_tab, pane, target) => void layout.move(pane, target.pane, target.zone),
     stripDrop === null
       ? undefined
-      : { over: stripDrop.inStrip, drop: (tab, pane) => void layout.detachPane?.(tab, pane) },
+      : {
+          over: stripDrop.inStrip,
+          drop: (tab, pane) => {
+            const rect = laidOut.current.get(tab)?.get(pane);
+            const origin = ref.current?.getBoundingClientRect();
+            void layout.detachPane?.(tab, pane).then((made) => {
+              if (made !== null && rect !== undefined && origin !== undefined)
+                arriveFrom(made, { x: origin.left + rect.x, y: origin.top + rect.y });
+              return made;
+            });
+          },
+        },
   );
-  const overStrip = drag?.onStrip === true;
+  // Over the strip, a hollow tab opens where the pane will land as a tab of its own (landsAfter, as the write puts it).
+  const slotAfter = drag?.onStrip === true ? landsAfter(layout.shown, drag.tab) : null;
   useEffect(() => {
-    stripDrop?.setActive(overStrip);
-    return () => stripDrop?.setActive(false);
-  }, [overStrip, stripDrop]);
+    stripDrop?.setSlot(slotAfter === null ? null : { after: slotAfter, label: "Move to new tab" });
+    return () => stripDrop?.setSlot(null);
+  }, [slotAfter, stripDrop]);
   // A terminal dragged from the sidebar or tab strip drops on the tab in view, as a pane dragged by its header does.
   const fromList = useTerminalDrag();
   useTerminalDropSurface({
