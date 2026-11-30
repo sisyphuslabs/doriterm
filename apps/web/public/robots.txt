@@ -1,0 +1,10 @@
+# The app shell has one page worth indexing, its start. Pairing, join and settings links carry state (a pairing
+# link's secret in its fragment) and say nothing to a search engine; the product's pages live on doriterm.com.
+User-agent: *
+Allow: /$
+Disallow: /pair
+Disallow: /join
+Disallow: /settings
+Disallow: /perf
+
+Sitemap: https://doriterm.com/sitemap.xml
