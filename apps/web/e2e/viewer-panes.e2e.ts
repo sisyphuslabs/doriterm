@@ -103,7 +103,9 @@ test("the image viewer shows Fit and the zoom, and Cmd/Ctrl+= zooms in (screen 5
   await page.keyboard.press("Enter");
   await ctrlClickRow(page, terminal, /^Z \//, 4);
   const viewer = page.getByRole("region", { name: "dot.png viewer" });
-  await expect(viewer.getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+  await expect(viewer.getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "true", {
+    timeout: 15_000,
+  });
   await expect(viewer.locator('[data-slot="viewer-meta"]')).toHaveText("1 × 1 · 68 B");
   await viewer.locator('[data-slot="viewer-image"]').focus();
   const mod = (await commandModifier(page)) === "super" ? "Meta" : "Control";
