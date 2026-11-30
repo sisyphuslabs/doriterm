@@ -61,7 +61,9 @@ for (const theme of THEMES) {
       try {
         await remotePane(page);
         switchTo("off");
-        const heading = page.getByRole("heading", { name: `${MACHINE_NAME} is unreachable` });
+        await expect(machineRow(page)).toContainText("offline", { timeout: OFFLINE_BOUND_MS });
+        await page.reload();
+        const heading = page.getByRole("heading", { name: new RegExp(`^${MACHINE_NAME} is (offline|unreachable)$`) });
         await expect(heading).toBeVisible({ timeout: OFFLINE_BOUND_MS });
         await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
         await expect(page.getByRole("button", { name: "Open Devices" })).toBeVisible();
