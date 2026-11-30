@@ -12,7 +12,6 @@ import { effectiveFactor, MIN_ZOOM, stepZoom } from "./viewer-zoom.ts";
 
 const SCROLL_SETTLE_MS = 300;
 
-
 async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
@@ -165,7 +164,9 @@ export function PdfView({
             Opening…
           </p>
         ) : (
-          Array.from({ length: pages }, (_, index) => <PdfPage key={index} doc={doc} number={index + 1} factor={factor} />)
+          Array.from({ length: pages }, (_, index) => (
+            <PdfPage key={index} doc={doc} number={index + 1} factor={factor} />
+          ))
         )}
       </div>
     </>

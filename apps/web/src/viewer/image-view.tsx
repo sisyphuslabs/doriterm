@@ -1,13 +1,6 @@
 import { Button } from "@doriface/ui";
 import type { ViewerZoom } from "@doriface/protocol/panels";
-import {
-  type KeyboardEvent,
-  type PointerEvent,
-  type WheelEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type PointerEvent, type WheelEvent, useEffect, useRef, useState } from "react";
 import { useBoxSize } from "./use-box-size.ts";
 import type { ViewerControl } from "./viewer-control.ts";
 import { ViewerHeader } from "./viewer-header.tsx";
@@ -49,8 +42,7 @@ export function ImageView({
   );
   const stored: ViewerZoom = control.state?.zoom ?? "fit";
   const rotation = control.state?.rotate ?? 0;
-  const fit =
-    natural === null ? 1 : fitFactor(natural, boxSize, rotation);
+  const fit = natural === null ? 1 : fitFactor(natural, boxSize, rotation);
   const factor = live ?? effectiveFactor(stored, fit);
   const fitted = stored === "fit" && live === null;
   const meta = [natural === null ? null : `${natural.width} × ${natural.height}`, formatSize(size)]
