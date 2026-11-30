@@ -10,13 +10,15 @@ const SHOWS_AGAIN = "This window shows them again as soon as the relay reaches i
  */
 export function stillRunning(state: TerminalsState, machine: string): number | undefined {
   if (!state.loaded) return undefined;
-  return state.terminals.filter((terminal: Terminal) => machineOf(terminal.address) === machine && terminal.finished_ms == null)
-    .length;
+  return state.terminals.filter(
+    (terminal: Terminal) => machineOf(terminal.address) === machine && terminal.finished_ms == null,
+  ).length;
 }
 
 /** What an unreachable machine's pane says about its work: it is still running there, never gone. */
 export function stillRunningDetail(running: number | undefined): string {
-  if (running === 1) return "Its terminal is still running there. This window shows it again as soon as the relay reaches it.";
+  if (running === 1)
+    return "Its terminal is still running there. This window shows it again as soon as the relay reaches it.";
   if (running === undefined || running === 0) return `Its terminals keep running there. ${SHOWS_AGAIN}`;
   return `Its ${running} terminals are still running there. ${SHOWS_AGAIN}`;
 }

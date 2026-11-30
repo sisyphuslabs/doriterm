@@ -7,7 +7,12 @@ const terminal = (address: string, finished_ms: number | null = null) => listed(
 
 describe("an unreachable machine's pane", () => {
   test("counts only that machine's terminals still running, and nothing before the core's first answer", () => {
-    const terminals = [terminal("build-box/t1"), terminal("build-box/t2"), terminal("build-box/t3", 5), terminal("studio/t1")];
+    const terminals = [
+      terminal("build-box/t1"),
+      terminal("build-box/t2"),
+      terminal("build-box/t3", 5),
+      terminal("studio/t1"),
+    ];
     expect(stillRunning({ ...NO_TERMINALS, loaded: true, terminals }, "build-box")).toBe(2);
     expect(stillRunning({ ...NO_TERMINALS, terminals }, "build-box")).toBeUndefined();
   });
