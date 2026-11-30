@@ -13,8 +13,13 @@ import { useRideMotion } from "./use-ride-motion.ts";
 import { useShown } from "./use-shown.ts";
 import type { StickyKeys } from "./use-sticky-keys.ts";
 
-export function keysBottom(inset: number): string {
-  return inset > 0 ? `${inset}px` : "var(--safe-bottom)";
+/**
+ * Where the riding keys' bottom edge sits. With the soft keyboard up they sit on it: at the inset where the keyboard
+ * overlays the page, and at 0 where the page itself shrank for it (the installed iOS app), since the keyboard covers the
+ * home indicator and its safe area then. Only a bar open with no keyboard (mouse-only) keeps the home inset.
+ */
+export function keysBottom(inset: number, keyboardUp: boolean): string {
+  return keyboardUp ? `${inset}px` : "var(--safe-bottom)";
 }
 
 /**
@@ -42,7 +47,8 @@ export interface PhoneKeysProps {
    * keeps below itself (0px over the tabs bar, the round button's row without one). Null where it does not show.
    */
   readonly docked: string | null;
-  readonly inset: number;
+  /** Where the riding keys' bottom edge sits (keysBottom). */
+  readonly bottom: string;
   readonly host: HostPlatform;
   readonly sticky: StickyKeys;
   readonly terminals: readonly Session[];
@@ -110,7 +116,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
     port,
     open,
     docked,
-    inset,
+    bottom,
     host,
     sticky,
     terminals,
@@ -131,7 +137,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
   const named = useShown(terminals);
   const reportHeight = useHeightReport(onBarHeight);
   const riding = useRef<HTMLDivElement | null>(null);
-  useRideMotion(riding, `${open}:${inset}:${docked}`);
+  useRideMotion(riding, `${open}:${bottom}:${docked}`);
   const barRef = useCallback(
     (element: HTMLDivElement | null) => {
       riding.current = element;
@@ -236,7 +242,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
   const visible = open || docked !== null;
   // One element in both places, so the Type field keeps its focus and draft as the keyboard comes and goes (#2499).
   const place: { className: string; style: CSSProperties } = open
-    ? { className: "absolute inset-x-0 z-10", style: { bottom: keysBottom(inset) } }
+    ? { className: "absolute inset-x-0 z-10", style: { bottom } }
     : { className: "relative z-10 shrink-0", style: { paddingBottom: docked ?? undefined } };
   return (
     <>
