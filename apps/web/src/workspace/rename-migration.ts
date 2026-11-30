@@ -1,5 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import { useEffect } from "react";
+import { guardedLocalStorage } from "../storage/guarded.ts";
 import type { LayoutTab } from "./layout-model.ts";
 import { TITLE_LABEL } from "./session-actions.ts";
 
@@ -36,10 +37,11 @@ export function useRenameMigration(
   rename: (address: string, name: string) => Promise<void>,
 ): void {
   useEffect(() => {
-    if (!ready || localStorage.getItem(DONE_KEY) !== null) return;
+    const storage = guardedLocalStorage();
+    if (!ready || storage.getItem(DONE_KEY) !== null) return;
     const pending = pendingRenames(tabs, terminals);
     void Promise.all(pending.map(({ address, name }) => rename(address, name))).then(
-      () => localStorage.setItem(DONE_KEY, new Date().toISOString()),
+      () => storage.setItem(DONE_KEY, new Date().toISOString()),
       (cause: unknown) => console.warn("rename label migration will retry on the next load", cause),
     );
   }, [ready, tabs, terminals, rename]);
