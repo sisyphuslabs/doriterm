@@ -18,6 +18,7 @@ import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { usePaneSends } from "./pane-sends.ts";
 import { SplitPanes } from "./split-panes.tsx";
 import { useTabRename } from "./tab-rename.tsx";
+import { useRenameMigration } from "./rename-migration.ts";
 import { DesktopStatusBar } from "./desktop-status-bar.tsx";
 import { SessionMenu } from "./session-menu.tsx";
 import { renameSession, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
@@ -166,10 +167,14 @@ export function DesktopShell(props: DesktopShellProps) {
   const tabList: WorkspaceTab[] = layout.shown.map((tab, position) =>
     tabEntry(tab, position, byAddress, props.closeWaiting ?? null),
   );
+  const renameTerminal = useCallback(
+    (address: string, name: string) => renameSession(sessionCalls(connection), address, name),
+    [connection],
+  );
   const tabRename = useTabRename(
     layout,
     tabList,
-    (address, name) => renameSession(sessionCalls(connection), address, name),
+    renameTerminal,
     (address) => terminals.find((terminal) => terminal.address === address)?.labels[TITLE_LABEL] ?? "",
   );
   useAppActions({
@@ -221,6 +226,7 @@ export function DesktopShell(props: DesktopShellProps) {
     openTerminal(address);
     setDrawer(false);
   };
+  useRenameMigration(loaded && layout.restored, layout.tabs, terminals, renameTerminal);
   useArrivalReady(
     workspaceSettled(loaded, { open: layout.tabs.map((tab) => tab.key), restored: layout.restored }, live.length),
   );
