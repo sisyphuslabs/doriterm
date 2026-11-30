@@ -73,11 +73,11 @@ describe("machineRows", () => {
 
   test("a connected machine counts its live terminals and spaces, and Open selects its first space", () => {
     expect(rows[0]).toMatchObject({ detail: "2 terminals · 2 spaces", space: "s1", subline: "This machine" });
-    expect(rows[1]).toMatchObject({ detail: "1 terminal · 1 space", space: "s3", subline: "via command · hc 0.1.22" });
+    expect(rows[1]).toMatchObject({ detail: "1 terminal · 1 space", space: "s3", subline: "via command" });
   });
 
   test("an unreachable machine says when it was last seen, and a machine with no spaces leaves Open to start one", () => {
-    expect(rows[3]).toMatchObject({ subline: "ssh · last seen 2h ago", detail: "Asleep or offline", space: undefined });
+    expect(rows[3]).toMatchObject({ subline: "last seen 2h ago", detail: "Asleep or offline", space: undefined });
     expect(rows[2]?.detail).toBe("Sign in to reach it");
   });
 
@@ -86,13 +86,37 @@ describe("machineRows", () => {
   });
 });
 
-test("paired devices show their short id and how long ago they paired; a bad date leaves the age out", () => {
+test("a machine hc describes reads as the mockup draws it: system, architecture, route, and load when connected", () => {
+  const described = { os: "Linux", arch: "x86_64", load: 3.14 } as const;
+  const [row] = machineRows(
+    [entry("build-box", "connected")],
+    [{ ...view("build-box", "connected", { target: "" }), ...described }],
+    machineCounts([space("s", "build-box", ["build-box/t1", "build-box/t2"])], () => true),
+    NOW,
+  );
+  expect(row).toMatchObject({ subline: "Linux · x86_64 · via relay", detail: "2 terminals · load 3.1" });
+  const [asleep] = machineRows(
+    [entry("laptop", "unreachable")],
+    [{ ...view("laptop", "unreachable", { since_ms: NOW - 2 * HOUR }), os: "macOS" }],
+    new Map(),
+    NOW,
+  );
+  expect(asleep?.subline).toBe("macOS · last seen 2h ago");
+});
+
+test("paired devices show what they run in, when they paired, what they may do and whether they are on now", () => {
   const rows = deviceRows(
     [
-      { id: "a1b2", name: "iPhone", pairedAt: new Date(NOW - 3 * 24 * HOUR).toISOString() },
-      { id: "c3d4", name: "Browser", pairedAt: "not a date" },
+      { id: "a1b2", name: "iPhone", pairedAt: new Date(NOW - 3 * 24 * HOUR).toISOString(), client: "Safari", online: true, access: "control" },
+      { id: "e5f6", name: "Browser", pairedAt: new Date(NOW).toISOString(), client: "Chrome", origin: "app.doriterm.com", online: false, access: "read" },
+      { id: "c3d4", name: "Tablet", pairedAt: "not a date" },
     ],
     NOW,
   );
-  expect(rows.map((row) => row.subline)).toEqual(["a1b2 · paired 3d ago", "c3d4"]);
+  expect(rows.map((row) => [row.subline, row.detail, row.state, row.browser])).toEqual([
+    ["Safari · paired 3 days ago", "Can type into lanes", "online", false],
+    ["app.doriterm.com · Chrome", "Read only", "idle", true],
+    // A host that does not say whether it is on never reads as idle.
+    ["c3d4", "", "paired", false],
+  ]);
 });

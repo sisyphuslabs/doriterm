@@ -13,10 +13,30 @@ const isMachineState = (state: string): state is MachineStateName => STATES.has(
 
 export const machineStateOf = (state: string): MachineStateName => (isMachineState(state) ? state : "connecting");
 
-/** "2h ago", or "just now" under a minute. */
+/** "2h ago", "3 days ago", or "just now" under a minute (mockup 04). */
 export function ago(sinceMs: number, nowMs: number): string {
   const age = formatAge(sinceMs, nowMs);
-  return age === "<1m" ? "just now" : `${age} ago`;
+  if (age === "<1m") return "just now";
+  if (!age.endsWith("d")) return `${age} ago`;
+  const days = Number(age.slice(0, -1));
+  return `${plural(days, "day")} ago`;
+}
+
+/** What hc may report about a machine beyond MachineView today: its system, architecture and 1-minute load. */
+interface MachineFacts {
+  readonly os: string | undefined;
+  readonly arch: string | undefined;
+  readonly load: number | undefined;
+}
+
+function factsOf(view: MachineView | undefined): MachineFacts {
+  const field = (key: string): unknown => (view === undefined ? undefined : Reflect.get(view, key));
+  const word = (key: string) => {
+    const value = field(key);
+    return typeof value === "string" && value !== "" ? value : undefined;
+  };
+  const load = field("load");
+  return { os: word("os"), arch: word("arch"), load: typeof load === "number" && Number.isFinite(load) ? load : undefined };
 }
 
 export const STATE_LABEL: Readonly<Record<MachineStateName, string>> = {
@@ -60,13 +80,12 @@ function routeOf(view: MachineView | undefined): string {
   return view.target === "" ? "via relay" : "ssh";
 }
 
+/** "Linux · x86_64 · via relay"; an unreachable machine says when it was last seen in place of its route. */
 function sublineOf(entry: MachineEntry, view: MachineView | undefined, state: MachineStateName, now: number): string {
-  if (entry.local) return "This machine";
-  const parts = [routeOf(view)];
-  if (state === "unreachable" && typeof view?.since_ms === "number") parts.push(`last seen ${ago(view.since_ms, now)}`);
-  else if (view !== undefined && view.version !== "")
-    parts.push(view.version.startsWith("hc ") ? view.version : `hc ${view.version}`);
-  return parts.filter((part) => part !== "").join(" · ");
+  const { os, arch } = factsOf(view);
+  if (entry.local) return ["This machine", os].filter((part) => part !== undefined).join(" · ");
+  const seen = state === "unreachable" && typeof view?.since_ms === "number" ? `last seen ${ago(view.since_ms, now)}` : undefined;
+  return [os, arch, seen ?? routeOf(view)].filter((part) => part !== undefined && part !== "").join(" · ");
 }
 
 const DETAIL_BY_STATE: Readonly<Record<Exclude<MachineStateName, "connected">, string>> = {
@@ -113,10 +132,14 @@ export function machineRows(
     const view = entry.local ? undefined : views.find((each) => each.name === entry.name);
     const state = machineStateOf(entry.state);
     const count = counts.get(machine);
+    const { load } = factsOf(view);
+    const terminals = plural(count?.terminals ?? 0, "terminal");
     const detail =
-      state === "connected"
-        ? `${plural(count?.terminals ?? 0, "terminal")} · ${plural(count?.spaces ?? 0, "space")}`
-        : DETAIL_BY_STATE[state];
+      state !== "connected"
+        ? DETAIL_BY_STATE[state]
+        : load === undefined
+          ? `${terminals} · ${plural(count?.spaces ?? 0, "space")}`
+          : `${terminals} · load ${load.toFixed(1)}`;
     return {
       id: entry.id,
       machine,
@@ -140,17 +163,41 @@ export function reachableMachines(entries: readonly MachineEntry[]): {
   return { value, spoken: `${value} of ${entries.length} machines reachable` };
 }
 
+/** A paired device's chip: whether it holds a session now, or "paired" when its host does not say. */
+export type DeviceStateName = "online" | "idle" | "paired";
+
+export const DEVICE_STATE_LABEL: Readonly<Record<DeviceStateName, string>> = {
+  online: "Online",
+  idle: "Idle",
+  paired: "Paired",
+};
+
+const ACCESS_LABEL = { control: "Can type into lanes", read: "Read only" } as const;
+
 export interface DeviceRow {
   readonly id: string;
   readonly name: string;
+  /** "Safari · paired 3 days ago", or "app.doriterm.com · Chrome" for a browser that names its origin. */
   readonly subline: string;
+  /** What it may do here; empty when its host does not say. */
+  readonly detail: string;
+  readonly state: DeviceStateName;
+  readonly browser: boolean;
 }
 
-/** Paired phones and browsers: their name, short id and when they paired. */
+/** Paired phones and browsers: what they run in, when they paired, what they may do and whether they are on now. */
 export function deviceRows(devices: readonly DesktopPairedDevice[], now: number): DeviceRow[] {
   return devices.map((device) => {
     const at = Date.parse(device.pairedAt);
-    const when = Number.isNaN(at) ? "" : ` · paired ${ago(at, now)}`;
-    return { id: device.id, name: device.name, subline: `${device.id}${when}` };
+    const when = Number.isNaN(at) ? undefined : `paired ${ago(at, now)}`;
+    const parts = device.origin === undefined ? [device.client ?? device.id, when] : [device.origin, device.client];
+    return {
+      id: device.id,
+      name: device.name,
+      subline: parts.filter((part) => part !== undefined).join(" · "),
+      detail: device.access === undefined ? "" : ACCESS_LABEL[device.access],
+      state: device.online === undefined ? "paired" : device.online ? "online" : "idle",
+      browser: device.origin !== undefined || /browser|chrome|safari|firefox/i.test(device.name),
+    };
   });
 }

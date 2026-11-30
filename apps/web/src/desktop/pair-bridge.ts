@@ -20,6 +20,35 @@ export interface DesktopPairedDevice {
   readonly name: string;
   readonly id: string;
   readonly pairedAt: string;
+  /** The browser it runs in ("Safari", "Chrome"); absent from a host that does not report it. */
+  readonly client?: string;
+  /** The web origin it opened Doriterm from ("app.doriterm.com"). */
+  readonly origin?: string;
+  /** Whether it holds a live session to this computer now. */
+  readonly online?: boolean;
+  /** "control" types into lanes; "read" only watches. */
+  readonly access?: "control" | "read";
+}
+
+/** A paired device the shell relayed, checked here because the page reads the bridge as an untrusted boundary. */
+export function pairedDeviceOf(value: unknown): DesktopPairedDevice | undefined {
+  const name = text(value, "name");
+  const id = text(value, "id");
+  const pairedAt = text(value, "pairedAt");
+  if (name === undefined || id === undefined || pairedAt === undefined) return undefined;
+  const client = text(value, "client");
+  const origin = text(value, "origin");
+  const online: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "online") : undefined;
+  const access = text(value, "access");
+  return {
+    name,
+    id,
+    pairedAt,
+    ...(client === undefined ? {} : { client }),
+    ...(origin === undefined ? {} : { origin }),
+    ...(typeof online === "boolean" ? { online } : {}),
+    ...(access === "control" || access === "read" ? { access } : {}),
+  };
 }
 
 /** `open` replaces a pending offer, `open-agent` opens one whose device waits for approval, `state` reads it. */
@@ -61,11 +90,7 @@ function offerOf(value: unknown): DesktopPairOffer | undefined {
 }
 
 function deviceOf(value: unknown): DesktopPairedDevice | null | undefined {
-  if (value === null) return null;
-  const name = text(value, "name");
-  const id = text(value, "id");
-  const pairedAt = text(value, "pairedAt");
-  return name === undefined || id === undefined || pairedAt === undefined ? undefined : { name, id, pairedAt };
+  return value === null ? null : pairedDeviceOf(value);
 }
 
 /** The answer the shell relayed, checked here because the page reads the bridge as an untrusted boundary. */

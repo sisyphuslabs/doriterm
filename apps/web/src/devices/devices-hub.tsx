@@ -1,6 +1,8 @@
-import { Badge, Button, cn } from "@doriface/ui";
-import { Globe, Monitor, Plus, Server, Smartphone } from "lucide-react";
+import { Badge, Button } from "@doriface/ui";
+import { Monitor, Plus, Server } from "lucide-react";
 import { use, useMemo, useState, type ReactNode } from "react";
+import { CHIP, Row, Section } from "./hub-rows.tsx";
+import { PairedSection } from "./paired-section.tsx";
 import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-devices.tsx";
 import { useNow } from "../workspace/use-now.ts";
 import { useMachinesContext } from "../workspace/use-machines.ts";
@@ -22,81 +24,12 @@ const TONE: Readonly<Record<MachineStateName, "done" | "working" | "blocked" | "
   unreachable: "neutral",
 };
 
-/** hc's state as the mockup draws it: a pill one control-small tall, its word in body text. */
-const CHIP = "h-6 rounded-full px-2.5 text-sm font-medium";
-
-/** One row's five columns; under 36rem of width the detail joins the subline and the chip sits under the name. */
-const ROW = cn(
-  "grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2.5",
-  "@xl/hub:grid-cols-[auto_minmax(0,1fr)_minmax(0,12rem)_7.5rem_6rem] @xl/hub:gap-x-4",
-);
-
-function Section({
-  title,
-  count,
-  children,
-}: {
-  readonly title: string;
-  readonly count: number;
-  readonly children: ReactNode;
-}) {
-  const id = `devices-${title.toLowerCase().replace(/\s+/g, "-")}`;
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <h2 id={id} className="flex items-baseline justify-between px-4 text-sm font-medium text-muted-foreground">
-        {title}
-        <span className="tabular-nums">{count}</span>
-      </h2>
-      <ul className="flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-        {children}
-      </ul>
-    </section>
-  );
-}
-
-function Row({
-  icon,
-  name,
-  subline,
-  detail,
-  chip,
-  action,
-}: {
-  readonly icon: ReactNode;
-  readonly name: string;
-  readonly subline: string;
-  readonly detail: string;
-  readonly chip: ReactNode;
-  readonly action: ReactNode;
-}) {
-  return (
-    <li className={ROW}>
-      <span
-        aria-hidden
-        className="flex size-8 items-center justify-center text-muted-foreground [&_svg:not([data-slot=spinner])]:size-5"
-      >
-        {icon}
-      </span>
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate text-base font-medium text-foreground">{name}</span>
-        <span className="truncate text-sm text-muted-foreground">{subline}</span>
-        <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @xl/hub:hidden">
-          {chip}
-          <span className="text-sm text-muted-foreground">{detail}</span>
-        </span>
-      </span>
-      <span className="hidden truncate text-sm text-muted-foreground @xl/hub:block">{detail}</span>
-      <span className="hidden @xl/hub:block">{chip}</span>
-      <span className="flex justify-end @xl/hub:[&>button]:w-full">{action}</span>
-    </li>
-  );
-}
-
 function MachineActionButton({ row }: { readonly row: MachineRow }) {
   const machines = useMachinesContext();
   const { select } = useSpaceSelection();
   const [busy, setBusy] = useState(false);
   const label = `${row.name}`;
+  // Every row's one action reads "Open" (mockup 04); what opening does follows the state, and its name says so.
   switch (row.action) {
     case "open":
       return (
@@ -122,10 +55,10 @@ function MachineActionButton({ row }: { readonly row: MachineRow }) {
       return (
         <Button
           size="sm"
-          aria-label={`Sign in to ${label}`}
+          aria-label={`Open ${label}: sign in`}
           onClick={() => machines.start({ argv: ["hc", "machine", "login", row.name] })}
         >
-          Sign in
+          Open
         </Button>
       );
     case "retry":
@@ -133,14 +66,14 @@ function MachineActionButton({ row }: { readonly row: MachineRow }) {
         <Button
           size="sm"
           loading={busy}
-          aria-label={`Retry ${label}`}
+          aria-label={`Open ${label}: try to reach it again`}
           onClick={() => {
             if (row.machine === null) return;
             setBusy(true);
             void machines.retry(row.machine).finally(() => setBusy(false));
           }}
         >
-          Retry
+          Open
         </Button>
       );
   }
@@ -208,62 +141,5 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
       </div>
       <RevokeDeviceDialog paired={paired} />
     </section>
-  );
-}
-
-function PairedSection({
-  paired,
-  devices,
-}: {
-  readonly paired: ReturnType<typeof usePairedDevices>;
-  readonly devices: ReturnType<typeof deviceRows>;
-}) {
-  const { view, note } = paired;
-  const why =
-    view.kind === "unsupported"
-      ? "Paired phones and browsers are listed in the desktop app on the computer they were paired to."
-      : view.kind === "asking"
-        ? "Asking this computer's host…"
-        : view.kind === "failed"
-          ? view.reason
-          : view.kind === "empty"
-            ? "No phone or browser is paired with this computer."
-            : null;
-  return (
-    <div className="flex flex-col gap-2">
-      <Section title="Paired devices" count={devices.length}>
-        {why !== null ? (
-          <li className="px-4 py-3 text-sm text-muted-foreground">{why}</li>
-        ) : (
-          devices.map((device, index) => {
-            const listed = view.kind === "listed" ? view.devices[index] : undefined;
-            return (
-              <Row
-                key={device.id}
-                icon={/browser|chrome|safari|firefox/i.test(device.name) ? <Globe /> : <Smartphone />}
-                name={device.name}
-                subline={device.subline}
-                detail=""
-                chip={
-                  <Badge tone="done" className={CHIP}>
-                    Paired
-                  </Badge>
-                }
-                action={
-                  <Button size="sm" aria-label={`Revoke ${device.name}`} onClick={() => paired.ask(listed ?? null)}>
-                    Revoke
-                  </Button>
-                }
-              />
-            );
-          })
-        )}
-      </Section>
-      {note === null ? null : (
-        <p role="status" className="px-4 text-sm text-muted-foreground">
-          {note}
-        </p>
-      )}
-    </div>
   );
 }
