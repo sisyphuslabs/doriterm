@@ -15,6 +15,7 @@ import { agentStatus } from "./attention.ts";
 import type { Session } from "./attention.ts";
 import { type GitFactsOf, shownGit } from "./git-facts.ts";
 import { TITLE_LABEL } from "./session-actions.ts";
+import { tabShape, type TabShape } from "./tab-shape.ts";
 import { isHandle, terminalTitle } from "./display-name.ts";
 
 export { isHandle, terminalTitle };
@@ -198,6 +199,8 @@ export type ListedSpace = Space & {
   readonly tabNames: readonly string[];
   /** Whether each tab is pinned (#1561), in the order of `tabPanes`. */
   readonly tabPins: readonly boolean[];
+  /** Each tab's panes as laid out, in the order of `tabPanes`; absent where a space was built without its layout. */
+  readonly tabShapes?: readonly (TabShape | null)[];
   readonly dir: string;
 };
 
@@ -234,6 +237,9 @@ export function layoutSpaces(
             : [source.machine === null ? pane.terminal : `${source.machine}/${pane.terminal}`],
         ),
       );
+      const tabShapes = own.map((tab) =>
+        tabShape(tab.root, (terminal) => (source.machine === null ? terminal : `${source.machine}/${terminal}`)),
+      );
       const addresses = tabPanes.flat();
       const live = addresses.flatMap((address) => {
         const terminal = byAddress.get(address);
@@ -253,6 +259,7 @@ export function layoutSpaces(
         tabPanes,
         tabNames,
         tabPins,
+        tabShapes,
         statuses: new Set(live.map(agentStatus)),
       };
     });
@@ -270,6 +277,7 @@ export function layoutSpaces(
       tabPanes: entry.tabPanes,
       tabNames: entry.tabNames,
       tabPins: entry.tabPins,
+      tabShapes: entry.tabShapes,
       dir: entry.dir,
     };
     if (entry.machine !== undefined) Object.assign(space, { machine: entry.machine });

@@ -24,31 +24,26 @@ const classOf = (markup: string, marker: string): string =>
 const textOf = (markup: string, marker: string): string | null =>
   new RegExp(`${marker}[^>]*>([^<]*)<`).exec(markup)?.[1] ?? null;
 const name = (markup: string): string => classOf(markup, 'title="deploy"');
-/** The word the state glyph is named by for assistive tech: the glyph's own label, null when it is decorative. */
+/** The word the state glyph is named by for assistive tech. */
 const glyph = (markup: string): string | null => /role="img" aria-label="([^"]*)"/.exec(markup)?.[1] ?? null;
 
-describe("AgentCard: one card per state on the phone (#3020)", () => {
-  test("Needs you: the blocked outline and the chip, and no second glyph", () => {
-    const markup = card("blocked");
-    expect(markup).toContain('data-status="blocked"');
-    expect(classOf(markup, "data-card-body")).toContain("ring-status-blocked");
-    expect(classOf(markup, "data-card-body")).toContain("border-status-blocked");
-    expect(markup).toContain(">Needs you<");
-    expect(glyph(markup)).toBeNull();
-  });
-
+describe("AgentCard: a row of its state's card on the phone (phone redesign P1)", () => {
   test.each([
+    ["blocked", "Needs you"],
     ["done", "Done"],
     ["working", "Working"],
     ["idle", "Idle"],
     ["unknown", "Unknown"],
-  ] as const)("%s: its glyph named by its word, the hairline edge, no chip", (status, word) => {
+  ] as const)("%s: its glyph on the tile, named by its word", (status, word) => {
     const markup = card(status);
     expect(markup).toContain(`data-status="${status}"`);
     expect(glyph(markup)).toBe(word);
-    expect(classOf(markup, "data-card-body")).toContain("border-border");
-    expect(classOf(markup, "data-card-body")).not.toContain("ring-status-blocked");
-    expect(markup).not.toContain(">Needs you<");
+  });
+
+  test("news has the unread dot: a question waiting and a finished turn; the others none", () => {
+    for (const status of ["blocked", "done"] as const) expect(card(status)).toContain("data-card-unread");
+    for (const status of ["working", "idle", "unknown"] as const)
+      expect(card(status)).not.toContain("data-card-unread");
   });
 
   test("Idle and an unreachable machine's agent read in the muted ink; the others in the foreground", () => {
@@ -57,27 +52,27 @@ describe("AgentCard: one card per state on the phone (#3020)", () => {
       expect(name(card(status))).toContain("text-foreground");
   });
 
-  test("three lines: name and age, what it said, then space and machine", () => {
+  test("two lines: name with space and machine and the age, then what it said, up to two lines", () => {
     const markup = card("working", { machine: "build-box" });
+    expect(textOf(markup, "data-card-where")).toBe("website · build-box");
     expect(textOf(markup, "<time")).toBe("3m");
     expect(textOf(markup, "data-card-said")).toBe("Approve the production deploy");
-    expect(markup).toMatch(/data-card-where[\s\S]*title="website"[\s\S]*title="build-box"/);
+    expect(classOf(markup, "data-card-said")).toContain("line-clamp-2");
   });
 
-  test("with nothing said the detail is the space's name, drawn once, and an age under a minute is not drawn", () => {
+  test("with nothing said the space is drawn once, on the first line, and an age under a minute reads now", () => {
     const markup = card("idle", { detail: "website", age: "<1m" });
     expect(textOf(markup, "data-card-said")).toBeNull();
-    expect(markup).toMatch(/data-card-where[\s\S]*title="website"/);
-    expect(markup).not.toContain(">·<");
-    expect(markup).not.toContain("<time");
+    expect(textOf(markup, "data-card-where")).toBe("website");
+    expect(textOf(markup, "<time")).toBe("now");
   });
 
-  test("leads with its space's avatar tile when the space has a colour, and draws none without one", () => {
-    expect(card("working", { spaceColor: "blue" })).toMatch(/size-8 rounded-lg[^"]*">W</);
-    expect(card("working")).not.toContain("size-8 rounded-lg");
+  test("the tile carries the agent's mark, and a prompt glyph for an agent with none", () => {
+    expect(card("working", { kind: "claude" })).toMatch(/data-card-tile[\s\S]*aria-label="Claude"/);
+    expect(card("working")).toContain("&gt;_");
   });
 
-  test("a sub-agent keeps the tree gutter left of its card, capped at the phone's two levels", () => {
+  test("a sub-agent keeps the tree gutter left of its row, capped at the phone's two levels", () => {
     const markup = card("working", { depth: 3, guides: ["│", "│", "└"] });
     expect(markup).toContain('data-tree-guides="true" data-depth="2"');
   });

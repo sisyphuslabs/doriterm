@@ -1,10 +1,14 @@
-import { AgentRow, Button, EmptyState, IconButton, Menu, ScrollArea, SidebarSection } from "@doriface/ui";
+import type { HcConnection } from "@doriface/client";
+import { Button, EmptyState, IconButton, Menu, ScrollArea } from "@doriface/ui";
 import { ChevronLeft, Ellipsis, Plus, SquareTerminal } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import type { ListedSpace, Session } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import type { PhoneSection } from "./phone-route.ts";
 import { spaceSummary, spaceTabRows } from "./phone-space-rows.ts";
+import { TabMap } from "./phone-tab-map.tsx";
+import { keepPanes, shapePanes, type TabShape } from "./tab-shape.ts";
+import { usePaneTails } from "./use-pane-tails.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
@@ -18,6 +22,8 @@ import { NotNowLine, notNowText } from "./not-now-line.tsx";
 import { backWithMotion } from "./phone-back-motion.ts";
 
 export interface PhoneSpaceProps {
+  /** The connection the panes' last lines are read on. */
+  readonly connection: HcConnection;
   readonly space: ListedSpace;
   readonly terminals: readonly Session[];
   /** This machine's name, for a space on this machine. */
@@ -36,10 +42,31 @@ export interface PhoneSpaceProps {
  * A space on a phone: its running tabs, one row each, and New tab in it at the bottom, within thumb reach (#1387). It is
  * pushed over the list, so it slides in from the trailing edge (DESIGN.md 6, Standard); Back unmounts it at once.
  */
-export function PhoneSpace({ space, terminals, host, arrive, from, onOpen, onBack, onNew }: PhoneSpaceProps) {
+export function PhoneSpace(props: PhoneSpaceProps) {
+  const { connection, space, terminals, host, arrive, from, onOpen, onBack, onNew } = props;
   const now = useNow();
   const closing = useSpaceClosing();
-  const rows = spaceTabRows(space, useShown(terminals), now);
+  const shownTerminals = useShown(terminals);
+  const rows = spaceTabRows(space, shownTerminals, now);
+  const live = new Map(shownTerminals.filter((each) => each.state === "live").map((each) => [each.address, each]));
+  // Each tab as its layout lays it out, its ended panes left out; a tab read without its layout lays its panes in a row.
+  const maps = space.tabPanes.flatMap((panes, at) => {
+    const laid: TabShape | null =
+      space.tabShapes?.[at] ??
+      (panes.length === 1
+        ? { kind: "pane", address: panes[0] ?? "" }
+        : {
+            kind: "split",
+            axis: "row",
+            parts: panes.map((address) => ({ share: 1, shape: { kind: "pane", address } })),
+          });
+    const shape = laid === null ? null : keepPanes(laid, (address) => live.has(address));
+    return shape === null ? [] : [{ at, shape }];
+  });
+  const tails = usePaneTails(
+    connection,
+    maps.flatMap(({ shape }) => shapePanes(shape).flatMap((address) => live.get(address) ?? [])),
+  );
   // A space whose layout takes no edits (its machine is offline) can take no new tab and no close: both wait, disabled,
   // with why, and come back by themselves (#2455).
   const waiting = closing.refusal(space.id);
@@ -93,12 +120,17 @@ export function PhoneSpace({ space, terminals, host, arrive, from, onOpen, onBac
       ) : (
         <>
           <ScrollArea slot="space-tabs" className="flex-1" viewportRef={tabsViewport}>
-            <div className="px-2 pt-2 pb-3">
-              <SidebarSection title="Tabs" count={rows.length}>
-                {rows.map((agent) => (
-                  <AgentRow key={agent.id} agent={agent} compactBlocked onSelect={onOpen} />
-                ))}
-              </SidebarSection>
+            <div className="flex flex-col gap-3 px-3 pt-3 pb-3">
+              {maps.map(({ at, shape }) => (
+                <TabMap
+                  key={at}
+                  name={space.tabNames[at] ?? ""}
+                  shape={shape}
+                  live={live}
+                  tails={tails}
+                  onOpen={onOpen}
+                />
+              ))}
             </div>
           </ScrollArea>
           <div className="flex shrink-0 flex-col gap-2 px-4 pt-2 pb-[max(1rem,calc(var(--safe-bottom)+0.5rem))]">
@@ -106,7 +138,7 @@ export function PhoneSpace({ space, terminals, host, arrive, from, onOpen, onBac
             <Button
               variant="primary"
               size="lg"
-              className="w-full [&>span]:min-w-0"
+              className="w-full rounded-full [&>span]:min-w-0"
               disabled={waiting !== null}
               onClick={onNew}
             >
@@ -170,11 +202,10 @@ function SpaceFrame(props: {
           <Button
             variant="ghost"
             aria-label={`Back to ${props.from}`}
-            className="gap-0.5 px-1.5 text-foreground"
+            className="size-(--control) px-0 text-foreground"
             onClick={(event) => backWithMotion(event.currentTarget, props.onBack)}
           >
             <ChevronLeft aria-hidden />
-            {props.from === "agents" ? "Agents" : "Spaces"}
           </Button>
           <div className="flex min-w-0 flex-1 flex-col py-1">{props.title}</div>
           {props.actions}

@@ -4,8 +4,7 @@ import { AgentMark } from "./agent-mark.tsx";
 import type { Agent } from "./agent-row.tsx";
 import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
 import { AgentTreeGutter, guideCells } from "./agent-tree-guides.tsx";
-import { SpaceAvatar } from "./space-avatar.tsx";
-import { StatusChip, StatusIndicator } from "./status.tsx";
+import { StatusIndicator } from "./status.tsx";
 
 export interface AgentCardProps extends Omit<ComponentProps<"button">, "onSelect" | "children" | "className"> {
   readonly agent: Agent;
@@ -22,22 +21,14 @@ export interface AgentCardProps extends Omit<ComponentProps<"button">, "onSelect
   readonly className?: string;
 }
 
-/** Each state's card edge: Needs you says it a second time with its outline; the others keep the hairline. */
-const EDGE = {
-  blocked: "border-status-blocked ring-1 ring-inset ring-status-blocked",
-  done: "border-border",
-  working: "border-border",
-  idle: "border-border",
-  unknown: "border-border",
-} as const;
+/** What has news for the person: a question waits, or a finished turn nobody has looked at yet. */
+const UNREAD = new Set(["blocked", "done"]);
 
 /**
- * One agent on the phone's Agents screen, as the redesign's phone list draws it (#3020): a card per agent whose first
- * line is the state glyph, the name and the age, then what the agent said last, then its space and machine. Needs you
- * has the blocked outline and the "Needs you" chip in place of the glyph; Done its filled dot; Working the arc; Idle
- * and an unreachable machine's agent the ring, with the name in the muted ink. The ring takes the same 1 px border box
- * in every state, so a change of state never moves the list. Sub-agents keep the tree's gutter left of their card,
- * where the fold control is laid over it, as on the desktop row.
+ * One agent on the phone's Agents screen, a row of its state's card (phone redesign P1): an unread dot for news, the
+ * agent's mark on a tile with its state glyph at the tile's corner, then two lines: the name with its space and machine
+ * and its age, and under them what it said last, up to two lines. Idle and an unreachable machine's agent read in the
+ * muted ink. Sub-agents keep the tree's gutter left of the row, where the fold control is laid over it.
  */
 export function AgentCard({
   agent,
@@ -52,10 +43,9 @@ export function AgentCard({
 }: AgentCardProps) {
   const cells = guideCells(agent.guides, agent.depth, depthCap);
   const brandKind = brandKindOf(agent.kind);
-  const age = agent.age === "<1m" ? undefined : agent.age;
-  const blocked = agent.status === "blocked";
+  const age = agent.age === "<1m" ? "now" : agent.age;
   const quiet = (agent.status === "idle" || agent.status === "unknown") && !selected;
-  // With nothing said, the detail is the space's name, which the last line already says.
+  // With nothing said, the detail is the space's name, which the first line already says.
   const said = agent.detail === undefined || agent.detail === agent.space ? undefined : agent.detail;
   const where = [agent.space, agent.machine].filter((part): part is string => part !== undefined && part !== "");
   return (
@@ -66,41 +56,57 @@ export function AgentCard({
       data-status={agent.status}
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect?.(agent.id)}
-      // The row's actions sit over the card's right end, so the card, not the button, makes room for them.
-      className={cn("group flex w-full min-w-0 items-stretch py-1 pl-2 text-left outline-none coarse:pr-0!", className)}
+      className={cn("group flex w-full min-w-0 items-stretch text-left outline-none", className)}
     >
-      <AgentTreeGutter cells={cells} disclosure={disclosure} className="-my-1" />
+      <AgentTreeGutter cells={cells} disclosure={disclosure} />
       <span
         data-card-body
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-3 rounded-xl border bg-surface py-2.5 pr-10 pl-3",
-          "transition-colors duration-(--duration-micro) group-hover:bg-hover",
+          "relative flex min-w-0 flex-1 items-start gap-3 py-3 pr-4 pl-5",
+          "transition-colors duration-(--duration-micro) group-hover:bg-hover group-active:bg-selected",
           "group-focus-visible:outline-2 group-focus-visible:outline-solid group-focus-visible:-outline-offset-2 group-focus-visible:outline-ring",
-          EDGE[agent.status],
           selected && "bg-selected",
         )}
       >
-        {agent.space === undefined || agent.spaceColor === undefined ? null : (
-          <SpaceAvatar name={agent.space} color={agent.spaceColor} className="size-8 rounded-lg text-sm" />
-        )}
-        <span data-card-lines className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-2">
-            {blocked ? null : <StatusIndicator status={agent.status} />}
-            {brandKind === undefined ? null : (
-              <AgentMark kind={brandKind} size={14} className="-ml-1 shrink-0 text-muted-foreground" />
-            )}
+        {UNREAD.has(agent.status) ? (
+          <span data-card-unread aria-hidden className="absolute top-5 left-2 size-2 rounded-full bg-status-done" />
+        ) : null}
+        <span
+          data-card-tile
+          aria-hidden={brandKind === undefined ? true : undefined}
+          className="relative mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-selected text-muted-foreground"
+        >
+          {brandKind !== undefined ? (
+            <AgentMark kind={brandKind} size={18} />
+          ) : (
+            (agent.icon ?? <span className="font-mono text-xs font-semibold">{">_"}</span>)
+          )}
+          <span className="absolute -right-1 -bottom-1 flex rounded-sm bg-surface p-px">
+            <StatusIndicator status={agent.status} />
+          </span>
+        </span>
+        <span data-card-lines className={cn("flex min-w-0 flex-1 flex-col gap-0.5", footRoom && "pb-6")}>
+          <span className="flex min-w-0 items-baseline gap-2">
             <span
               title={agent.name}
               data-card-name
               className={cn(
-                "min-w-0 truncate text-base font-semibold",
+                "max-w-[60%] shrink-0 truncate text-base leading-snug font-semibold",
                 quiet ? "text-muted-foreground" : "text-foreground",
               )}
             >
               {agent.name}
             </span>
             {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
-            {blocked ? <StatusChip status="blocked" glyph={false} /> : null}
+            {where.length === 0 ? null : (
+              <span
+                data-card-where
+                title={where.join(" · ")}
+                className="min-w-0 truncate text-xs text-muted-foreground"
+              >
+                {where.join(" · ")}
+              </span>
+            )}
             <span className="flex-1" />
             {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
             {agent.ownerless === true ? <OwnerlessMark /> : null}
@@ -112,24 +118,12 @@ export function AgentCard({
             )}
           </span>
           {said === undefined ? null : (
-            <span data-card-said title={said} className="min-w-0 truncate text-sm text-foreground/80">
-              {said}
-            </span>
-          )}
-          {where.length === 0 ? null : (
-            // Each part keeps its own tooltip and gives way on its own, the machine first, as on the desktop row.
             <span
-              data-card-where
-              className={cn("flex min-w-0 items-center gap-1 text-xs text-muted-foreground", footRoom && "pr-24")}
+              data-card-said
+              title={said}
+              className={cn("line-clamp-2 text-sm leading-snug", quiet ? "text-muted-foreground" : "text-foreground")}
             >
-              {where.map((part, index) => (
-                <span key={part} className={cn("flex min-w-0 items-center gap-1", index > 0 && "shrink-2")}>
-                  {index > 0 ? <span aria-hidden>·</span> : null}
-                  <span title={part} className="min-w-0 truncate">
-                    {part}
-                  </span>
-                </span>
-              ))}
+              {said}
             </span>
           )}
         </span>

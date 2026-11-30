@@ -1,11 +1,11 @@
 import type { HcConnection } from "@doriface/client";
 import { IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
 import { Monitor, Plus, Search } from "lucide-react";
+import { PhoneSettingsButton } from "./phone-tab-bar.tsx";
 import { useRef } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { NEW_TAB } from "../keys/actions.ts";
 import { AgentLists, PhoneSpaceLists } from "./agent-lists.tsx";
-import { PhoneSortMenu } from "./agents-group.tsx";
 import { onlyThisMachine } from "./machines.ts";
 import type { ListedSpace, Session } from "./model.ts";
 import { PhoneSpace, PhoneSpaceLoading } from "./phone-space.tsx";
@@ -122,6 +122,7 @@ export function PhoneShell(props: PhoneShellProps) {
   if (terminal === undefined && space !== null && space !== "loading") {
     return (
       <PhoneSpace
+        connection={connection}
         space={space}
         terminals={terminals}
         host={connection.hello.core.name}
@@ -139,12 +140,20 @@ export function PhoneShell(props: PhoneShellProps) {
         <header
           data-titlebar
           data-phone-top
-          className="flex h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-1 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
+          className="flex h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-2 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
         >
-          <h1 className="flex-1 text-xl font-semibold text-foreground">{section === "agents" ? "Agents" : "Spaces"}</h1>
-          <IconButton label="Command palette" icon={<Search />} size="md" onClick={onPalette} />
-          {machines.terminalsLoaded && section === "agents" ? <PhoneSortMenu terminals={terminals} /> : null}
-          <IconButton label={NEW_TAB.label} icon={<Plus />} size="md" disabled={props.newDisabled} onClick={onNew} />
+          <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">
+            {section === "agents" ? "Agents" : "Spaces"}
+          </h1>
+          <IconButton
+            label={NEW_TAB.label}
+            icon={<Plus />}
+            size="md"
+            className="rounded-full bg-selected"
+            disabled={props.newDisabled}
+            onClick={onNew}
+          />
+          <PhoneSettingsButton />
         </header>
         <ConnectionLine />
         {/* The page's one main landmark: the list, under the header (#1378). */}
@@ -166,7 +175,7 @@ export function PhoneShell(props: PhoneShellProps) {
                     type="button"
                     data-jump-field
                     onClick={onPalette}
-                    className="mx-4 mt-1 mb-2 flex h-11 w-[calc(100%-2rem)] items-center gap-2 rounded-xl border bg-surface px-3 text-left text-base text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                    className="mx-4 mt-1 mb-3 flex h-11 w-[calc(100%-2rem)] items-center gap-2.5 rounded-full bg-selected px-4 text-left text-base text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
                   >
                     <Search aria-hidden className="size-4 shrink-0" />
                     Jump to a terminal…
