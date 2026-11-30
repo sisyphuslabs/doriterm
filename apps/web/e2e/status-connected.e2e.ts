@@ -13,6 +13,8 @@ endOwnTerminals();
 
 const bar = (page: Page) => page.getByRole("contentinfo");
 const connected = (page: Page) => bar(page).getByText("Connected", { exact: true });
+const uplinkIs = (uplink: unknown): void =>
+  updateCoreDoc(MESH_STATUS_DOC, (current) => (isJsonObject(current) ? { ...current, uplink } : current));
 
 test("the status bar says Connected while the session is healthy, and only then (#1456)", async ({ page }) => {
   const socket = await routeHcSocket(page);
@@ -34,8 +36,6 @@ test("the status bar says Connected while the session is healthy, and only then 
 test("while this machine's host is out of the mesh, the bar says Mesh offline with why, never Connected (#2378)", async ({
   page,
 }) => {
-  const uplinkIs = (uplink: unknown): void =>
-    updateCoreDoc(MESH_STATUS_DOC, (current) => (isJsonObject(current) ? { ...current, uplink } : current));
   try {
     await page.goto("/");
     await openNewTerminal(page);
