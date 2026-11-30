@@ -27,7 +27,8 @@ class ClearedStore {
 export const storageClearedStore = new ClearedStore();
 
 export function useStorageCleared(): boolean {
-  return useSyncExternalStore(storageClearedStore.subscribe, () => storageClearedStore.value);
+  const read = (): boolean => storageClearedStore.value;
+  return useSyncExternalStore(storageClearedStore.subscribe, read, read);
 }
 
 /**
