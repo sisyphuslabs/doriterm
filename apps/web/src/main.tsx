@@ -33,7 +33,7 @@ import { captureNotice, listenForAppNotices, listenForDesktopNotices, listenForN
 import { followConnection } from "./push/push-settings.ts";
 import { runAction, setActionFallback, useKeymapDispatcher } from "./keys/dispatcher.ts";
 import { reportMenuKeys } from "./keys/menu-keys.ts";
-import { router } from "./router.tsx";
+import { preloadScreens, router } from "./router.tsx";
 import { guardedSessionStorage } from "./storage/guarded.ts";
 import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
@@ -183,3 +183,4 @@ createRoot(container).render(
     </RenderBoundary>
   </StrictMode>,
 );
+preloadScreens();

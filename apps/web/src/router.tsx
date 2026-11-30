@@ -1,5 +1,12 @@
 import { reducedMotion } from "@doriface/ui";
-import { createRootRoute, createRoute, createRouter, Outlet, useRouterState } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Outlet,
+  useRouterState,
+} from "@tanstack/react-router";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { connectionStore } from "./connection/store.ts";
@@ -8,10 +15,6 @@ import { TerminalsOnScreen } from "./device/keep-awake.ts";
 import { ActionsPaused } from "./keys/dispatcher.ts";
 import { keyboardIsIdle, mayTakeFocus } from "./terminal/may-take-focus.ts";
 import { capturePairingLink } from "./pair/link-capture.ts";
-import { PairRoute } from "./routes/pair-route.tsx";
-import { PerfRoute } from "./routes/perf-route.tsx";
-import { JoinLanding } from "./pair/join-landing.tsx";
-import { SettingsRoute } from "./routes/settings-route.tsx";
 import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
 import { pictureToLeave } from "./workspace/leave-motion.ts";
@@ -146,14 +149,37 @@ function Root() {
   );
 }
 
+/**
+ * The screens a first paint never shows load as chunks of their own, so the workspace's first screen waits for none of
+ * their code (#3091). A navigation to one waits for its chunk before it commits (the router loads a lazy component as
+ * part of the route), so Settings never slides in empty; and each is fetched once the page is idle, so that wait is
+ * normally already over.
+ */
+const SCREENS = {
+  pair: lazyRouteComponent(() => import("./routes/pair-route.tsx"), "PairRoute"),
+  perf: lazyRouteComponent(() => import("./routes/perf-route.tsx"), "PerfRoute"),
+  join: lazyRouteComponent(() => import("./pair/join-landing.tsx"), "JoinLanding"),
+  settings: lazyRouteComponent(() => import("./routes/settings-route.tsx"), "SettingsRoute"),
+};
+
 const root = createRootRoute({ component: Root });
 const routes = [
   createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
-  createRoute({ getParentRoute: () => root, path: "/pair", component: PairRoute }),
-  createRoute({ getParentRoute: () => root, path: "/perf", component: PerfRoute }),
-  createRoute({ getParentRoute: () => root, path: "/join", component: JoinLanding }),
-  createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsRoute }),
+  createRoute({ getParentRoute: () => root, path: "/pair", component: SCREENS.pair }),
+  createRoute({ getParentRoute: () => root, path: "/perf", component: SCREENS.perf }),
+  createRoute({ getParentRoute: () => root, path: "/join", component: SCREENS.join }),
+  createRoute({ getParentRoute: () => root, path: "/settings", component: SCREENS.settings }),
 ];
+
+const loadScreens = (): void => {
+  for (const screen of Object.values(SCREENS)) void screen.preload?.();
+};
+
+/** Fetches the lazy screens' chunks once the page has nothing else to do (a timer where idle callbacks are missing). */
+export function preloadScreens(): void {
+  if (typeof requestIdleCallback === "function") requestIdleCallback(loadScreens, { timeout: 4000 });
+  else setTimeout(loadScreens, 2000);
+}
 
 // The router reads the URL once, here, and main.tsx renders and dials out only after this module has run: a pairing
 // link leaves the address bar and the history first. A link opened later on the same page arrives as a hashchange.
