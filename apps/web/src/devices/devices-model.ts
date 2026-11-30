@@ -36,7 +36,11 @@ function factsOf(view: MachineView | undefined): MachineFacts {
     return typeof value === "string" && value !== "" ? value : undefined;
   };
   const load = field("load");
-  return { os: word("os"), arch: word("arch"), load: typeof load === "number" && Number.isFinite(load) ? load : undefined };
+  return {
+    os: word("os"),
+    arch: word("arch"),
+    load: typeof load === "number" && Number.isFinite(load) ? load : undefined,
+  };
 }
 
 export const STATE_LABEL: Readonly<Record<MachineStateName, string>> = {
@@ -84,7 +88,8 @@ function routeOf(view: MachineView | undefined): string {
 function sublineOf(entry: MachineEntry, view: MachineView | undefined, state: MachineStateName, now: number): string {
   const { os, arch } = factsOf(view);
   if (entry.local) return ["This machine", os].filter((part) => part !== undefined).join(" · ");
-  const seen = state === "unreachable" && typeof view?.since_ms === "number" ? `last seen ${ago(view.since_ms, now)}` : undefined;
+  const seen =
+    state === "unreachable" && typeof view?.since_ms === "number" ? `last seen ${ago(view.since_ms, now)}` : undefined;
   return [os, arch, seen ?? routeOf(view)].filter((part) => part !== undefined && part !== "").join(" · ");
 }
 

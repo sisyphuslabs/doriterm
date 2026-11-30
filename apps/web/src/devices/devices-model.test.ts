@@ -107,8 +107,23 @@ test("a machine hc describes reads as the mockup draws it: system, architecture,
 test("paired devices show what they run in, when they paired, what they may do and whether they are on now", () => {
   const rows = deviceRows(
     [
-      { id: "a1b2", name: "iPhone", pairedAt: new Date(NOW - 3 * 24 * HOUR).toISOString(), client: "Safari", online: true, access: "control" },
-      { id: "e5f6", name: "Browser", pairedAt: new Date(NOW).toISOString(), client: "Chrome", origin: "app.doriterm.com", online: false, access: "read" },
+      {
+        id: "a1b2",
+        name: "iPhone",
+        pairedAt: new Date(NOW - 3 * 24 * HOUR).toISOString(),
+        client: "Safari",
+        online: true,
+        access: "control",
+      },
+      {
+        id: "e5f6",
+        name: "Browser",
+        pairedAt: new Date(NOW).toISOString(),
+        client: "Chrome",
+        origin: "app.doriterm.com",
+        online: false,
+        access: "read",
+      },
       { id: "c3d4", name: "Tablet", pairedAt: "not a date" },
     ],
     NOW,
