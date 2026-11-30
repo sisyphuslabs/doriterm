@@ -39,6 +39,13 @@ for (const { width, scheme } of cases) {
   }) => {
     setCoreDoc("herdr-app", doc);
     await page.emulateMedia({ colorScheme: scheme });
+    // The app keeps its own theme choice; pin the one this capture is for.
+    await page.addInitScript((mode) => {
+      localStorage.setItem(
+        "doriface.appearance",
+        JSON.stringify(mode === "light" ? { mode, light: "day" } : { mode, dark: "night" }),
+      );
+    }, scheme);
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     const pane = page.getByRole("region", { name: "localhost:5173 browser" });

@@ -112,6 +112,17 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
           { width },
         );
         await page.emulateMedia({ colorScheme: scheme });
+        // The app keeps its own theme choice; pin the one this capture is for, then let the page pick it up.
+        await page.evaluate((mode) => {
+          localStorage.setItem(
+            "doriface.appearance",
+            JSON.stringify(mode === "light" ? { mode, light: "day" } : { mode, dark: "night" }),
+          );
+        }, scheme);
+        await page.reload();
+        await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 30_000 });
+        await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
+        await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
         await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width);
         const name = `${width}-${scheme === "light" ? "day" : "night"}`;
         const box = await page.locator('[data-slot="browser-view"]').boundingBox();
