@@ -6,11 +6,13 @@ import { expect } from "./fixtures.ts";
 export interface Seen {
   /** CSS transitions and script animations running on the element as it was inserted, by property or keyframe. */
   readonly motions: readonly { readonly what: string; readonly duration: number }[];
+  /** The motions of the shade laid over a picture to dim it (leave-motion.ts shadeOver), if it has one. */
+  readonly shade: readonly { readonly what: string; readonly duration: number }[];
   readonly opacity: string;
   readonly zIndex: string;
   /** Inserted as the body's first element, under every later layer of the page. */
   readonly firstInBody: boolean;
-  /** The furthest any element in it is scrolled down, in px. */
+  /** The furthest any element in it is scrolled down, in px, in the first frame after it was inserted, before its paint. */
   readonly scrolled: number;
 }
 
@@ -20,8 +22,8 @@ export interface Seen {
  * resolves, so the action that inserts the element comes after it however slow the page is.
  */
 export async function inserted(page: Page, selector: string): Promise<() => Promise<Seen>> {
-  const watch = await page.evaluateHandle(
-    (sought) => ({
+  const watch = await page.evaluateHandle((sought) => {
+    return {
       seen: new Promise<Seen>((resolve) => {
         new MutationObserver((records, observer) => {
           for (const node of records.flatMap((record) => [...record.addedNodes])) {
@@ -29,30 +31,36 @@ export async function inserted(page: Page, selector: string): Promise<() => Prom
             const found = node.matches(sought) ? node : node.querySelector<HTMLElement>(sought);
             if (found === null) continue;
             observer.disconnect();
-            const motions = found.getAnimations().map((motion) => ({
-              what:
-                motion instanceof CSSTransition
-                  ? motion.transitionProperty
-                  : Object.keys((motion.effect as KeyframeEffect).getKeyframes()[0] ?? {})
-                      .filter((property) => !["offset", "easing", "composite", "computedOffset"].includes(property))
-                      .toSorted()
-                      .join(","),
-              duration: Number(motion.effect?.getComputedTiming().duration ?? 0),
-            }));
-            const scrolled = Math.max(
-              0,
-              ...[found, ...found.querySelectorAll("*")].map((element) => element.scrollTop),
+            // Its own motions, and those of the shade laid over a picture to dim it.
+            const [motions = [], shade = []] = [found, found.querySelector(":scope > [data-shade]")].map((element) =>
+              (element?.getAnimations() ?? []).map((motion) => ({
+                what:
+                  motion instanceof CSSTransition
+                    ? motion.transitionProperty
+                    : Object.keys((motion.effect as KeyframeEffect).getKeyframes()[0] ?? {})
+                        .filter((property) => !["offset", "easing", "composite", "computedOffset"].includes(property))
+                        .toSorted()
+                        .join(","),
+                duration: Number(motion.effect?.getComputedTiming().duration ?? 0),
+              })),
             );
             const style = getComputedStyle(found);
+            const seen = { motions, shade, opacity: style.opacity, zIndex: style.zIndex };
             const firstInBody = document.body.firstElementChild === found;
-            resolve({ motions, opacity: style.opacity, zIndex: style.zIndex, firstInBody, scrolled });
+            // A picture's scroll is put back in the first frame after it is laid down, before that frame is painted.
+            requestAnimationFrame(() => {
+              const scrolled = Math.max(
+                0,
+                ...[found, ...found.querySelectorAll("*")].map((element) => element.scrollTop),
+              );
+              resolve({ ...seen, firstInBody, scrolled });
+            });
             return;
           }
         }).observe(document.body, { childList: true, subtree: true });
       }),
-    }),
-    selector,
-  );
+    };
+  }, selector);
   return () => watch.evaluate((armed) => armed.seen);
 }
 

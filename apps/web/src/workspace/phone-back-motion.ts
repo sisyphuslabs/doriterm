@@ -1,6 +1,6 @@
 import { MOTION, reducedMotion } from "@doriface/ui";
-import { layDown, pictureToLeave } from "./leave-motion.ts";
-import { COVERED_DIM, coveredPicture, PARALLAX } from "./push-underlay.tsx";
+import { layDown, pictureToLeave, shadeOver } from "./leave-motion.ts";
+import { COVERED_SHADE, coveredPicture, PARALLAX } from "./push-underlay.tsx";
 
 const moves = (): boolean => matchMedia("(pointer: coarse)").matches && !reducedMotion();
 
@@ -28,14 +28,12 @@ export function backWithMotion(from: Element | null, go: () => void): void {
     const under = layDown(covered, false);
     under.style.zIndex = "39";
     const remove = (): void => under.remove();
+    shadeOver(under, [COVERED_SHADE, 0], MOTION.back);
     under
-      .animate(
-        [
-          { transform: `translateX(${-PARALLAX * 100}%)`, filter: COVERED_DIM },
-          { transform: "none", filter: "none" },
-        ],
-        { ...MOTION.back, fill: "forwards" },
-      )
+      .animate([{ transform: `translateX(${-PARALLAX * 100}%)` }, { transform: "none" }], {
+        ...MOTION.back,
+        fill: "forwards",
+      })
       .finished.then(remove, remove);
     setTimeout(remove, MOTION.back.duration + 100);
   }

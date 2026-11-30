@@ -145,10 +145,15 @@
   }
 
   /* A leaving region's picture (leave-motion.ts) is inserted as it was drawn: nothing in it eases in from @starting-style
-     again, and only its own exit, a script animation, moves it. */
+     again, and only its own exit, a script animation, moves it. Nothing in it keeps spinning either: a copied spinner's
+     turn would be one more layer for the page to composite on every frame of a motion that shows it still. */
   [data-leaving],
   [data-leaving] * {
     transition: none !important;
+  }
+
+  [data-leaving] * {
+    animation: none !important;
   }
 }
 

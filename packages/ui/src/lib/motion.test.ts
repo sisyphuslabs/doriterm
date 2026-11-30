@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { DURATION, EASE, MOTION, REDUCED_MOTION_QUERY, reducedMotion, SPRING } from "./motion.ts";
-import { springAt } from "./spring.ts";
+import { DURATION, EASE, MOTION, REDUCED_MOTION_QUERY, reducedMotion, SPRING, SPRING_BEZIER } from "./motion.ts";
+import { BEZIER_TOLERANCE, bezierError, springAt, springBezier } from "./spring.ts";
 
 const tokens = await Bun.file(new URL("../styles/tokens.css", import.meta.url)).text();
 
@@ -24,6 +24,13 @@ test("Back plays the push backwards, and a leaving picture leaves on the spring 
   expect(MOTION.back).toEqual(MOTION.push);
   expect(MOTION.sheetOut).toEqual(MOTION.push);
   expect(MOTION.push).toEqual({ duration: DURATION["spring-screen"], easing: EASE["spring-screen"] });
+});
+
+test("each spring's written-out curve is the one springBezier fits, and plays the spring within tolerance", () => {
+  for (const key of ["screen", "sheet"] as const) {
+    expect(springBezier(SPRING[key])).toEqual(SPRING_BEZIER[key]);
+    expect(bezierError(SPRING_BEZIER[key], SPRING[key])).toBeLessThanOrEqual(BEZIER_TOLERANCE);
+  }
 });
 
 test("screen motion starts moving on its first frame at 60 Hz instead of holding still after the tap", () => {

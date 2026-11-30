@@ -1,4 +1,4 @@
-import { type Spring, springTiming } from "./spring.ts";
+import { type Bezier, bezierCss, type Spring, springSettleMs } from "./spring.ts";
 
 /**
  * Screen-level motion runs on springs, as iOS does (#3032): screens, Back and the sidebar critically damped, sheets with
@@ -9,8 +9,18 @@ export const SPRING = {
   sheet: { response: 0.45, dampingFraction: 0.9 },
 } as const satisfies Record<string, Spring>;
 
-const SCREEN = springTiming(SPRING.screen);
-const SHEET = springTiming(SPRING.sheet);
+/**
+ * The springs at rest as the cubic-beziers that play them (springBezier, within BEZIER_TOLERANCE; motion.test.ts holds
+ * them to it), written out so the page does not fit them as it starts. A cubic-bezier is what WebKit hands to Core
+ * Animation: under a linear() curve an iPhone played every push, Back and sheet on the page's main thread (#3088).
+ */
+export const SPRING_BEZIER = {
+  screen: [0.29, 0.483, 0.029, 1],
+  sheet: [0.347, 0.59, 0.028, 1],
+} as const satisfies Record<keyof typeof SPRING, Bezier>;
+
+const SCREEN = { duration: springSettleMs(SPRING.screen), easing: bezierCss(SPRING_BEZIER.screen) };
+const SHEET = { duration: springSettleMs(SPRING.sheet), easing: bezierCss(SPRING_BEZIER.sheet) };
 
 /**
  * The one motion system (DESIGN.md 6). tokens.css declares the same durations and curves as `--duration-*` and

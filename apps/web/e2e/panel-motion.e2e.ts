@@ -106,7 +106,9 @@ test.describe("a touch phone", () => {
     // The workspace hides at once (#879); a still picture of the list lies under the sheet for the push.
     const list = await underlay();
     expect(list.firstInBody).toBe(true);
-    expect(list.motions).toEqual([{ what: "filter,transform", duration: MOTION.push.duration }]);
+    expect(list.motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
+    // It dims under the screen by a shade's opacity, which the compositor plays, not by a filter repainted every frame.
+    expect(list.shade).toEqual([{ what: "opacity", duration: MOTION.push.duration }]);
     await expect(page.locator("[data-workspace] h1")).toBeHidden();
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
 
@@ -139,7 +141,9 @@ test.describe("a touch phone", () => {
     // The list stays still under the arriving screen for the push, so it never slides over an empty page.
     const list = await underlay();
     expect(list.firstInBody).toBe(true);
-    expect(list.motions).toEqual([{ what: "filter,transform", duration: MOTION.push.duration }]);
+    expect(list.motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
+    // It dims under the screen by a shade's opacity, which the compositor plays, not by a filter repainted every frame.
+    expect(list.shade).toEqual([{ what: "opacity", duration: MOTION.push.duration }]);
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
   });
 

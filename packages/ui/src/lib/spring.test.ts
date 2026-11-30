@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { springAt, springLinear, springSettleMs } from "./spring.ts";
+import {
+  BEZIER_TOLERANCE,
+  bezierAt,
+  bezierError,
+  springAt,
+  springBezier,
+  springLinear,
+  springSettleMs,
+  springTiming,
+} from "./spring.ts";
 
 const CRITICAL = { response: 0.42, dampingFraction: 1 };
 const GIVE = { response: 0.45, dampingFraction: 0.9 };
@@ -26,6 +35,23 @@ test("the sheet spring gives by under half a percent of its travel", () => {
 test("a release carries the finger's speed: the motion starts faster and rests sooner", () => {
   expect(springAt(CRITICAL, 0.016, 4)).toBeGreaterThan(springAt(CRITICAL, 0.016) * 2);
   expect(springSettleMs(CRITICAL, 4)).toBeLessThan(springSettleMs(CRITICAL));
+});
+
+test("a release's spring is played by a cubic-bezier within tolerance, from 0 to 1 and never back", () => {
+  for (const velocity of [0, 1, 3, 10]) {
+    const bezier = springBezier(CRITICAL, velocity);
+    if (bezier === null) throw new Error(`no curve for velocity ${velocity}`);
+    expect(bezierError(bezier, CRITICAL, velocity)).toBeLessThanOrEqual(BEZIER_TOLERANCE);
+    expect(bezier.every((point) => point >= 0 && point <= 1)).toBe(true);
+    expect(springTiming(CRITICAL, velocity).easing).toStartWith("cubic-bezier(");
+    expect(bezierAt(bezier, 0)).toBeCloseTo(0, 5);
+    expect(bezierAt(bezier, 1)).toBeCloseTo(1, 5);
+  }
+});
+
+test("a flick so fast the spring passes its end keeps the spring's own linear()", () => {
+  expect(springBezier(CRITICAL, 30)).toBeNull();
+  expect(springTiming(CRITICAL, 30).easing).toStartWith("linear(");
 });
 
 test("the CSS timing function runs from 0 to 1 through the spring's own path", () => {

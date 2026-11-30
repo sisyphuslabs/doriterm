@@ -7,6 +7,8 @@ export interface LeaveMotion {
   readonly timing: MotionTiming;
   /** Laid under the page instead of over it: the screen a push covers stays beneath the arriving screen. */
   readonly under?: boolean;
+  /** A shade over the picture whose opacity plays from the first to the second value (shadeOver). */
+  readonly shade?: readonly [from: number, to: number];
 }
 
 /** Attributes that name a live thing (a terminal, a landmark, an element to find): a picture of the screen keeps none. */
@@ -60,17 +62,39 @@ export function pictureOf(region: HTMLElement, box: DOMRect = region.getBounding
 }
 
 /**
- * Lays a picture on the page as it was drawn, each scrolled element put back where it stood, and returns it; the caller
- * removes it. Under: first in the body, so the page's later positioned layers (an arriving screen, transformed while it
- * slides) paint over it while it still paints over every background. Over: last, above everything.
+ * Lays a picture on the page as it was drawn and returns it; the caller removes it. Under: first in the body, so the
+ * page's later positioned layers (an arriving screen, transformed while it slides) paint over it while it still paints
+ * over every background. Over: last, above everything.
+ *
+ * Each scrolled element is put back where it stood in the next animation frame, before that frame is painted: no frame
+ * shows it at the top, and the page is laid out once, with the picture and the screen that replaced it, instead of once
+ * here for the picture (a scroll needs a layout) and again for the screen the same task goes on to change.
  */
 export function layDown({ ghost, scrolled }: Picture, under: boolean): HTMLElement {
   ghost.style.zIndex = under ? "0" : "40";
   if (under) document.body.prepend(ghost);
   else document.body.append(ghost);
-  const elements = inOrder(ghost);
-  for (const [place, top, left] of scrolled) elements[place]?.scrollTo({ top, left, behavior: "instant" });
+  if (scrolled.length > 0) {
+    requestAnimationFrame(() => {
+      if (!ghost.isConnected) return;
+      const elements = inOrder(ghost);
+      for (const [place, top, left] of scrolled) elements[place]?.scrollTo({ top, left, behavior: "instant" });
+    });
+  }
   return ghost;
+}
+
+/**
+ * Dims a picture by a black layer over it whose opacity plays `from` to `to`: the same pixels as a brightness filter of
+ * 1 - opacity on the picture's opaque screen, but the compositor plays an opacity, where a filter has the whole picture
+ * painted again on every frame. The layer goes with the picture.
+ */
+export function shadeOver(ghost: HTMLElement, [from, to]: readonly [number, number], timing: MotionTiming): void {
+  const shade = ghost.ownerDocument.createElement("div");
+  shade.dataset["shade"] = "";
+  shade.style.cssText = "position:absolute;inset:0;background:#000;pointer-events:none;z-index:2147483647;";
+  ghost.append(shade);
+  shade.animate([{ opacity: from }, { opacity: to }], { ...timing, fill: "forwards" });
 }
 
 /** A screen an edge swipe took away has played its own leave from where the finger let go: nothing plays it again. */
@@ -80,8 +104,9 @@ export const SWIPED = "data-swiped";
  * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
-function play(picture: Picture, { keyframes, timing, under = false }: LeaveMotion): void {
+export function play(picture: Picture, { keyframes, timing, under = false, shade }: LeaveMotion): void {
   const ghost = layDown(picture, under);
+  if (shade !== undefined) shadeOver(ghost, shade, timing);
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });
   const remove = (): void => ghost.remove();
   motion.finished.then(remove, remove);
