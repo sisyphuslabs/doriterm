@@ -104,7 +104,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
       className="@container/hub flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-card"
       data-slot="devices-hub"
     >
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-8 @xl/hub:px-10 @xl/hub:py-12">
+      <div className="flex w-full flex-col gap-8 px-4 py-8 @xl/hub:px-10">
         <header className="flex flex-col gap-4 @xl/hub:flex-row @xl/hub:items-end @xl/hub:justify-between">
           <div className="flex min-w-0 flex-col gap-1">
             {heading ? <h1 className="text-2xl font-semibold text-foreground">Devices</h1> : null}
