@@ -6,60 +6,20 @@ import { ViewerHeader } from "./viewer-header.tsx";
 import { formatSize } from "./viewer-kind.ts";
 import { usePdfFind } from "./use-pdf-find.ts";
 import type { ViewerControl } from "./viewer-control.ts";
-import { effectiveFactor, stepZoom } from "./viewer-zoom.ts";
+import { PdfPage } from "./pdf-page.tsx";
+import { useBoxSize } from "./use-box-size.ts";
+import { effectiveFactor, MIN_ZOOM, stepZoom } from "./viewer-zoom.ts";
 
 const SCROLL_SETTLE_MS = 300;
 
-type PdfDocument = PDFDocumentProxy;
 
-async function openPdf(data: Uint8Array): Promise<PdfDocument> {
+async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
   return pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
 }
 
 export const clampPage = (page: number, pages: number): number => Math.min(Math.max(1, page), Math.max(1, pages));
-
-function Page({
-  doc,
-  number,
-  factor,
-}: {
-  readonly doc: PdfDocument;
-  readonly number: number;
-  readonly factor: number;
-}) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    let task: { cancel(): void } | null = null;
-    let current = true;
-    const draw = async () => {
-      const page = await doc.getPage(number);
-      const element = canvas.current;
-      if (!current || element === null) return;
-      const ratio = window.devicePixelRatio || 1;
-      const viewport = page.getViewport({ scale: factor * ratio });
-      element.width = viewport.width;
-      element.height = viewport.height;
-      element.style.width = `${viewport.width / ratio}px`;
-      element.style.height = `${viewport.height / ratio}px`;
-      task = page.render({ canvas: element, viewport });
-    };
-    void draw();
-    return () => {
-      current = false;
-      task?.cancel();
-    };
-  }, [doc, number, factor]);
-  return (
-    <canvas
-      ref={canvas}
-      data-page={number}
-      aria-label={`Page ${number}`}
-      className="mx-auto block rounded-sm bg-white shadow-[0_1px_3px_rgb(0_0_0/0.12)]"
-    />
-  );
-}
 
 /** A PDF read in place: white pages in both themes, "Page N of M" in the header, keys and controls to page (screen 5). */
 export function PdfView({
@@ -75,10 +35,13 @@ export function PdfView({
   readonly size: number;
   readonly control: ViewerControl;
 }) {
-  const [doc, setDoc] = useState<PdfDocument | null>(null);
+  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [page, setPage] = useState(control.state?.page ?? 1);
-  const factor = effectiveFactor(control.state?.zoom ?? "actual", 1);
+  const [scroller, box] = useBoxSize();
+  const [pageWidth, setPageWidth] = useState<number | null>(null);
+  const fit = pageWidth === null || box.width === 0 ? 1 : Math.max(MIN_ZOOM, box.width / pageWidth);
+  const factor = effectiveFactor(control.state?.zoom ?? "fit", fit);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -86,11 +49,14 @@ export function PdfView({
     },
     [],
   );
-  const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let current = true;
     openPdf(data).then(
-      (opened) => current && setDoc(opened),
+      (opened) => {
+        if (!current) return;
+        setDoc(opened);
+        void opened.getPage(1).then((first) => current && setPageWidth(first.getViewport({ scale: 1 }).width));
+      },
       (error: unknown) => current && setFailed(error instanceof Error ? error.message : String(error)),
     );
     return () => {
@@ -199,7 +165,7 @@ export function PdfView({
             Opening…
           </p>
         ) : (
-          Array.from({ length: pages }, (_, index) => <Page key={index} doc={doc} number={index + 1} factor={factor} />)
+          Array.from({ length: pages }, (_, index) => <PdfPage key={index} doc={doc} number={index + 1} factor={factor} />)
         )}
       </div>
     </>

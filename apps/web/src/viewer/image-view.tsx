@@ -3,31 +3,16 @@ import type { ViewerZoom } from "@doriface/protocol/panels";
 import {
   type KeyboardEvent,
   type PointerEvent,
-  type RefObject,
   type WheelEvent,
   useEffect,
   useRef,
   useState,
 } from "react";
+import { useBoxSize } from "./use-box-size.ts";
 import type { ViewerControl } from "./viewer-control.ts";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize } from "./viewer-kind.ts";
 import { clampZoom, effectiveFactor, fitFactor, percent, rotate, type Size, stepZoom } from "./viewer-zoom.ts";
-
-function useBoxSize(): [RefObject<HTMLDivElement | null>, Size] {
-  const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<Size>({ width: 0, height: 0 });
-  useEffect(() => {
-    const element = ref.current;
-    if (element === null) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry !== undefined) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, size];
-}
 
 const WHEEL_SETTLE_MS = 200;
 const isCommand = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
@@ -65,8 +50,9 @@ export function ImageView({
   const stored: ViewerZoom = control.state?.zoom ?? "fit";
   const rotation = control.state?.rotate ?? 0;
   const fit =
-    natural === null ? 1 : fitFactor(natural, { width: boxSize.width - 32, height: boxSize.height - 32 }, rotation);
+    natural === null ? 1 : fitFactor(natural, boxSize, rotation);
   const factor = live ?? effectiveFactor(stored, fit);
+  const fitted = stored === "fit" && live === null;
   const meta = [natural === null ? null : `${natural.width} × ${natural.height}`, formatSize(size)]
     .filter((part) => part !== null)
     .join(" · ");
@@ -132,16 +118,18 @@ export function ImageView({
         <Button
           variant="ghost"
           size="sm"
-          aria-pressed={stored === "fit" && live === null}
+          aria-pressed={fitted}
+          className="aria-pressed:bg-selected aria-pressed:text-foreground"
           onClick={() => setZoom("fit")}
         >
           Fit
         </Button>
         <Button
-          variant="secondary"
+          variant="ghost"
           size="sm"
+          aria-pressed={!fitted}
           aria-label={`Zoom ${percent(factor)}, show actual size`}
-          className="tabular-nums"
+          className="tabular-nums aria-pressed:bg-selected aria-pressed:text-foreground"
           onClick={() => setZoom("actual")}
         >
           {percent(factor)}
@@ -161,7 +149,7 @@ export function ImageView({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        className="grid min-h-0 flex-1 touch-pan-x touch-pan-y place-items-center overflow-auto bg-canvas p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="grid min-h-0 flex-1 touch-pan-x touch-pan-y place-items-center overflow-auto bg-canvas p-6 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <img
           src={url}

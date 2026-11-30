@@ -73,23 +73,29 @@ test("a viewer of a file that is gone says so and offers Retry (#3091)", async (
 });
 
 function twoPagePdf(): Buffer {
+  const text = (lines: readonly string[]): string =>
+    lines.map((line, at) => `BT /F1 ${at === 0 ? 20 : 11} Tf 48 ${740 - at * 22} Td (${line}) Tj ET`).join("\n");
+  const body = Array.from({ length: 12 }, (_, at) => `Section ${at + 1}: the deploy waits for an approval.`);
+  const streams = [text(["Release spec v2", ...body]), text(["Appendix", "Rollback steps for build-box."])];
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
+    ...streams.map((stream) => `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
-  let body = "%PDF-1.4\n";
+  let pdf = "%PDF-1.4\n";
   const offsets: number[] = [];
   objects.forEach((object, index) => {
-    offsets.push(body.length);
-    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
   });
-  const xref = body.length;
-  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) body += `${String(offset).padStart(10, "0")} 00000 n \n`;
-  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(body, "latin1");
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, "latin1");
 }
 
 test("the image viewer shows Fit and the zoom, and Cmd/Ctrl+= zooms in (screen 5)", async ({ page }) => {
@@ -127,6 +133,18 @@ test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ p
   const viewer = page.getByRole("region", { name: "spec.pdf viewer" });
   const meta = viewer.locator('[data-slot="viewer-meta"]');
   await expect(meta).toHaveText("Page 1 of 2", { timeout: 15_000 });
+  await expect(viewer.locator('[data-page="1"]')).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
+  const pages = viewer.locator('[data-slot="viewer-pdf"]');
+  await pages.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+  await expect(meta).toHaveText("Page 2 of 2");
+  await pages.focus();
+  await page.keyboard.press("Home");
+  await expect(meta).toHaveText("Page 1 of 2");
+  await viewer.getByRole("button", { name: "Find in PDF" }).click();
+  await expect(viewer.getByRole("searchbox")).toBeFocused();
+  await page.keyboard.type("Release spec");
+  await expect(viewer.locator("[data-find-result]")).toContainText("1", { timeout: 15_000 });
+});
   await viewer.locator('[data-slot="viewer-pdf"]').focus();
   await page.keyboard.press("PageDown");
   await expect(meta).toHaveText("Page 2 of 2");
