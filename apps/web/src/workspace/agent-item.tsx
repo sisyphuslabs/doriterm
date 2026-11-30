@@ -126,7 +126,7 @@ export const AgentItem = memo(function AgentItem({
   };
   // The card draws its fold inside, at its foot, so it keeps no fold column left of it.
   const row = card ? (
-    <AgentCard {...shared} disclosure={false} footRoom={foldCount > 0} />
+    <AgentCard {...shared} disclosure={false} footRoom={foldCount > 0} compactBlocked={compactBlocked} />
   ) : (
     <AgentRow {...shared} compactBlocked={compactBlocked} rail={rail} />
   );

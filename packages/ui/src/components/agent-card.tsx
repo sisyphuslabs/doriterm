@@ -4,7 +4,7 @@ import { AgentMark } from "./agent-mark.tsx";
 import type { Agent } from "./agent-row.tsx";
 import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
 import { AgentTreeGutter, guideCells } from "./agent-tree-guides.tsx";
-import { StatusIndicator } from "./status.tsx";
+import { StatusChip, StatusIndicator } from "./status.tsx";
 
 export interface AgentCardProps extends Omit<ComponentProps<"button">, "onSelect" | "children" | "className"> {
   readonly agent: Agent;
@@ -18,6 +18,8 @@ export interface AgentCardProps extends Omit<ComponentProps<"button">, "onSelect
   readonly parentName?: string;
   /** Keep the last line clear of the sub-agents fold the row lays over the card's foot. */
   readonly footRoom?: boolean;
+  /** The group header already says Needs you, so a blocked row draws no chip of its own (false in Pinned). */
+  readonly compactBlocked?: boolean;
   readonly className?: string;
 }
 
@@ -38,6 +40,7 @@ export function AgentCard({
   disclosure = false,
   parentName,
   footRoom = false,
+  compactBlocked = true,
   className,
   ...props
 }: AgentCardProps) {
@@ -98,6 +101,7 @@ export function AgentCard({
               {agent.name}
             </span>
             {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
+            {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
             {where.length === 0 ? null : (
               <span
                 data-card-where
