@@ -8,13 +8,15 @@ const footerOf = (page: import("@playwright/test").Page) =>
 test("Devices in the sidebar footer opens the hub as a tab that stays after a reload (#3091)", async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await footerOf(page).getByRole("button", { name: /^Devices, 1 of 1 machines reachable$/ }).click();
+  await footerOf(page).getByRole("button", { name: /^Devices, \d+ of \d+ machines reachable$/ }).click();
   const hub = page.locator('[data-slot="devices-hub"]');
   await expect(hub.getByRole("heading", { name: "Devices", level: 1 })).toBeVisible();
-  const machines = hub.getByRole("region", { name: "Machines" });
-  await expect(machines.getByRole("listitem")).toHaveCount(1);
-  await expect(machines.getByRole("listitem").first()).toContainText("This machine");
-  await expect(machines.getByRole("listitem").first()).toContainText("Connected");
+  const machines = hub.getByRole("region", { name: /^Machines/ });
+  const studio = machines.getByRole("listitem").filter({ hasText: "studio" });
+  await expect(studio).toContainText("This machine");
+  await expect(studio).toContainText("Connected");
+  // The e2e's added machine is listed with how hc reaches it.
+  await expect(machines.getByRole("listitem").filter({ hasText: "build-box" })).toContainText("via command");
   await expect(page.getByRole("tab", { name: /Devices/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("devices-1440.png") });
 
@@ -60,7 +62,7 @@ test("at 390 px the phone's Devices tab shows the hub under its own title (#3091
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Devices" }).click();
   await expect(page.getByRole("heading", { name: "Devices", level: 1 })).toHaveCount(1);
   const hub = page.locator('[data-slot="devices-hub"]');
-  await expect(hub.getByRole("region", { name: "Machines" }).getByRole("listitem")).toHaveCount(1);
+  await expect(hub.getByRole("region", { name: /^Machines/ }).getByRole("listitem").filter({ hasText: "studio" })).toContainText("Connected");
   await expect(hub.getByRole("button", { name: "Add machine" })).toBeVisible();
   const overflow = await hub.evaluate((element) => element.scrollWidth - element.clientWidth);
   expect(overflow).toBe(0);
