@@ -16,7 +16,7 @@ const doc = (state: Record<string, unknown>) => ({
           root: {
             id: "s-later",
             type: "row",
-            children: [{ id: "p-later", type: "block", content: { mod: "doriterm.someday", ...state } }],
+            children: [{ id: "p-later", type: "block", content: { mod: "doriterm.someday", props: state } }],
           },
         },
       ],
