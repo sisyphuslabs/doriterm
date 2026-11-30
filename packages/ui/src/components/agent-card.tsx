@@ -111,7 +111,8 @@ export function AgentCard({
               data-card-name
               data-floor="name"
               className={cn(
-                "max-w-[60%] min-w-0 truncate text-base leading-snug font-semibold",
+                // The name gives way last: the space and the machine shrink first, down to their floors (P1 item 3).
+                "max-w-[60%] min-w-0 shrink-[0.25] truncate text-base leading-snug font-semibold",
                 quiet ? "text-muted-foreground" : "text-foreground",
               )}
             >
