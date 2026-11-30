@@ -77,10 +77,10 @@ function moved(layers: readonly Layer[], screen: PhoneScreen, move: Move): Layer
   const kept = layers.filter((layer) => layer.role === "current" || layer.role === "peek");
   switch (move) {
     case "push":
-      return [...kept.map((layer) => ({ ...layer, role: "under" as const })), current];
+      return [...kept.map((layer): Layer => ({ key: layer.key, node: layer.node, role: "under" })), current];
     case "pop":
     case "swipe":
-      return [current, ...kept.map((layer) => ({ ...layer, role: "leaving" as const }))];
+      return [current, ...kept.map((layer): Layer => ({ key: layer.key, node: layer.node, role: "leaving" }))];
     case "replace":
       return [current];
   }
@@ -104,7 +104,7 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
     setState({ was: screen, layers, move });
     if (peeking) setPeeking(false);
   } else if (state.was !== screen) {
-    layers = layers.map((layer) => (layer.role === "current" ? { ...layer, node: screen.node } : layer));
+    layers = layers.map((layer): Layer => (layer.role === "current" ? { key: layer.key, node: screen.node, role: "current" } : layer));
     setState({ was: screen, layers, move: state.move });
   }
   const back = screen.back;
@@ -113,7 +113,7 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       ? [{ key: back.key, node: back.node, role: "peek" }, ...layers]
       : layers;
   const elements = useRef(new Map<string, HTMLElement>());
-  const done = (key: string): void =>
+  const drop = (key: string): void =>
     setState((now) => ({ ...now, layers: now.layers.filter((layer) => layer.key !== key || layer.role === "current") }));
   useLayoutEffect(() => {
     const { move } = state;
@@ -144,7 +144,7 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
         }
       }
       const key = layer.key;
-      settled(element).then(() => done(key));
+      settled(element).then(() => drop(key));
     }
   }, [state]);
   const peek = useMemo<PeekBack>(
