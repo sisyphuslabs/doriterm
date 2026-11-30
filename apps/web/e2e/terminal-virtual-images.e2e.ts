@@ -28,3 +28,38 @@ test("an agent's virtual Kitty image follows its placeholder cells, not the tran
   await show(page, terminal, "erased", "\x1b[2J");
   await expect(images(terminal)).toHaveCount(0);
 });
+
+/** pi-tui's own row: the image id in the foreground color, then each cell's row and column diacritics. */
+function placeholderRow(id: number, row: number, columns: number): string {
+  const marks = [0x0305, 0x030d, 0x030e, 0x0310, 0x0312, 0x033d];
+  const cells = Array.from(
+    { length: columns },
+    (_, column) =>
+      `\u{10eeee}${String.fromCodePoint(marks[row] ?? 0x0305)}${String.fromCodePoint(marks[column] ?? 0x0305)}`,
+  ).join("");
+  return `\x1b[38;2;${(id >>> 16) & 255};${(id >>> 8) & 255};${id & 255}m${cells}\x1b[39m`;
+}
+
+test("an omo agent's image (a PNG sent with a=T,U=1, then rows of placeholder cells) is drawn, not its placeholders", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  // pi-tui's shape (encodeKitty with virtual: true): transmit and display a PNG, then its placeholder rows.
+  const id = 0x1a2b3c;
+  const sent = graphics(`a=T,f=100,q=2,U=1,c=2,r=1,i=${id}`, png(RED).toString("base64"));
+  await show(page, terminal, "omo-image", `${sent}${placeholderRow(id, 0, 2)}`);
+  await expectImageBelow(terminal, "omo-image", RED);
+  // A taller one spans its rows, and none of its placeholder characters are drawn as text.
+  const tall = 0x2b3c4d;
+  const rows = `${placeholderRow(tall, 0, 4)}\r\n${placeholderRow(tall, 1, 4)}`;
+  await show(
+    page,
+    terminal,
+    "omo-tall",
+    `${graphics(`a=T,f=100,q=2,U=1,c=4,r=2,i=${tall}`, png(BLUE).toString("base64"))}${rows}`,
+  );
+  // Each run of placeholder cells is drawn on its own canvas: the first image's one, and one for each of the tall one's rows.
+  await expect.poll(() => images(terminal).count()).toBeGreaterThanOrEqual(3);
+  await expect(terminal).not.toContainText("\u{10eeee}");
+});
