@@ -196,8 +196,8 @@ export function useTabOpening({
     [active, layoutOf, show, tabs],
   );
   const closePanel = useCallback(
-    (tabKey: string, pane: string): Promise<unknown> => {
-      const tab = tabs.find((each) => each.key === tabKey);
+    (key: string, pane: string): Promise<unknown> => {
+      const tab = tabs.find((each) => each.key === key);
       const layout = tab === undefined ? undefined : layoutOf(tab.machine);
       if (tab === undefined || layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
       return layout.edit((doc) => {
