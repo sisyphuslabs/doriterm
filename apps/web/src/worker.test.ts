@@ -75,12 +75,13 @@ test("DELETE /storage-mark expires the marker", async () => {
   ]);
 });
 
-test("another site cannot set or clear the marker, and other methods are refused", async () => {
+test.each(["POST", "DELETE"])("another site cannot %s the marker", async (method) => {
+  const response = await worker.fetch(mark(method, { Origin: "https://evil.example" }), assets().env);
+  expect([response.status, response.headers.get("set-cookie")]).toEqual([403, null]);
+});
+
+test("any other method on the marker is refused", async () => {
   const env = assets().env;
-  for (const method of ["POST", "DELETE"]) {
-    const response = await worker.fetch(mark(method, { Origin: "https://evil.example" }), env);
-    expect([response.status, response.headers.get("set-cookie")]).toEqual([403, null]);
-  }
   const put = await worker.fetch(mark("PUT", { Origin: ORIGIN }), env);
   expect([put.status, put.headers.get("allow")]).toEqual([405, "GET, POST, DELETE"]);
 });

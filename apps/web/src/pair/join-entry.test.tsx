@@ -19,15 +19,16 @@ test("a stranger with empty storage is offered Join a mesh and Paste invite", ()
   expect(html).not.toContain("Pair it again");
 });
 
+function render(): string {
+  const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory({ initialEntries: ["/"] }) });
+  return renderToStaticMarkup(
+    <RouterContextProvider router={router}>
+      <FirstRun />
+    </RouterContextProvider>,
+  );
+}
+
 test("a launch whose storage was cleared says so on Join a mesh, and a new device does not", () => {
-  const render = () => {
-    const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory({ initialEntries: ["/"] }) });
-    return renderToStaticMarkup(
-      <RouterContextProvider router={router}>
-        <FirstRun />
-      </RouterContextProvider>,
-    );
-  };
   storageClearedStore.set(false);
   expect(render()).not.toContain("storage was cleared");
   storageClearedStore.set(true);

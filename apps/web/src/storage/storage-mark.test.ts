@@ -25,7 +25,7 @@ function openingStore(initial: string) {
     listeners,
     emit: async (next: string) => {
       phase = next;
-      for (const listener of [...listeners]) listener();
+      for (const listener of listeners) listener();
       await Promise.resolve();
     },
   };
