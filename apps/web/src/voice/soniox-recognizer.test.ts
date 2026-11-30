@@ -45,19 +45,19 @@ class FakeCapture extends EventTarget implements SonioxCapture {
 const KEY = { apiKey: "sk-test", model: "stt-rt-v6", baseUrl: "https://api.soniox.com" };
 
 interface RigOptions {
-  readonly key?: typeof KEY | undefined;
+  readonly keyless?: boolean;
   readonly continuous?: boolean;
   readonly micFailure?: DOMException;
   readonly opens?: boolean;
 }
 
-function rig({ key = KEY, continuous = true, micFailure, opens = true }: RigOptions = {}) {
+function rig({ keyless = false, continuous = true, micFailure, opens = true }: RigOptions = {}) {
   const sockets: FakeSocket[] = [];
   const { promise: configured, resolve: sentFirst } = Promise.withResolvers<FakeSocket>();
   const { promise: dialed, resolve: dial } = Promise.withResolvers<FakeSocket>();
   const capture = new FakeCapture(micFailure);
   const Recognizer = sonioxRecognizer({
-    key: async () => key,
+    key: async () => (keyless ? undefined : KEY),
     socket: (url, protocols) => {
       const socket = new FakeSocket(url, protocols);
       sockets.push(socket);
@@ -140,7 +140,7 @@ describe("Soniox dictation", () => {
     expect(socket.sent.at(-1)).toBe("");
     socket.answer({ tokens: [], finished: true });
     await ended;
-    expect(events.filter((event) => event.type === "result").at(-1)?.text).toBe("ls");
+    expect(events.findLast((event) => event.type === "result")?.text).toBe("ls");
     expect(events.some((event) => event.type === "error")).toBe(false);
   });
 
@@ -153,7 +153,7 @@ describe("Soniox dictation", () => {
     expect(failing.errorOf()).toBe("not-allowed");
     expect(failing.capture.closed).toBe(true);
 
-    const keyless = rig({ key: undefined });
+    const keyless = rig({ keyless: true });
     keyless.session.start();
     await keyless.ended;
     expect(keyless.sockets).toEqual([]);

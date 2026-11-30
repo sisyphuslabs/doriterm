@@ -180,7 +180,8 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
         ];
         emit(this, "result", { resultIndex: 0, results });
       }
-      if (typeof value === "object" && value !== null && Reflect.get(value, "finished") === true) return this.#finish(null);
+      if (typeof value === "object" && value !== null && Reflect.get(value, "finished") === true)
+        return this.#finish(null);
       if (endpoint && this.#streaming) {
         emit(this, "speechend");
         this.stop();
