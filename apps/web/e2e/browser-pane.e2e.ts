@@ -40,6 +40,14 @@ for (const { width, scheme } of cases) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
     await page.goto("/");
+    // A phone opens on the agent list; the pane is in its space.
+    if (width < 600) {
+      await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Spaces" }).click();
+      await page
+        .getByRole("button", { name: /^website\b/ })
+        .first()
+        .click();
+    }
     const pane = page.getByRole("region", { name: "localhost:5173 browser" });
     await expect(pane.getByRole("textbox", { name: "Address" })).toHaveValue("localhost:5173", { timeout: 15_000 });
     await expect(pane.getByText("via build-box")).toBeVisible();

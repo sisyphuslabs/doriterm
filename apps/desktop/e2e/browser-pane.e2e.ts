@@ -127,8 +127,9 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
         });
         writeFileSync(test.info().outputPath(`view-${name}.png`), Buffer.from(view, "base64"));
       };
-      // Each capture resizes the one window and switches its theme, so they run one after another.
-      const cases = [1440, 768].flatMap((width) =>
+      // Each capture resizes the one window and switches its theme, so they run one after another; 800 is the window's
+      // minimum width (768 is covered by the web app's e2e).
+      const cases = [1440, 800].flatMap((width) =>
         (["light", "dark"] as const).map((scheme) => [width, scheme] as const),
       );
       await cases.reduce<Promise<void>>(
