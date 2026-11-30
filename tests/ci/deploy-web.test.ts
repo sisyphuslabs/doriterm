@@ -126,8 +126,9 @@ test("each host is probed only after that job's deploy succeeded, and a failed p
   }
 });
 
-// #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell.
-test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback, and /healthz runs the Worker", () => {
+// #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell; so must
+// /storage-mark, the paired-device marker (#3114).
+test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback; /healthz and /storage-mark run the Worker", () => {
   expect(wrangler.main).toBe("src/worker.ts");
   const DORITERM_ZONE = "79ae74d5937b2858a42f6261887e436e";
   expect(wrangler.routes).toEqual([
@@ -143,7 +144,7 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
       directory: "./dist",
       binding: "ASSETS",
       not_found_handling: "single-page-application",
-      run_worker_first: ["/healthz"],
+      run_worker_first: ["/healthz", "/storage-mark"],
     });
   }
 });
