@@ -34,7 +34,15 @@ export function usePdfFind(doc: PDFDocumentProxy | null, goTo: (page: number) =>
           const content = await (await doc.getPage(index + 1)).getTextContent();
           return content.items.flatMap((item): PdfRun[] =>
             "str" in item
-              ? [{ str: item.str, x: item.transform[4] ?? 0, y: item.transform[5] ?? 0, width: item.width, height: item.height }]
+              ? [
+                  {
+                    str: item.str,
+                    x: item.transform[4] ?? 0,
+                    y: item.transform[5] ?? 0,
+                    width: item.width,
+                    height: item.height,
+                  },
+                ]
               : [],
           );
         }),

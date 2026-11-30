@@ -1,7 +1,13 @@
 export type PdfMatch = { readonly page: number; readonly index: number; readonly length: number };
 
 /** A run of text on a page and its box in PDF units (origin bottom-left), as pdf.js reports it. */
-export type PdfRun = { readonly str: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+export type PdfRun = {
+  readonly str: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
 
 /** A box in PDF units to draw a highlight over. */
 export type PdfBox = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };

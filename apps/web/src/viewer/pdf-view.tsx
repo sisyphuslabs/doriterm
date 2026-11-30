@@ -177,7 +177,13 @@ export function PdfView({
           </p>
         ) : (
           Array.from({ length: pages }, (_, index) => (
-            <PdfPage key={index} doc={doc} number={index + 1} factor={factor} highlight={find.highlight?.page === index + 1 ? find.highlight.box : null} />
+            <PdfPage
+              key={index}
+              doc={doc}
+              number={index + 1}
+              factor={factor}
+              highlight={find.highlight?.page === index + 1 ? find.highlight.box : null}
+            />
           ))
         )}
       </div>
