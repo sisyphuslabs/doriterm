@@ -40,6 +40,21 @@ function refusing(method: "kill" | "rm", kind: string): SessionCalls {
   };
 }
 
+/** A layout tab over these terminals, in a document unless `transient`. */
+const tab = (key: string, addresses: readonly string[], transient = false): LayoutTab => ({
+  key,
+  id: key,
+  space: "s",
+  spaceKey: "s",
+  machine: null,
+  name: "",
+  root: { kind: "leaf" } as never,
+  pinned: false,
+  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null, props: null })),
+  readOnly: null,
+  transient,
+});
+
 /** A call refused with an hc error of this kind. */
 const refusedWith = (kind: string) => (): Promise<never> =>
   Promise.reject(new HcRpcError({ code: -32000, message: kind, data: { kind } }));
@@ -56,19 +71,6 @@ describe("session actions", () => {
   });
 
   test("a session's rename also names the tab that shows only it, never a split tab or one in no document", async () => {
-    const tab = (key: string, addresses: readonly string[], transient = false): LayoutTab => ({
-      key,
-      id: key,
-      space: "s",
-      spaceKey: "s",
-      machine: null,
-      name: "",
-      root: { kind: "leaf" } as never,
-      pinned: false,
-      panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null, props: null })),
-      readOnly: null,
-      transient,
-    });
     const renamed: string[] = [];
     const layout = {
       tabs: [tab("solo", ["t1"]), tab("split", ["t2", "t3"]), tab("fresh", ["t4"], true)],
@@ -78,7 +80,7 @@ describe("session actions", () => {
       },
     };
     const { calls, connection } = recorder();
-    for (const address of ["t1", "t2", "t4"]) await renameTerminalAndTab(connection, layout, address, " deploy ");
+    await Promise.all(["t1", "t2", "t4"].map((address) => renameTerminalAndTab(connection, layout, address, " deploy ")));
     expect(calls.map((call) => call.params)).toEqual(
       ["t1", "t2", "t4"].map((terminal) => ({ terminal, labels: { "herdr.name": "deploy" } })),
     );
