@@ -27,18 +27,17 @@ async function ctrlClickRow(page: Page, terminal: Locator, text: RegExp, col: nu
   await page.keyboard.up(mod);
 }
 
-test("Cmd/Ctrl+click on a printed file path opens it in a viewer pane: text as text, an image as an image (#3091)", async ({
+test("Cmd/Ctrl+click on a printed file path opens it in a text viewer pane (#3091)", async ({
   page,
 }, info) => {
   // The e2e core runs on this machine, so a file written here is the terminal's machine's file.
   const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
   writeFileSync(join(dir, "notes.md"), "# Notes\nhello from the viewer\n");
-  writeFileSync(join(dir, "dot.png"), PNG);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
-  await page.keyboard.type(`echo 'F ${dir}/notes.md'; echo 'G ${dir}/dot.png'`);
+  await page.keyboard.type(`echo 'F ${dir}/notes.md'`);
   await page.keyboard.press("Enter");
 
   await ctrlClickRow(page, terminal, /^F \//, 4);
@@ -46,8 +45,18 @@ test("Cmd/Ctrl+click on a printed file path opens it in a viewer pane: text as t
   await expect(text.locator('[data-slot="viewer-text"]')).toContainText("hello from the viewer", { timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("viewer-text-1440.png") });
 
-  await page.locator("[data-terminal]").first().click();
-  await ctrlClickRow(page, page.locator("[data-terminal]").first(), /^G \//, 4);
+});
+
+test("an image path opens the image viewer with the decoded image (#3091)", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
+  writeFileSync(join(dir, "dot.png"), PNG);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type(`echo 'G ${dir}/dot.png'`);
+  await page.keyboard.press("Enter");
+  await ctrlClickRow(page, terminal, /^G \//, 4);
   const image = page.getByRole("region", { name: "dot.png viewer" }).getByRole("img", { name: "dot.png" });
   await expect(image).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
