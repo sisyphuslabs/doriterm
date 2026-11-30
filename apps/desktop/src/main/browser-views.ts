@@ -11,11 +11,12 @@ function lockBrowserSession(): void {
   browsing.setDevicePermissionHandler(() => false);
 }
 
+const lock = (event: { preventDefault(): void }, url: string): void => {
+  if (browsableUrl(url) === null) event.preventDefault();
+};
+
 /** A page's own attempts to leave the web (file:, a custom scheme) are refused; a popup opens in the same pane. */
 function hardenPage(contents: WebContents): void {
-  const lock = (event: { preventDefault(): void }, url: string): void => {
-    if (browsableUrl(url) === null) event.preventDefault();
-  };
   contents.on("will-navigate", lock);
   contents.on("will-redirect", lock);
   contents.on("will-attach-webview", (event) => event.preventDefault());
@@ -86,7 +87,7 @@ export class BrowserViews {
 
   /** Closes every view, as the window that holds them goes. */
   closeAll(): void {
-    for (const id of [...this.#views.keys()]) this.close(id);
+    for (const id of this.#views.keys()) this.close(id);
   }
 
   #create(id: string): WebContentsView {

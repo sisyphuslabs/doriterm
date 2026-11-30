@@ -1,24 +1,8 @@
 import type { JsonObject, Terminal } from "@doriface/protocol";
-import {
-  addTab as addDocTab,
-  docSpaces,
-  editTab,
-  freshId,
-  modBlock,
-  removePane,
-  removeTab,
-  type NewSpace,
-} from "@doriface/protocol/layout";
+import { docSpaces, freshId, type NewSpace } from "@doriface/protocol/layout";
 import { type SetStateAction, useCallback } from "react";
 import { spaceKey, tabKey } from "../layout/view.ts";
-import {
-  findTerminal,
-  keepTransient,
-  localOf,
-  samePanelTarget,
-  type LayoutPane,
-  type LayoutTab,
-} from "./layout-model.ts";
+import { findTerminal, keepTransient, localOf, type LayoutTab } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
 import { apartWrite, newTabWrite, type PaneAt, terminalRow, written } from "./pane-writes.ts";
 import { guessedSpace, placeOf } from "./placement.ts";

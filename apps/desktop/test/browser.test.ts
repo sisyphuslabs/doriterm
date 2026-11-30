@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browsableUrl, isBrowserBounds, parseBrowserCommand } from "./browser.ts";
+import { browsableUrl, isBrowserBounds, parseBrowserCommand } from "../src/shared/browser.ts";
 
 test("only http and https pages load in a browser pane, never with credentials in the URL", () => {
   expect(browsableUrl("https://example.com/a")).toBe("https://example.com/a");

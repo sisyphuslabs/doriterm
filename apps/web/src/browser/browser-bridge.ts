@@ -53,7 +53,8 @@ export function desktopBrowser(scope: object = globalThis): DesktopBrowser | nul
 export function addressToUrl(typed: string): string | null {
   const text = typed.trim();
   if (text === "") return null;
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `${/^(localhost|127\.|\[::1\])/.test(text) ? "http" : "https"}://${text}`;
+  // `host:port` is not a scheme: a scheme is letters then `:` and no digit after it.
+  const withScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text) ? text : `${/^(localhost|127\.|\[::1\])/.test(text) ? "http" : "https"}://${text}`;
   const url = URL.parse(withScheme);
   return url !== null && (url.protocol === "http:" || url.protocol === "https:") ? url.href : null;
 }
