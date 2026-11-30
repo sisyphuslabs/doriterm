@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, use, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 /** Where a tab dropped on a space lands: its place among that space's tabs, or why it cannot move there. */
 export type SpaceDrop =
@@ -61,26 +61,48 @@ export function spaceDropOf(state: SpaceDragState | null, key: string) {
   return { mark: "lands" as const, note: <SpaceDropSlot index={drop.index} />, over: null };
 }
 
-/** Under the space the tab is over: a hollow tab where it lands. */
+/** Under the space the tab is over: a hollow tab where it lands; on the icon rail a hollow square, its words read aloud only. */
 function SpaceDropSlot({ index }: { readonly index: number }) {
   return (
     <div
       data-space-drop-slot
       data-slot-index={index}
-      className="motion-arrive mt-px mr-1 ml-7 flex min-h-(--row) items-center rounded-md border border-dashed border-ring bg-ring/10 px-2 text-xs text-muted-foreground"
+      className="motion-arrive mt-px mr-1 ml-7 flex min-h-(--row) items-center rounded-md border border-dashed border-ring bg-ring/10 px-2 text-xs text-muted-foreground in-data-rail:mx-auto in-data-rail:size-7 in-data-rail:min-h-0 in-data-rail:px-0"
     >
-      Move here as tab {index + 1}
+      <span className="in-data-rail:sr-only">Move here as tab {index + 1}</span>
     </div>
   );
 }
 
-/** Over a refusing space the tab is over: one soft line saying why, faded in over the dimmed row, taking no room. */
+/**
+ * Over a refusing space the tab is over: one soft line saying why, faded in, taking no room. Over the full sidebar it lies
+ * on the dimmed row; the icon rail has no room for it, so there it stands beside the row in the top layer, which the
+ * sidebar's clipping cannot cut.
+ */
 function SpaceRefusedLine({ line }: { readonly line: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [beside, setBeside] = useState<{ readonly top: number; readonly left: number } | null>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    const row = element?.parentElement;
+    if (element === null || row === null || row === undefined || row.closest("[data-rail]") === null) return;
+    const box = row.getBoundingClientRect();
+    setBeside({ top: box.top + box.height / 2, left: box.right });
+    element.popover = "manual";
+    element.showPopover();
+    return () => element.hidePopover();
+  }, []);
   return (
     <p
+      ref={ref}
       data-space-drop-refused
       role="status"
-      className="motion-arrive pointer-events-none absolute inset-0 flex items-center truncate rounded-md bg-sidebar px-3 text-xs text-muted-foreground [--arrive-duration:var(--duration-standard)] [--arrive-from:none]"
+      style={beside === null ? undefined : { top: beside.top, left: beside.left }}
+      className={
+        beside === null
+          ? "motion-arrive pointer-events-none absolute inset-0 m-0 flex items-center truncate rounded-md bg-sidebar px-3 text-xs text-muted-foreground [--arrive-duration:var(--duration-standard)] [--arrive-from:none]"
+          : "motion-arrive pointer-events-none fixed m-0 ml-1 flex h-(--row) -translate-y-1/2 items-center rounded-md border border-border bg-popover px-2 text-xs whitespace-nowrap text-muted-foreground shadow-overlay [--arrive-duration:var(--duration-standard)] [--arrive-from:none]"
+      }
     >
       Can't move here: {line}
     </p>
