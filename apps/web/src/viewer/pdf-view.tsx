@@ -16,7 +16,15 @@ async function openPdf(data: Uint8Array): Promise<PdfDocument> {
 
 export const clampPage = (page: number, pages: number): number => Math.min(Math.max(1, page), Math.max(1, pages));
 
-function Page({ doc, number, factor }: { readonly doc: PdfDocument; readonly number: number; readonly factor: number }) {
+function Page({
+  doc,
+  number,
+  factor,
+}: {
+  readonly doc: PdfDocument;
+  readonly number: number;
+  readonly factor: number;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let task: { cancel(): void } | null = null;
@@ -115,13 +123,31 @@ export function PdfView({
   return (
     <>
       <ViewerHeader kind="pdf" path={path} where={where} meta={meta}>
-        <Button variant="ghost" size="sm" aria-label="Previous page" disabled={page <= 1} onClick={() => goTo(page - 1)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Previous page"
+          disabled={page <= 1}
+          onClick={() => goTo(page - 1)}
+        >
           <ChevronUp aria-hidden />
         </Button>
-        <Button variant="ghost" size="sm" aria-label="Next page" disabled={page >= pages} onClick={() => goTo(page + 1)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Next page"
+          disabled={page >= pages}
+          onClick={() => goTo(page + 1)}
+        >
           <ChevronDown aria-hidden />
         </Button>
-        <Button variant="secondary" size="sm" className="tabular-nums" aria-label={`Zoom ${percent(factor)}, show actual size`} onClick={() => setFactor(1)}>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="tabular-nums"
+          aria-label={`Zoom ${percent(factor)}, show actual size`}
+          onClick={() => setFactor(1)}
+        >
           {percent(factor)}
         </Button>
       </ViewerHeader>
@@ -138,7 +164,9 @@ export function PdfView({
         {failed !== null ? (
           <p className="text-sm text-muted-foreground">This PDF could not be opened: {failed}</p>
         ) : doc === null ? (
-          <p role="status" className="text-sm text-muted-foreground">Opening…</p>
+          <p role="status" className="text-sm text-muted-foreground">
+            Opening…
+          </p>
         ) : (
           Array.from({ length: pages }, (_, index) => <Page key={index} doc={doc} number={index + 1} factor={factor} />)
         )}
