@@ -8,8 +8,10 @@ import { WAITING_ANNOUNCEMENT, waitsOnKeys } from "./waiting-keys.ts";
 import { WaitingKeysStrip } from "./waiting-keys-strip.tsx";
 
 /**
- * Where the card goes: `over` floats it at the top of the pane (desktop and tablet); `below` lays it out after the
- * output, between the terminal and the phone's key bar, so it covers no line (Notion mockup P4, Q 2026-11-30).
+ * Where the keys strip goes: `over` floats it at the top of the pane (desktop and tablet); `below` lays it out after
+ * the output, between the terminal and the phone's key bar, so it covers no line (Notion mockup P4, #3113). The approval
+ * card always floats: laid out in the flow it would resize the terminal as it appears, and the agent's redraw moves the
+ * marked prompt, so the answer would find it gone and press nothing.
  */
 export type ApprovalPlacement = "over" | "below";
 
@@ -54,7 +56,7 @@ export function ApprovalOverlay({
         </div>
       ) : null}
       {approval === undefined ? null : (
-        <div data-approval={terminal.address} className={PLACED[placement]}>
+        <div data-approval={terminal.address} className={PLACED.over}>
           <ApprovalBanner
             prompt={approval.mark.prompt}
             state={approval.state}
