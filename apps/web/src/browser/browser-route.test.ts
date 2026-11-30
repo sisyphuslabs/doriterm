@@ -1,0 +1,22 @@
+import { expect, test } from "bun:test";
+import { browserRoute } from "./browser-route.ts";
+
+test("a page from this machine, or a public page, loads straight from this computer", () => {
+  expect(browserRoute("http://localhost:5173/", null)).toEqual({ kind: "direct" });
+  expect(browserRoute("https://example.com/", "build-box")).toEqual({ kind: "direct" });
+  expect(browserRoute("http://build-box:3000/", "build-box")).toEqual({ kind: "direct" });
+});
+
+test("another machine's loopback page needs that machine to carry it, so it is never loaded from this computer", () => {
+  for (const url of ["http://localhost:5173/", "http://127.0.0.1:8080/x", "http://[::1]:3000/", "http://0.0.0.0:4000/"])
+    expect(browserRoute(url, "build-box")).toEqual({
+      kind: "remote-loopback",
+      machine: "build-box",
+      port: Number(new URL(url).port),
+    });
+  expect(browserRoute("http://localhost/", "build-box")).toEqual({
+    kind: "remote-loopback",
+    machine: "build-box",
+    port: 80,
+  });
+});

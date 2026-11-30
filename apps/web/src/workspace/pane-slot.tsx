@@ -102,6 +102,7 @@ function PaneSlot(props: PaneSlotProps) {
       <BrowserPane
         id={`${tab}/${pane}`}
         url={page}
+        on={typeof panel?.["on"] === "string" ? panel["on"] : null}
         shown={shown}
         onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
         onClose={() => actions.closePanel(tab, pane)}

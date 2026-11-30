@@ -353,7 +353,10 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     setAdding(true);
   }, []);
   const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
-  const openUrl = useStableCallback((url: string) => void layout.openPanel(BROWSER_MOD, new URL(url).host, { url }));
+  const openUrl = useStableCallback(
+    (url: string, on: string | null) =>
+      void layout.openPanel(BROWSER_MOD, new URL(url).host, on === null ? { url } : { url, on }),
+  );
   const openFile = useStableCallback(
     (path: string, on: string | null) =>
       void layout.openPanel(VIEWER_MODS[viewerKind(path)], fileName(path), on === null ? { path } : { path, on }),
