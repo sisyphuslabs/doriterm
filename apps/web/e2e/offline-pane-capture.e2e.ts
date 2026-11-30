@@ -64,7 +64,12 @@ for (const theme of THEMES) {
         await expect(page.getByRole("button", { name: "Reconnect" }).filter({ visible: true })).toHaveCount(1);
         await expect(page.getByRole("button", { name: "Open Devices" }).filter({ visible: true })).toHaveCount(1);
         await page.evaluate(() => document.fonts.ready);
-        await page.waitForFunction(() => document.getAnimations().every((motion) => motion.playState !== "running"));
+        // A status spinner loops forever; only motion that ends (the phone's push) has to settle before the shot.
+        await page.waitForFunction(() =>
+          document
+            .getAnimations()
+            .every((motion) => motion.playState !== "running" || motion.effect?.getTiming().iterations === Infinity),
+        );
         await page.screenshot({ path: join(OUT, `08-offline-${size.width}-${theme}.png`) });
       }
     } finally {
