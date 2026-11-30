@@ -16,6 +16,7 @@ import { ActionsPaused } from "./keys/dispatcher.ts";
 import { keyboardIsIdle, mayTakeFocus } from "./terminal/may-take-focus.ts";
 import { capturePairingLink } from "./pair/link-capture.ts";
 import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
+import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
 import { pictureToLeave } from "./workspace/leave-motion.ts";
 import { UNDER_PUSH } from "./workspace/push-underlay.tsx";
@@ -77,6 +78,12 @@ function usePictureUnderSheet(sheet: boolean, workspace: RefObject<HTMLDivElemen
   }, [sheet, workspace]);
 }
 
+/** Settings' keys, held here for as long as Settings shows, including while its screen's chunk still loads (#3101). */
+function SettingsKeys() {
+  useSettingsKeys();
+  return null;
+}
+
 /**
  * The workspace stays mounted under Settings, inert, so leaving Settings shows its terminals as they were: no pane
  * attaches again and replays its history (seconds over the relay), the scroll stays where it was, and the keyboard goes
@@ -105,6 +112,7 @@ function Root() {
   if (path !== "/" && !settings) return <Outlet />;
   return (
     <>
+      {settings ? <SettingsKeys /> : null}
       {sheet ? (
         <SettingsSheet>
           <SettingsSlot frame={frame} refocus={refocus} scroll={scroll} />

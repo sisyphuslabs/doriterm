@@ -5,7 +5,6 @@ import { CrashProbe } from "../crash/crash-probe.ts";
 import { RegionBoundary } from "../crash/region-boundary.tsx";
 import { desktopBridge } from "../desktop/bridge.ts";
 import { currentPlatform, triggerKeys } from "../keys/trigger.ts";
-import { useActionHandler } from "../keys/dispatcher.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { Group, SectionBody } from "../settings/settings-body.tsx";
 import { useSettingsInDialog } from "../settings/settings-dialog.tsx";
@@ -17,9 +16,8 @@ import { matchSettings, type SettingHit } from "../settings/setting-rows.ts";
 import { matchSections } from "../settings/settings-search.ts";
 import { SECTIONS, sectionFromLink, type SectionId } from "../settings/settings-sections.tsx";
 import { UpdateRow } from "../settings/update-row.tsx";
-import { useCloseSettings } from "../settings/use-close-settings.ts";
+import { useSettingsClose } from "../settings/use-close-settings.ts";
 import { usePendingUpdate } from "../update/update-store.ts";
-import { stepTerminalFont } from "../workspace/use-app-actions.ts";
 
 /** The width from which Settings draws its navigation beside the form (Tailwind's `md`). */
 const WIDE = "(min-width: 48rem)";
@@ -42,11 +40,6 @@ function firstLanding(): { readonly section: SectionId; readonly paged: boolean;
  * same groups in a navigation beside the form. Changes apply as they are made.
  */
 export function SettingsRoute() {
-  // Settings shows the terminals' text size under Appearance and hints at its keys, so the text-size keys step it here
-  // rather than the browser's zoom, in a browser too (#859, #1162).
-  useActionHandler("app", (action) =>
-    ["app.zoom_in", "app.zoom_out", "app.zoom_reset"].includes(action) ? stepTerminalFont(action) : false,
-  );
   const [opened] = useState(firstLanding);
   const [section, setSection] = useState<SectionId>(opened.section);
   // Below `md` only: whether the phone shows the section's page (true) or the list of sections (false).
@@ -101,7 +94,7 @@ export function SettingsRoute() {
   );
   const mesh = useBrowserMembership();
   const joinedBrowser = mesh.phase !== "empty" && desktopBridge() === null;
-  const close = useCloseSettings();
+  const close = useSettingsClose();
   const update = usePendingUpdate();
   // In the dialog its header is not the window's titlebar: it neither moves the window nor makes room for its controls.
   const dialog = useSettingsInDialog();
