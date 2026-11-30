@@ -64,7 +64,9 @@ test("on the phone, a 4-level chain caps guides at depth 2 and the card's labell
   const r3 = rowNamed(working, "ptree-3");
   await expect(r3).toBeVisible({ timeout: 20_000 });
 
-  await expect(r0.locator("[data-tree-guides]")).toHaveAttribute("data-depth", "0");
+  // A top-level card draws no gutter at all: its fold sits inside the card's foot, not in a column left of it (#3050).
+  await expect(r0).toBeVisible();
+  await expect(r0.locator("[data-tree-guides]")).toHaveCount(0);
   await expect(r1.locator("[data-tree-guides]")).toHaveAttribute("data-depth", "1");
   await expect(r2.locator("[data-tree-guides]")).toHaveAttribute("data-depth", "2");
   await expect(r3.locator("[data-tree-guides]")).toHaveAttribute("data-depth", "2");
