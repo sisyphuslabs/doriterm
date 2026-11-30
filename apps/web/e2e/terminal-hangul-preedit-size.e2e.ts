@@ -20,7 +20,8 @@ async function composingSize(terminal: Locator): Promise<string> {
     // A touch screen's field may keep a 16px font for iOS and be scaled down to the drawn size: compare what is drawn.
     const scale = new DOMMatrix(drawn.transform === "none" ? undefined : drawn.transform).a;
     const size = Number.parseFloat(drawn.fontSize) * scale;
-    const problems = Math.abs(size - Number.parseFloat(grid.fontSize)) > 0.05 ? [`size: field ${size}px, cell ${grid.fontSize}`] : [];
+    const problems =
+      Math.abs(size - Number.parseFloat(grid.fontSize)) > 0.05 ? [`size: field ${size}px, cell ${grid.fontSize}`] : [];
     for (const key of ["fontFamily", "letterSpacing", "fontWeight"] as const)
       if (drawn[key] !== grid[key]) problems.push(`${key}: field ${drawn[key]}, cell ${grid[key]}`);
     return problems.join("; ");
