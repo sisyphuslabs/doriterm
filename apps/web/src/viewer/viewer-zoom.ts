@@ -30,9 +30,7 @@ export function effectiveFactor(zoom: ViewerZoom, fit: number): number {
 /** The next stop in `direction` from the factor shown now. */
 export function stepZoom(current: number, direction: 1 | -1): number {
   const next =
-    direction === 1
-      ? STEPS.find((step) => step > current + 1e-6)
-      : STEPS.findLast((step) => step < current - 1e-6);
+    direction === 1 ? STEPS.find((step) => step > current + 1e-6) : STEPS.findLast((step) => step < current - 1e-6);
   return next ?? (direction === 1 ? MAX_ZOOM : MIN_ZOOM);
 }
 

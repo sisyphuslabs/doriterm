@@ -55,7 +55,8 @@ type BodyProps = {
 
 function Body({ kind, path, where, size, data, control }: BodyProps) {
   const blob = useBlobUrl(kind === "image" ? data : null, imageType(path));
-  if (kind === "image") return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} control={control} />;
+  if (kind === "image")
+    return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} control={control} />;
   if (kind === "pdf") return <PdfView path={path} where={where} data={data} size={size} control={control} />;
   const header = <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} />;
   if (kind === "text") {

@@ -80,9 +80,12 @@ export function PdfView({
   const [page, setPage] = useState(control.state?.page ?? 1);
   const factor = effectiveFactor(control.state?.zoom ?? "actual", 1);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (settle.current !== null) clearTimeout(settle.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (settle.current !== null) clearTimeout(settle.current);
+    },
+    [],
+  );
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let current = true;
@@ -165,7 +168,9 @@ export function PdfView({
           inputRef={find.input}
           scope="PDF"
           result={
-            find.query.trim() === "" ? null : { current: find.matches.length === 0 ? null : find.current + 1, total: find.matches.length }
+            find.query.trim() === ""
+              ? null
+              : { current: find.matches.length === 0 ? null : find.current + 1, total: find.matches.length }
           }
           onNext={() => find.step(1)}
           onPrevious={() => find.step(-1)}

@@ -56,9 +56,12 @@ export function ImageView({
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchFrom = useRef<number | null>(null);
   const wheelEnd = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (wheelEnd.current !== null) clearTimeout(wheelEnd.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (wheelEnd.current !== null) clearTimeout(wheelEnd.current);
+    },
+    [],
+  );
   const stored: ViewerZoom = control.state?.zoom ?? "fit";
   const rotation = control.state?.rotate ?? 0;
   const fit =
@@ -126,7 +129,12 @@ export function ImageView({
   return (
     <>
       <ViewerHeader kind="image" path={path} where={where} meta={meta}>
-        <Button variant="ghost" size="sm" aria-pressed={stored === "fit" && live === null} onClick={() => setZoom("fit")}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={stored === "fit" && live === null}
+          onClick={() => setZoom("fit")}
+        >
           Fit
         </Button>
         <Button
