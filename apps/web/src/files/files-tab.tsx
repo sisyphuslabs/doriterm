@@ -4,7 +4,7 @@ import { EmptyState } from "@doriface/ui";
 import { FolderX, Unplug } from "lucide-react";
 import { useEffect } from "react";
 import { useConnection } from "../connection/store.ts";
-import { registerInspectorTab, type InspectorContext } from "../inspector/inspector-registry.ts";
+import type { InspectorContext, InspectorTabSpec } from "../inspector/inspector-registry.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { FileTreeView } from "./file-tree-view.tsx";
 import { useFileTree } from "./use-file-tree.ts";
@@ -91,4 +91,9 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
   return <FilesTab key={`${context.machine}:${folder}`} context={context} folder={folder} connection={connection} />;
 }
 
-registerInspectorTab({ id: "files", label: "Files", render: (context) => <FilesTabBody context={context} /> });
+/** The inspector's Files tab (design, screen 1), registered by the shell that draws the column. */
+export const FILES_TAB: InspectorTabSpec = {
+  id: "files",
+  label: "Files",
+  render: (context) => <FilesTabBody context={context} />,
+};

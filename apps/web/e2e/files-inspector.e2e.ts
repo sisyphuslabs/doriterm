@@ -49,10 +49,10 @@ test("a changed file opened from Files shows read-only beside the terminal, mark
   const viewer = page.getByRole("region", { name: "deploy.ts viewer" });
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("production", { timeout: 15_000 });
   await expect(deploy).toHaveAttribute("aria-selected", "true");
-  for (const mode of ["dark", "light"] as const) {
-    await page.emulateMedia({ colorScheme: mode });
-    await page.screenshot({ path: info.outputPath(`files-inspector-1440-${mode === "dark" ? "night" : "day"}.png`) });
-  }
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: info.outputPath("files-inspector-1440-night.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.screenshot({ path: info.outputPath("files-inspector-1440-day.png") });
 });
 
 test("on a core without file.watch Files says live updates need a newer core, and reads again on focus (#3123)", async ({
