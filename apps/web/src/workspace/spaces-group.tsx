@@ -16,6 +16,7 @@ import { filterMachineGroups, filterSpaces } from "./sidebar-filter.ts";
 import { FilterButton } from "./sidebar-filter-field.tsx";
 import { machineGroups } from "./sidebar-model.ts";
 import { useCollapsed, useSpaceColors } from "./sidebar-prefs.ts";
+import { RAIL_GROUP_GAP } from "./sidebar-split.tsx";
 import { useMachineReorder } from "./use-machine-reorder.tsx";
 import { useSpaceSelection } from "./space-selection.ts";
 import { useMachinesContext } from "./use-machines.ts";
@@ -223,7 +224,7 @@ function SpacesLists({
           {listOf(shownSpaces, false)}
         </section>
       ) : (
-        <div ref={list} className="relative flex flex-col gap-6">
+        <div ref={list} className={cn("relative flex flex-col", rail ? RAIL_GROUP_GAP : "gap-6")}>
           {overlay}
           {grouped.map(({ machine, spaces: own, tabs }, index) => (
             <MachineGroup

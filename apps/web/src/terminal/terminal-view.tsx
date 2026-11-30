@@ -3,16 +3,14 @@ import { cn } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { type FocusEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScreenAwake } from "../device/keep-awake.ts";
-import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
 import { isBrowsing, useBrowseMode } from "./browse-mode.ts";
-import { readDisplay } from "./display.ts";
 import { PasteDialog } from "./paste-dialog.tsx";
 import { type Point } from "./long-press.ts";
 import { KittyPngTranscoder } from "./kitty-png.ts";
 import { OutputPacer } from "./output-pacer.ts";
-import { readThemeColors } from "./theme-colors.ts";
 import { useDarkScheme } from "./use-dark-scheme.ts";
+import { useTerminalPalette } from "./use-terminal-palette.ts";
 import { useBehaviors, type PendingPaste } from "./use-behaviors.ts";
 import { useFocusAfterSelect } from "./use-focus-after-select.ts";
 import { useLongPressSelect } from "./use-long-press-select.ts";
@@ -49,7 +47,10 @@ import { useTerminalInput } from "./use-terminal-input.ts";
 import { usePaneVisibility } from "./use-pane-visibility.ts";
 import { type PaintHold, useTerminalAttach } from "./use-terminal-attach.ts";
 import { useKeyboardClaim } from "./use-keyboard-claim.ts";
+import { useSizeReclaim } from "./use-size-reclaim.ts";
+import { usePtySize } from "./use-pty-size.ts";
 import { useCursor } from "./use-cursor.ts";
+import { useTerminalSizing } from "./use-terminal-sizing.ts";
 
 /**
  * Gives a focus event's focus back to the element that had it, unless that sits in a pane no longer focused (focus
@@ -74,11 +75,12 @@ export function TerminalView(props: TerminalViewProps) {
     typesComposition = false,
   } = props;
   const { browsing = false } = props;
-  const config = useTerminalConfig();
+  const [wt, setWt] = useState<WTerm | null>(null);
+  const stream = useRef<TerminalStream | null>(null);
+  const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
   const options = useMemo(() => rendererOptions(config), [config]);
   const dark = useDarkScheme();
   useScreenAwake();
-  const [wt, setWt] = useState<WTerm | null>(null);
   const [paste, setPaste] = useState<PendingPaste | null>(null);
   /** Where a held touch lifted, while its menu of Copy and Paste is open. */
   const [selectAt, setSelectAt] = useState<Point | null>(null);
@@ -92,7 +94,6 @@ export function TerminalView(props: TerminalViewProps) {
    * when it moves (#1207).
    */
   const written = useRef(0);
-  const stream = useRef<TerminalStream | null>(null);
   // The program's output reaches the core through this: Kitty images sent as PNG are decoded to RGBA on the way.
   const output = useMemo(
     () =>
@@ -119,20 +120,7 @@ export function TerminalView(props: TerminalViewProps) {
   const { isFocused, focusWhenFree } = useKeyboardClaim(handle, focused, claimed, softKeyboard);
 
   useCursor(wt, handle, options.cursorSequence);
-
-  // After the stylesheet or the system's light/dark changes, tell libghostty and the core the colors programs
-  // may query. The colors set last are inline on the element and would shadow the page's new ones, so they go first.
-  useEffect(() => {
-    if (wt === null) return undefined;
-    const frame = requestAnimationFrame(() => {
-      wt.setThemeColors(null);
-      const colors = readThemeColors(wt.element);
-      if (colors !== null) wt.setThemeColors(colors);
-      stream.current?.facts(readDisplay(wt.element));
-      wt.fit();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [wt, config, dark]);
+  useTerminalPalette(wt, config, dark, stream);
 
   const onUnsafePaste = useCallback((pending: PendingPaste) => setPaste(pending), []);
   const predict = useRef<((data: TerminalInput) => void) | null>(null);
@@ -148,8 +136,20 @@ export function TerminalView(props: TerminalViewProps) {
     transformInput,
     typesComposition,
     predict,
+    inputStarts,
   });
-  const { pending, typedInto, typed, pasteFiles, linkReady } = input;
+  const { pending, answered, typedInto, typed, pasteFiles, linkReady } = input;
+  // The renderer's own answers (query replies, focus reports) go to the program as they are, never as the person typing
+  // (#2794). The port's pass at the field's focus is unseen here too, as on onData.
+  useEffect(() => {
+    if (wt === null) return undefined;
+    wt.onAnswer = (data) => {
+      if (!isRegainingReport(handle, data)) answered(data);
+    };
+    return () => {
+      wt.onAnswer = null;
+    };
+  }, [wt, handle, answered]);
   const scroll = useTerminalScroll(wt);
   const outputShown = useRef(scroll.changed);
   outputShown.current = scroll.changed;
@@ -159,6 +159,8 @@ export function TerminalView(props: TerminalViewProps) {
   useEffect(() => {
     if (wt !== null && softKeyboard) quietKeyboard(wt.element);
   }, [wt, softKeyboard]);
+  useSizeReclaim(softKeyboard, wt, stream, hostSize);
+  usePtySize(connection, address, wt, stream, hostSize, pacer);
   useBehaviors(wt, stream, options, onUnsafePaste, pasteFiles);
   useTerminalFont(wt, config);
   // The real predictor reads every input and write of this view (#1595); a spec's stand-in replaces it when installed.
@@ -236,6 +238,7 @@ export function TerminalView(props: TerminalViewProps) {
     onEnded,
     onStream: streamStarted,
     holdPaint,
+    hostSize,
   });
 
   if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
@@ -251,7 +254,7 @@ export function TerminalView(props: TerminalViewProps) {
       <Ended
         closeLabel={closeLabel}
         className={className}
-        onClose={() => attachment.onEndNow.current?.(address, "finished")}
+        onClose={() => attachment.onEndNow.current?.(address, "closed")}
       />
     );
   }
@@ -286,13 +289,12 @@ export function TerminalView(props: TerminalViewProps) {
           // It attaches once it is shown (useTerminalAttach): a pane that mounts out of view opens no stream yet.
           setWt(ready);
         }}
-        onData={(data) => {
-          if (!isRegainingReport(handle, data)) typedInto(data);
-        }}
+        onData={(data) => isRegainingReport(handle, data) || typedInto(data)}
         onResize={(cols, rows) => {
           // The core reflows its rows to the new width, with no output: the cells a find read have moved.
           written.current += 1;
-          stream.current?.resize(cols, rows);
+          pacer.resized(cols);
+          hostSize.resize(stream.current, cols, rows);
         }}
         onFocus={(event) => {
           // The field taken again for the soft keyboard never left the terminal, as far as the program knows (#1519).
@@ -301,15 +303,18 @@ export function TerminalView(props: TerminalViewProps) {
           // arrive for a pane the view did not choose. Only the focused pane's keeps it; any other hands it back to
           // where it was, so a pane another device adds never takes the keyboard.
           if (wt === null && !isFocused.current) return handBack(event);
-          stream.current?.focus(true);
+          hostSize.focus(stream.current, true);
         }}
         onBlur={(event) => {
-          if (!regainingFocus(event.target)) stream.current?.focus(false);
+          if (!regainingFocus(event.target)) hostSize.focus(stream.current, false);
         }}
       />
-      {attachment.opening ? (
-        <QuietBusy label="Opening terminal" text="Opening…" className="absolute inset-0 z-10 bg-term-bg" />
-      ) : null}
+      <QuietBusy
+        busy={attachment.opening}
+        label="Opening terminal"
+        text="Opening…"
+        className="absolute inset-0 z-10 bg-term-bg"
+      />
       {wt === null ? null : (
         <>
           <TerminalScrollbar wt={wt} scroll={scroll} />

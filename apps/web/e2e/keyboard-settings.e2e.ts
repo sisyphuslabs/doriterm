@@ -1,7 +1,9 @@
 import { devices, type Locator, type Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { fakeHostOs } from "./host-os.ts";
 import { fakeSoftKeyboard, PHONE } from "./phone-key-bar.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
@@ -35,7 +37,7 @@ async function openSettings(page: Page): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("tab", { name: "Keyboard" }).click();
+  await openSettingsSection(page, "Keyboard");
 }
 
 async function openTerminal(page: Page): Promise<Locator> {
@@ -44,6 +46,8 @@ async function openTerminal(page: Page): Promise<Locator> {
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
   const terminal = page.locator("[data-terminal]");
   await expect(terminal).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
   // A phone raises its keyboard only from its keys (#1375): the button focuses the terminal, and the fake keyboard with it.
   await page.getByRole("button", { name: "Show keyboard", exact: true }).click();
   await expect(keysBar(page)).toBeVisible();

@@ -6,6 +6,7 @@ import type { HostOptions } from "./host-types.ts";
 import { meshDeps } from "./mesh/host-deps.ts";
 import { type PairingSlotRegistrar, PairingSlots } from "./pairing-slots.ts";
 import { DeviceStore } from "./state/devices.ts";
+import { hasMcpPrincipals, McpSwitch } from "./state/mcp-switch.ts";
 import { MeshStore } from "./state/mesh.ts";
 import { PairingStore } from "./state/pairing.ts";
 
@@ -17,14 +18,16 @@ export function e2eeDeps(
   proofs: RelayProofs | undefined,
 ) {
   const devices = new DeviceStore(stateDir);
+  const mcp = new McpSwitch(stateDir);
   const policy = options.policy ?? policyFromEnv(process.env);
   const pairing = new PairingStore(stateDir, options.log);
   const mesh = new MeshStore(stateDir, { log: options.log });
   mesh.ensureIndex();
+  mcp.settleUnset(() => hasMcpPrincipals(devices, mesh), options.log);
   /** Filled in once the LAN listener has its port. */
   const lanUrls: string[] = [];
   const slots = new PairingSlots(pairing, identity.noise.publicKey, registrar, options.log);
-  const sessions = new LiveSessions(devices, options.log, mesh);
+  const sessions = new LiveSessions(devices, options.log, mesh, mcp);
   const meshParts = meshDeps({
     stateDir,
     identity,
@@ -38,7 +41,7 @@ export function e2eeDeps(
       env: options.env,
       handshakeTimeoutMs: options.hcHandshakeTimeoutMs,
     },
-    relay: { url: options.relay?.url, createSocket: options.relay?.createSocket, proofs },
+    relay: { url: options.relay?.url, createSocket: options.relay?.createSocket, proofs, localOnly: options.localOnly },
     program: options.meshProgram,
     hooks: options.meshHooks,
     log: options.log,
@@ -47,13 +50,20 @@ export function e2eeDeps(
     identity,
     lanUrls,
     devices,
+    mcp,
     pairing,
     mesh,
     slots,
     sessions,
     policy,
-    live: { count: () => sessions.count() },
+    live: { count: (replacing?: string) => sessions.count(replacing) },
+    /** A state file changed on disk, whoever wrote it: revoked sessions close, and a mesh.json repaired by hand syncs. */
+    stateChanged: () => {
+      sessions.closeRevoked();
+      meshParts.sync.changed();
+    },
     ...meshParts,
+    approvals: meshParts.hostMesh.pending,
     rekeyInterval: options.rekeyInterval,
     log: options.log,
   };

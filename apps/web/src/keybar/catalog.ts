@@ -1,7 +1,7 @@
 import type { HostPlatform } from "../terminal/keys.ts";
 
-/** A glyph the bar draws in place of a label, for the four arrows. */
-export type BarIcon = "left" | "right" | "up" | "down";
+/** A glyph the bar draws in place of a label: the four arrows, and the arrow pad's key. */
+export type BarIcon = "left" | "right" | "up" | "down" | "pad";
 
 /**
  * One key the person can put in the phone's keys bar. The bytes it sends live in the terminal's own map
@@ -39,10 +39,15 @@ export const SPECIAL_KEYS: readonly SpecialKey[] = [
   key("alt", "alt", "Option"),
   key("tab", "tab", "Tab"),
   key("esc", "esc", "Escape"),
+  key("shifttab", "⇧tab", "Shift Tab"),
   key("interrupt", "^C", "Control C"),
+  key("ctrl-r", "^R", "Control R"),
+  key("ctrl-d", "^D", "Control D"),
+  key("ctrl-z", "^Z", "Control Z"),
   key("enter", "⏎", "Enter"),
   key("backspace", "⌫", "Backspace"),
   key("clear", "clear", "Clear screen"),
+  key("arrows", "arrows", "Arrow keys", "pad"),
   key("left", "←", "Arrow left", "left"),
   key("up", "↑", "Arrow up", "up"),
   key("down", "↓", "Arrow down", "down"),
@@ -69,11 +74,36 @@ export function specialKeysOn(host: HostPlatform): readonly SpecialKey[] {
   return host === "mac" ? SPECIAL_KEYS : SPECIAL_KEYS.filter((entry) => !entry.macOnly);
 }
 
+/** The arrow pad's key: a place in the row like any key, but a tap opens the pad over it instead of sending bytes. */
+export const PAD_KEY_ID = "arrows";
+
 /**
- * The keys the bar carries before the person changes anything: the modifiers through ^C and Enter (#1551), the four
- * arrows, then the characters that used to sit behind a swipe (#195, #667).
+ * The keys the bar carries before the person changes anything: the modifiers and editing keys a terminal needs most,
+ * the arrow pad (which stands in for the four arrows, still offered in Settings), the control chords a shell and its
+ * programs answer (reverse search, end of input, suspend), then Alt and the characters that used to sit behind a swipe
+ * (#195, #667). Enter is left out: the strip's own Return key follows the person's keys.
  */
 export const DEFAULT_KEY_IDS: readonly string[] = [
+  "ctrl",
+  "cmd",
+  "shift",
+  "tab",
+  "esc",
+  PAD_KEY_ID,
+  "shifttab",
+  "interrupt",
+  "ctrl-r",
+  "ctrl-d",
+  "ctrl-z",
+  "alt",
+  "tilde",
+  "pipe",
+  "slash",
+  "dash",
+];
+
+/** The default before the scrolling strip: a stored row equal to it was never customized, so it takes today's. */
+export const PREVIOUS_DEFAULT_KEY_IDS: readonly string[] = [
   "ctrl",
   "cmd",
   "shift",

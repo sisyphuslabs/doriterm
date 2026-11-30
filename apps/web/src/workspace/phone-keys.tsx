@@ -1,6 +1,7 @@
-import { DirectionPad, ExtraKeysBar, KeyboardButton, Menu, MenuItem } from "@doriface/ui";
+import { ExtraKeysBar, KeyboardButton, Menu, MenuItem } from "@doriface/ui";
 import { TextSelect } from "lucide-react";
-import { type CSSProperties, type RefObject, useCallback, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { activeEntries, specialEntries } from "../keybar/entries.ts";
 import { toExtra } from "../keybar/render.tsx";
 import { useKeyBarSettings } from "../keybar/store.ts";
@@ -8,6 +9,7 @@ import type { HostPlatform } from "../terminal/keys.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { InputBox } from "./input-box.tsx";
 import { machineOf, type Session, terminalTitle } from "./model.ts";
+import { useRideMotion } from "./use-ride-motion.ts";
 import { useShown } from "./use-shown.ts";
 import type { StickyKeys } from "./use-sticky-keys.ts";
 
@@ -16,27 +18,20 @@ export function keysBottom(inset: number): string {
 }
 
 /**
- * The keys bar's own height at rest, which the terminal keeps clear until the bar reports its drawn one: two 2.75rem rows
- * with 0.25rem between them, the panel's 0.25rem padding and 1px border, and 0.25rem above and below it (#1551).
+ * The keys bar's own height at rest, which the terminal keeps clear until the bar reports its drawn one: one row of two
+ * 3.25rem pills and 0.25rem above and below it (#2778). The input card, when open, adds to the reported height.
  */
-export const KEYS_BAR_HEIGHT = "6.875rem";
+export const KEYS_BAR_HEIGHT = "3.75rem";
 
 /** How far up from the terminal's bottom the round keyboard button reaches: its 3rem and the gap below it. */
 export const KEYBOARD_BUTTON_CLEARANCE = "calc(max(1rem, calc(var(--safe-bottom) + 0.5rem)) + 3rem)";
 
-/** The round button's corner: Read-only on a touch phone, the keyboard button on a mouse-only one. */
+/** The round button's corner: Read-only while a touch phone browses, the keyboard button on a mouse-only one. */
 const CORNER =
   "absolute right-[max(1rem,calc(var(--safe-right)+0.5rem))] bottom-[max(1rem,calc(var(--safe-bottom)+0.5rem))] z-10";
 
-/**
- * How far in from its right edge a bar level with the round button (the tabs bar) keeps clear of it: the corner's inset
- * past the safe area, then the button's 3rem and a 0.5rem gap. One slot: the keys panel carries the keyboard's toggle
- * on a touch phone (#2499), so only one round button is ever at the corner.
- */
-export const ROUND_BUTTON_CLEARANCE = "calc(max(1rem, calc(var(--safe-right) + 0.5rem)) - var(--safe-right) + 3.5rem)";
-
-/** How far up from the terminal's bottom the arrow pad reaches: its 0.5rem gap, three 3rem rows with their gaps and padding. */
-export const DIRECTION_PAD_CLEARANCE = "calc(0.5rem + 9rem + 0.5rem + 0.75rem + 2px)";
+/** How far up from the terminal's bottom the arrow pad reaches: its 0.75rem gap, three 3rem rows with their gaps and padding. */
+export const DIRECTION_PAD_CLEARANCE = "calc(0.75rem + 9rem + 0.5rem + 0.75rem + 2px)";
 
 export interface PhoneKeysProps {
   readonly port: RefObject<TerminalPort | null>;
@@ -54,7 +49,7 @@ export interface PhoneKeysProps {
   readonly current: string;
   readonly onOpen: (address: string) => void;
   readonly onMenu: (open: boolean) => void;
-  /** The arrow pad is open over the keys bar; the terminal keeps its own controls above it. */
+  /** The arrow pad is open over the arrow key; the terminal keeps its own controls above it. */
   readonly pad: boolean;
   readonly onPad: (open: boolean) => void;
   /** Opens the packs panel: the bar's pack button, or Ctrl held down. */
@@ -65,16 +60,26 @@ export interface PhoneKeysProps {
    * soft keyboard and the bar's key puts it down.
    */
   readonly onKeys?: (shown: boolean) => void;
-  /** The bar's height in px as it is drawn (taller while the field has a row of its own); 0 while it is closed. */
+  /** The panel's height in px as it is drawn, riding or docked (taller while the input card is open); 0 once it is gone. */
   readonly onBarHeight?: (px: number) => void;
   /** The terminal is browsed read-only (browse-mode.ts); the keys are closed and the browse button reads pressed. */
   readonly browsing?: boolean;
-  /** Set on a touch device: a round Read-only button beside the keyboard button turns browsing on and off. */
+  /**
+   * Set on a touch device, where the session sheet turns browsing on (phone-session-extras.ts): while it is on, a round Read-only
+   * button, pressed, at the corner turns it off.
+   */
   readonly onBrowse?: (on: boolean) => void;
+  /** The input card is open (#2778); the screen holds this, since the header gives its mic to the card while it is. */
+  readonly card: boolean;
+  readonly onCard: (open: boolean) => void;
+  /** The mic, drawn in the open card just before Enter, where the Herdr app keeps it. */
+  readonly mic?: ReactNode;
 }
 
 /** Reports an element's border-box height as it changes, and 0 once it is gone. */
-function useHeightReport(report: ((px: number) => void) | undefined): (element: HTMLDivElement | null) => void {
+function useHeightReport(
+  report: ((px: number) => void) | undefined,
+): (element: HTMLDivElement | null) => (() => void) | undefined {
   return useCallback(
     (element: HTMLDivElement | null) => {
       if (element === null || report === undefined) return undefined;
@@ -97,7 +102,8 @@ function hideKeyboard(): void {
 /**
  * The phone terminal's keys (after t3code's terminal screen): the active pack's keys, then the person's own from Settings
  * > Keyboard, then the controls that never move (the arrow pad, Switch session, Paste, and the fixed slots). With the soft
- * keyboard up the bar rides on it; with it down, only a round keyboard button stays, at the bottom right.
+ * keyboard up the panel rides on it; with it down on a touch phone the same panel docks under the terminal, on the home
+ * inset (on a mouse-only device a round Show keys button stands in for it).
  */
 export function PhoneKeys(props: PhoneKeysProps) {
   const {
@@ -118,14 +124,39 @@ export function PhoneKeys(props: PhoneKeysProps) {
     onBarHeight,
     browsing = false,
     onBrowse,
+    card,
+    onCard,
+    mic,
   } = props;
   const named = useShown(terminals);
-  const barRef = useHeightReport(onBarHeight);
+  const reportHeight = useHeightReport(onBarHeight);
+  const riding = useRef<HTMLDivElement | null>(null);
+  useRideMotion(riding, `${open}:${inset}:${docked}`);
+  const barRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      riding.current = element;
+      const stopReporting = reportHeight(element);
+      return () => {
+        riding.current = null;
+        stopReporting?.();
+      };
+    },
+    [reportHeight],
+  );
   // Set as the menu closes: the focus went somewhere on its own (the terminal took it, or a pick opens another session).
   const settled = useRef(false);
   // The same answer as a boolean prop: Base UI keeps a focus that moved elsewhere during the close only for a boolean
   // finalFocus, never for a function's answer (#2174).
   const [returnFocus, setReturnFocus] = useState(false);
+  // The input card (#2778): closed until its toggle opens it, as in the Herdr app; the draft outlives it (input-box.tsx).
+  const cardField = useRef<HTMLTextAreaElement | null>(null);
+  const toggleCard = (): void => {
+    if (card) return onCard(false);
+    // iOS raises the keyboard only for a focus made while the tap is handled: the card is drawn now, inside this click,
+    // and its field focused here, rather than by the field as it mounts after the click (Q, 2026-11-26).
+    flushSync(() => onCard(true));
+    cardField.current?.focus();
+  };
   const settings = useKeyBarSettings();
   const own = specialEntries(settings, host);
   const packed = activeEntries(settings);
@@ -145,9 +176,6 @@ export function PhoneKeys(props: PhoneKeysProps) {
   };
   const panel = (
     <ExtraKeysBar
-      ref={barRef}
-      // Two rows, typing or not (#1551): the Type field and Send across the top, the keys under them.
-      inputActive
       keyboardDown={!open}
       onShowKeyboard={raise}
       onShowKeyboardStart={letGo}
@@ -158,10 +186,11 @@ export function PhoneKeys(props: PhoneKeysProps) {
       onKeyHold={() => onPacks()}
       padOpen={pad}
       onPad={() => onPad(!pad)}
+      onPadKey={sticky.press}
       onPaste={sticky.paste}
-      inputField={
-        <InputBox className="w-full p-0" draftKey={current} onSend={(text) => port.current?.send(`${text}\r`)} />
-      }
+      onReturn={() => sticky.press("enter")}
+      inputBox={card}
+      onInputBox={toggleCard}
       {...(onKeys === undefined
         ? { onHideKeyboard: hideKeyboard }
         : { hideLabel: "Hide keys", onHideKeyboard: () => onKeys(false) })}
@@ -212,21 +241,35 @@ export function PhoneKeys(props: PhoneKeysProps) {
   return (
     <>
       {visible ? (
-        <div className={place.className} style={place.style}>
-          {pad ? <DirectionPad onKey={sticky.press} className="absolute right-3 bottom-full z-10 mb-2" /> : null}
+        <div ref={barRef} className={place.className} style={place.style}>
+          {card ? (
+            <div
+              role="group"
+              aria-label="Input card"
+              className="motion-arrive [--arrive-duration:var(--duration-card)] [--arrive-ease:var(--ease-enter)] [--arrive-from:translateY(8px)]"
+            >
+              <InputBox
+                fieldRef={cardField}
+                accessory={mic}
+                className="w-full"
+                draftKey={current}
+                onSend={(text) => port.current?.send(`${text}\r`)}
+              />
+            </div>
+          ) : null}
           {panel}
         </div>
       ) : null}
-      {open || onBrowse === undefined ? null : (
-        // The button stays in its slot while on, so the tap that ends browsing lands where the one that began it did.
+      {browsing && onBrowse !== undefined ? (
+        // Browsing closes the keys, so the way out has a slot of its own while it lasts, and none after (#2879).
         <KeyboardButton
           label="Read-only"
           icon={<TextSelect />}
-          pressed={browsing}
-          onPress={() => onBrowse(!browsing)}
+          pressed
+          onPress={() => onBrowse(false)}
           className={CORNER}
         />
-      )}
+      ) : null}
       {open || docked !== null || browsing ? null : (
         <KeyboardButton
           {...(onKeys === undefined ? {} : { label: "Show keys" })}

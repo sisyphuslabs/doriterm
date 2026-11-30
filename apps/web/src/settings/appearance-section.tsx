@@ -6,6 +6,7 @@ import {
   Notice,
   SegmentedControl,
   SettingRow,
+  Switch,
   ThemeBrowser,
   type ThemeOption,
 } from "@doriface/ui";
@@ -67,7 +68,6 @@ function TextSizeRow() {
             onClick={() => stepTerminalFont("app.zoom_in")}
           />
           <Button
-            size="sm"
             variant="ghost"
             disabled={isDefault(config, "font-size")}
             onClick={() => stepTerminalFont("app.zoom_reset")}
@@ -144,6 +144,18 @@ export function AppearanceSection() {
       />
       <TextSizeRow />
       <SettingRow
+        inline
+        title="Show app name"
+        description="Show Doriterm beside the icon in the workspace sidebar."
+        control={
+          <Switch
+            aria-label="Show app name"
+            checked={appearance.showWordmark}
+            onCheckedChange={(showWordmark) => appearanceStore.update({ showWordmark })}
+          />
+        }
+      />
+      <SettingRow
         title="Import a herdr-app theme"
         description="A herdr-app theme file (.json) imports unchanged."
         control={
@@ -164,9 +176,7 @@ export function AppearanceSection() {
                 );
               }}
             />
-            <Button size="sm" onClick={() => picker.current?.click()}>
-              Choose file…
-            </Button>
+            <Button onClick={() => picker.current?.click()}>Choose file…</Button>
           </>
         }
       />

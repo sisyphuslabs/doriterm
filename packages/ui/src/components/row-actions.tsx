@@ -5,6 +5,10 @@ import { ContextMenu, skipMenuHandler, skipTouchMenu } from "./menu.tsx";
 export interface RowWithActionsProps {
   /** The row's own button; it stays the list's stop, and ArrowRight reaches the actions (see the sidebar's roving). */
   readonly row: ReactElement;
+  /** Always-visible leading control (e.g. a tree fold button), positioned by the caller over the row's reserved slot. */
+  readonly leading?: ReactNode;
+  /** Where the leading control sits: over the row's start slot, or at the foot of a card's trailing end. */
+  readonly leadingAt?: "start" | "foot";
   /** Shown over the row's trailing meta on hover, keyboard focus, or while one of their menus is open. */
   readonly actions: ReactNode;
   /**
@@ -48,7 +52,15 @@ function openFromKeys(event: KeyboardEvent<HTMLDivElement>): void {
 }
 
 /** A sidebar row with a few trailing actions that take the place of its meta (age, machine, count) when shown. */
-export function RowWithActions({ row, actions, menu, coarseActions = false, className }: RowWithActionsProps) {
+export function RowWithActions({
+  row,
+  leading,
+  leadingAt = "start",
+  actions,
+  menu,
+  coarseActions = false,
+  className,
+}: RowWithActionsProps) {
   const box = useRef<HTMLDivElement | null>(null);
   const element = (
     <div
@@ -59,6 +71,20 @@ export function RowWithActions({ row, actions, menu, coarseActions = false, clas
         : { onTouchStart: skipMenuHandler, onContextMenu: skipTouchMenu, onKeyDown: openFromKeys })}
     >
       {row}
+      {leading === undefined || leading === null || leading === false ? null : (
+        <span
+          data-row-leading
+          className={cn(
+            "pointer-events-none absolute flex items-center",
+            // The card's trailing meta column (its age) and its where line's baseline: the card body's padding plus its 1px edge.
+            leadingAt === "foot"
+              ? "right-[calc(--spacing(10)+1px)] bottom-[calc(--spacing(3.5)+1px)]"
+              : "inset-y-0 left-0",
+          )}
+        >
+          {leading}
+        </span>
+      )}
       <span
         className={cn(
           "invisible absolute inset-y-0 right-1 flex items-center gap-0.5",

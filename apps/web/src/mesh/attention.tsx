@@ -1,28 +1,30 @@
 import type { MeshPendingJoin, MeshRemovedStatus, MeshStatus, MeshStuckReason } from "@doriface/protocol";
-import { Button, Fingerprint, Notice, SettingRow } from "@doriface/ui";
-import { useState } from "react";
+import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
+import { rowValueClass } from "../settings/settings-layout.tsx";
 import { formatAge } from "../workspace/model.ts";
-import { type Disagreement, approvalConsequence, pendingAnswer } from "./groups.ts";
+import { type Disagreement, type PendingAnswer, approvalConsequence, pendingAnswer } from "./groups.ts";
 import { Command, type NameOf } from "./mesh-rows.tsx";
+import type { Answered } from "./mesh-reader.ts";
 import type { Verdict } from "./use-mesh.ts";
+import { useJoinAnswer } from "./use-join-answer.ts";
 
 /** What an owner runs on an affected machine to found a fresh mesh after a fail-closed removal (design section 3.7). */
 export const REFOUND_COMMAND = "doriface-host mesh leave && doriface-host mesh pair";
 
 export interface ExpiredJoinRowProps {
   readonly join: MeshPendingJoin;
-  readonly self: string;
+  readonly holder: string;
   readonly now: number;
 }
 
 /** A join whose offer ended: it takes no answer, so the row has none to give. */
-export function ExpiredJoinRow({ join, self, now }: ExpiredJoinRowProps) {
+export function ExpiredJoinRow({ join, holder, now }: ExpiredJoinRowProps) {
   return (
     <SettingRow
       title={`${join.name} asked to join`}
-      description={`through ${self}; its offer ended ${formatAge(Date.parse(join.expiresAt), now)} ago`}
+      description={`through ${holder}; its offer ended ${formatAge(Date.parse(join.expiresAt), now)} ago`}
       control={
-        <span className="text-sm text-muted-foreground" data-mesh-answer="expired">
+        <span data-row-value className={rowValueClass} data-mesh-answer="expired">
           Expired
         </span>
       }
@@ -32,44 +34,64 @@ export function ExpiredJoinRow({ join, self, now }: ExpiredJoinRowProps) {
 
 export interface PendingRowProps {
   readonly join: MeshPendingJoin;
-  readonly self: string;
+  /** The machine that holds the join, whose approval document answers it. */
+  readonly holder: string;
   readonly now: number;
-  readonly answered: Verdict | undefined;
+  /** The holder's answer document, when it names this join. */
+  readonly answered: Answered | undefined;
   readonly onAnswer: (verdict: Verdict) => Promise<void>;
 }
 
-export function PendingRow({ join, self, now, answered, onAnswer }: PendingRowProps) {
-  const [busy, setBusy] = useState<Verdict | undefined>(undefined);
-  const [failure, setFailure] = useState<string | undefined>(undefined);
-  const send = (verdict: Verdict): void => {
-    setBusy(verdict);
-    setFailure(undefined);
-    // onAnswer settles after the documents are read again, so the buttons stay disabled until the row shows what the
-    // approval document holds now; if another writer replaced the answer by then, the row takes an answer again.
-    onAnswer(verdict).then(
-      () => setBusy(undefined),
-      (error: unknown) => {
-        setBusy(undefined);
-        setFailure(error instanceof Error ? error.message : String(error));
-      },
-    );
-  };
+/** What a join that takes no answer says: the host's word on the last one, never more than the host said (#2936). */
+export function settledText(state: Exclude<PendingAnswer, "open" | "expired">, name: string, holder: string): string {
+  switch (state) {
+    case "sending":
+      return `Sending the answer to ${holder}`;
+    case "approve":
+      return `Waiting for ${name} to confirm the code`;
+    case "deny":
+      return "Denied: the codes differed. Open a new invite.";
+    case "gone":
+      return `${holder} no longer holds this join: it expired or was answered elsewhere. Open a new invite.`;
+  }
+}
+
+/** The holder's reason for refusing the last answer to this join, when it refused one. */
+export const refusalText = (
+  join: MeshPendingJoin,
+  holder: string,
+  answered: Answered | undefined,
+): string | undefined =>
+  answered?.nonce === join.nonce && answered.outcome.kind === "refused"
+    ? `${holder} refused that answer: ${answered.outcome.reason}`
+    : undefined;
+
+/** What a join asks to be, as the row's title names it. */
+const JOIN_KINDS: Readonly<Record<MeshPendingJoin["kind"], string>> = {
+  client: "browser",
+  machine: "machine",
+  agent: "AI agent",
+};
+
+export function PendingRow({ join, holder, now, answered, onAnswer }: PendingRowProps) {
+  const { busy, failure, send } = useJoinAnswer(onAnswer);
   const left = Date.parse(join.expiresAt) - now;
   const state = pendingAnswer(join, now, answered);
+  const shownFailure = failure ?? refusalText(join, holder, answered);
   const consequence = approvalConsequence(join.kind, join.name);
   // The offer can end while the row is up, before the groups move it.
-  if (state === "expired") return <ExpiredJoinRow join={join} self={self} now={now} />;
+  if (state === "expired") return <ExpiredJoinRow join={join} holder={holder} now={now} />;
   return (
     <SettingRow
-      title={`Approve "${join.name}" (${join.kind === "client" ? "browser" : "machine"})?`}
+      title={`Approve "${join.name}" (${JOIN_KINDS[join.kind]})?`}
       description={
         <>
-          <span className="block">{`through ${self}, offer open for ${formatAge(0, left)} more`}</span>
+          <span className="block">{`through ${holder}, offer open for ${formatAge(0, left)} more`}</span>
           {join.code === undefined ? (
             <span className="block">Update the inviting machine to compare a join code.</span>
           ) : (
             <>
-              <span aria-label="Join code" className="my-3 block text-3xl font-semibold tracking-widest tabular-nums">
+              <span aria-label="Join code" className="my-3 block font-mono text-2xl tracking-widest tabular-nums">
                 {join.code}
               </span>
               <span className="block">
@@ -82,7 +104,9 @@ export function PendingRow({ join, self, now, answered, onAnswer }: PendingRowPr
             <summary>Details</summary>
             <Fingerprint label={`${join.name}'s key`} value={join.fingerprint.replaceAll(" ", "")} />
           </details>
-          {failure === undefined ? null : <span className="mt-1 block text-status-blocked-text">{failure}</span>}
+          {shownFailure === undefined ? null : (
+            <span className="mt-1 block text-status-blocked-text">{shownFailure}</span>
+          )}
           {consequence === undefined ? null : <span className="mt-1 block">{consequence}</span>}
         </>
       }
@@ -90,7 +114,6 @@ export function PendingRow({ join, self, now, answered, onAnswer }: PendingRowPr
         state === "open" ? (
           <div className="flex gap-2" data-mesh-answer={state}>
             <Button
-              size="sm"
               data-mesh-verdict="deny"
               loading={busy === "deny"}
               disabled={busy !== undefined}
@@ -99,7 +122,6 @@ export function PendingRow({ join, self, now, answered, onAnswer }: PendingRowPr
               The codes differ
             </Button>
             <Button
-              size="sm"
               variant="primary"
               data-mesh-verdict="approve"
               loading={busy === "approve"}
@@ -112,12 +134,11 @@ export function PendingRow({ join, self, now, answered, onAnswer }: PendingRowPr
         ) : (
           // As tall as the buttons it replaces, so the rows below stay where they were.
           <span
-            className="inline-flex min-h-(--control-sm) items-center text-sm text-muted-foreground"
+            data-row-value
+            className={cn("inline-flex min-h-(--control) items-center", rowValueClass)}
             data-mesh-answer={state}
           >
-            {state === "approve"
-              ? `Waiting for ${join.name} to confirm the code`
-              : "Denied: the codes differed. Open a new invite."}
+            {settledText(state, join.name, holder)}
           </span>
         )
       }

@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { phoneContext, routeOnlyRelay, savedMembership, enterInvite } from "./browser-mesh-page.ts";
 import { startFakeRelayHost } from "./relay-route.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -29,6 +30,8 @@ test("Safari hands an invite to an empty app partition, compares both screens, t
     await host.answerJoin(first.nonce, first.code, true);
     await expect(tab).toHaveURL(/\/settings#machines$/);
     await tab.goto("/settings");
+    // A phone opens on the list of sections; joining from the app is on This device (#2914).
+    await openSettingsSection(tab, "This device");
     await tab.getByRole("button", { name: "Join in the home-screen app", exact: true }).click();
     await expect(tab.getByRole("link", { name: "Open invite", exact: true })).toBeVisible();
     let invite: string;
@@ -187,7 +190,7 @@ test("an installed app refuses an automatic machine invite without sending a cli
     await page.goto(offer.link);
     await page.getByRole("button", { name: "Join", exact: true }).click();
     await expect(page.getByText("Not joined", { exact: true })).toBeVisible();
-    await expect(page.getByText(/This machine needs an update, or this is an Add a machine invite/)).toBeVisible();
+    await expect(page.getByText(/This machine needs an update, or this invite is for a computer/)).toBeVisible();
     await expect(page.getByText(/needs an update/)).toBeVisible();
     expect(await savedMembership(page)).toBeNull();
     // A refused first join leaves the host in no mesh at all, not a mesh of itself (#1635, #1428).

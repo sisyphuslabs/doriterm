@@ -1,6 +1,6 @@
-import { Badge, cn } from "@doriface/ui";
+import { Badge, buttonVariants, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
-import { Bot, FolderOpen, Settings } from "lucide-react";
+import { Inbox, LayoutGrid, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { usePendingUpdate } from "../update/update-store.ts";
 import { agentStatus } from "./attention.ts";
@@ -38,9 +38,26 @@ function TabFace({
 export const needsYouCount = (terminals: readonly Session[]): number =>
   terminals.filter((terminal) => terminal.state === "live" && agentStatus(terminal) === "blocked").length;
 
+/** The phone lists' Settings, the round gear at the header's end; a dot on it says an update is ready (P1). */
+export function PhoneSettingsButton() {
+  const update = usePendingUpdate();
+  return (
+    <Link
+      to="/settings"
+      aria-label={update === null ? "Settings" : "Settings, update ready"}
+      className={cn(buttonVariants({ variant: "ghost" }), "relative size-(--control) rounded-full bg-selected px-0")}
+    >
+      <Settings aria-hidden />
+      {update === null ? null : (
+        <span data-slot="settings-dot" className="absolute top-1 right-1 size-1.5 rounded-full bg-brand" />
+      )}
+    </Link>
+  );
+}
+
 /**
- * The phone lists' bottom tabs: Agents and Spaces show their lists, Settings opens its route. Monochrome as a platform tab
- * bar is; the current tab is told by weight and `aria-current`, and Agents carries how many agents need the person.
+ * The phone lists' bottom tabs, docked at the screen's foot: Agents and Spaces (D3). Monochrome as a platform tab bar is;
+ * the current tab is told by weight and `aria-current`, and Agents carries how many agents need the person.
  */
 export function PhoneTabBar({
   section,
@@ -51,7 +68,6 @@ export function PhoneTabBar({
   readonly terminals: readonly Session[];
   readonly onSection: (next: PhoneSection) => void;
 }) {
-  const update = usePendingUpdate();
   const needsYou = needsYouCount(terminals);
   const tab = (value: PhoneSection, label: string, icon: ReactNode, name: string, mark?: ReactNode) => (
     <button
@@ -72,7 +88,7 @@ export function PhoneTabBar({
       {tab(
         "agents",
         "Agents",
-        <Bot />,
+        <Inbox />,
         needsYou === 0 ? "Agents" : `Agents, ${needsYou} need${needsYou === 1 ? "s" : ""} you`,
         needsYou === 0 ? undefined : (
           <Badge tone="blocked" className="absolute top-0 right-0 h-4 min-w-4 justify-center rounded-full px-1">
@@ -82,18 +98,7 @@ export function PhoneTabBar({
           </Badge>
         ),
       )}
-      {tab("spaces", "Spaces", <FolderOpen />, "Spaces")}
-      <Link to="/settings" className={ITEM} aria-label={update === null ? "Settings" : "Settings, update ready"}>
-        <TabFace
-          label="Settings"
-          icon={<Settings />}
-          mark={
-            update === null ? undefined : (
-              <span data-slot="settings-dot" className="absolute top-0.5 right-2 size-1.5 rounded-full bg-brand" />
-            )
-          }
-        />
-      </Link>
+      {tab("spaces", "Spaces", <LayoutGrid />, "Spaces")}
     </nav>
   );
 }

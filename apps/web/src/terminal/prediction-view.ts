@@ -56,6 +56,8 @@ export class PredictorView implements OverlaySource {
   readonly #listeners = new Set<() => void>();
   readonly #undo: (() => void)[] = [];
   #composing = false;
+  /** The input event being handled commits the previous syllable into a live composition (#2640 order), see below. */
+  #committing = false;
   #writing = 0;
   #frame = 0;
   #tickUntil = 0;
@@ -77,7 +79,7 @@ export class PredictorView implements OverlaySource {
       },
       widthOf: knownWidth,
       linkReady: sources.linkReady,
-      composing: () => this.#composing,
+      composing: () => this.#composing && !this.#committing,
       now: () => performance.now(),
       mode: sources.mode,
       onEvent: logged,
@@ -107,12 +109,26 @@ export class PredictorView implements OverlaySource {
       this.#predictor.setScrolledAway(element.scrollHeight - element.clientHeight - element.scrollTop > 1);
       this.#changed();
     };
+    // macOS commits a syllable as plain inserted text once the next syllable's composition has already started (#2640):
+    // that text is a finished key, not the composition, so P5 must not refuse it, or no syllable typed at speed is ever
+    // predicted and each shows a round trip late (#3008). wterm sends it from the field's own input listener, between
+    // this capture listener and the bubbling one, so the mark covers exactly that send.
+    const commitStarts = (event: Event): void => {
+      this.#committing = this.#composing && event instanceof InputEvent && event.inputType === "insertText";
+    };
+    const commitEnds = (): void => {
+      this.#committing = false;
+    };
     this.#element.addEventListener("compositionstart", started, true);
     this.#element.addEventListener("compositionend", ended, true);
+    this.#element.addEventListener("input", commitStarts, true);
+    this.#element.addEventListener("input", commitEnds);
     this.#element.addEventListener("scroll", scrolled, { passive: true });
     this.#undo.push(() => {
       this.#element.removeEventListener("compositionstart", started, true);
       this.#element.removeEventListener("compositionend", ended, true);
+      this.#element.removeEventListener("input", commitStarts, true);
+      this.#element.removeEventListener("input", commitEnds);
       this.#element.removeEventListener("scroll", scrolled);
     });
   }

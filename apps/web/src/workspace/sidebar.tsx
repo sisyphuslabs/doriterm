@@ -2,7 +2,9 @@ import type { Terminal } from "@doriface/protocol";
 import { IconButton, SidebarFooter, SidebarFooterItem, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { PanelLeftOpen, Plus, Search, Settings } from "lucide-react";
+import { MOTION } from "@doriface/ui";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useAppearance } from "../appearance/appearance.ts";
 import { RegionBoundary } from "../crash/region-boundary.tsx";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { usePendingUpdate } from "../update/update-store.ts";
@@ -12,35 +14,60 @@ import { useSidebarSize } from "./layout-store.ts";
 import { RovingLists } from "./roving-lists.tsx";
 import { SidebarEdge } from "./sidebar-edge.tsx";
 import { SidebarFilterField, useSidebarFilter } from "./sidebar-filter-field.tsx";
+import { RAIL_STEP } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
+import { useLeaveMotion } from "./leave-motion.ts";
+import { currentWidthTier } from "../layout/width-tier.ts";
+
+/** Hidden by its toggle on a wide screen (no sidebar left, not a tier change): it slides out, iPadOS-style (#3032). */
+const hiddenByToggle = (): boolean =>
+  currentWidthTier() === "wide" && document.querySelector('aside[aria-label="Workspace"]') === null;
+const SLIDE_OUT = { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: MOTION.push };
 
 export interface SidebarProps {
   readonly terminals: readonly Terminal[];
   readonly active: string | null;
   readonly onOpen: (address: string) => void;
   readonly onPalette: () => void;
+  /** Overrides the stored rail preference when given. */
+  readonly rail?: boolean;
+  /** Called by the rail's Expand sidebar item instead of clearing the stored rail preference. */
+  readonly onExpand?: () => void;
+  /** Renders as a fixed-width overlay drawer: never a rail and without a resize edge. */
+  readonly drawer?: boolean;
 }
 
 /** Until it is measured, the rail's width on the web (--sidebar-rail-width, 2.75rem). */
 const RAIL_PX = 44;
 
-export function Sidebar({ terminals, active, onOpen, onPalette }: SidebarProps) {
+export function Sidebar({
+  terminals,
+  active,
+  onOpen,
+  onPalette,
+  rail: railProp,
+  onExpand,
+  drawer = false,
+}: SidebarProps) {
   const paletteKeys = useActionKeys("app.palette");
+  const { showWordmark } = useAppearance();
   const filter = useSidebarFilter();
   const machines = useMachinesContext();
   const update = usePendingUpdate();
-  const [{ sidebarWidth, rail }, setSize] = useSidebarSize();
+  const [{ sidebarWidth, rail: storedRail }, setSize] = useSidebarSize();
+  const rail = drawer ? false : (railProp ?? storedRail);
   // The rail has no room for the field: its rows are not filtered either.
   const query = rail ? "" : filter.query;
   const [dragging, setDragging] = useState(false);
   const aside = useRef<HTMLElement | null>(null);
+  useLeaveMotion(aside, SLIDE_OUT, () => !drawer && hiddenByToggle());
   const [railPx, setRailPx] = useState(RAIL_PX);
   useLayoutEffect(() => {
     if (rail && aside.current !== null) setRailPx(Math.round(aside.current.getBoundingClientRect().width));
   }, [rail]);
   // A width the person dragged to wins over --sidebar-width; the default leaves the token in charge.
   const style: CSSProperties | undefined =
-    rail || sidebarWidth === DEFAULT_SIDEBAR_WIDTH ? undefined : { width: `${sidebarWidth}px` };
+    drawer || rail || sidebarWidth === DEFAULT_SIDEBAR_WIDTH ? undefined : { width: `${sidebarWidth}px` };
   return (
     <aside
       ref={aside}
@@ -49,7 +76,11 @@ export function Sidebar({ terminals, active, onOpen, onPalette }: SidebarProps) 
       style={style}
       className={cn(
         "motion-arrive relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar [--arrive-from:none]",
-        rail ? "w-(--sidebar-rail-width)" : "w-(--sidebar-width)",
+        drawer
+          ? "h-full w-(--sidebar-drawer-width)"
+          : rail
+            ? cn("w-(--sidebar-rail-width)", RAIL_STEP)
+            : "w-(--sidebar-width)",
         // One transition list: the arrival's opacity and transform (motion-arrive) and, unless a drag is under way, the width.
         dragging
           ? "transition-[opacity,transform] duration-(--duration-standard) ease-out"
@@ -70,7 +101,9 @@ export function Sidebar({ terminals, active, onOpen, onPalette }: SidebarProps) 
             {/* herdr-app's titlebar: a 16 px app icon, then the name 11 px after it, 14 px semibold. */}
             <div className="flex min-w-0 flex-1 items-center gap-2.75">
               <img src="/icon.svg" alt="" className="size-4 shrink-0" />
-              <span className="truncate text-base font-semibold text-sidebar-foreground">Doriterm</span>
+              {showWordmark ? (
+                <span className="truncate text-base font-semibold text-sidebar-foreground">Doriterm</span>
+              ) : null}
             </div>
             <IconButton
               label="Command palette"
@@ -97,7 +130,7 @@ export function Sidebar({ terminals, active, onOpen, onPalette }: SidebarProps) 
             rail
             icon={<PanelLeftOpen aria-hidden />}
             label="Expand sidebar"
-            onClick={() => setSize({ rail: false })}
+            onClick={onExpand ?? (() => setSize({ rail: false }))}
           />
         ) : null}
         <SidebarFooterItem
@@ -110,11 +143,13 @@ export function Sidebar({ terminals, active, onOpen, onPalette }: SidebarProps) 
         <SidebarFooterItem
           rail={rail}
           icon={<Plus aria-hidden />}
-          label="Add machine"
-          onClick={machines.openAddMachine}
+          label="Connect a device"
+          onClick={machines.openConnect}
         />
       </SidebarFooter>
-      <SidebarEdge width={sidebarWidth} rail={rail} railWidth={railPx} onChange={setSize} onDragging={setDragging} />
+      {drawer || railProp !== undefined ? null : (
+        <SidebarEdge width={sidebarWidth} rail={rail} railWidth={railPx} onChange={setSize} onDragging={setDragging} />
+      )}
     </aside>
   );
 }

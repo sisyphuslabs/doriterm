@@ -52,7 +52,8 @@ const param = (page: Page, name: string): string | null => new URL(page.url()).s
 const bar = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 const agentsTab = (page: Page) => bar(page).getByRole("button", { name: /^Agents\b/ });
 const spacesTab = (page: Page) => bar(page).getByRole("button", { name: "Spaces", exact: true });
-const settingsTab = (page: Page) => bar(page).getByRole("link", { name: /^Settings\b/ });
+// Settings is the round gear at the header's end; the bar holds Agents and Spaces alone (D3, phone redesign P1).
+const settingsTab = (page: Page) => page.locator("header[data-titlebar]").getByRole("link", { name: /^Settings\b/ });
 const title = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 /** The router's place of the entry in view in this tab's history (@tanstack/history). */
 const entry = (page: Page): Promise<unknown> => page.evaluate(() => Reflect.get(history.state ?? {}, "__TSR_index"));
@@ -74,14 +75,14 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
     const { defaultBrowserType: _engine, ...metrics } = device;
     test.use({ ...metrics, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-    test("the Agents list has the bar: three tabs, Agents current with the Needs-you count, each a full target", async ({
+    test("the Agents list has the bar: two tabs, Agents current with the Needs-you count, each a full target", async ({
       page,
     }) => {
       const seeded = seed();
       try {
         await openAgents(page);
         await expect(bar(page)).toBeVisible();
-        await expect(bar(page).locator("a, button")).toHaveCount(3);
+        await expect(bar(page).locator("a, button")).toHaveCount(2);
         await expect(agentsTab(page)).toHaveAttribute("aria-current", "page");
         await expect(spacesTab(page)).not.toHaveAttribute("aria-current", /.*/);
         await expect(settingsTab(page)).not.toHaveAttribute("aria-current", /.*/);
@@ -233,7 +234,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       }
     });
 
-    test("the Settings tab opens Settings", async ({ page }) => {
+    test("the header's Settings gear opens Settings", async ({ page }) => {
       const seeded = seed();
       try {
         await openAgents(page);

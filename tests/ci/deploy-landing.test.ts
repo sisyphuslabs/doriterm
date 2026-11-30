@@ -9,8 +9,13 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 type Route = { pattern: string; custom_domain?: boolean; zone_id?: string };
-type Assets = { directory: string; html_handling?: string };
-type Wrangler = { assets: Assets; routes: Route[]; env: { staging: { assets: Assets; routes: Route[] } } };
+type Assets = { directory: string; binding?: string; html_handling?: string; run_worker_first?: string[] };
+type Wrangler = {
+  main?: string;
+  assets: Assets;
+  routes: Route[];
+  env: { staging: { assets: Assets; routes: Route[] } };
+};
 
 const ROOT = join(import.meta.dir, "..", "..");
 const workflow = Bun.YAML.parse(
@@ -53,6 +58,15 @@ test("the apex and www serve the landing and staging.doriterm.com its staging co
     { pattern: "www.doriterm.com", custom_domain: true, zone_id },
   ]);
   expect(wrangler.env.staging.routes).toEqual([{ pattern: "staging.doriterm.com", custom_domain: true, zone_id }]);
+});
+
+// #3043: the uptime check reads /healthz, which must be the Worker's answer, not an asset or a 404.
+test("/healthz runs the Worker before any asset, on production and staging", () => {
+  expect(wrangler.main).toBe("src/worker.ts");
+  for (const assets of [wrangler.assets, wrangler.env.staging.assets]) {
+    expect(assets.binding).toBe("ASSETS");
+    expect(assets.run_worker_first).toEqual(["/healthz"]);
+  }
 });
 
 test("the page frames the mockup at its folder index, which the host serves without a redirect", () => {

@@ -33,7 +33,13 @@ import { WakeProbe, type WakeProbing } from "./wake-probe.ts";
  */
 export type ConnectionState =
   | { readonly phase: "unconfigured" }
-  | { readonly phase: "connecting"; readonly attempt: number; readonly stale: HcConnection | null }
+  | {
+      readonly phase: "connecting";
+      readonly attempt: number;
+      readonly stale: HcConnection | null;
+      /** A redial: why the attempt before it failed, so the page keeps saying why the host is not back (#3084). */
+      readonly lastFailure?: Error | undefined;
+    }
   | {
       readonly phase: "open";
       readonly connection: HcConnection;
@@ -66,7 +72,12 @@ export type ConnectionState =
       readonly stale: HcConnection | null;
     };
 
-const BACKOFF_MS = [500, 1_000, 2_000, 5_000, 10_000] as const;
+/**
+ * The first second is retried every 250 ms, whether the ladder starts over (a link that had been up) or goes on from its
+ * second step (a link that had just opened), so a link back from a sub-second blip reconnects before anything is said
+ * (#2904).
+ */
+const BACKOFF_MS = [250, 250, 250, 500, 1_000, 2_000, 5_000, 10_000] as const;
 
 /**
  * How long a live connection has to stay up before its next drop starts the ladder over. A link that opens and drops must
@@ -220,7 +231,7 @@ export class ConnectionStore {
     this.#abort = abort;
     const relayFirst = this.#relayFirst;
     this.#relayFirst = false;
-    this.#set({ phase: "connecting", attempt, stale: this.#stale });
+    this.#redialing(attempt);
     const started = this.#now();
     try {
       const opened: OpenConnection = await this.#budget.bounded(
@@ -409,6 +420,28 @@ export class ConnectionStore {
     this.#wait(attempt);
   }
 
+  /**
+   * Shows `attempt` under way. A redial keeps why the attempt before it failed until it settles (#3084); a first attempt
+   * (a start, a new host, a link that was up long enough to start the ladder over) has no failure of its own yet.
+   */
+  #redialing(attempt: number): void {
+    const state = this.#state;
+    const lastFailure =
+      attempt === 0
+        ? undefined
+        : state.phase === "failed"
+          ? state.error
+          : state.phase === "connecting"
+            ? state.lastFailure
+            : undefined;
+    this.#set({
+      phase: "connecting",
+      attempt,
+      stale: this.#stale,
+      ...(lastFailure === undefined ? {} : { lastFailure }),
+    });
+  }
+
   /** A retry: for a loopback link in the desktop app, this computer's host first, then the link to where it is now. */
   async #again(attempt: number): Promise<void> {
     const starter = this.#localHost;
@@ -416,7 +449,7 @@ export class ConnectionStore {
     const asked = this.#settings;
     const abort = new AbortController();
     this.#abort = abort;
-    this.#set({ phase: "connecting", attempt, stale: this.#stale });
+    this.#redialing(attempt);
     let where: { readonly url: string; readonly token: string };
     try {
       where = await starter.start();

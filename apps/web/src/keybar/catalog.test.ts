@@ -1,11 +1,15 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_KEY_IDS, SPECIAL_KEYS, specialKey, specialKeysOn } from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, SPECIAL_KEYS, specialKey, specialKeysOn } from "./catalog.ts";
 import { keySequence } from "../terminal/keys.ts";
 
 const BYTES: Readonly<Record<string, string>> = {
   tab: "\t",
   esc: "\u001b",
   interrupt: "\u0003",
+  shifttab: "\u001b[Z",
+  "ctrl-d": "\u0004",
+  "ctrl-r": "\u0012",
+  "ctrl-z": "\u001a",
   enter: "\r",
   backspace: "\u007f",
   clear: "\u000c",
@@ -35,11 +39,13 @@ test.each(MODIFIER_IDS)("the %p key is a modifier: it sends nothing and latches 
   expect(keySequence(id)).toBeUndefined();
 });
 
-test("every special key either sends bytes or is one of the four modifiers", () => {
+test("every special key sends bytes, is one of the four modifiers, or is the arrow pad's key", () => {
   for (const entry of SPECIAL_KEYS) {
     const sends = keySequence(entry.id) !== undefined;
-    expect([entry.id, sends || MODIFIER_IDS.includes(entry.id)]).toEqual([entry.id, true]);
+    expect([entry.id, sends || MODIFIER_IDS.includes(entry.id) || entry.id === PAD_KEY_ID]).toEqual([entry.id, true]);
   }
+  expect(keySequence(PAD_KEY_ID)).toBeUndefined();
+  expect(specialKey(PAD_KEY_ID)?.icon).toBe("pad");
 });
 
 test("each key has a label and a spoken name, and no two share an id", () => {
@@ -67,26 +73,28 @@ test("the default bar opens on the same three keys on either host: no gap where 
   expect(defaultRowOn("other").slice(0, 3)).toEqual(["Control", "Shift", "Tab"]);
 });
 
-test("the default bar is the modifiers through ^C and Enter (#1551), the arrows, then the keys behind the old swipe", () => {
+test("the default strip is the modifiers, the arrow pad, the control chords, Alt, then the keys behind the old swipe", () => {
   expect(DEFAULT_KEY_IDS).toEqual([
     "ctrl",
     "cmd",
     "shift",
     "tab",
-    "alt",
     "esc",
+    PAD_KEY_ID,
+    "shifttab",
     "interrupt",
-    "enter",
-    "left",
-    "up",
-    "down",
-    "right",
+    "ctrl-r",
+    "ctrl-d",
+    "ctrl-z",
+    "alt",
     "tilde",
     "pipe",
     "slash",
     "dash",
   ]);
   for (const id of DEFAULT_KEY_IDS) expect([id, specialKey(id) !== undefined]).toEqual([id, true]);
+  // The strip's own Return stands in for Enter, and the pad for the four arrows (both still offered in Settings).
+  for (const id of ["enter", "left", "up", "down", "right"]) expect(DEFAULT_KEY_IDS).not.toContain(id);
 });
 
 test("the four arrows carry their glyph instead of a text label", () => {

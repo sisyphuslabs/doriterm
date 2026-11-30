@@ -1,50 +1,15 @@
-import { Button, Field, Input, Notice } from "@doriface/ui";
-import { useNavigate } from "@tanstack/react-router";
+import { Button } from "@doriface/ui";
 import { useState } from "react";
-import { connectionStore, useConnection } from "../connection/store.ts";
-import { normalizeCode } from "./code.ts";
-import { parsePairingFragment, type PairingOffer } from "./fragment.ts";
-import { pasteInvite } from "./invite-handoff.ts";
-import { SlotLookups } from "./slot-lookups.ts";
-import { useOnline } from "../pwa/use-online.ts";
-import { ScanButton } from "./scan-button.tsx";
-import { offerFromScan } from "./scan.ts";
-import { pairingLink } from "./link-capture.ts";
+import { useConnection } from "../connection/store.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
+import { ConnectDeviceSheet } from "../workspace/connect-device-dialog.tsx";
+import type { PairingOffer } from "./fragment.ts";
+import { InviteField } from "./invite-field.tsx";
 
 /** The same entry point for a fresh tab and a separate, empty iOS home-screen storage partition. */
 export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer) => void }) {
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string | undefined>();
-  const [busy, setBusy] = useState(false);
-  const [lookups] = useState(() => new SlotLookups(connectionStore.settings.relayUrl));
   const connection = useConnection();
-  const online = useOnline();
-  const navigate = useNavigate();
-  const showOffer = (candidate: string, offer: PairingOffer): void => {
-    if (offer.target === "mesh") {
-      onOffer(offer);
-      return;
-    }
-    pairingLink.set(candidate.slice(candidate.indexOf("#")));
-    void navigate({ to: "/pair" });
-  };
-  const apply = async (candidate: string): Promise<void> => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      const hash = candidate.indexOf("#");
-      const code = normalizeCode(candidate);
-      if (hash === -1 && code === null) throw new Error("Paste an invite link or enter its 8-character code.");
-      const parsed = hash >= 0 ? parsePairingFragment(candidate.slice(hash)) : await lookups.offer(code ?? "");
-      if (!parsed.ok) throw new Error(parsed.reason);
-      showOffer(candidate, hash < 0 ? { ...parsed.offer, target: "mesh" } : parsed.offer);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [connecting, setConnecting] = useState(false);
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
       <h1 className="text-2xl font-semibold text-balance">Join a mesh</h1>
@@ -57,68 +22,31 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
           {isIos()
             ? " An app added to the Home Screen keeps separate storage from the Safari tab you installed it from, which is why it asks again."
             : " An installed app keeps separate storage from the tab you installed it from, which is why it asks again."}{" "}
+          {isIos()
+            ? "If this app was paired before, iOS cleared its data (it can do that to a Home Screen app's storage), so it needs pairing once more; your machines and their terminals are untouched."
+            : "If this app was paired before, the browser cleared its data, so it needs pairing once more."}{" "}
           Opening or pasting an invite below pairs it in place.
         </p>
       ) : null}
-      {!online ? (
-        <Notice title="You are offline" tone="warning">
-          <span id="join-needs-network">Joining a mesh needs a network. Reconnect, then open or paste an invite.</span>
-        </Notice>
+      {connection.phase === "open" ? (
+        <>
+          <Button size="lg" onClick={() => setConnecting(true)}>
+            Connect a device
+          </Button>
+          {connecting ? (
+            <ConnectDeviceSheet connection={connection.connection} onClose={() => setConnecting(false)} />
+          ) : null}
+          <h2 className="border-t border-border pt-4 font-semibold text-foreground">
+            Have an invite from another machine?
+          </h2>
+        </>
       ) : null}
-      <Button
-        size="lg"
-        disabled={!online}
-        aria-describedby={online ? undefined : "join-needs-network"}
-        onClick={() =>
-          void pasteInvite().then(apply, (cause: unknown) =>
-            setError(cause instanceof Error ? cause.message : String(cause)),
-          )
-        }
-      >
-        Paste invite
-      </Button>
-      <form
-        className="flex flex-col gap-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void apply(text);
-        }}
-      >
-        <Field label="Invite link or code" htmlFor="mesh-invite" error={error}>
-          <Input
-            id="mesh-invite"
-            className="min-h-11"
-            value={text}
-            onValueChange={(value) => {
-              setText(value);
-              setError(undefined);
-              if (online && !value.includes("#")) lookups.typed(value);
-            }}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </Field>
-        <Button
-          type="submit"
-          size="lg"
-          variant="primary"
-          loading={busy}
-          disabled={!online || text.trim() === ""}
-          aria-describedby={online ? undefined : "join-needs-network"}
-        >
-          Continue
+      <InviteField onOffer={onOffer} />
+      {connection.phase === "open" ? null : (
+        <Button size="lg" render={<a href="/settings#connect" />}>
+          From a terminal
         </Button>
-      </form>
-      <ScanButton
-        onText={(value) => {
-          const parsed = offerFromScan(value);
-          setError(parsed.ok ? undefined : parsed.reason);
-          if (parsed.ok) showOffer(value, parsed.offer);
-        }}
-      />
-      <Button size="lg" render={<a href="/settings#connect" />}>
-        Connect a machine
-      </Button>
+      )}
     </main>
   );
 }

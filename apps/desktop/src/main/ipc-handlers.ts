@@ -15,8 +15,11 @@ import {
   type LocalHostStartFailed,
   type NoticeAnswer,
   type NoticeAuthorization,
+  type McpAnswer,
+  type McpRequest,
   type PairedDevicesAnswer,
   type PairOfferAnswer,
+  type PairOfferRequest,
   type RevokeDeviceAnswer,
   type UpdateReady,
 } from "../shared/bridge.ts";
@@ -46,11 +49,15 @@ export interface IpcReplySender extends IpcSender {
 export interface IpcDeps extends PasteInviteDeps {
   readonly origin: string;
   readonly startLocalHost: () => Promise<LocalHostEndpoint>;
+  /** Ends the local host; the page's retry starts the next one. */
+  readonly restartLocalHost: () => Promise<void>;
   /** This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. */
-  readonly pairOffer: (request: "open" | "state") => Promise<PairOfferAnswer>;
+  readonly pairOffer: (request: PairOfferRequest) => Promise<PairOfferAnswer>;
   /** Every device this computer has stored, and revoking one of them from here. */
   readonly pairedDevices: () => Promise<PairedDevicesAnswer>;
   readonly revokeDevice: (id: string) => Promise<RevokeDeviceAnswer>;
+  /** This computer's MCP switch and connected clients; `on` and `off` set the switch. */
+  readonly mcp: (request: McpRequest) => Promise<McpAnswer>;
   readonly openExternal: (url: string) => Promise<void>;
   readonly setWindowBackground: (color: string) => void;
   readonly closeWindow: () => void;
@@ -86,6 +93,7 @@ export interface IpcHandlers {
   /** A link a terminal printed: any host, but only http, https and mailto (`terminalLinkTarget`). */
   openLink(event: IpcSender, candidate: unknown): Promise<boolean>;
   startLocalHost(event: IpcSender): Promise<LocalHostEndpoint | LocalHostStartFailed>;
+  restartLocalHost(event: IpcSender): Promise<void>;
   /**
    * This computer's pairing offer; anything but the two known requests is refused rather than guessed at. `open`
    * replaces a pending offer and `state` reads it.
@@ -94,6 +102,8 @@ export interface IpcHandlers {
   pairedDevices(event: IpcSender): Promise<PairedDevicesAnswer>;
   /** A short id only: anything else is refused here, so a hand-edited renderer cannot address a path. */
   revokeDevice(event: IpcSender, candidate: unknown): Promise<RevokeDeviceAnswer | null>;
+  /** This computer's MCP switch; anything but the three known requests is refused rather than guessed at. */
+  mcp(event: IpcSender, candidate: unknown): Promise<McpAnswer | null>;
   /** Paints the window and the next launch with the in-app theme's background; only `#rrggbb` is taken. */
   setWindowBackground(event: IpcSender, candidate: unknown): Promise<boolean>;
   /** Closes the window the way its Close Window item does, so the close events (and the saved placement) run. */
@@ -178,9 +188,13 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
         throw error;
       }
     },
+    async restartLocalHost(event) {
+      assertAppFrame(event, deps.origin);
+      await deps.restartLocalHost();
+    },
     async pairOffer(event, candidate) {
       assertAppFrame(event, deps.origin);
-      if (candidate !== "open" && candidate !== "state") return null;
+      if (candidate !== "open" && candidate !== "open-agent" && candidate !== "state") return null;
       try {
         return await deps.pairOffer(candidate);
       } catch (error) {
@@ -191,6 +205,15 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
       assertAppFrame(event, deps.origin);
       try {
         return await deps.pairedDevices();
+      } catch (error) {
+        return { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async mcp(event, candidate) {
+      assertAppFrame(event, deps.origin);
+      if (candidate !== "state" && candidate !== "on" && candidate !== "off") return null;
+      try {
+        return await deps.mcp(candidate);
       } catch (error) {
         return { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
       }

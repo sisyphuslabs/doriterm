@@ -1,4 +1,4 @@
-import { Button, DelayedSpinner, EmptyState, Notice } from "@doriface/ui";
+import { Button, EmptyState, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { PlugZap } from "lucide-react";
 import { hostFailure } from "../connection/host-failure.ts";
@@ -10,9 +10,13 @@ import { FirstRun } from "../pair/first-run.tsx";
 import { HostStartNotice } from "../pair/host-start-notice.tsx";
 import { useOnline } from "../pwa/use-online.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
+import { ConnectingState } from "./connecting-state.tsx";
+import { useBootSettled } from "../connection/boot-state.ts";
 import { lazy, Suspense, useState } from "react";
-import { restoreMembership, useBrowserMembership, useMembershipFailure } from "../mesh/membership-state.ts";
+import { restoreMembership } from "../mesh/membership-lifecycle.ts";
+import { useBrowserMembership, useMembershipFailure } from "../mesh/membership-state.ts";
 import { RemovedMembership } from "../settings/membership-device.tsx";
+import { JoinRequestCard } from "../mesh/join-request-card.tsx";
 
 const Workspace = lazy(() => import("../workspace/workspace.tsx").then((module) => ({ default: module.Workspace })));
 
@@ -37,10 +41,14 @@ function HostStartFailed({ failure }: { readonly failure: HostStartFailure }) {
 
 /** The workspace once connected (and while it reconnects); otherwise what is happening and the next step. */
 export function WorkspaceRoute() {
+  const booted = useBootSettled();
   const state = useConnection();
   const online = useOnline();
   const mesh = useBrowserMembership();
   const membershipFailure = useMembershipFailure();
+  // Until start-up has read what this device is joined to, `unconfigured` means not loaded yet: neither the workspace
+  // nor Join a mesh is known to be right, so neither is drawn (#3022).
+  if (!booted) return <QuietBusy label="Starting Doriterm" text="Starting Doriterm…" className="h-dvh bg-background" />;
   if (membershipFailure !== undefined)
     return (
       <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 p-6">
@@ -67,6 +75,7 @@ export function WorkspaceRoute() {
         }
       >
         <Workspace connection={shown} />
+        {state.phase === "open" ? <JoinRequestCard connection={state.connection} /> : null}
       </Suspense>
     );
   }
@@ -88,7 +97,7 @@ export function WorkspaceRoute() {
           </Notice>
         ) : null}
         {state.phase === "connecting" ? (
-          <EmptyState icon={<DelayedSpinner />} title="Connecting to your host" description="Opening the session." />
+          <ConnectingState />
         ) : state.phase === "failed" ? (
           <EmptyState
             icon={<PlugZap aria-hidden className="size-5" />}

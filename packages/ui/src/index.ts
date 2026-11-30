@@ -1,6 +1,32 @@
 export { cn } from "./lib/cn.ts";
+export {
+  DURATION,
+  type DurationToken,
+  EASE,
+  type EaseToken,
+  MOTION,
+  type MotionTiming,
+  motionTiming,
+  REDUCED_MOTION_QUERY,
+  reducedMotion,
+  SPRING,
+} from "./lib/motion.ts";
+export { type Spring, springAt, springLinear, springSettleMs, springTiming } from "./lib/spring.ts";
 export { SPINNER_DELAY_MS, useDelayedTrue } from "./lib/spinner-delay.ts";
+export { ShowGate, type ShowTiming } from "./lib/show-gate.ts";
+export { INDICATOR_MIN_MS, INDICATOR_TIMING, useShownAfter } from "./lib/use-shown-after.ts";
+export { AgentFold, type AgentFoldProps } from "./components/agent-fold.tsx";
+export { AgentMark, type AgentMarkProps } from "./components/agent-mark.tsx";
+export { AGENT_MARKS, hasAgentMark, type AgentMarkEntry } from "./components/agent-marks.ts";
+export { AgentCard, type AgentCardProps } from "./components/agent-card.tsx";
 export { AgentRow, type Agent, type AgentRowProps } from "./components/agent-row.tsx";
+export { PinnedMark } from "./components/agent-row-parts.tsx";
+export {
+  AGENT_TREE_DISCLOSURE_PX,
+  AGENT_TREE_GUIDE_PX,
+  agentRowLead,
+  type AgentTreeGuide,
+} from "./components/agent-tree-guides.tsx";
 export {
   ApprovalBanner,
   approvalAnnouncement,
@@ -15,6 +41,7 @@ export { Badge, badgeVariants, type BadgeProps } from "./components/badge.tsx";
 export { Button, buttonVariants, type ButtonProps } from "./components/button.tsx";
 export { ColorSwatch, type ColorSwatchProps } from "./components/color-swatch.tsx";
 export { CommandPalette, type Command, type CommandPaletteProps } from "./components/command-palette.tsx";
+export { CopyBlock, type CopyBlockProps } from "./components/copy-block.tsx";
 export { Dialog, DialogClose, DialogPanel, type DialogPanelProps, type DialogProps } from "./components/dialog.tsx";
 export { EmptyState, type EmptyStateProps } from "./components/empty-state.tsx";
 export { DirectionPad, type DirectionPadProps } from "./components/direction-pad.tsx";
@@ -73,6 +100,7 @@ export {
   type MenuItemProps,
   type MenuProps,
 } from "./components/menu.tsx";
+export { NeedsYouPill, type NeedsYouPillProps } from "./components/needs-you-pill.tsx";
 export { Notice, type NoticeProps } from "./components/notice.tsx";
 export { NumberStepper, type NumberStepperProps } from "./components/number-stepper.tsx";
 export { PaletteEditor, type PaletteEditorProps } from "./components/palette-editor.tsx";
@@ -95,10 +123,13 @@ export { SpaceRow, type Space, type SpaceGit, type SpaceRowProps } from "./compo
 export { AVATAR_COLORS, SpaceAvatar, type AvatarColor, type SpaceAvatarProps } from "./components/space-avatar.tsx";
 export { RowWithActions, type RowWithActionsProps } from "./components/row-actions.tsx";
 export { MachineHeader, type MachineHeaderProps } from "./components/machine-header.tsx";
+export { McpClientRow, type McpClientRowProps } from "./components/mcp-client-row.tsx";
 export { SidebarFooter, SidebarFooterItem, type SidebarFooterItemProps } from "./components/sidebar-footer.tsx";
 export { Spinner, DelayedSpinner, type SpinnerProps } from "./components/spinner.tsx";
 export {
   STATUS_LABEL,
+  STATUS_ORDER,
+  statusRank,
   StatusChip,
   StatusIndicator,
   type AgentStatus,
@@ -107,7 +138,14 @@ export {
 } from "./components/status.tsx";
 export { StatusBar, StatusBarItem, type StatusBarProps } from "./components/status-bar.tsx";
 export { Switch, type SwitchProps } from "./components/switch.tsx";
-export { TabBar, type TabBarProps, type WorkspaceTab } from "./components/tab-bar.tsx";
+export {
+  TabBar,
+  type TabBarProps,
+  type TabDragOut,
+  type TabDropSlot,
+  type WorkspaceTab,
+} from "./components/tab-bar.tsx";
+export { cancelTap } from "./components/tab-drag-helpers.ts";
 export { Tab, TabList, TabPanel, Tabs } from "./components/tabs.tsx";
 export {
   TerminalPreview,

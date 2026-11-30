@@ -9,6 +9,7 @@ import {
   Uplink,
   type UplinkState,
 } from "@doriface/relay-client";
+import type { MeshUplink } from "@doriface/protocol";
 import type { PairingSlotRegistrar } from "../pairing-slots.ts";
 
 export interface HostUplinkOptions {
@@ -28,6 +29,8 @@ export interface UplinkHandlers {
   readonly onDropped?: () => void;
   /** The uplink stopped for good with a final close (4403, 4409); it will not reconnect. */
   readonly onFinalClose?: () => void;
+  /** {@link HostUplink.status} changed: mesh status publishes it, so the other members' view and this host's agree. */
+  readonly onStatus?: () => void;
 }
 
 const FINAL_REASONS: Readonly<Record<number, string>> = {
@@ -53,9 +56,15 @@ export class HostUplink implements PairingSlotRegistrar {
   readonly #options: HostUplinkOptions;
   #uplink: Uplink | undefined;
   #releasing: Promise<void> = Promise.resolve();
+  #status: MeshUplink = { state: "reconnecting", since: new Date().toISOString(), reason: null };
 
   constructor(options: HostUplinkOptions) {
     this.#options = options;
+  }
+
+  /** Whether the relay holds this host's uplink now, which is whether the other members can reach it (#2378). */
+  get status(): MeshUplink {
+    return this.#status;
   }
 
   async start(handlers: UplinkHandlers): Promise<void> {
@@ -78,6 +87,7 @@ export class HostUplink implements PairingSlotRegistrar {
       onState: (state) => {
         if (state.state === "answered") told = new Set();
         this.#report(state);
+        if (this.#track(state)) handlers.onStatus?.();
         if (state.state === "answered") handlers.onConnected();
         if (state.state === "waiting") handlers.onDropped?.();
         if (state.state === "stopped" && state.code !== 1000) handlers.onFinalClose?.();
@@ -106,6 +116,33 @@ export class HostUplink implements PairingSlotRegistrar {
   async stop(): Promise<void> {
     await this.#releasing;
     this.#uplink?.stop();
+  }
+
+  /** Moves {@link status} along with the uplink; true when it changed. A redial keeps the time the uplink went down. */
+  #track(state: UplinkState): boolean {
+    const now = new Date().toISOString();
+    const was = this.#status;
+    switch (state.state) {
+      case "connecting":
+        return false;
+      case "answered":
+        this.#status = { state: "up", since: now, reason: null };
+        return true;
+      case "waiting": {
+        const reason = closeOf(state.code, state.reason);
+        if (was.state === "reconnecting" && was.reason === reason) return false;
+        this.#status = { state: "reconnecting", since: was.state === "up" ? now : was.since, reason };
+        return true;
+      }
+      case "stopped":
+        if (state.code === 1000) return false;
+        this.#status = {
+          state: "stopped",
+          since: now,
+          reason: `${state.code}: ${FINAL_REASONS[state.code] ?? "gave up"}`,
+        };
+        return true;
+    }
   }
 
   #report(state: UplinkState): void {

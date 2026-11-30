@@ -12,6 +12,7 @@ import { sessionPathLabel } from "./session-path.ts";
 import { linkFacts } from "./round-trip.ts";
 import { useHostRoundTrip } from "./use-host-round-trip.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
+import { admissionText, useAdmission } from "../mesh/admission.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { MembershipDeviceSection } from "./membership-device.tsx";
 
@@ -23,13 +24,14 @@ function describe(state: ConnectionState): ReactNode {
         return state.resumeFailure === undefined ? "Reconnecting" : hostFailure(state.resumeFailure);
       return "Connected";
     case "connecting":
-      return "Connecting";
+      // A redial keeps saying why the host is not back, as a session being carried on does (#496, #3084).
+      return state.lastFailure === undefined ? "Connecting" : hostFailure(state.lastFailure);
     case "failed":
       return (
         <>
           {hostFailure(state.error)}
           {/* The transport's own words (a close code) only behind a disclosure, for a report (#477). */}
-          <details className="mt-1 text-xs">
+          <details className="mt-1">
             <summary className="cursor-pointer">Details</summary>
             <span className="[overflow-wrap:anywhere]">{state.error.message}</span>
           </details>
@@ -80,6 +82,7 @@ function PairedDevicesSection() {
   const state = useConnection();
   const settings = useConnectionSettings();
   const route = hostRouteOf(settings);
+  const admission = useAdmission(settings.hostId);
   const roundTrip = useHostRoundTrip(state.phase === "open" ? state.connection : null);
   const devices = useMemo(() => desktopDevices(), []);
   const [paired, setPaired] = useState<DesktopDevicesAnswer | null>(null);
@@ -125,7 +128,9 @@ function PairedDevicesSection() {
     <>
       <SettingRow
         title={label(<Monitor aria-hidden />, desktopBridge() === null ? "This browser" : host)}
-        description={desktopBridge() === null ? "Not in a mesh" : "This device"}
+        description={
+          desktopBridge() !== null ? "This device" : state.phase === "open" ? admissionText(admission) : "Not in a mesh"
+        }
         control={null}
       />
       <SettingRow
@@ -147,7 +152,10 @@ function PairedDevicesSection() {
         }
         control={null}
       />
-      {desktopBridge() === null ? <Button render={<a href="/join" />}>Join a mesh</Button> : null}
+      {/* A connected browser is in its machine's mesh or being added to it; it is not asked to join one (#3069). */}
+      {desktopBridge() === null && state.phase !== "open" ? (
+        <Button render={<a href="/join" />}>Join a mesh</Button>
+      ) : null}
       <PairDeviceOffer />
       {view.kind === "unsupported" ? null : (
         <>
@@ -162,11 +170,7 @@ function PairedDevicesSection() {
                   key={device.id}
                   title={device.name}
                   description={deviceSummary(device)}
-                  control={
-                    <Button size="sm" onClick={() => setRevoking(device)}>
-                      Revoke
-                    </Button>
-                  }
+                  control={<Button onClick={() => setRevoking(device)}>Revoke</Button>}
                 />
               ))
             : null}
