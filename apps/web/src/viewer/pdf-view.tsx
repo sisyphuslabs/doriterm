@@ -8,8 +8,8 @@ import { formatSize } from "./viewer-kind.ts";
 import type { PageMatch } from "./pdf-match-rects.ts";
 import { usePdfFind } from "./use-pdf-find.ts";
 import type { ViewerControl } from "./viewer-control.ts";
-import { BundledFonts, STANDARD_FONTS } from "./pdf-fonts.ts";
 import { PdfPage } from "./pdf-page.tsx";
+import { clampPage } from "./pdf-paging.ts";
 import { useBoxSize } from "./use-box-size.ts";
 import { effectiveFactor, MIN_ZOOM, stepZoom } from "./viewer-zoom.ts";
 
@@ -17,7 +17,7 @@ const SCROLL_SETTLE_MS = 300;
 const NO_MATCHES: readonly PageMatch[] = [];
 
 async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
-  const pdfjs = await import("pdfjs-dist");
+  const [pdfjs, { BundledFonts, STANDARD_FONTS }] = await Promise.all([import("pdfjs-dist"), import("./pdf-fonts.ts")]);
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
   return pdfjs.getDocument({
     data: new Uint8Array(data),
@@ -27,7 +27,6 @@ async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
   }).promise;
 }
 
-export const clampPage = (page: number, pages: number): number => Math.min(Math.max(1, page), Math.max(1, pages));
 
 /** A PDF read in place: white pages in both themes, "Page N of M" in the header, keys and controls to page (screen 5). */
 export function PdfView({
