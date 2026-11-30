@@ -1,11 +1,12 @@
 import { Button } from "@doriface/ui";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { formatSize } from "./viewer-kind.ts";
 import { effectiveFactor, percent, stepZoom } from "./viewer-zoom.ts";
 
-type PdfDocument = import("pdfjs-dist").PDFDocumentProxy;
+type PdfDocument = PDFDocumentProxy;
 
 async function openPdf(data: Uint8Array): Promise<PdfDocument> {
   const pdfjs = await import("pdfjs-dist");
@@ -19,9 +20,11 @@ function Page({ doc, number, factor }: { readonly doc: PdfDocument; readonly num
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let task: { cancel(): void } | null = null;
-    void doc.getPage(number).then((page) => {
+    let current = true;
+    const draw = async () => {
+      const page = await doc.getPage(number);
       const element = canvas.current;
-      if (element === null) return;
+      if (!current || element === null) return;
       const ratio = window.devicePixelRatio || 1;
       const viewport = page.getViewport({ scale: factor * ratio });
       element.width = viewport.width;
@@ -29,8 +32,12 @@ function Page({ doc, number, factor }: { readonly doc: PdfDocument; readonly num
       element.style.width = `${viewport.width / ratio}px`;
       element.style.height = `${viewport.height / ratio}px`;
       task = page.render({ canvas: element, viewport });
-    });
-    return () => task?.cancel();
+    };
+    void draw();
+    return () => {
+      current = false;
+      task?.cancel();
+    };
   }, [doc, number, factor]);
   return (
     <canvas
