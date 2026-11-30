@@ -1,7 +1,8 @@
 import type { Terminal } from "@doriface/protocol";
 import { IconButton, SidebarFooter, SidebarFooterItem, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
-import { PanelLeftOpen, Plus, Search, Settings } from "lucide-react";
+import { reachableMachines } from "../devices/devices-model.ts";
+import { MonitorSmartphone, PanelLeftOpen, Plus, Search, Settings } from "lucide-react";
 import { MOTION } from "@doriface/ui";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useAppearance } from "../appearance/appearance.ts";
@@ -135,6 +136,13 @@ export function Sidebar({
         ) : null}
         <SidebarFooterItem
           rail={rail}
+          icon={<MonitorSmartphone aria-hidden />}
+          label="Devices"
+          count={reachableMachines(machines.entries)}
+          onClick={machines.openDevices}
+        />
+        <SidebarFooterItem
+          rail={rail}
           icon={<Settings aria-hidden />}
           label="Settings"
           {...(update === null ? {} : { dot: "update ready" })}
@@ -144,7 +152,7 @@ export function Sidebar({
           rail={rail}
           icon={<Plus aria-hidden />}
           label="Connect a device"
-          onClick={machines.openConnect}
+          onClick={() => machines.openConnect()}
         />
       </SidebarFooter>
       {drawer || railProp !== undefined ? null : (

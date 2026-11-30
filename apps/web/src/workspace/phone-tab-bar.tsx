@@ -1,6 +1,6 @@
 import { Badge, buttonVariants, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
-import { Inbox, LayoutGrid, Settings } from "lucide-react";
+import { Inbox, LayoutGrid, MonitorSmartphone, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { usePendingUpdate } from "../update/update-store.ts";
 import { agentStatus } from "./attention.ts";
@@ -99,6 +99,7 @@ export function PhoneTabBar({
         ),
       )}
       {tab("spaces", "Spaces", <LayoutGrid />, "Spaces")}
+      {tab("devices", "Devices", <MonitorSmartphone />, "Devices")}
     </nav>
   );
 }

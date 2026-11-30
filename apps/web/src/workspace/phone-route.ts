@@ -1,7 +1,7 @@
 /** Where the phone is (a space screen, an open terminal), from the route alone. */
 
 /** The phone's two sections, its bottom tab bar's first two tabs: the agents (the root, `/`) and the spaces (`?v=spaces`). */
-export type PhoneSection = "agents" | "spaces";
+export type PhoneSection = "agents" | "spaces" | "devices";
 
 /**
  * The phone's place in the list route: its section (`?v=spaces`, else the agents), the space screen it shows
@@ -30,7 +30,7 @@ export const phoneRoute = (search: {
 }): PhoneRoute => {
   const terminal = param(search.t);
   return {
-    section: search.v === "spaces" ? "spaces" : "agents",
+    section: search.v === "spaces" || search.v === "devices" ? search.v : "agents",
     space: param(search.s),
     terminal,
     // The sheet switches the open terminal's tab: with no terminal open there is nothing for it to sit over.
@@ -41,7 +41,7 @@ export const phoneRoute = (search: {
 /** The list's address for a route: `v`, `s`, `t`, then `sheet`, each URI-encoded; the bare agents list is `/`. */
 export function phoneHref(route: PhoneRoute): string {
   const params = [
-    ...(route.section === "spaces" ? ["v=spaces"] : []),
+    ...(route.section === "agents" ? [] : [`v=${route.section}`]),
     ...(route.space === null ? [] : [`s=${encodeURIComponent(route.space)}`]),
     ...(route.terminal === null ? [] : [`t=${encodeURIComponent(route.terminal)}`]),
     ...(route.sheet && route.terminal !== null ? ["sheet=switch"] : []),

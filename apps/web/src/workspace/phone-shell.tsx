@@ -13,6 +13,9 @@ import { useArrivalReady } from "./use-arrival-ready.ts";
 import { useKeptScroll } from "./kept-scroll.ts";
 import { ConnectionLine, ConnectionPathItem, ReconnectStatus } from "./reconnect-status.tsx";
 import type { PhoneSection } from "./phone-route.ts";
+import { DevicesHub } from "../devices/devices-hub.tsx";
+
+const PHONE_TITLE: Readonly<Record<PhoneSection, string>> = { agents: "Agents", spaces: "Spaces", devices: "Devices" };
 import { PhoneTabBar } from "./phone-tab-bar.tsx";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { PhoneEmpty } from "./phone-empty.tsx";
@@ -143,7 +146,7 @@ export function PhoneShell(props: PhoneShellProps) {
           className="flex h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-2 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
         >
           <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">
-            {section === "agents" ? "Agents" : "Spaces"}
+            {PHONE_TITLE[section]}
           </h1>
           <IconButton
             label={NEW_TAB.label}
@@ -158,6 +161,9 @@ export function PhoneShell(props: PhoneShellProps) {
         <ConnectionLine />
         {/* The page's one main landmark: the list, under the header (#1378). */}
         <main className="flex min-h-0 flex-1 flex-col">
+          {section === "devices" ? (
+            <DevicesHub heading={false} />
+          ) : (
           <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
             <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
             {section === "spaces" ? (
@@ -180,7 +186,7 @@ export function PhoneShell(props: PhoneShellProps) {
                   </button>
                 }
                 {empty ? (
-                  <PhoneEmpty host={connection.hello.core.name} onNew={onNew} onConnect={machines.openConnect} />
+                  <PhoneEmpty host={connection.hello.core.name} onNew={onNew} onConnect={() => machines.openConnect()} />
                 ) : null}
                 {empty && onlyThisMachine(machines.entries) ? null : (
                   <RovingLists>
@@ -194,6 +200,7 @@ export function PhoneShell(props: PhoneShellProps) {
               <PhoneListLoading />
             )}
           </ScrollArea>
+          )}
         </main>
         {/*
           The machines' list carries how this device reaches them: the core, the path (Relay or Direct) and a reconnect in

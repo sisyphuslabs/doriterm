@@ -1,5 +1,5 @@
 import type { JsonObject, Terminal } from "@doriface/protocol";
-import { docSpaces, freshId, type NewSpace } from "@doriface/protocol/layout";
+import { addTab as addDocTab, docSpaces, freshId, modBlock, type NewSpace } from "@doriface/protocol/layout";
 import { type SetStateAction, useCallback } from "react";
 import { spaceKey, tabKey } from "../layout/view.ts";
 import { findTerminal, keepTransient, localOf, type LayoutTab } from "./layout-model.ts";
@@ -35,6 +35,11 @@ export interface TabOpening {
   /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
   readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => Promise<unknown>;
   readonly placeTerminal: (address: string) => Promise<unknown>;
+  /**
+   * Shows this machine's panel `mod` (the Devices hub): its tab when the document has one, else a new tab named `name`
+   * after the selected tab of this machine's space in view, else in its first space. Settles once that write is saved.
+   */
+  readonly openPanel: (mod: string, name: string) => Promise<unknown>;
 }
 
 /** Opening a terminal in a tab: a new tab beside the one in view, in a named space, or where its labels place it. */
@@ -166,5 +171,27 @@ export function useTabOpening({
     },
     [addTab, layoutOf, show, tabs, terminals],
   );
-  return { addTab, openTerminal, placeTerminal };
+  const openPanel = useCallback(
+    (mod: string, name: string): Promise<unknown> => {
+      const found = tabs.find((tab) => tab.machine === null && tab.panes.some((pane) => pane.mod === mod));
+      const pane = found?.panes.find((each) => each.mod === mod);
+      if (found !== undefined && pane !== undefined) {
+        show(found.key, pane.id);
+        return Promise.resolve();
+      }
+      const layout = layoutOf(null);
+      if (layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
+      const id = freshId("tb");
+      const paneId = freshId("p");
+      const tab: JsonObject = { id, name, root: { children: [modBlock(paneId, mod)], id: freshId("s"), type: "row" } };
+      const near = active !== null && !active.transient && active.machine === null ? active : null;
+      const first = layout.doc === null ? undefined : docSpaces(layout.doc)[0];
+      const space = { id: near?.space ?? first?.id ?? freshId("spc"), folder: first?.folder ?? "" };
+      const saving = layout.edit((doc) => addDocTab(doc, space, tab, near?.id, layout.pins));
+      show(tabKey(layout.machineId, id), paneId);
+      return saving;
+    },
+    [active, layoutOf, show, tabs],
+  );
+  return { addTab, openTerminal, placeTerminal, openPanel };
 }

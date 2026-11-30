@@ -209,15 +209,15 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
       // Agents list below it, so that one is replaced by the agents in place.
       // After a reload `spacesOverAgents` is gone, but the entry's own record of what is under it is not (#1695).
       const overAgents = spacesOverAgents === index || under === phoneHref(PHONE_LIST);
-      if (section === "agents" && listed.section === "spaces" && atRoot && overAgents) {
+      if (section === "agents" && listed.section !== "agents" && atRoot && overAgents) {
         spacesOverAgents = null;
         router.history.back();
         return;
       }
       if (section === "agents") return go(PHONE_LIST, true);
-      // From the agents, Spaces is entered (one entry); within Spaces, its tab goes back to its own list in place.
-      if (listed.section !== "spaces") spacesOverAgents = index + 1;
-      return go({ section: "spaces", space: null, terminal: null, sheet: false }, listed.section === "spaces");
+      // From the agents, Spaces or Devices is entered (one entry); from either of those the other replaces it in place.
+      if (listed.section === "agents") spacesOverAgents = index + 1;
+      return go({ section, space: null, terminal: null, sheet: false }, listed.section !== "agents");
     },
     [go, index, listed, router, under],
   );

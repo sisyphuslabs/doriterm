@@ -13,7 +13,7 @@ import type { ShellAction } from "./shell-actions.ts";
 const AGENT = "agent:";
 const HOST = "host:";
 /** The palette's General group: the app's own help and settings, after the hosts. */
-const GENERAL: ReadonlySet<string> = new Set(["app.help", "app.settings"]);
+const GENERAL: ReadonlySet<string> = new Set(["app.help", "app.devices", "app.settings"]);
 
 export interface PaletteSource {
   readonly terminals: readonly Terminal[];

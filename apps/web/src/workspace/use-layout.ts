@@ -33,7 +33,7 @@ import { splitLanding } from "./split-landing.ts";
 import type { TabMove } from "./tab-order.ts";
 import type { Leaving } from "./use-drop-pane.ts";
 import { useTabClose } from "./use-tab-close.ts";
-import { useTabOpening } from "./use-tab-opening.ts";
+import { type TabOpening, useTabOpening } from "./use-tab-opening.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
 import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
 import { layoutsRestored, type MachineLayout } from "./use-layout-docs.ts";
@@ -62,6 +62,7 @@ export interface Layout extends PaneMoves, TerminalDrops {
    * its labels, else its folder, else Home), so an agent picked from a list before its adoption lands where it belongs.
    */
   readonly placeTerminal: (address: string) => Promise<unknown>;
+  readonly openPanel: TabOpening["openPanel"];
   /** Puts a terminal started for a pane (the focused one unless `target` names another) beside it, and focuses it. */
   readonly split: (axis: Axis, address: string, target?: PaneTarget, pane?: string) => void;
   /** Takes the terminal's pane out of its tab, and the tab when it was the last pane; the terminal is untouched. */
@@ -287,7 +288,7 @@ export function useLayout(
     [setLoose, show],
   );
 
-  const { addTab, openTerminal, placeTerminal } = useTabOpening({
+  const { addTab, openTerminal, placeTerminal, openPanel } = useTabOpening({
     active,
     tabs,
     terminals,
@@ -462,6 +463,7 @@ export function useLayout(
     focusPane,
     openTerminal,
     placeTerminal,
+    openPanel,
     split,
     dropPane,
     closeTab,

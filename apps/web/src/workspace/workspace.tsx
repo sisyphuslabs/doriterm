@@ -9,7 +9,8 @@ import type { Axis } from "@doriface/protocol/layout";
 import { closesTab, type TerminalEnd } from "../terminal/terminal-end.ts";
 import { CloseTabDialog } from "./close-tab-dialog.tsx";
 import { stillClosing } from "./close-set.ts";
-import { ConnectDeviceDialog } from "./connect-device-dialog.tsx";
+import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dialog.tsx";
+import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
 import { DesktopShell } from "./desktop-shell.tsx";
@@ -174,6 +175,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
   const [spaceClosing, setSpaceClosing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [connectTab, setConnectTab] = useState<ConnectDeviceTab>("phone");
   useActionHandler("app", (action) => {
     if (action !== "app.palette") return false;
     setPalette((shown) => !shown);
@@ -333,7 +335,11 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     [connection, toasts],
   );
 
-  const openConnect = useCallback(() => setAdding(true), []);
+  const openConnect = useCallback((tab: ConnectDeviceTab = "phone") => {
+    setConnectTab(tab);
+    setAdding(true);
+  }, []);
+  const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
   const terminalsLoaded = fed.loaded;
   const terminalsError = fed.loaded ? null : fed.error;
   const retryTerminals = fed.retry;
@@ -361,6 +367,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       machinesListed,
       listError,
       openConnect,
+      openDevices,
       views,
       retry,
       remove,
@@ -376,6 +383,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       machinesListed,
       listError,
       openConnect,
+      openDevices,
       views,
       retry,
       remove,
@@ -531,6 +539,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
             />
             <ConnectDeviceDialog
               open={adding}
+              tab={connectTab}
               onClose={() => setAdding(false)}
               connection={connection}
               machines={entries}

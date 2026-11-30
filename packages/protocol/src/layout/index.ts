@@ -29,8 +29,10 @@ export {
 } from "./node.ts";
 export type { Axis, Node } from "./node.ts";
 export {
+  DEVICES_MOD,
   equalize,
   MIN_SHARE,
+  modBlock,
   movePane,
   nodeAt,
   paneNode,

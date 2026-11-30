@@ -19,6 +19,8 @@ export type ConnectDeviceTab = "phone" | "computer" | "agent";
 
 export interface ConnectDeviceDialogProps {
   readonly open: boolean;
+  /** The kind it opens on: Devices' Pair a phone opens Phone or browser, its Add machine opens Computer. */
+  readonly tab?: ConnectDeviceTab;
   readonly onClose: () => void;
   readonly connection: HcConnection;
   readonly machines: readonly MachineEntry[];
@@ -99,8 +101,14 @@ function PhoneInvite({ connection, open }: { readonly connection: HcConnection; 
  * The one place to connect anything to this mesh (#2939): a phone or browser joins with an invite link and the
  * owner's approval; a computer joins with one command (#668) or from an invite it already holds (#2795).
  */
-export function ConnectDeviceDialog({ open, onClose, connection, machines }: ConnectDeviceDialogProps) {
-  const [shown, setShown] = useState<ConnectDeviceTab>("phone");
+export function ConnectDeviceDialog({ open, tab = "phone", onClose, connection, machines }: ConnectDeviceDialogProps) {
+  const [shown, setShown] = useState<ConnectDeviceTab>(tab);
+  // Each opening starts on the kind it was opened for; a switch made while it is open stays until it closes.
+  const [openedOn, setOpenedOn] = useState<ConnectDeviceTab | null>(null);
+  if (open && openedOn !== tab) {
+    setOpenedOn(tab);
+    setShown(tab);
+  } else if (!open && openedOn !== null) setOpenedOn(null);
   const compact = useWidthTier() === "compact";
   const settings = useConnectionSettings();
   const pair = useMemo(() => desktopPairOffer(), []);

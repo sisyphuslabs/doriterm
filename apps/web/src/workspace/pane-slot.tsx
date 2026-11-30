@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
-import type { Axis } from "@doriface/protocol/layout";
+import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
+import { DevicesHub } from "../devices/devices-hub.tsx";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
@@ -68,6 +69,7 @@ function PaneSlot(props: PaneSlotProps) {
       />
     );
   }
+  if (mod === DEVICES_MOD) return <DevicesHub />;
   const text = mod !== null ? `herdr-app's ${mod} panel opens in herdr-app.` : "Waiting for this terminal to start…";
   return (
     <section
