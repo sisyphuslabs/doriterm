@@ -24,7 +24,8 @@ function describe(state: ConnectionState): ReactNode {
         return state.resumeFailure === undefined ? "Reconnecting" : hostFailure(state.resumeFailure);
       return "Connected";
     case "connecting":
-      return "Connecting";
+      // A redial keeps saying why the host is not back, as a session being carried on does (#496, #3084).
+      return state.lastFailure === undefined ? "Connecting" : hostFailure(state.lastFailure);
     case "failed":
       return (
         <>
