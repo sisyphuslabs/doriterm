@@ -1,7 +1,8 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { agentRow } from "./agents.ts";
 import { type AskingAgent, startAskingAgent } from "./approval-agent.ts";
 import { atRest } from "./at-rest.ts";
+import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { expect, test } from "./fixtures.ts";
 import { keysBar, PHONE } from "./phone-key-bar.ts";
 
@@ -29,15 +30,41 @@ const output = (page: Page, address: string): Locator =>
     .or(page.locator(`[data-terminal="${address}"]`))
     .first();
 
-/** Opens the agent while it is still working, lets the view settle, then has it ask; returns the pty sizes seen so far. */
+const CONNECTION = JSON.stringify({
+  mode: "loopback",
+  relayUrl: "",
+  directUrl: "",
+  hostId: "",
+  loopbackUrl: `ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`,
+  token: E2E_TOKEN,
+});
+
+/**
+ * A desk viewing the terminal first, as when an agent runs on the computer and the phone checks on it: the desk sizes the
+ * pty (D1) and the phone draws the desk's grid, wide enough for prompts whose readers want their lines whole.
+ */
+async function deskOn(browser: Browser, name: string): Promise<void> {
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+  await desk.addInitScript((value) => localStorage.setItem("doriface.connection", value), CONNECTION);
+  const view = await desk.newPage();
+  await view.goto("/");
+  await agentRow(view, name, false).click({ timeout: 20_000 });
+  await expect(view.locator("[data-terminal]").first()).toContainText("working", { timeout: 15_000 });
+  await view.locator("[data-terminal]").first().click();
+  await atRest(view);
+}
+
+/** Opens the agent while it is still working, lets the views settle, then has it ask; returns the pty sizes seen so far. */
 async function openThenAsk(
   page: Page,
   scenario: "permission" | "question" | "codex" | "keys",
   answer: Locator | ((asking: AskingAgent) => Locator),
+  desk?: Browser,
 ): Promise<{ readonly asking: AskingAgent; readonly shown: Locator; readonly before: readonly string[] }> {
   const name = `below-${scenario}-${crypto.randomUUID().slice(0, 6)}`;
   agent = startAskingAgent(name, scenario, "later");
   const asking = agent;
+  if (desk !== undefined) await deskOn(desk, name);
   await page.goto("/");
   await agentRow(page, name, false).click({ timeout: 20_000 });
   await expect(page.locator(`[data-terminal="${asking.address}"]`)).toContainText("working", { timeout: 15_000 });
@@ -60,15 +87,19 @@ async function expectBelowOutput(page: Page, address: string, shown: Locator): P
 
 const card = (page: Page) => (asking: AskingAgent) => page.locator(`[data-approval="${asking.address}"]`);
 
+// The phone alone sizes the pty for the permission prompt; the question and Codex's approval are read only with their
+// lines whole, which a 390 px pty cuts, so a desk sizes those.
 for (const fixture of [
-  { scenario: "permission", option: "1", key: "1", label: "Claude Code's permission" },
-  { scenario: "question", option: "2", key: "2", label: "Claude Code's question" },
-  { scenario: "codex", option: "2", key: "2", label: "Codex's command approval" },
+  { scenario: "permission", option: "1", key: "1", label: "Claude Code's permission", desk: false },
+  { scenario: "question", option: "2", key: "2", label: "Claude Code's question", desk: true },
+  { scenario: "codex", option: "2", key: "2", label: "Codex's command approval", desk: true },
 ] as const) {
   test(`${fixture.label}: the card sits under the output, never resizes the pty, and presses option ${fixture.option}`, async ({
     page,
+    browser,
   }) => {
-    const { asking, shown, before } = await openThenAsk(page, fixture.scenario, card(page));
+    const desk = fixture.desk ? browser : undefined;
+    const { asking, shown, before } = await openThenAsk(page, fixture.scenario, card(page), desk);
     await expectBelowOutput(page, asking.address, shown);
     expect(asking.winches()).toEqual(before);
     const pressed = asking.keys().length;
