@@ -109,7 +109,8 @@ test("on the phone, a 4-level chain caps guides at depth 2 and the card's labell
   await expect(r2).toHaveCount(0);
   await expect(r3).toHaveCount(0);
   await expect(fold).toHaveAttribute("aria-expanded", "false");
-  await expect(fold.locator("[data-numeric]")).toHaveText("3");
+  // The count reads as one disclosure row, number and noun together (#3055).
+  await expect(fold.locator("[data-numeric]")).toHaveText("3 sub-agents");
 
   await fold.tap();
   await expect(r1).toBeVisible();
