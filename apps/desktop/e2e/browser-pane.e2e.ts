@@ -38,7 +38,14 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
               root: {
                 id: "s-b",
                 type: "row",
-                children: [{ id: "p-b", type: "block", content: { mod: "doriterm.browser", props: { url } } }],
+                children: [
+                  { id: "p-b", type: "block", content: { mod: "doriterm.browser", props: { url } } },
+                  {
+                    id: "p-r",
+                    type: "block",
+                    content: { mod: "doriterm.browser", props: { url: "http://localhost:5173/", on: "build-box" } },
+                  },
+                ],
               },
             },
           ],
@@ -67,6 +74,11 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
       call("doc.set", { name: "herdr-app", version: typeof version === "number" ? version : 0, value: doc });
       await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 30_000 });
       await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
+      // Another machine's localhost is never loaded from this computer: its pane names the machine and says why.
+      const remote = page.getByRole("region", { name: "localhost:5173 browser" });
+      await expect(remote.getByText("via build-box")).toBeVisible();
+      await expect(remote.getByText("Can't reach build-box's localhost from here yet")).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Address" }).first()).toHaveValue(/^127\.0\.0\.1:\d+$/);
       await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
       await expect
         .poll(() =>
@@ -88,6 +100,10 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
       });
       if (capture !== undefined)
         writeFileSync(test.info().outputPath("browser-pane.png"), Buffer.from(capture, "base64"));
+      // The app's own page with the view's box, for design review (the window capture leaves child views out).
+      const viewBox = await page.locator('[data-slot="browser-view"]').boundingBox();
+      writeFileSync(test.info().outputPath("browser-chrome.png"), await page.screenshot());
+      writeFileSync(test.info().outputPath("browser-view-box.json"), JSON.stringify(viewBox));
       // A dialog over the page: the native view would draw over it, so it is taken off the window until the dialog closes.
       await page.getByRole("button", { name: "Command palette" }).first().click();
       await expect.poll(() => viewUrls(app)).toEqual([]);
