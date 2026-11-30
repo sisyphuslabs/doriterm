@@ -36,6 +36,12 @@ const stale = (patch: Partial<MeshMemberStatus>): MeshStatus => ({
   members: status.members.map((member) => (member.name === "tablet" ? { ...member, ...patch } : member)),
 });
 
+/** The fixture status with the revoked kiosk key renamed to a live member's name: that host was revoked, then rejoined. */
+const rejoined = (name: string): MeshStatus => ({
+  ...status,
+  revoked: status.revoked.map((entry) => (entry.name === "kiosk" ? { ...entry, name, localName: name } : entry)),
+});
+
 describe("meshGroups", () => {
   test("joins first, then the fail-closed removal, members by line, and revoked keys", () => {
     const groups = meshGroups(status, own, NOW.getTime());
@@ -182,6 +188,26 @@ describe("disagreement with machine.list", () => {
   test("a revoked member still connected here", () => {
     const machines = [machine("build-box", "connected"), machine("kiosk", "connected")];
     expect(disagreement(status, machines, undefined)).toEqual({ otherHost: false, names: ["kiosk"] });
+  });
+
+  test("a revoked key that shares a live member's name is not that member's connected machine", () => {
+    expect(disagreement(rejoined("build-box"), [machine("build-box", "connected")], undefined)).toBeUndefined();
+    const line = [machine("build-box", "connected", ids["build-box"].hostId)];
+    expect(disagreement(rejoined("build-box"), line, undefined)).toBeUndefined();
+  });
+
+  test("a revoked key whose own mesh line is connected here disagrees even when a live member has its name", () => {
+    const machines = [
+      machine("build-box", "connected", ids["build-box"].hostId),
+      machine("kiosk-old", "connected", ids.kiosk.hostId),
+    ];
+    expect(disagreement(rejoined("build-box"), machines, undefined)?.names).toEqual(["build-box"]);
+  });
+
+  test("a line state this reader does not know makes no claim either way (#1820)", () => {
+    const machines = [machine("build-box", "connected"), machine("tablet", "connected")];
+    expect(disagreement(stale({ line: "unknown" }), machines, undefined)).toBeUndefined();
+    expect(disagreement(stale({ line: "unknown" }), [machine("build-box", "connected")], undefined)).toBeUndefined();
   });
 
   test("a mesh line connected here for a member the document leaves out (a forged omission)", () => {

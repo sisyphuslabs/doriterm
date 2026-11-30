@@ -128,21 +128,31 @@ export function disagreement(
     if (hostId !== undefined) lines.set(hostId, machine);
   }
   const named = new Map(machines.map((machine) => [machine.name, machine]));
+  const machineOf = (hostId: string, localName: string | null): MachineView | undefined =>
+    lines.get(hostId) ?? (localName === null ? undefined : named.get(localName));
   const connectedHere = (hostId: string, localName: string | null): boolean =>
-    (lines.get(hostId) ?? (localName === null ? undefined : named.get(localName)))?.state === "connected";
+    machineOf(hostId, localName)?.state === "connected";
+  // A machine a live member owns is that member's, never a revoked key's that shares its name (a host revoked, then rejoined).
+  const owned = new Set(status.members.map((m) => machineOf(m.hostId, m.localName)));
+  const revokedConnectedHere = (hostId: string, localName: string): boolean => {
+    const dialed = lines.get(hostId);
+    const byName = dialed === undefined ? named.get(localName) : undefined;
+    return (dialed ?? (byName !== undefined && owned.has(byName) ? undefined : byName))?.state === "connected";
+  };
   const listed = new Set([status.self, ...status.members.map((m) => m.hostId), ...status.revoked.map((r) => r.hostId)]);
   const names = new Set([
     ...status.members
       .filter((m) => {
         const here = connectedHere(m.hostId, m.localName);
         const justUp = m.line === "connecting" && m.unreachableSince === null && !m.revokeSuggested;
+        if (m.line === "unknown") return false;
         return m.line === "connected" ? !here : here && m.line !== "self" && !justUp;
       })
       .map((m) => m.name ?? m.hostId),
     ...[...lines]
       .filter(([hostId, machine]) => machine.state === "connected" && !listed.has(hostId))
       .map(([, machine]) => machine.name),
-    ...status.revoked.filter((entry) => connectedHere(entry.hostId, entry.localName)).map((entry) => entry.name),
+    ...status.revoked.filter((entry) => revokedConnectedHere(entry.hostId, entry.localName)).map((entry) => entry.name),
   ]);
   const otherHost = pairedHostId !== undefined && pairedHostId !== "" && pairedHostId !== status.self;
   return names.size === 0 && !otherHost ? undefined : { otherHost, names: [...names] };
