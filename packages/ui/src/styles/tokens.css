@@ -91,6 +91,9 @@
   --color-avatar-ink: var(--avatar-ink);
   --color-term-fg: var(--term-fg);
   --color-term-bg: var(--term-bg);
+  /* Diff rows: the theme's own ANSI red and green as a wash, always beside a - or + glyph (screen 2). */
+  --color-diff-added: color-mix(in oklab, var(--term-color-2) 16%, transparent);
+  --color-diff-removed: color-mix(in oklab, var(--term-color-1) 16%, transparent);
 
   --font-sans: var(--font-ui);
   --font-mono: var(--font-term);
