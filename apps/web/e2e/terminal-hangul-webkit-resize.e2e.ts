@@ -34,6 +34,10 @@ async function composingAtCursor(terminal: Locator, pending: string): Promise<st
       probe.style.cssText =
         "position:absolute;visibility:hidden;white-space:pre;font-kerning:none;font-variant-ligatures:none";
       probe.style.font = font.font;
+      // The shorthand reads "" when a longhand has no shorthand form: the size and face are copied one by one.
+      probe.style.fontFamily = font.fontFamily;
+      probe.style.fontSize = font.fontSize;
+      probe.style.fontWeight = font.fontWeight;
       probe.style.letterSpacing = font.letterSpacing;
       probe.textContent = field.value.slice(0, field.value.length - syllable.length);
       element.appendChild(probe);

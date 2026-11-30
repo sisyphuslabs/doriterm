@@ -41,10 +41,10 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..1b9346d138a251e694806645bbd9a542
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f657764dd 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..88b29329429225730f5c2eba5c7ff1ee73648b7a 100644
 --- a/dist/input.js
 +++ b/dist/input.js
-@@ -67,9 +67,54 @@ const FIXED_KEYS = {
+@@ -67,9 +67,56 @@ const FIXED_KEYS = {
      F12: "\x1b[24~",
  };
  const COMPOSITION_INPUT_DEDUP_MS = 250;
@@ -56,6 +56,8 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
 +// (WebKit dispatches the key's events and the input method's edits separately), and an edit read as committed text
 +// there empties the field under a syllable the keyboard is still composing, so its next jamo erases what was sent.
 +const KEY_EDIT_LAG_MS = 100;
++/** The least font size iOS focuses a field at without zooming the page (#1380). */
++const TOUCH_FIELD_MIN_FONT = 16;
  const SCROLLBACK_BOTTOM_TOLERANCE = 5;
  // iOS needs a deletable value to keep emitting input events for held Backspace.
  const TOUCH_INPUT_PLACEHOLDER = "\u200b";
@@ -99,7 +101,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
  function isAltGraphTextInput(event, pressedModifiers) {
      if (event.metaKey ||
          !(event.getModifierState("AltGraph") ||
-@@ -84,8 +129,26 @@ export class InputHandler {
+@@ -84,8 +131,28 @@ export class InputHandler {
      constructor(element, onData, getBridge, getCellSize = () => null, prepareComposition = () => { }, onBinary, selectionActions) {
          this.selectionActions = selectionActions;
          this.composing = false;
@@ -107,6 +109,8 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
 +        // The cells the field takes while it shows a composition: kept in cells, so a cell size changed by a resize or
 +        // a font change sizes it anew where it is placed.
 +        this.compositionCols = 0;
++        // The grid's wide-glyph sizing (setWideGlyphScale), for the syllable the field itself draws.
++        this.wideGlyphScale = null;
          this.recentCompositionCommit = null;
 +        // The preedit the host took mid-composition, until the browser reports that composition's end.
 +        this.takenComposition = null;
@@ -127,7 +131,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          // The first native deletion mirrors the Backspace already sent on keydown.
          this.suppressNextTouchDeleteInput = false;
          this.mouseButtons = 0;
-@@ -153,10 +216,14 @@ export class InputHandler {
+@@ -153,10 +220,14 @@ export class InputHandler {
              this.positionTextarea();
              this.element.classList.add("focused");
              if (this.getBridge()?.focusEvents?.())
@@ -143,7 +147,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
              this.focused = false;
              this.composing = false;
              this.recentCompositionCommit = null;
-@@ -169,7 +236,7 @@ export class InputHandler {
+@@ -169,7 +240,7 @@ export class InputHandler {
              this.pressedModifiers.clear();
              this.deliveredKeys.clear();
              if (this.getBridge()?.focusEvents?.())
@@ -152,7 +156,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          };
          this._onMouseDown = (event) => {
              this.tabExitArmed = false;
-@@ -224,11 +291,14 @@ export class InputHandler {
+@@ -224,11 +295,14 @@ export class InputHandler {
          this.textarea.focus({ preventScroll: true });
      }
      syncInputPosition() {
@@ -168,7 +172,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          this.textarea.removeEventListener("keydown", this._onKeyDown);
          this.textarea.removeEventListener("keyup", this._onKeyUp);
          this.textarea.removeEventListener("paste", this._onPaste);
-@@ -253,13 +323,46 @@ export class InputHandler {
+@@ -253,13 +327,46 @@ export class InputHandler {
          if (physicalModifier) {
              this.pressedModifiers.add(e.code);
          }
@@ -217,7 +221,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          const bridge = this.getBridge();
          const kittyFlags = bridge?.kittyKeyboardFlags?.() ?? 0;
          const kittyOwnsModifier = physicalModifier && Boolean(kittyFlags & KITTY_REPORT_ALL);
-@@ -320,8 +423,12 @@ export class InputHandler {
+@@ -320,8 +427,12 @@ export class InputHandler {
              this.selectionActions.clearSelection();
              return;
          }
@@ -231,7 +235,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
              !e.altKey &&
              e.key.toLowerCase() === "c") {
              const sel = window.getSelection();
-@@ -345,6 +452,9 @@ export class InputHandler {
+@@ -345,6 +456,9 @@ export class InputHandler {
              this.suppressedKeyUps.add(keyId);
              if (e.key === "Backspace") {
                  e.preventDefault();
@@ -241,7 +245,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
                  this.selectionActions?.clearSelection();
                  this.onData("\x15");
              }
-@@ -371,6 +481,8 @@ export class InputHandler {
+@@ -371,6 +485,8 @@ export class InputHandler {
          if (kittyFlags !== 0) {
              const seq = encodeKittyKey(e, kittyFlags, e.repeat ? "repeat" : "press", this.pressedModifiers, bridge?.cursorKeysApp?.() ?? false);
              if (seq) {
@@ -250,7 +254,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
                  if (!physicalModifier)
                      this.selectionActions?.clearSelection();
                  if (nativeTouchDelete)
-@@ -385,6 +497,7 @@ export class InputHandler {
+@@ -385,6 +501,7 @@ export class InputHandler {
          }
          const seq = this.keyToSequence(e);
          if (seq) {
@@ -258,7 +262,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
              this.selectionActions?.clearSelection();
              if (nativeTouchDelete)
                  this.suppressNextTouchDeleteInput = true;
-@@ -395,6 +508,9 @@ export class InputHandler {
+@@ -395,6 +512,9 @@ export class InputHandler {
          }
      }
      handleKeyUp(e) {
@@ -268,7 +272,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          const keyId = e.code || e.key;
          this.pressedModifiers.delete(e.code);
          const delivered = this.deliveredKeys.delete(keyId);
-@@ -421,6 +537,9 @@ export class InputHandler {
+@@ -421,6 +541,9 @@ export class InputHandler {
          this.recentCompositionCommit = null;
          this.suppressNextTouchDeleteInput = false;
          const text = e.clipboardData?.getData("text");
@@ -278,7 +282,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          // Some mobile browsers leave clipboardData empty but insert the paste
          // into the textarea. Let that input event carry the text instead.
          if (!text)
-@@ -462,6 +581,8 @@ export class InputHandler {
+@@ -462,6 +585,8 @@ export class InputHandler {
      }
      handleCompositionStart() {
          this.tabExitArmed = false;
@@ -287,7 +291,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          this.prepareComposition();
          this.composing = true;
          this.recentCompositionCommit = null;
-@@ -472,11 +593,22 @@ export class InputHandler {
+@@ -472,11 +597,22 @@ export class InputHandler {
          this.positionTextarea();
          const s = this.textarea.style;
          s.opacity = "1";
@@ -313,7 +317,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          this.composing = false;
          this.hideComposition();
          this.resetInputValue();
-@@ -485,9 +617,48 @@ export class InputHandler {
+@@ -485,9 +621,60 @@ export class InputHandler {
              this.onData(e.data);
          }
      }
@@ -355,15 +359,27 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
 +    chordEndsComposition() {
 +        return !this.composing || HANGUL.test(this.composingText());
 +    }
++    /**
++     * Sizes the field's font as the grid sizes a wide glyph (`scale(text)`, null for none): on WebKit's Korean keyboard,
++     * which sends no composition events, the field itself draws the syllable being typed, which must be drawn at the size
++     * the grid gives that syllable once committed, not at the terminal's base size.
++     */
++    setWideGlyphScale(scale) {
++        this.wideGlyphScale = scale;
++        if (this.composing || this.localPreedit !== "")
++            this.positionTextarea();
++    }
      hideComposition() {
 -        this.compositionWidth = 0;
 +        this.compositionCols = 0;
          const s = this.textarea.style;
 +        s.textIndent = "0px";
++        s.removeProperty("font-size");
++        s.transform = "";
          s.opacity = this.touchPrimary ? "1" : "0";
          s.width = this.touchPrimary ? "var(--term-cell-width, 1ch)" : "1px";
          s.height = this.touchPrimary ? "var(--term-row-height)" : "1px";
-@@ -502,8 +673,8 @@ export class InputHandler {
+@@ -502,8 +689,8 @@ export class InputHandler {
          if (!bridge || !cellSize || !firstRow || !bridge.getCursor) {
              this.textarea.style.left = "0px";
              this.textarea.style.top = "0px";
@@ -374,15 +390,29 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -519,21 +690,129 @@ export class InputHandler {
+@@ -519,21 +706,143 @@ export class InputHandler {
          const s = this.textarea.style;
          s.left = `${rowRect.left - hostRect.left - this.element.clientLeft + this.element.scrollLeft + col * charWidth}px`;
          s.top = `${rowRect.top - hostRect.top - this.element.clientTop + this.element.scrollTop + row * rowHeight}px`;
 -        if (this.composing) {
 -            s.width = `${Math.min((bridge.getCols() - col) * charWidth, Math.max(charWidth, this.compositionWidth))}px`;
+-            s.height = `${rowHeight}px`;
 +        if (this.composing || this.localPreedit !== "") {
-+            s.width = `${Math.min(bridge.getCols() - col, Math.max(1, this.compositionCols)) * charWidth}px`;
-             s.height = `${rowHeight}px`;
++            // The syllable being typed is drawn at the size the grid draws it at once committed (its wide-glyph scale
++            // times the terminal's size), measured again at each placement, so a resize or a font change rescales it too.
++            // A touch screen's field keeps a font of at least 16px, or iOS zooms the page as it focuses it (#1380): there
++            // the field is scaled down to the drawn size instead, which iOS does not read as the field's size.
++            const pending = this.localPreedit !== "" ? this.localPreedit : this.composingText();
++            const factor = pending === "" ? 1 : (this.wideGlyphScale?.(pending) ?? 1);
++            const drawn = Number.parseFloat(getComputedStyle(this.element).fontSize) * factor;
++            const size = this.touchPrimary ? Math.max(TOUCH_FIELD_MIN_FONT, drawn) : drawn;
++            const zoom = drawn / size;
++            const cols = Math.min(bridge.getCols() - col, Math.max(1, this.compositionCols));
++            s.setProperty("font-size", `${size}px`, "important");
++            s.transform = zoom === 1 ? "" : `scale(${zoom})`;
++            s.transformOrigin = "0 0";
++            s.width = `${(cols * charWidth) / zoom}px`;
++            s.height = `${rowHeight / zoom}px`;
          }
 +        // The field keeps the run's text before the syllable being typed, for the keyboard to join the next jamo to;
 +        // only that syllable is drawn, from the field's left edge at the cursor. The text before it is indented out of
@@ -414,6 +444,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
 +            this.element.appendChild(probe);
 +            this.sentMeasure = probe;
 +        }
++        this.sentMeasure.style.fontSize = this.textarea.style.fontSize;
 +        this.sentMeasure.textContent = value.slice(0, value.length - this.localPreedit.length);
 +        return this.sentMeasure.getBoundingClientRect().width;
      }
@@ -514,7 +545,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          this.positionTextarea();
      }
      resetInputValue() {
-@@ -556,6 +835,18 @@ export class InputHandler {
+@@ -556,6 +865,18 @@ export class InputHandler {
      }
      handleInput(event) {
          this.tabExitArmed = false;
@@ -533,7 +564,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          if (this.composing) {
              this.sizeComposition();
              return;
-@@ -565,6 +856,36 @@ export class InputHandler {
+@@ -565,6 +886,36 @@ export class InputHandler {
          const value = this.touchPrimary && rawValue.startsWith(TOUCH_INPUT_PLACEHOLDER)
              ? rawValue.slice(TOUCH_INPUT_PLACEHOLDER.length)
              : rawValue;
@@ -570,7 +601,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
          this.resetInputValue();
          const recent = this.recentCompositionCommit;
          this.recentCompositionCommit = null;
-@@ -821,7 +1142,7 @@ export class InputHandler {
+@@ -821,7 +1172,7 @@ export class InputHandler {
                  return other;
          }
          if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -579,7 +610,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..23a4fe957f4de57e779a86beb339ca5f
              if (control !== null)
                  return control;
              if (e.key === "Backspace")
-@@ -855,6 +1176,24 @@ export class InputHandler {
+@@ -855,6 +1206,24 @@ export class InputHandler {
          return null;
      }
  }
@@ -811,7 +842,7 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..86169eb3b0745d55cec6efe33e1363b5
      setOutputAnnouncements(enabled: boolean): void;
      /** Expose this terminal to in-page agents through WebMCP, or withdraw it. */
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1c4698100 100644
+index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d754cdc6dc9 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -120,6 +120,8 @@ export class WTerm {
@@ -897,7 +928,12 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
                  ? { charWidth: this._charWidth, rowHeight: this._rowHeight }
                  : null, () => {
                  this._rectangleDrag.cancel();
-@@ -453,7 +481,6 @@ export class WTerm {
+@@ -449,11 +477,11 @@ export class WTerm {
+                     this._historySelection.clear();
+                 },
+             });
++            this.input.setWideGlyphScale(this._wideGlyphScale ?? null);
+             this._setupResizeObserver();
              if (!this.autoResize) {
                  this._lockHeight();
              }
@@ -905,7 +941,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
              this._initialRender();
              this._registerWebMCP();
              if (this.cols !== initialCols || this.rows !== initialRows)
-@@ -465,12 +492,33 @@ export class WTerm {
+@@ -465,12 +493,33 @@ export class WTerm {
          }
          return this;
      }
@@ -939,7 +975,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
          this._setScrollTop(this.element.scrollHeight);
      }
      _setScrollTop(value, frame) {
-@@ -508,6 +556,29 @@ export class WTerm {
+@@ -508,6 +557,30 @@ export class WTerm {
              throw new Error("This terminal core cannot change its scrollback");
          this.bridge.setScrollbackLines(this._scrollbackLines);
      }
@@ -961,6 +997,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
 +        if (this._destroyed)
 +            return;
 +        this._wideGlyphScale = scale;
++        this.input?.setWideGlyphScale(scale);
 +        if (!this.renderer)
 +            return;
 +        this.renderer.setWideGlyphScale(scale);
@@ -969,7 +1006,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
      /**
       * Apply host colors without writing terminal input or restarting the session.
       * Pass `null` to drop them and answer color queries from the page's CSS again.
-@@ -553,7 +624,7 @@ export class WTerm {
+@@ -553,7 +626,7 @@ export class WTerm {
          this.renderer?.beforeMutation(this.bridge);
          if (this.debug)
              this.debug.traceWrite(data);
@@ -978,7 +1015,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
          // Answer theme color queries with the colors the page shows right now.
          if (mayQueryThemeColors(data))
              this._syncCssThemeColors();
-@@ -590,7 +661,7 @@ export class WTerm {
+@@ -590,7 +663,7 @@ export class WTerm {
              listener();
          for (const query of windowSizeQueries) {
              try {
@@ -987,7 +1024,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
              }
              catch (error) {
                  recordDeliveryError(error);
-@@ -732,9 +803,30 @@ export class WTerm {
+@@ -732,9 +805,30 @@ export class WTerm {
          this._rectangleDrag.cancel();
          this._historySelection.invalidate();
          this.renderer?.beforeMutation(this.bridge);
@@ -1020,7 +1057,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
          this._outputAnnouncements.invalidate();
          this.cols = this.bridge.getCols();
          this.rows = this.bridge.getRows();
-@@ -751,6 +843,19 @@ export class WTerm {
+@@ -751,6 +845,19 @@ export class WTerm {
          if (this.onResize)
              this.onResize(this.cols, this.rows);
      }
@@ -1040,7 +1077,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
      /** Search retained history and the active screen, using plain text. */
      search(query, options = {}) {
          if (this._destroyed)
-@@ -798,6 +903,7 @@ export class WTerm {
+@@ -798,6 +905,7 @@ export class WTerm {
              return false;
          const before = this.element.scrollTop;
          this._shouldScrollToBottom = false;
@@ -1048,7 +1085,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
          this._searchReveal = false;
          this._pendingResizeScrollTop = target * this._rowHeight;
          this._doRender();
-@@ -869,6 +975,11 @@ export class WTerm {
+@@ -869,6 +977,11 @@ export class WTerm {
              },
          };
      }
@@ -1060,7 +1097,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
      _deliverInput(data, preserveScroll = false) {
          if (!preserveScroll) {
              this._outputAnnouncements.input();
-@@ -1127,14 +1238,20 @@ export class WTerm {
+@@ -1127,14 +1240,20 @@ export class WTerm {
              this._synchronizedOutputState = "idle";
              return false;
          }
@@ -1083,7 +1120,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
          }
          if (this._synchronizedOutputState !== "idle") {
              return this._synchronizedOutputState === "held";
-@@ -1144,9 +1261,10 @@ export class WTerm {
+@@ -1144,9 +1263,10 @@ export class WTerm {
          this._armSynchronizedOutputFallback(generation);
          return true;
      }
@@ -1095,7 +1132,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
          this._synchronizedOutputTimer = setTimeout(() => {
              if (this._synchronizedOutputState !== "held" ||
                  this._synchronizedOutputGeneration !== generation) {
-@@ -1157,7 +1275,7 @@ export class WTerm {
+@@ -1157,7 +1277,7 @@ export class WTerm {
              this._setupRendererIfNeeded();
              this._cancelScheduledRender();
              this._doRender();
@@ -1104,7 +1141,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1343,8 +1461,7 @@ export class WTerm {
+@@ -1343,8 +1463,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -1114,7 +1151,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..9d9fdbb0d62a4dc946ff9c07993ff4b1
              }
              catch (error) {
                  if (!hasError) {
-@@ -1576,14 +1693,16 @@ export class WTerm {
+@@ -1576,14 +1695,16 @@ export class WTerm {
          const height = this._visibleContentHeight(contentHeight);
          const newCols = Math.max(1, Math.floor(containerRect.width / charWidth));
          const newRows = Math.max(1, Math.floor(height / rowHeight));
