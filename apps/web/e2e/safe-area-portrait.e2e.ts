@@ -46,17 +46,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       const header = page.getByRole("banner");
       await expect(header.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
       await Promise.all([
-        expectClear(header.getByRole("button", { name: "Command palette" })),
+        expectClear(header.getByRole("link", { name: /^Settings/ })),
         expectClear(header.getByRole("button", { name: "New tab" })),
       ]);
       // The tab bar's background may run under the home indicator; its tabs must sit above it.
       const tabs = page.getByRole("navigation", { name: "Sections" });
       await Promise.all(
-        [tabs.getByRole("button", { name: /^Agents/ }), tabs.getByRole("link", { name: /^Settings/ })].map(expectClear),
+        [tabs.getByRole("button", { name: /^Agents/ }), tabs.getByRole("button", { name: /^Spaces/ })].map(expectClear),
       );
 
-      // A real tap lands: Settings opens from the tab bar, and a new terminal from the header's New tab.
-      await tabs.getByRole("link", { name: /^Settings/ }).click();
+      // A real tap lands: Settings opens from the header's gear, and a new terminal from the header's New tab.
+      await header.getByRole("link", { name: /^Settings/ }).click();
       await expect(page).toHaveURL(/\/settings$/);
       await page.goBack();
       await expect(header.getByRole("heading", { name: "Agents" })).toBeVisible();
@@ -76,7 +76,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         await page.goto("/");
         const header = page.getByRole("banner");
         await expect(header.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
-        await header.getByRole("button", { name: "Command palette" }).click();
+        await page.getByRole("main").getByRole("button", { name: "Command palette" }).click();
         const palette = page.getByRole("dialog", { name: "Command palette" });
         await expect(palette.getByRole("combobox", { name: "Command" })).toBeFocused();
         await Promise.all([
