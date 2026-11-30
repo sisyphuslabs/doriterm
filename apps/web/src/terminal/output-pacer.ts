@@ -385,7 +385,7 @@ export class OutputPacer {
     if (this.#held.paint) this.#held.wrote(size);
     else if (drawn) this.#held.drawing();
     // Its hold began in the loop above, before the replay's ends, so the paint is never let go between them (#2040).
-    this.#replay.wrote(size, synchronized);
+    this.#replay.wrote(batch, synchronized);
     return size;
   }
 }
