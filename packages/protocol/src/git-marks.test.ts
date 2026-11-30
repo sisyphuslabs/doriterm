@@ -41,11 +41,11 @@ test("each changed path gets its mark, relative to the repository's top, renames
   });
 });
 
-test("a folder is marked when anything under it changed, a clean file is not", () => {
+test("a changed file has its mark; a clean file and a folder holding a change have none", () => {
   const marks = parseGitMarks(sh(gitMarksArgv(repo())).out);
-  expect(markAt(marks, "src", true)).toBe("M");
-  expect(markAt(marks, "src/deploy.ts", false)).toBe("M");
-  expect(markAt(marks, "src/other.ts", false)).toBeUndefined();
+  expect(markAt(marks, "src/deploy.ts")).toBe("M");
+  expect(markAt(marks, "src")).toBeUndefined();
+  expect(markAt(marks, "src/other.ts")).toBeUndefined();
 });
 
 test("a conflicted path reads U", () => {

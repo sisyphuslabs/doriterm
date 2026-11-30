@@ -1,6 +1,6 @@
 import { type ChangeMark, markAt } from "@doriface/protocol";
 import { Button, cn, Spinner } from "@doriface/ui";
-import { ChevronDown, ChevronRight, File, FileImage, FileText } from "lucide-react";
+import { ChevronDown, ChevronRight, File, FileText, Image } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { type TreeRow, treeRows } from "./file-tree.ts";
 import type { FileTree } from "./use-file-tree.ts";
@@ -16,14 +16,12 @@ const MARK_WORDS: Readonly<Record<ChangeMark, string>> = {
 
 const ICONS: Readonly<Record<string, typeof File>> = {
   pdf: FileText,
-  md: FileText,
-  txt: FileText,
-  png: FileImage,
-  jpg: FileImage,
-  jpeg: FileImage,
-  gif: FileImage,
-  webp: FileImage,
-  svg: FileImage,
+  png: Image,
+  jpg: Image,
+  jpeg: Image,
+  gif: Image,
+  webp: Image,
+  svg: Image,
 };
 
 const iconOf = (name: string): typeof File => ICONS[name.slice(name.lastIndexOf(".") + 1).toLowerCase()] ?? File;
@@ -77,10 +75,8 @@ export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewP
     run();
   };
 
-  const mark = (path: string, folder: boolean): ChangeMark | undefined => {
-    if (tree.marks === null) return undefined;
-    return markAt(tree.marks, tree.base === "" ? path : `${tree.base}/${path}`, folder);
-  };
+  const mark = (path: string): ChangeMark | undefined =>
+    tree.marks === null ? undefined : markAt(tree.marks, tree.base === "" ? path : `${tree.base}/${path}`);
 
   return (
     <div
@@ -126,7 +122,7 @@ export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewP
           );
         }
         const folder = row.entry.kind === "dir";
-        const letter = mark(row.path, folder);
+        const letter = folder ? undefined : mark(row.path);
         const Icon = folder ? (row.open ? ChevronDown : ChevronRight) : iconOf(row.entry.name);
         return (
           <button
@@ -148,7 +144,7 @@ export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewP
             <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate">{row.entry.name}</span>
             {letter === undefined ? null : (
-              <span aria-hidden className="shrink-0 font-mono text-xs text-status-working-text">
+              <span aria-hidden className="shrink-0 text-xs font-medium text-status-working-text">
                 {letter}
               </span>
             )}

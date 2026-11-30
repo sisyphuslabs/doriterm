@@ -189,6 +189,7 @@ const SCREENS = {
   perf: lazyRouteComponent(() => import("./routes/perf-route.tsx"), "PerfRoute"),
   join: lazyRouteComponent(() => import("./pair/join-landing.tsx"), "JoinLanding"),
   settings: lazyRouteComponent(() => import("./routes/settings-route.tsx"), "SettingsRoute"),
+  filesHarness: lazyRouteComponent(() => import("./routes/files-harness-route.tsx"), "FilesHarnessRoute"),
 };
 
 const root = createRootRoute({ component: Root });
@@ -198,6 +199,9 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: "/perf", component: SCREENS.perf }),
   createRoute({ getParentRoute: () => root, path: "/join", component: SCREENS.join }),
   createRoute({ getParentRoute: () => root, path: "/settings", component: SCREENS.settings }),
+  ...(import.meta.env.DEV
+    ? [createRoute({ getParentRoute: () => root, path: "/harness/files", component: SCREENS.filesHarness })]
+    : []),
 ];
 
 // The router reads the URL once, here, and main.tsx renders and dials out only after this module has run: a pairing

@@ -41,14 +41,5 @@ export function parseGitMarks(out: Uint8Array): GitMarks {
   return { top, marks };
 }
 
-/**
- * The mark a tree row shows for `path` (relative to `top`): its own, or for a folder "M" when anything under it changed,
- * so a collapsed folder still says its contents moved.
- */
-export function markAt(marks: GitMarks, path: string, folder: boolean): ChangeMark | undefined {
-  const own = marks.marks.get(path);
-  if (own !== undefined || !folder) return own;
-  const prefix = path === "" ? "" : `${path}/`;
-  for (const changed of marks.marks.keys()) if (changed.startsWith(prefix)) return "M";
-  return undefined;
-}
+/** The mark a file's row shows for `path` (relative to `top`); folders carry none, as the mockups draw them (screens 1, 9). */
+export const markAt = (marks: GitMarks, path: string): ChangeMark | undefined => marks.marks.get(path);
