@@ -318,9 +318,10 @@ async function paneEndsWhileRefused(page: Page, hostDelayMs: number): Promise<vo
 /** Two one-pane tabs, `other` first, with the second, `solo`, in view and its pane focused; returns their shells. */
 async function soloInView(page: Page): Promise<{ solo: string; other: string }> {
   const [other = "", solo = ""] = ["other", "solo"].map(shell);
+  // A one-pane tab's name is its terminal's name too (#3060): each tab is named as its shell, so its pane keeps that name.
   seedLayout([
-    { id: "tb-other", name: "other", root: [{ pane: "p1", terminal: other, weight: 1 }] },
-    { id: "tb-solo", name: "solo", root: [{ pane: "p2", terminal: solo, weight: 1 }] },
+    { id: "tb-other", name: "resize-other", root: [{ pane: "p1", terminal: other, weight: 1 }] },
+    { id: "tb-solo", name: "resize-solo", root: [{ pane: "p2", terminal: solo, weight: 1 }] },
   ]);
   await page.goto("/");
   await page.getByRole("tab", { name: /solo/ }).click();
