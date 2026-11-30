@@ -39,7 +39,7 @@ const TERMINALS = [
   { value: "app", label: "Match app" },
 ] as const satisfies readonly { value: TerminalAppearance; label: string }[];
 
-const DEFAULT_PICKS: readonly string[] = [DEFAULT_APPEARANCE.dark, DEFAULT_APPEARANCE.light];
+const DEFAULT_PICKS: ReadonlySet<string> = new Set([DEFAULT_APPEARANCE.dark, DEFAULT_APPEARANCE.light]);
 
 const DENSITIES = [
   { value: "compact", label: "Compact" },
@@ -98,7 +98,7 @@ export function AppearanceSection() {
   const options: ThemeOption[] = [...themeChoices(appearance.custom)].map(([id, { name, source, theme }]) => ({
     id,
     name,
-    source: DEFAULT_PICKS.includes(id) ? `${source} · Default` : source,
+    source: DEFAULT_PICKS.has(id) ? `${source} · Default` : source,
     theme,
   }));
   /** The picks the terminals draw with: only the dark one while they stay dark. */
