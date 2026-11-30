@@ -109,7 +109,7 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   await page.getByRole("tab", { name: "Changes" }).click();
   const files = page.getByRole("list", { name: "Changed files" });
   await expect(files.getByRole("button")).toHaveText(
-    [/src\/deploy\.ts\s*\+3 \u22121/, /package\.json\s*\+1 \u22121/, /docs\/notes\.md\s*New/],
+    [/package\.json\s*\+1 \u22121/, /src\/deploy\.ts\s*\+3 \u22121/, /docs\/notes\.md\s*New/],
     { timeout: 15_000 },
   );
   await expect(page.getByText("main", { exact: false }).first()).toBeVisible();
