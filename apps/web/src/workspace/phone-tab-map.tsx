@@ -85,7 +85,10 @@ function PaneCell(props: {
       type="button"
       data-pane-cell={session.address}
       data-status={status}
-      aria-label={`Open ${title}`}
+      // A pointer shortcut to that pane: the tab's header is its one control for keyboards and screen readers, and a
+      // split tab opens in split focus, where every pane is one tap or key away.
+      aria-hidden
+      tabIndex={-1}
       onClick={() => props.onOpen(session.address)}
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-term-bg text-left outline-none",
