@@ -1,4 +1,5 @@
 import { createMemoryLinkPair } from "@doriface/client";
+import { serveMcpLines } from "@doriface/host/testing";
 import { expect, test } from "bun:test";
 import { listBrowserMcpTerminals, openBrowserMcp } from "./browser-mcp.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
@@ -41,30 +42,22 @@ test("closing settings aborts the pending relay upgrade with the caller's reason
   }
 });
 
-test("the browser discovers tools, requests only the terminal list and disconnects", async () => {
+test("against the host's own MCP server, the browser lists terminals with a read-only hc ls and disconnects", async () => {
   const [browser, host] = createMemoryLinkPair();
   const closed = Promise.withResolvers<void>();
   host.onClose(() => closed.resolve());
-  const methods: string[] = [];
-  host.onData((bytes) => {
-    const line = JSON.parse(new TextDecoder().decode(bytes));
-    methods.push(line.method);
-    const result =
-      line.method === "server/discover"
-        ? { capabilities: { tools: {} } }
-        : line.method === "tools/list"
-          ? { tools: [{ name: "doriterm_call" }] }
-          : { isError: false, structuredContent: { terminals: [{ address: "t7" }] } };
-    if (line.method === "tools/call") {
-      expect(line.params.arguments).toEqual({ tool: "terminal_list", arguments: {} });
-    }
-    const data = new TextEncoder().encode(`${JSON.stringify({ jsonrpc: "2.0", id: line.id, result })}\n`);
-    host.send(data.subarray(0, 4));
-    host.send(data.subarray(4));
+  const ran: (readonly string[])[] = [];
+  serveMcpLines(host, {
+    hostVersion: "test",
+    runHc: async (argv) => {
+      ran.push(argv);
+      const terminals = [{ address: "t7", state: "live" }, { address: "t9", state: "live" }];
+      return { exitCode: 0, stdout: JSON.stringify({ machines: [], terminals }), stderr: "", truncated: false, timedOut: false };
+    },
   });
-  expect(await listBrowserMcpTerminals(browser, new AbortController().signal)).toEqual(["t7"]);
+  expect(await listBrowserMcpTerminals(browser, new AbortController().signal)).toEqual(["t7", "t9"]);
   await closed.promise;
-  expect(methods).toEqual(["server/discover", "tools/list", "tools/call"]);
+  expect(ran.map((argv) => argv.filter((word) => !word.startsWith("--session")))).toEqual([["ls", "--json"]]);
 });
 
 test("unpaired settings are refused before dialing, and a closed stream cannot return a list", async () => {
