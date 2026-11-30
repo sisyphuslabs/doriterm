@@ -197,8 +197,7 @@ export function AgentsGroup({
           // The fold keeps a crowd of idle agents below the news. With nothing else listed there is nothing to keep them
           // below, and a few rows take no more room than the button that would hide them.
           // A search never hides a match behind the fold.
-          const onlyIdle =
-            !queryBlank || shown.every((each) => each.key === "idle") || group.count <= IDLE_SHOWN_UP_TO;
+          const onlyIdle = !queryBlank || shown.every((each) => each.key === "idle") || group.count <= IDLE_SHOWN_UP_TO;
           if (group.key === "idle" && filter === "all" && !idleOpen && !onlyIdle)
             return <IdleFold key="idle" count={group.count} open={false} onToggle={() => setIdleOpen(true)} />;
           return (

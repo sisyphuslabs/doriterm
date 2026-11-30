@@ -146,7 +146,9 @@ test.describe("phone 390", () => {
     await field.click();
     await expect(field).toBeFocused();
     // iOS zooms the page on focusing a field whose text is under 16 px.
-    expect(await field.evaluate((input) => Number.parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(16);
+    expect(await field.evaluate((input) => Number.parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(
+      16,
+    );
     await field.fill("deploy");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(context.pages()).toHaveLength(pages);
