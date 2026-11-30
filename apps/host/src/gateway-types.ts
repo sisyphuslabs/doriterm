@@ -23,6 +23,8 @@ export interface GatewayOptions {
   readonly openPipe: () => ChildLink;
   /** The OSC 7577 token hook each client connection's runs go through; unset while program resume is off. */
   readonly runTokens?: (() => RunTokens) | undefined;
+  /** Where a new terminal that names no folder starts (#3040): the user's home on this machine. */
+  readonly home?: string | undefined;
   readonly log: (line: string) => void;
   /** Enables `/v1/e2ee`: the Noise record layer in front of the same `hc connect` pipe. */
   readonly e2ee?:

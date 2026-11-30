@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { fingerprintOf } from "@doriface/crypto";
 import { controlIsLive } from "./control.ts";
 import { lanUrlsFor } from "./lan-urls.ts";
@@ -131,6 +132,7 @@ async function serve(
     directIdleMs: options.directIdleMs,
     resumeGraceMs: options.resumeGraceMs,
     runTokens: watches.runTokens,
+    home: options.env?.["HOME"] ?? homedir(),
     openPipe: () => {
       watches.ensure();
       writers.start();

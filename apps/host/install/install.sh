@@ -319,6 +319,8 @@ After=network-online.target
 [Service]
 ExecStart="$(sd_exec "$host_bin")" --hc "$(sd_exec "$hc_path")" --state-dir "$(sd_exec "$state_dir")"${update_args:+ --auto-update $update_args}
 Environment="PATH=$(sd "$service_path")" "SHELL=$(sd "$service_shell")"
+# A core the host starts keeps its folder, where a new terminal that names none would start (#3040).
+WorkingDirectory=~
 Restart=always
 RestartSec=2
 # The highest share a user unit can ask for; a negative Nice needs privilege, so none is set.
@@ -366,6 +368,7 @@ else
     <key>PATH</key><string>$(xml "$service_path")</string>
     <key>SHELL</key><string>$(xml "$service_shell")</string>
   </dict>
+  <key>WorkingDirectory</key><string>$(xml "$HOME")</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Interactive</string>

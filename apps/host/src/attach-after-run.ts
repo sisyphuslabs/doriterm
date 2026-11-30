@@ -1,6 +1,7 @@
 import { encodeFrame, FrameDecoder, FrameKind, HEADER_BYTES, MAX_PAYLOAD_BYTES, RPC_CHANNEL } from "@doriface/protocol";
 import type { DataHandler, Link } from "./link.ts";
 import type { RunTokens } from "./resume/run-tokens.ts";
+import { runInHome } from "./run-home.ts";
 import { field, isFramedHello, isFramedReply, joined, type Mode, rpcOf, scanLines } from "./rpc-lines.ts";
 
 /** The address a run's terminal answers to once started: its name, behind the machine it runs `on`. */
@@ -32,7 +33,7 @@ function joinedAll(parts: readonly Uint8Array[], total: number): Uint8Array {
  * `terminal.run` request carries its terminal's OSC 7577 token (`RunTokens.rewrite`), and the run's answer is handed to
  * `tokens`. A connection whose plain lines are not the framed hello this expects is passed straight through.
  */
-export function attachAfterRun(core: Link, tokens?: RunTokens): Link {
+export function attachAfterRun(core: Link, tokens?: RunTokens, home?: string): Link {
   let up: Mode = "lines";
   let down: Mode = "lines";
   let upLines: Uint8Array = new Uint8Array(0);
@@ -96,9 +97,12 @@ export function attachAfterRun(core: Link, tokens?: RunTokens): Link {
     return true;
   };
 
-  /** The frame as it goes to the core: a run's frame with its token, when `tokens` adds one; else the frame itself. */
+  /** The frame as it goes to the core: a run's frame with home as its cwd (#3040) and its token; else the frame itself. */
   const tokened = (frame: Uint8Array): Uint8Array => {
-    const payload = down === "off" ? undefined : tokens?.rewrite(frame.subarray(HEADER_BYTES));
+    if (down === "off") return frame;
+    const original = frame.subarray(HEADER_BYTES);
+    const homed = home === undefined ? undefined : runInHome(original, home);
+    const payload = tokens?.rewrite(homed ?? original) ?? homed;
     return payload === undefined ? frame : encodeFrame(RPC_CHANNEL, FrameKind.Data, payload);
   };
 

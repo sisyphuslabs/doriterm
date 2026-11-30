@@ -88,7 +88,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     const exited = pipe.exited.finally(() => children.delete(exited));
     children.add(exited);
-    void bridge(link, attachAfterRun(pipe, options.runTokens?.()), (error) =>
+    void bridge(link, attachAfterRun(pipe, options.runTokens?.(), options.home), (error) =>
       log(`connection closed: ${String(error)}`),
     );
   };
