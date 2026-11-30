@@ -1,4 +1,5 @@
-import { type ChangeMark, type DirEntry, markAt } from "@doriface/protocol";
+import { type DirEntry, markAt } from "@doriface/protocol";
+import type { ChangeStatus } from "@doriface/protocol/panels";
 import { Button, cn, IconButton, Spinner } from "@doriface/ui";
 import { ChevronLeft, File, FileText, Folder, Image, Search } from "lucide-react";
 import type { FileTree } from "./use-file-tree.ts";
@@ -20,7 +21,7 @@ export interface PhoneFilesProps {
   readonly onRecent: (path: string) => void;
 }
 
-const WORDS: Readonly<Record<ChangeMark, string>> = {
+const WORDS: Readonly<Record<ChangeStatus, string>> = {
   M: "modified",
   A: "added",
   D: "deleted",
@@ -47,7 +48,7 @@ const ROW = cn(
 /** The phone's Files destination: one folder per screen, its git letters, and the last file opened anywhere. */
 export function PhoneFiles({ tree, title, where, recent, onBack, onSearch, onEntry, onRecent }: PhoneFilesProps) {
   const read = tree.state.folders.get("") ?? { phase: "reading" as const };
-  const mark = (entry: DirEntry): ChangeMark | undefined =>
+  const mark = (entry: DirEntry): ChangeStatus | undefined =>
     tree.marks === null || entry.kind === "dir"
       ? undefined
       : markAt(tree.marks, tree.base === "" ? entry.name : `${tree.base}/${entry.name}`);

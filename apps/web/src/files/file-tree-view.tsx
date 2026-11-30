@@ -1,11 +1,12 @@
-import { type ChangeMark, markAt } from "@doriface/protocol";
+import { markAt } from "@doriface/protocol";
+import type { ChangeStatus } from "@doriface/protocol/panels";
 import { Button, cn, Spinner } from "@doriface/ui";
 import { ChevronDown, ChevronRight, File, FileText, Image } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { type TreeRow, treeRows } from "./file-tree.ts";
 import type { FileTree } from "./use-file-tree.ts";
 
-const MARK_WORDS: Readonly<Record<ChangeMark, string>> = {
+const MARK_WORDS: Readonly<Record<ChangeStatus, string>> = {
   M: "modified",
   A: "added",
   D: "deleted",
@@ -28,7 +29,7 @@ const iconOf = (name: string): typeof File => ICONS[name.slice(name.lastIndexOf(
 
 const ROW = cn(
   "flex h-(--row) w-full min-w-0 items-center gap-2 rounded-md pr-2 text-left text-sm text-foreground",
-  "outline-none hover:bg-hover aria-selected:bg-selected",
+  "outline-none hover:bg-hover active:bg-selected aria-selected:bg-selected coarse:min-h-11",
   "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
 );
 
@@ -75,7 +76,7 @@ export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewP
     run();
   };
 
-  const mark = (path: string): ChangeMark | undefined =>
+  const mark = (path: string): ChangeStatus | undefined =>
     tree.marks === null ? undefined : markAt(tree.marks, tree.base === "" ? path : `${tree.base}/${path}`);
 
   return (

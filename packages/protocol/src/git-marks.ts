@@ -1,3 +1,5 @@
+import { type ChangeStatus, statusOf } from "./panels/state.ts";
+
 /**
  * The change marks a file tree shows beside each name (M, A, D, R, ?), read with one `machine.exec` of git on the
  * machine that owns the folder, as herdr-app's changes mod reads status (design, screen 1).
@@ -10,31 +12,20 @@ export const gitMarksArgv = (folder: string): readonly string[] => ["sh", "-c", 
 
 export const NOT_A_REPO = 5;
 
-export type ChangeMark = "M" | "A" | "D" | "R" | "U" | "?";
-
 export interface GitMarks {
   /** The repository's top folder, as the machine spells it. */
   readonly top: string;
   /** Each changed path, relative to `top`, and its mark. */
-  readonly marks: ReadonlyMap<string, ChangeMark>;
+  readonly marks: ReadonlyMap<string, ChangeStatus>;
 }
-
-const markOf = (xy: string): ChangeMark => {
-  if (xy === "??") return "?";
-  if (xy.includes("U") || xy === "AA" || xy === "DD") return "U";
-  if (xy.includes("R")) return "R";
-  if (xy.includes("D")) return "D";
-  if (xy.includes("A")) return "A";
-  return "M";
-};
 
 export function parseGitMarks(out: Uint8Array): GitMarks {
   const [top = "", ...records] = new TextDecoder().decode(out).split("\0");
-  const marks = new Map<string, ChangeMark>();
+  const marks = new Map<string, ChangeStatus>();
   for (let i = 0; i < records.length; i += 1) {
     const record = records[i] ?? "";
     if (record.length < 4) continue;
-    const mark = markOf(record.slice(0, 2));
+    const mark = statusOf(record.slice(0, 2));
     marks.set(record.slice(3), mark);
     if (mark === "R") i += 1;
   }
@@ -42,4 +33,4 @@ export function parseGitMarks(out: Uint8Array): GitMarks {
 }
 
 /** The mark a file's row shows for `path` (relative to `top`); folders carry none, as the mockups draw them (screens 1, 9). */
-export const markAt = (marks: GitMarks, path: string): ChangeMark | undefined => marks.marks.get(path);
+export const markAt = (marks: GitMarks, path: string): ChangeStatus | undefined => marks.marks.get(path);

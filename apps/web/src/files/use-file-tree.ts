@@ -14,6 +14,8 @@ export interface FileTree {
   readonly base: string;
   readonly toggle: (path: string) => void;
   readonly retry: (path: string) => void;
+  /** Reads every open folder and the marks again, keeping what is open. */
+  readonly refresh: () => void;
 }
 
 /** A folder's lazy tree on its machine: the root reads at once, a folder when it is first opened. */
@@ -83,8 +85,17 @@ export function useFileTree(
     [load],
   );
 
+  const refresh = useCallback(() => {
+    const run = live.current;
+    for (const path of current.current.open) load(path);
+    readMarks(connection, root, on).then(
+      (read) => run === live.current && setMarks(read),
+      () => run === live.current && setMarks(null),
+    );
+  }, [connection, root, on, load]);
+
   const base = marks === null ? "" : relativeTo(marks.top, root);
-  return { state, marks, base, toggle, retry };
+  return { state, marks, base, toggle, retry, refresh };
 }
 
 const relativeTo = (top: string, root: string): string => {

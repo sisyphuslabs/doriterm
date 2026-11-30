@@ -32,7 +32,7 @@ export function fixtureTree(open: readonly string[], phase: "read" | "reading" |
     ]),
     open: new Set(["", ...open]),
   };
-  return { state, marks: MARKS, base: "", toggle: noop, retry: noop };
+  return { state, marks: MARKS, base: "", toggle: noop, retry: noop, refresh: noop };
 }
 
 /** The phone's folder in screen 9, which lists hero.png at the top level. */

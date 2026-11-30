@@ -2,6 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { LOCAL_MACHINE } from "@doriface/protocol/panels";
 import { EmptyState } from "@doriface/ui";
 import { FolderX, Unplug } from "lucide-react";
+import { useEffect } from "react";
 import { useConnection } from "../connection/store.ts";
 import { registerInspectorTab, type InspectorContext } from "../inspector/inspector-registry.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
@@ -20,6 +21,13 @@ function FilesTab({ context, folder, connection }: FilesTabProps) {
   const on = context.machine === LOCAL_MACHINE ? null : context.machine;
   const saved = context.state.files?.folder === folder ? context.state.files : undefined;
   const tree = useFileTree(connection, folder, on, saved?.expanded ?? []);
+  const live = connection.hello.methods.includes("file.watch");
+  const { refresh } = tree;
+  useEffect(() => {
+    if (live) return;
+    addEventListener("focus", refresh);
+    return () => removeEventListener("focus", refresh);
+  }, [live, refresh]);
   const save = (next: { readonly expanded?: readonly string[]; readonly selected?: readonly string[] }) =>
     void context.setState({ files: { ...saved, folder, ...(on === null ? {} : { on }), ...next } });
   const open = (path: string) => {
@@ -38,12 +46,22 @@ function FilesTab({ context, folder, connection }: FilesTabProps) {
     save({ expanded: [...expanded] });
   };
   return (
-    <FileTreeView
-      tree={{ ...tree, toggle }}
-      rootName={fileName(folder)}
-      selected={saved?.selected?.[0] ?? null}
-      onOpen={open}
-    />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <FileTreeView
+        tree={{ ...tree, toggle }}
+        rootName={fileName(folder)}
+        selected={saved?.selected?.[0] ?? null}
+        onOpen={open}
+      />
+      {live ? null : (
+        <p
+          data-slot="files-needs-core"
+          className="shrink-0 border-t border-border px-3 py-2 text-xs text-muted-foreground"
+        >
+          Live updates need a newer core. Files refreshes when this window is focused.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -60,7 +78,8 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
       />
     );
   }
-  if (context.folder === null) {
+  const folder = context.folder ?? context.state.files?.folder ?? null;
+  if (folder === null) {
     return (
       <EmptyState
         icon={<FolderX aria-hidden />}
@@ -69,14 +88,7 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
       />
     );
   }
-  return (
-    <FilesTab
-      key={`${context.machine}:${context.folder}`}
-      context={context}
-      folder={context.folder}
-      connection={connection}
-    />
-  );
+  return <FilesTab key={`${context.machine}:${folder}`} context={context} folder={folder} connection={connection} />;
 }
 
 registerInspectorTab({ id: "files", label: "Files", render: (context) => <FilesTabBody context={context} /> });

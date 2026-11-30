@@ -24,6 +24,7 @@ function repo(): string {
 
 async function filesFor(page: Page, dir: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("doriface.appearance", JSON.stringify({ mode: "system" })));
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
@@ -48,7 +49,23 @@ test("a changed file opened from Files shows read-only beside the terminal, mark
   const viewer = page.getByRole("region", { name: "deploy.ts viewer" });
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("production", { timeout: 15_000 });
   await expect(deploy).toHaveAttribute("aria-selected", "true");
-  await page.screenshot({ path: info.outputPath("files-inspector-1440.png") });
+  for (const mode of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: mode });
+    await page.screenshot({ path: info.outputPath(`files-inspector-1440-${mode === "dark" ? "night" : "day"}.png`) });
+  }
+});
+
+test("on a core without file.watch Files says live updates need a newer core, and reads again on focus (#3123)", async ({
+  page,
+}) => {
+  const dir = repo();
+  const tree = await filesFor(page, dir);
+  await expect(page.locator('[data-slot="files-needs-core"]')).toHaveText(
+    "Live updates need a newer core. Files refreshes when this window is focused.",
+  );
+  writeFileSync(join(dir, "NEW.md"), "new\n");
+  await page.evaluate(() => dispatchEvent(new Event("focus")));
+  await expect(tree.getByRole("treeitem", { name: "NEW.md, untracked" })).toBeVisible({ timeout: 15_000 });
 });
 
 test("the tree is one Tab stop: arrows move, ArrowRight opens a folder, Enter opens a file (#3123)", async ({
