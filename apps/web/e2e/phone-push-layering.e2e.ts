@@ -38,8 +38,11 @@ test("a pushed space stays over the list beneath it on every frame, slide or no 
         const screen = document.querySelector<HTMLElement>(".motion-push");
         if (under !== null && screen !== null) {
           const style = getComputedStyle(screen);
-          const z = Number.parseInt(style.zIndex, 10);
-          frames.push(style.position === "static" || !(z > Number(under.style.zIndex)) ? `z ${style.zIndex}` : "over");
+          // One layer at the picture's level or above, painted after it: the picture is first in the body.
+          const layer = style.position !== "static" && style.zIndex !== "auto";
+          const after = (under.compareDocumentPosition(screen) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+          const over = layer && Number(style.zIndex) >= Number(under.style.zIndex) && after;
+          frames.push(over ? "over" : `z ${style.zIndex}`);
         }
         if (frames.length === 0 || under !== null) requestAnimationFrame(sample);
       };
