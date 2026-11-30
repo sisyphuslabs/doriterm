@@ -35,3 +35,8 @@
   ! Cache-Control
   Cache-Control: no-cache
   Content-Type: application/manifest+json
+
+# Which version and commit this build is (vite.config.ts): the deploy gate reads it to deploy production only forward.
+/build.json
+  ! Cache-Control
+  Cache-Control: no-cache
