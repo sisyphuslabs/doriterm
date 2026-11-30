@@ -4,7 +4,7 @@ import { type Browser, devices, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { MACHINE_NAME } from "./machine.ts";
-import { machineRow, newOn, switchOn, switchTo, OFFLINE_BOUND_MS, OFFLINE_TEST_TIMEOUT_MS } from "./machine-switch.ts";
+import { machineRow, newOn, reconnect, switchTo, OFFLINE_BOUND_MS, OFFLINE_TEST_TIMEOUT_MS } from "./machine-switch.ts";
 import { expect, test } from "./fixtures.ts";
 import { clearLayouts } from "./layout-doc.ts";
 
@@ -60,17 +60,15 @@ for (const theme of THEMES) {
       const { page, close } = await openPage(browser, width, theme);
       try {
         await remotePane(page);
-        switchTo("off");
-        await expect(machineRow(page)).toContainText("offline", { timeout: OFFLINE_BOUND_MS });
-        await page.reload();
-        const heading = page.getByRole("heading", { name: new RegExp(`^${MACHINE_NAME} is (offline|unreachable)$`) });
-        await expect(heading).toBeVisible({ timeout: OFFLINE_BOUND_MS });
-        await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
-        await expect(page.getByRole("button", { name: "Open Devices" })).toBeVisible();
+        switchTo("drop");
+        const pane = page.locator('[data-focused="true"]');
+        await expect(pane.getByText(`${MACHINE_NAME} is offline`)).toBeVisible({ timeout: OFFLINE_BOUND_MS });
+        await expect(pane.getByRole("button", { name: "Reconnect" })).toBeVisible();
+        await expect(pane.getByRole("button", { name: "Open Devices" })).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
         await page.screenshot({ path: join(OUT, `08-offline-${width}-${theme}.png`) });
       } finally {
-        switchOn();
+        reconnect();
         await close();
       }
     });

@@ -149,9 +149,9 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     await expect(pane.getByText(`${MACHINE_NAME} is offline`)).toHaveCount(0);
     await capture(page, "machine-down-desktop");
     await expect(pane.getByText(`${MACHINE_NAME} is offline`)).toBeVisible({ timeout: OFFLINE_BOUND_MS });
-    // One way to try now; a machine added by hand also offers Remove beside it (#2456), which is not a retry.
-    await expect(pane.getByRole("button", { name: "Try again" })).toHaveCount(1);
-    await expect(pane.getByRole("button")).toHaveText(["Try again", /^Remove/]);
+    // One way to dial now, one to the Devices hub; a machine added by hand also offers Remove (#2456), not a retry.
+    await expect(pane.getByRole("button", { name: "Reconnect" })).toHaveCount(1);
+    await expect(pane.getByRole("button")).toHaveText(["Reconnect", "Open Devices", /^Remove/]);
     // The page's own link is up, but beside the machine's name the bar speaks for the machine: it is offline.
     await expect(down).toHaveCount(0);
     await expect(bar).toContainText(`${MACHINE_NAME} is offline`);
@@ -190,7 +190,7 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     await expect(status).toHaveCount(0);
     await capture(page, "machine-down-phone");
     await expect(page.getByText(`${MACHINE_NAME} is offline`)).toBeVisible({ timeout: OFFLINE_BOUND_MS });
-    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Reconnect" })).toHaveCount(1);
     await expect(status).toHaveCount(0);
     await capture(page, "offline-phone");
   });
