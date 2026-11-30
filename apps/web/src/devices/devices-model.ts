@@ -22,26 +22,14 @@ export function ago(sinceMs: number, nowMs: number): string {
   return `${plural(days, "day")} ago`;
 }
 
-/** What hc may report about a machine beyond MachineView today: its system, architecture and 1-minute load. */
-interface MachineFacts {
-  readonly os: string | undefined;
-  readonly arch: string | undefined;
-  readonly load: number | undefined;
+/** A connected machine's 1-minute load, when its core reports one (hc does not yet: the row then counts its spaces). */
+function loadOf(view: MachineView | undefined): number | undefined {
+  const load: unknown = view === undefined ? undefined : Reflect.get(view, "load");
+  return typeof load === "number" && Number.isFinite(load) ? load : undefined;
 }
 
-function factsOf(view: MachineView | undefined): MachineFacts {
-  const field = (key: string): unknown => (view === undefined ? undefined : Reflect.get(view, key));
-  const word = (key: string) => {
-    const value = field(key);
-    return typeof value === "string" && value !== "" ? value : undefined;
-  };
-  const load = field("load");
-  return {
-    os: word("os"),
-    arch: word("arch"),
-    load: typeof load === "number" && Number.isFinite(load) ? load : undefined,
-  };
-}
+/** A line hc reaches through `doriface-host connect` goes over the relay (the mesh's own form, quoted path or not). */
+const RELAY_LINE = /(^|[/'"\s])doriface-host'?\s+connect\b/;
 
 export const STATE_LABEL: Readonly<Record<MachineStateName, string>> = {
   connected: "Connected",
