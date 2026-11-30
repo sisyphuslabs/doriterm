@@ -274,6 +274,14 @@ describe("parseMeshStatus", () => {
   });
 });
 
+test("the host's relay uplink is read when present, a newer state as unknown, and a broken one refuses the document (#2378)", () => {
+  const uplink = { state: "reconnecting", since: "2026-11-30T09:00:00.000Z", reason: "4408: idle" } as const;
+  expect(parseMeshStatus(status)?.uplink).toBeUndefined();
+  expect(parseMeshStatus({ ...status, uplink })?.uplink).toEqual(uplink);
+  expect(parseMeshStatus({ ...status, uplink: { ...uplink, state: "paused" } })?.uplink?.state).toBe("unknown");
+  expect(parseMeshStatus({ ...status, uplink: { ...uplink, since: 5 } })).toBeUndefined();
+});
+
 test("a solo host's joins document is read forward compatibly, and refused in another version (#2939)", () => {
   const fixtureJoin = status.pending[0];
   if (fixtureJoin === undefined) throw new Error("the status fixture has a pending join");

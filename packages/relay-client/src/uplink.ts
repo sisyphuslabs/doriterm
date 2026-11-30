@@ -1,5 +1,5 @@
 import { redialDelay } from "./backoff.ts";
-import { AckCounter, keepAlive } from "./flow-control.ts";
+import { AckCounter, keepAlive, readDeadline } from "./flow-control.ts";
 import { rethrowAfter } from "./inbox.ts";
 import { LinkClosedError } from "./link.ts";
 import { PairSlotMalformedError, type PairSlotResult, PairSlotRequests } from "./pair-requests.ts";
@@ -64,6 +64,8 @@ export interface UplinkOptions {
   readonly createSocket?: CreateSocket;
   readonly random?: () => number;
   readonly pingIntervalMs?: number;
+  /** How long the uplink may hear nothing, not even a `pong`, before it counts as lost; default {@link UPLINK_SILENCE_MS}. */
+  readonly silenceMs?: number;
   /** Ask the relay for session credit (contract v1.4); default true. */
   readonly credit?: boolean;
   /** The host's relay passes (contract v1.6): with them the uplink asks for passes and presents proofs. */
@@ -77,6 +79,11 @@ const CONNECTING = 0;
 export const PAIR_SLOT_REPLY_TIMEOUT_MS = 10_000;
 /** An uplink that stayed up this long after answering redials within one backoff floor, then backs off from the bottom. */
 const STABLE_MS = 30_000;
+/**
+ * Two missed `pong`s and some slack: the relay answers every 30 s `ping` at once, and reaps an uplink it has not heard
+ * from for 90 s, so a host that hears nothing for 75 s redials before the relay's reap has been in effect for long (#2378).
+ */
+export const UPLINK_SILENCE_MS = 75_000;
 
 /** The host's one connection to the relay, carrying every client session multiplexed by sessionId. */
 export class Uplink {
@@ -92,6 +99,7 @@ export class Uplink {
   readonly #passes: UplinkPasses | undefined;
   #socket: WebSocket | undefined;
   #stopPings: (() => void) | undefined;
+  #stopDeadline: (() => void) | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #attempt = 0;
   /** The backoff step for the next failure; a stable uplink's quick redial does not use one up. */
@@ -212,6 +220,13 @@ export class Uplink {
       if (ack !== undefined && isOpen(ws)) ws.send(ack);
     };
     this.#stopPings = keepAlive(ws, this.#options.pingIntervalMs ?? PING_INTERVAL_MS);
+    const silenceMs = this.#options.silenceMs ?? UPLINK_SILENCE_MS;
+    // A half-open socket never fires close: the uplink drops it and redials as if the relay had closed it (#2378).
+    this.#stopDeadline = readDeadline(ws, silenceMs, () => {
+      this.#stopPings?.();
+      closeSocket(ws, CloseCode.IdleTimeout, "no answer from the relay");
+      this.#lost(ws, CloseCode.IdleTimeout, `no answer from the relay for ${Math.ceil(silenceMs / 1000)} s`);
+    });
     ws.addEventListener("message", (event: MessageEvent<unknown>) => {
       if (event.data === PONG) return;
       if (!(event.data instanceof ArrayBuffer))
@@ -332,6 +347,7 @@ export class Uplink {
     const ws = this.#socket;
     this.#socket = undefined;
     this.#stopPings?.();
+    this.#stopDeadline?.();
     this.#pairSlots.failAll("the uplink stopped");
     // A socket still connecting is closed too; otherwise it could authenticate after the stop.
     if (ws !== undefined && (ws.readyState === CONNECTING || isOpen(ws))) ws.close(CloseCode.Normal, "host stopping");

@@ -3,12 +3,14 @@ import type { HcConnection } from "@doriface/client";
 import { Button, Kbd, StatusBar, StatusBarItem } from "@doriface/ui";
 import { Monitor } from "lucide-react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
+import { useMeshUplink } from "../mesh/use-mesh-uplink.ts";
 import { useMachineLine } from "../terminal/use-machine-line.ts";
 import { agentStatus, nextNeedingYou } from "./attention.ts";
 import { machineOf, type Session } from "./model.ts";
 import { HistoryGapStatus } from "./history-gap-status.tsx";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { MachineDownHelp } from "./machine-down.tsx";
+import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
 import {
   ConnectedStatus,
   ConnectionPathItem,
@@ -47,6 +49,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
   // The focused terminal's machine past its grace: the bar says so, never the page's own Connected beside its name.
   const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
   const away = useMachineLine(connection, watched ?? "", watched !== null);
+  const meshOffline = useMeshOffline(useMeshUplink(connection));
   return (
     <StatusBar
       start={
@@ -95,8 +98,13 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
           {reconnecting || away === null ? null : <MachineLineStatus machine={away} />}
           {reconnecting || away === null ? null : <MachineDownHelp connection={connection} machine={away} />}
           {offline === undefined ? null : <MachineOfflineStatus machine={offline} />}
-          {/* One connection item at a time: the focused terminal's machine, when it is down, takes Connected's place. */}
-          {away === null && offline === undefined ? <ConnectedStatus /> : null}
+          {/* One connection item at a time: the focused terminal's machine, when it is down, takes Connected's place, */}
+          {/* and so does this machine's own host while the mesh cannot reach it (#2378). */}
+          {away !== null || offline !== undefined ? null : meshOffline === null || reconnecting ? (
+            <ConnectedStatus />
+          ) : (
+            <MeshOfflineStatus uplink={meshOffline} />
+          )}
           {reconnecting ? null : <HistoryGapStatus address={focusedAddress} />}
           <ConnectionPathItem />
         </>

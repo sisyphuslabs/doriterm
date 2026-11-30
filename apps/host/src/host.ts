@@ -106,7 +106,15 @@ async function serve(
   };
   const watches = coreWatches(core, options, started);
   // One expression for the status: the publisher and the control channel must answer from the same function (review #761).
-  const meshStatus = options.meshStatus ?? e2ee?.meshStatus;
+  // It carries this host's relay uplink, which decides whether the other members reach it at all (#2378).
+  const meshOnly = options.meshStatus ?? e2ee?.meshStatus;
+  const meshStatus =
+    meshOnly === undefined || uplink === undefined
+      ? meshOnly
+      : () => {
+          const status = meshOnly();
+          return status === undefined ? undefined : { ...status, uplink: uplink.status };
+        };
   // Both read herdr's machine list again first, bounded, so a line herdr connected since the last reconcile reads so (#754).
   const refreshMeshLines = (): Promise<void> => e2ee?.refreshMeshLines() ?? Promise.resolve();
   const writers = coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines, started });
@@ -158,6 +166,7 @@ async function serve(
     },
     onDropped: () => e2ee?.sync.uplinkDropped(),
     onFinalClose: () => e2ee?.slots.relayGone(),
+    onStatus: () => writers.meshStatusChanged(),
   });
   let server: ReturnType<typeof Bun.serve>;
   try {

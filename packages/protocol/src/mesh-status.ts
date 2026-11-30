@@ -223,6 +223,19 @@ export type MeshBudget = {
   readonly halvedUntil: string | null;
 };
 
+/**
+ * This host's own link to the relay, which every other member reaches it through: while it is not `up`, the others see
+ * this host offline, whatever a client on its loopback or LAN listener sees (#2378). `unknown` is a state a newer host
+ * wrote that this reader does not know.
+ */
+export type MeshUplink = {
+  readonly state: "up" | "reconnecting" | "stopped" | "unknown";
+  /** When it entered the state. */
+  readonly since: string;
+  /** Why it is not up, as the host's log says it (`4408: no answer from the relay for 75 s`); null while up. */
+  readonly reason: string | null;
+};
+
 export type MeshStatus = {
   readonly v: typeof MESH_STATUS_VERSION;
   readonly meshId: string;
@@ -239,6 +252,8 @@ export type MeshStatus = {
   readonly notices: readonly MeshNotice[];
   readonly pending: readonly MeshPendingJoin[];
   readonly budget: MeshBudget;
+  /** Absent from a host with no relay uplink (`--local-only`, no relay) and from hosts that predate it. */
+  readonly uplink?: MeshUplink;
 };
 
 export type SoloJoins = {

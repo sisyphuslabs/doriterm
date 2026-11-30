@@ -144,6 +144,8 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
     hostInfoSettled: () => info?.settled ?? Promise.resolve(),
     gitFactsSettled: () => git?.settled() ?? Promise.resolve(),
     meshStatusSettled: () => meshDoc?.settled() ?? Promise.resolve(),
+    /** Publishes the status now rather than at the next tick: a client must not read a gone uplink as up for 10 s. */
+    meshStatusChanged: (): void => void meshDoc?.tick(),
     stopMeshDoc: () => stopWriter(meshDoc),
     stopOthers: () => Promise.all([stopWriter(info), stopWriter(git), stopWriter(offers)]),
   };
