@@ -1,19 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { panelKindOfMod, viewerAsOfMod } from "./kinds.ts";
-import { readBrowserState, readChangesState, readFilesState, readViewerState, statusOf } from "./state.ts";
+import {
+  readBrowserState,
+  readChangesState,
+  readFilesState,
+  readViewerState,
+  statusOf,
+  type ChangeStatus,
+} from "./state.ts";
+
+const PORCELAIN: readonly (readonly [string, ChangeStatus])[] = [
+  ["??", "?"],
+  ["UU", "U"],
+  ["AA", "U"],
+  ["DD", "U"],
+  ["R ", "R"],
+  ["A ", "A"],
+  [" D", "D"],
+  [" M", "M"],
+  ["MM", "M"],
+];
 
 describe("statusOf", () => {
-  test.each([
-    ["??", "?"],
-    ["UU", "U"],
-    ["AA", "U"],
-    ["DD", "U"],
-    ["R ", "R"],
-    ["A ", "A"],
-    [" D", "D"],
-    [" M", "M"],
-    ["MM", "M"],
-  ])("porcelain %p reads as %p", (code, status) => {
+  test.each(PORCELAIN)("porcelain %p reads as %p", (code, status) => {
     expect(statusOf(code)).toBe(status);
   });
 });

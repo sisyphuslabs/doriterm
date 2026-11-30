@@ -53,7 +53,11 @@ describe("panel events between two document versions", () => {
     const open = docs([], { inspector: { spc1: { open: true, tab: "files" } } });
     expect(types(closed, open)).toEqual(["panel.files.opened local/spc1/inspector"]);
     const changes = docs([], { inspector: { spc1: { open: true, tab: "changes" } } });
-    expect(types(open, changes)).toEqual(["panel.changes.opened local/spc1/inspector"]);
+    // Switching tab closes the Files panel and opens the Changes one at the same address.
+    expect(types(open, changes)).toEqual([
+      "panel.changes.opened local/spc1/inspector",
+      "panel.files.closed local/spc1/inspector",
+    ]);
     const held = docs([], {
       inspector: { spc1: { open: true, tab: "changes" } },
       holds: { "local/spc1/inspector": agent },
