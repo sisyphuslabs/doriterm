@@ -1,0 +1,180 @@
+import { MOTION, type MotionTiming, reducedMotion } from "@doriface/ui";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+
+/** How far the covered screen moves while a screen is pushed over it, as a share of its width: a third, as on iOS. */
+export const PARALLAX = 0.3;
+/**
+ * The covered screen dims as it is covered, as on iOS, by a black shade at this opacity over it (brightness 0.85); it is
+ * under an opaque screen, so no text crosses text.
+ */
+export const COVERED_SHADE = 0.15;
+
+/** A phone screen: what it draws, the identity it keeps across renders, and the screen its Back returns to. */
+export interface PhoneScreen {
+  readonly key: string;
+  readonly node: ReactNode;
+  /** Whether this screen was reached by a push: only a push slides the screen it covers away. */
+  readonly pushed: boolean;
+  readonly back: PhoneScreen | null;
+}
+
+/**
+ * current: the screen in view. under: the screen a push is covering, until the push lands. leaving: the screen Back
+ * took away, until it has slid off. peek: the screen Back would return to, shown under an edge swipe while it is drawn.
+ */
+type Role = "current" | "under" | "leaving" | "peek";
+
+interface Layer {
+  readonly key: string;
+  readonly node: ReactNode;
+  readonly role: Role;
+}
+
+/** The edge swipe's handle on the screen under the one it drags (edge-swipe-back.ts). */
+export interface PeekBack {
+  /** Mounts the screen Back returns to under the current one, now, and returns its layer; null when there is none. */
+  readonly show: () => HTMLElement | null;
+  readonly hide: () => void;
+}
+
+const PeekContext = createContext<PeekBack | null>(null);
+
+/** The screen stack's peek, for a swipe from a screen inside it; null outside one (Settings' own sheet). */
+export const usePeekBack = (): PeekBack | null => useContext(PeekContext);
+
+/** Back's motion: it plays on touch screens only, as the push's own cover does on every screen. */
+const backMoves = (): boolean => matchMedia("(pointer: coarse)").matches && !reducedMotion();
+const motionReady = (): boolean => document.documentElement.hasAttribute("data-ready") && !reducedMotion();
+
+/** Dims `layer` by a black shade over it whose opacity plays `from` to `to`, on the compositor; it goes with the motion. */
+function shade(layer: HTMLElement, [from, to]: readonly [number, number], timing: MotionTiming): Animation {
+  const over = layer.ownerDocument.createElement("div");
+  over.dataset["shade"] = "";
+  over.style.cssText = "position:absolute;inset:0;background:#000;pointer-events:none;z-index:2147483647;";
+  layer.append(over);
+  const motion = over.animate([{ opacity: from }, { opacity: to }], { ...timing, fill: "forwards" });
+  const remove = (): void => over.remove();
+  motion.finished.then(remove, remove);
+  return motion;
+}
+
+/** Settles once every animation on `layer` and inside it has ended, however it ended. */
+const settled = (layer: HTMLElement): Promise<unknown> =>
+  Promise.allSettled(layer.getAnimations({ subtree: true }).map((motion) => motion.finished));
+
+type Move = "push" | "pop" | "swipe" | "replace";
+
+function moveOf(screen: PhoneScreen, was: PhoneScreen, peeking: boolean): Move {
+  if (peeking && was.back?.key === screen.key) return "swipe";
+  if (was.back?.key === screen.key) return backMoves() ? "pop" : "replace";
+  return screen.pushed && motionReady() ? "push" : "replace";
+}
+
+/** The layers after a move from `was` to `screen`: no layer moves in the page, so no scrolled list loses its place. */
+function moved(layers: readonly Layer[], screen: PhoneScreen, move: Move): Layer[] {
+  const current: Layer = { key: screen.key, node: screen.node, role: "current" };
+  const kept = layers.filter((layer) => layer.role === "current" || layer.role === "peek");
+  switch (move) {
+    case "push":
+      return [...kept.map((layer) => ({ ...layer, role: "under" as const })), current];
+    case "pop":
+    case "swipe":
+      return [current, ...kept.map((layer) => ({ ...layer, role: "leaving" as const }))];
+    case "replace":
+      return [current];
+  }
+}
+
+/**
+ * The phone's screens as iOS keeps them (DESIGN.md 6, Push): a pushed screen slides in over the real screen it covers,
+ * which moves a third of the way off and dims under it, and Back slides the screen off over the real screen it returns
+ * to. Every screen is the screen itself, kept mounted for the length of its motion: nothing is copied, nothing is laid
+ * out twice, and a list keeps its scroll because it never leaves the page (#3090).
+ */
+export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
+  const [state, setState] = useState<{ readonly was: PhoneScreen; readonly layers: readonly Layer[]; readonly move: Move }>(
+    () => ({ was: screen, layers: [{ key: screen.key, node: screen.node, role: "current" }], move: "replace" }),
+  );
+  const [peeking, setPeeking] = useState(false);
+  let { layers } = state;
+  if (state.was.key !== screen.key) {
+    const move = moveOf(screen, state.was, peeking);
+    layers = moved(layers, screen, move);
+    setState({ was: screen, layers, move });
+    if (peeking) setPeeking(false);
+  } else if (state.was !== screen) {
+    layers = layers.map((layer) => (layer.role === "current" ? { ...layer, node: screen.node } : layer));
+    setState({ was: screen, layers, move: state.move });
+  }
+  const back = screen.back;
+  const shown: readonly Layer[] =
+    peeking && back !== null && !layers.some((layer) => layer.key === back.key)
+      ? [{ key: back.key, node: back.node, role: "peek" }, ...layers]
+      : layers;
+  const elements = useRef(new Map<string, HTMLElement>());
+  const done = (key: string): void =>
+    setState((now) => ({ ...now, layers: now.layers.filter((layer) => layer.key !== key || layer.role === "current") }));
+  useLayoutEffect(() => {
+    const { move } = state;
+    for (const layer of state.layers) {
+      const element = elements.current.get(layer.key);
+      if (element === undefined) continue;
+      if (layer.role === "current") {
+        delete element.dataset["moving"];
+        continue;
+      }
+      if (element.dataset["moving"] !== undefined) continue;
+      element.dataset["moving"] = "";
+      if (layer.role === "under" && move === "push") {
+        element.animate([{ transform: "none" }, { transform: `translateX(${-PARALLAX * 100}%)` }], {
+          ...MOTION.push,
+          fill: "forwards",
+        });
+        shade(element, [0, COVERED_SHADE], MOTION.push);
+      } else if (layer.role === "leaving" && move === "pop") {
+        element.animate([{ transform: "translateX(0)" }, { transform: "translateX(100%)" }], {
+          ...MOTION.back,
+          fill: "forwards",
+        });
+        const current = elements.current.get(state.was.key);
+        if (current !== undefined) {
+          current.animate([{ transform: `translateX(${-PARALLAX * 100}%)` }, { transform: "none" }], MOTION.back);
+          shade(current, [COVERED_SHADE, 0], MOTION.back);
+        }
+      }
+      const key = layer.key;
+      settled(element).then(() => done(key));
+    }
+  }, [state]);
+  const peek = useMemo<PeekBack>(
+    () => ({
+      show: () => {
+        flushSync(() => setPeeking(true));
+        return back === null ? null : (elements.current.get(back.key) ?? null);
+      },
+      hide: () => setPeeking(false),
+    }),
+    [back],
+  );
+  return (
+    <PeekContext value={peek}>
+      {shown.map((layer) => (
+        <div
+          key={layer.key}
+          ref={(element) => {
+            if (element === null) elements.current.delete(layer.key);
+            else elements.current.set(layer.key, element);
+          }}
+          data-push-layer={layer.role}
+          className={layer.role === "current" ? undefined : "fixed inset-0 overflow-hidden"}
+          style={layer.role === "peek" ? { transform: `translateX(${-PARALLAX * 100}%)` } : undefined}
+          inert={layer.role !== "current"}
+          aria-hidden={layer.role === "current" ? undefined : true}
+        >
+          {layer.node}
+        </div>
+      ))}
+    </PeekContext>
+  );
+}
