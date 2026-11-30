@@ -6,6 +6,8 @@ import { TITLE_LABEL } from "./session-actions.ts";
 const HANDLE = /^(?:opened|restored|moved|mv)-|^t\d+$|^[0-9a-f]{8,}$/i;
 
 /** Whether a name is an internal handle (`opened-…`, `restored-…`, `mv-…`, `moved-…`, a raw address or id). */
+const PROMPT = /^[\w.-]+@[\w.-]+[: ]/;
+
 export const isHandle = (name: string): boolean => isOpeningName(name) || HANDLE.test(name.split("/").at(-1) ?? name);
 
 /**
@@ -38,10 +40,10 @@ export function terminalTitle(terminal: Terminal): string {
   const front = terminal.foreground?.argv[0] ?? terminal.foreground?.name ?? terminal.argv[0] ?? "";
   const program = terminal.status?.app ?? programName(front);
   const cwd = terminal.foreground?.cwd ?? terminal.cwd;
-  if (terminal.status?.state !== undefined) {
-    const said = conversationTitle(terminal.status.title, program, cwd) ?? conversationTitle(terminal.title, program, cwd);
-    if (said !== undefined) return said;
-  }
+  // A shell's prompt title (`user@host: ~/dir`) flaps with every command and names only the place: no name.
+  const window = terminal.title !== undefined && PROMPT.test(terminal.title) ? undefined : terminal.title;
+  const said = conversationTitle(terminal.status?.title, program, cwd) ?? conversationTitle(window, program, cwd);
+  if (said !== undefined) return said;
   const given = terminal.name ?? "";
   if (given !== "" && !isHandle(given)) return given;
   const folder = pathParts(cwd).at(-1) ?? cwd;

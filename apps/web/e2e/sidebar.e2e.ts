@@ -107,13 +107,13 @@ async function expectRowsKeepFloors(
   await expectRowsInside(page);
   const idle = page.getByRole("region", { name: "Idle" });
   const spaces = page.getByRole("region", { name: "Spaces" });
-  const remote = rows(idle).filter({ hasText: "OmO - Verify bun" });
+  const remote = rows(idle).filter({ hasText: "Verify bun" });
 
   const cases = [
-    { row: remote, name: "OmO - Verify bun benchmarks on the box", detail: SHARED_SPACE, narrow: true },
+    { row: remote, name: "Verify bun benchmarks on the box", detail: SHARED_SPACE, narrow: true },
     {
-      row: rows(idle).filter({ hasText: "OmO - Draft the" }),
-      name: "OmO - Draft the onboarding docs",
+      row: rows(idle).filter({ hasText: "Draft the" }),
+      name: "Draft the onboarding docs",
       detail: KOREAN_SPACE,
       narrow: false,
     },
@@ -190,7 +190,7 @@ for (const { name, use } of VIEWPORTS) {
       const remote = page
         .getByRole("region", { name: "Idle" })
         .locator("button:not([aria-label])")
-        .filter({ hasText: "OmO - Verify bun" });
+        .filter({ hasText: "Verify bun" });
       await expect(remote).toBeVisible({ timeout: 20_000 });
       const phoneList = name === "390";
       // Two narrow texts and a narrow machine always fit five, and so does everything on a phone.
@@ -229,7 +229,7 @@ test.describe("with an age wider than its 28 px column, as Linux fonts can draw 
     await showAges(page);
     await page.goto("/");
     const idle = page.getByRole("region", { name: "Idle" });
-    await expect(rows(idle).filter({ hasText: "OmO - Verify bun" })).toBeVisible({ timeout: 20_000 });
+    await expect(rows(idle).filter({ hasText: "Verify bun" })).toBeVisible({ timeout: 20_000 });
     const widest = await idle.locator("time").evaluateAll((ages) => Math.max(...ages.map((age) => age.scrollWidth)));
     expect(widest, "the case is exercised: an age is wider than 28 px").toBeGreaterThan(28);
     await expectRowsInside(page);
