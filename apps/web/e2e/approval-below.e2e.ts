@@ -3,6 +3,7 @@ import { agentRow } from "./agents.ts";
 import { type AskingAgent, startAskingAgent } from "./approval-agent.ts";
 import { atRest } from "./at-rest.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
+import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
 import { keysBar, PHONE } from "./phone-key-bar.ts";
 
@@ -40,18 +41,28 @@ const CONNECTION = JSON.stringify({
 });
 
 /**
- * A desk viewing the terminal first, as when an agent runs on the computer and the phone checks on it: the desk sizes the
- * pty (D1) and the phone draws the desk's grid, wide enough for prompts whose readers want their lines whole.
+ * A desk viewing the terminal, active after the phone, as when an agent runs on the computer and the phone checks on it:
+ * the desk sizes the pty (D1) and the phone draws the desk's grid, wide enough for prompts whose readers want whole lines.
  */
-async function deskOn(browser: Browser, name: string): Promise<void> {
-  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+async function deskLeads(browser: Browser, name: string, address: string, phone: Locator): Promise<string> {
+  const desk = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    screen: { width: 1280, height: 720 },
+    hasTouch: false,
+    isMobile: false,
+    serviceWorkers: "block",
+  });
   await desk.addInitScript((value) => localStorage.setItem("doriface.connection", value), CONNECTION);
   const view = await desk.newPage();
   await view.goto("/");
   await agentRow(view, name, false).click({ timeout: 20_000 });
-  await expect(view.locator("[data-terminal]").first()).toContainText("working", { timeout: 15_000 });
-  await view.locator("[data-terminal]").first().click();
-  await atRest(view);
+  const shown = view.locator(`[data-terminal="${address}"]`);
+  await expect(shown).toContainText("working", { timeout: 15_000 });
+  await shown.getByRole("textbox").focus();
+  await expect.poll(() => sizesAgree(address, shown), { timeout: 15_000 }).toBe("agree");
+  const size = await gridSize(shown);
+  await expect.poll(() => gridSize(phone), { timeout: 10_000 }).toBe(size);
+  return coreSize(address);
 }
 
 /** Opens the agent while it is still working, lets the views settle, then has it ask; returns the pty sizes seen so far. */
@@ -64,14 +75,16 @@ async function openThenAsk(
   const name = `below-${scenario}-${crypto.randomUUID().slice(0, 6)}`;
   agent = startAskingAgent(name, scenario, "later");
   const asking = agent;
-  if (desk !== undefined) await deskOn(desk, name);
   await page.goto("/");
   await agentRow(page, name, false).click({ timeout: 20_000 });
-  await expect(page.locator(`[data-terminal="${asking.address}"]`)).toContainText("working", { timeout: 15_000 });
+  const onPhone = page.locator(`[data-terminal="${asking.address}"]`);
+  await expect(onPhone).toContainText("working", { timeout: 15_000 });
+  const deskSize = desk === undefined ? undefined : await deskLeads(desk, name, asking.address, onPhone);
   await atRest(page);
   const before = asking.winches();
   asking.typeInTerminal("g");
   const shown = typeof answer === "function" ? answer(asking) : answer;
+  if (deskSize !== undefined) expect(coreSize(asking.address)).toBe(deskSize);
   await expect(shown).toBeVisible({ timeout: 15_000 });
   await atRest(page);
   return { asking, shown, before };
@@ -92,7 +105,7 @@ const card = (page: Page) => (asking: AskingAgent) => page.locator(`[data-approv
 for (const fixture of [
   { scenario: "permission", option: "1", key: "1", label: "Claude Code's permission", desk: false },
   { scenario: "question", option: "2", key: "2", label: "Claude Code's question", desk: true },
-  { scenario: "codex", option: "2", key: "2", label: "Codex's command approval", desk: true },
+  { scenario: "codex", option: "2", key: "p", label: "Codex's command approval", desk: true },
 ] as const) {
   test(`${fixture.label}: the card sits under the output, never resizes the pty, and presses option ${fixture.option}`, async ({
     page,
