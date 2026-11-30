@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAC_INSET_CSS, MAC_TITLEBAR_CSS } from "../src/config/window.ts";
 import { appRegionAt } from "./app-region.ts";
+import { atRest } from "./at-rest.ts";
 import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions } from "./launch.ts";
 
@@ -84,6 +85,8 @@ test("the sidebar toggle takes a real click with the sidebar open, hidden and a 
 
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await expect(sidebar).toBeHidden();
+  // The content slides over as the sidebar leaves (#3032): the regions are read once it has settled.
+  await atRest(page);
   // The strip's own empty stretch still moves the window, so the reading above is not a page with no drag rows at all.
   const empty = { x: strip.x + strip.width - 4, y: strip.y + strip.height / 2 };
   expect(await page.evaluate(appRegionAt, empty), "the tab strip's empty stretch").toBe("drag");
@@ -91,6 +94,7 @@ test("the sidebar toggle takes a real click with the sidebar open, hidden and a 
 
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await expect(sidebar).toBeVisible();
+  await atRest(page);
   await page.getByRole("separator", { name: "Resize sidebar" }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("separator", { name: "Resize sidebar" })).toHaveAttribute("aria-valuetext", "Icon rail");

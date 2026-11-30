@@ -9,6 +9,7 @@ import { CrashProbe } from "./crash/crash-probe.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
 import { RenderBoundary } from "./crash/render-boundary.tsx";
 import { DIRECT_PATH_ENABLED } from "./connection/direct-switch.ts";
+import { bootState } from "./connection/boot-state.ts";
 import { connectionStore } from "./connection/store.ts";
 import {
   closeDesktopWindow,
@@ -25,6 +26,7 @@ import { bootConnection, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
+import { startEdgeProbe } from "./pwa/edge-probe.ts";
 import { removeServiceWorkers } from "./pwa/remove-service-workers.ts";
 import { isNativeShell, paintAppBars } from "./native/shell.ts";
 import { captureNotice, listenForAppNotices, listenForDesktopNotices, listenForNotices } from "./push/notice-open.ts";
@@ -37,13 +39,14 @@ import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
 import { stepTerminalFont, takesTextSizeKey } from "./workspace/use-app-actions.ts";
-import { restoreMembership } from "./mesh/membership-state.ts";
+import { restoreMembership } from "./mesh/membership-lifecycle.ts";
 import { followRoster } from "./mesh/roster-refresh.ts";
 
 // First: a browser below the baseline is told to update before the app starts or connects (#556).
 checkBaseline();
 startAppearance();
 captureInstallPrompt();
+startEdgeProbe(location.search);
 // The desktop shell serves the app from its own app: scheme; an offline cache there only reloads the window,
 // so earlier desktop builds' workers and caches are removed instead. The iOS and Android apps carry the build
 // themselves and push through APNs and FCM (#705), so they run no worker either.
@@ -93,13 +96,18 @@ const desktop = desktopBridge();
 // This computer's host, if it dies while the app runs, is started again before the link to it is tried again (#515).
 if (desktop !== null)
   connectionStore.restartsLocalHost({ start: () => desktop.startLocalHost(), failure: startFailure });
+// The workspace route waits for bootState, so it never chooses Join a mesh from a connection not loaded yet (#3022).
 if (desktop === null) {
-  void restoreMembership().then(() => {
-    followRoster();
-    return bootConnection(desktop, connectionStore);
-  });
+  void restoreMembership()
+    .then(() => {
+      followRoster();
+      return bootConnection(desktop, connectionStore);
+    })
+    .finally(() => bootState.settle());
 } else {
+  // The desktop boot shows its own state before the first render: connecting while this computer's host starts.
   void bootConnection(desktop, connectionStore);
+  bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */
 function paintBars(): void {

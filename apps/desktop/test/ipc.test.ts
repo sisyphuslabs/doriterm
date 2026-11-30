@@ -7,7 +7,7 @@ import { ipcHandlers, type IpcReplySender, type IpcSender } from "../src/main/ip
 import { DictationHost } from "../src/main/dictation.ts";
 import { LocalHostStartError } from "../src/main/local-host.ts";
 import { readNoticeAuthorization } from "../src/main/notice-authorization.ts";
-import type { DesktopNotice } from "../src/shared/bridge.ts";
+import type { DesktopNotice, PairOfferRequest } from "../src/shared/bridge.ts";
 
 const endpoint = { url: "ws://127.0.0.1:1/v1/hc", token: "t".repeat(43) };
 const app: IpcSender = { senderFrame: { url: "app://doriface/hosts" }, sender: { id: 7 } };
@@ -33,8 +33,9 @@ const setup = (
   const opened: string[] = [];
   const painted: string[] = [];
   let starts = 0;
+  let restarts = 0;
   let closes = 0;
-  const pairs: ("open" | "state")[] = [];
+  const pairs: PairOfferRequest[] = [];
   const revokes: string[] = [];
   const mcpRequests: string[] = [];
   const menus: ReadonlyMap<string, string>[] = [];
@@ -60,6 +61,9 @@ const setup = (
     startLocalHost: async () => {
       starts += 1;
       return start();
+    },
+    restartLocalHost: async () => {
+      restarts += 1;
     },
     pairOffer: async (request) => {
       pairs.push(request);
@@ -121,6 +125,7 @@ const setup = (
     targets,
     background,
     starts: () => starts,
+    restarts: () => restarts,
     closes: () => closes,
     chooses: () => chooses,
     installs: () => installs,
@@ -148,6 +153,7 @@ describe("IPC sender gate", () => {
         expect(handlers.openExternal(event, "https://github.com/")).rejects.toThrow("refused IPC"),
         expect(handlers.openLink(event, "https://example.com/")).rejects.toThrow("refused IPC"),
         expect(handlers.startLocalHost(event)).rejects.toThrow("refused IPC"),
+        expect(handlers.restartLocalHost(event)).rejects.toThrow("refused IPC"),
         expect(handlers.pairOffer(event, "open")).rejects.toThrow("refused IPC"),
         expect(handlers.pairedDevices(event)).rejects.toThrow("refused IPC"),
         expect(handlers.mcp(event, "on")).rejects.toThrow("refused IPC"),
@@ -267,6 +273,13 @@ describe("IPC sender gate", () => {
     expect(starts()).toBe(1);
   });
 
+  test("the app origin can restart the local host, which ends it for the page's retry to start again (#2378)", async () => {
+    const { handlers, restarts, starts } = setup();
+    await handlers.restartLocalHost(app);
+    expect(restarts()).toBe(1);
+    expect(starts()).toBe(0);
+  });
+
   test("a host that did not start answers with its failure as a value; any other error still rejects", async () => {
     const failure = { code: "hc-binary-missing", message: "not found", path: "/x/hc", details: "raw" };
     const failed = setup(async () => Promise.reject(new LocalHostStartError(failure)));
@@ -368,16 +381,17 @@ describe("IPC sender gate", () => {
     expect(opened).toEqual(["https://anywhere.example/a%20b", "http://plain.example/", "mailto:me@example.com"]);
   });
 
-  test("the app origin can ask for this computer's pairing offer, and only for the two known requests", async () => {
+  test("the app origin can ask for this computer's pairing offer, and only for the three known requests", async () => {
     const { handlers, pairs } = setup();
     expect(await handlers.pairOffer(app, "open")).toEqual({ state: "none" });
+    expect(await handlers.pairOffer(app, "open-agent")).toEqual({ state: "none" });
     expect(await handlers.pairOffer(app, "state")).toEqual({ state: "none" });
-    expect(pairs).toEqual(["open", "state"]);
-    const refused = ["pair", "", null, 7, { request: "open" }];
+    expect(pairs).toEqual(["open", "open-agent", "state"]);
+    const refused = ["pair", "", null, 7, { request: "open" }, "agent", "open-agent "];
     expect(await Promise.all(refused.map((candidate) => handlers.pairOffer(app, candidate)))).toEqual(
       refused.map(() => null),
     );
-    expect(pairs).toEqual(["open", "state"]);
+    expect(pairs).toEqual(["open", "open-agent", "state"]);
   });
 
   test("the app origin can read and set this computer's MCP switch, and only with the three known requests", async () => {

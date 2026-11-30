@@ -11,7 +11,7 @@ import {
   terminalBlock,
 } from "@doriface/protocol/layout";
 import { loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
-import { type PaneAt, splitWrite, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
+import { type PaneAt, splitWrite, stillInView, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
 import {
   buildTabs,
   landingPane,
@@ -34,6 +34,7 @@ import type { TabMove } from "./tab-order.ts";
 import type { Leaving } from "./use-drop-pane.ts";
 import { useTabClose } from "./use-tab-close.ts";
 import { useTabOpening } from "./use-tab-opening.ts";
+import { type Panels, usePanels } from "./use-panels.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
 import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
 import { layoutsRestored, type MachineLayout } from "./use-layout-docs.ts";
@@ -55,12 +56,16 @@ export interface Layout extends PaneMoves, TerminalDrops {
    * when the terminal is on that space's machine; else, or with `newSpace`, as the first tab of a new space. With `space`
    * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select.
    */
-  readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => void;
+  /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
+  readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => Promise<unknown>;
   /**
    * Focuses the pane that shows the terminal, or opens it in a new tab in the space adoption would put it in (`placeOf`:
    * its labels, else its folder, else Home), so an agent picked from a list before its adoption lands where it belongs.
    */
-  readonly placeTerminal: (address: string) => void;
+  readonly placeTerminal: (address: string) => Promise<unknown>;
+  readonly openPanel: Panels["openPanel"];
+  readonly closePanel: Panels["closePanel"];
+  readonly setPanelProps: Panels["setPanelProps"];
   /** Puts a terminal started for a pane (the focused one unless `target` names another) beside it, and focuses it. */
   readonly split: (axis: Axis, address: string, target?: PaneTarget, pane?: string) => void;
   /** Takes the terminal's pane out of its tab, and the tab when it was the last pane; the terminal is untouched. */
@@ -296,6 +301,7 @@ export function useLayout(
     keepHere,
     setLoose,
   });
+  const panels = usePanels({ active, tabs, layoutOf, show });
   const selectSpace = useCallback(
     (key: string): void => {
       const inSpace = tabs.filter((tab) => tab.spaceKey === key);
@@ -310,7 +316,7 @@ export function useLayout(
       const tab = target === undefined ? active : (tabs.find((each) => each.key === target.tab) ?? null);
       // A named pane may not be on screen yet (a split still being written); the document edit finds it.
       const from = target === undefined ? focused : { id: target.pane };
-      if (tab === null || from === null) return addTab(address);
+      if (tab === null || from === null) return void addTab(address);
       const layout = layoutOf(tab.machine);
       if (layout === undefined || layout.readOnly !== null) return undefined;
       const pane = made;
@@ -338,7 +344,7 @@ export function useLayout(
         setFresh(pane);
         // The terminal starts asynchronously: a start that answers after the person picked another tab still places
         // its pane here, but their pick stays in view (#1539).
-        return show(asked, pane, tab.key === activeNow.current?.key);
+        return show(asked, pane, stillInView(tab, activeNow.current));
       }
       // Whether the edit last found the pane gone; a write that failed instead was already reported by `edit`.
       let gone = false;
@@ -366,7 +372,7 @@ export function useLayout(
       setFresh(pane);
       // The terminal starts asynchronously: a start that answers after the person picked another tab still places
       // its pane in this tab, but their pick stays in view (#1539).
-      return show(tab.key, pane, tab.key === activeNow.current?.key);
+      return show(tab.key, pane, stillInView(tab, activeNow.current));
     },
     [active, addTab, focused, goInstead, keepHere, layoutOf, show, tabs, told],
   );
@@ -401,7 +407,14 @@ export function useLayout(
   const { dropPane, closeTab } = useTabClose(tabs, active, view.spaces, layoutOf, setLoose, setView, leavePane);
 
   const moves = usePaneMoves({ active, focused, layoutOf, show, setView, history: history.current });
-  const drops = useTerminalDrops({ tabs, layoutOf, show });
+  const drops = useTerminalDrops({
+    tabs,
+    focused: view.focused,
+    layoutOf,
+    show,
+    active: active?.key ?? null,
+    told,
+  });
   const selectTab = useCallback((key: string): void => show(key, null), [show]);
   const focusPane = useCallback((tab: string, pane: string): void => show(tab, pane), [show]);
   const { moveTab, lastMove } = useTabMoves(shown, layoutOf);
@@ -454,6 +467,7 @@ export function useLayout(
     focusPane,
     openTerminal,
     placeTerminal,
+    ...panels,
     split,
     dropPane,
     closeTab,

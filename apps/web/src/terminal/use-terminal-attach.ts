@@ -4,11 +4,13 @@ import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { terminalConfigStore } from "../ghostty/config-store.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
+import { rosterFor } from "../roster/roster.ts";
 import { CursorResets } from "./cursor-reset.ts";
 import { readDisplay } from "./display.ts";
 import { reattachClear, useRepaintingCore } from "./reattach-clear.ts";
 import { clearHistoryGap, noteHistoryGap } from "./history-gap-notice.ts";
 import { type EndHolder, fromEndOf, holdFromEnd, readerInputOn } from "./hold-view-from-end.ts";
+import { type HeldEntry, streamSink } from "./held-input.ts";
 import type { KittyPngTranscoder } from "./kitty-png.ts";
 import { openFailure } from "./open-failure.ts";
 import { afterLeaving, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
@@ -23,7 +25,6 @@ import {
   type Unsent,
   unsentReason,
 } from "./terminal-settle.ts";
-import type { TerminalInput } from "./terminal-view-props.ts";
 import { useReopenWhenMoved } from "./use-reopen-when-moved.ts";
 import type { HostSize } from "./host-size.ts";
 
@@ -41,7 +42,7 @@ interface AttachSources {
   readonly wt: WTerm | null;
   readonly setWt: (wt: WTerm | null) => void;
   readonly stream: RefObject<TerminalStream | null>;
-  readonly pending: RefObject<TerminalInput[]>;
+  readonly pending: RefObject<HeldEntry[]>;
   readonly pacer: OutputPacer;
   readonly output: KittyPngTranscoder;
   readonly isFocused: RefObject<boolean>;
@@ -74,6 +75,12 @@ interface AttachSources {
 export function replayOnAttach(pacer: OutputPacer, options: ReplayOptions, fresh = false): void {
   if (fresh) return;
   pacer.replay(options);
+}
+
+/** What was typed while no stream was open goes to the new one, in order, each input as typed or as an answer. */
+export function writeQueued(pending: HeldEntry[], stream: Pick<TerminalStream, "write" | "writeAutomatic">): void {
+  const sink = streamSink(stream);
+  for (const { data, person } of pending.splice(0)) sink.write(data, person);
 }
 
 export interface Attachment {
@@ -199,9 +206,10 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     // wterm pins the row height it measured at mount inline, over the stylesheet's font-size-derived one; without this
     // a font-size change (zoom, Settings) keeps the old row height, so the grid gains columns but never rows.
     ready.element.style.removeProperty("--term-row-height");
-    // wterm starts every grid at 80x24 and fits it later; the pty starts at the size the view renders.
-    ready.fit();
-    const { cols, rows } = ready;
+    // wterm starts every grid at 80x24 and fits it later; the pty starts at the size the view renders. Every attach asks
+    // for the view's own box, a watching one's included: the core gives it the pty only when no viewer is more recently
+    // active, and the answer says which size the view draws at (D1, host-size.ts).
+    const { cols, rows } = hostSize.asks(ready);
     noteViewSize(cols, rows);
     const display = readDisplay(ready.element);
     // A reattach after a reconnect says so: the core applies its size only once this viewer is active again.
@@ -245,13 +253,18 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           return undefined;
         }
         stream.current = attached;
-        // The view in use (the focused pane, in a focused window) was the active viewer before the drop; a FOCUS frame
-        // makes it active again, so the core applies its size now. Other views send no FOCUS, which would report
-        // focus-in to their programs; their size applies when they are focused or resized.
+        // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the core's size
+        // events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach
+        // causes ahead of its answer, and one heard since, as another viewer leaving, is newer than the answer (#2390).
+        // A reattach says whether this view is the one in use.
+        const heard = rosterFor(connection).live.get(address);
         const inUse = isFocused.current && document.hasFocus() && ready.element.contains(document.activeElement);
-        if (attachedBefore.current && inUse) hostSize.focus(attached, true);
-        // A fit while the attach was in flight had no stream to resize.
-        if (ready.cols !== askedCols || ready.rows !== askedRows) hostSize.resize(attached, ready.cols, ready.rows);
+        const reattach = attachedBefore.current ? (inUse ? "in use" : "background") : null;
+        hostSize.attached(attached, ready, {
+          asked: { cols: askedCols, rows: askedRows },
+          size: heard === undefined ? attached.size : { cols: heard.cols, rows: heard.rows },
+          reattach,
+        });
         // Reattached after a reconnect: the core repaints the screen, and the history above it stays as the view holds it
         // (#1997). The view clears its screen first, so the repaint's ESC[2J has no marked prompt to scroll into history.
         if (attachedBefore.current) {
@@ -304,7 +317,11 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
             pacer.push(encoder.encode(rendererOptions(terminalConfigStore.config).cursorSequence));
         });
         attached.onClose((close) => {
-          if (stream.current === attached) stream.current = null;
+          if (stream.current === attached) {
+            stream.current = null;
+            // A core paint this stream was bringing will not close now: it is drawn as it stands (#2794).
+            pacer.streamClosed();
+          }
           const end = terminalEnd(close);
           // The line went down under a painted view: what it prints meanwhile may not reach the history. Said now, the
           // note takes over the phone's Reconnecting line as the connection comes back, at its height (#2257).
@@ -312,7 +329,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           onEndNow.current?.(address, end);
           if (end === "lost") settle(null);
         });
-        for (const data of pending.current.splice(0)) attached.write(data);
+        writeQueued(pending.current, attached);
         focusWhenFree(ready);
         return attached;
       },

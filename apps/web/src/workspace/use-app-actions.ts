@@ -6,7 +6,7 @@ import { KEY_BY_NAME } from "../ghostty/keys.ts";
 import { actionChosen, useActionHandler, type ActionHandler } from "../keys/dispatcher.ts";
 import { toggleShortcuts } from "../keys/shortcuts-store.ts";
 import type { Direction } from "../layout/neighbor.ts";
-import type { Axis } from "@doriface/protocol/layout";
+import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
 import type { Layout, PaneTarget } from "./use-layout.ts";
 import { steppedAgents } from "./agent-order.ts";
 import { nextNeedingYou } from "./attention.ts";
@@ -107,11 +107,13 @@ export function phoneActions(
   openSettings: () => void,
   onSession: SessionVerb,
   onDictate: () => boolean,
+  openDevices: () => void = () => {},
 ): ActionHandler {
   return (action) => {
     if (action === "tab.new") return (onNew(), true);
     if (action === "voice.dictate") return onDictate();
     if (action === "app.settings") return (openSettings(), true);
+    if (action === "app.devices") return (openDevices(), true);
     // The size it steps is on this screen (#1162).
     if (FONT_DELTA[action] !== undefined) return stepTerminalFont(action);
     return sessionAction(action, onSession);
@@ -122,7 +124,13 @@ export function usePhoneActions(onNew: () => void, onSession: SessionVerb, onDic
   const navigate = useNavigate();
   useActionHandler(
     "app",
-    phoneActions(onNew, () => void navigate({ to: "/settings" }), onSession, onDictate),
+    phoneActions(
+      onNew,
+      () => void navigate({ to: "/settings" }),
+      onSession,
+      onDictate,
+      () => void navigate({ to: "/", search: { v: "devices" } }),
+    ),
   );
 }
 
@@ -276,6 +284,9 @@ export function desktopActions(
         return stepTerminalFont(action);
       case "app.settings":
         openSettings();
+        return true;
+      case "app.devices":
+        void layout.openPanel(DEVICES_MOD, "Devices");
         return true;
       case "voice.dictate":
         return onDictate();

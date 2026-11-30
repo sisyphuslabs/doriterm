@@ -7,6 +7,7 @@ export * from "./lines.ts";
 export * from "./events.ts";
 export { END_LABEL } from "./end-label.ts";
 export * from "./git-facts.ts";
+export * from "./file-bytes.ts";
 export * from "./hc-version.ts";
 export * from "./host-info.ts";
 export * from "./agent-skill.ts";
@@ -15,7 +16,7 @@ export * from "./push.ts";
 export * from "./notice-text.ts";
 export * from "./space-name.ts";
 export { isMeshName, meshRevokeCommand } from "./mesh-name.ts";
-export { parseMeshStatus } from "./mesh-status-parse.ts";
+export { parseMeshStatus, parseSoloJoins } from "./mesh-status-parse.ts";
 export { isTerminal } from "./event-guards.ts";
 export {
   hasPromptReader,

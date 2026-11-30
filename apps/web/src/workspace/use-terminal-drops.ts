@@ -1,19 +1,21 @@
-import { freshId } from "@doriface/protocol/layout";
+import { freshId, moveTabToSpace } from "@doriface/protocol/layout";
 import { useCallback } from "react";
 import type { Zone } from "../layout/drop-zone.ts";
-import { type LayoutTab, localOf } from "./layout-model.ts";
+import { tabKey } from "../layout/view.ts";
+import { landingPane, type LayoutTab, localOf } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
-import { terminalDropWrite } from "./terminal-drop.ts";
+import type { SpaceDrop } from "./space-drop.tsx";
+import { paneToTabWrite, terminalDropWrite } from "./terminal-drop.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
-/** Where a terminal dragged from the sidebar lands: pane `pane` of the tab keyed `tab`, in the zone the pointer is in. */
+/** Where a terminal dragged from the sidebar or tab strip lands: pane `pane` of the tab keyed `tab`, in `zone`. */
 export interface TerminalDropTarget {
   readonly tab: string;
   readonly pane: string;
   readonly zone: Zone;
 }
 
-/** What makes a terminal dragged from the sidebar a pane. */
+/** What turns a dragged terminal into a pane, or detaches a split pane back into a tab of its own. */
 export interface TerminalDrops {
   /**
    * Whether the tab keyed `tab` takes the terminal as a pane: a tab of a document that takes edits, on the terminal's own
@@ -22,15 +24,37 @@ export interface TerminalDrops {
   readonly takesTerminal: (address: string, tab: string) => boolean;
   /** Makes the terminal a pane at `target` (terminal-drop.ts) and focuses it; true once the write landed. */
   readonly dropTerminal: (address: string, target: TerminalDropTarget) => Promise<boolean>;
+  /**
+   * Moves pane `pane` out of split tab `tab` into a new tab in its space, says so, and focuses it only when it had focus;
+   * the new tab's key once the write landed, else null.
+   */
+  readonly detachPane?: (tab: string, pane: string) => Promise<string | null>;
+  /** Where tab `key` lands dropped on space `space` (a `spaceKey`), or why it cannot; null on its own space. */
+  readonly spaceDrop: (key: string, space: string) => SpaceDrop | null;
+  /**
+   * Moves tab `key` to the end of space `space` (shown as `name`) and says so, or says why it cannot; focus goes with it
+   * only when it was the tab in view. True once the write landed.
+   */
+  readonly moveToSpace: (key: string, space: string, name: string) => Promise<boolean>;
+  /** The terminal address of the focused pane of tab `key`, or null when that pane shows no terminal. */
+  readonly focusedTerminalOf?: (key: string) => string | null;
 }
 
 export interface TerminalDropsContext {
   readonly tabs: readonly LayoutTab[];
+  readonly focused: Readonly<Record<string, string>>;
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
   readonly show: (key: string, pane: string | null) => void;
+  /** The tab in view. */
+  readonly active: string | null;
+  /** Says an outcome the person would otherwise have to look for. */
+  readonly told: (message: string) => void;
 }
 
-export function useTerminalDrops({ tabs, layoutOf, show }: TerminalDropsContext): TerminalDrops {
+const OTHER_MACHINE = "this space is on another machine, and a tab only moves between spaces of its own machine.";
+const NOT_SAVED = "this tab's layout cannot be changed right now.";
+
+export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }: TerminalDropsContext): TerminalDrops {
   const writable = useCallback(
     (address: string, key: string): { readonly tab: LayoutTab; readonly layout: MachineLayout } | null => {
       const tab = tabs.find((each) => each.key === key);
@@ -66,5 +90,80 @@ export function useTerminalDrops({ tabs, layoutOf, show }: TerminalDropsContext)
     [show, writable],
   );
 
-  return { takesTerminal, dropTerminal };
+  const detachPane = useCallback(
+    async (key: string, pane: string): Promise<string | null> => {
+      const tab = tabs.find((each) => each.key === key);
+      if (tab === undefined || tab.transient || tab.readOnly !== null || tab.panes.length < 2) return null;
+      const layout = layoutOf(tab.machine);
+      if (layout === undefined || layout.readOnly !== null) return null;
+      // Focus goes with the pane only when it had it: moving another pane out leaves the person where they were.
+      const hadFocus = landingPane(tabs, focused, key) === pane;
+      const newTab = freshId("tb");
+      let createdTab: string | null = null;
+      let createdPane: string | null = null;
+      const written = await layout.edit((doc) => {
+        const write = paneToTabWrite(doc, tab.id, pane, newTab, layout.pins);
+        createdTab = write?.tab ?? null;
+        createdPane = write?.pane ?? null;
+        return write?.doc ?? null;
+      });
+      if (!written || createdTab === null || createdPane === null) return null;
+      const made = tabKey(layout.machineId, createdTab);
+      if (hadFocus) show(made, createdPane);
+      told("Moved to a new tab");
+      return made;
+    },
+    [focused, layoutOf, show, tabs, told],
+  );
+
+  const spaceDrop = useCallback(
+    (key: string, space: string): SpaceDrop | null => {
+      const tab = tabs.find((each) => each.key === key);
+      if (tab === undefined || tab.spaceKey === space) return null;
+      const there = tabs.filter((each) => each.spaceKey === space && !each.transient);
+      const elsewhere = there.find((each) => each.machine !== tab.machine);
+      if (there.length === 0 || elsewhere !== undefined)
+        return { kind: "refused", reason: OTHER_MACHINE, line: `on ${elsewhere?.machine ?? "another machine"}` };
+      if (tab.transient || tab.readOnly !== null || layoutOf(tab.machine)?.readOnly !== null)
+        return { kind: "refused", reason: NOT_SAVED, line: "this tab's layout cannot change right now" };
+      // As moveTabToSpace places it: last, or a pinned tab last of the pinned ones.
+      return { kind: "lands", index: tab.pinned ? there.filter((each) => each.pinned).length : there.length };
+    },
+    [layoutOf, tabs],
+  );
+
+  const moveToSpace = useCallback(
+    async (key: string, space: string, name: string): Promise<boolean> => {
+      const drop = spaceDrop(key, space);
+      const tab = tabs.find((each) => each.key === key);
+      const docSpace = tabs.find((each) => each.spaceKey === space && !each.transient)?.space;
+      const layout = tab === undefined ? undefined : layoutOf(tab.machine);
+      if (drop === null || tab === undefined) return false;
+      if (drop.kind === "refused" || docSpace === undefined || layout === undefined) {
+        told(`Can't move to ${name}: ${drop.kind === "refused" ? drop.reason : NOT_SAVED}`);
+        return false;
+      }
+      const hadFocus = active === key;
+      const written = await layout.edit((doc) =>
+        doc === null ? null : moveTabToSpace(doc, tab.id, docSpace, layout.pins),
+      );
+      if (!written) return false;
+      if (hadFocus) show(key, landingPane(tabs, focused, key));
+      told(`Moved to ${name}`);
+      return true;
+    },
+    [active, focused, layoutOf, show, spaceDrop, tabs, told],
+  );
+
+  const focusedTerminalOf = useCallback(
+    (key: string): string | null => {
+      const tab = tabs.find((each) => each.key === key);
+      if (tab === undefined) return null;
+      const paneId = landingPane(tabs, focused, key);
+      return (tab.panes.find((pane) => pane.id === paneId) ?? tab.panes[0])?.address ?? null;
+    },
+    [focused, tabs],
+  );
+
+  return { takesTerminal, dropTerminal, detachPane, spaceDrop, moveToSpace, focusedTerminalOf };
 }

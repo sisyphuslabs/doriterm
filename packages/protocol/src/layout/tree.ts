@@ -1,4 +1,4 @@
-import { isJsonObject } from "../json.ts";
+import { isJsonObject, type JsonObject } from "../json.ts";
 import {
   childrenOf,
   idOf,
@@ -16,10 +16,20 @@ export interface PaneRef {
   /** The terminal's address in this machine's document, or null for a herdr-app panel. */
   readonly terminal: string | null;
   readonly mod: string | null;
+  /** A panel's own state (`content.props`, as herdr-app keeps it); null for a terminal or a panel without any. */
+  readonly props: JsonObject | null;
 }
 
 export function terminalBlock(id: string, address: string): Node {
   return { content: { terminal: address }, id, type: "block" };
+}
+
+/** The panel kind of the Devices hub: a tab holding it shows every machine and paired device (#3091). */
+export const DEVICES_MOD = "doriterm.devices";
+
+/** A pane that shows a panel instead of a terminal, as herdr-app writes its `files` and `changes` mods. */
+export function modBlock(id: string, mod: string, props?: JsonObject): Node {
+  return { content: props === undefined ? { mod } : { mod, props }, id, type: "block" };
 }
 
 function paneOf(node: Node): PaneRef | null {
@@ -27,7 +37,8 @@ function paneOf(node: Node): PaneRef | null {
   if (typeOf(node) !== "block" || !isJsonObject(content)) return null;
   const terminal = typeof content["terminal"] === "string" ? content["terminal"] : null;
   const mod = typeof content["mod"] === "string" ? content["mod"] : null;
-  return terminal === null && mod === null ? null : { id: idOf(node), terminal, mod };
+  const props = mod !== null && isJsonObject(content["props"]) ? content["props"] : null;
+  return terminal === null && mod === null ? null : { id: idOf(node), terminal, mod, props };
 }
 
 export function panesOf(root: Node): readonly PaneRef[] {

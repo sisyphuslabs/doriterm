@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_KEY_IDS } from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, PREVIOUS_DEFAULT_KEY_IDS } from "./catalog.ts";
 import {
   addFavorite,
   addPack,
@@ -47,20 +47,46 @@ test("nothing stored reads as the defaults", () => {
 });
 
 test("a stored bar survives a reload, and an empty one stays empty", () => {
-  const stored = { version: 1, keys: ["esc", "tab"], packs: ["tmux"], activePack: "tmux", favorites: [] };
+  const stored = { version: 2, keys: ["esc", "tab"], packs: ["tmux"], activePack: "tmux", favorites: [] };
   expect(reviveSettings(stored)).toEqual({
-    version: 1,
+    version: KEYBAR_VERSION,
     keys: ["esc", "tab"],
     packs: ["tmux"],
     activePack: "tmux",
     favorites: [],
   });
+  expect(reviveSettings({ version: 2, keys: [], packs: [] }).keys).toEqual([]);
+});
+
+test("a version-1 bar that was never customized takes the new default strip", () => {
+  const revived = reviveSettings({ version: 1, keys: [...PREVIOUS_DEFAULT_KEY_IDS], packs: [], favorites: [] });
+  expect(revived.version).toBe(KEYBAR_VERSION);
+  expect(revived.keys).toEqual(DEFAULT_KEY_IDS);
+});
+
+test("a customized version-1 bar keeps its order and gains the arrow pad's key at its end", () => {
+  expect(reviveSettings({ version: 1, keys: ["esc", "tab", "left"], packs: [] }).keys).toEqual([
+    "esc",
+    "tab",
+    "left",
+    PAD_KEY_ID,
+  ]);
+  expect(reviveSettings({ version: 1, keys: [PAD_KEY_ID, "esc"], packs: [] }).keys).toEqual([PAD_KEY_ID, "esc"]);
+});
+
+test("an empty version-1 bar stays empty: its owner removed every key", () => {
   expect(reviveSettings({ version: 1, keys: [], packs: [] }).keys).toEqual([]);
+});
+
+test("a version-2 bar is taken as stored, so a pad removed in Settings stays removed", () => {
+  expect(reviveSettings({ version: 2, keys: ["ctrl", "esc"], packs: [] }).keys).toEqual(["ctrl", "esc"]);
+  const removed = removeKey(defaultSettings(), PAD_KEY_ID);
+  expect(reviveSettings(JSON.parse(JSON.stringify(removed))).keys).not.toContain(PAD_KEY_ID);
 });
 
 test("an unreadable entry is dropped rather than trusted", () => {
   const revived = reviveSettings({
-    version: 1,
+    version: 2,
     keys: ["esc", "esc", "not-a-key", 7],
     packs: ["tmux", "tmux", "nope"],
     activePack: "nope",
@@ -165,7 +191,7 @@ test("Favorites reorder, rename and remove", () => {
 
 test("two favorites with one id revive as one, so removal and renaming still name a single key", () => {
   const revived = reviveSettings({
-    version: 1,
+    version: 2,
     favorites: [
       { id: "a", label: "First", input: "Ctrl+C", bytes: "\u0003" },
       { id: "a", label: "Second", input: "Ctrl+X", bytes: "\u0018" },

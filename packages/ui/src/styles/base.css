@@ -124,9 +124,36 @@
 
   :root[data-ready] .motion-arrive:not([data-arrived]) {
     @starting-style {
-      opacity: 0;
+      opacity: var(--arrive-opacity, 0);
       transform: var(--arrive-from, scale(0.97));
     }
+  }
+
+  /* A phone screen pushed over the one under it (DESIGN.md 6, Push): it slides in opaque from the trailing edge, so no
+     frame shows the screen underneath through it. Used with .motion-arrive inside a box that clips its x overflow.
+     It always stacks over the picture of the screen it covers (laid at z-index 0, push-underlay.tsx), also once its
+     slide has settled or when no slide ran: a settled screen is no stacking context, and its positioned rows would
+     paint over that picture while its text and background paint under it, both lists at once. z-index 0 makes it one
+     layer, painted after the picture (first in the body) and before the menus portaled after it. */
+  .motion-push {
+    position: relative;
+    z-index: 0;
+    --arrive-from: translateX(100%);
+    --arrive-opacity: 1;
+    --arrive-duration: var(--duration-spring-screen);
+    --arrive-ease: var(--ease-spring-screen);
+  }
+
+  /* A leaving region's picture (leave-motion.ts) is inserted as it was drawn: nothing in it eases in from @starting-style
+     again, and only its own exit, a script animation, moves it. Nothing in it keeps spinning either: a copied spinner's
+     turn would be one more layer for the page to composite on every frame of a motion that shows it still. */
+  [data-leaving],
+  [data-leaving] * {
+    transition: none !important;
+  }
+
+  [data-leaving] * {
+    animation: none !important;
   }
 }
 
@@ -137,6 +164,11 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-property: opacity, background-color, color, border-color !important;
+  }
+
+  /* The push keeps no slide, so it cross-fades instead. */
+  .motion-push {
+    --arrive-opacity: 0;
   }
 
   /* Ongoing work stays perceivable without rotation, including compact status glyphs. */
@@ -153,4 +185,11 @@
   50% {
     opacity: 0.65;
   }
+}
+
+/* A tab dragged over a space that refuses it (apps/web space-drop.tsx): the cursor says no wherever the pointer is
+   captured, over the grabbing tab included. */
+:root[data-drop-refused],
+:root[data-drop-refused] * {
+  cursor: not-allowed !important;
 }

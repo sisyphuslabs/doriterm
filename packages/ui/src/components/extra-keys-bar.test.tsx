@@ -25,9 +25,12 @@ describe("the keys bar without a keys prop", () => {
   // that call rendered an empty bar (#770). A caller with no keys of its own keeps the built-in row.
   test("still draws the built-in row rather than an empty one", () => {
     const markup = renderToStaticMarkup(<ExtraKeysBar latched={["ctrl"]} />);
-    expect(drawnKeys(markup)).toEqual(DEFAULT_EXTRA_KEYS.map((entry) => entry.name));
-    expect(markup).toContain('aria-label="Control C"');
-    expect(markup).toContain('aria-label="Arrow left"');
+    // The pad's key is one of the row's entries, drawn once, where the row puts it (chrome's name, so filtered here).
+    expect(drawnKeys(markup)).toEqual(
+      DEFAULT_EXTRA_KEYS.map((entry) => entry.name).filter((name) => !CHROME.has(name)),
+    );
+    expect(markup).toContain('aria-label="Control Z"');
+    expect(markup.match(/aria-label="Arrow keys"/g)).toHaveLength(1);
   });
 
   test("draws the keys it is given instead, in that order", () => {
@@ -38,6 +41,8 @@ describe("the keys bar without a keys prop", () => {
     const markup = renderToStaticMarkup(<ExtraKeysBar keys={keys} />);
     expect(drawnKeys(markup)).toEqual(["Control", "Escape"]);
     expect(markup).not.toContain('aria-label="Arrow left"');
+    // A row without the pad's key still gets one, at the strip's end, so the arrows are never out of reach.
+    expect(markup.match(/aria-label="Arrow keys"/g)).toHaveLength(1);
   });
 });
 

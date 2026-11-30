@@ -55,6 +55,22 @@ export function urlsIn(text: string): TextSpan[] {
   return spans;
 }
 
+/** Absolute paths and paths from the home folder: a slash or `~/` after a space or the line's start. */
+const PATH = /(?<=^|[\s('"`])(?:~\/|\/)[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}]/gu;
+
+/** Every file path in `text`, with its span; a URL's own path is not one. */
+export function pathsIn(text: string): TextSpan[] {
+  const urls = urlsIn(text);
+  const spans: TextSpan[] = [];
+  for (const match of text.matchAll(PATH)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (match[0].length > 1 && !urls.some((url) => start < url.end && end > url.start))
+      spans.push({ start, end, url: match[0] });
+  }
+  return spans;
+}
+
 /** One terminal cell, by absolute row (0 is the oldest row kept) and column. */
 export interface CellAt {
   readonly row: number;
@@ -69,8 +85,10 @@ export interface LinkRun {
 }
 
 export interface TerminalLink {
-  /** What it opens; null when the scheme is not one that opens (it is still shown, never opened). */
+  /** What it opens; null when the scheme is not one that opens (it is still shown, never opened), and for a file path. */
   readonly href: string | null;
+  /** A file path on the terminal's machine (absolute, or from ~), opened in a viewer pane rather than a browser. */
+  readonly path?: string;
   /** The target as the program gave it. */
   readonly target: string;
   /** The text on screen. For an OSC 8 link it may differ from the target, and then the target is shown first. */
@@ -192,8 +210,12 @@ export function linkAt(core: CellSource, at: CellAt): TerminalLink | null {
     };
   }
   const span = urlsIn(line.text).find(({ start, end }) => index >= start && index < end);
-  if (span === undefined) return null;
-  return { href: openableLink(span.url), target: span.url, text: span.url, runs: runsOf(line, span.start, span.end) };
+  if (span !== undefined) {
+    return { href: openableLink(span.url), target: span.url, text: span.url, runs: runsOf(line, span.start, span.end) };
+  }
+  const file = pathsIn(line.text).find(({ start, end }) => index >= start && index < end);
+  if (file === undefined) return null;
+  return { href: null, path: file.url, target: file.url, text: file.url, runs: runsOf(line, file.start, file.end) };
 }
 
 /** An OSC 8 link whose text is not its own target: the target is shown before it opens. */

@@ -42,8 +42,9 @@ test("the palette filters its agents by state, and draws no filter while they sh
       id: "spc-pal1454",
       name: SPACE,
       tabs: [
-        { id: "tb-pal-asks", name: "asks", terminal: asks },
-        { id: "tb-pal-calm", name: "calm", terminal: calm },
+        // A one-pane tab's name is its terminal's name too (#3060): each tab is named as its shell, so the rows read it.
+        { id: "tb-pal-asks", name: "pal-asks", terminal: asks },
+        { id: "tb-pal-calm", name: "pal-calm", terminal: calm },
       ],
     },
   ]);
@@ -108,8 +109,9 @@ test("a state picked with the pointer hands typing back to the search field; one
       id: "spc-pal1479",
       name: SPACE,
       tabs: [
-        { id: "tb-pick-asks", name: "asks", terminal: asks },
-        { id: "tb-pick-calm", name: "calm", terminal: calm },
+        // A one-pane tab's name is its terminal's name too (#3060): each tab is named as its shell, so the rows read it.
+        { id: "tb-pick-asks", name: `pick-asks-${run}`, terminal: asks },
+        { id: "tb-pick-calm", name: `pick-calm-${run}`, terminal: calm },
       ],
     },
   ]);

@@ -1,8 +1,9 @@
 import type { CardBody } from "@doriface/mesh";
 import { meshRevokeCommand, type MeshMemberStatus } from "@doriface/protocol";
-import { SettingRow, groupHeadingClass } from "@doriface/ui";
+import { SettingRow } from "@doriface/ui";
 import { Command } from "../mesh/mesh-rows.tsx";
 import { formatAge } from "../workspace/model.ts";
+import { Subgroup } from "./settings-layout.tsx";
 
 export function RevokeCommand({ name }: { readonly name: string }) {
   const command = meshRevokeCommand(name);
@@ -17,17 +18,15 @@ export function BrowserMemberList({
   observations,
   now,
 }: {
-  readonly clients: readonly Pick<CardBody, "hostId" | "name" | "signPub">[];
+  /** `signPub` marks this browser's own entry; the owner's mesh panel lists clients from status, which has none. */
+  readonly clients: readonly (Pick<CardBody, "hostId" | "name"> & { readonly signPub?: string })[];
   readonly self: string | undefined;
   readonly observer: string | undefined;
   readonly observations: readonly Pick<MeshMemberStatus, "hostId" | "lastSessionAt">[] | undefined;
   readonly now: number;
 }) {
   return (
-    <section aria-labelledby="browser-members">
-      <h3 id="browser-members" className={groupHeadingClass}>
-        Browsers and phones
-      </h3>
+    <Subgroup id="browser-members" title="Browsers and phones">
       {clients.map((client) => {
         const at = observations?.find((member) => member.hostId === client.hostId)?.lastSessionAt;
         const age = at === undefined ? undefined : formatAge(at, now);
@@ -38,8 +37,8 @@ export function BrowserMemberList({
             : `Last session on ${observer}: ${time}`;
         return (
           <SettingRow
-            key={client.signPub}
-            title={`${client.name}${client.signPub === self ? " (this browser)" : ""}`}
+            key={client.hostId}
+            title={`${client.name}${client.signPub !== undefined && client.signPub === self ? " (this browser)" : ""}`}
             description={
               <>
                 <span className="block">{report}</span>
@@ -50,6 +49,6 @@ export function BrowserMemberList({
           />
         );
       })}
-    </section>
+    </Subgroup>
   );
 }

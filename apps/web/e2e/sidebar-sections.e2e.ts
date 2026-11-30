@@ -39,7 +39,7 @@ test("Agents sits below Spaces, docked to the sidebar's bottom edge above the fo
   await open(page);
   const spaces = await box(pane(page, "spaces"));
   const agents = await box(pane(page, "agents"));
-  const footer = await box(sidebar(page).getByRole("link", { name: "Settings" }));
+  const footer = await box(sidebar(page).locator('[data-slot="sidebar-footer"]'));
   expect(agents.y).toBeGreaterThanOrEqual(spaces.y + spaces.height - 1);
   // Docked: the Agents pane ends where the footer begins, whatever the lists hold.
   expect(Math.abs(agents.y + agents.height - footer.y)).toBeLessThanOrEqual(12);

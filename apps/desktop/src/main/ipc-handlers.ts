@@ -1,7 +1,6 @@
 import { allowedExternal } from "../config/external.ts";
 import { terminalLinkTarget } from "../config/terminal-link.ts";
 import { isHexColour } from "../config/window.ts";
-import { isSameOrigin } from "../config/origin.ts";
 import { HcInstallError, type HcInstalled } from "@doriface/host/hc-install";
 import { parseNoticeContext } from "@doriface/protocol";
 import {
@@ -19,11 +18,13 @@ import {
   type McpRequest,
   type PairedDevicesAnswer,
   type PairOfferAnswer,
+  type PairOfferRequest,
   type RevokeDeviceAnswer,
   type UpdateReady,
 } from "../shared/bridge.ts";
 import type { DictationHost, DictationOwner } from "./dictation.ts";
 import type { PasteInviteAnswer } from "../shared/paste-invite.ts";
+import { assertAppFrame } from "./app-frame.ts";
 import { LocalHostStartError } from "./local-host.ts";
 import { pasteInvite, type PasteInviteDeps } from "./paste-invite.ts";
 import { SHELL_MENU_ACTIONS } from "./shell-menu.ts";
@@ -48,8 +49,10 @@ export interface IpcReplySender extends IpcSender {
 export interface IpcDeps extends PasteInviteDeps {
   readonly origin: string;
   readonly startLocalHost: () => Promise<LocalHostEndpoint>;
+  /** Ends the local host; the page's retry starts the next one. */
+  readonly restartLocalHost: () => Promise<void>;
   /** This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. */
-  readonly pairOffer: (request: "open" | "state") => Promise<PairOfferAnswer>;
+  readonly pairOffer: (request: PairOfferRequest) => Promise<PairOfferAnswer>;
   /** Every device this computer has stored, and revoking one of them from here. */
   readonly pairedDevices: () => Promise<PairedDevicesAnswer>;
   readonly revokeDevice: (id: string) => Promise<RevokeDeviceAnswer>;
@@ -90,6 +93,7 @@ export interface IpcHandlers {
   /** A link a terminal printed: any host, but only http, https and mailto (`terminalLinkTarget`). */
   openLink(event: IpcSender, candidate: unknown): Promise<boolean>;
   startLocalHost(event: IpcSender): Promise<LocalHostEndpoint | LocalHostStartFailed>;
+  restartLocalHost(event: IpcSender): Promise<void>;
   /**
    * This computer's pairing offer; anything but the two known requests is refused rather than guessed at. `open`
    * replaces a pending offer and `state` reads it.
@@ -153,11 +157,6 @@ function menuKeys(candidate: unknown): Map<string, string> | undefined {
   return keys;
 }
 
-function assertAppFrame(event: IpcSender, origin: string): void {
-  const url = event.senderFrame?.url ?? "";
-  if (!isSameOrigin(url, origin)) throw new Error(`refused IPC from ${url === "" ? "a detached frame" : url}`);
-}
-
 /** Every handler refuses senders outside the app origin before doing anything. */
 export function ipcHandlers(deps: IpcDeps): IpcHandlers {
   return {
@@ -184,9 +183,13 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
         throw error;
       }
     },
+    async restartLocalHost(event) {
+      assertAppFrame(event, deps.origin);
+      await deps.restartLocalHost();
+    },
     async pairOffer(event, candidate) {
       assertAppFrame(event, deps.origin);
-      if (candidate !== "open" && candidate !== "state") return null;
+      if (candidate !== "open" && candidate !== "open-agent" && candidate !== "state") return null;
       try {
         return await deps.pairOffer(candidate);
       } catch (error) {

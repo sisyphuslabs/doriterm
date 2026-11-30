@@ -8,8 +8,13 @@ type Concurrency = { group: string; "cancel-in-progress"?: string | boolean; que
 type Job = { needs?: string; if?: string; concurrency?: Concurrency; steps: Step[] };
 type Workflow = { concurrency: Concurrency; jobs: Record<string, Job> };
 type Route = { pattern: string; zone_id?: string; custom_domain?: boolean };
-type Assets = { directory: string; not_found_handling?: string };
-type Wrangler = { assets: Assets; routes: Route[]; env: { staging: { assets: Assets; routes: Route[] } } };
+type Assets = { directory: string; binding?: string; not_found_handling?: string; run_worker_first?: string[] };
+type Wrangler = {
+  main?: string;
+  assets: Assets;
+  routes: Route[];
+  env: { staging: { assets: Assets; routes: Route[] } };
+};
 
 const ROOT = join(import.meta.dir, "..", "..");
 const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", "deploy-web.yml"), "utf8")) as Workflow;
@@ -49,7 +54,7 @@ test("only what deploys dev to production shares dev's concurrency group, and de
 // ends fails it, or passes it on the other run's build. queue: max keeps every waiting deploy, where a group's single
 // pending slot would let a newer run cancel a pending dev deploy (#868, #884).
 // Before a run reaches the staging queue the run-level group (tested above) still applies: a newer push to one pull
-// request cancels that pull request's own older run, and a newer dev run replaces a pending dev run (#1783).
+// request cancels that pull request's own older run, while dev runs wait there in order (#1783, dev-push-queue.test.ts).
 test("every run deploys and probes staging in one queue, where no run cancels a deploy that is waiting in it", () => {
   const { staging } = workflow.jobs;
   if (staging?.concurrency === undefined) throw new Error("deploy-web.yml's staging job has no concurrency group");
@@ -121,7 +126,9 @@ test("each host is probed only after that job's deploy succeeded, and a failed p
   }
 });
 
-test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback, so /pair loads the app", () => {
+// #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell.
+test("app.doriterm.com and the omo.dev host each serve the build with the SPA fallback, and /healthz runs the Worker", () => {
+  expect(wrangler.main).toBe("src/worker.ts");
   const DORITERM_ZONE = "79ae74d5937b2858a42f6261887e436e";
   expect(wrangler.routes).toEqual([
     { pattern: "app.doriterm.com", zone_id: DORITERM_ZONE, custom_domain: true },
@@ -132,11 +139,16 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
     { pattern: "doriface-staging.omo.dev", custom_domain: true },
   ]);
   for (const assets of [wrangler.assets, wrangler.env.staging.assets]) {
-    expect(assets).toEqual({ directory: "./dist", not_found_handling: "single-page-application" });
+    expect(assets).toEqual({
+      directory: "./dist",
+      binding: "ASSETS",
+      not_found_handling: "single-page-application",
+      run_worker_first: ["/healthz"],
+    });
   }
 });
 
-test("every page runs only this origin's scripts and connects only to this origin and the relay", async () => {
+test("every page runs only this origin's scripts and connects only to this origin, the relay and Soniox's real-time hosts", async () => {
   const headersFile = readFileSync(join(ROOT, "apps", "web", "public", "_headers"), "utf8");
   const policy = /^\/\*\n(?:  .*\n)*?  Content-Security-Policy: (.+)$/m.exec(headersFile)?.[1] ?? "";
   const directives = new Map(
@@ -153,6 +165,7 @@ test("every page runs only this origin's scripts and connects only to this origi
     "wss://relay-doriface.omo.dev",
     "wss://relay-doriface.omo.dev:8443",
     "wss://relay-doriface.omo.dev:2053",
+    "wss://*.soniox.com",
   ]);
   expect(directives.get("style-src")).toEqual(["'self'", `'sha256-${await baseUiScrollbarStyleHash()}'`]);
   expect(directives.get("img-src")).toEqual(["'self'"]);

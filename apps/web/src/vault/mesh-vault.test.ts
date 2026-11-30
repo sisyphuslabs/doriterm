@@ -22,8 +22,10 @@ async function device(replica: VaultReplica, members: () => readonly string[]) {
   const me = await testDevice();
   const base = contextOf(me, []);
   const deps: MeshVaultDeps = {
-    replicas: async () => [replica],
-    member: async () => ({ mesh: base.mesh, members: new Set(members()), removed: new Set<string>(), self: me.signer }),
+    scope: async () => ({
+      member: { mesh: base.mesh, members: new Set(members()), removed: new Set<string>(), self: me.signer },
+      replicas: async () => [replica],
+    }),
     key: async () => me.key,
     storage: memoryStore(),
     now: base.now,
@@ -51,20 +53,20 @@ describe("the Soniox entry through the mesh vault", () => {
     expect(SONIOX_ENTRY).toBe("soniox");
   });
 
-  test("with no connection the vault says why instead of loading forever", async () => {
+  test("with no connection the vault says it needs a machine, member or not (#3069)", async () => {
     const signPubs: string[] = [];
     const member = await device(machine(), () => signPubs);
     signPubs.push(member.me.signPub);
-    await member.vault.offline();
+    member.vault.offline();
     expect(member.vault.snapshot.phase).toBe("offline");
     const outsider = await device(machine(), () => []);
-    await outsider.vault.offline();
-    expect(outsider.vault.snapshot.phase).toBe("not-member");
+    outsider.vault.offline();
+    expect(outsider.vault.snapshot.phase).toBe("offline");
   });
 
-  test("a device outside the mesh cannot use the vault", async () => {
+  test("a connected device outside the mesh cannot use the vault and reads as joining, not as asked to join (#3069)", async () => {
     const outsider = await device(machine(), () => []);
     await outsider.vault.sync();
-    expect(outsider.vault.snapshot.phase).toBe("not-member");
+    expect(outsider.vault.snapshot.phase).toBe("joining");
   });
 });

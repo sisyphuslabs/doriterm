@@ -1,4 +1,4 @@
-import { encodeFrame, FrameKind, isJsonObject } from "@doriface/protocol";
+import { encodeFrame, FrameKind, isJsonObject, pathParts } from "@doriface/protocol";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 
@@ -78,8 +78,10 @@ function countRenders([frames, shownIn, waitForPaint = false]: readonly [
       if (marker !== undefined && !marked.has(marker)) {
         marked.add(marker);
         armed = true;
+        // What the marker is drawn as: itself, or with the suffix a spec set (`__markerSuffix`) when the name carries more.
+        const shown = `${marker}${String(Reflect.get(window, "__markerSuffix") ?? "")}`;
         const showsMarker = (): boolean =>
-          [...document.querySelectorAll(shownIn)].some((node) => node.textContent?.trim() === marker);
+          [...document.querySelectorAll(shownIn)].some((node) => node.textContent?.trim() === shown);
         const close = (left: number): void => {
           if (left > 0) return void requestAnimationFrame(() => close(left - 1));
           painted.push(showsMarker());
@@ -144,7 +146,12 @@ for (const type of ["foreground", "title"] as const) {
         cwd = data["cwd"];
     }
     expect(channels.size).toBe(1);
-    expect(cwd).toBeDefined();
+    if (cwd === undefined) throw new Error("no cwd event for the focused terminal");
+    // A program nobody named is shown as `program · folder` (#3056): the marker program in the terminal's own folder.
+    if (type === "foreground") {
+      const suffix = ` · ${pathParts(cwd).at(-1) ?? cwd}`;
+      await page.evaluate((text) => Reflect.set(window, "__markerSuffix", text), suffix);
+    }
     socket.holdFromHost('"method":"event"');
     // The roster's ten-second machine read draws the workspace again whether or not anything changed; one landing in a
     // frame this test counts would be charged to the event. It is not sent until the events are counted.

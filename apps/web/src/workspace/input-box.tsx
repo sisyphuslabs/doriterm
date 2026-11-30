@@ -1,5 +1,5 @@
-import { SendHorizontal } from "lucide-react";
-import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
+import { CornerDownLeft } from "lucide-react";
+import { type CSSProperties, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
 import { Button, cn } from "@doriface/ui";
 
 export interface InputBoxProps {
@@ -7,8 +7,13 @@ export interface InputBoxProps {
   readonly onSend: (text: string) => void;
   /** Whose draft the field shows: an unsent line is kept per terminal while the keyboard is down. */
   readonly draftKey: string;
-  /** Takes the focus as it mounts: the input card opens on a tap, and the keyboard rises for that tap's focus (#2778). */
-  readonly autoFocus?: boolean;
+  /**
+   * The field itself, for the card's toggle to focus inside its own tap: iOS raises the keyboard only for a focus made
+   * while the tap is handled, never for one made as the card mounts after it.
+   */
+  readonly fieldRef?: Ref<HTMLTextAreaElement>;
+  /** Drawn just before Enter, as the Herdr app's card holds its mic there. */
+  readonly accessory?: ReactNode;
   readonly className?: string;
   readonly style?: CSSProperties;
 }
@@ -16,17 +21,17 @@ export interface InputBoxProps {
 /** Unsent lines by terminal, kept for this page's life: closing the keyboard unmounts the field, not the draft. */
 const drafts = new Map<string, string>();
 
-/** The tallest the field grows as it wraps, about four lines; past that it scrolls. */
-const MAX_HEIGHT_PX = 112;
+/** The tallest the field grows as it wraps: five 22 px lines and its 11 px padding above and below; past that it scrolls. */
+const MAX_HEIGHT_PX = 5 * 22 + 22;
 
 /**
  * The phone's line into the terminal (#666): a text field takes what is typed, so the phone's own keyboard does the
  * input method, autocorrect and Hangul composition in a real field, and Send writes the line and presses Return. The
- * field sends nothing before Send, which is the difference from typing in the terminal itself; Enter only starts a new line. It wraps and grows, so
- * the whole line is in view while it is written (#949). On the phone it lives in the input card over the keys row, which
- * its toggle opens (#2778).
+ * field sends nothing before Send, which is the difference from typing in the terminal itself; Enter only starts a new
+ * line (#2766). It wraps and grows, so the whole draft is in view while it is written (#949). On the phone it lives in
+ * the input card over the keys row, which its toggle opens (#2778): one slim line with the mic and Send inline.
  */
-export function InputBox({ onSend, draftKey, autoFocus = false, className, style }: InputBoxProps) {
+export function InputBox({ onSend, draftKey, fieldRef, accessory, className, style }: InputBoxProps) {
   const [text, setTextState] = useState(() => drafts.get(draftKey) ?? "");
   const [focused, setFocused] = useState(false);
   const field = useRef<HTMLTextAreaElement | null>(null);
@@ -37,7 +42,7 @@ export function InputBox({ onSend, draftKey, autoFocus = false, className, style
     setTextState(next);
   };
   const active = focused || text !== "";
-  // The field in use is as tall as its wrapped text, up to MAX_HEIGHT_PX; an idle field keeps its pill height (h-11).
+  // The field in use is as tall as its wrapped text, up to MAX_HEIGHT_PX; an idle field keeps its one-line height.
   useLayoutEffect(() => {
     const element = field.current;
     if (element === null) return;
@@ -56,55 +61,76 @@ export function InputBox({ onSend, draftKey, autoFocus = false, className, style
       element.blur();
       element.focus();
     }
-    const line = element?.value ?? text;
-    if (line.trim() === "") return;
+    // Send ends the line once: line breaks left at the end of the field are not sent as Returns of their own, which would
+    // answer the next prompt (#2870).
+    const line = (element?.value ?? text).replace(/[\r\n]+$/, "");
+    // With nothing written Enter is still Enter: it presses Return alone, as the Herdr app's card does. A line of spaces is
+    // sent as written; a pager or a prompt reads them.
     onSend(line);
     setText("");
   };
-  // The field and Send keep the 0.5rem the phone chrome leaves between two pressable controls (the round buttons'
-  // slot), so a thumb at the field's end does not land on Send (#1506).
+  // One slim line, as a phone's message field: the pill holds the field, then the mic and Send inline at its end, so the
+  // card is one 44 px row over the keys until the text wraps. The icons sit on the last line as the field grows.
   return (
-    <div className={cn("flex items-end gap-2 px-1.5 py-1", className)} style={style}>
-      <textarea
-        ref={field}
-        rows={1}
-        autoFocus={autoFocus}
-        // Enter starts a new line, on the phone's keyboard and a hardware one; only Send sends (#2766).
-        enterKeyHint="enter"
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        value={text}
-        aria-label="Type into the terminal"
-        onChange={(event) => setText(event.target.value)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onCompositionStart={() => {
-          composing.current = true;
-        }}
-        onCompositionEnd={() => {
-          composing.current = false;
-        }}
+    <div className={cn("px-1.5 py-1", className)} style={style}>
+      <div
         className={cn(
-          "min-h-11 min-w-0 flex-1 resize-none border border-input bg-chrome/95 px-3.5 py-2.5 font-mono text-base leading-6 wrap-break-word whitespace-pre-wrap text-foreground",
-          "shadow-lg outline-none backdrop-blur-md placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
-          active ? "rounded-[1.375rem]" : "h-11 rounded-full",
+          // A ring, not a border, draws the pill's edge, so the 44 pt field and buttons make the whole row 44 pt tall.
+          "flex min-h-11 items-end bg-chrome/95 shadow-lg ring-1 ring-input backdrop-blur-md",
+          "focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-solid focus-within:outline-ring",
+          active ? "rounded-[1.375rem]" : "rounded-full",
         )}
-        placeholder="Type"
-      />
-      <Button
-        type="button"
-        variant="primary"
-        aria-label="Send"
-        disabled={text.trim() === ""}
-        // A press that moved focus to this button would put the phone's keyboard down mid-sentence.
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={send}
-        className="size-11 shrink-0 rounded-full p-0"
       >
-        <SendHorizontal aria-hidden className="size-5" />
-      </Button>
+        <textarea
+          ref={(node) => {
+            field.current = node;
+            if (typeof fieldRef === "function") return fieldRef(node);
+            if (fieldRef !== null && fieldRef !== undefined) fieldRef.current = node;
+            return undefined;
+          }}
+          rows={1}
+          // Enter starts a new line, on the phone's keyboard and a hardware one; only Send sends (#2766).
+          enterKeyHint="enter"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          value={text}
+          aria-label="Type into the terminal"
+          onChange={(event) => setText(event.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          // 11 px above and below the 22 px line make the idle field exactly 44 pt and one line, so no scrollbar shows (#2670).
+          className="h-11 min-w-0 flex-1 resize-none bg-transparent py-[11px] pl-3.5 font-mono text-base leading-[1.375rem] wrap-break-word whitespace-pre-wrap text-foreground outline-none placeholder:text-muted-foreground"
+          placeholder="Type"
+        />
+        {/* As Send: a press here keeps the field's focus, so the keyboard stays up and the card does not move under the
+            finger before the press ends (the mic's tap was lost to that move). Inline, the mic takes the small size. */}
+        <span
+          data-slot="input-actions"
+          className="flex shrink-0 items-center gap-2 [&_button]:size-11 [&_button]:min-w-11"
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {accessory}
+          <Button
+            type="button"
+            variant="primary"
+            aria-label="Send"
+            // A press that moved focus to this button would put the phone's keyboard down mid-sentence.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={send}
+            className="shrink-0 rounded-full p-0 [&_svg:not([data-slot=spinner])]:size-5"
+          >
+            <CornerDownLeft aria-hidden />
+          </Button>
+        </span>
+      </div>
     </div>
   );
 }

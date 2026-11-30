@@ -1,18 +1,15 @@
 import type { TerminalStream } from "@doriface/client";
+import { MOTION, reducedMotion as reduced } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useRef } from "react";
-import type { HostSize } from "./host-size.ts";
+import { fitGrid, type HostSize } from "./host-size.ts";
 import { fontPixels } from "../ghostty/values.ts";
 import { applyFontMetrics } from "./font-metrics.ts";
 import { pinchFontStore } from "./pinch-font-store.ts";
 import { showPinchReadout } from "./pinch-readout.ts";
 import { attachPinchZoom } from "./pinch-zoom.ts";
 
-/** DESIGN.md 6: the grid settles into its new size over --duration-settle on --ease-standard (motion-tokens.test.ts). */
-export const PINCH_SETTLE: KeyframeAnimationOptions = { duration: 120, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 const PREVIEW_PROPERTIES = ["--term-font-size", "--term-font-pixels"] as const;
-
-const reduced = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The grid `element` would fit at the size it now previews, from the cell its metrics were just measured at. */
 function fittedGrid(element: HTMLElement, pixels: number): { readonly cols: number; readonly rows: number } {
@@ -56,7 +53,7 @@ export function useTerminalPinch(
         frame = requestAnimationFrame(() => {
           clearPreview();
           applyFontMetrics(element);
-          wt.fit();
+          fitGrid(wt);
           host.size.release(host.stream.current);
         });
       });
@@ -78,7 +75,7 @@ export function useTerminalPinch(
       },
       commit: (next) => {
         void pinchFontStore.set(next);
-        if (!reduced()) element.animate([{ opacity: 0.85 }, { opacity: 1 }], PINCH_SETTLE);
+        if (!reduced()) element.animate([{ opacity: 0.85 }, { opacity: 1 }], MOTION.settle);
       },
       reset: () => {
         host.size.hold();

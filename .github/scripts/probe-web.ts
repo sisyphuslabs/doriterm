@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Probes a deployed web app (apps/web/wrangler.jsonc) against the build in apps/web/dist: the shell at / and at a client
- * route (/pair, the SPA fallback), the manifest's scope, the service worker and the caching headers. It retries while
- * the origin still serves something else, since a first deploy's custom domain takes a while to answer.
+ * route (/pair, the SPA fallback), the Worker's /healthz, the manifest's scope, the service worker and the caching
+ * headers. It retries while the origin still serves something else, since a first deploy's custom domain takes a while
+ * to answer.
  *
  * Usage: bun .github/scripts/probe-web.ts <origin> [attempts]
  */
@@ -42,6 +43,15 @@ function probes(index: string, worker: string, policy: string): readonly Probe[]
   return [
     { path: "/", navigate: true, check: shell },
     { path: "/pair", navigate: true, check: shell },
+    {
+      // #3043: the uptime check's liveness route, the Worker's own answer and never a page.
+      path: "/healthz",
+      check: (response, body) => {
+        if (header(response, "content-type") !== "application/json") return "not application/json";
+        if (header(response, "cache-control") !== "no-store") return "not no-store";
+        return body === '{"ok":true,"service":"doriface-web"}' ? undefined : "not the health answer";
+      },
+    },
     {
       path: "/manifest.webmanifest",
       check: (response, body) => {

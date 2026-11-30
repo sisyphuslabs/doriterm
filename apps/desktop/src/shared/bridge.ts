@@ -1,4 +1,5 @@
 import type { UpdateChannel, UpdateStatus } from "./update.ts";
+import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
 import type { PasteInviteAnswer } from "./paste-invite.ts";
 
@@ -8,6 +9,8 @@ export const Channel = {
   /** A link a terminal printed, opened in the system browser (http, https, mailto). */
   openLink: "doriface:open-link",
   startLocalHost: "doriface:start-local-host",
+  /** Renderer to main: end this computer's doriface-host; the page's next retry starts a new one (#2378). */
+  restartLocalHost: "doriface:restart-local-host",
   setWindowBackground: "doriface:set-window-background",
   closeWindow: "doriface:close-window",
   /** Renderer to main: whether Keep running in the background is on (#1500). */
@@ -226,9 +229,14 @@ export interface PairedDevice {
 export type PairOfferAnswer =
   | { readonly state: "pending"; readonly offer: PairOffer }
   | { readonly state: "paired"; readonly device: PairedDevice | null }
+  /** An agent redeemed an agent offer and waits for an owner's approval (#2939). */
+  | { readonly state: "approval" }
   | { readonly state: "expired" }
   | { readonly state: "none" }
   | { readonly state: "unavailable"; readonly reason: string };
+
+/** `open` replaces a pending offer, `open-agent` opens one whose device waits for approval, `state` reads it. */
+export type PairOfferRequest = "open" | "open-agent" | "state";
 
 /**
  * What `pairedDevices` answers: every device this computer has stored, or why this app cannot ask its host.
@@ -396,6 +404,8 @@ export interface DorifaceBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
   readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };
+  /** Browser panes; absent in a shell built before them. */
+  readonly browser?: BrowserBridge;
   readonly platform: DesktopPlatform;
   /** Opens an allowlisted https link in the system browser; resolves false when the link is refused. */
   openExternal(url: string): Promise<boolean>;
@@ -404,10 +414,15 @@ export interface DorifaceBridge {
   /** Starts (or reuses) doriface-host + hc on this machine; resolves with why it did not start otherwise. */
   startLocalHost(): Promise<LocalHostEndpoint | LocalHostStartFailed>;
   /**
+   * Ends this computer's doriface-host once it has exited: the page's link to it drops, and its retry starts a new host
+   * and reattaches (#515), so a host the mesh cannot reach gets a fresh uplink (#2378).
+   */
+  restartLocalHost(): Promise<void>;
+  /**
    * This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. Never throws; a host that
    * cannot answer is an `unavailable` answer.
    */
-  pairOffer(request: "open" | "state"): Promise<PairOfferAnswer>;
+  pairOffer(request: PairOfferRequest): Promise<PairOfferAnswer>;
   /** This computer's paired devices; revoking one from here closes its sessions on the host. */
   pairedDevices(): Promise<PairedDevicesAnswer>;
   revokeDevice(id: string): Promise<RevokeDeviceAnswer>;

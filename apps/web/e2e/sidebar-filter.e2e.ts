@@ -43,7 +43,8 @@ test("typing in the sidebar filter narrows spaces and agents by their labels, ke
       id: `spc-${name}`,
       name,
       folder: join(dir, name),
-      tabs: [{ id: `tb-${name}`, name, terminal: startIn(join(dir, name), `${name}-agent`) }],
+      // A one-pane tab's name is its terminal's name too (#3060): the tab is named as its agent, so the agent row reads it.
+      tabs: [{ id: `tb-${name}`, name: `${name}-agent`, terminal: startIn(join(dir, name), `${name}-agent`) }],
     })),
   );
   await page.goto("/");

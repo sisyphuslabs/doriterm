@@ -1,6 +1,7 @@
 import { useCanGoBack, useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect } from "react";
 import { useActionHandler } from "../keys/dispatcher.ts";
+import { stepTerminalFont } from "../workspace/use-app-actions.ts";
 
 /**
  * Whatever owns the keyboard while it is open: dialogs, menus, lists and a shortcut being recorded. Settings' own dialog
@@ -39,11 +40,16 @@ export function useSettingsClose(): () => void {
 }
 
 /**
- * Leaves Settings for the view it was opened from. Escape closes it unless a layer above or a focused text field takes
- * the key first. The keymap's settings toggle and close-tab shortcuts close it too; while a layer is open they are taken
- * and do nothing, so they neither close Settings under a dialog or recording nor fall through to the window.
+ * The keys Settings takes while it shows. Escape closes it unless a layer above or a focused text field takes the key
+ * first. The keymap's settings toggle and close-tab shortcuts close it too; while a layer is open they are taken and do
+ * nothing, so they neither close Settings under a dialog or recording nor fall through to the window. The text-size keys
+ * step the terminals' text size, which Settings shows under Appearance, rather than the browser's zoom, in a browser too
+ * (#859, #1162).
+ *
+ * The root holds these from the moment Settings shows, not the Settings screen: that screen is a chunk of its own, and
+ * while it loads the workspace under Settings already takes no keys, so a key pressed then would reach no one (#3101).
  */
-export function useCloseSettings(): () => void {
+export function useSettingsKeys(): void {
   const close = useSettingsClose();
 
   useEffect(() => {
@@ -63,5 +69,7 @@ export function useCloseSettings(): () => void {
     if (!layerOpen()) close();
     return true;
   });
-  return close;
+  useActionHandler("app", (action) =>
+    ["app.zoom_in", "app.zoom_out", "app.zoom_reset"].includes(action) ? stepTerminalFont(action) : false,
+  );
 }

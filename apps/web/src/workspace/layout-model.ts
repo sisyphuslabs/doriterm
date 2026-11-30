@@ -13,6 +13,8 @@ export interface LayoutPane {
   /** The terminal's address as this core names it (`build-box/t3`), or null for a herdr-app panel. */
   readonly address: string | null;
   readonly mod: string | null;
+  /** The panel's own state (`content.props`); null for a terminal. */
+  readonly props: JsonObject | null;
   /** The id its view is mounted under, when that is not `id` (see `keepMounts`). */
   readonly mount?: string;
 }
@@ -127,6 +129,10 @@ export function keepMounts(tabs: readonly LayoutTab[], mounts: Mounts, ids: Mach
 }
 
 export const TRANSIENT = "transient";
+
+/** Whether two panels show the same thing: the same file on the same machine, the same page, or the panel itself. */
+export const samePanelTarget = (a: JsonObject | null, b: JsonObject | undefined): boolean =>
+  ["path", "on", "url"].every((key) => (a?.[key] ?? null) === (b?.[key] ?? null));
 const LOOSE = "loose:";
 /** hc's permanent machine ids by the names the layouts give the machines now, both ways. */
 export function layoutIds(layouts: readonly MachineLayout[]): MachineIds {
@@ -162,6 +168,7 @@ function docTabs(layout: MachineLayout): LayoutTab[] {
       id: pane.id,
       address: pane.terminal === null ? null : qualify(pane.terminal, layout.machine),
       mod: pane.mod,
+      props: pane.props,
     })),
     readOnly: layout.readOnly,
     transient: false,
@@ -180,7 +187,7 @@ function looseTab(address: string, layouts: readonly MachineLayout[], ids: Machi
     name: "",
     root: { children: [terminalBlock(TRANSIENT, localOf(address))], id: "", type: "row" },
     pinned: false,
-    panes: [{ id: TRANSIENT, address, mod: null }],
+    panes: [{ id: TRANSIENT, address, mod: null, props: null }],
     // A machine with no layout here is offline; one whose layout takes edits (null) is not (#2721).
     readOnly: owner === undefined ? offlineReason() : owner.readOnly,
     transient: true,

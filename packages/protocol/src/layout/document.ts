@@ -211,6 +211,32 @@ export function moveTab(
   return { ...doc, spaces: spaces.with(at, { ...space, tabs: placed }) };
 }
 
+/**
+ * The document with tab `tabId` moved out of its space to the end of space `spaceId` of the same document (a pinned tab
+ * to the end of that space's pinned tabs, #1561), as a tab dropped on another space of its machine; the space it left
+ * goes when it has no tab left, as removeTab does. Null when the tab or the space is gone, or the tab is already there.
+ */
+export function moveTabToSpace(
+  doc: JsonObject,
+  tabId: string,
+  spaceId: string,
+  pins: ReadonlySet<string> = NO_PINS,
+): JsonObject | null {
+  const spaces = spacesOf(doc);
+  const from = spaces.findIndex((space) => tabsIn(space).some((tab) => text(tab["id"]) === tabId));
+  const to = spaces.findIndex((space) => text(space["id"]) === spaceId);
+  const source = spaces[from];
+  const target = spaces[to];
+  const moving = source === undefined ? undefined : tabsIn(source).find((tab) => text(tab["id"]) === tabId);
+  if (source === undefined || target === undefined || moving === undefined || from === to) return null;
+  const there = tabsIn(target);
+  const slot = pins.has(tabId) ? there.filter((tab) => pins.has(text(tab["id"]))).length : there.length;
+  const placed = spaces.with(to, { ...target, tabs: there.toSpliced(slot, 0, moving) });
+  const left = tabsIn(source).filter((tab) => tab !== moving);
+  const next = left.length === 0 ? placed.filter((_, at) => at !== from) : placed.with(from, { ...source, tabs: left });
+  return { ...doc, spaces: next };
+}
+
 /** The document without a tab; a space left with no tab goes too, as herdr-app's `remove_tab` does. */
 export function removeTab(doc: JsonObject, tabId: string): JsonObject | null {
   const spaces = spacesOf(doc);

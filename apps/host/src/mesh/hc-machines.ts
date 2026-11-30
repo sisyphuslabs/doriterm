@@ -1,11 +1,13 @@
 import { type ByteLink, HcConnection, LinkClosedError } from "@doriface/client";
 import type { Machine, MachineView } from "@doriface/protocol";
 import type { Subprocess } from "bun";
+import { type DocStore, docStoreOf } from "./status-doc.ts";
 
 /** The herdr-core calls the reconciler makes (`api.rs` `machine_*`). Failures throw `HcRpcError` with herdr's kind. */
 export interface HcMachines {
   list(): Promise<readonly MachineView[]>;
-  add(name: string, via: string): Promise<Machine>;
+  /** `temporary` marks it short-lived, as an attached machine shared from another member is when it is there (#2997). */
+  add(name: string, via: string, temporary?: boolean): Promise<Machine>;
   rm(name: string): Promise<void>;
   rename(name: string, newName: string): Promise<void>;
   /** Adds `machine` back as it was listed: its name, session and how it is reached (ssh target or via). */
@@ -20,7 +22,8 @@ export function hcMachines(connection: HcConnection): HcMachines {
   const options = { timeoutMs: CALL_TIMEOUT_MS };
   return {
     list: async () => (await connection.call("machine.list", {}, options)).machines,
-    add: (name, via) => connection.call("machine.add", { name, via }, options),
+    add: (name, via, temporary) =>
+      connection.call("machine.add", temporary === true ? { name, via, temporary } : { name, via }, options),
     rm: async (machine) => void (await connection.call("machine.rm", { machine }, options)),
     rename: async (machine, newName) =>
       void (await connection.call("machine.rename", { machine, new_name: newName }, options)),
@@ -42,7 +45,7 @@ export interface ChildByteLink extends ByteLink {
 /** A link that may be a child process (a test's link is not), so a stop that closing it did not end can kill it. */
 export type KillableLink = ByteLink & Partial<Pick<ChildByteLink, "pid" | "kill">>;
 
-/** A `hc connect` child's stdio as the client's ByteLink. */
+/** A child's stdio (a `hc connect`, or the reach to an attached machine) as the client's ByteLink. */
 class ChildLink implements ChildByteLink {
   readonly #child: Subprocess<"pipe", "pipe", "inherit">;
   readonly #data = new Set<(bytes: Uint8Array) => void>();
@@ -88,13 +91,15 @@ class ChildLink implements ChildByteLink {
     for await (const chunk of this.#child.stdout) for (const listener of this.#data) listener(chunk);
     this.#open = false;
     const status = await this.#child.exited;
-    const error = status === 0 ? undefined : new LinkClosedError(`hc connect exited with status ${status}`);
+    const error = status === 0 ? undefined : new LinkClosedError(`the child exited with status ${status}`);
     for (const listener of this.#close) listener(error);
   }
 }
 
 export interface HcControl {
   readonly machines: HcMachines;
+  /** The core's documents, its own and (with `on`) a connected machine's, over the same connection. */
+  readonly docs: DocStore;
   readonly coreId: string;
   /**
    * Ends this control's `hc connect` child and settles once it has exited: a launch stopped this way can start no core
@@ -135,16 +140,18 @@ export const openOnCore = (link: ByteLink, core: HcTarget, options: OpenHcContro
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
 
+/** A child process's stdin and stdout as a byte link; its stderr goes where this process's does. */
+export function spawnChildLink(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): ChildByteLink {
+  return new ChildLink(Bun.spawn([...argv], { stdin: "pipe", stdout: "pipe", stderr: "inherit", env }));
+}
+
 /** `hc connect` to a core as a byte link. */
 export function spawnHcLink(target: HcTarget): ChildByteLink {
   const session = target.session === undefined ? [] : ["--session", target.session];
-  const child = Bun.spawn([target.hc, "connect", ...session], {
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-    env: target.env ?? process.env,
-  });
-  return new ChildLink(child);
+  return spawnChildLink([target.hc, "connect", ...session], target.env);
 }
 
 /**
@@ -181,6 +188,7 @@ export async function openHcControl(target: HcTarget, options: OpenHcControlOpti
   }
   return {
     machines: hcMachines(connection),
+    docs: docStoreOf(connection),
     coreId: connection.hello.core.id,
     stop: async () => {
       connection.close();

@@ -12,6 +12,8 @@ export const CALLER_CHECK_MS = 250;
 export interface MeshBridgeOptions {
   readonly stateDir: string;
   readonly hostId: string;
+  /** The machine of this name attached to the member's core (#2997), reached through the member; absent, the member. */
+  readonly attached?: string | undefined;
   readonly input: AsyncIterable<Uint8Array>;
   readonly output: Output;
   readonly log: (line: string) => void;
@@ -56,7 +58,7 @@ type Requested = { readonly socket: Socket; readonly answer: Answer; readonly re
  * Connects to line.sock and reads the one-line answer; leftover bytes after it are the line's first bytes.
  * `callerGone` ends the request: a bridge whose caller is gone must not wait for an answer that may never come.
  */
-function request(path: string, hostId: string, callerGone: Promise<void>): Promise<Requested> {
+function request(path: string, line: object, callerGone: Promise<void>): Promise<Requested> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(path);
     let settled = false;
@@ -79,7 +81,7 @@ function request(path: string, hostId: string, callerGone: Promise<void>): Promi
         settle(() => reject(error));
       }
     };
-    socket.once("connect", () => socket.write(`${JSON.stringify({ v: 1, hostId })}\n`));
+    socket.once("connect", () => socket.write(`${JSON.stringify({ v: 1, ...line })}\n`));
     socket.on("data", onData);
     socket.once("error", (error) => settle(() => reject(error)));
     socket.once("close", () => settle(() => reject(new Error("the host closed line.sock before answering"))));
@@ -109,7 +111,9 @@ export async function meshBridge(options: MeshBridgeOptions): Promise<number> {
   try {
     let opened: Requested;
     try {
-      opened = await request(join(options.stateDir, LINE_SOCKET_NAME), options.hostId, caller.gone);
+      const { hostId, attached } = options;
+      const line = attached === undefined ? { hostId } : { hostId, attached };
+      opened = await request(join(options.stateDir, LINE_SOCKET_NAME), line, caller.gone);
     } catch (error) {
       options.log(notRunning(error) ? "doriface-host is not running" : `line.sock: ${String(error)}`);
       return CONNECTION_FAILED_EXIT;

@@ -321,11 +321,13 @@ test.describe("on a phone", () => {
     expect(button.height).toBeGreaterThanOrEqual(44);
 
     // A key from the key bar is typed input too: it goes back to the bottom.
-    await key(page, "Arrow keys").click();
     await key(page, "Return").click();
     await expect.poll(async () => (await measure(terminal)).max - (await measure(terminal)).scrollTop).toBeLessThan(5);
 
-    // With the arrow pad open over the keys bar, the button moves up above it, still tappable.
+    // With the arrow pad open over the keys bar, the button moves up above it, still tappable. The pad opens after
+    // Return: reaching Return scrolls the strip, and a scrolled strip closes the pad.
+    await key(page, "Arrow keys").click();
+    await expect(page.getByRole("group", { name: "Arrow keys" })).toBeVisible();
     await scrollTo(terminal, 0);
     await expect(jump(terminal)).toBeVisible();
     await expectApart(jump(terminal), page.getByRole("group", { name: "Arrow keys" }));
