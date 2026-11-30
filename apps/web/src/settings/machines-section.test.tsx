@@ -87,12 +87,12 @@ function OfflinePane({ view }: { readonly view: MachineView }) {
   );
 }
 
-test("an offline pane offers Remove beside Try again for a machine added by hand, and only Try again for a mesh member (#2456)", () => {
+test("an offline pane offers Remove beside Reconnect for a machine added by hand, and only Reconnect for a mesh member (#2456)", () => {
   const down: MachineView = { ...listed("0.1.20"), state: "unreachable", why: "(4404)" };
   const pane = renderToStaticMarkup(<OfflinePane view={down} />);
-  expect(pane).toContain("Try again");
+  expect(pane).toContain("Reconnect");
   expect(pane).toContain('aria-label="Remove box\u2026"');
   const meshPane = renderToStaticMarkup(<OfflinePane view={member(down)} />);
-  expect(meshPane).toContain("Try again");
+  expect(meshPane).toContain("Reconnect");
   expect(meshPane).not.toContain("Remove box");
 });
