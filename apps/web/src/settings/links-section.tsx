@@ -10,7 +10,10 @@ import {
 } from "../links/link-targets.ts";
 
 const KIND_TEXT: Readonly<Record<LinkKind, { readonly title: string; readonly description: string }>> = {
-  web: { title: "Web links", description: "http and https links a terminal prints, opened with Cmd or Ctrl and a click." },
+  web: {
+    title: "Web links",
+    description: "http and https links a terminal prints, opened with Cmd or Ctrl and a click.",
+  },
   email: { title: "Email addresses", description: "mailto links a terminal prints." },
 };
 

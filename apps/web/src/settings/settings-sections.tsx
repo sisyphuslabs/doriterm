@@ -1,4 +1,14 @@
-import { Bell, Keyboard, Link, Mic, MonitorSmartphone, Network, Palette, PanelBottom, SquareTerminal } from "lucide-react";
+import {
+  Bell,
+  Keyboard,
+  Link,
+  Mic,
+  MonitorSmartphone,
+  Network,
+  Palette,
+  PanelBottom,
+  SquareTerminal,
+} from "lucide-react";
 
 /**
  * Settings' sections in the order the navigation lists them, under the caption of their group (DESIGN.md (d), #2914):

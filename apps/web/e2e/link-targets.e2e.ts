@@ -12,7 +12,10 @@ const opened = (page: Page): Promise<string[]> =>
   page.evaluate(() => (Reflect.get(window, "__opened") as string[] | undefined) ?? []);
 
 async function linkPoint(terminal: Locator): Promise<{ x: number; y: number }> {
-  const row = terminal.locator(".term-row:not(.term-scrollback-row)").filter({ hasText: /^see https/ }).last();
+  const row = terminal
+    .locator(".term-row:not(.term-scrollback-row)")
+    .filter({ hasText: /^see https/ })
+    .last();
   await expect(row).toBeVisible({ timeout: 15_000 });
   const box = await row.boundingBox();
   const cell = await terminal.evaluate((element) =>

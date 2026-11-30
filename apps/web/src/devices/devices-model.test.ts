@@ -52,7 +52,11 @@ describe("machineRows", () => {
     view("laptop", "unreachable", { since_ms: NOW - 2 * HOUR }),
     view("odd", "rebooting"),
   ];
-  const spaces = [space("s1", undefined, ["t1", "t2"]), space("s2", undefined, ["t3"]), space("s3", "build-box", ["build-box/t1"])];
+  const spaces = [
+    space("s1", undefined, ["t1", "t2"]),
+    space("s2", undefined, ["t3"]),
+    space("s3", "build-box", ["build-box/t1"]),
+  ];
   const counts = machineCounts(spaces, (address) => address !== "t3");
   const rows = machineRows(entries, views, counts, NOW);
 
