@@ -178,7 +178,9 @@ export function PdfView({
           onQueryChange={setQuery}
           inputRef={findInput}
           scope="PDF"
-          result={query.trim() === "" ? null : { current: matches.length === 0 ? null : current + 1, total: matches.length }}
+          result={
+            query.trim() === "" ? null : { current: matches.length === 0 ? null : current + 1, total: matches.length }
+          }
           onNext={() => step(1)}
           onPrevious={() => step(-1)}
           onClose={() => {
