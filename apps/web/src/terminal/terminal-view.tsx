@@ -28,7 +28,8 @@ import {
 } from "./terminal-port.ts";
 import type { TerminalViewProps } from "./terminal-view-props.ts";
 import { Unopened } from "./unopened.tsx";
-import { JumpToBottom, TerminalScrollbar, useTerminalScroll } from "./terminal-scroll.tsx";
+import { JumpToBottom, TerminalScrollbar } from "./terminal-scroll.tsx";
+import { useTerminalScroll } from "./terminal-scroll-state.ts";
 import { QuietBusy } from "./quiet-busy.tsx";
 import { TerminalFind } from "./terminal-find.tsx";
 import { TerminalLinks } from "./terminal-links.tsx";

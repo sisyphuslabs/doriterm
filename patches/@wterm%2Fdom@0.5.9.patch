@@ -1023,7 +1023,7 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..3a01ecad025122dda73777de9027676f
      setOutputAnnouncements(enabled: boolean): void;
      /** Expose this terminal to in-page agents through WebMCP, or withdraw it. */
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b1e12580f 100644
+index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..6976368d57b88fc4b3899caf25d6b07bbb14baee 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,6 +13,8 @@ import { registerWebMCPTerminal, } from "./webmcp.js";
@@ -1119,15 +1119,17 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
              const atBottom = this._isScrolledToBottom();
              if (this._shouldScrollToBottom && atBottom) {
                  this._programmaticScrollTop = null;
-@@ -349,6 +382,8 @@ export class WTerm {
+@@ -349,7 +382,9 @@ export class WTerm {
              }
              this._programmaticScrollTop = null;
              this._shouldScrollToBottom = false;
+-            this._scheduleRender();
 +            this._awayHeld = false;
 +            this._scrolledAway = !atBottom;
-             this._scheduleRender();
++            this._scheduleRender(true);
          };
          this.element.addEventListener("scroll", this._onScroll, { passive: true });
+         this._onCopy = (event) => {
 @@ -418,8 +453,13 @@ export class WTerm {
                  maxImageHeight: this.maxImageHeight,
                  renderer: this._rendererOption,
@@ -1363,7 +1365,21 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
      }
      _syncText() {
          if (!this.renderer?.textStale || this._destroyed)
-@@ -1127,14 +1281,20 @@ export class WTerm {
+@@ -1062,7 +1216,12 @@ export class WTerm {
+         this.renderer.requestText();
+         this._doRender();
+     }
+-    _scheduleRender() {
++    _scheduleRender(scrollOnly = false) {
++        // Only a scroll leaves the input field where it is: it sits in the scrolled content's own coordinates, so a
++        // render a scroll asked for skips placing it. Placing it reads the layout the render has just written, which
++        // laid the page out once per frame of a touch scroll.
++        if (!scrollOnly)
++            this._inputMoves = true;
+         if (!this._canRender() ||
+             this._synchronizedOutputState === "held" ||
+             pendingRenders.has(this))
+@@ -1127,14 +1286,20 @@ export class WTerm {
              this._synchronizedOutputState = "idle";
              return false;
          }
@@ -1386,7 +1402,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
          }
          if (this._synchronizedOutputState !== "idle") {
              return this._synchronizedOutputState === "held";
-@@ -1144,9 +1304,10 @@ export class WTerm {
+@@ -1144,9 +1309,10 @@ export class WTerm {
          this._armSynchronizedOutputFallback(generation);
          return true;
      }
@@ -1398,7 +1414,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
          this._synchronizedOutputTimer = setTimeout(() => {
              if (this._synchronizedOutputState !== "held" ||
                  this._synchronizedOutputGeneration !== generation) {
-@@ -1157,7 +1318,7 @@ export class WTerm {
+@@ -1157,7 +1323,7 @@ export class WTerm {
              this._setupRendererIfNeeded();
              this._cancelScheduledRender();
              this._doRender();
@@ -1407,7 +1423,27 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1343,8 +1504,7 @@ export class WTerm {
+@@ -1196,6 +1362,7 @@ export class WTerm {
+         this._doRender();
+     }
+     _doRender() {
++        this._inputMoves = true;
+         this._cancelScheduledRender();
+         markSelectionChanged(this.element.ownerDocument);
+         const frame = this._readRender();
+@@ -1304,7 +1471,10 @@ export class WTerm {
+             !this._canRender() ||
+             this._synchronizedOutputState === "held")
+             return;
+-        this.input?.syncInputPosition();
++        if (this._inputMoves) {
++            this._inputMoves = false;
++            this.input?.syncInputPosition();
++        }
+         if (this._searchReveal) {
+             this._searchReveal = false;
+             const match = this._search.matches[this.getSearchState().activeIndex];
+@@ -1343,8 +1513,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -1417,7 +1453,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
              }
              catch (error) {
                  if (!hasError) {
-@@ -1576,14 +1736,16 @@ export class WTerm {
+@@ -1576,14 +1745,16 @@ export class WTerm {
          const height = this._visibleContentHeight(contentHeight);
          const newCols = Math.max(1, Math.floor(containerRect.width / charWidth));
          const newRows = Math.max(1, Math.floor(height / rowHeight));
@@ -1437,7 +1473,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
      }
      destroy() {
          this._destroyed = true;
-@@ -1604,6 +1766,8 @@ export class WTerm {
+@@ -1604,6 +1775,8 @@ export class WTerm {
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
          this.element.removeEventListener("mousedown", this._onTextNeeded, true);

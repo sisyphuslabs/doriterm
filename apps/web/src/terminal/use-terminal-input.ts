@@ -9,7 +9,7 @@ import { inputOrder } from "./input-order.ts";
 import { machineLines } from "./machine-lines.ts";
 import { pasteInto } from "./terminal-port.ts";
 import { putFiles, quotePaths } from "./paste-files.ts";
-import { scrollTerminal } from "./terminal-scroll.tsx";
+import { scrollTerminal } from "./terminal-scroll-state.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 
 export interface TerminalInputPath {
