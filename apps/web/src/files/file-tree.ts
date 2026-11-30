@@ -15,7 +15,13 @@ export interface TreeState {
 export const emptyTree = (): TreeState => ({ folders: new Map([["", { phase: "reading" }]]), open: new Set([""]) });
 
 export type TreeRow =
-  | { readonly kind: "entry"; readonly path: string; readonly depth: number; readonly entry: DirEntry; readonly open: boolean }
+  | {
+      readonly kind: "entry";
+      readonly path: string;
+      readonly depth: number;
+      readonly entry: DirEntry;
+      readonly open: boolean;
+    }
   | { readonly kind: "status"; readonly path: string; readonly depth: number; readonly read: FolderRead }
   | { readonly kind: "limited"; readonly path: string; readonly depth: number };
 
@@ -62,5 +68,7 @@ export function toggled(state: TreeState, path: string): TreeState {
   const open = new Set(state.open);
   if (open.delete(path)) return { ...state, open };
   open.add(path);
-  return state.folders.has(path) ? { ...state, open } : { open, folders: new Map(state.folders).set(path, { phase: "reading" }) };
+  return state.folders.has(path)
+    ? { ...state, open }
+    : { open, folders: new Map(state.folders).set(path, { phase: "reading" }) };
 }

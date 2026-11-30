@@ -4,12 +4,18 @@ import { emptyTree, toggled, treeRows, withFolder } from "./file-tree.ts";
 
 const read = (names: readonly string[], dirs: readonly string[] = [], limited = false) => ({
   phase: "read" as const,
-  entries: [...dirs.map((name) => ({ kind: "dir" as const, name })), ...names.map((name) => ({ kind: "file" as const, name }))],
+  entries: [
+    ...dirs.map((name) => ({ kind: "dir" as const, name })),
+    ...names.map((name) => ({ kind: "file" as const, name })),
+  ],
   limited,
 });
 
 const shape = (state: ReturnType<typeof emptyTree>) =>
-  treeRows(state).rows.map((row) => `${"  ".repeat(row.depth)}${row.kind === "entry" ? row.entry.name : row.kind === "status" ? row.read.phase : "more"}`);
+  treeRows(state).rows.map(
+    (row) =>
+      `${"  ".repeat(row.depth)}${row.kind === "entry" ? row.entry.name : row.kind === "status" ? row.read.phase : "more"}`,
+  );
 
 test("the root reads first, then shows its entries; an opened folder reads, then nests its entries", () => {
   let tree = emptyTree();

@@ -55,5 +55,5 @@ export function parseDirList(out: Uint8Array): DirList {
     if (tab === -1 || kind === undefined) continue;
     entries.push({ kind, name: record.slice(tab + 1) });
   }
-  return { entries: entries.sort(order).slice(0, FOLDER_LIMIT), limited: entries.length > FOLDER_LIMIT };
+  return { entries: entries.toSorted(order).slice(0, FOLDER_LIMIT), limited: entries.length > FOLDER_LIMIT };
 }
