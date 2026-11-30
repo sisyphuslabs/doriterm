@@ -51,6 +51,7 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
       };
       const version = Reflect.get(Object(call("doc.get", { name: "herdr-app" })), "version");
       call("doc.set", { name: "herdr-app", version: typeof version === "number" ? version : 0, value: doc });
+      await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 30_000 });
       await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
       const capture = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0]?.capturePage())?.toPNG().toString("base64"));
