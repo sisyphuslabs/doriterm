@@ -154,6 +154,7 @@ export function PdfView({
       <div
         ref={scroller}
         data-slot="viewer-pdf"
+        data-viewer-keys=""
         role="document"
         aria-label={`${path}, page ${page} of ${pages}`}
         tabIndex={0}

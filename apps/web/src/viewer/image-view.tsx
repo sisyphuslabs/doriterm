@@ -126,6 +126,7 @@ export function ImageView({
       <div
         ref={box}
         data-slot="viewer-image"
+        data-viewer-keys=""
         role="group"
         aria-label={`${fileName(path)} at ${percent(factor)}`}
         tabIndex={0}
