@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { VitePWA, type ManifestOptions } from "vite-plugin-pwa";
 import { night, resolveTheme } from "../../packages/ui/src/theme/index.ts";
 
@@ -59,6 +59,24 @@ const themeColor = {
   ],
 };
 
+/**
+ * /build.json names the version and the commit this build is: deploy-web.yml's gate reads it to deploy production only
+ * forward (.github/scripts/deploy-web-gate.ts), and its probe reads it back after a deploy. The commit is
+ * DORIFACE_BUILD_COMMIT, which the deploy sets; a build without it names none. It is not precached, so a new commit
+ * alone does not change sw.js.
+ */
+const buildInfo: Plugin = {
+  name: "doriface-build-info",
+  generateBundle() {
+    const commit = process.env["DORIFACE_BUILD_COMMIT"] || null;
+    this.emitFile({
+      type: "asset",
+      fileName: "build.json",
+      source: `${JSON.stringify({ version: buildVersion, commit })}\n`,
+    });
+  },
+};
+
 export default defineConfig({
   resolve: {
     // The page and its workers must configure Zod before typevault constructs any schemas.
@@ -67,6 +85,7 @@ export default defineConfig({
   plugins: [
     react(),
     themeColor,
+    buildInfo,
     tailwindcss(),
     VitePWA({
       // A new worker waits for Reload to update in Settings (src/sw.ts takes SKIP_WAITING from updateSW).
