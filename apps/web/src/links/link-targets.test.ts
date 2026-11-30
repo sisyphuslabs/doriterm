@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_TARGETS, LinkTargetStore, linkKind, reviveTargets, targetLabel } from "./link-targets.ts";
+import { DEFAULT_TARGETS, LinkTargetStore, linkKind, reviveTargets, targetLabel, targetsFor, usableTarget } from "./link-targets.ts";
 
 const memory = () => {
   const items = new Map<string, string>();
@@ -45,4 +45,13 @@ test("Open is named for where it goes: the system's browser in the desktop app, 
   expect(targetLabel("web", "open", false)).toBe("New tab");
   expect(targetLabel("email", "open", false)).toBe("Mail app");
   expect(targetLabel("email", "copy", false)).toBe("Copy address");
+});
+
+test("a browser pane is offered only for web links and only where panes exist; a stored pane choice elsewhere opens", () => {
+  expect(targetsFor("web", true)).toEqual(["open", "pane", "ask", "copy"]);
+  expect(targetsFor("web", false)).toEqual(["open", "ask", "copy"]);
+  expect(targetsFor("file", true)).toEqual(["open", "ask", "copy"]);
+  expect(usableTarget("web", "pane", false)).toBe("open");
+  expect(usableTarget("web", "pane", true)).toBe("pane");
+  expect(targetLabel("file", "open", false)).toBe("Viewer pane");
 });

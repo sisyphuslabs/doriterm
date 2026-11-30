@@ -7,8 +7,8 @@ import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
  */
 export type LinkKind = "web" | "email" | "file";
 
-/** Where a link of a kind goes: opened at once, a menu with Open and Copy, or copied. */
-export type LinkTarget = "open" | "ask" | "copy";
+/** Where a link of a kind goes: opened at once, in a browser pane (desktop app), a menu with Open and Copy, or copied. */
+export type LinkTarget = "open" | "pane" | "ask" | "copy";
 
 export type LinkTargets = Readonly<Record<LinkKind, LinkTarget>>;
 
@@ -17,7 +17,7 @@ export const DEFAULT_TARGETS: LinkTargets = { web: "open", email: "open", file: 
 
 export const LINK_KINDS: readonly LinkKind[] = ["web", "email", "file"];
 
-const TARGETS: ReadonlySet<string> = new Set(["open", "ask", "copy"]);
+const TARGETS: ReadonlySet<string> = new Set(["open", "pane", "ask", "copy"]);
 const isTarget = (value: unknown): value is LinkTarget => typeof value === "string" && TARGETS.has(value);
 
 /** The kind of an href that may open; null for any other (it never opens, whatever the setting). */
@@ -31,11 +31,21 @@ export function linkKind(href: string): LinkKind | null {
 /** What each choice is called where it runs: the desktop app hands links to the system, a browser opens a tab. */
 export function targetLabel(kind: LinkKind, target: LinkTarget, desktop: boolean): string {
   if (target === "ask") return "Ask";
+  if (target === "pane") return "Browser pane";
   if (target === "copy") return kind === "web" ? "Copy link" : kind === "email" ? "Copy address" : "Copy path";
   if (kind === "email") return "Mail app";
   if (kind === "file") return "Viewer pane";
   return desktop ? "System browser" : "New tab";
 }
+
+/** The choices a kind offers here: a browser pane only for web links, and only where panes exist (the desktop app). */
+export function targetsFor(kind: LinkKind, panes: boolean): readonly LinkTarget[] {
+  return kind === "web" && panes ? ["open", "pane", "ask", "copy"] : ["open", "ask", "copy"];
+}
+
+/** A stored choice this device cannot follow (a browser pane in a browser tab) falls back to opening at once. */
+export const usableTarget = (kind: LinkKind, target: LinkTarget, panes: boolean): LinkTarget =>
+  targetsFor(kind, panes).includes(target) ? target : "open";
 
 const KEY = "link-targets";
 

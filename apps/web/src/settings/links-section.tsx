@@ -1,9 +1,12 @@
 import { SegmentedControl, SettingRow } from "@doriface/ui";
+import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
 import {
   LINK_KINDS,
   linkTargetStore,
   targetLabel,
+  targetsFor,
+  usableTarget,
   useLinkTargets,
   type LinkKind,
   type LinkTarget,
@@ -21,8 +24,6 @@ const KIND_TEXT: Readonly<Record<LinkKind, { readonly title: string; readonly de
   },
 };
 
-const CHOICES: readonly LinkTarget[] = ["open", "ask", "copy"];
-
 /**
  * Where each kind of link opens on this device (#3091). A tap on a touch screen always asks, since a finger has no
  * modifier to tell opening a link from placing the cursor.
@@ -30,6 +31,7 @@ const CHOICES: readonly LinkTarget[] = ["open", "ask", "copy"];
 export function LinksSection() {
   const targets = useLinkTargets();
   const desktop = desktopBridge() !== null;
+  const panes = desktopBrowser() !== null;
   return (
     <>
       {LINK_KINDS.map((kind) => (
@@ -40,8 +42,8 @@ export function LinksSection() {
           control={
             <SegmentedControl<LinkTarget>
               label={`${KIND_TEXT[kind].title} open in`}
-              options={CHOICES.map((value) => ({ value, label: targetLabel(kind, value, desktop) }))}
-              value={targets[kind]}
+              options={targetsFor(kind, panes).map((value) => ({ value, label: targetLabel(kind, value, desktop) }))}
+              value={usableTarget(kind, targets[kind], panes)}
               onValueChange={(target) => linkTargetStore.set(kind, target)}
             />
           }

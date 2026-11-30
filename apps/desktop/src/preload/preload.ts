@@ -23,6 +23,7 @@ import {
 import { isUpdateChannel, isUpdateStatus } from "../shared/update.ts";
 import { isPasteInviteAnswer } from "../shared/paste-invite.ts";
 import { VaultChannel } from "../shared/vault.ts";
+import { BrowserChannel, isBrowserState, type BrowserBridge } from "../shared/browser.ts";
 
 const version = process.argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? "0.0.0";
 
@@ -61,8 +62,24 @@ const vaultKeyholder = {
   call: (request: unknown): Promise<unknown> => ipcRenderer.invoke(VaultChannel.keyholder, request),
 };
 
+/** Browser panes (#3091): a web page in a view the main process lays over the pane's box. */
+const browser: BrowserBridge = {
+  show: async (id, url, bounds) => void (await ipcRenderer.invoke(BrowserChannel.show, id, url, bounds)),
+  hide: async (id) => void (await ipcRenderer.invoke(BrowserChannel.hide, id)),
+  close: async (id) => void (await ipcRenderer.invoke(BrowserChannel.close, id)),
+  command: async (id, command) => void (await ipcRenderer.invoke(BrowserChannel.command, id, command)),
+  onState(listener) {
+    const take = (_event: unknown, state: unknown): void => {
+      if (isBrowserState(state)) listener(state);
+    };
+    ipcRenderer.on(BrowserChannel.state, take);
+    return () => void ipcRenderer.removeListener(BrowserChannel.state, take);
+  },
+};
+
 const bridge: DorifaceBridge = {
   ...dictation,
+  browser,
   vaultKeyholder,
   version,
   platform: parsePlatform(process.platform),

@@ -1,4 +1,4 @@
-import { isSameOrigin } from "../config/origin.ts";
+import { assertAppFrame } from "./app-frame.ts";
 import type { IpcSender } from "./ipc-handlers.ts";
 
 export interface VaultDeps {
@@ -12,11 +12,6 @@ export interface VaultDeps {
 
 export interface VaultHandlers {
   keyholder(event: IpcSender, request: unknown): Promise<unknown>;
-}
-
-function assertAppFrame(event: IpcSender, origin: string): void {
-  const url = event.senderFrame?.url ?? "";
-  if (!isSameOrigin(url, origin)) throw new Error(`refused IPC from ${url === "" ? "a detached frame" : url}`);
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { UpdateChannel, UpdateStatus } from "./update.ts";
+import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
 import type { PasteInviteAnswer } from "./paste-invite.ts";
 
@@ -403,6 +404,8 @@ export interface DorifaceBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
   readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };
+  /** Browser panes; absent in a shell built before them. */
+  readonly browser?: BrowserBridge;
   readonly platform: DesktopPlatform;
   /** Opens an allowlisted https link in the system browser; resolves false when the link is refused. */
   openExternal(url: string): Promise<boolean>;

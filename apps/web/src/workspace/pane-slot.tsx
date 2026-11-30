@@ -3,6 +3,8 @@ import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
 import { Button } from "@doriface/ui";
 import { DevicesHub } from "../devices/devices-hub.tsx";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
+import { BROWSER_MOD } from "../browser/browser-kind.ts";
+import { BrowserPane } from "../browser/browser-pane.tsx";
 import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
 import type { JsonObject } from "@doriface/protocol";
 import { memo, useCallback, useRef, type ReactNode } from "react";
@@ -20,6 +22,7 @@ export interface PaneActions {
   readonly zoom: (tab: string, pane: string) => void;
   readonly close: (address: string) => void;
   readonly closePanel: (tab: string, pane: string) => void;
+  readonly setPanelProps: (tab: string, pane: string, props: JsonObject) => void;
   readonly end: (address: string, end: TerminalEnd) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
@@ -92,6 +95,18 @@ function PaneSlot(props: PaneSlotProps) {
     );
   }
   if (mod === DEVICES_MOD) return <DevicesHub />;
+  const page = panel?.["url"];
+  if (mod === BROWSER_MOD && typeof page === "string") {
+    return (
+      <BrowserPane
+        id={`${tab}/${pane}`}
+        url={page}
+        shown={shown}
+        onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
+        onClose={() => actions.closePanel(tab, pane)}
+      />
+    );
+  }
   const viewer = mod === null ? null : viewerKindOfMod(mod);
   const path = panel?.["path"];
   if (viewer !== null && typeof path === "string") {

@@ -52,6 +52,9 @@ import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved 
 import { revealWhenReady } from "./window-reveal.ts";
 import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
+import { registerBrowserIpc } from "./ipc-browser.ts";
+import { BrowserViews } from "./browser-views.ts";
+import { BrowserChannel } from "../shared/browser.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
 const platform = parsePlatform(process.platform);
@@ -108,6 +111,9 @@ const backgroundFile = (): string => savedFile("run-in-background.json");
 
 const liveWindow = (): BrowserWindow | undefined =>
   mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined;
+
+/** The window's browser panes, laid over the page; each one's changes are told to the page. */
+const browserViews = new BrowserViews(liveWindow, (state) => liveWindow()?.webContents.send(BrowserChannel.state, state));
 
 /** The app has one window: brings it back when it exists and creates it, at `path`, only when it does not. */
 function showWindow(path = "/"): BrowserWindow {
@@ -198,7 +204,10 @@ function createWindow(path: string): BrowserWindow {
   };
   window.webContents.on("did-start-loading", dropForwards);
   window.webContents.on("render-process-gone", dropForwards);
+  // A page reload or crash drops the panes it drew; their views go with them.
+  window.webContents.on("did-start-loading", () => browserViews.closeAll());
   window.on("closed", () => {
+    browserViews.closeAll();
     dropForwards();
     if (mainWindow === window) mainWindow = undefined;
   });
@@ -264,6 +273,7 @@ function ready(): void {
       openSettings();
     };
   }
+  registerBrowserIpc(origin, browserViews);
   registerUpdateIpc({
     origin,
     status: () => updates?.status ?? null,

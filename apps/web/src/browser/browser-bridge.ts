@@ -1,0 +1,59 @@
+/** The desktop app's browser panes as the page uses them (apps/desktop/src/shared/browser.ts); null in a browser tab. */
+export interface PaneBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export type BrowserCommand =
+  | { readonly kind: "navigate"; readonly url: string }
+  | { readonly kind: "back" | "forward" | "reload" | "stop" };
+
+export interface PageState {
+  readonly id: string;
+  readonly url: string;
+  readonly title: string;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly loading: boolean;
+}
+
+export interface DesktopBrowser {
+  show(id: string, url: string, box: PaneBox): Promise<void>;
+  hide(id: string): Promise<void>;
+  close(id: string): Promise<void>;
+  command(id: string, command: BrowserCommand): Promise<void>;
+  onState(listener: (state: PageState) => void): () => void;
+}
+
+const METHODS = ["show", "hide", "close", "command", "onState"] as const;
+
+export function desktopBrowser(scope: object = globalThis): DesktopBrowser | null {
+  const bridge: unknown = Reflect.get(scope, "doriface");
+  const browser: unknown = typeof bridge === "object" && bridge !== null ? Reflect.get(bridge, "browser") : null;
+  if (typeof browser !== "object" || browser === null) return null;
+  if (!METHODS.every((name) => typeof Reflect.get(browser, name) === "function")) return null;
+  const call = (name: (typeof METHODS)[number], args: unknown[]): unknown =>
+    Reflect.apply(Reflect.get(browser, name), browser, args);
+  const done = async (name: (typeof METHODS)[number], args: unknown[]): Promise<void> => void (await call(name, args));
+  return {
+    show: (id, url, box) => done("show", [id, url, box]),
+    hide: (id) => done("hide", [id]),
+    close: (id) => done("close", [id]),
+    command: (id, command) => done("command", [id, command]),
+    onState: (listener) => {
+      const stop = call("onState", [listener]);
+      return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : () => {};
+    },
+  };
+}
+
+/** What a typed address opens: a URL as given when it is http(s), else https:// in front of it. */
+export function addressToUrl(typed: string): string | null {
+  const text = typed.trim();
+  if (text === "") return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `${/^(localhost|127\.|\[::1\])/.test(text) ? "http" : "https"}://${text}`;
+  const url = URL.parse(withScheme);
+  return url !== null && (url.protocol === "http:" || url.protocol === "https:") ? url.href : null;
+}

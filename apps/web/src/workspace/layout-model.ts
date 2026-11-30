@@ -130,9 +130,9 @@ export function keepMounts(tabs: readonly LayoutTab[], mounts: Mounts, ids: Mach
 
 export const TRANSIENT = "transient";
 
-/** Whether two panels show the same thing: the same file on the same machine, or (with no path) the panel itself. */
+/** Whether two panels show the same thing: the same file on the same machine, the same page, or the panel itself. */
 export const samePanelTarget = (a: JsonObject | null, b: JsonObject | undefined): boolean =>
-  (a?.["path"] ?? null) === (b?.["path"] ?? null) && (a?.["on"] ?? null) === (b?.["on"] ?? null);
+  ["path", "on", "url"].every((key) => (a?.[key] ?? null) === (b?.[key] ?? null));
 const LOOSE = "loose:";
 /** hc's permanent machine ids by the names the layouts give the machines now, both ways. */
 export function layoutIds(layouts: readonly MachineLayout[]): MachineIds {

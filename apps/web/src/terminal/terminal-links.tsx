@@ -3,7 +3,8 @@ import type { WTerm } from "@wterm/react";
 import { Copy, ExternalLink, FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
-import { linkKind, linkTargetStore } from "../links/link-targets.ts";
+import { desktopBrowser } from "../browser/browser-bridge.ts";
+import { linkKind, linkTargetStore, usableTarget } from "../links/link-targets.ts";
 import { machineOf } from "../workspace/model.ts";
 import { useMachinesContext } from "../workspace/use-machines.ts";
 import { isBrowsing } from "./browse-mode.ts";
@@ -72,7 +73,7 @@ interface Offer {
  * opening. Plain clicks, selection and mouse reporting to the program are untouched.
  */
 export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly address: string }) {
-  const { openFile } = useMachinesContext();
+  const { openFile, openUrl } = useMachinesContext();
   const machine = machineOf(address) ?? null;
   const [hover, setHover] = useState<Hover | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -93,8 +94,9 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
     const open = (link: TerminalLink, x: number, y: number): void => {
       const kind =
         link.path !== undefined ? "file" : link.href === null || showsOtherTarget(link) ? null : linkKind(link.href);
-      const target = kind === null ? "ask" : linkTargetStore.targets[kind];
-      if (target === "open" && link.path !== undefined) openFile(link.path, machine);
+      const target = kind === null ? "ask" : usableTarget(kind, linkTargetStore.targets[kind], desktopBrowser() !== null);
+      if (target === "pane" && link.href !== null) openUrl(link.href);
+      else if (target === "open" && link.path !== undefined) openFile(link.path, machine);
       else if (target === "open" && link.href !== null) openTerminalLink(link.href);
       else if (target === "copy") void navigator.clipboard?.writeText(link.target).catch(() => undefined);
       else setOffer({ link, x, y });
@@ -154,7 +156,7 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
       window.removeEventListener("keyup", onKey);
       element.classList.remove("term-link-hover");
     };
-  }, [wt, openFile, machine]);
+  }, [wt, openFile, openUrl, machine]);
 
   const link = offer?.link;
   const close = (): void => {

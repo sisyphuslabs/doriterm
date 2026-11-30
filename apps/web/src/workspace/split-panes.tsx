@@ -112,6 +112,7 @@ function usePaneActions(props: SplitPanesProps): PaneActions {
     },
     close: (address) => latest.current.onClose(address),
     closePanel: (tab, pane) => void latest.current.layout.closePanel(tab, pane),
+    setPanelProps: (tab, pane, props) => void latest.current.layout.setPanelProps(tab, pane, props),
     end: (address, end) => latest.current.onEnd(address, end),
     ended: (address, pid) => latest.current.onEnded(address, pid),
   }));

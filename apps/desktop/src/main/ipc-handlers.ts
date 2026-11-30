@@ -1,7 +1,6 @@
 import { allowedExternal } from "../config/external.ts";
 import { terminalLinkTarget } from "../config/terminal-link.ts";
 import { isHexColour } from "../config/window.ts";
-import { isSameOrigin } from "../config/origin.ts";
 import { HcInstallError, type HcInstalled } from "@doriface/host/hc-install";
 import { parseNoticeContext } from "@doriface/protocol";
 import {
@@ -25,6 +24,7 @@ import {
 } from "../shared/bridge.ts";
 import type { DictationHost, DictationOwner } from "./dictation.ts";
 import type { PasteInviteAnswer } from "../shared/paste-invite.ts";
+import { assertAppFrame } from "./app-frame.ts";
 import { LocalHostStartError } from "./local-host.ts";
 import { pasteInvite, type PasteInviteDeps } from "./paste-invite.ts";
 import { SHELL_MENU_ACTIONS } from "./shell-menu.ts";
@@ -155,11 +155,6 @@ function menuKeys(candidate: unknown): Map<string, string> | undefined {
       keys.set(action, trigger);
   }
   return keys;
-}
-
-function assertAppFrame(event: IpcSender, origin: string): void {
-  const url = event.senderFrame?.url ?? "";
-  if (!isSameOrigin(url, origin)) throw new Error(`refused IPC from ${url === "" ? "a detached frame" : url}`);
 }
 
 /** Every handler refuses senders outside the app origin before doing anything. */

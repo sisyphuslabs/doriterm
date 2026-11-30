@@ -12,6 +12,7 @@ import { stillClosing } from "./close-set.ts";
 import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dialog.tsx";
 import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
+import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
 import { DesktopShell } from "./desktop-shell.tsx";
@@ -341,6 +342,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     setAdding(true);
   }, []);
   const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
+  const openUrl = useStableCallback((url: string) => void layout.openPanel(BROWSER_MOD, new URL(url).host, { url }));
   const openFile = useStableCallback(
     (path: string, on: string | null) =>
       void layout.openPanel(VIEWER_MODS[viewerKind(path)], fileName(path), on === null ? { path } : { path, on }),
@@ -374,6 +376,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       openConnect,
       openDevices,
       openFile,
+      openUrl,
       views,
       retry,
       remove,
@@ -391,6 +394,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       openConnect,
       openDevices,
       openFile,
+      openUrl,
       views,
       retry,
       remove,
