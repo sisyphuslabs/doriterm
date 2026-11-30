@@ -126,8 +126,8 @@ export function ImageView({
       <div
         ref={box}
         data-slot="viewer-image"
-        role="img"
-        aria-label={`${fileName(path)}, ${percent(factor)}`}
+        role="group"
+        aria-label={`${fileName(path)} at ${percent(factor)}`}
         tabIndex={0}
         onKeyDown={onKeyDown}
         onWheel={onWheel}
@@ -140,7 +140,7 @@ export function ImageView({
       >
         <img
           src={url}
-          alt=""
+          alt={fileName(path)}
           draggable={false}
           onLoad={(event) =>
             setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })

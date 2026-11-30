@@ -71,3 +71,62 @@ test("a viewer of a file that is gone says so and offers Retry (#3091)", async (
   await expect(viewer).toContainText("no such file or folder", { timeout: 15_000 });
   await expect(viewer.getByRole("button", { name: "Retry" })).toBeVisible();
 });
+
+function twoPagePdf(): Buffer {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>",
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, index) => {
+    offsets.push(body.length);
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) body += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, "latin1");
+}
+
+test("the image viewer shows Fit and the zoom, and Cmd/Ctrl+= zooms in (screen 5)", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
+  writeFileSync(join(dir, "dot.png"), PNG);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type(`echo 'Z ${dir}/dot.png'`);
+  await page.keyboard.press("Enter");
+  await ctrlClickRow(page, terminal, /^Z \//, 4);
+  const viewer = page.getByRole("region", { name: "dot.png viewer" });
+  await expect(viewer.getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
+  await expect(viewer.locator('[data-slot="viewer-meta"]')).toHaveText("1 × 1 · 68 B");
+  await viewer.locator('[data-slot="viewer-image"]').focus();
+  const mod = (await commandModifier(page)) === "super" ? "Meta" : "Control";
+  await page.keyboard.press(`${mod}+=`);
+  await expect(viewer.getByRole("button", { name: /^Zoom 125%/ })).toBeVisible();
+  await expect(viewer.getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ page }) => {
+  const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
+  writeFileSync(join(dir, "spec.pdf"), twoPagePdf());
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type(`echo 'P ${dir}/spec.pdf'`);
+  await page.keyboard.press("Enter");
+  await ctrlClickRow(page, terminal, /^P \//, 4);
+  const viewer = page.getByRole("region", { name: "spec.pdf viewer" });
+  const meta = viewer.locator('[data-slot="viewer-meta"]');
+  await expect(meta).toHaveText("Page 1 of 2", { timeout: 15_000 });
+  await viewer.locator('[data-slot="viewer-pdf"]').focus();
+  await page.keyboard.press("PageDown");
+  await expect(meta).toHaveText("Page 2 of 2");
+  await expect(viewer.getByRole("button", { name: "Next page" })).toBeDisabled();
+});
