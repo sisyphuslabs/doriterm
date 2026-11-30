@@ -13,8 +13,8 @@ interface Renaming {
 /**
  * A tab's Rename question: `open` asks for tab `key`'s name, and `dialog` is the question while one is open. A tab whose
  * layout takes no edits is asked with Rename disabled and why, and Rename comes back by itself (#2455): never offered,
- * then refused after the press. A tab of one terminal is that terminal: its name is the terminal's rename label, the
- * one the session's Rename writes and herdr-app reads, written beside the tab's own name so both say the same.
+ * then refused after the press. A tab of one terminal is that terminal: `renameTerminal` writes its rename label and
+ * the tab's own name together (renameTerminalAndTab), as the session's Rename does, so every surface says the same.
  */
 export function useTabRename(
   layout: Pick<Layout, "tabs" | "renameTab">,
@@ -28,13 +28,9 @@ export function useTabRename(
     const panes = layout.tabs.find((tab) => tab.key === key)?.panes ?? [];
     return panes.length === 1 ? (panes[0]?.address ?? null) : null;
   };
-  const write = async (key: string, name: string): Promise<void> => {
+  const write = (key: string, name: string): Promise<void> => {
     const sole = soleOf(key);
-    if (sole === null) return renameTab(key, name);
-    // The tab keeps the name too: herdr-app's strip reads a renamed bare shell's tab by its own name, not its label.
-    await renameTerminal(sole, name);
-    // A tab in no document yet has no name of its own to keep: its terminal's label is the whole rename.
-    if (layout.tabs.find((tab) => tab.key === key)?.transient !== true) await renameTab(key, name);
+    return sole === null ? renameTab(key, name) : renameTerminal(sole, name);
   };
   const submit = (key: string, name: string): void => {
     setRenaming({ key, busy: true, error: null });

@@ -16,9 +16,9 @@ import type { Session } from "./attention.ts";
 import { type GitFactsOf, shownGit } from "./git-facts.ts";
 import { TITLE_LABEL } from "./session-actions.ts";
 import { tabShape, type TabShape } from "./tab-shape.ts";
-import { isHandle, terminalTitle } from "./display-name.ts";
+import { isHandle, tabName, terminalTitle } from "./display-name.ts";
 
-export { isHandle, terminalTitle };
+export { isHandle, tabName, terminalTitle };
 
 /** The workspace's session is the one `attention.ts` reads, with this client's `offline` and `seen` marks on it. */
 export type { Session };
@@ -103,7 +103,8 @@ export function tabTitle(name: string, position: number, agent?: Terminal, pane?
  */
 export function tabTitleKey(terminal: Session): string {
   if (programKind(terminal) === "agent") return `agent:${terminalTitle(terminal)}`;
-  return laneName(terminal) ?? "";
+  // A bare shell's rename names its one-pane tab (tabName), so a rename made elsewhere redraws the strip too.
+  return laneName(terminal) ?? terminal.labels[TITLE_LABEL] ?? "";
 }
 
 /** The name a pane started with a command was given (`hc run --name X -- cmd`, a lane's); none for a bare shell. */
@@ -228,7 +229,6 @@ export function layoutSpaces(
     const tabs = tabsOf(doc, source.pins);
     return docSpaces(doc).map((space) => {
       const own = tabs.filter((tab) => tab.space === space.id);
-      const tabNames = own.map((tab) => tab.name);
       const tabPins = own.map((tab) => tab.pinned);
       const tabPanes = own.map((tab) =>
         panesOf(tab.root).flatMap((pane) =>
@@ -237,6 +237,10 @@ export function layoutSpaces(
             : [source.machine === null ? pane.terminal : `${source.machine}/${pane.terminal}`],
         ),
       );
+      const tabNames = own.map((tab, at) => {
+        const panes = tabPanes[at] ?? [];
+        return tabName(tab.name, panes.length === 1 ? byAddress.get(panes[0] ?? "") : undefined);
+      });
       const tabShapes = own.map((tab) =>
         tabShape(tab.root, (terminal) => (source.machine === null ? terminal : `${source.machine}/${terminal}`)),
       );

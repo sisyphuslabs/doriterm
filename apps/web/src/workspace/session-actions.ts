@@ -7,6 +7,7 @@ import {
   type TerminalLabelParams,
   type TerminalRmParams,
 } from "@doriface/protocol";
+import type { Layout } from "./use-layout.ts";
 
 /**
  * The label a renamed session carries; terminalTitle reads it before hc's name and the program's title. herdr-app's
@@ -33,6 +34,22 @@ export function sessionCalls(connection: HcConnection): SessionCalls {
 /** Names a session for every client: a label on the terminal, or no label when the name is cleared. */
 export async function renameSession(calls: SessionCalls, address: string, name: string): Promise<void> {
   await calls.label({ terminal: address, labels: { [TITLE_LABEL]: name.trim() } });
+}
+
+/**
+ * Renames a terminal for every client and, when one tab shows only it, that tab too: the same name in this app's strip,
+ * herdr-app's (which reads a tab by its own name) and every client that reads the label. A tab in no document yet has no
+ * name of its own to keep.
+ */
+export async function renameTerminalAndTab(
+  calls: SessionCalls,
+  layout: Pick<Layout, "tabs" | "renameTab">,
+  address: string,
+  name: string,
+): Promise<void> {
+  await renameSession(calls, address, name);
+  const tab = layout.tabs.find((each) => each.panes.length === 1 && each.panes[0]?.address === address);
+  if (tab !== undefined && !tab.transient) await layout.renameTab(tab.key, name.trim());
 }
 
 /**

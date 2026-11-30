@@ -5,6 +5,7 @@ import {
   liveTabs,
   runsProgram,
   tabPosition,
+  tabName,
   tabTitle,
   phoneTabTitle,
   terminalTitle,
@@ -270,6 +271,20 @@ describe("tabTitle", () => {
     expect(tabTitle("", 3, undefined, terminal({ title: "lo@box: ~/w", argv: ["zsh"] }))).toBe("4");
     expect(tabTitle("", 0)).toBe("1");
     expect(tabTitle("", 8)).toBe("9");
+  });
+});
+
+describe("tabName", () => {
+  test("a one-pane tab goes by its terminal's rename, made on any client, before the name saved in the layout", () => {
+    expect(tabName("old", terminal({ labels: { "herdr.name": "renamed elsewhere" } }))).toBe("renamed elsewhere");
+    expect(tabName("", terminal({ labels: { "herdr.name": "deploy" } }))).toBe("deploy");
+  });
+
+  test("no rename, an empty one or an internal handle leaves the saved name; a split tab has no sole terminal", () => {
+    expect(tabName("old", terminal({}))).toBe("old");
+    expect(tabName("old", terminal({ labels: { "herdr.name": "" } }))).toBe("old");
+    expect(tabName("old", terminal({ labels: { "herdr.name": "restored-t3" } }))).toBe("old");
+    expect(tabName("old", undefined)).toBe("old");
   });
 });
 

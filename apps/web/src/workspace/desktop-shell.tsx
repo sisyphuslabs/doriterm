@@ -21,7 +21,7 @@ import { useTabRename } from "./tab-rename.tsx";
 import { useRenameMigration } from "./rename-migration.ts";
 import { DesktopStatusBar } from "./desktop-status-bar.tsx";
 import { SessionMenu } from "./session-menu.tsx";
-import { renameSession, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
+import { renameSession, renameTerminalAndTab, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
 import { Sidebar } from "./sidebar.tsx";
 import { useSidebarSlide } from "./use-sidebar-slide.ts";
 import { SidebarDrawer } from "./sidebar-drawer.tsx";
@@ -175,7 +175,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const tabRename = useTabRename(
     layout,
     tabList,
-    renameTerminal,
+    (address, name) => renameTerminalAndTab(sessionCalls(connection), layout, address, name),
     (address) => terminals.find((terminal) => terminal.address === address)?.labels[TITLE_LABEL] ?? "",
   );
   useAppActions({
