@@ -70,7 +70,8 @@ export interface VaultMember {
 }
 
 export interface MeshVaultSnapshot {
-  readonly phase: "loading" | "not-member" | "offline" | "ready" | "failed";
+  /** `joining`: connected, while this device is not (yet) in the selected machine's mesh (`admission.ts` says why). */
+  readonly phase: "loading" | "joining" | "offline" | "ready" | "failed";
   readonly message?: string;
   readonly soniox: SonioxView;
   readonly members: readonly VaultMember[];
@@ -148,10 +149,12 @@ export class MeshVault {
     return this.#round(async (doc, ctx) => maintain(doc, ctx));
   }
 
-  /** With no connection: says whether this device is a member that only needs a machine, or not one at all. */
-  async offline(): Promise<void> {
-    const scoped = await this.#context().catch(() => undefined);
-    this.#set({ ...INITIAL, phase: scoped === undefined ? "not-member" : "offline" });
+  /**
+   * With no connection the vault needs a machine, member or not: a paired device becomes a member on its next
+   * connection (#3069), so it is never told to join a mesh.
+   */
+  offline(): void {
+    this.#set({ ...INITIAL, phase: "offline" });
   }
 
   /** Encrypts the Soniox entry on this device and writes it to every reachable machine; the key never leaves in clear. */
@@ -199,7 +202,7 @@ export class MeshVault {
   async #round(step: (doc: VaultDoc, ctx: VaultContext) => Promise<VaultDoc>, rethrow = false): Promise<void> {
     try {
       const scoped = await this.#context();
-      if (scoped === undefined) return this.#set({ ...INITIAL, phase: "not-member" });
+      if (scoped === undefined) return this.#set({ ...INITIAL, phase: "joining" });
       const { ctx, scope } = scoped;
       const { doc } = await syncVault(await scope.replicas(), (merged) => step(merged, ctx), ctx.mesh);
       this.#doc = doc;

@@ -16,6 +16,7 @@ import type { PairingSlots } from "../pairing-slots.ts";
 import type { MeshStore, OwnCard } from "../state/mesh.ts";
 import type { PendingPairing } from "../state/pairing.ts";
 import { type HcCore, type HcCoreOptions, hcCoreReader } from "./hc-core.ts";
+import { NOT_ASKED, type Readiness } from "./format-readiness.ts";
 import { serveJoin } from "./invite.ts";
 import { joinMesh } from "./join-dial.ts";
 import { INVITER_EXPECTS, MeshLines } from "./lines.ts";
@@ -39,7 +40,7 @@ export interface HostMeshOptions {
   /** The plan this host runs under: a join is refused while the mesh already fills the plan's `machines` limit. */
   readonly policy: PlanPolicy;
   /** Whether every member reads the format a client admission is written in; see `MeshHooks.formatReady`. */
-  readonly formatReady?: ((records?: readonly Signed[], view?: View) => boolean) | undefined;
+  readonly formatReady?: ((records?: readonly Signed[], view?: View) => Readiness) | undefined;
   readonly hc: HcCoreOptions;
   readonly relay: {
     readonly url: string | undefined;
@@ -141,7 +142,7 @@ export class HostMesh {
       floor,
       log,
       devices: new DeviceStore(stateDir),
-      formatReady: (records, view) => this.#options.formatReady?.(records, view) === true,
+      formatReady: (records, view) => this.#options.formatReady?.(records, view) ?? NOT_ASKED,
       changed: this.#options.changed,
       resume: (lines, key, nonce) => this.#resume(lines, key, nonce),
     };

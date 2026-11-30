@@ -14,7 +14,15 @@ import { withPassRetry } from "../relay/pass-retry.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import { type Clock, monotonicClock, type Random } from "./clock.ts";
-import { CLIENT_ADMISSION_FORMAT, formatReadiness } from "./format-readiness.ts";
+import { join } from "node:path";
+import { FORMATS_FILE, FormatAnswers } from "./format-answers.ts";
+import {
+  CLIENT_ADMISSION_FORMAT,
+  formatReadiness,
+  provenByAdmissions,
+  READY,
+  type Readiness,
+} from "./format-readiness.ts";
 import type { Gossip } from "./gossip.ts";
 import type { HcTarget } from "./hc-machines.ts";
 import { type HostRuntime, startHostRuntime } from "./host-runtime.ts";
@@ -61,6 +69,7 @@ export interface HostSyncOptions {
 export class HostSync {
   readonly #options: HostSyncOptions;
   readonly #seen = new Set<string>();
+  readonly #formats: FormatAnswers;
   #droppedAt: number | undefined;
   #running: HostRuntime | undefined;
   #stopped = false;
@@ -68,6 +77,7 @@ export class HostSync {
 
   constructor(options: HostSyncOptions) {
     this.#options = options;
+    this.#formats = new FormatAnswers({ path: join(options.stateDir, FORMATS_FILE), log: options.log });
     this.#stopPasses = options.relay.proofs?.onPass(() => this.#running?.runtime.policy.passRenewed()) ?? (() => {});
   }
 
@@ -89,24 +99,34 @@ export class HostSync {
   }
 
   /**
-   * Whether every machine in this host's mesh, itself aside, has answered that it reads the format a client admission
-   * is written in (design of #942). The roster decides it, not whether gossip happens to run: a host that founds its
-   * mesh to admit its first member has a roster of one, and no member is in it to be held back (#1415). An admission
-   * passes the records it is written over, so a machine admitted on this host since gossip's last view is in the roster
-   * it checks (#1436); the answers still come from gossip. The transaction that writes the admission hands in the view it
-   * already holds, so the records are not evaluated again inside the lock (#2263).
+   * Whether every machine in this host's mesh, itself aside, is known to read the format a client admission is written
+   * in (design of #942), and which machines are not. The roster decides who counts, not whether gossip happens to run:
+   * a host that founds its mesh to admit its first member has a roster of one, and no member is in it to be held back
+   * (#1415). An admission passes the records it is written over, so a machine admitted on this host since gossip's last
+   * view is in the roster it checks (#1436); the transaction hands in the view it already holds, so the records are not
+   * evaluated again inside the lock (#2263). A machine is known to read it when its last answer, kept across restarts,
+   * says so, or when it admitted a client itself and has not answered otherwise since (#3069).
    */
-  formatReady(records?: readonly Signed[], view?: View): boolean {
-    const gossip = this.gossip;
+  formatReady(records?: readonly Signed[], view?: View): Readiness {
     const roster =
       records !== undefined
         ? meshViewOf(records, view ?? viewOf(records))
-        : (gossip?.view ?? new StoredMesh(this.#options.mesh).view());
+        : (this.gossip?.view ?? new StoredMesh(this.#options.mesh).view());
     const self = base64urlEncode(this.#options.identity.sign.publicKey);
-    const members = machinesOf(roster)
-      .map((member) => member.signPub)
-      .filter((signPub) => signPub !== self);
-    return formatReadiness(members, gossip?.formatAnswers() ?? [], CLIENT_ADMISSION_FORMAT).kind === "ready";
+    const machines = machinesOf(roster).filter((member) => member.signPub !== self);
+    const answers = this.#formats.all();
+    const known = [...answers, ...provenByAdmissions(roster.members, answers)];
+    const readiness = formatReadiness(
+      machines.map((member) => member.signPub),
+      known,
+      CLIENT_ADMISSION_FORMAT,
+    );
+    if (readiness.kind === "ready") return READY;
+    const missing = new Set(readiness.missing);
+    return {
+      kind: "blocked",
+      missing: machines.filter((member) => missing.has(member.signPub)).map((member) => member.name),
+    };
   }
 
   /** mesh.json may have changed outside sync (a join, an admit, a CLI write): start, or push what is new. */
@@ -217,6 +237,7 @@ export class HostSync {
       dialSync: (member) => this.#dial(member, "mesh"),
       dialLine: (member, attached) =>
         attached === undefined ? this.#dial(member, "hc") : this.#dialAttached(member, attached),
+      formats: this.#formats,
       merged: (records) => {
         for (const record of records) this.#seen.add(hashOf(record));
         this.#options.closeRevoked();

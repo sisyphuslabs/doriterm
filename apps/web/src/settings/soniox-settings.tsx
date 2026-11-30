@@ -1,13 +1,15 @@
 import { Badge, Button, Notice, SettingRow } from "@doriface/ui";
 import { useState } from "react";
+import { useConnectionSettings } from "../connection/store.ts";
+import { type Admission, admissionText, useAdmission } from "../mesh/admission.ts";
 import { type MeshVaultSnapshot, SONIOX_DEFAULTS } from "../vault/mesh-vault.ts";
 import { useMeshVault } from "../vault/use-mesh-vault.ts";
 import { SonioxKeySheet } from "./soniox-key-sheet.tsx";
 
-function apiKeyDescription(snapshot: MeshVaultSnapshot): string {
+function apiKeyDescription(snapshot: MeshVaultSnapshot, admission: Admission | undefined): string {
   switch (snapshot.phase) {
-    case "not-member":
-      return "Join this device to your mesh to keep the key in the mesh vault.";
+    case "joining":
+      return admissionText(admission);
     case "offline":
       return "Connect to one of your machines to open the mesh vault.";
     case "loading":
@@ -33,6 +35,7 @@ function apiKeyDescription(snapshot: MeshVaultSnapshot): string {
 /** Settings rows for the Soniox speech engine: mesh vault key status, model, and Base URL. Never displays the key. */
 export function SonioxSettings() {
   const snapshot = useMeshVault();
+  const admission = useAdmission(useConnectionSettings().hostId);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const saved = snapshot.soniox.kind === "saved" ? snapshot.soniox : null;
@@ -49,7 +52,7 @@ export function SonioxSettings() {
               {saved === null ? null : <Badge>E2E</Badge>}
             </span>
           }
-          description={apiKeyDescription(snapshot)}
+          description={apiKeyDescription(snapshot, admission)}
           control={
             <Button disabled={snapshot.phase !== "ready"} onClick={() => setSheetOpen(true)}>
               {saved === null ? "Set key…" : "Replace key…"}

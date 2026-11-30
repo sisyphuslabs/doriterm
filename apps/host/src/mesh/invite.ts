@@ -7,7 +7,7 @@ import type { MeshFile } from "../state/mesh-file.ts";
 import { AuthorizeIndex, indexOf } from "./authorize-index.ts";
 import { clientDeviceCount, isRejoin } from "./admission.ts";
 import { announceChange } from "./announce.ts";
-import { admissionRefusal } from "./format-readiness.ts";
+import { admissionRefusal, NOT_ASKED, type Readiness } from "./format-readiness.ts";
 import { type MeshLines, recordLines } from "./lines.ts";
 import { checkFloor, type CounterFloor } from "./merge.ts";
 import type { PendingJoin, PendingJoins } from "./pending-joins.ts";
@@ -36,7 +36,7 @@ export interface InviteDeps {
    * `records` and `view`: the mesh.json records an admission is written over and the transaction's view of them, so the
    * roster is the one on disk (#1436) and is not evaluated twice (#2263).
    */
-  readonly formatReady?: ((records?: readonly Signed[], view?: View) => boolean) | undefined;
+  readonly formatReady?: ((records?: readonly Signed[], view?: View) => Readiness) | undefined;
   /** Announces a committed client admission even if its original transport has disconnected. */
   readonly changed?: (() => void) | undefined;
   readonly log: (line: string) => void;
@@ -98,7 +98,7 @@ function admit(
   signed: Signed,
   candidate?: MeshCandidate,
 ): readonly Signed[] {
-  const refusal = admissionRefusal(card.kind, deps.formatReady?.() === true);
+  const refusal = admissionRefusal(card.kind, deps.formatReady?.() ?? NOT_ASKED);
   if (refusal !== undefined) throw new JoinRefused(refusal);
   const records = deps.mesh.transact(
     (tx) => {
@@ -107,7 +107,9 @@ function admit(
       if (isRejoin(index, card, tx.records)) return tx.records;
       const client = card.kind === "client";
       // Only a client admission waits on the format, so a machine card never asks (#2263).
-      const inTx = client ? admissionRefusal(card.kind, deps.formatReady?.(tx.records, tx.view()) === true) : undefined;
+      const inTx = client
+        ? admissionRefusal(card.kind, deps.formatReady?.(tx.records, tx.view()) ?? NOT_ASKED)
+        : undefined;
       if (inTx !== undefined) throw new JoinRefused(inTx);
       const joining = client
         ? clientDeviceCount(index, deps.devices, inviter) -
@@ -184,7 +186,7 @@ export async function serveJoin(lines: MeshLines, peerStatic: Uint8Array, deps: 
       : index.machineCount;
     const room = requireWithin(deps.policy, client ? "devices" : "machines", count);
     if (!room.allowed) throw new JoinRefused(room.message);
-    const refusal = admissionRefusal(card.kind, deps.formatReady?.() === true);
+    const refusal = admissionRefusal(card.kind, deps.formatReady?.() ?? NOT_ASKED);
     if (refusal !== undefined) throw new JoinRefused(refusal);
     const fingerprint = fingerprintOf(base64urlDecode(card.noisePub));
     if (reply.sas === undefined) throw new JoinRefused("the card needs a join contribution");

@@ -3,6 +3,7 @@ import { memoryLinkPair } from "@doriface/crypto/testing";
 import { INVITER_EXPECTS, meshInviteOf, MeshLines } from "@doriface/mesh/join";
 import { afterEach, describe, expect, test } from "bun:test";
 import { type InviteDeps, serveJoin } from "../../../host/src/mesh/invite.ts";
+import { READY } from "../../../host/src/mesh/format-readiness.ts";
 import { PendingJoins } from "../../../host/src/mesh/pending-joins.ts";
 import { failure, inviteDeps, removeSides, type Side, side } from "../../../host/src/testing/join-harness.ts";
 import { memoryStore } from "../storage/idb.ts";
@@ -20,7 +21,7 @@ const autoJoins = (): PendingJoins => {
 /** The inviting member with its cohort ready for a client admission, as a host whose sync runs answers. */
 const readyInviter = (inviter: Side, pending: PendingJoins): InviteDeps => ({
   ...inviteDeps(inviter, pending),
-  formatReady: () => true,
+  formatReady: () => READY,
 });
 
 function browser(membership = new MembershipStore(memoryStore())): BrowserJoinerDeps {
