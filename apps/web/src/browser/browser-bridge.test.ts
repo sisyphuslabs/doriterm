@@ -14,9 +14,20 @@ test("the browser bridge is there only when the desktop shell gives every call",
   expect(desktopBrowser({})).toBeNull();
   expect(desktopBrowser({ doriface: { browser: { show() {} } } })).toBeNull();
   const calls: unknown[][] = [];
-  const record = (name: string) => (...args: unknown[]) => void calls.push([name, ...args]);
+  const record =
+    (name: string) =>
+    (...args: unknown[]) =>
+      void calls.push([name, ...args]);
   const browser = desktopBrowser({
-    doriface: { browser: { show: record("show"), hide: record("hide"), close: record("close"), command: record("command"), onState: () => () => {} } },
+    doriface: {
+      browser: {
+        show: record("show"),
+        hide: record("hide"),
+        close: record("close"),
+        command: record("command"),
+        onState: () => () => {},
+      },
+    },
   });
   void browser?.show("p", "https://a.example/", { x: 1, y: 2, width: 3, height: 4 });
   expect(calls).toEqual([["show", "p", "https://a.example/", { x: 1, y: 2, width: 3, height: 4 }]]);

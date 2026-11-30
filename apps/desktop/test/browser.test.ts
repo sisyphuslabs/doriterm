@@ -11,7 +11,10 @@ test("only http and https pages load in a browser pane, never with credentials i
 
 test("commands and boxes from the page are parsed, never trusted", () => {
   expect(parseBrowserCommand({ kind: "back" })).toEqual({ kind: "back" });
-  expect(parseBrowserCommand({ kind: "navigate", url: "https://a.example" })).toEqual({ kind: "navigate", url: "https://a.example/" });
+  expect(parseBrowserCommand({ kind: "navigate", url: "https://a.example" })).toEqual({
+    kind: "navigate",
+    url: "https://a.example/",
+  });
   expect(parseBrowserCommand({ kind: "navigate", url: "file:///x" })).toBeNull();
   expect(parseBrowserCommand({ kind: "exec" })).toBeNull();
   expect(isBrowserBounds({ x: 0, y: 0, width: 10, height: 10 })).toBe(true);

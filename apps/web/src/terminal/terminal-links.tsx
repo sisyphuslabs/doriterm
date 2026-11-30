@@ -94,7 +94,8 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
     const open = (link: TerminalLink, x: number, y: number): void => {
       const kind =
         link.path !== undefined ? "file" : link.href === null || showsOtherTarget(link) ? null : linkKind(link.href);
-      const target = kind === null ? "ask" : usableTarget(kind, linkTargetStore.targets[kind], desktopBrowser() !== null);
+      const target =
+        kind === null ? "ask" : usableTarget(kind, linkTargetStore.targets[kind], desktopBrowser() !== null);
       if (target === "pane" && link.href !== null) openUrl(link.href);
       else if (target === "open" && link.path !== undefined) openFile(link.path, machine);
       else if (target === "open" && link.href !== null) openTerminalLink(link.href);

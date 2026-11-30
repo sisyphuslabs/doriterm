@@ -113,7 +113,9 @@ const liveWindow = (): BrowserWindow | undefined =>
   mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined;
 
 /** The window's browser panes, laid over the page; each one's changes are told to the page. */
-const browserViews = new BrowserViews(liveWindow, (state) => liveWindow()?.webContents.send(BrowserChannel.state, state));
+const browserViews = new BrowserViews(liveWindow, (state) =>
+  liveWindow()?.webContents.send(BrowserChannel.state, state),
+);
 
 /** The app has one window: brings it back when it exists and creates it, at `path`, only when it does not. */
 function showWindow(path = "/"): BrowserWindow {

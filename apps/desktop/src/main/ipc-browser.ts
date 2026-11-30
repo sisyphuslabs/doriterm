@@ -4,7 +4,8 @@ import { assertAppFrame } from "./app-frame.ts";
 import type { BrowserViews } from "./browser-views.ts";
 
 const paneId = (value: unknown): string => {
-  if (typeof value !== "string" || value === "" || value.length > 200) throw new Error("a browser pane id is a short string");
+  if (typeof value !== "string" || value === "" || value.length > 200)
+    throw new Error("a browser pane id is a short string");
   return value;
 };
 

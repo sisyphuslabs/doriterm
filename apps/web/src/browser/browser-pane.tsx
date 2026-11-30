@@ -23,13 +23,19 @@ function useViewOverBox(id: string, url: string, shown: boolean): RefObject<HTML
       frame = requestAnimationFrame(() => {
         const rect = element.getBoundingClientRect();
         if (!shown || overlayOpen() || rect.width === 0 || rect.height === 0) void browser.hide(id);
-        else void browser.show(id, first.current, { x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+        else
+          void browser.show(id, first.current, { x: rect.left, y: rect.top, width: rect.width, height: rect.height });
       });
     };
     const resized = new ResizeObserver(place);
     resized.observe(element);
     const overlays = new MutationObserver(place);
-    overlays.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["role", "hidden"] });
+    overlays.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["role", "hidden"],
+    });
     window.addEventListener("resize", place);
     place();
     return () => {
@@ -83,17 +89,36 @@ export function BrowserPane({
     else if (next !== null) onNavigated(next);
   };
   return (
-    <section aria-label={`${page?.title || current} browser`} data-slot="browser" className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
+    <section
+      aria-label={`${page?.title || current} browser`}
+      data-slot="browser"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
+    >
       <form onSubmit={go} className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2">
-        <IconButton label="Back" icon={<ArrowLeft />} disabled={page?.canGoBack !== true} onClick={() => void browser?.command(id, { kind: "back" })} />
+        <IconButton
+          label="Back"
+          icon={<ArrowLeft />}
+          disabled={page?.canGoBack !== true}
+          onClick={() => void browser?.command(id, { kind: "back" })}
+        />
         <IconButton
           label="Forward"
           icon={<ArrowRight />}
           disabled={page?.canGoForward !== true}
           onClick={() => void browser?.command(id, { kind: "forward" })}
         />
-        <IconButton label="Reload" icon={<RotateCw />} disabled={browser === null} onClick={() => void browser?.command(id, { kind: "reload" })} />
-        <Input aria-label="Address" value={typed} onChange={(event) => setTyped(event.target.value)} className="h-(--control-sm) min-w-0 flex-1 font-mono text-sm" />
+        <IconButton
+          label="Reload"
+          icon={<RotateCw />}
+          disabled={browser === null}
+          onClick={() => void browser?.command(id, { kind: "reload" })}
+        />
+        <Input
+          aria-label="Address"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          className="h-(--control-sm) min-w-0 flex-1 font-mono text-sm"
+        />
         <IconButton
           label={browser === null ? "Open in new tab" : "Open in system browser"}
           icon={<ExternalLink />}
