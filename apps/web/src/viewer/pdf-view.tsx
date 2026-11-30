@@ -7,6 +7,7 @@ import { ViewerHeader } from "./viewer-header.tsx";
 import { formatSize } from "./viewer-kind.ts";
 import { type PdfHighlight, usePdfFind } from "./use-pdf-find.ts";
 import type { ViewerControl } from "./viewer-control.ts";
+import { BundledFonts, STANDARD_FONTS } from "./pdf-fonts.ts";
 import { PdfPage } from "./pdf-page.tsx";
 import { useBoxSize } from "./use-box-size.ts";
 import { effectiveFactor, MIN_ZOOM, stepZoom } from "./viewer-zoom.ts";
@@ -17,7 +18,12 @@ const NO_HIGHLIGHTS: readonly PdfHighlight[] = [];
 async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
-  return pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
+  return pdfjs.getDocument({
+    data: new Uint8Array(data),
+    standardFontDataUrl: STANDARD_FONTS,
+    useWorkerFetch: false,
+    BinaryDataFactory: BundledFonts,
+  }).promise;
 }
 
 export const clampPage = (page: number, pages: number): number => Math.min(Math.max(1, page), Math.max(1, pages));
