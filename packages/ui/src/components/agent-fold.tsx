@@ -1,4 +1,4 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import type { CSSProperties } from "react";
 import { cn } from "../lib/cn.ts";
 import { StatusIndicator, type AgentStatus } from "./status.tsx";
@@ -11,6 +11,11 @@ export interface AgentFoldProps {
   readonly blocked: number;
   readonly urgency: AgentStatus;
   readonly onToggle: () => void;
+  /**
+   * Says what the count is ("15 sub-agents") and points its chevron at the hidden rows: the phone's card draws the fold
+   * inside the card, where a bare number beside it read as noise (product report, 2026-11-30).
+   */
+  readonly labeled?: boolean;
   readonly style?: CSSProperties;
   readonly className?: string;
 }
@@ -45,6 +50,7 @@ export function AgentFold({
   blocked,
   urgency,
   onToggle,
+  labeled = false,
   style,
   className,
 }: AgentFoldProps) {
@@ -62,17 +68,33 @@ export function AgentFold({
       style={style}
       onClick={disabled ? undefined : onToggle}
       className={cn(
-        "pointer-events-auto relative inline-flex h-(--row) w-[18px] shrink-0 select-none items-center justify-center rounded-md outline-none",
+        "pointer-events-auto relative inline-flex shrink-0 select-none items-center justify-center rounded-md outline-none",
+        labeled ? "h-6 gap-1 px-2 text-xs" : "h-(--row) w-[18px]",
         "transition-[background-color,color,transform] duration-(--duration-micro) ease-out",
         !disabled && "hover:bg-hover active:scale-[0.97]",
         "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-        "after:absolute after:inset-y-0 after:-right-1 after:-left-1 coarse:after:inset-y-[min(0px,calc(50%-1.375rem))] coarse:after:-right-0.5 coarse:after:left-[min(-0.25rem,calc(100%-2.75rem+0.125rem))] coarse:after:min-h-11",
+        labeled
+          ? "after:absolute after:inset-x-0 after:inset-y-[min(0px,calc(50%-1.375rem))] after:min-h-11"
+          : "after:absolute after:inset-y-0 after:-right-1 after:-left-1 coarse:after:inset-y-[min(0px,calc(50%-1.375rem))] coarse:after:-right-0.5 coarse:after:left-[min(-0.25rem,calc(100%-2.75rem+0.125rem))] coarse:after:min-h-11",
         disabled ? "cursor-default text-disabled-glyph" : folded ? COUNT_TONE[urgency] : "text-muted-foreground",
         !disabled && neutralTone && "hover:text-foreground",
         className,
       )}
     >
-      {folded ? (
+      {labeled ? (
+        <>
+          {folded && blocked > 0 ? <StatusIndicator status="blocked" className="pointer-events-none" /> : null}
+          <span data-numeric className="font-semibold tabular-nums">
+            {count}
+          </span>
+          <span>{count === 1 ? "sub-agent" : "sub-agents"}</span>
+          {folded ? (
+            <ChevronRight aria-hidden className="size-3 shrink-0" />
+          ) : (
+            <ChevronDown aria-hidden className="size-3 shrink-0" />
+          )}
+        </>
+      ) : folded ? (
         <>
           <span data-numeric className="text-2xs leading-none font-semibold tabular-nums">
             {count}

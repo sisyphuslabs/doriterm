@@ -124,7 +124,12 @@ export const AgentItem = memo(function AgentItem({
           onClickCapture: grab.onClickCapture,
         }),
   };
-  const row = card ? <AgentCard {...shared} /> : <AgentRow {...shared} compactBlocked={compactBlocked} rail={rail} />;
+  // The card draws its fold inside, at its foot, so it keeps no fold column left of it.
+  const row = card ? (
+    <AgentCard {...shared} disclosure={false} footRoom={foldCount > 0} />
+  ) : (
+    <AgentRow {...shared} compactBlocked={compactBlocked} rail={rail} />
+  );
   // The rail has no room for the hover actions or tree controls, but its right-click opens the same menu (#699).
   if (rail) return <RowWithActions row={row} actions={null} menu={<AgentMenuItems agent={agent} />} />;
   const leading =
@@ -137,13 +142,13 @@ export const AgentItem = memo(function AgentItem({
         blocked={foldBlocked}
         urgency={foldUrgency}
         onToggle={() => onToggleFold(agent.id)}
-        style={{ marginLeft: foldLead }}
+        {...(card ? { labeled: true } : { style: { marginLeft: foldLead } })}
       />
     ) : undefined;
   return (
     <RowWithActions
       row={row}
-      {...(leading === undefined ? {} : { leading })}
+      {...(leading === undefined ? {} : { leading, leadingAt: card ? ("foot" as const) : ("start" as const) })}
       actions={<AgentActions agent={agent} />}
       menu={<AgentMenuItems agent={agent} />}
       coarseActions

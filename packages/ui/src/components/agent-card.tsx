@@ -17,6 +17,8 @@ export interface AgentCardProps extends Omit<ComponentProps<"button">, "onSelect
   readonly disclosure?: boolean;
   /** Name of the immediate parent agent, announced visually hidden after the name. */
   readonly parentName?: string;
+  /** Keep the last line clear of the sub-agents fold the row lays over the card's foot. */
+  readonly footRoom?: boolean;
   readonly className?: string;
 }
 
@@ -44,6 +46,7 @@ export function AgentCard({
   depthCap = 2,
   disclosure = false,
   parentName,
+  footRoom = false,
   className,
   ...props
 }: AgentCardProps) {
@@ -115,7 +118,10 @@ export function AgentCard({
           )}
           {where.length === 0 ? null : (
             // Each part keeps its own tooltip and gives way on its own, the machine first, as on the desktop row.
-            <span data-card-where className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <span
+              data-card-where
+              className={cn("flex min-w-0 items-center gap-1 text-xs text-muted-foreground", footRoom && "pr-24")}
+            >
               {where.map((part, index) => (
                 <span key={part} className={cn("flex min-w-0 items-center gap-1", index > 0 && "shrink-2")}>
                   {index > 0 ? <span aria-hidden>·</span> : null}

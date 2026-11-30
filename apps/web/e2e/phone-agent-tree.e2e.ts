@@ -48,7 +48,7 @@ const reached = (page: Page, points: readonly { readonly x: number; readonly y: 
     points,
   );
 
-test("on the phone, a 4-level chain caps guides at depth 2 and the fold button keeps a 44x44 touch target", async ({
+test("on the phone, a 4-level chain caps guides at depth 2 and the card's labelled fold keeps a 44 px tall touch target", async ({
   page,
 }) => {
   const p0 = startAgent("host", "ptree-0", "working", SPACE);
@@ -91,9 +91,11 @@ test("on the phone, a 4-level chain caps guides at depth 2 and the fold button k
   const midX = box.x + box.width / 2;
   const midY = box.y + box.height / 2;
   const reachY = 21.5;
+  // The fold sits inside the card's foot and names its count, so its whole width is the target.
+  await expect(fold).toContainText("sub-agents");
   const points = [
-    { x: Math.max(1, box.x - 23.5), y: midY },
-    { x: box.x + box.width, y: midY },
+    { x: box.x + 1, y: midY },
+    { x: box.x + box.width - 1, y: midY },
     { x: midX, y: midY - reachY },
     { x: midX, y: midY + reachY },
   ];
