@@ -148,7 +148,7 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
   }
 });
 
-test("every page runs only this origin's scripts and connects only to this origin and the relay", async () => {
+test("every page runs only this origin's scripts and connects only to this origin, the relay and Soniox's real-time hosts", async () => {
   const headersFile = readFileSync(join(ROOT, "apps", "web", "public", "_headers"), "utf8");
   const policy = /^\/\*\n(?:  .*\n)*?  Content-Security-Policy: (.+)$/m.exec(headersFile)?.[1] ?? "";
   const directives = new Map(
@@ -165,6 +165,7 @@ test("every page runs only this origin's scripts and connects only to this origi
     "wss://relay-doriface.omo.dev",
     "wss://relay-doriface.omo.dev:8443",
     "wss://relay-doriface.omo.dev:2053",
+    "wss://*.soniox.com",
   ]);
   expect(directives.get("style-src")).toEqual(["'self'", `'sha256-${await baseUiScrollbarStyleHash()}'`]);
   expect(directives.get("img-src")).toEqual(["'self'"]);
