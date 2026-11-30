@@ -1,10 +1,11 @@
-import { Button } from "@doriface/ui";
+import { FindBar, IconButton } from "@doriface/ui";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { formatSize } from "./viewer-kind.ts";
-import { effectiveFactor, percent, stepZoom } from "./viewer-zoom.ts";
+import { findInPages } from "./pdf-find.ts";
+import { effectiveFactor, stepZoom } from "./viewer-zoom.ts";
 
 type PdfDocument = PDFDocumentProxy;
 
@@ -85,6 +86,28 @@ export function PdfView({
     };
   }, [data]);
   const pages = doc?.numPages ?? 0;
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [current, setCurrent] = useState(0);
+  const [texts, setTexts] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (doc === null || !finding || texts.length > 0) return;
+    let live = true;
+    const read = async () => {
+      const all = await Promise.all(
+        Array.from({ length: doc.numPages }, async (_, index) => {
+          const content = await (await doc.getPage(index + 1)).getTextContent();
+          return content.items.map((item) => ("str" in item ? item.str : "")).join(" ");
+        }),
+      );
+      if (live) setTexts(all);
+    };
+    void read();
+    return () => {
+      live = false;
+    };
+  }, [doc, finding, texts.length]);
+  const matches = findInPages(texts, query);
   const goTo = (next: number) => {
     const target = clampPage(next, pages);
     setPage(target);
@@ -108,6 +131,7 @@ export function PdfView({
       End: () => goTo(pages),
       ...(command
         ? {
+            f: () => setFinding(true),
             "=": () => setFactor(effectiveFactor(stepZoom(factor, 1), factor)),
             "-": () => setFactor(effectiveFactor(stepZoom(factor, -1), factor)),
             "0": () => setFactor(1),
@@ -119,38 +143,45 @@ export function PdfView({
     event.preventDefault();
     run();
   };
+  const step = (by: 1 | -1) => {
+    if (matches.length === 0) return;
+    const next = (current + by + matches.length) % matches.length;
+    setCurrent(next);
+    const match = matches[next];
+    if (match !== undefined) goTo(match.page);
+  };
+  useEffect(() => {
+    setCurrent(0);
+    const first = matches[0];
+    if (first !== undefined) goTo(first.page);
+  }, [query, texts]);
   const meta = pages === 0 ? formatSize(size) : `Page ${page} of ${pages}`;
   return (
     <>
       <ViewerHeader kind="pdf" path={path} where={where} meta={meta}>
-        <Button
-          variant="ghost"
+        <IconButton
           size="sm"
-          aria-label="Previous page"
-          disabled={page <= 1}
-          onClick={() => goTo(page - 1)}
-        >
-          <ChevronUp aria-hidden />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label="Next page"
-          disabled={page >= pages}
-          onClick={() => goTo(page + 1)}
-        >
-          <ChevronDown aria-hidden />
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="tabular-nums"
-          aria-label={`Zoom ${percent(factor)}, show actual size`}
-          onClick={() => setFactor(1)}
-        >
-          {percent(factor)}
-        </Button>
+          label="Find in PDF"
+          keys={["Mod", "F"]}
+          icon={<Search aria-hidden />}
+          pressed={finding}
+          onClick={() => setFinding((open) => !open)}
+        />
       </ViewerHeader>
+      {finding ? (
+        <FindBar
+          query={query}
+          onQueryChange={setQuery}
+          result={query.trim() === "" ? null : { current: matches.length === 0 ? null : current + 1, total: matches.length }}
+          onNext={() => step(1)}
+          onPrevious={() => step(-1)}
+          onClose={() => {
+            setFinding(false);
+            scroller.current?.focus();
+          }}
+          className="border-b border-border"
+        />
+      ) : null}
       <div
         ref={scroller}
         data-slot="viewer-pdf"

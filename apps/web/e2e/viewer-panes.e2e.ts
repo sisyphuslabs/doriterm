@@ -130,5 +130,6 @@ test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ p
   await viewer.locator('[data-slot="viewer-pdf"]').focus();
   await page.keyboard.press("PageDown");
   await expect(meta).toHaveText("Page 2 of 2");
-  await expect(viewer.getByRole("button", { name: "Next page" })).toBeDisabled();
+  await viewer.getByRole("button", { name: "Find in PDF" }).click();
+  await expect(viewer.getByRole("searchbox")).toBeFocused();
 });
