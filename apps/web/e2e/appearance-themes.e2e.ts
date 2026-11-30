@@ -154,6 +154,7 @@ test("a picked theme whose terminal colours are faint names the remedy, and the 
   // The note names only themes a terminal draws: the light pick does once the terminals match the app.
   await page.getByLabel("Terminal appearance").getByRole("button", { name: "Match app" }).click();
   await showList(page, "Light");
+  await list(page, "Light").getByRole("radio", { name: "Day Doriterm", exact: true }).click();
   const note = page.getByRole("note");
   await expect(note).toHaveCount(0);
   await list(page, "Light")
