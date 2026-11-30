@@ -59,9 +59,17 @@ function shade(layer: HTMLElement, [from, to]: readonly [number, number], timing
   return motion;
 }
 
-/** Settles once every animation on `layer` and inside it has ended, however it ended. */
+/**
+ * Settles once every motion on `layer` and inside it has ended, however it ended: its slide, its shade and an edge
+ * swipe's slide of the screen in it. A motion that never ends (a working agent's spinner) is not waited for.
+ */
 const settled = (layer: HTMLElement): Promise<unknown> =>
-  Promise.allSettled(layer.getAnimations({ subtree: true }).map((motion) => motion.finished));
+  Promise.allSettled(
+    layer
+      .getAnimations({ subtree: true })
+      .filter((motion) => motion.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
+      .map((motion) => motion.finished),
+  );
 
 type Move = "push" | "pop" | "swipe" | "replace";
 
@@ -128,6 +136,8 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       const element = elements.current.get(layer.key);
       if (element === undefined) continue;
       if (layer.role === "current") {
+        // A screen back in view keeps nothing of the motion that took it away (a push's cover holds its end state).
+        if (element.dataset["moving"] !== undefined) for (const motion of element.getAnimations()) motion.cancel();
         delete element.dataset["moving"];
         continue;
       }
