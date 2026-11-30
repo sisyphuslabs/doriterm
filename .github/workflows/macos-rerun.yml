@@ -1,0 +1,47 @@
+name: macOS runner loss re-run
+
+# A dev push's CI run whose macOS jobs never got a hosted runner (GitHub's macOS arm64 capacity: "The job was not
+# acquired by Runner of type hosted even after multiple attempts", no failed step) fails, and Deploy web deploys only a
+# dev commit whose whole CI run is green (#3103). This re-runs that run's failed jobs once, and only when every failed
+# job is such a macOS loss (.github/scripts/macos-rerun.ts); the decision is written to this run's summary.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-rerun-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Re-run macOS runner loss
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/macos-rerun.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Re-run a macOS runner loss once
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: bun .github/scripts/macos-rerun.ts
