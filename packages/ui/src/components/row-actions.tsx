@@ -52,7 +52,15 @@ function openFromKeys(event: KeyboardEvent<HTMLDivElement>): void {
 }
 
 /** A sidebar row with a few trailing actions that take the place of its meta (age, machine, count) when shown. */
-export function RowWithActions({ row, leading, leadingAt = "start", actions, menu, coarseActions = false, className }: RowWithActionsProps) {
+export function RowWithActions({
+  row,
+  leading,
+  leadingAt = "start",
+  actions,
+  menu,
+  coarseActions = false,
+  className,
+}: RowWithActionsProps) {
   const box = useRef<HTMLDivElement | null>(null);
   const element = (
     <div
@@ -68,7 +76,7 @@ export function RowWithActions({ row, leading, leadingAt = "start", actions, men
           data-row-leading
           className={cn(
             "pointer-events-none absolute flex items-center",
-            leadingAt === "foot" ? "right-3 bottom-2.5" : "inset-y-0 left-0",
+            leadingAt === "foot" ? "right-3 bottom-3" : "inset-y-0 left-0",
           )}
         >
           {leading}

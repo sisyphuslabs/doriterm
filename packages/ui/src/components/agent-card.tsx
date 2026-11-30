@@ -120,7 +120,7 @@ export function AgentCard({
             // Each part keeps its own tooltip and gives way on its own, the machine first, as on the desktop row.
             <span
               data-card-where
-              className={cn("flex min-w-0 items-center gap-1 text-xs text-muted-foreground", footRoom && "pr-24")}
+              className={cn("flex min-w-0 items-center gap-1 text-xs text-muted-foreground", footRoom && "pr-28")}
             >
               {where.map((part, index) => (
                 <span key={part} className={cn("flex min-w-0 items-center gap-1", index > 0 && "shrink-2")}>
