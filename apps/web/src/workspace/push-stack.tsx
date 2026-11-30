@@ -93,10 +93,16 @@ function moved(layers: readonly Layer[], screen: PhoneScreen, move: Move, peek: 
   const kept = layers.filter((layer) => layer.role === "current");
   switch (move) {
     case "push":
-      return [...kept.map((layer): Layer => ({ id: layer.id, key: layer.key, node: layer.node, role: "under" })), current];
+      return [
+        ...kept.map((layer): Layer => ({ id: layer.id, key: layer.key, node: layer.node, role: "under" })),
+        current,
+      ];
     case "pop":
     case "swipe":
-      return [current, ...kept.map((layer): Layer => ({ id: layer.id, key: layer.key, node: layer.node, role: "leaving" }))];
+      return [
+        current,
+        ...kept.map((layer): Layer => ({ id: layer.id, key: layer.key, node: layer.node, role: "leaving" })),
+      ];
     case "replace":
       return [current];
   }
@@ -133,7 +139,9 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
   }
   const back = screen.back;
   const shown: readonly Layer[] =
-    peeking !== null && back !== null ? [{ id: peeking, key: back.key, node: back.node, role: "peek" }, ...layers] : layers;
+    peeking !== null && back !== null
+      ? [{ id: peeking, key: back.key, node: back.node, role: "peek" }, ...layers]
+      : layers;
   const elements = useRef(new Map<string, HTMLElement>());
   const drop = (id: string): void =>
     setState((now) => ({ ...now, layers: now.layers.filter((layer) => layer.id !== id || layer.role === "current") }));
@@ -164,8 +172,8 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
           ...MOTION.back,
           fill: "forwards",
         });
-        const shown = state.layers.find((each) => each.role === "current");
-        const current = shown === undefined ? undefined : elements.current.get(shown.id);
+        const returning = state.layers.find((each) => each.role === "current");
+        const current = returning === undefined ? undefined : elements.current.get(returning.id);
         if (current !== undefined) {
           current.animate([{ transform: `translateX(${-PARALLAX * 100}%)` }, { transform: "none" }], MOTION.back);
           shade(current, [COVERED_SHADE, 0], MOTION.back);
