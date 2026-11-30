@@ -15,7 +15,7 @@ const FONTS: Readonly<Record<string, string>> = Object.fromEntries(
 );
 
 /** The placeholder base pdf.js needs to ask for standard fonts at all; `BundledFonts` answers by file name. */
-export const STANDARD_FONTS = "bundled:";
+export const STANDARD_FONTS = "bundled:/";
 
 export class BundledFonts {
   async fetch({ filename }: { readonly kind: string; readonly filename: string }): Promise<Uint8Array> {
