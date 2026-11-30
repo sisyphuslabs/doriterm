@@ -27,9 +27,7 @@ async function ctrlClickRow(page: Page, terminal: Locator, text: RegExp, col: nu
   await page.keyboard.up(mod);
 }
 
-test("Cmd/Ctrl+click on a printed file path opens it in a text viewer pane (#3091)", async ({
-  page,
-}, info) => {
+test("Cmd/Ctrl+click on a printed file path opens it in a text viewer pane (#3091)", async ({ page }, info) => {
   // The e2e core runs on this machine, so a file written here is the terminal's machine's file.
   const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
   writeFileSync(join(dir, "notes.md"), "# Notes\nhello from the viewer\n");
@@ -44,7 +42,6 @@ test("Cmd/Ctrl+click on a printed file path opens it in a text viewer pane (#309
   const text = page.getByRole("region", { name: "notes.md viewer" });
   await expect(text.locator('[data-slot="viewer-text"]')).toContainText("hello from the viewer", { timeout: 15_000 });
   await page.screenshot({ path: info.outputPath("viewer-text-1440.png") });
-
 });
 
 test("an image path opens the image viewer with the decoded image (#3091)", async ({ page }) => {
