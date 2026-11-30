@@ -27,7 +27,15 @@ export function matchRects(page: HTMLElement, layer: HTMLElement, matches: reado
         range.setStart(text, from);
         range.setEnd(text, Math.min(length, from + match.length));
         const box = range.getBoundingClientRect();
-        return [{ left: box.left - origin.left, top: box.top - origin.top, width: box.width, height: box.height, current: match.current }];
+        return [
+          {
+            left: box.left - origin.left,
+            top: box.top - origin.top,
+            width: box.width,
+            height: box.height,
+            current: match.current,
+          },
+        ];
       }
       start += length + 1;
     }
