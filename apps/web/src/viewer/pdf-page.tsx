@@ -1,41 +1,45 @@
 import { Spinner } from "@doriface/ui";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { useEffect, useRef, useState } from "react";
-import type { PdfHighlight } from "./use-pdf-find.ts";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MatchRect, matchRects, type PageMatch } from "./pdf-match-rects.ts";
+import "./pdf-text-layer.css";
 
 type Drawn =
   | { readonly phase: "rendering"; readonly width: number | null; readonly height: number | null }
   | { readonly phase: "done" }
   | { readonly phase: "failed"; readonly reason: string };
 
-/** One page as a white sheet; until it is drawn it holds its size with a spinner, and a failed page says why. */
+/**
+ * One page as a white sheet; until it is drawn it holds its size with a spinner, and a failed page says why. Under the
+ * canvas sits pdf.js's invisible text layer, built from the same viewport, so find boxes are measured on its glyphs.
+ */
 export function PdfPage({
   doc,
   number,
   factor,
-  highlights,
+  matches,
 }: {
   readonly doc: PDFDocumentProxy;
   readonly number: number;
   readonly factor: number;
-  readonly highlights: readonly PdfHighlight[];
+  readonly matches: readonly PageMatch[];
 }) {
+  const sheet = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [drawn, setDrawn] = useState<Drawn>({ phase: "rendering", width: null, height: null });
-  const [pageHeight, setPageHeight] = useState<number | null>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    mark.current?.scrollIntoView({ block: "center" });
-  }, [highlights, pageHeight]);
+  const [drawn, setDrawn] = useState<Drawn>({ phase: "rendering", width: null, height: null });
+  const [laidOut, setLaidOut] = useState(0);
+  const [rects, setRects] = useState<readonly MatchRect[]>([]);
   useEffect(() => {
     let task: { cancel(): void } | null = null;
     let current = true;
     const draw = async () => {
       const page = await doc.getPage(number);
       const element = canvas.current;
-      if (!current || element === null) return;
+      const text = layer.current;
+      if (!current || element === null || text === null) return;
       const css = page.getViewport({ scale: factor });
-      setPageHeight(page.getViewport({ scale: 1 }).height);
       setDrawn({ phase: "rendering", width: css.width, height: css.height });
       const ratio = window.devicePixelRatio || 1;
       const viewport = page.getViewport({ scale: factor * ratio });
@@ -45,8 +49,16 @@ export function PdfPage({
       element.style.height = `${css.height}px`;
       const rendering = page.render({ canvas: element, viewport });
       task = rendering;
-      await rendering.promise;
-      if (current) setDrawn({ phase: "done" });
+      const { TextLayer } = await import("pdfjs-dist");
+      text.replaceChildren();
+      text.style.setProperty("--total-scale-factor", String(factor));
+      await Promise.all([
+        rendering.promise,
+        new TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport: css }).render(),
+      ]);
+      if (!current) return;
+      setDrawn({ phase: "done" });
+      setLaidOut((n) => n + 1);
     };
     draw().catch((error: unknown) => {
       if (!current || (error instanceof Error && error.name === "RenderingCancelledException")) return;
@@ -57,9 +69,18 @@ export function PdfPage({
       task?.cancel();
     };
   }, [doc, number, factor]);
+  useLayoutEffect(() => {
+    const page = sheet.current;
+    const text = layer.current;
+    setRects(page === null || text === null || matches.length === 0 ? [] : matchRects(page, text, matches));
+  }, [matches, laidOut]);
+  useEffect(() => {
+    mark.current?.scrollIntoView({ block: "center" });
+  }, [rects]);
   const sized = drawn.phase === "rendering" && drawn.width !== null;
   return (
     <div
+      ref={sheet}
       data-page={number}
       aria-label={`Page ${number}`}
       aria-busy={drawn.phase === "rendering"}
@@ -67,6 +88,7 @@ export function PdfPage({
       style={sized ? { width: drawn.width ?? undefined, height: drawn.height ?? undefined } : undefined}
     >
       <canvas ref={canvas} className={drawn.phase === "done" ? "block" : "invisible block"} />
+      <div ref={layer} aria-hidden className="pdf-text-layer pointer-events-none" />
       {drawn.phase === "rendering" ? (
         <span className="absolute inset-0 grid place-items-center text-neutral-500">
           <Spinner />
@@ -76,27 +98,20 @@ export function PdfPage({
           Page {number} could not be drawn: {drawn.reason}
         </p>
       ) : null}
-      {pageHeight === null
-        ? null
-        : highlights.map(({ box, current }) => (
-            <span
-              key={`${box.x}:${box.y}`}
-              ref={current ? mark : undefined}
-              data-slot={current ? "pdf-find-current" : "pdf-find-match"}
-              aria-hidden
-              className={
-                current
-                  ? "pointer-events-none absolute rounded-[2px] bg-pdf-match-current outline outline-1 outline-pdf-match-edge"
-                  : "pointer-events-none absolute rounded-[2px] bg-pdf-match"
-              }
-              style={{
-                left: box.x * factor,
-                top: (pageHeight - box.y - box.height) * factor,
-                width: box.width * factor,
-                height: box.height * factor,
-              }}
-            />
-          ))}
+      {rects.map((rect) => (
+        <span
+          key={`${rect.left}:${rect.top}`}
+          ref={rect.current ? mark : undefined}
+          data-slot={rect.current ? "pdf-find-current" : "pdf-find-match"}
+          aria-hidden
+          className={
+            rect.current
+              ? "pointer-events-none absolute rounded-[2px] bg-pdf-match-current outline outline-1 outline-pdf-match-edge"
+              : "pointer-events-none absolute rounded-[2px] bg-pdf-match"
+          }
+          style={{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }}
+        />
+      ))}
     </div>
   );
 }
