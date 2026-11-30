@@ -24,9 +24,12 @@ afterEach(() => {
 
 /** A stand-in node: attributes, a style, children and listeners, enough for the field and its accessibility layer. */
 function node() {
+  const style: Record<string, unknown> = {};
+  style["setProperty"] = (name: string, value: string) => (style[name] = value);
+  style["removeProperty"] = (name: string) => delete style[name];
   const listeners = new Map<string, ((event: object) => void)[]>();
   const self = {
-    style: {} as Record<string, string>,
+    style,
     classList: { add: () => undefined, remove: () => undefined, contains: () => false, toggle: () => false },
     value: "",
     setAttribute: () => undefined,

@@ -10,6 +10,13 @@ import { KOREAN_LINES } from "../../e2e/korean-keyboard-lines.ts";
  * end, as the keyboard leaves it.
  */
 const input = join(dirname(Bun.resolveSync("@wterm/dom", import.meta.dir)), "input.js");
+/** The field's inline style: its properties, and the two calls the handler sizes a composition with. */
+const fieldStyle = (): Record<string, unknown> => {
+  const style: Record<string, unknown> = {};
+  style["setProperty"] = (name: string, value: string) => (style[name] = value);
+  style["removeProperty"] = (name: string) => delete style[name];
+  return style;
+};
 const { InputHandler } = (await import(input)) as { InputHandler: { prototype: object } };
 
 interface Key {
@@ -55,7 +62,13 @@ function touchHandler(sent: string[]): Handler {
     tabExitArmed: false,
     touchPrimary: true,
     element: { querySelector: () => null },
-    textarea: { value: PLACEHOLDER, style: {}, scrollLeft: 0, scrollWidth: 0, setSelectionRange: () => undefined },
+    textarea: {
+      value: PLACEHOLDER,
+      style: fieldStyle(),
+      scrollLeft: 0,
+      scrollWidth: 0,
+      setSelectionRange: () => undefined,
+    },
     onData: (data: string) => sent.push(data),
     getBridge: () => null,
     getCellSize: () => ({ charWidth: 8, rowHeight: 16 }),
