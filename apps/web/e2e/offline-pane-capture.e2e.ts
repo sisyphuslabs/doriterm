@@ -57,7 +57,9 @@ for (const theme of THEMES) {
       switchTo("drop");
       const offline = page.getByText(`${MACHINE_NAME} is offline`).filter({ visible: true }).first();
       await expect(offline).toBeVisible({ timeout: OFFLINE_BOUND_MS });
-      for (const size of SIZES) {
+      const shootFrom = async (index: number): Promise<void> => {
+        const size = SIZES[index];
+        if (size === undefined) return;
         await page.setViewportSize(size);
         if (size.width < 768 && !(await offline.isVisible())) await agentRow(page, name, true).click();
         await expect(offline).toBeVisible({ timeout: 15_000 });
@@ -71,7 +73,9 @@ for (const theme of THEMES) {
             .every((motion) => motion.playState !== "running" || motion.effect?.getTiming().iterations === Infinity),
         );
         await page.screenshot({ path: join(OUT, `08-offline-${size.width}-${theme}.png`) });
-      }
+        return shootFrom(index + 1);
+      };
+      await shootFrom(0);
     } finally {
       reconnect();
       await close();
