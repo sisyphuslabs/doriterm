@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scratchHcSession } from "./hc-session.ts";
-import { launchOptions } from "./launch.ts";
+import { launchOptions, pressNewTab } from "./launch.ts";
 
 const PAGE = "<!doctype html><title>Pane page</title><h1>served to the browser pane</h1>";
 
@@ -39,7 +39,8 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
     const app = await electron.launch(await launchOptions([`--user-data-dir=${join(dir, "profile")}`], { env }));
     try {
       const page = await app.firstWindow();
-      await page.waitForSelector("#root > *");
+      await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
+      await pressNewTab(page, { timeout: 60_000 });
       const call = (method: string, params: object): unknown => {
         const reply = execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
           env,
