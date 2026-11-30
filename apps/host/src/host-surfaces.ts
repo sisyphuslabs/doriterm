@@ -1,8 +1,11 @@
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 import type { MeshStatus } from "@doriface/protocol";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { DeviceSurface } from "./device-surface.ts";
 import type { e2eeDeps } from "./host-e2ee.ts";
 import { HOST_VERSION, type HostOptions } from "./host-types.ts";
+import { hcCli } from "./mcp/hc-cli.ts";
 import { meshToolDeps } from "./mcp/mesh-deps.ts";
 import { serveMcpLines } from "./mcp/serve.ts";
 import { McpSurface } from "./mcp-surface.ts";
@@ -10,6 +13,7 @@ import { openOnCore, spawnHcLink } from "./mesh/hc-machines.ts";
 import { PairOffers } from "./pair-surface.ts";
 import type { HostPush } from "./push/host-push.ts";
 import type { PushLink } from "./push/push-stream.ts";
+import type { SkillFile } from "./skill/bundle-macro.ts";
 
 export interface SurfaceParts {
   readonly options: HostOptions;
@@ -17,10 +21,12 @@ export interface SurfaceParts {
   readonly push: HostPush | undefined;
   readonly meshStatus: (() => MeshStatus | undefined) | undefined;
   readonly refreshMeshLines: () => Promise<void>;
+  /** The Doriterm skill MCP sessions get as their manual. */
+  readonly skill: readonly SkillFile[];
 }
 
 /** What the gateway serves the app that runs the host and MCP clients: devices, the MCP stream and switch, pairing. */
-export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines }: SurfaceParts) {
+export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill }: SurfaceParts) {
   // A revoke from the app or an MCP client is the same act as `devices revoke` on the control socket: the file loses
   // the device, the sessions of its key close, and its push subscription goes.
   const deviceSurface =
@@ -38,6 +44,16 @@ export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLine
     mcp: (link: PushLink) =>
       serveMcpLines(link, {
         hostVersion: HOST_VERSION,
+        runHc: hcCli({ hc: options.hc, session: options.session, env: options.env }),
+        skill,
+        plan: {
+          stateDirs: [
+            ...(options.stateDir === undefined ? [] : [resolve(options.stateDir)]),
+            join(homedir(), ".local", "state", "doriface-host"),
+          ],
+          home: homedir(),
+          cwd: process.cwd(),
+        },
         mesh:
           e2ee === undefined || deviceSurface === undefined
             ? undefined
@@ -49,6 +65,7 @@ export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLine
                   return meshStatus?.();
                 },
                 relayUrl: options.relay?.url ?? DEFAULT_RELAY_URL,
+                version: HOST_VERSION,
               }),
         // Each MCP session gets its own connection to this host's core, as an hc session gets its own pipe.
         openHc: async () => {
@@ -75,7 +92,7 @@ export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLine
             pairing: e2ee.pairing,
             devices: e2ee.devices,
             open: (agent) => e2ee.hostMesh.pairDevice(agent),
-            agentWaiting: () => e2ee.hostMesh.pending.list().some((join) => join.kind === "agent"),
+            agentWaiting: () => e2ee.hostMesh.pending.list().some((waiting) => waiting.kind === "agent"),
             relayUrl: options.relay?.url ?? DEFAULT_RELAY_URL,
           }),
     devices: deviceSurface,

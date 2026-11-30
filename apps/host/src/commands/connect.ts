@@ -6,7 +6,6 @@ import { initialFailureExitCode, sessionExitCode } from "../connect/exit-code.ts
 import { meshBridge } from "../connect/mesh-bridge.ts";
 import { type Output, pipe } from "../connect/pipe.ts";
 import { type ConnectTarget, parseTarget } from "../connect/target.ts";
-import { TOOLS_SHOWN_METHOD } from "../mcp/lines.ts";
 import { defaultStateDir } from "../state/files.ts";
 import { loadDeviceKey } from "../state/known-hosts.ts";
 
@@ -32,9 +31,6 @@ export const CONNECT_USAGE = `usage: doriface-host connect <hostId | pairing lin
                      stdio transport, so an assistant's MCP config is {"command":"doriface-host","args":["connect","--mcp","<hostId>"]}.
                      MCP is off until the host's owner runs \`doriface-host mcp on\` there (or switches it on in Settings).
                      A 4401 refusal (MCP is off or the device is unknown) exits 1 on this stream
-  --tools <which>    with --mcp, the tools the assistant is shown up front. Default: two, doriterm_tools (find a
-                     tool) and doriterm_call (call it), which keeps its context small. \`all\` shows every tool;
-                     a list such as \`terminal,file\` adds those groups to the two
   --mesh             reach a mesh member through the running host here, which dials with its own key; the mesh
                      adds these lines itself, with --state-dir and the member's hostId
   --attached         with a member's hostId and a machine name: reach the machine attached to that member's core
@@ -53,14 +49,6 @@ export const dialBoundOf = (target: ConnectTarget): number =>
 
 class DialTimeoutError extends Error {
   override readonly name = "DialTimeoutError";
-}
-
-/** The first line of an MCP session that asked for more than the two core tools. */
-export function toolsShownLine(which: string): Uint8Array {
-  const tools = which === "all" ? "all" : which.split(",").filter((group) => group !== "");
-  return new TextEncoder().encode(
-    `${JSON.stringify({ jsonrpc: "2.0", method: TOOLS_SHOWN_METHOD, params: { tools } })}\n`,
-  );
 }
 
 /** stdout as the session's sink, remembering whether the host ever said a byte (the exit code depends on it). */
@@ -101,7 +89,6 @@ export async function connectCommand(args: readonly string[], log: (line: string
       mesh: { type: "boolean" },
       attached: { type: "boolean" },
       mcp: { type: "boolean" },
-      tools: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -142,7 +129,6 @@ export async function connectCommand(args: readonly string[], log: (line: string
     stream: values.mcp === true ? ("mcp" as const) : undefined,
     log,
   };
-  if (values.tools !== undefined && values.mcp !== true) throw new Error("--tools needs --mcp");
   let dialed: Dialed;
   try {
     dialed = await within(dial(target, options), dialBoundOf(target), "reaching the host through the relay");
@@ -153,7 +139,6 @@ export async function connectCommand(args: readonly string[], log: (line: string
     return initialFailureExitCode(options.stream, error instanceof HostUnreachableError ? error.code : undefined);
   }
   const { secure, link, held } = dialed;
-  if (values.tools !== undefined) secure.send(toolsShownLine(values.tools));
   const stop = (): void => secure.close();
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
