@@ -36,7 +36,7 @@ export function SidebarFooterItem({ icon, label, dot, count, rail = false, onCli
       {...(render === undefined ? {} : { render })}
       className={cn(
         "text-sm [&_svg:not([data-slot=spinner])]:size-3.5",
-        rail ? "relative size-(--control) px-0" : "justify-start gap-2.5 px-2",
+        rail ? "relative size-(--control) px-0" : "justify-start gap-2.5 px-2 [&>span]:flex-1",
       )}
     >
       {icon}

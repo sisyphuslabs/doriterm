@@ -22,6 +22,9 @@ const TONE: Readonly<Record<MachineStateName, "done" | "working" | "blocked" | "
   unreachable: "neutral",
 };
 
+/** hc's state as the mockup draws it: a pill one control-small tall, its word in body text. */
+const CHIP = "h-6 rounded-full px-2.5 text-sm font-medium";
+
 /** One row's five columns; under 36rem of width the detail joins the subline and the chip sits under the name. */
 const ROW = cn(
   "grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-2.5",
@@ -75,13 +78,15 @@ function Row({
         <span className="truncate text-base font-medium text-foreground">{name}</span>
         <span className="truncate text-sm text-muted-foreground">
           {subline}
-          <span className="@xl/hub:hidden">{detail === "" ? "" : ` · ${detail}`}</span>
         </span>
-        <span className="mt-1 @xl/hub:hidden">{chip}</span>
+        <span className="mt-1.5 flex min-w-0 items-center gap-2 @xl/hub:hidden">
+          {chip}
+          <span className="truncate text-sm text-muted-foreground">{detail}</span>
+        </span>
       </span>
       <span className="hidden truncate text-sm text-muted-foreground @xl/hub:block">{detail}</span>
       <span className="hidden @xl/hub:block">{chip}</span>
-      <span className="flex justify-end">{action}</span>
+      <span className="flex justify-end @xl/hub:[&>button]:w-full">{action}</span>
     </li>
   );
 }
@@ -189,7 +194,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
               name={row.name}
               subline={row.subline}
               detail={row.detail}
-              chip={<Badge tone={TONE[row.state]}>{STATE_LABEL[row.state]}</Badge>}
+              chip={<Badge tone={TONE[row.state]} className={CHIP}>{STATE_LABEL[row.state]}</Badge>}
               action={<MachineActionButton row={row} />}
             />
           ))}
@@ -234,7 +239,9 @@ function PairedSection({
                 name={device.name}
                 subline={device.subline}
                 detail=""
-                chip={<Badge tone="done">Paired</Badge>}
+                chip={<Badge tone="done" className={CHIP}>
+                    Paired
+                  </Badge>}
                 action={
                   <Button size="sm" aria-label={`Revoke ${device.name}`} onClick={() => paired.ask(listed ?? null)}>
                     Revoke
