@@ -33,16 +33,12 @@ export function PhoneFilterPills(props: {
 }) {
   const countOf = (value: PhoneAgentFilter): number => props.groups.find((group) => group.key === value)?.count ?? 0;
   return (
-    <div
-      role="radiogroup"
-      aria-label="Show agents"
-      data-agent-filter
-      className="flex gap-1.5 overflow-x-auto px-3 pb-1"
-    >
+    <div role="radiogroup" aria-label="Show agents" data-agent-filter className="flex gap-1.5 overflow-x-auto px-3">
       {PILLS.filter((pill) => pill.value === "all" || pill.value === props.filter || countOf(pill.value) > 0).map(
         (pill) => {
           const on = props.filter === pill.value;
           const count = pill.value === "all" ? undefined : countOf(pill.value);
+          // The pill draws 32 px tall as the mockup does; its button is the 44x44 touch target around it (#3078).
           return (
             <button
               key={pill.value}
@@ -50,15 +46,19 @@ export function PhoneFilterPills(props: {
               role="radio"
               aria-checked={on}
               onClick={() => props.onFilter(pill.value)}
-              className={cn(
-                "flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-sm font-medium outline-none",
-                "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-                on ? "bg-foreground text-background" : "bg-selected text-foreground hover:bg-hover",
-              )}
+              className="group flex h-11 min-w-11 shrink-0 items-center justify-center outline-none"
             >
-              {pill.value === "blocked" ? <StatusIndicator status="blocked" decorative /> : null}
-              {pill.label}
-              {count === undefined ? null : <span data-numeric>{count}</span>}
+              <span
+                className={cn(
+                  "flex h-8 w-full items-center justify-center gap-1 rounded-full px-2.5 text-sm font-medium",
+                  "group-focus-visible:outline-2 group-focus-visible:outline-solid group-focus-visible:outline-ring",
+                  on ? "bg-foreground text-background" : "bg-selected text-foreground group-hover:bg-hover",
+                )}
+              >
+                {pill.value === "blocked" ? <StatusIndicator status="blocked" decorative /> : null}
+                {pill.label}
+                {count === undefined ? null : <span data-numeric>{count}</span>}
+              </span>
             </button>
           );
         },

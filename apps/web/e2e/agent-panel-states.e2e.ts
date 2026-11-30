@@ -56,7 +56,11 @@ async function expectPlaced(list: Locator) {
   expect(await sectionOrder(list)).toEqual(ORDER);
 }
 
-/** A phone card as its state draws it: Needs you outlined with its chip, the others led by their glyph, three lines. */
+/**
+ * A phone card as its state draws it (#3061 P1): space and machine on the first line, each its own titled part (item 3);
+ * Needs you said once by its group header, so its rows carry no chip and no named glyph (item 9); the others led by
+ * their glyph, named by its word.
+ */
 async function expectCard(list: Locator, agent: (typeof AGENTS)[number]) {
   const card = list
     .locator(`[data-agent-card][data-status="${agent.state}"]`)
@@ -64,13 +68,16 @@ async function expectCard(list: Locator, agent: (typeof AGENTS)[number]) {
     .filter({ hasText: SPACE });
   await expect(card).toHaveCount(1);
   await expect(card.locator("[data-card-said]")).toHaveText(agent.said);
-  await expect(card.locator("[data-card-where]").getByTitle(SPACE, { exact: true })).toHaveText(SPACE);
+  await expect(card.locator(`[data-card-where][title="${SPACE}"]`)).toHaveText(SPACE);
   const box = await card.boundingBox();
   expect(box?.height ?? 0, `${agent.name}'s card is at least a 44 px target`).toBeGreaterThanOrEqual(44);
   const chip = card.getByText("Needs you", { exact: true });
   if (agent.state === "blocked") {
-    await expect(chip).toBeVisible();
+    await expect(chip).toHaveCount(0);
     await expect(card.getByRole("img", { name: "Needs you" })).toHaveCount(0);
+    await expect(list.getByRole("region", { name: "Needs you", exact: true }).locator("header h2")).toHaveText(
+      "Needs you",
+    );
     return;
   }
   await expect(chip).toHaveCount(0);
@@ -115,7 +122,7 @@ test.describe("phone 390", () => {
   // The iPhone 14's width with room for every card, so the capture shows the whole list.
   test.use({ ...phone, viewport: { width: phone.viewport.width, height: 1000 } });
 
-  test("a card per state: Needs you outlined with its chip, the others led by their glyph", async ({ page }) => {
+  test("a card per state: Needs you said by its header, the others led by their glyph", async ({ page }) => {
     await page.goto("/");
     const list = page.getByRole("region", { name: "Agents" });
     await expectPlaced(list);

@@ -29,7 +29,6 @@ const glyph = (markup: string): string | null => /role="img" aria-label="([^"]*)
 
 describe("AgentCard: a row of its state's card on the phone (phone redesign P1)", () => {
   test.each([
-    ["blocked", "Needs you"],
     ["done", "Done"],
     ["working", "Working"],
     ["idle", "Idle"],
@@ -38,6 +37,12 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
     const markup = card(status);
     expect(markup).toContain(`data-status="${status}"`);
     expect(glyph(markup)).toBe(word);
+  });
+
+  test("blocked: its glyph is drawn but not named, since the Needs you header or the row's chip says it once", () => {
+    const markup = card("blocked");
+    expect(markup).toContain('data-status="blocked"');
+    expect(glyph(markup)).toBeNull();
   });
 
   test("news has the unread dot: a question waiting and a finished turn; the others none", () => {
@@ -54,7 +59,9 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
 
   test("two lines: name with space and machine and the age, then what it said, up to two lines", () => {
     const markup = card("working", { machine: "build-box" });
-    expect(textOf(markup, "data-card-where")).toBe("website · build-box");
+    // Space and machine are each their own part with its own tooltip, so each keeps a share of the line (#3078).
+    expect(markup).toMatch(/data-card-where="true" data-floor="detail" title="website"/);
+    expect(markup).toMatch(/data-card-where="true" data-floor="machine" title="build-box"/);
     expect(textOf(markup, "<time")).toBe("3m");
     expect(textOf(markup, "data-card-said")).toBe("Approve the production deploy");
     expect(classOf(markup, "data-card-said")).toContain("line-clamp-2");
