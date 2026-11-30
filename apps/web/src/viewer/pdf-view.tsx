@@ -87,6 +87,10 @@ export function PdfView({
   }, [data]);
   const pages = doc?.numPages ?? 0;
   const [finding, setFinding] = useState(false);
+  const findInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (finding) findInput.current?.focus();
+  }, [finding]);
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
   const [texts, setTexts] = useState<readonly string[]>([]);
@@ -172,6 +176,8 @@ export function PdfView({
         <FindBar
           query={query}
           onQueryChange={setQuery}
+          inputRef={findInput}
+          scope="PDF"
           result={query.trim() === "" ? null : { current: matches.length === 0 ? null : current + 1, total: matches.length }}
           onNext={() => step(1)}
           onPrevious={() => step(-1)}
