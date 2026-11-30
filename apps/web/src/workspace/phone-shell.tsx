@@ -1,8 +1,9 @@
 import type { HcConnection } from "@doriface/client";
 import { IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
-import { Monitor, Plus, Search } from "lucide-react";
+import { Command, Monitor, Plus } from "lucide-react";
 import { PhoneSettingsButton } from "./phone-tab-bar.tsx";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { PhoneJumpField } from "./phone-jump-field.tsx";
 import { connectionStore } from "../connection/store.ts";
 import { NEW_TAB } from "../keys/actions.ts";
 import { AgentLists, PhoneSpaceLists } from "./agent-lists.tsx";
@@ -93,6 +94,8 @@ export function PhoneShell(props: PhoneShellProps) {
   const dictate = useRef<(() => void) | null>(null);
   usePhoneActions(onNew, onSession, () => (dictate.current === null ? false : (dictate.current(), true)));
   const machines = useMachinesContext();
+  // The list's search narrows it in place and survives opening a terminal and coming Back.
+  const [query, setQuery] = useState("");
   const terminal = terminals.find((entry) => entry.address === open);
   // The terminal the phone shows now, for callbacks that settle after the render that made them (onEnded).
   const openNow = useRef(open);
@@ -147,6 +150,13 @@ export function PhoneShell(props: PhoneShellProps) {
         >
           <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">{PHONE_TITLE[section]}</h1>
           <IconButton
+            label="Command palette"
+            icon={<Command />}
+            size="md"
+            className="rounded-full bg-selected"
+            onClick={onPalette}
+          />
+          <IconButton
             label={NEW_TAB.label}
             icon={<Plus />}
             size="md"
@@ -170,19 +180,8 @@ export function PhoneShell(props: PhoneShellProps) {
                 </RovingLists>
               ) : machines.terminalsLoaded ? (
                 <>
-                  {
-                    // The jump field is always at the top (P1): it opens the palette, the phone's way to every command.
-                    <button
-                      type="button"
-                      data-jump-field
-                      aria-label="Command palette"
-                      onClick={onPalette}
-                      className="mx-4 mt-1 mb-3 flex h-11 w-[calc(100%-2rem)] items-center gap-2.5 rounded-full bg-selected px-4 text-left text-base text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <Search aria-hidden className="size-4 shrink-0" />
-                      Jump to a terminal…
-                    </button>
-                  }
+                  {/* The jump field is always at the top (P1) and searches the list in place; the palette is in the header. */}
+                  <PhoneJumpField query={query} onQuery={setQuery} />
                   {empty ? (
                     <PhoneEmpty
                       host={connection.hello.core.name}
@@ -192,7 +191,7 @@ export function PhoneShell(props: PhoneShellProps) {
                   ) : null}
                   {empty && onlyThisMachine(machines.entries) ? null : (
                     <RovingLists>
-                      <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} />
+                      <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} query={query} />
                     </RovingLists>
                   )}
                 </>

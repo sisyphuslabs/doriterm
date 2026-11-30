@@ -18,7 +18,7 @@ export interface AgentListsProps {
 }
 
 /** The phone's Agents list: the agents its screen is titled for; the spaces have their own tab. */
-export function AgentLists({ terminals, active, onOpen, rail = false, heading = true }: AgentListsProps) {
+export function AgentLists({ terminals, active, onOpen, rail = false, heading = true, query = "" }: AgentListsProps) {
   // Nothing until the terminal list is in: the agents then draw in their final place, so nothing already drawn moves.
   const { terminalsLoaded, terminalsError, retryTerminals } = useMachinesContext();
   if (!terminalsLoaded && terminalsError !== null)
@@ -26,7 +26,7 @@ export function AgentLists({ terminals, active, onOpen, rail = false, heading = 
   if (!terminalsLoaded) return <div aria-busy="true" className="px-2 pb-3" />;
   return (
     <div className="flex flex-col gap-4 px-2 pb-3">
-      <AgentsGroup terminals={terminals} active={active} onOpen={onOpen} rail={rail} heading={heading} />
+      <AgentsGroup terminals={terminals} active={active} onOpen={onOpen} rail={rail} heading={heading} query={query} />
     </div>
   );
 }

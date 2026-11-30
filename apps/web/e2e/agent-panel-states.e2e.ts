@@ -128,9 +128,36 @@ test.describe("phone 390", () => {
     await expectPlaced(list);
     await Promise.all(AGENTS.map((agent) => expectCard(list, agent)));
     await expect(list.locator("[data-agent-card] [data-card-lines]").first()).toBeVisible();
-    await expect(page.locator("[data-jump-field]")).toHaveText("Jump to a terminal…");
+    await expect(page.getByRole("searchbox", { name: "Jump to a terminal" })).toHaveAttribute(
+      "placeholder",
+      "Jump to a terminal…",
+    );
     await shoot(page, page.locator("main"), "agent-panel-390");
     await list.locator("[data-agent-card]").filter({ hasText: "deploy" }).filter({ hasText: SPACE }).click();
     await expect(page.getByRole("button", { name: "Back to agents" })).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("the jump field searches the list in place: no sheet, no new page, Escape clears", async ({ page, context }) => {
+    await page.goto("/");
+    const list = page.getByRole("region", { name: "Agents" });
+    await expectPlaced(list);
+    const pages = context.pages().length;
+    const field = page.getByRole("searchbox", { name: "Jump to a terminal" });
+    await field.click();
+    await expect(field).toBeFocused();
+    expect(await field.evaluate((input) => getComputedStyle(input).fontSize)).toBe("16px");
+    await field.fill("deploy");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(context.pages()).toHaveLength(pages);
+    const cards = list.locator("[data-agent-card]");
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText("deploy");
+    await field.fill("zzznomatch");
+    await expect(list.getByRole("status")).toHaveText(/No terminals match/u);
+    await field.press("Escape");
+    await expect(field).toHaveValue("");
+    await expect(cards).toHaveCount(AGENTS.length);
+    await page.getByRole("button", { name: "Command palette" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
   });
 });
