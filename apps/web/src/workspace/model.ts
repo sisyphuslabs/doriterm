@@ -10,12 +10,14 @@ import {
 import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
 import { hasAgentMark, STATUS_ORDER, type Agent, type AgentStatus, type Space } from "@doriface/ui";
 import { spaceKey } from "../layout/view.ts";
-import { isOpeningName } from "../terminal/opening-attach.ts";
 import { agentKind, commandWords } from "./agent-kind.ts";
 import { agentStatus } from "./attention.ts";
 import type { Session } from "./attention.ts";
 import { type GitFactsOf, shownGit } from "./git-facts.ts";
 import { TITLE_LABEL } from "./session-actions.ts";
+import { isHandle, terminalTitle } from "./display-name.ts";
+
+export { isHandle, terminalTitle };
 
 /** The workspace's session is the one `attention.ts` reads, with this client's `offline` and `seen` marks on it. */
 export type { Session };
@@ -79,15 +81,6 @@ export function asksBeforeClosing(confirm: string, sessions: readonly Session[])
   return confirm === "always" || sessions.some(runsProgram);
 }
 
-export function terminalTitle(terminal: Terminal): string {
-  const renamed = terminal.labels[TITLE_LABEL];
-  if (renamed !== undefined && renamed !== "") return renamed;
-  // A name this page gave only so the attach could go with the run is no title (#1351).
-  const named = isOpeningName(terminal.name) ? terminal.title : (terminal.name ?? terminal.title);
-  if (named !== undefined && named !== null && named !== "") return named;
-  return terminal.foreground?.name ?? terminal.argv[0] ?? terminal.address;
-}
-
 /**
  * A tab's title on the desktop strip: its own name, else the title of the agent it runs (#1541), else the name its first
  * pane was given when that pane was started with a command, a lane's above all (#2670), else its place in its space
@@ -120,7 +113,7 @@ function laneName(terminal: Terminal): string | undefined {
     return undefined;
   const renamed = terminal.labels[TITLE_LABEL];
   if (renamed !== undefined && renamed !== "") return renamed;
-  const given = isOpeningName(terminal.name) ? undefined : terminal.name;
+  const given = terminal.name === undefined || terminal.name === null || isHandle(terminal.name) ? undefined : terminal.name;
   return given === undefined || given === null || given === "" ? undefined : given;
 }
 
@@ -161,7 +154,8 @@ export function formatAge(sinceMs: number, nowMs: number): string {
 /** Every live terminal as a row: its reported state, what it said, where it runs and since when. */
 export function toAgent(terminal: Terminal, nowMs: number): Agent {
   const machine = machineOf(terminal.address);
-  const said = terminal.status?.msg ?? terminal.status?.title;
+  // What the agent is doing now; its conversation title is its name, never a second one under it.
+  const said = terminal.status?.msg;
   const space = terminalSpaceName(terminal);
   const detail = said === undefined || said === "" ? space : said;
   const agent: Agent = {

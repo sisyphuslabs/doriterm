@@ -280,6 +280,34 @@ describe("terminalTitle", () => {
     );
     expect(terminalTitle(terminal({ name: "worker", labels: { "herdr.name": "", title: "old" } }))).toBe("worker");
   });
+
+  const omo = { state: "idle", app: "omo" };
+  test("an agent goes by its conversation title, without OmO's program and user around it", () => {
+    expect(terminalTitle(terminal({ name: "lane-a", title: "OmO - Fix the tab names - yeongyu", status: omo }))).toBe(
+      "Fix the tab names",
+    );
+    expect(terminalTitle(terminal({ status: { ...omo, title: "OmO - Ship it - lo" } }))).toBe("Ship it");
+  });
+
+  test("a title that only names the program, the folder or ~ is no name; the start name follows", () => {
+    expect(terminalTitle(terminal({ name: "deploy", title: "OmO - doriface - lo", status: omo }))).toBe("deploy");
+    expect(terminalTitle(terminal({ name: "deploy", title: "~", status: omo }))).toBe("deploy");
+  });
+
+  test("internal handles never show: the program and folder stand in", () => {
+    for (const name of ["opened-a1b2c3d4e5f6", "restored-t12", "mv-x", "moved-y", "t42"])
+      expect(terminalTitle(terminal({ name, argv: ["zsh"], title: "lo@box: ~/w" }))).toBe("zsh · doriface");
+    expect(terminalTitle(terminal({ labels: { "herdr.name": "restored-t3" }, argv: ["htop"] }))).toBe(
+      "htop · doriface",
+    );
+  });
+
+  test("the subtitle says what the agent does now, never its title a second time", () => {
+    const agent = toAgent(terminal({ status: { ...omo, title: "OmO - Ship it - lo" } }), 0);
+    expect(agent.name).toBe("Ship it");
+    expect(agent.detail).not.toBe("OmO - Ship it - lo");
+    expect(toAgent(terminal({ status: { ...omo, msg: "Running tests" } }), 0).detail).toBe("Running tests");
+  });
 });
 
 describe("toAgent", () => {
