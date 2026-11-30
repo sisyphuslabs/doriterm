@@ -2,7 +2,9 @@ import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, Spinner } from "@doriface/ui";
 import { FileWarning } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ImageView } from "./image-view.tsx";
 import { readFile, type FileRead } from "./read-file.ts";
+import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
 
 type Shown =
@@ -39,29 +41,45 @@ function useBlobUrl(data: Uint8Array | null, type: string): string | null {
   return url;
 }
 
-function Body({ kind, path, data }: { readonly kind: ViewerKind; readonly path: string; readonly data: Uint8Array }) {
+type BodyProps = {
+  readonly kind: ViewerKind;
+  readonly path: string;
+  readonly where: string;
+  readonly size: number;
+  readonly data: Uint8Array;
+};
+
+function Body({ kind, path, where, size, data }: BodyProps) {
   const blob = useBlobUrl(kind === "text" ? null : data, kind === "pdf" ? "application/pdf" : imageType(path));
+  if (kind === "image") return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} />;
+  const header = <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} />;
   if (kind === "text") {
     if (looksBinary(data))
-      return <p className="p-4 text-sm text-muted-foreground">This file is binary and is not shown as text.</p>;
+      return (
+        <>
+          {header}
+          <p className="p-4 text-sm text-muted-foreground">This file is binary and is not shown as text.</p>
+        </>
+      );
     return (
+      <>
+      {header}
       <pre
         data-slot="viewer-text"
         className="min-h-0 flex-1 overflow-auto p-4 font-mono text-sm leading-5 text-foreground"
       >
         {new TextDecoder().decode(data)}
       </pre>
+      </>
     );
   }
   if (blob === null) return null;
-  if (kind === "image") {
-    return (
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-canvas p-4">
-        <img src={blob} alt={fileName(path)} className="max-h-full max-w-full object-contain" />
-      </div>
-    );
-  }
-  return <iframe title={fileName(path)} src={blob} className="min-h-0 flex-1 border-0 bg-white" />;
+  return (
+    <>
+      {header}
+      <iframe title={fileName(path)} src={blob} className="min-h-0 flex-1 border-0 bg-white" />
+    </>
+  );
 }
 
 /**
@@ -88,13 +106,14 @@ export function ViewerPane({
       data-slot="viewer"
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
     >
-      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3 text-sm">
-        <span className="truncate font-medium text-foreground">{fileName(path)}</span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{where}</span>
-        {shown.phase === "done" && shown.kind !== "refused" ? (
-          <span className="shrink-0 text-muted-foreground tabular-nums">{formatSize(shown.size)}</span>
-        ) : null}
-      </header>
+      {shown.phase === "done" && shown.kind === "read" ? null : (
+        <ViewerHeader
+          kind={kind}
+          path={path}
+          where={where}
+          meta={shown.phase === "done" && shown.kind === "too-large" ? formatSize(shown.size) : null}
+        />
+      )}
       {shown.phase === "reading" ? (
         <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
           <Spinner /> Reading {fileName(path)}…
@@ -117,7 +136,7 @@ export function ViewerPane({
           actions={<Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}
         />
       ) : (
-        <Body kind={kind} path={path} data={shown.data} />
+        <Body kind={kind} path={path} where={where} size={shown.size} data={shown.data} />
       )}
     </section>
   );
