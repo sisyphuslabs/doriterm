@@ -29,6 +29,16 @@ Meaning lives in two places only: in the clients, which know what a panel draws,
 machine that owns a resource (a file is read there, a command runs there). The relay carries encrypted bytes and
 knows nothing of panels.
 
+How Doriterm reads and writes that document (`packages/protocol/src/layout/document.ts`, `sync.ts`):
+
+- By herdr-app's own rules (`src/mirror.rs` there): a missing field takes its default; a field of the wrong type makes
+  the whole document unreadable, and Doriterm then refuses every edit (`unwritable`) rather than write over what it
+  could not read (`readDocument`, the `unreadable` phase in `sync.ts`).
+- Writes are compare-and-set at the version read. On a conflict Doriterm reads the document again and makes the
+  person's edit once more on the fresh copy, or drops it when it no longer applies; writes go one at a time
+  (`LayoutDoc`). herdr-app instead writes its whole model (`src/mirror_sync.rs` there), which is why every field
+  Doriterm does not use must go back exactly as it came.
+
 ## 2. A pane is a block
 
 A tab's root is a tree of rows and columns whose leaves are blocks. A block holds one of two contents:
@@ -102,7 +112,8 @@ A client that meets a `mod` it cannot draw:
    block on load.
 
 Covered by `apps/web/e2e/unknown-panel.e2e.ts`: an unknown `doriterm.*` block with props shows the update message and
-closes on request.
+closes on request. A Doriterm build from #3091 on that predates a panel kind keeps that block intact while it edits
+the tabs around it, because edits replace only the nodes on their path and `paneOf` reads any `mod` as a pane.
 
 ## 5. Adding a panel kind
 
@@ -131,6 +142,10 @@ closes on request.
 - **A remote machine's localhost in the browser pane.** The design's "via build-box" pane needs an hc capability that
   forwards a port on the pane's machine, whose bytes the relay carries without knowing what they are. hc has none yet;
   until then `localhost` in a browser pane is the computer running Doriterm.
+- **Viewers read whole files.** A viewer reads at most about 8 MB through `machine.exec`, because hc keeps 8 MB of a
+  program's output (`VIEW_LIMIT`, `apps/web/src/viewer/read-file.ts`); there is no streaming or paging for bigger files.
+- **One document, one cap.** Panel state shares the `herdr-app` document with every tab, so it competes for the 1 MiB
+  cap and for write conflicts with every other edit on that machine.
 - **Props schemas in code.** The three current kinds check props field by field; moving them to one zod schema per
   kind, shared with the SDK, is the next cleanup.
 - **Panels are built in, not plugins.** herdr-app's mods are local JavaScript files on the machine running the app,
