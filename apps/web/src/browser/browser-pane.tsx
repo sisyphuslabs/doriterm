@@ -139,7 +139,7 @@ export function BrowserPane({
             <span className="shrink-0 text-xs text-muted-foreground">via {route.machine}</span>
           ) : null}
         </label>
-        <IconButton label="Close browser" icon={<X />} onClick={onClose} />
+        <IconButton label="Close browser" icon={<X />} onClick={onClose} className="ml-1" />
       </form>
       {browser === null ? (
         <EmptyState
@@ -155,8 +155,13 @@ export function BrowserPane({
       ) : route.kind === "remote-loopback" ? (
         <EmptyState
           icon={<Unplug aria-hidden />}
-          title={`Can't reach ${route.machine}'s localhost from here yet`}
-          description={`Port ${route.port} is only open on ${route.machine}. Use its network address, or open the page on ${route.machine}.`}
+          title="Needs a newer core"
+          description={`Showing ${route.machine}'s localhost:${route.port} here needs herdr-core with port forwarding on ${route.machine}.`}
+          actions={
+            <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
+              Copy address
+            </Button>
+          }
         />
       ) : (
         <div ref={box} data-slot="browser-view" className="min-h-0 flex-1 bg-card" />
