@@ -4,9 +4,9 @@ export type Zoom = { readonly mode: "fit" } | { readonly mode: "factor"; readonl
 export const FIT: Zoom = { mode: "fit" };
 
 /** The stops Zoom In and Zoom Out walk, as Preview and Quick Look do. */
-const STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8] as const;
-export const MIN_ZOOM = STEPS[0];
-export const MAX_ZOOM = STEPS[STEPS.length - 1];
+export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 8;
+const STEPS: readonly number[] = [MIN_ZOOM, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, MAX_ZOOM];
 
 export const clampZoom = (factor: number): number => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, factor));
 
