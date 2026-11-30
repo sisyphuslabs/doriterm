@@ -33,7 +33,8 @@ export const imageType = (path: string): string => IMAGES[extension(path)] ?? "a
 
 const KINDS: readonly ViewerKind[] = ["text", "image", "pdf"];
 
-export const viewerKindOfMod = (mod: string): ViewerKind | null => KINDS.find((kind) => VIEWER_MODS[kind] === mod) ?? null;
+export const viewerKindOfMod = (mod: string): ViewerKind | null =>
+  KINDS.find((kind) => VIEWER_MODS[kind] === mod) ?? null;
 
 /** Text that is binary (a NUL in its first 8 KiB, as git and herdr-app's files mod judge it) is not shown as text. */
 export const looksBinary = (data: Uint8Array): boolean => data.subarray(0, 8192).includes(0);

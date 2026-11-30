@@ -11,7 +11,14 @@ import {
 } from "@doriface/protocol/layout";
 import { type SetStateAction, useCallback } from "react";
 import { spaceKey, tabKey } from "../layout/view.ts";
-import { findTerminal, keepTransient, localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
+import {
+  findTerminal,
+  keepTransient,
+  localOf,
+  samePanelTarget,
+  type LayoutPane,
+  type LayoutTab,
+} from "./layout-model.ts";
 import { machineOf } from "./model.ts";
 import { apartWrite, newTabWrite, type PaneAt, terminalRow, written } from "./pane-writes.ts";
 import { guessedSpace, placeOf } from "./placement.ts";
@@ -196,7 +203,11 @@ export function useTabOpening({
       if (layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
       const id = freshId("tb");
       const paneId = freshId("p");
-      const tab: JsonObject = { id, name, root: { children: [modBlock(paneId, mod, props)], id: freshId("s"), type: "row" } };
+      const tab: JsonObject = {
+        id,
+        name,
+        root: { children: [modBlock(paneId, mod, props)], id: freshId("s"), type: "row" },
+      };
       const near = active !== null && !active.transient && active.machine === null ? active : null;
       const first = layout.doc === null ? undefined : docSpaces(layout.doc)[0];
       const space = { id: near?.space ?? first?.id ?? freshId("spc"), folder: first?.folder ?? "" };

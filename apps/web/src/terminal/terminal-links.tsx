@@ -91,7 +91,8 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
     // Where a clicked link goes is the person's choice for its kind (Settings, Links); a link whose text is not its
     // target, or one that may not open, always shows its real target first.
     const open = (link: TerminalLink, x: number, y: number): void => {
-      const kind = link.path !== undefined ? "file" : link.href === null || showsOtherTarget(link) ? null : linkKind(link.href);
+      const kind =
+        link.path !== undefined ? "file" : link.href === null || showsOtherTarget(link) ? null : linkKind(link.href);
       const target = kind === null ? "ask" : linkTargetStore.targets[kind];
       if (target === "open" && link.path !== undefined) openFile(link.path, machine);
       else if (target === "open" && link.href !== null) openTerminalLink(link.href);
@@ -187,7 +188,9 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
       <PointMenu at={offer === null ? null : { x: offer.x, y: offer.y }} onClose={close} label="Link">
         {link === undefined ? null : (
           <>
-            <MenuCaption>{link.href === null && link.path === undefined ? `Does not open: ${link.target}` : link.target}</MenuCaption>
+            <MenuCaption>
+              {link.href === null && link.path === undefined ? `Does not open: ${link.target}` : link.target}
+            </MenuCaption>
             {link.path === undefined ? null : (
               <MenuItem
                 icon={<FileText aria-hidden />}
@@ -200,16 +203,16 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
               </MenuItem>
             )}
             {link.path !== undefined ? null : (
-            <MenuItem
-              icon={<ExternalLink aria-hidden />}
-              disabled={link.href === null}
-              onClick={() => {
-                if (link.href !== null) openTerminalLink(link.href);
-                close();
-              }}
-            >
-              Open link
-            </MenuItem>
+              <MenuItem
+                icon={<ExternalLink aria-hidden />}
+                disabled={link.href === null}
+                onClick={() => {
+                  if (link.href !== null) openTerminalLink(link.href);
+                  close();
+                }}
+              >
+                Open link
+              </MenuItem>
             )}
             <MenuItem
               icon={<Copy aria-hidden />}

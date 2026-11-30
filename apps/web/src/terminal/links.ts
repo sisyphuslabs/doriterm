@@ -65,7 +65,8 @@ export function pathsIn(text: string): TextSpan[] {
   for (const match of text.matchAll(PATH)) {
     const start = match.index;
     const end = start + match[0].length;
-    if (match[0].length > 1 && !urls.some((url) => start < url.end && end > url.start)) spans.push({ start, end, url: match[0] });
+    if (match[0].length > 1 && !urls.some((url) => start < url.end && end > url.start))
+      spans.push({ start, end, url: match[0] });
   }
   return spans;
 }

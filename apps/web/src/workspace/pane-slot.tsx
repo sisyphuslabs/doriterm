@@ -47,8 +47,23 @@ export interface PaneSlotProps {
 }
 
 function PaneSlot(props: PaneSlotProps) {
-  const { connection, tab, pane, mod, props: panel, terminal, split, focused, shown, claimed, zoomed, actions, sends, dock, onGrab } =
-    props;
+  const {
+    connection,
+    tab,
+    pane,
+    mod,
+    props: panel,
+    terminal,
+    split,
+    focused,
+    shown,
+    claimed,
+    zoomed,
+    actions,
+    sends,
+    dock,
+    onGrab,
+  } = props;
   const onFocus = useCallback(() => actions.focus(tab, pane), [actions, tab, pane]);
   const onSplit = useCallback((axis: Axis) => actions.split(axis, tab, pane), [actions, tab, pane]);
   const onZoom = useCallback(() => actions.zoom(tab, pane), [actions, tab, pane]);

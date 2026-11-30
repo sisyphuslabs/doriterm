@@ -21,7 +21,10 @@ export async function readFile(connection: HcConnection, path: string, on: strin
   const code = reply.code ?? null;
   if (code !== 0) {
     const said = new TextDecoder().decode(decode(reply.stderr)).trim();
-    return { kind: "refused", reason: (code === null ? undefined : FILE_REFUSALS[code]) ?? (said || `exit ${code ?? "by signal"}`) };
+    return {
+      kind: "refused",
+      reason: (code === null ? undefined : FILE_REFUSALS[code]) ?? (said || `exit ${code ?? "by signal"}`),
+    };
   }
   const { size, data } = parseFileBytes(decode(reply.stdout));
   return data.length > VIEW_LIMIT || size > VIEW_LIMIT ? { kind: "too-large", size } : { kind: "read", size, data };

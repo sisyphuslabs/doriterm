@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import { fileName, formatSize, looksBinary, viewerKind, viewerKindOfMod, VIEWER_MODS } from "./viewer-kind.ts";
 
 test("a file opens in the viewer its extension names; anything else is text", () => {
-  expect(["a/hero.PNG", "spec.pdf", "src/deploy.ts", "Makefile", ".env"].map(viewerKind)).toEqual(["image", "pdf", "text", "text", "text"]);
+  expect(["a/hero.PNG", "spec.pdf", "src/deploy.ts", "Makefile", ".env"].map(viewerKind)).toEqual([
+    "image",
+    "pdf",
+    "text",
+    "text",
+    "text",
+  ]);
   expect(viewerKindOfMod(VIEWER_MODS.pdf)).toBe("pdf");
   expect(viewerKindOfMod("doriterm.devices")).toBeNull();
   expect(fileName("/home/me/notes.md")).toBe("notes.md");

@@ -5,7 +5,10 @@ import { useEffect, useState } from "react";
 import { readFile, type FileRead } from "./read-file.ts";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
 
-type Shown = { readonly phase: "reading" } | ({ readonly phase: "done" } & FileRead) | { readonly phase: "failed"; readonly reason: string };
+type Shown =
+  | { readonly phase: "reading" }
+  | ({ readonly phase: "done" } & FileRead)
+  | { readonly phase: "failed"; readonly reason: string };
 
 function useFile(connection: HcConnection, path: string, on: string | null, attempt: number): Shown {
   const [shown, setShown] = useState<Shown>({ phase: "reading" });
@@ -14,7 +17,8 @@ function useFile(connection: HcConnection, path: string, on: string | null, atte
     setShown({ phase: "reading" });
     readFile(connection, path, on).then(
       (read) => current && setShown({ phase: "done", ...read }),
-      (error: unknown) => current && setShown({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) =>
+        current && setShown({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
     );
     return () => {
       current = false;
@@ -38,9 +42,13 @@ function useBlobUrl(data: Uint8Array | null, type: string): string | null {
 function Body({ kind, path, data }: { readonly kind: ViewerKind; readonly path: string; readonly data: Uint8Array }) {
   const blob = useBlobUrl(kind === "text" ? null : data, kind === "pdf" ? "application/pdf" : imageType(path));
   if (kind === "text") {
-    if (looksBinary(data)) return <p className="p-4 text-sm text-muted-foreground">This file is binary and is not shown as text.</p>;
+    if (looksBinary(data))
+      return <p className="p-4 text-sm text-muted-foreground">This file is binary and is not shown as text.</p>;
     return (
-      <pre data-slot="viewer-text" className="min-h-0 flex-1 overflow-auto p-4 font-mono text-sm leading-5 text-foreground">
+      <pre
+        data-slot="viewer-text"
+        className="min-h-0 flex-1 overflow-auto p-4 font-mono text-sm leading-5 text-foreground"
+      >
         {new TextDecoder().decode(data)}
       </pre>
     );
@@ -75,7 +83,11 @@ export function ViewerPane({
   const shown = useFile(connection, path, on, attempt);
   const where = on === null ? path : `${on}:${path}`;
   return (
-    <section aria-label={`${fileName(path)} viewer`} data-slot="viewer" className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
+    <section
+      aria-label={`${fileName(path)} viewer`}
+      data-slot="viewer"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
+    >
       <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3 text-sm">
         <span className="truncate font-medium text-foreground">{fileName(path)}</span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{where}</span>
@@ -90,7 +102,11 @@ export function ViewerPane({
       ) : shown.phase === "failed" || shown.kind === "refused" || shown.kind === "too-large" ? (
         <EmptyState
           icon={<FileWarning aria-hidden />}
-          title={shown.phase === "done" && shown.kind === "too-large" ? "Too large to preview" : `Can't read ${fileName(path)}`}
+          title={
+            shown.phase === "done" && shown.kind === "too-large"
+              ? "Too large to preview"
+              : `Can't read ${fileName(path)}`
+          }
           description={
             shown.phase === "failed"
               ? shown.reason
