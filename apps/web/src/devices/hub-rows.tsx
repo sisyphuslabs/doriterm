@@ -7,7 +7,7 @@ export const CHIP = "h-6 rounded-full px-2.5 text-sm font-medium";
 /** One row's five columns; under 36rem of width the detail joins the subline and the chip sits under the name. */
 const ROW = cn(
   "grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-1.5",
-  "@xl/hub:grid-cols-[auto_minmax(0,1fr)_minmax(0,12rem)_7.5rem_6rem] @xl/hub:gap-x-4",
+  "@xl/hub:grid-cols-[auto_minmax(0,1fr)_10.5rem_7.5rem_5.5rem] @xl/hub:gap-x-4",
 );
 
 export function Section({
