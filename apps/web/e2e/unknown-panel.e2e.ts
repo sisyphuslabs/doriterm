@@ -9,14 +9,24 @@ const doc = (state: Record<string, unknown>) => ({
       id: "spc-later",
       name: "Later",
       folder: "",
-      tabs: [{ id: "tb-later", name: "Later", root: { id: "s-later", type: "row", children: [
-        { id: "p-later", type: "block", content: { mod: "doriterm.someday", ...state } },
-      ] } }],
+      tabs: [
+        {
+          id: "tb-later",
+          name: "Later",
+          root: {
+            id: "s-later",
+            type: "row",
+            children: [{ id: "p-later", type: "block", content: { mod: "doriterm.someday", ...state } }],
+          },
+        },
+      ],
     },
   ],
 });
 
-test("a doriterm panel this build cannot draw says to update, keeps its state, and closes on request (#3091)", async ({ page }) => {
+test("a doriterm panel this build cannot draw says to update, keeps its state, and closes on request (#3091)", async ({
+  page,
+}) => {
   setCoreDoc("herdr-app", doc({ zoom: 2 }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");

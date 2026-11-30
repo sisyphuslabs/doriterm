@@ -1,5 +1,14 @@
 import type { JsonObject, Terminal } from "@doriface/protocol";
-import { addTab as addDocTab, docSpaces, editTab, freshId, modBlock, removePane, removeTab, type NewSpace } from "@doriface/protocol/layout";
+import {
+  addTab as addDocTab,
+  docSpaces,
+  editTab,
+  freshId,
+  modBlock,
+  removePane,
+  removeTab,
+  type NewSpace,
+} from "@doriface/protocol/layout";
 import { type SetStateAction, useCallback } from "react";
 import { spaceKey, tabKey } from "../layout/view.ts";
 import { findTerminal, keepTransient, localOf, type LayoutTab } from "./layout-model.ts";

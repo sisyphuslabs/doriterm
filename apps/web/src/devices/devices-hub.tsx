@@ -71,7 +71,10 @@ function Row({
 }) {
   return (
     <li className={ROW}>
-      <span aria-hidden className="flex size-8 items-center justify-center text-muted-foreground [&_svg:not([data-slot=spinner])]:size-5">
+      <span
+        aria-hidden
+        className="flex size-8 items-center justify-center text-muted-foreground [&_svg:not([data-slot=spinner])]:size-5"
+      >
         {icon}
       </span>
       <span className="flex min-w-0 flex-col">
