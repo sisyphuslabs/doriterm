@@ -5,7 +5,16 @@ import { useBoxSize } from "./use-box-size.ts";
 import type { ViewerControl } from "./viewer-control.ts";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize } from "./viewer-kind.ts";
-import { clampZoom, effectiveFactor, fitFactor, percent, rotate, type Rotation, type Size, stepZoom } from "./viewer-zoom.ts";
+import {
+  clampZoom,
+  effectiveFactor,
+  fitFactor,
+  percent,
+  rotate,
+  type Rotation,
+  type Size,
+  stepZoom,
+} from "./viewer-zoom.ts";
 
 const WHEEL_SETTLE_MS = 200;
 const isCommand = (event: KeyboardEvent) => event.metaKey || event.ctrlKey;
