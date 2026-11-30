@@ -145,7 +145,7 @@ export function PdfView({
           result={
             find.query.trim() === ""
               ? null
-              : { current: find.matches.length === 0 ? null : find.current + 1, total: find.matches.length }
+              : { current: find.matches.length === 0 ? null : find.current, total: find.matches.length }
           }
           onNext={() => find.step(1)}
           onPrevious={() => find.step(-1)}
@@ -175,7 +175,7 @@ export function PdfView({
           </p>
         ) : (
           Array.from({ length: pages }, (_, index) => (
-            <PdfPage key={index} doc={doc} number={index + 1} factor={factor} />
+            <PdfPage key={index} doc={doc} number={index + 1} factor={factor} highlight={find.highlight?.page === index + 1 ? find.highlight.box : null} />
           ))
         )}
       </div>

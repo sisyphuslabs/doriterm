@@ -148,5 +148,8 @@ test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ p
   await viewer.getByRole("button", { name: "Find in PDF" }).click();
   await expect(viewer.getByRole("searchbox")).toBeFocused();
   await page.keyboard.type("Release spec");
-  await expect(viewer.locator("[data-find-result]")).toContainText("1", { timeout: 15_000 });
+  await expect(viewer.locator("[data-find-result]")).toHaveText("1 of 1", { timeout: 15_000 });
+  await expect(viewer.locator('[data-slot="pdf-find-current"]')).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(viewer.locator("[data-find-result]")).toHaveText("1 of 1");
 });

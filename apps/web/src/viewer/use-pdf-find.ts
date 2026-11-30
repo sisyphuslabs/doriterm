@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
-import { findInPages, type PdfMatch } from "./pdf-find.ts";
+import { boxOf, findInPages, pageText, type PdfBox, type PdfMatch, type PdfRun } from "./pdf-find.ts";
 
 export type PdfFind = {
   readonly finding: boolean;
@@ -11,6 +11,8 @@ export type PdfFind = {
   readonly matches: readonly PdfMatch[];
   readonly current: number;
   readonly step: (by: 1 | -1) => void;
+  /** The current match's page and box, for that page to highlight and scroll to. */
+  readonly highlight: { readonly page: number; readonly box: PdfBox } | null;
 };
 
 /** Find in a PDF: reads the pages' text once Find opens, and moves to the page of the match chosen. */
@@ -22,25 +24,29 @@ export function usePdfFind(doc: PDFDocumentProxy | null, goTo: (page: number) =>
   }, [finding]);
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
-  const [texts, setTexts] = useState<readonly string[]>([]);
+  const [runs, setRuns] = useState<readonly (readonly PdfRun[])[]>([]);
   useEffect(() => {
-    if (doc === null || !finding || texts.length > 0) return;
+    if (doc === null || !finding || runs.length > 0) return;
     let live = true;
     const read = async () => {
       const all = await Promise.all(
         Array.from({ length: doc.numPages }, async (_, index) => {
           const content = await (await doc.getPage(index + 1)).getTextContent();
-          return content.items.map((item) => ("str" in item ? item.str : "")).join(" ");
+          return content.items.flatMap((item): PdfRun[] =>
+            "str" in item
+              ? [{ str: item.str, x: item.transform[4] ?? 0, y: item.transform[5] ?? 0, width: item.width, height: item.height }]
+              : [],
+          );
         }),
       );
-      if (live) setTexts(all);
+      if (live) setRuns(all);
     };
     void read();
     return () => {
       live = false;
     };
-  }, [doc, finding, texts.length]);
-  const matches = findInPages(texts, query);
+  }, [doc, finding, runs.length]);
+  const matches = findInPages(runs.map(pageText), query);
   const step = (by: 1 | -1) => {
     if (matches.length === 0) return;
     const next = (current + by + matches.length) % matches.length;
@@ -52,6 +58,9 @@ export function usePdfFind(doc: PDFDocumentProxy | null, goTo: (page: number) =>
     setCurrent(0);
     const first = matches[0];
     if (first !== undefined) goTo(first.page);
-  }, [query, texts]);
-  return { finding, setFinding, input: findInput, query, setQuery, matches, current, step };
+  }, [query, runs]);
+  const chosen = finding ? matches[current] : undefined;
+  const box = chosen === undefined ? null : boxOf(runs[chosen.page - 1] ?? [], chosen);
+  const highlight = chosen === undefined || box === null ? null : { page: chosen.page, box };
+  return { finding, setFinding, input: findInput, query, setQuery, matches, current, step, highlight };
 }
