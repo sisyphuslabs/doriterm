@@ -1,0 +1,45 @@
+import { SegmentedControl, SettingRow } from "@doriface/ui";
+import { desktopBridge } from "../desktop/bridge.ts";
+import {
+  LINK_KINDS,
+  linkTargetStore,
+  targetLabel,
+  useLinkTargets,
+  type LinkKind,
+  type LinkTarget,
+} from "../links/link-targets.ts";
+
+const KIND_TEXT: Readonly<Record<LinkKind, { readonly title: string; readonly description: string }>> = {
+  web: { title: "Web links", description: "http and https links a terminal prints, opened with Cmd or Ctrl and a click." },
+  email: { title: "Email addresses", description: "mailto links a terminal prints." },
+};
+
+const CHOICES: readonly LinkTarget[] = ["open", "ask", "copy"];
+
+/**
+ * Where each kind of link opens on this device (#3091). A tap on a touch screen always asks, since a finger has no
+ * modifier to tell opening a link from placing the cursor.
+ */
+export function LinksSection() {
+  const targets = useLinkTargets();
+  const desktop = desktopBridge() !== null;
+  return (
+    <>
+      {LINK_KINDS.map((kind) => (
+        <SettingRow
+          key={kind}
+          title={KIND_TEXT[kind].title}
+          description={KIND_TEXT[kind].description}
+          control={
+            <SegmentedControl<LinkTarget>
+              label={`${KIND_TEXT[kind].title} open in`}
+              options={CHOICES.map((value) => ({ value, label: targetLabel(kind, value, desktop) }))}
+              value={targets[kind]}
+              onValueChange={(target) => linkTargetStore.set(kind, target)}
+            />
+          }
+        />
+      ))}
+    </>
+  );
+}

@@ -3,6 +3,7 @@ import type { WTerm } from "@wterm/react";
 import { Copy, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
+import { linkKind, linkTargetStore } from "../links/link-targets.ts";
 import { isBrowsing } from "./browse-mode.ts";
 import { type CellAt, type CellSource, linkAt, showsOtherTarget, type TerminalLink } from "./links.ts";
 
@@ -83,8 +84,13 @@ export function TerminalLinks({ wt }: { readonly wt: WTerm }) {
       element.classList.toggle("term-link-hover", link !== null);
       setHover(link === null ? null : { link, lines: underlines(wt, link) });
     };
+    // Where a clicked link goes is the person's choice for its kind (Settings, Links); a link whose text is not its
+    // target, or one that may not open, always shows its real target first.
     const open = (link: TerminalLink, x: number, y: number): void => {
-      if (link.href !== null && !showsOtherTarget(link)) openTerminalLink(link.href);
+      const kind = link.href === null || showsOtherTarget(link) ? null : linkKind(link.href);
+      const target = kind === null ? "ask" : linkTargetStore.targets[kind];
+      if (target === "open" && link.href !== null) openTerminalLink(link.href);
+      else if (target === "copy") void navigator.clipboard?.writeText(link.target).catch(() => undefined);
       else setOffer({ link, x, y });
     };
     const onMove = (event: PointerEvent): void => {

@@ -6,6 +6,7 @@ import { ConnectionSection } from "./connection-section.tsx";
 import { DeviceSection } from "./device-section.tsx";
 import { DevicesSection } from "./devices-section.tsx";
 import { KeybindingsSection } from "./keybindings-section.tsx";
+import { LinksSection } from "./links-section.tsx";
 import { KeyboardSection } from "./keyboard-section.tsx";
 import { MachinesSection } from "./machines-section.tsx";
 import { McpSection } from "./mcp-section.tsx";
@@ -135,6 +136,12 @@ export function SectionBody({
     case "keyboard":
       // The section draws its own heading, because the heading row carries Edit and Done.
       return <KeyboardSection />;
+    case "links":
+      return (
+        <Group title="Links" named>
+          <LinksSection />
+        </Group>
+      );
     case "notifications":
       return (
         <Group title="Notifications" named>
