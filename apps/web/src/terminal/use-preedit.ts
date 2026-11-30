@@ -110,26 +110,18 @@ export function usePreedit(wt: WTerm | null, predicted: PredictedCursor | null =
       }
       show(event.data);
     };
-    // A WebKit Korean keyboard composes with no composition events: the input handler tells the element what syllable
-    // is still being typed ("wterm-preedit", "" when none), and the field below paints none of it, so this overlay is
-    // what draws it, at the cells' own metrics (#3071).
-    const onLocal = (event: Event): void => {
-      const text = (event as CustomEvent<string>).detail ?? "";
-      if (text === "") {
-        clear();
-        return;
-      }
-      show(text);
-    };
     input.addEventListener("compositionupdate", onUpdate);
     input.addEventListener("compositionend", clear);
     input.addEventListener("blur", clear);
-    element.addEventListener("wterm-preedit", onLocal);
+    // A WebKit Korean keyboard composes with no composition events: the input handler hands over the syllable still
+    // being typed ("" once none is), and the field below paints none of it, so this overlay is what draws it, at the
+    // cells' own metrics (#3071).
+    wt.setPreeditListener((text) => (text === "" ? clear() : show(text)));
     return () => {
+      wt.setPreeditListener(null);
       input.removeEventListener("compositionupdate", onUpdate);
       input.removeEventListener("compositionend", clear);
       input.removeEventListener("blur", clear);
-      element.removeEventListener("wterm-preedit", onLocal);
       unpredict?.();
       clear();
       widths.dispose();

@@ -1,5 +1,5 @@
 diff --git a/dist/input.d.ts b/dist/input.d.ts
-index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..1b9346d138a251e694806645bbd9a5422fa11633 100644
+index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..6ba17c257aac15dc7ecbdfc5f838beb0dda5353e 100644
 --- a/dist/input.d.ts
 +++ b/dist/input.d.ts
 @@ -18,8 +18,10 @@ export declare class InputHandler {
@@ -23,7 +23,7 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..1b9346d138a251e694806645bbd9a542
          charWidth: number;
          rowHeight: number;
      } | null, prepareComposition?: () => void, onBinary?: (data: Uint8Array) => void, selectionActions?: {
-@@ -61,10 +63,17 @@ export declare class InputHandler {
+@@ -61,10 +63,19 @@ export declare class InputHandler {
      encodeKey(key: SyntheticKey): string | null;
      /** Send text the way a clipboard paste would. */
      sendPaste(text: string): void;
@@ -32,6 +32,8 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..1b9346d138a251e694806645bbd9a542
 +     * when nothing is composing. That composition's end then sends nothing.
 +     */
 +    takeComposition(): string;
++    /** Hands the host the syllable still being typed in a WebKit Korean run ("" once none is); null tells no one. */
++    setPreeditListener(listener: ((text: string) => void) | null): void;
      private handleCompositionStart;
      private handleCompositionEnd;
 +    private notifyPreedit;
@@ -42,7 +44,7 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..1b9346d138a251e694806645bbd9a542
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ff..8cc1cf5 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4df2342cfa 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,56 @@ const FIXED_KEYS = {
@@ -110,8 +112,8 @@ index 78a86ff..8cc1cf5 100644
 +        // The cells the field takes while it shows a composition: kept in cells, so a cell size changed by a resize or
 +        // a font change sizes it anew where it is placed.
 +        this.compositionCols = 0;
-+        // The grid's wide-glyph sizing (setWideGlyphScale), for the syllable the field itself draws.
-+        this.wideGlyphScale = null;
++        // Told the syllable still being typed in a WebKit Korean run (setPreeditListener), for the host to draw.
++        this.preeditListener = null;
          this.recentCompositionCommit = null;
 +        // The preedit the host took mid-composition, until the browser reports that composition's end.
 +        this.takenComposition = null;
@@ -318,7 +320,7 @@ index 78a86ff..8cc1cf5 100644
          this.composing = false;
          this.hideComposition();
          this.resetInputValue();
-@@ -485,9 +621,60 @@ export class InputHandler {
+@@ -485,9 +621,58 @@ export class InputHandler {
              this.onData(e.data);
          }
      }
@@ -361,14 +363,12 @@ index 78a86ff..8cc1cf5 100644
 +        return !this.composing || HANGUL.test(this.composingText());
 +    }
 +    /**
-+     * Sizes the field's font as the grid sizes a wide glyph (`scale(text)`, null for none): on WebKit's Korean keyboard,
-+     * which sends no composition events, the field itself draws the syllable being typed, which must be drawn at the size
-+     * the grid gives that syllable once committed, not at the terminal's base size.
++     * Hands the host the syllable still being typed in a WebKit Korean run, which sends no composition events, each time
++     * it changes ("" once none is): the host draws it as its preedit overlay, the field painting none of it (#3071).
++     * Null tells no one.
 +     */
-+    setWideGlyphScale(scale) {
-+        this.wideGlyphScale = scale;
-+        if (this.composing || this.localPreedit !== "")
-+            this.positionTextarea();
++    setPreeditListener(listener) {
++        this.preeditListener = listener;
 +    }
      hideComposition() {
 -        this.compositionWidth = 0;
@@ -380,7 +380,7 @@ index 78a86ff..8cc1cf5 100644
          s.opacity = this.touchPrimary ? "1" : "0";
          s.width = this.touchPrimary ? "var(--term-cell-width, 1ch)" : "1px";
          s.height = this.touchPrimary ? "var(--term-row-height)" : "1px";
-@@ -502,8 +689,8 @@ export class InputHandler {
+@@ -502,8 +687,8 @@ export class InputHandler {
          if (!bridge || !cellSize || !firstRow || !bridge.getCursor) {
              this.textarea.style.left = "0px";
              this.textarea.style.top = "0px";
@@ -391,7 +391,7 @@ index 78a86ff..8cc1cf5 100644
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -519,23 +706,157 @@ export class InputHandler {
+@@ -519,22 +704,151 @@ export class InputHandler {
          const s = this.textarea.style;
          s.left = `${rowRect.left - hostRect.left - this.element.clientLeft + this.element.scrollLeft + col * charWidth}px`;
          s.top = `${rowRect.top - hostRect.top - this.element.clientTop + this.element.scrollTop + row * rowHeight}px`;
@@ -457,8 +457,8 @@ index 78a86ff..8cc1cf5 100644
 -            ? Math.max(charWidth, this.textarea.scrollWidth + charWidth)
 -            : charWidth;
 +        this.compositionCols = this.compositionCells();
-         this.positionTextarea();
-     }
++        this.positionTextarea();
++    }
 +    compositionCells() {
 +        const value = this.textarea.value;
 +        if (!value)
@@ -545,21 +545,15 @@ index 78a86ff..8cc1cf5 100644
 +        s.caretColor = "transparent";
 +        // A syllable takes two cells; one more is left for the caret.
 +        this.compositionCols = 3;
-+        this.positionTextarea();
+         this.positionTextarea();
 +        this.notifyPreedit();
 +    }
-+    /**
-+     * Tells the host what syllable is still being typed in a WebKit Korean run, with "" when none is: the host draws it
-+     * as the preedit overlay, the field below it painting nothing. Dispatched on the terminal's element as
-+     * "wterm-preedit" with the pending text as the detail.
-+     */
 +    notifyPreedit() {
-+        this.element.dispatchEvent(new CustomEvent("wterm-preedit", { detail: this.localPreedit }));
-+    }
++        this.preeditListener?.(this.localPreedit);
+     }
      resetInputValue() {
          this.textarea.value = this.touchPrimary ? TOUCH_INPUT_PLACEHOLDER : "";
-         if (this.touchPrimary)
-@@ -556,6 +877,18 @@ export class InputHandler {
+@@ -556,6 +870,18 @@ export class InputHandler {
      }
      handleInput(event) {
          this.tabExitArmed = false;
@@ -578,7 +572,7 @@ index 78a86ff..8cc1cf5 100644
          if (this.composing) {
              this.sizeComposition();
              return;
-@@ -565,6 +898,36 @@ export class InputHandler {
+@@ -565,6 +891,36 @@ export class InputHandler {
          const value = this.touchPrimary && rawValue.startsWith(TOUCH_INPUT_PLACEHOLDER)
              ? rawValue.slice(TOUCH_INPUT_PLACEHOLDER.length)
              : rawValue;
@@ -615,7 +609,7 @@ index 78a86ff..8cc1cf5 100644
          this.resetInputValue();
          const recent = this.recentCompositionCommit;
          this.recentCompositionCommit = null;
-@@ -821,7 +1184,7 @@ export class InputHandler {
+@@ -821,7 +1177,7 @@ export class InputHandler {
                  return other;
          }
          if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -624,7 +618,7 @@ index 78a86ff..8cc1cf5 100644
              if (control !== null)
                  return control;
              if (e.key === "Backspace")
-@@ -855,6 +1218,24 @@ export class InputHandler {
+@@ -855,6 +1211,24 @@ export class InputHandler {
          return null;
      }
  }
@@ -804,7 +798,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..7b0dbf34c37f51d6bc357688567a8957
      invalidateColors() {
          this.colorsChanged = true;
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index a6746f499859ba9da2d7884dfd71694205c6d819..86169eb3b0745d55cec6efe33e1363b5f4484909 100644
+index a6746f499859ba9da2d7884dfd71694205c6d819..2daed2e246c4cebe497f0dbb4d44c0a4b2756a43 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -34,6 +34,8 @@ export interface WTermOptions {
@@ -824,7 +818,7 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..86169eb3b0745d55cec6efe33e1363b5
      onBinary: ((data: Uint8Array) => void) | null;
      onTitle: ((title: string) => void) | null;
      onWorkingDirectory: ((uri: string) => void) | null;
-@@ -131,6 +134,17 @@ export declare class WTerm {
+@@ -131,6 +134,22 @@ export declare class WTerm {
       * Pass `null` to drop them and answer color queries from the page's CSS again.
       */
      setThemeColors(colors: TerminalThemeColors | null): void;
@@ -834,6 +828,11 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..86169eb3b0745d55cec6efe33e1363b5
 +     */
 +    setWideGlyphScale(scale: ((text: string) => number) | null): void;
 +    /**
++     * Hands `listener` the syllable still being typed in a WebKit Korean run, which sends no composition events, each
++     * time it changes ("" once none is), for the host to draw as its preedit; null tells no one.
++     */
++    setPreeditListener(listener: ((text: string) => void) | null): void;
++    /**
 +     * Ends an input-method composition still in progress in the terminal's field and returns its preedit, which the
 +     * caller sends before its own input (a key, a paste) so the key never overtakes the syllable being typed; "" when
 +     * nothing is composing. The composition's end then sends nothing.
@@ -842,7 +841,7 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..86169eb3b0745d55cec6efe33e1363b5
      write(data: string | Uint8Array): void;
      /**
       * Hands the core the theme colors the page's CSS resolves to, unless the
-@@ -156,6 +170,12 @@ export declare class WTerm {
+@@ -156,6 +175,12 @@ export declare class WTerm {
      getSearchState(): SearchState;
      /** Scroll to the previous (-1) or next (1) shell prompt from the viewport top. */
      scrollToPrompt(direction: -1 | 1): boolean;
@@ -856,7 +855,7 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..86169eb3b0745d55cec6efe33e1363b5
      setOutputAnnouncements(enabled: boolean): void;
      /** Expose this terminal to in-page agents through WebMCP, or withdraw it. */
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d754cdc6dc9 100644
+index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..5bfa5cb73e767b982020f9985c9278e66709e744 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -120,6 +120,8 @@ export class WTerm {
@@ -946,7 +945,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
                      this._historySelection.clear();
                  },
              });
-+            this.input.setWideGlyphScale(this._wideGlyphScale ?? null);
++            this.input.setPreeditListener(this._preeditListener ?? null);
              this._setupResizeObserver();
              if (!this.autoResize) {
                  this._lockHeight();
@@ -989,7 +988,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
          this._setScrollTop(this.element.scrollHeight);
      }
      _setScrollTop(value, frame) {
-@@ -508,6 +557,30 @@ export class WTerm {
+@@ -508,6 +557,39 @@ export class WTerm {
              throw new Error("This terminal core cannot change its scrollback");
          this.bridge.setScrollbackLines(this._scrollbackLines);
      }
@@ -1004,6 +1003,16 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
 +        return this.input?.takeComposition() ?? "";
 +    }
 +    /**
++     * Hands `listener` the syllable still being typed in a WebKit Korean run, which sends no composition events, each
++     * time it changes ("" once none is), for the host to draw as its preedit; null tells no one.
++     */
++    setPreeditListener(listener) {
++        if (this._destroyed)
++            return;
++        this._preeditListener = listener;
++        this.input?.setPreeditListener(listener);
++    }
++    /**
 +     * Size each wide (two-cell) glyph's font by `scale(text)`, so its advance
 +     * fits the two cells; null draws every wide glyph at the terminal's size.
 +     */
@@ -1011,7 +1020,6 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
 +        if (this._destroyed)
 +            return;
 +        this._wideGlyphScale = scale;
-+        this.input?.setWideGlyphScale(scale);
 +        if (!this.renderer)
 +            return;
 +        this.renderer.setWideGlyphScale(scale);
@@ -1020,7 +1028,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
      /**
       * Apply host colors without writing terminal input or restarting the session.
       * Pass `null` to drop them and answer color queries from the page's CSS again.
-@@ -553,7 +626,7 @@ export class WTerm {
+@@ -553,7 +635,7 @@ export class WTerm {
          this.renderer?.beforeMutation(this.bridge);
          if (this.debug)
              this.debug.traceWrite(data);
@@ -1029,7 +1037,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
          // Answer theme color queries with the colors the page shows right now.
          if (mayQueryThemeColors(data))
              this._syncCssThemeColors();
-@@ -590,7 +663,7 @@ export class WTerm {
+@@ -590,7 +672,7 @@ export class WTerm {
              listener();
          for (const query of windowSizeQueries) {
              try {
@@ -1038,7 +1046,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
              }
              catch (error) {
                  recordDeliveryError(error);
-@@ -732,9 +805,30 @@ export class WTerm {
+@@ -732,9 +814,30 @@ export class WTerm {
          this._rectangleDrag.cancel();
          this._historySelection.invalidate();
          this.renderer?.beforeMutation(this.bridge);
@@ -1071,7 +1079,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
          this._outputAnnouncements.invalidate();
          this.cols = this.bridge.getCols();
          this.rows = this.bridge.getRows();
-@@ -751,6 +845,19 @@ export class WTerm {
+@@ -751,6 +854,19 @@ export class WTerm {
          if (this.onResize)
              this.onResize(this.cols, this.rows);
      }
@@ -1091,7 +1099,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
      /** Search retained history and the active screen, using plain text. */
      search(query, options = {}) {
          if (this._destroyed)
-@@ -798,6 +905,7 @@ export class WTerm {
+@@ -798,6 +914,7 @@ export class WTerm {
              return false;
          const before = this.element.scrollTop;
          this._shouldScrollToBottom = false;
@@ -1099,7 +1107,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
          this._searchReveal = false;
          this._pendingResizeScrollTop = target * this._rowHeight;
          this._doRender();
-@@ -869,6 +977,11 @@ export class WTerm {
+@@ -869,6 +986,11 @@ export class WTerm {
              },
          };
      }
@@ -1111,7 +1119,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
      _deliverInput(data, preserveScroll = false) {
          if (!preserveScroll) {
              this._outputAnnouncements.input();
-@@ -1127,14 +1240,20 @@ export class WTerm {
+@@ -1127,14 +1249,20 @@ export class WTerm {
              this._synchronizedOutputState = "idle";
              return false;
          }
@@ -1134,7 +1142,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
          }
          if (this._synchronizedOutputState !== "idle") {
              return this._synchronizedOutputState === "held";
-@@ -1144,9 +1263,10 @@ export class WTerm {
+@@ -1144,9 +1272,10 @@ export class WTerm {
          this._armSynchronizedOutputFallback(generation);
          return true;
      }
@@ -1146,7 +1154,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
          this._synchronizedOutputTimer = setTimeout(() => {
              if (this._synchronizedOutputState !== "held" ||
                  this._synchronizedOutputGeneration !== generation) {
-@@ -1157,7 +1277,7 @@ export class WTerm {
+@@ -1157,7 +1286,7 @@ export class WTerm {
              this._setupRendererIfNeeded();
              this._cancelScheduledRender();
              this._doRender();
@@ -1155,7 +1163,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1343,8 +1463,7 @@ export class WTerm {
+@@ -1343,8 +1472,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -1165,7 +1173,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..18c4ace130076f579db46c62e48a6d75
              }
              catch (error) {
                  if (!hasError) {
-@@ -1576,14 +1695,16 @@ export class WTerm {
+@@ -1576,14 +1704,16 @@ export class WTerm {
          const height = this._visibleContentHeight(contentHeight);
          const newCols = Math.max(1, Math.floor(containerRect.width / charWidth));
          const newRows = Math.max(1, Math.floor(height / rowHeight));
