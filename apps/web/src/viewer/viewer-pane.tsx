@@ -4,7 +4,8 @@ import { FileWarning } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ImageView } from "./image-view.tsx";
 import { PdfView } from "./pdf-view.tsx";
-import { readFile, type FileRead } from "./read-file.ts";
+import { readFile, tooLargeMessage, type FileRead } from "./read-file.ts";
+import { TextView } from "./text-view.tsx";
 import { ViewerHeader } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
 
@@ -66,12 +67,7 @@ function Body({ kind, path, where, size, data }: BodyProps) {
     return (
       <>
         {header}
-        <pre
-          data-slot="viewer-text"
-          className="min-h-0 flex-1 overflow-auto p-4 font-mono text-sm leading-5 text-foreground"
-        >
-          {new TextDecoder().decode(data)}
-        </pre>
+        <TextView data={data} />
       </>
     );
   }
@@ -126,10 +122,14 @@ export function ViewerPane({
             shown.phase === "failed"
               ? shown.reason
               : shown.kind === "too-large"
-                ? `${formatSize(shown.size)} is more than a preview reads.`
+                ? tooLargeMessage(fileName(path), shown.size)
                 : shown.reason
           }
-          actions={<Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}
+          actions={
+            shown.phase === "done" && shown.kind === "too-large" ? null : (
+              <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+            )
+          }
         />
       ) : (
         <Body kind={kind} path={path} where={where} size={shown.size} data={shown.data} />
