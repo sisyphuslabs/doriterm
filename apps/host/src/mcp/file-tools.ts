@@ -1,4 +1,4 @@
-import type { JsonObject, MachineExecParams } from "@doriface/protocol";
+import { BYTES_SCRIPT, STAT_FN, statLine, type JsonObject, type MachineExecParams } from "@doriface/protocol";
 
 /** Runs one program through the session's own core connection, as hc's machine.exec does: here, or on `on`. */
 export type Exec = (params: MachineExecParams) => Promise<unknown>;
@@ -20,14 +20,13 @@ const BYTES_LIMIT = 64 * 1024;
 /** The most text list, glob and grep take from the machine, so two copies of it fit one reply line. */
 const OUTPUT_BUDGET = 32 * 1024;
 
-// `st PATH` prints "type<TAB>size<TAB>mtime" on GNU (stat -c) and BSD or macOS (stat -f) alike, without following links.
-const STAT = `st() { l=; [ "$1" = -L ] && { l=-L; shift; }; if stat -c %s / >/dev/null 2>&1; then stat $l -c '%F\t%s\t%Y' -- "$1"; else stat $l -f '%HT\t%z\t%m' -- "$1"; fi; }`;
+const STAT = STAT_FN;
 const SCRIPTS = {
   stat: `${STAT}; [ -e "$1" ] || [ -L "$1" ] || exit 3; st "$1"`,
   list: `${STAT}; [ -d "$1" ] || exit 4; n=0; for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$f" ] || [ -L "$f" ] || continue; n=$((n+1)); [ $n -gt ${LIST_LIMIT} ] && { printf 'more\\0'; break; }; printf '%s\t%s\\0' "$(st "$f")" "\${f##*/}"; done | head -c ${OUTPUT_BUDGET}`,
   glob: `[ -d "$1" ] || exit 4; find "$1" \\( -name .git -o -name node_modules \\) -prune -o -type f -name "$2" -print | head -n ${LIST_LIMIT + 1} | head -c ${OUTPUT_BUDGET}`,
   grep: `[ -e "$1" ] || exit 3; { grep -rnIH --null $3 --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=doriface-host --exclude-dir='doriface-host-*' --exclude-dir="$4" --exclude-dir="$5" -E -e "$2" -- "$1"; echo "grep-exit $?" >&2; } | head -n ${MATCH_LIMIT + 1} | head -c ${OUTPUT_BUDGET}`,
-  bytes: `${STAT}; [ -f "$1" ] || exit 4; st -L "$1"; tail -c +$(($2 + 1)) -- "$1" | head -c $3`,
+  bytes: BYTES_SCRIPT,
 } as const;
 
 const object = (properties: JsonObject, required: readonly string[]): JsonObject => ({
@@ -86,16 +85,6 @@ async function runScript(
   return { out: Buffer.from(result.stdout, "base64"), err: stderr };
 }
 
-const TYPES: Readonly<Record<string, string>> = { directory: "dir", "symbolic link": "link" };
-function statLine(line: string): { readonly type: string; readonly size: number; readonly mtime: number } {
-  const [kind = "", size = "0", mtime = "0"] = line.split("\t");
-  const lower = kind.toLowerCase();
-  return {
-    type: lower.includes("regular") ? "file" : (TYPES[lower] ?? "other"),
-    size: Number(size),
-    mtime: Number(mtime),
-  };
-}
 /** The output's lines; output cut at the budget loses its last, partial line and reports that more was left. */
 function lines(bytes: Uint8Array, separator = "\n"): string[] & { cut?: boolean } {
   const all = Buffer.from(bytes).toString("utf8").split(separator);

@@ -1,9 +1,11 @@
 import { MenuCaption, MenuItem, PointMenu } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
-import { Copy, ExternalLink } from "lucide-react";
+import { Copy, ExternalLink, FileText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
 import { linkKind, linkTargetStore } from "../links/link-targets.ts";
+import { machineOf } from "../workspace/model.ts";
+import { useMachinesContext } from "../workspace/use-machines.ts";
 import { isBrowsing } from "./browse-mode.ts";
 import { type CellAt, type CellSource, linkAt, showsOtherTarget, type TerminalLink } from "./links.ts";
 
@@ -69,7 +71,9 @@ interface Offer {
  * whose text is not its target, or one whose scheme may not open, shows its real target in that menu instead of
  * opening. Plain clicks, selection and mouse reporting to the program are untouched.
  */
-export function TerminalLinks({ wt }: { readonly wt: WTerm }) {
+export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly address: string }) {
+  const { openFile } = useMachinesContext();
+  const machine = machineOf(address) ?? null;
   const [hover, setHover] = useState<Hover | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
   const pointer = useRef<{ x: number; y: number; touch: boolean } | null>(null);
@@ -87,9 +91,10 @@ export function TerminalLinks({ wt }: { readonly wt: WTerm }) {
     // Where a clicked link goes is the person's choice for its kind (Settings, Links); a link whose text is not its
     // target, or one that may not open, always shows its real target first.
     const open = (link: TerminalLink, x: number, y: number): void => {
-      const kind = link.href === null || showsOtherTarget(link) ? null : linkKind(link.href);
+      const kind = link.path !== undefined ? "file" : link.href === null || showsOtherTarget(link) ? null : linkKind(link.href);
       const target = kind === null ? "ask" : linkTargetStore.targets[kind];
-      if (target === "open" && link.href !== null) openTerminalLink(link.href);
+      if (target === "open" && link.path !== undefined) openFile(link.path, machine);
+      else if (target === "open" && link.href !== null) openTerminalLink(link.href);
       else if (target === "copy") void navigator.clipboard?.writeText(link.target).catch(() => undefined);
       else setOffer({ link, x, y });
     };
@@ -148,7 +153,7 @@ export function TerminalLinks({ wt }: { readonly wt: WTerm }) {
       window.removeEventListener("keyup", onKey);
       element.classList.remove("term-link-hover");
     };
-  }, [wt]);
+  }, [wt, openFile, machine]);
 
   const link = offer?.link;
   const close = (): void => {
@@ -182,7 +187,19 @@ export function TerminalLinks({ wt }: { readonly wt: WTerm }) {
       <PointMenu at={offer === null ? null : { x: offer.x, y: offer.y }} onClose={close} label="Link">
         {link === undefined ? null : (
           <>
-            <MenuCaption>{link.href === null ? `Does not open: ${link.target}` : link.target}</MenuCaption>
+            <MenuCaption>{link.href === null && link.path === undefined ? `Does not open: ${link.target}` : link.target}</MenuCaption>
+            {link.path === undefined ? null : (
+              <MenuItem
+                icon={<FileText aria-hidden />}
+                onClick={() => {
+                  if (link.path !== undefined) openFile(link.path, machine);
+                  close();
+                }}
+              >
+                Open in viewer
+              </MenuItem>
+            )}
+            {link.path !== undefined ? null : (
             <MenuItem
               icon={<ExternalLink aria-hidden />}
               disabled={link.href === null}
@@ -193,6 +210,7 @@ export function TerminalLinks({ wt }: { readonly wt: WTerm }) {
             >
               Open link
             </MenuItem>
+            )}
             <MenuItem
               icon={<Copy aria-hidden />}
               onClick={() => {

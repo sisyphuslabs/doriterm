@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type CellSource, linkAt, openableLink, showsOtherTarget, urlsIn } from "./links.ts";
+import { type CellSource, linkAt, openableLink, pathsIn, showsOtherTarget, urlsIn } from "./links.ts";
 
 describe("openableLink", () => {
   test("http, https and mailto open, as the exact href", () => {
@@ -135,4 +135,10 @@ describe("linkAt", () => {
     const link = linkAt(screen(["https://e.com"], 20), { row: 0, col: 0 });
     expect(link === null ? null : showsOtherTarget(link)).toBe(false);
   });
+});
+
+test("file paths after a space or a quote are links; a URL's own path and trailing punctuation are not", () => {
+  expect(pathsIn("wrote /tmp/out.png and ~/notes.md.").map((span) => span.url)).toEqual(["/tmp/out.png", "~/notes.md"]);
+  expect(pathsIn("see https://example.com/a/b now")).toEqual([]);
+  expect(pathsIn("a/b relative and / alone")).toEqual([]);
 });

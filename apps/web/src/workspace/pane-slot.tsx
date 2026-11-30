@@ -2,6 +2,9 @@ import type { HcConnection } from "@doriface/client";
 import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
 import { Button } from "@doriface/ui";
 import { DevicesHub } from "../devices/devices-hub.tsx";
+import { ViewerPane } from "../viewer/viewer-pane.tsx";
+import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
+import type { JsonObject } from "@doriface/protocol";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
@@ -27,6 +30,8 @@ export interface PaneSlotProps {
   readonly pane: string;
   /** herdr-app's panel this pane shows instead of a terminal, or null. */
   readonly mod: string | null;
+  /** The panel's own state (`content.props`), e.g. a viewer's path and machine. */
+  readonly props: JsonObject | null;
   readonly terminal: Session | undefined;
   readonly split: boolean;
   readonly focused: boolean;
@@ -42,7 +47,7 @@ export interface PaneSlotProps {
 }
 
 function PaneSlot(props: PaneSlotProps) {
-  const { connection, tab, pane, mod, terminal, split, focused, shown, claimed, zoomed, actions, sends, dock, onGrab } =
+  const { connection, tab, pane, mod, props: panel, terminal, split, focused, shown, claimed, zoomed, actions, sends, dock, onGrab } =
     props;
   const onFocus = useCallback(() => actions.focus(tab, pane), [actions, tab, pane]);
   const onSplit = useCallback((axis: Axis) => actions.split(axis, tab, pane), [actions, tab, pane]);
@@ -72,6 +77,12 @@ function PaneSlot(props: PaneSlotProps) {
     );
   }
   if (mod === DEVICES_MOD) return <DevicesHub />;
+  const viewer = mod === null ? null : viewerKindOfMod(mod);
+  const path = panel?.["path"];
+  if (viewer !== null && typeof path === "string") {
+    const on = panel?.["on"];
+    return <ViewerPane connection={connection} kind={viewer} path={path} on={typeof on === "string" ? on : null} />;
+  }
   // A panel this build cannot draw is kept in the document (another client wrote it); it says whose it is (#3091).
   const text =
     mod === null

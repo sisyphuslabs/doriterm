@@ -23,7 +23,7 @@ const tab = (name: string, addresses: readonly (string | null)[], transient = fa
   name,
   root: { kind: "leaf" } as never,
   pinned: false,
-  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null })),
+  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null, props: null })),
   readOnly: null,
   transient,
 });

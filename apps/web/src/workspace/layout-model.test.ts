@@ -122,7 +122,7 @@ const alone = (address: string): LayoutTab => ({
   machine: null,
   name: "",
   root: { children: [], id: "", type: "row" },
-  panes: [{ id: TRANSIENT, address, mod: null }],
+  panes: [{ id: TRANSIENT, address, mod: null, props: null }],
   readOnly: null,
   pinned: false,
   transient: false,
@@ -132,7 +132,7 @@ const docTab = (key: string, pane: string, address: string): LayoutTab => ({
   ...alone(address),
   key,
   id: key,
-  panes: [{ id: pane, address, mod: null }],
+  panes: [{ id: pane, address, mod: null, props: null }],
 });
 
 describe("keepMounts: a document tab that takes over a terminal shown alone keeps its view (#381)", () => {

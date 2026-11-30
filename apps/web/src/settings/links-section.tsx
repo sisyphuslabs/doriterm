@@ -15,6 +15,7 @@ const KIND_TEXT: Readonly<Record<LinkKind, { readonly title: string; readonly de
     description: "http and https links a terminal prints, opened with Cmd or Ctrl and a click.",
   },
   email: { title: "Email addresses", description: "mailto links a terminal prints." },
+  file: { title: "File paths", description: "Paths like /home/me/report.pdf or ~/notes.md, opened on the terminal's machine." },
 };
 
 const CHOICES: readonly LinkTarget[] = ["open", "ask", "copy"];

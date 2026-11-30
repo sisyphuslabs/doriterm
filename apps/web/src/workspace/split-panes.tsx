@@ -220,6 +220,7 @@ export function SplitPanes(props: SplitPanesProps) {
                     tab={tab.key}
                     pane={pane.id}
                     mod={pane.mod}
+                    props={pane.props}
                     terminal={pane.address === null ? undefined : byAddress.get(pane.address)}
                     split={tab.panes.length > 1}
                     focused={selected && layout.focused?.id === pane.id}

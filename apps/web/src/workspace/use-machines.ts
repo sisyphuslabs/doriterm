@@ -32,6 +32,8 @@ export interface Machines {
   readonly openConnect: (tab?: ConnectDeviceTab) => void;
   /** Shows the Devices hub: its tab in this machine's layout, added when there is none (#3091). */
   readonly openDevices: () => void;
+  /** Opens a file of a machine (null: this one) in a viewer pane, or shows the pane already open on it. */
+  readonly openFile: (path: string, on: string | null) => void;
   /**
    * The added machines as the page shows them: as machine.list last said (state, `why`, since when), except a machine
    * whose line hc is redialing, which reads reconnecting for `OFFLINE_GRACE_MS` (#904).
@@ -59,6 +61,7 @@ export const MachinesContext = createContext<Machines>({
   listError: undefined,
   openConnect: () => {},
   openDevices: () => {},
+  openFile: () => {},
   views: [],
   retry: async () => {},
   remove: async () => {},

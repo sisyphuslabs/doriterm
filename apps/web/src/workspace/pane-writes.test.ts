@@ -153,7 +153,7 @@ const tab = (key: string, addresses: readonly string[], transient = false): Layo
   name: "",
   root: terminalRow(key, "p", addresses[0] ?? ""),
   pinned: false,
-  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null })),
+  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null, props: null })),
   readOnly: null,
   transient,
 });

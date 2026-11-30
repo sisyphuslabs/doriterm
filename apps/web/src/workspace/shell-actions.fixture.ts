@@ -20,7 +20,7 @@ export const spaces = (calls: string[] = []) => ({
   spaceKeys: ["space:spc1", "space:spc2", "space:spc3"] as const,
   onSelectSpace: (key: string) => calls.push(key),
 });
-export const pane = { id: "p1", address: "t1", mod: null };
+export const pane = { id: "p1", address: "t1", mod: null, props: null };
 export const tab: LayoutTab = {
   key: "tb1",
   id: "tb1",

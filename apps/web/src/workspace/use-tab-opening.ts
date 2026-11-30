@@ -11,7 +11,7 @@ import {
 } from "@doriface/protocol/layout";
 import { type SetStateAction, useCallback } from "react";
 import { spaceKey, tabKey } from "../layout/view.ts";
-import { findTerminal, keepTransient, localOf, type LayoutTab } from "./layout-model.ts";
+import { findTerminal, keepTransient, localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
 import { apartWrite, newTabWrite, type PaneAt, terminalRow, written } from "./pane-writes.ts";
 import { guessedSpace, placeOf } from "./placement.ts";
@@ -48,7 +48,7 @@ export interface TabOpening {
    * Shows this machine's panel `mod` (the Devices hub): its tab when the document has one, else a new tab named `name`
    * after the selected tab of this machine's space in view, else in its first space. Settles once that write is saved.
    */
-  readonly openPanel: (mod: string, name: string) => Promise<unknown>;
+  readonly openPanel: (mod: string, name: string, props?: JsonObject) => Promise<unknown>;
   /** Takes a panel pane (no program runs in it) out of its tab; the tab goes with it when it was the tab's only pane. */
   readonly closePanel: (tabKey: string, pane: string) => Promise<unknown>;
 }
@@ -183,9 +183,11 @@ export function useTabOpening({
     [addTab, layoutOf, show, tabs, terminals],
   );
   const openPanel = useCallback(
-    (mod: string, name: string): Promise<unknown> => {
-      const found = tabs.find((tab) => tab.machine === null && tab.panes.some((pane) => pane.mod === mod));
-      const pane = found?.panes.find((each) => each.mod === mod);
+    (mod: string, name: string, props?: JsonObject): Promise<unknown> => {
+      // One tab per panel and target: Devices once, a file viewer once per path on its machine.
+      const same = (each: LayoutPane): boolean => each.mod === mod && samePanelTarget(each.props, props);
+      const found = tabs.find((tab) => tab.machine === null && tab.panes.some(same));
+      const pane = found?.panes.find(same);
       if (found !== undefined && pane !== undefined) {
         show(found.key, pane.id);
         return Promise.resolve();
@@ -194,7 +196,7 @@ export function useTabOpening({
       if (layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
       const id = freshId("tb");
       const paneId = freshId("p");
-      const tab: JsonObject = { id, name, root: { children: [modBlock(paneId, mod)], id: freshId("s"), type: "row" } };
+      const tab: JsonObject = { id, name, root: { children: [modBlock(paneId, mod, props)], id: freshId("s"), type: "row" } };
       const near = active !== null && !active.transient && active.machine === null ? active : null;
       const first = layout.doc === null ? undefined : docSpaces(layout.doc)[0];
       const space = { id: near?.space ?? first?.id ?? freshId("spc"), folder: first?.folder ?? "" };

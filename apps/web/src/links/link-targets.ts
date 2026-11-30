@@ -2,10 +2,10 @@ import { useSyncExternalStore } from "react";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 
 /**
- * The kinds of link a terminal shows that can open (`openableLink`): web pages and email addresses. File paths, git
- * refs, images and PDFs join this list with the panes that open them (#3091 follow-ups), never before.
+ * The kinds of link a terminal shows that can open: web pages and email addresses (`openableLink`), and file paths on
+ * the terminal's machine, which open in a viewer pane (text, image or PDF by extension).
  */
-export type LinkKind = "web" | "email";
+export type LinkKind = "web" | "email" | "file";
 
 /** Where a link of a kind goes: opened at once, a menu with Open and Copy, or copied. */
 export type LinkTarget = "open" | "ask" | "copy";
@@ -13,9 +13,9 @@ export type LinkTarget = "open" | "ask" | "copy";
 export type LinkTargets = Readonly<Record<LinkKind, LinkTarget>>;
 
 /** Today's behaviour: a link opens at once (new tab, or the system's browser or mail app in the desktop app). */
-export const DEFAULT_TARGETS: LinkTargets = { web: "open", email: "open" };
+export const DEFAULT_TARGETS: LinkTargets = { web: "open", email: "open", file: "open" };
 
-export const LINK_KINDS: readonly LinkKind[] = ["web", "email"];
+export const LINK_KINDS: readonly LinkKind[] = ["web", "email", "file"];
 
 const TARGETS: ReadonlySet<string> = new Set(["open", "ask", "copy"]);
 const isTarget = (value: unknown): value is LinkTarget => typeof value === "string" && TARGETS.has(value);
@@ -31,8 +31,9 @@ export function linkKind(href: string): LinkKind | null {
 /** What each choice is called where it runs: the desktop app hands links to the system, a browser opens a tab. */
 export function targetLabel(kind: LinkKind, target: LinkTarget, desktop: boolean): string {
   if (target === "ask") return "Ask";
-  if (target === "copy") return kind === "web" ? "Copy link" : "Copy address";
+  if (target === "copy") return kind === "web" ? "Copy link" : kind === "email" ? "Copy address" : "Copy path";
   if (kind === "email") return "Mail app";
+  if (kind === "file") return "Viewer pane";
   return desktop ? "System browser" : "New tab";
 }
 
@@ -51,7 +52,7 @@ export function reviveTargets(raw: string | null): LinkTargets {
     const value: unknown = Reflect.get(stored, kind);
     return isTarget(value) ? value : DEFAULT_TARGETS[kind];
   };
-  return { web: pick("web"), email: pick("email") };
+  return { web: pick("web"), email: pick("email"), file: pick("file") };
 }
 
 /** This device's choices: read once, written on each change, and every reader told. */

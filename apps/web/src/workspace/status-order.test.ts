@@ -43,7 +43,7 @@ const tab = (addresses: readonly string[]): LayoutTab => ({
   name: "",
   root: { id: "root", type: "row", children: [] },
   pinned: false,
-  panes: addresses.map((address) => ({ id: `pane-${address}`, address, mod: null })),
+  panes: addresses.map((address) => ({ id: `pane-${address}`, address, mod: null, props: null })),
   readOnly: null,
   transient: false,
 });

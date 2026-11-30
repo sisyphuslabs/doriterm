@@ -41,6 +41,7 @@ const ROWS: readonly SettingHit[] = [
   row("keyboard", "Packs", "Shortcut packs for the key bar", ["packs", "ctrl chords"]),
   row("keyboard", "Your keys", "Keys you made", ["custom keys", "your keys"]),
   row("links", "Web links", "Where http and https links open", ["link", "url", "browser", "open", "hyperlink"]),
+  row("links", "File paths", "Where file paths open", ["file", "path", "viewer", "image", "pdf"]),
   row("links", "Email addresses", "Where mailto links open", ["mail", "mailto", "email", "link"]),
   row("notifications", "Notifications on this device", "Alerts when an agent needs you", ["alerts", "push"]),
   row("notifications", "Send a test notification", "Check that alerts arrive", ["test", "alerts", "push"]),
