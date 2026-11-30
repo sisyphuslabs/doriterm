@@ -29,6 +29,7 @@ const tab = (
     id: `${key}-p${index}`,
     address,
     mod: address === null ? "files" : null,
+    props: null,
   })),
   readOnly: null,
   pinned: false,

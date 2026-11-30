@@ -28,7 +28,7 @@ function useBlobUrl(data: Uint8Array | null, type: string): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (data === null) return setUrl(null);
-    const made = URL.createObjectURL(new Blob([data], { type }));
+    const made = URL.createObjectURL(new Blob([new Uint8Array(data)], { type }));
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [data, type]);
