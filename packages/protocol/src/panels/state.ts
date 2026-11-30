@@ -1,0 +1,201 @@
+import { isJsonObject, type JsonObject, type JsonValue } from "../json.ts";
+
+/** The machine that owns a panel's resource; absent means the machine whose document holds the panel. */
+export interface Target {
+  readonly on?: string;
+}
+
+export type GitLetter = "M" | "A" | "D" | "R" | "U" | "?";
+
+export interface FilesState extends Target {
+  /** Absolute or `~/…`, on `on`. */
+  readonly folder: string;
+  /** Folders shown open, relative to `folder`. */
+  readonly expanded?: readonly string[];
+  readonly selected?: readonly string[];
+  readonly filter?: string;
+}
+
+export interface FilesEntry {
+  readonly path: string;
+  readonly name: string;
+  readonly type: "dir" | "file" | "link";
+  readonly size?: number;
+  readonly git?: GitLetter;
+}
+
+/** herdr-app's bounds for a file tree: a result past either carries `limited: true` and says so. */
+export const FILES_LIMITS = { perFolder: 500, total: 5000 } as const;
+
+export interface ChangesState extends Target {
+  readonly folder: string;
+  /** The file whose diff the pane shows. */
+  readonly path?: string;
+  readonly mode?: "inline" | "split";
+  /** The commit the diff is against; absent means HEAD. */
+  readonly since?: string;
+  /** The commit message being typed, so a reload or another device keeps it. */
+  readonly draft?: string;
+}
+
+export interface ChangesFile {
+  readonly path: string;
+  readonly status: GitLetter;
+  readonly added: number;
+  readonly removed: number;
+}
+
+export interface ChangesSummary {
+  readonly branch: string;
+  readonly ahead: number;
+  readonly behind: number;
+  readonly files: readonly ChangesFile[];
+}
+
+export type ViewerZoom = number | "fit" | "actual";
+export type ViewerScroll = { readonly line: number } | { readonly x: number; readonly y: number };
+
+export interface ViewerState extends Target {
+  readonly path: string;
+  readonly zoom?: ViewerZoom;
+  readonly scroll?: ViewerScroll;
+  /** A PDF's page, from 1. */
+  readonly page?: number;
+  readonly wrap?: boolean;
+  readonly rotate?: 0 | 90 | 180 | 270;
+}
+
+export interface BrowserState {
+  /** http or https only. */
+  readonly url: string;
+  /** The machine whose localhost the page reaches through an hc forward; absent means this computer. */
+  readonly via?: string;
+  readonly zoom?: number;
+}
+
+export type DevicesState = Readonly<Record<string, never>>;
+
+export interface SessionsState extends Target {
+  readonly selected?: readonly string[];
+}
+
+/** The palette is an overlay: this state lives in the device's memory and is never written to a document. */
+export interface PaletteState {
+  readonly query: string;
+}
+
+export interface PanelStateOf {
+  readonly files: FilesState;
+  readonly changes: ChangesState;
+  readonly browser: BrowserState;
+  readonly viewer: ViewerState;
+  readonly devices: DevicesState;
+  readonly palette: PaletteState;
+  readonly sessions: SessionsState;
+}
+
+const text = (props: JsonObject, key: string): string | undefined => {
+  const value = props[key];
+  return typeof value === "string" && value !== "" ? value : undefined;
+};
+const flag = (props: JsonObject, key: string): boolean | undefined => {
+  const value = props[key];
+  return typeof value === "boolean" ? value : undefined;
+};
+const count = (props: JsonObject, key: string, min: number): number | undefined => {
+  const value = props[key];
+  return typeof value === "number" && Number.isFinite(value) && value >= min ? value : undefined;
+};
+const texts = (props: JsonObject, key: string): readonly string[] | undefined => {
+  const value = props[key];
+  return Array.isArray(value) && value.every((each: JsonValue) => typeof each === "string") ? value : undefined;
+};
+const one = <T extends string>(props: JsonObject, key: string, allowed: readonly T[]): T | undefined => {
+  const value = text(props, key);
+  return allowed.find((each) => each === value);
+};
+
+/** Keeps only the fields that are present: the result never carries an explicit `undefined`. */
+function present<T extends object>(fields: { readonly [K in keyof T]: T[K] | undefined }): T {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
+}
+
+const target = (props: JsonObject): Target => present<Target>({ on: text(props, "on") });
+
+/**
+ * The readers below take a block's `content.props` as another client may have written it. A required field that is
+ * missing or of the wrong type makes the whole state null (the pane then draws the unknown-panel placeholder); an
+ * optional field of the wrong type is read as absent, never repaired in the document.
+ */
+export function readFilesState(props: JsonValue | null | undefined): FilesState | null {
+  if (!isJsonObject(props)) return null;
+  const folder = text(props, "folder");
+  if (folder === undefined) return null;
+  return {
+    ...target(props),
+    folder,
+    ...present({ expanded: texts(props, "expanded"), selected: texts(props, "selected"), filter: text(props, "filter") }),
+  };
+}
+
+export function readChangesState(props: JsonValue | null | undefined): ChangesState | null {
+  if (!isJsonObject(props)) return null;
+  const folder = text(props, "folder");
+  if (folder === undefined) return null;
+  return {
+    ...target(props),
+    folder,
+    ...present({
+      path: text(props, "path"),
+      mode: one(props, "mode", ["inline", "split"] as const),
+      since: text(props, "since"),
+      draft: typeof props["draft"] === "string" ? props["draft"] : undefined,
+    }),
+  };
+}
+
+const zoomOf = (props: JsonObject): ViewerZoom | undefined =>
+  one(props, "zoom", ["fit", "actual"] as const) ?? count(props, "zoom", Number.MIN_VALUE);
+
+const scrollOf = (props: JsonObject): ViewerScroll | undefined => {
+  const scroll = props["scroll"];
+  if (!isJsonObject(scroll)) return undefined;
+  const line = count(scroll, "line", 1);
+  if (line !== undefined) return { line };
+  const x = count(scroll, "x", 0);
+  const y = count(scroll, "y", 0);
+  return x === undefined || y === undefined ? undefined : { x, y };
+};
+
+const ROTATIONS = [0, 90, 180, 270] as const;
+const rotateOf = (props: JsonObject): ViewerState["rotate"] => ROTATIONS.find((each) => each === props["rotate"]);
+
+export function readViewerState(props: JsonValue | null | undefined): ViewerState | null {
+  if (!isJsonObject(props)) return null;
+  const path = text(props, "path");
+  if (path === undefined) return null;
+  return {
+    ...target(props),
+    path,
+    ...present({
+      zoom: zoomOf(props),
+      scroll: scrollOf(props),
+      page: count(props, "page", 1),
+      wrap: flag(props, "wrap"),
+      rotate: rotateOf(props),
+    }),
+  };
+}
+
+const WEB_URL = /^https?:\/\//i;
+
+export function readBrowserState(props: JsonValue | null | undefined): BrowserState | null {
+  if (!isJsonObject(props)) return null;
+  const url = text(props, "url");
+  if (url === undefined || !WEB_URL.test(url)) return null;
+  return { url, ...present({ via: text(props, "via"), zoom: count(props, "zoom", Number.MIN_VALUE) }) };
+}
+
+export function readSessionsState(props: JsonValue | null | undefined): SessionsState {
+  return isJsonObject(props) ? { ...target(props), ...present({ selected: texts(props, "selected") }) } : {};
+}
