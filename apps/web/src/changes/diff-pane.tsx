@@ -98,7 +98,7 @@ export function DiffCard(props: {
       aria-label={`${path} diff`}
       role="region"
       data-slot="diff-card"
-      className="overflow-x-auto rounded-lg border border-border bg-card px-2 py-2 font-mono text-xs leading-[17px]"
+      className="overflow-x-auto rounded-lg border border-border bg-card px-2 py-2 font-mono text-xs leading-5"
     >
       {read === "reading" ? (
         <p role="status" className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
@@ -138,8 +138,10 @@ export function DiffPane(props: {
     >
       <header className="flex h-(--tabbar-height) shrink-0 items-center gap-2 border-b border-border px-3 text-sm">
         <GitBranch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{path}</span>
-        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">vs HEAD</span>
+        <span className="min-w-0 truncate font-medium text-foreground [direction:rtl] text-left">
+          <bdi>{path}</bdi>
+        </span>
+        <span className="flex-1 shrink-0 text-xs whitespace-nowrap text-muted-foreground">vs HEAD</span>
         <SegmentedControl
           label="Diff layout"
           compact

@@ -3,11 +3,14 @@
  * 2, herdr-app `defaults/mods/changes/main.js`). Folder, path and message go in as arguments, never into a shell line.
  */
 
+import { statusOf, type ChangesFile, type ChangesSummary } from "./panels/state.ts";
+
 const NUL = "\u0000";
 const PART = `${NUL}--${NUL}`;
 
-/** Exit 3: the folder is missing. Prints status, then numstat against HEAD, then "lines<TAB>path" for each new file. */
+/** Exit 3: the folder is missing. Prints the work tree's top folder, status, then numstat against HEAD, then "lines<TAB>path" for each new file. */
 const STATUS_SCRIPT = `cd "$1" || exit 3
+git rev-parse --show-toplevel || exit $?
 git status --porcelain=v1 -b -uall -z || exit $?
 printf '\\000--\\000'
 git diff HEAD --numstat -z 2>/dev/null
@@ -47,32 +50,6 @@ export const GIT_REFUSALS: Readonly<Record<number, string>> = {
   128: "not a git repository",
 };
 
-/** Shapes of the panel contract (CONTRACT.md section 3); they move to `panels/props.ts` when C1 lands. */
-export type ChangeStatus = "M" | "A" | "D" | "R" | "U" | "?";
-
-export interface ChangesFile {
-  readonly path: string;
-  readonly status: ChangeStatus;
-  readonly added: number;
-  readonly removed: number;
-}
-
-export interface ChangesSummary {
-  readonly branch: string;
-  readonly ahead: number;
-  readonly behind: number;
-  readonly files: readonly ChangesFile[];
-}
-
-function statusOf(code: string): ChangeStatus {
-  if (code === "??") return "?";
-  if (code.includes("U") || code === "AA" || code === "DD") return "U";
-  if (code.includes("R")) return "R";
-  if (code.includes("A")) return "A";
-  if (code.includes("D")) return "D";
-  return "M";
-}
-
 function branchLine(line: string): Pick<ChangesSummary, "branch" | "ahead" | "behind"> {
   const head = line.slice(3);
   const name = head.startsWith("No commits yet on ") ? head.slice(18) : head.split("...")[0]?.split(" ")[0];
@@ -100,7 +77,9 @@ function counts(numstat: string, fresh: string): Map<string, readonly [number, n
 
 /** The status script's output as the branch and every changed file, in git's order. */
 export function parseChanges(out: string): ChangesSummary {
-  const [status = "", numstat = "", fresh = ""] = out.split(PART);
+  const top = out.indexOf("\n");
+  const root = out.slice(0, top);
+  const [status = "", numstat = "", fresh = ""] = out.slice(top + 1).split(PART);
   const entries = status.split(NUL);
   let head: Pick<ChangesSummary, "branch" | "ahead" | "behind"> = { branch: "HEAD", ahead: 0, behind: 0 };
   const lines = counts(numstat, fresh);
@@ -118,7 +97,7 @@ export function parseChanges(out: string): ChangesSummary {
     const [added, removed] = lines.get(path) ?? [0, 0];
     files.push({ path, status: statusOf(code), added, removed });
   }
-  return { ...head, files };
+  return { ...head, files, root };
 }
 
 export type DiffLine =

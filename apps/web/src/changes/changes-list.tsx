@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import type { ChangesFile, ChangesSummary } from "@doriface/protocol";
+import type { ChangesFile, ChangesSummary } from "@doriface/protocol/panels";
 import { Button, cn, EmptyState, Input, Spinner } from "@doriface/ui";
 import { FileText, FileWarning } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
@@ -45,14 +45,34 @@ function Counts({ file }: { readonly file: ChangesFile }) {
   );
 }
 
+/** LEAD-approved copy; the grant check behind it lives in hc (R5). */
+export const AGENT_GRANT_COPY =
+  "Agents can't commit, switch branches, discard changes or remove worktrees here without your OK. They can still run git in a terminal.";
+
+/** The core says in its hello whether it checks git grants; without them the panel says so instead of implying it. */
+function GrantNote({ connection }: { readonly connection: HcConnection }) {
+  return (
+    <div className="flex flex-col gap-1 px-1 text-xs text-muted-foreground">
+      <p>{AGENT_GRANT_COPY}</p>
+      {connection.features.has("git") ? null : (
+        <p data-slot="needs-newer-core">
+          <span className="font-medium text-foreground">Needs a newer core.</span> Live changes and agent permission
+          checks need herdr-core with git support.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function CommitBox(props: {
+  readonly connection: HcConnection;
   readonly count: number;
   readonly phone: boolean;
   readonly draft: string;
   readonly onDraft: (draft: string) => void;
   readonly onCommit: (message: string) => Promise<GitRead<null>>;
 }) {
-  const { count, phone, draft, onDraft, onCommit } = props;
+  const { connection, count, phone, draft, onDraft, onCommit } = props;
   const [message, setTyped] = useState(draft);
   useEffect(() => setTyped(draft), [draft]);
   const setMessage = (next: string) => {
@@ -103,6 +123,7 @@ function CommitBox(props: {
       >
         Commit {filesLabel(count)}
       </Button>
+      <GrantNote connection={connection} />
     </form>
   );
 }
@@ -179,7 +200,9 @@ export function ChangesList(props: {
               )}
             >
               <FileText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{file.path}</span>
+              <span className="min-w-0 flex-1 truncate [direction:rtl] text-left">
+                <bdi>{file.path}</bdi>
+              </span>
               <Counts file={file} />
             </button>
             {file.path === selected && diffOf !== undefined ? diffOf(file.path) : null}
@@ -187,6 +210,7 @@ export function ChangesList(props: {
         ))}
       </ul>
       <CommitBox
+        connection={connection}
         count={changes.files.length}
         phone={phone}
         draft={draft}

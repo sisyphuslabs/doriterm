@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setCoreDoc } from "./core-doc.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, openNewTerminal, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -28,11 +28,15 @@ function repo(): string {
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.com", ...args], { cwd: dir });
   git("init", "-q", "-b", "main");
-  writeFileSync(join(dir, "deploy.ts"), BEFORE);
+  mkdirSync(join(dir, "src"));
+  writeFileSync(join(dir, "src/deploy.ts"), BEFORE);
+  writeFileSync(join(dir, "package.json"), '{"name":"site"}\n');
   git("add", "-A");
   git("commit", "-q", "-m", "init");
-  writeFileSync(join(dir, "deploy.ts"), AFTER);
-  writeFileSync(join(dir, "notes.md"), "# Notes\n");
+  writeFileSync(join(dir, "src/deploy.ts"), AFTER);
+  writeFileSync(join(dir, "package.json"), '{"name":"site","private":true}\n');
+  mkdirSync(join(dir, "docs"));
+  writeFileSync(join(dir, "docs/notes.md"), "# Notes\n");
   return dir;
 }
 
@@ -61,10 +65,10 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
   page,
 }, info) => {
   const dir = repo();
-  setCoreDoc("herdr-app", doc({ folder: dir, path: "deploy.ts" }));
+  setCoreDoc("herdr-app", doc({ folder: dir, path: "src/deploy.ts" }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  const pane = page.getByRole("region", { name: "deploy.ts diff" });
+  const pane = page.getByRole("region", { name: "src/deploy.ts diff" });
   const body = pane.locator('[data-slot="diff-body"]');
   await expect(body).toContainText('dt.machines.get("build-box")', { timeout: 15_000 });
   await expect(pane).toContainText("vs HEAD");
@@ -77,7 +81,7 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
   await expect(body).toContainText('dt.machines.get("local")');
   await page.reload();
   await expect(
-    page.getByRole("region", { name: "deploy.ts diff" }).getByRole("button", { name: "Split" }),
+    page.getByRole("region", { name: "src/deploy.ts diff" }).getByRole("button", { name: "Split" }),
   ).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
 });
 
@@ -88,4 +92,42 @@ test("a folder that is not a repository says why with Retry, never an empty diff
   const pane = page.getByRole("region", { name: "x.ts diff" });
   await expect(pane).toContainText("Can't read the diff of x.ts", { timeout: 15_000 });
   await expect(pane.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
+test("the inspector's Changes tab lists the files, commits them as the person's action, and says what an older core lacks (#3128)", async ({
+  page,
+}, info) => {
+  const dir = repo();
+  setCoreDoc("doriterm.ui", { v: 1 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type(`cd ${dir}`);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+i" : "Control+i");
+  await page.getByRole("tab", { name: "Changes" }).click();
+  const files = page.getByRole("list", { name: "Changed files" });
+  await expect(files.getByRole("button")).toHaveText(
+    [/src\/deploy\.ts\s*\+3 \u22121/, /package\.json\s*\+1 \u22121/, /docs\/notes\.md\s*New/],
+    { timeout: 15_000 },
+  );
+  await expect(page.getByText("main", { exact: false }).first()).toBeVisible();
+  await expect(
+    page.getByText("Agents can't commit, switch branches, discard changes or remove worktrees here without your OK.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(page.locator('[data-slot="needs-newer-core"]')).toContainText("Needs a newer core.");
+  const commit = page.getByRole("button", { name: "Commit 3 files" });
+  await expect(commit).toBeDisabled();
+  await files.getByRole("button", { name: /src\/deploy\.ts/ }).click();
+  await expect(page.getByRole("region", { name: "src/deploy.ts diff" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("textbox", { name: "Commit message" }).fill("Deploy from the build box");
+  await page.screenshot({ path: info.outputPath("changes-inspector-1440.png") });
+  await commit.click();
+  await expect(page.getByText("Nothing to commit. The tree matches main.")).toBeVisible({ timeout: 15_000 });
+  expect(execFileSync("git", ["log", "-1", "--format=%s"], { cwd: dir }).toString().trim()).toBe(
+    "Deploy from the build box",
+  );
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitArgv, diffArgv, parseChanges, parseDiff, statusArgv } from "./git-changes.ts";
@@ -30,6 +30,7 @@ test("status names the branch and every changed file with its added and removed 
   writeFileSync(join(dir, "notes.md"), "hi\n");
   const changes = parseChanges(sh(dir, ...statusArgv(dir)).out);
   expect(changes.branch).toBe("main");
+  expect(changes.root).toBe(realpathSync(dir));
   expect(changes.files).toEqual([
     { path: "deploy.ts", status: "M", added: 2, removed: 1 },
     { path: "notes.md", status: "?", added: 1, removed: 0 },

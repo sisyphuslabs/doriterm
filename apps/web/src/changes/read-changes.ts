@@ -6,9 +6,9 @@ import {
   parseChanges,
   parseDiff,
   statusArgv,
-  type ChangesSummary,
   type DiffLine,
 } from "@doriface/protocol";
+import type { ChangesSummary } from "@doriface/protocol/panels";
 
 export type GitRead<T> =
   | { readonly kind: "read"; readonly value: T }
