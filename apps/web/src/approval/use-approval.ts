@@ -94,8 +94,13 @@ export function useApproval(
     watchCard(core, terminal, screen, abort.signal, {
       drawn: (mark, confirmed) => {
         setView({ mark, state: { kind: "waiting" }, confirmed });
+        // Once confirmed, the card holds the core's mark itself, so an answer starts in the tap with nothing to wait on.
         void confirmed.then((sure) =>
-          setView((now) => (now?.mark === mark && sure !== undefined ? { ...now, mark: sure } : now)),
+          setView((now) => {
+            if (now?.mark !== mark) return now;
+            const { confirmed: _settled, ...rest } = now;
+            return { ...rest, mark: sure ?? mark };
+          }),
         );
       },
       finished: () => setRead(readKey),
@@ -152,9 +157,7 @@ export function useApproval(
       const turn = view.mark.turn;
       const still = (next: ApprovalView | undefined) =>
         setView((now) => (now?.mark.turn === turn && now.state.kind === "sending" ? next : now));
-      const send = async () => {
-        // The key goes against the mark the core read, never one only this page's screen showed.
-        const mark = (await confirmed) ?? view.mark;
+      const send = async (mark: ApprovalMark) => {
         try {
           const result = await answerApproval(
             core,
@@ -182,7 +185,10 @@ export function useApproval(
           still({ mark, state: { kind: "failed", choice } });
         }
       };
-      void send();
+      // The key goes against the mark the core read, never one only this page's screen showed: a tap that comes before
+      // that read lands waits for it.
+      if (confirmed === undefined) void send(view.mark);
+      else void confirmed.then((sure) => send(sure ?? view.mark));
     },
     dismiss: () => setView(undefined),
   };
