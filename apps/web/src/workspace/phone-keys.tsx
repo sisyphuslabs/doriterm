@@ -80,6 +80,8 @@ export interface PhoneKeysProps {
   readonly onCard: (open: boolean) => void;
   /** The mic, drawn in the open card just before Enter, where the Herdr app keeps it. */
   readonly mic?: ReactNode;
+  /** The mic at the bar's end, before the keyboard's button (mockup P8), while the card is closed. */
+  readonly barMic?: ReactNode;
 }
 
 /** Reports an element's border-box height as it changes, and 0 once it is gone. */
@@ -133,6 +135,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
     card,
     onCard,
     mic,
+    barMic,
   } = props;
   const named = useShown(terminals);
   const reportHeight = useHeightReport(onBarHeight);
@@ -197,6 +200,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
       onReturn={() => sticky.press("enter")}
       inputBox={card}
       onInputBox={toggleCard}
+      mic={card ? undefined : barMic}
       {...(onKeys === undefined
         ? { onHideKeyboard: hideKeyboard }
         : { hideLabel: "Hide keys", onHideKeyboard: () => onKeys(false) })}

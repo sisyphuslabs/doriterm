@@ -1,3 +1,4 @@
+import type { HcConnection } from "@doriface/client";
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_INSPECTOR, inspectorAddress } from "@doriface/protocol/panels";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -25,6 +26,7 @@ describe("the inspector column (#3130)", () => {
         address: inspectorAddress("local", "spc1"),
         machine: "local",
         space: "spc1",
+        connection: {} as unknown as HcConnection,
         folder: "~/website",
         state: { ...DEFAULT_INSPECTOR, open: true, tab: "changes" },
         setState: () => Promise.resolve(),
