@@ -39,10 +39,11 @@ for (const size of [
 
     await link.drop(true);
     const header = page.locator("header[data-phone-top]");
-    const line = header.locator("[data-host-down]");
+    // The one line says it reconnects; why it has not yet is in its sheet, with nothing to press (#2033).
+    const line = header.locator("[data-header-reconnecting]");
     await expect(line).toBeVisible({ timeout: 30_000 });
     const label = line.locator("[data-terminal-line-label]");
-    await expect(label).toHaveText("Can't connect");
+    await expect(label).toHaveText(/^Reconnecting/);
     await expect(line).toHaveAttribute("role", "status");
     // The words fit the line whole: none of them is cut behind an ellipsis.
     expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -142,7 +143,7 @@ test("the reason in the phone header opens a sheet with the whole explanation an
   const link = await routeHcSocket(page);
   await openPhoneTerminal(page);
   await link.drop(true);
-  const line = page.locator("header[data-phone-top] [data-host-down]");
+  const line = page.locator("header[data-phone-top] [data-header-reconnecting]");
   await expect(line).toBeVisible({ timeout: 30_000 });
   await line.getByRole("button", { name: /details$/ }).click();
   const sheet = page.getByRole("dialog");

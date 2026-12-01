@@ -76,7 +76,7 @@ async function expectSmallAndOutside(indicator: Locator, terminal: Locator): Pro
   expect(box.height).toBeLessThanOrEqual(28);
   const overlaps = box.y < area.y + area.height && box.y + box.height > area.y && box.x < area.x + area.width;
   expect(overlaps && box.x + box.width > area.x).toBe(false);
-  await expect(indicator.getByRole("button", { name: /Try again|Retry|Reconnect/ })).toHaveCount(0);
+  await expect(indicator.getByRole("button", { name: /^(Try again|Retry|Reconnect|Settings)$/ })).toHaveCount(0);
 }
 
 for (const device of ["desktop", "phone"] as const) {

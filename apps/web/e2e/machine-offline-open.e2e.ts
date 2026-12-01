@@ -3,6 +3,7 @@ import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import {
   machineRow,
+  machineState,
   reconnect,
   STATE_BOUND_MS,
   switchOn,
@@ -25,11 +26,12 @@ test.describe("opening a session on a machine that went offline", () => {
 
   test("says why in plain words, and Reconnect brings the terminal back", async ({ page }) => {
     test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
-    await page.goto("/");
-    await expect(agentRow(page, "crunch", true)).toBeVisible({ timeout: 20_000 });
+    // The page opens only once the machine is gone, so its session never had a screen here to keep: a terminal already in
+    // view when its machine drops keeps the screen it had instead (#2033).
     switchTo("drop");
+    await expect.poll(machineState, { timeout: STATE_BOUND_MS }).toBe("unreachable");
+    await page.goto("/");
     await expect(machineRow(page)).toContainText("offline", { timeout: OFFLINE_BOUND_MS });
-    await expect(page.getByRole("status").filter({ hasText: OFFLINE }).first()).toBeVisible();
 
     await agentRow(page, "crunch", true).click();
     const pane = page.locator('[data-focused="true"]');

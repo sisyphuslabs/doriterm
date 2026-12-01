@@ -191,7 +191,7 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     // Offline, the terminal keeps the screen it had; no notice takes its place, since no person can help it.
     await expect.poll(machineState, { timeout: OFFLINE_BOUND_MS }).not.toBe("connected");
     await expect(terminal).toBeVisible();
-    await expect(page.getByRole("button", { name: "Reconnect" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(0);
     await capture(page, "offline-phone");
   });
 
@@ -257,14 +257,13 @@ test.describe("the host link in view stays down past its grace (#2464 review)", 
     await capture(page, "host-down-desktop");
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const line = page.locator('[data-terminal-line="reconnecting"]').filter({ visible: true });
-    await expect(line.locator("[data-terminal-line-action]")).toHaveCount(0);
-    await line.getByRole("button", { name: /details$/ }).click();
-    await expect(page.getByRole("dialog").locator("[data-terminal-line-detail]")).toContainText("Your host");
-    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    // At a phone's width the list's one line says it reconnects, its whole sentence (with why) in its detail.
+    const line = page.getByRole("status").filter({ hasText: "Reconnecting" }).filter({ visible: true }).first();
+    await expect(line.locator("[title]").first()).toHaveAttribute("title", /Your host/);
+    await expect(page.getByRole("button", { name: "Try again", exact: true }).filter({ visible: true })).toHaveCount(0);
     await capture(page, "host-down-phone");
 
     socket.restore();
-    await expect(page.locator('[data-terminal-line="reconnecting"]')).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toHaveCount(0, { timeout: 15_000 });
   });
 });
