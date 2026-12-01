@@ -51,11 +51,10 @@ test("an open text viewer follows scroll.line, wrap and find as its props change
   await expect(viewer.locator('[data-overflow="wrap"]').first()).toBeAttached();
 
   setCoreDoc("herdr-app", layout({ path, scroll: { line: 250 }, wrap: true, find: "needle" }));
-  const panel = viewer.locator("[data-search-panel]");
-  await expect(panel).toBeVisible();
-  await expect(panel.getByRole("textbox").first()).toHaveValue("needle");
+  const search = viewer.getByRole("textbox", { name: "Search" });
+  await expect(search).toHaveValue("needle");
   await expect(viewer.locator('[data-column-number="300"]')).toBeInViewport();
 
   setCoreDoc("herdr-app", layout({ path, wrap: true }));
-  await expect(panel).toHaveCount(0);
+  await expect(search).toHaveCount(0);
 });
