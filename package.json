@@ -15,14 +15,15 @@
     "fmt:check": "bun fmt --check",
     "gen:api:check": "bun run --cwd packages/protocol gen:api:check",
     "test": "bun apps/host/scripts/test-run.ts && bun tests/relay/private-relay.ts notice",
-    "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run gen:api:check",
+    "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run gen:api:check && bun run check:posthog",
     "check": "bun run check:fast && bun run test",
     "prepare": "husky",
     "relay:fetch": "bun tests/relay/private-relay.ts fetch",
     "relay:test": "bun tests/relay/private-relay.ts test",
     "relay:dev": "bun tests/relay/private-relay.ts dev",
     "capture:readme": "bun run --cwd apps/web capture:readme",
-    "bench:render": "bun run --cwd apps/web bench:render"
+    "bench:render": "bun run --cwd apps/web bench:render",
+    "check:posthog": "node .github/scripts/check-posthog-sinks.mjs && node --test .github/scripts/check-posthog-sinks.test.mjs"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
