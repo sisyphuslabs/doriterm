@@ -155,7 +155,7 @@ Every picture of the product on the page is an `<iframe>` of `/mockup/?view=<sce
 
 ### Performance and headers
 
-Measured with Lighthouse 12 on the built page served with `public/_headers`' CSP: after the renewal: mobile 96-97 performance (LCP 2.6 s simulated, CLS 0, TBT 0-10 ms, 297 KiB total), desktop 100 (LCP 0.6 s); accessibility, best practices and SEO 100 on both. What keeps it there: the hero has no scroll reveal (its text is the LCP element), Timeless Sans and JetBrains Mono are preloaded so the swap moves nothing, and the mockup frames load after the headline paints. `public/_headers` sets the CSP (`script-src 'self'`; the pre-paint theme script is the external `theme-init.js`), `X-Frame-Options: SAMEORIGIN` so the page can frame its own mockups, and long caching for hashed `/assets/*`. `og.png` and `robots.txt`/`sitemap.xml` come from #771.
+Measured with Lighthouse 12 on the built page served with `public/_headers`' CSP: after the renewal: mobile 96-97 performance (LCP 2.6 s simulated, CLS 0, TBT 0-10 ms, 297 KiB total), desktop 100 (LCP 0.6 s); accessibility, best practices and SEO 100 on both. What keeps it there: the hero has no scroll reveal (its text is the LCP element), Timeless Sans and JetBrains Mono are preloaded so the swap moves nothing, and the mockup frames load after the headline paints. `public/_headers` sets the CSP (`script-src 'self' 'wasm-unsafe-eval'`: no inline script, the pre-paint theme script is the external `theme-init.js`, and the mockups' code highlighter compiles WebAssembly), `X-Frame-Options: SAMEORIGIN` so the page can frame its own mockups, and long caching for hashed `/assets/*`. `og.png` and `robots.txt`/`sitemap.xml` come from #771.
 
 ## 6. Claims and their sources
 

@@ -97,3 +97,15 @@ test("a labelled PR deploys staging only when it touches the landing, and a manu
   expect(staging).toContain("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'");
   expect(staging).toContain("github.event.pull_request.head.repo.full_name == github.repository");
 });
+
+// #3338's mockups draw code with Pierre's highlighter, which compiles WebAssembly: the page's CSP allows that and no
+// other eval, as the app's own does (deploy-web.test.ts).
+test("the landing's CSP lets the mockups compile WebAssembly and nothing else evaluate code", () => {
+  const headers = readFileSync(join(ROOT, "apps", "landing", "public", "_headers"), "utf8");
+  const csp = headers.match(/Content-Security-Policy: (.+)/)?.[1] ?? "";
+  const scripts = csp
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith("script-src"));
+  expect(scripts).toBe("script-src 'self' 'wasm-unsafe-eval'");
+});
