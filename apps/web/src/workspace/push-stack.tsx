@@ -161,7 +161,7 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       }
       if (element.dataset["moving"] !== undefined) continue;
       element.dataset["moving"] = "";
-      // Out of reach while it moves: its cover takes every pointer, and the focus it held leaves it.
+      // Out of reach while it moves: its cover takes every pointer, and focus leaves it (and cannot come back, below).
       const focused = element.ownerDocument.activeElement;
       if (focused instanceof HTMLElement && element.contains(focused)) focused.blur();
       if (layer.role === "under" && move === "push") {
@@ -199,8 +199,10 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
     [back],
   );
   // Every layer has one box whatever its role, all in one cell of this grid in their order (positioned, so a moving
-  // one paints in that order too): a push or Back changes a layer's role, never its layout, so the covered list is
-  // not laid out again under the arriving screen (#3180). The grid clips a screen sliding off.
+  // one paints in that order too): a push or Back changes a layer's role, never its layout or its style, so the covered
+  // list is not styled again under the arriving screen (#3180). The grid clips a screen sliding off. A layer out of view
+  // is kept out of reach without `inert` (which restyles the whole screen it is set on): a cover over it takes every
+  // pointer, focus that lands in it is dropped, and assistive tech skips it (aria-hidden).
   return (
     <PeekContext value={peek}>
       <div className="grid overflow-clip">
@@ -215,6 +217,13 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
             className="relative col-start-1 row-start-1 min-w-0"
             style={layer.role === "peek" ? { transform: `translateX(${-PARALLAX * 100}%)` } : undefined}
             aria-hidden={layer.role === "current" ? undefined : true}
+            onFocusCapture={
+              layer.role === "current"
+                ? undefined
+                : (event) => {
+                    if (event.target instanceof HTMLElement) event.target.blur();
+                  }
+            }
           >
             {layer.node}
             {layer.role === "current" ? null : <div data-layer-cover className="absolute inset-0 z-[2147483647]" />}
