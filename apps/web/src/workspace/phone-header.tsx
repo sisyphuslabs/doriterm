@@ -9,7 +9,6 @@ import { machineOf, type Session, spaceOfAddress, terminalTitle } from "./model.
 import { useShown } from "./use-shown.ts";
 import { useSpaceSelection } from "./space-selection.ts";
 import { PhoneSessionSheet } from "./phone-session-sheet.tsx";
-import { backWithMotion } from "./phone-back-motion.ts";
 import { readoutText, usePinchReadout } from "../terminal/pinch-readout.ts";
 import { PhoneTerminalLine } from "./phone-terminal-line.tsx";
 import { RouteChip } from "./route-chip.tsx";
@@ -87,7 +86,7 @@ export function PhoneHeader({
         variant="ghost"
         aria-label={backTo === null ? "Back to agents" : backTo === "" ? "Back" : `Back to ${backTo}`}
         className="min-w-11 shrink-0 px-1.5 text-foreground"
-        onClick={(event) => backWithMotion(event.currentTarget, onBack)}
+        onClick={onBack}
       >
         <ChevronLeft aria-hidden />
         {/* The chevron alone: the title keeps the row (its accessible name still says where Back goes). */}

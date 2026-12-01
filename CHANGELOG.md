@@ -2,6 +2,121 @@
 
 ## Unreleased
 
+## v0.1.31 - 2026-12-01
+
+### Terminal
+
+- Agent images drawn with Kitty Unicode placeholders appear at their cells instead of showing placeholder characters. (#2724)
+- Terminals draw with WebGL where a GPU draws them, and fall back to the
+  previous renderer on a software GPU or when WebGL is missing. Many busy
+  panes now use about half the main-thread time. (#2831)
+- Korean and other wide characters fill their two cells with WebGL, and a
+  full-screen redraw on a phone keeps the view at the bottom. (#2831)
+- A terminal opened over a slow link (a page reload, the app reopened after the system closed it, a phone opening a
+  running terminal) draws the end of its history at once instead of scrolling through it from the top. (#3151)
+- An image still arriving when a terminal is opened or reconnected is no longer cut by the cursor shape and drawn as
+  base64 text. (#3152)
+
+### Workspace
+
+- Dragging a split pane up to the tab strip now shows a hollow "Move to new tab" tab where it will land, the new tab appears in that place with a short move, focus follows only a pane that had it, and a toast says it moved. (#3074)
+- Drag a tab onto another space in the sidebar to move it there: the space shows a hollow slot where it lands, a space on another machine is dimmed and says why it cannot take it, focus follows only the tab in view, and a toast says where it moved. (#3077)
+- A tab dragged over a space on another machine now gets a plain no: the space dims, shows no slot or highlight, the cursor turns not-allowed, and one line says why (#3087).
+- Devices: one view of every machine this window reaches and every phone or browser paired to this computer, each
+  with its state (Connected, Connecting, Needs login, Unreachable) and one action. Open it from the sidebar's
+  Devices, the command palette (Open Devices) or the phone's Devices tab; agents open it with dt.devices.show(). (#3092)
+- A Doriterm panel this version cannot show says so and offers Close panel, instead of naming herdr-app. (#3092)
+- File paths a terminal prints (absolute or from ~) open with Cmd or Ctrl and a click in a read-only viewer pane on
+  that terminal's machine: text as text, images as images, PDFs as pages, up to about 8 MB. (#3099)
+- Panels share one contract: kinds, addresses, saved state and events, so Files, Changes, viewers, the browser and the
+  Devices hub behave alike for people and agents. (#3130)
+- A tab that shows one terminal goes by that terminal's name wherever it was renamed (the session menu, the Agents
+  list, a phone, herdr-app or hc): the tab strip, the phone's lists and its header no longer keep an older name.
+  Renaming from the session menu renames the tab too. (#3119)
+
+### Machine mesh
+
+- A host whose link to the relay died without a close (after sleep, a VPN or network change) notices within 75 s and
+  reconnects, instead of staying offline to every other device until restarted. (#3082)
+- The status bar says Mesh offline, with the reason, while this machine's host cannot reach the relay, instead of
+  Connected while the other devices see it offline; `doriface-host mesh status` says it too. (#3082)
+
+### Phone
+
+- Opening a terminal, going Back and opening Settings on a phone run on the graphics chip again: the spring motion
+  is a curve Safari hands to it instead of one it plays frame by frame, the screen underneath is copied and laid out
+  once instead of twice, and it dims by a fading shade instead of a filter repainted every frame. The motion looks
+  the same. (#3089)
+- The search at the top of the Agents list now narrows the list in place as you
+  type, instead of opening the command palette over it; the palette has its own
+  button in the header. (#3106)
+- Going Back from a space no longer leaves a dimmed ghost of its tabs on the screen: it no longer flashes over the
+  Spaces list after Back, or under a space you open right after. (#3109)
+- A tap no longer leaves a hover look on a row or button: hover shows only for a mouse or trackpad, and a Settings
+  row's press fill now covers the whole row and follows the card's rounded corners. (#3107)
+- When iOS or the browser clears an installed app's storage, Join a mesh now says so plainly: the device was paired
+  before, its machines and terminals are untouched, and an invite joins it again. A device that was never paired, or
+  left its mesh on purpose, sees no such notice. (#3116)
+- Opening a screen or going Back does less work: the app reads the window's size once per resize instead of on
+  every render. (#3145)
+- Letting go of a swipe back starts the slide sooner: fitting its curve takes a few milliseconds instead of
+  about fifteen. (#3147)
+- Lists and Settings scroll smoothly on iPhone: a scroll no longer makes Safari restyle every row on each scroll
+  event. (#3156)
+- Opening a terminal or a space, going Back and swiping back are quicker: the screen underneath is the real one,
+  kept in place for the slide, instead of a copy drawn again for every push. (#3164)
+- The "Waiting for input" card sits under the terminal output and above the key bar, as in the phone mockup, so it no
+  longer covers the newest lines. (#3113)
+
+### Web app
+
+- app.doriterm.com answers robots.txt with real rules instead of the app page, and names its canonical address, so
+  search engines index its start page and leave pairing and settings links alone. (#3092)
+- The app starts with less code: Settings, pairing, joining and the perf page load as their own pieces when they are
+  opened, so the first screen shows sooner. (#3096)
+
+### Settings
+
+- A browser paired with a host can list that host's terminals over MCP from
+  Settings > Device > MCP. It disconnects after showing the list. (#2845)
+- After a reload while the host is down, the host row in Settings > This device keeps saying why the host is not
+  answering between reconnect attempts, instead of showing Connecting almost all the time. (#3085)
+- Links: choose whether web links and email addresses a terminal prints open at once, ask first, or are copied. (#3092)
+- Links: File paths open in a viewer pane, ask first, or are copied. (#3099)
+- A fresh install picks Nord for dark and the new Nord Light for light, and its terminals stay on dark Nord even while
+  the app is light. Appearance > Terminal switches between Always dark and Match app, and the theme list marks the
+  defaults. An appearance you already saved keeps its themes and its terminals as they were. (#3122)
+- Settings > This device > MCP lists the paired host's terminals again: the
+  browser now asks the host's one MCP tool, which replaced the one it looked
+  for. (#3160)
+- Pressing Ctrl+Comma (Cmd+Comma on a Mac) on Settings closes it again, as do Escape and the close shortcuts, even
+  right after it opens: no key pressed while Settings first loads is lost. (#3101)
+
+### Connection and offline wording
+
+- In loopback mode, a host on this computer that no longer accepts the page's token now says so ("This computer's host
+  no longer accepts this page's token") and stops retrying, instead of "Your host isn't answering" retried for ever. The
+  desktop app, which hands the page its host's current token, keeps retrying with the new token.
+
+### Website
+
+- doriterm.com describes Doriterm to search engines as an application (structured data) and gives link previews its
+  own title and description. (#3092)
+- doriterm.com's pages reach the browser gzipped, about a quarter of their size, so the page shows sooner on a phone.
+  (#3098)
+
+### Desktop
+
+- While this computer's host is out of the mesh, the app restarts it by itself first, and offers Try again only if it
+  is still out after that. (#3082)
+- Browser panes: in the desktop app a web link can open as a pane beside your terminals, in a session of its own
+  with no access to the app. Choose it in Settings, Links, Web links. (#3100)
+
+### Files
+
+- Images open with Fit and a zoom percent in the pane header, and zoom with
+  Command plus and minus, pinch or Control and the wheel; Command R turns them. (#3135)
+
 ## v0.1.30 - 2026-11-30
 
 ### Terminal

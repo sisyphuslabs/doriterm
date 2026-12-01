@@ -1,7 +1,7 @@
 import { reducedMotion, SPRING, springTiming } from "@doriface/ui";
 import { type RefObject, useEffect, useRef } from "react";
-import { layDown, pictureOf, SWIPED } from "./leave-motion.ts";
-import { coveredPicture, PARALLAX } from "./push-underlay.tsx";
+import { SWIPED } from "./leave-motion.ts";
+import { PARALLAX, type PeekBack, usePeekBack } from "./push-stack.tsx";
 
 /** How close to the screen's leading edge a swipe has to start, in CSS px (the system's own edge on iOS is ~20). */
 const EDGE = 20;
@@ -56,48 +56,42 @@ function paint(screen: HTMLElement, swipe: Swipe): void {
   if (swipe.under !== null) swipe.under.style.transform = underAt(swipe);
 }
 
-/** Plays `keyframes` on `element` and removes it when they end. */
-function playAndRemove(element: HTMLElement, keyframes: Keyframe[], timing: ReturnType<typeof springTiming>): void {
-  const remove = (): void => element.remove();
-  element.animate(keyframes, { ...timing, fill: "forwards" }).finished.then(remove, remove);
-}
-
-/** The swipe let go: the screen leaves to the trailing edge (and `back` runs) or springs back, at the finger's speed. */
-function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () => void): void {
+/**
+ * The swipe let go: the screen leaves to the trailing edge (and `back` runs) or springs back, at the finger's speed. Both
+ * are the real screens: Back makes the one underneath the current screen and keeps the one leaving until its slide ends
+ * (push-stack.tsx), so these motions play on to their end on the same elements.
+ */
+function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () => void, peek: PeekBack | null): void {
   const { under, width, x } = swipe;
   screen.style.transform = "";
   screen.style.transition = "";
+  if (under !== null) under.style.transform = "";
   const leaves = goesBack(x / width, velocity);
   if (reducedMotion()) {
-    under?.remove();
-    if (!leaves) return;
+    if (!leaves) return peek?.hide();
     screen.setAttribute(SWIPED, "");
     return back();
   }
   if (!leaves) {
     const timing = springTiming(SPRING.screen, x > 0 ? Math.max(0, -velocity) / x : 0);
     screen.animate([{ transform: `translateX(${x}px)` }, { transform: "none" }], timing);
-    if (under !== null)
-      playAndRemove(
-        under,
-        [{ transform: underAt(swipe) }, { transform: `translateX(${-PARALLAX * width}px)` }],
-        timing,
+    under
+      ?.animate([{ transform: underAt(swipe) }, { transform: `translateX(${-PARALLAX * width}px)` }], {
+        ...timing,
+        fill: "forwards",
+      })
+      .finished.then(
+        () => peek?.hide(),
+        () => peek?.hide(),
       );
     return;
   }
   const timing = springTiming(SPRING.screen, Math.max(0, velocity) / Math.max(1, width - x));
-  // Back mounts the real screen under the pictures; the one underneath goes over the page (just under the leaving one) so
-  // the real screen's positioned rows never show through it before it lands.
-  if (under !== null) {
-    under.style.zIndex = "39";
-    document.body.append(under);
-  }
-  const picture = pictureOf(screen);
-  if (picture !== null) {
-    const ghost = layDown(picture, false);
-    playAndRemove(ghost, [{ transform: `translateX(${x}px)` }, { transform: `translateX(${width}px)` }], timing);
-  }
-  if (under !== null) playAndRemove(under, [{ transform: underAt(swipe) }, { transform: "none" }], timing);
+  screen.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${width}px)` }], {
+    ...timing,
+    fill: "forwards",
+  });
+  under?.animate([{ transform: underAt(swipe) }, { transform: "none" }], timing);
   screen.setAttribute(SWIPED, "");
   back();
 }
@@ -112,6 +106,9 @@ function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () =>
 export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement | null>, back: () => void): void {
   const latest = useRef(back);
   latest.current = back;
+  const peekBack = usePeekBack();
+  const peek = useRef(peekBack);
+  peek.current = peekBack;
   useEffect(() => {
     const screen = of === null || of instanceof HTMLElement ? of : of.current;
     if (screen === null || !matchMedia("(pointer: coarse)").matches) return;
@@ -146,8 +143,7 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
         cancelling = true;
         swipe.target?.dispatchEvent(new TouchEvent("touchcancel", { bubbles: true }));
         cancelling = false;
-        const picture = coveredPicture();
-        swipe.under = picture === null ? null : layDown(picture, true);
+        swipe.under = peek.current?.show() ?? null;
         screen.style.transition = "none";
       }
       event.preventDefault();
@@ -163,7 +159,8 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
       if (!done.claimed) return;
       event.preventDefault();
       event.stopPropagation();
-      settle(screen, done, event.type === "touchcancel" ? -Infinity : releaseVelocity(done.samples), latest.current);
+      const velocity = event.type === "touchcancel" ? -Infinity : releaseVelocity(done.samples);
+      settle(screen, done, velocity, latest.current, peek.current);
     };
     const options = { capture: true, passive: false } as const;
     screen.addEventListener("touchstart", start, { capture: true, passive: true });

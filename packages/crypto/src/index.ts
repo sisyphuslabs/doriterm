@@ -94,6 +94,7 @@ export {
   type RecordCounters,
   type ResumeKeys,
 } from "./resume.ts";
+export { generateKeyPair } from "./generate-key-pair.ts";
 export {
   generateWebCryptoStaticKey,
   rawStaticKey,

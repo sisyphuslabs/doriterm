@@ -1,7 +1,9 @@
 import type { HcConnection } from "@doriface/client";
 import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useToastManager, type WorkspaceTab } from "@doriface/ui";
 import { Columns2, PanelLeft, PanelRight, Rows2 } from "lucide-react";
+import { FILES_TAB } from "../files/files-tab.tsx";
 import { InspectorColumn } from "../inspector/inspector-column.tsx";
+import { registerInspectorTab } from "../inspector/inspector-registry.ts";
 import { TOGGLE_INSPECTOR, useInspector } from "../inspector/use-inspector.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actionChosen } from "../keys/dispatcher.ts";
@@ -83,6 +85,8 @@ export interface DesktopShellProps {
 }
 
 const viewKey = (address: string, pid: number | null): string => `${address}#${pid ?? ""}`;
+
+registerInspectorTab(FILES_TAB);
 
 export function DesktopShell(props: DesktopShellProps) {
   const {

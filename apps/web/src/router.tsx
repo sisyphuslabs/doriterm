@@ -1,4 +1,4 @@
-import { reducedMotion } from "@doriface/ui";
+import { MOTION, reducedMotion } from "@doriface/ui";
 import {
   createRootRoute,
   createRoute,
@@ -18,8 +18,7 @@ import { capturePairingLink } from "./pair/link-capture.ts";
 import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
 import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
-import { pictureToLeave } from "./workspace/leave-motion.ts";
-import { UNDER_PUSH } from "./workspace/push-underlay.tsx";
+import { COVERED_SHADE, PARALLAX } from "./workspace/push-stack.tsx";
 
 /** Where the settings body was scrolled to when its frame was taken out of the page, and which element scrolled. */
 interface KeptScroll {
@@ -66,16 +65,38 @@ function SettingsSlot({
 }
 
 /**
- * The phone's Settings sheet is pushed over the workspace, which it hides at once (#879): a picture of the screen it
- * covers stays under it for the push (DESIGN.md 6, Push), so the sheet never slides over an emptied page.
+ * The phone's Settings sheet is pushed over the workspace (DESIGN.md 6, Push): the real screen it covers moves a third of
+ * the way off and dims under it for the length of the push, so the sheet never slides over an emptied page, and is
+ * hidden once the push lands (#879). It is the screen itself, not a copy of it (#3090). Returns whether it is still
+ * showing under the push. The sheet comes first in the page, so the screen sinks below it for that time.
  */
-function usePictureUnderSheet(sheet: boolean, workspace: RefObject<HTMLDivElement | null>): void {
+function useCoveredBySheet(sheet: boolean, workspace: RefObject<HTMLDivElement | null>): boolean {
+  const [covering, setCovering] = useState(false);
   useLayoutEffect(() => {
     const screen = workspace.current?.firstElementChild;
-    if (!sheet || !(screen instanceof HTMLElement) || reducedMotion()) return;
-    if (!document.documentElement.hasAttribute("data-ready")) return;
-    pictureToLeave(screen, UNDER_PUSH)();
+    if (!sheet || !(screen instanceof HTMLElement) || reducedMotion()) return undefined;
+    if (!document.documentElement.hasAttribute("data-ready")) return undefined;
+    setCovering(true);
+    screen.style.cssText += ";position:relative;z-index:-1;";
+    const over = Object.assign(document.createElement("div"), { inert: true });
+    over.style.cssText = "position:absolute;inset:0;background:#000;pointer-events:none;z-index:2147483647;";
+    screen.append(over);
+    const slide = screen.animate([{ transform: "none" }, { transform: `translateX(${-PARALLAX * 100}%)` }], {
+      ...MOTION.push,
+      fill: "forwards",
+    });
+    over.animate([{ opacity: 0 }, { opacity: COVERED_SHADE }], { ...MOTION.push, fill: "forwards" });
+    const end = (): void => {
+      slide.cancel();
+      over.remove();
+      screen.style.removeProperty("position");
+      screen.style.removeProperty("z-index");
+      setCovering(false);
+    };
+    slide.finished.then(end, end);
+    return end;
   }, [sheet, workspace]);
+  return covering;
 }
 
 /** Settings' keys, held here for as long as Settings shows, including while its screen's chunk still loads (#3101). */
@@ -97,7 +118,7 @@ function Root() {
   const asSheet = useSettingsSheet();
   const sheet = settings && asSheet;
   const workspace = useRef<HTMLDivElement>(null);
-  usePictureUnderSheet(sheet, workspace);
+  const covering = useCoveredBySheet(sheet, workspace);
   const [frame] = useState(() => Object.assign(document.createElement("div"), { className: "h-full" }));
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);
@@ -128,7 +149,7 @@ function Root() {
       <div
         data-workspace
         ref={workspace}
-        className={sheet ? "invisible contents [&_*]:invisible!" : "contents"}
+        className={sheet && !covering ? "invisible contents [&_*]:invisible!" : "contents"}
         inert={settings}
         aria-hidden={settings || undefined}
       >
@@ -168,6 +189,7 @@ const SCREENS = {
   perf: lazyRouteComponent(() => import("./routes/perf-route.tsx"), "PerfRoute"),
   join: lazyRouteComponent(() => import("./pair/join-landing.tsx"), "JoinLanding"),
   settings: lazyRouteComponent(() => import("./routes/settings-route.tsx"), "SettingsRoute"),
+  filesHarness: lazyRouteComponent(() => import("./routes/files-harness-route.tsx"), "FilesHarnessRoute"),
 };
 
 const root = createRootRoute({ component: Root });
@@ -177,6 +199,9 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: "/perf", component: SCREENS.perf }),
   createRoute({ getParentRoute: () => root, path: "/join", component: SCREENS.join }),
   createRoute({ getParentRoute: () => root, path: "/settings", component: SCREENS.settings }),
+  ...(import.meta.env.DEV
+    ? [createRoute({ getParentRoute: () => root, path: "/harness/files", component: SCREENS.filesHarness })]
+    : []),
 ];
 
 // The router reads the URL once, here, and main.tsx renders and dials out only after this module has run: a pairing

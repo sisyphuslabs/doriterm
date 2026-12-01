@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
+import { AWAY } from "./push-layers.ts";
 
 /** Enough rows that a 390x844 list scrolls well past one screen. */
 const COUNT = 24;
@@ -99,6 +100,13 @@ const arrived = (screen: Locator): Promise<void> =>
   });
 
 async function expectSamePlace(list: Locator, before: Place): Promise<void> {
+  // Back has landed: the screen it took away is gone and the one it returned to has slid back in from a third of the way
+  // (push-stack.tsx). A row clicked while it still moves is scrolled into view by the click, as on arrival (#1968).
+  await expect(list.page().locator(AWAY)).toHaveCount(0);
+  await list.evaluate(async (el) => {
+    const layer = el.closest("[data-push-layer]");
+    await Promise.all((layer?.getAnimations() ?? []).map((each) => each.finished.catch(() => undefined)));
+  });
   // A row pattern that matches nothing would pass below as '' === ''.
   expect(before.first, "a first row was found").not.toBe("");
   await expect.poll(() => list.evaluate((el) => el.scrollTop), "the same offset").toBe(before.top);

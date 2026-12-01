@@ -14,12 +14,10 @@ import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
 import { useSpaceClosing } from "./space-close-context.ts";
 import { SpaceMenuItems } from "./space-actions.tsx";
-import { useStaysUnderPush } from "./push-underlay.tsx";
 import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
 import { useNow } from "./use-now.ts";
 import { useKeptScroll } from "./kept-scroll.ts";
 import { NotNowLine, notNowText } from "./not-now-line.tsx";
-import { backWithMotion } from "./phone-back-motion.ts";
 
 export interface PhoneSpaceProps {
   /** The connection the panes' last lines are read on. */
@@ -185,7 +183,6 @@ function SpaceFrame(props: {
   readonly children: ReactNode;
 }) {
   const screen = useRef<HTMLDivElement>(null);
-  useStaysUnderPush(screen);
   useEdgeSwipeBack(screen, props.onBack);
   // The clip keeps the slide's first frames inside the screen: no sideways scroll or pan while it arrives.
   return (
@@ -204,7 +201,7 @@ function SpaceFrame(props: {
             variant="ghost"
             aria-label={`Back to ${props.from}`}
             className="size-(--control) px-0 text-foreground"
-            onClick={(event) => backWithMotion(event.currentTarget, props.onBack)}
+            onClick={props.onBack}
           >
             <ChevronLeft aria-hidden />
           </Button>
