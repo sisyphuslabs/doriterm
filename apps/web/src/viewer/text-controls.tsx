@@ -33,7 +33,10 @@ export function WrapToggle({ wrap, onWrap }: { readonly wrap: boolean; readonly 
   );
 }
 
-/** Copies `text` (the whole file unless `label` says otherwise, e.g. "Copy patch") and says so for a moment. */
+/**
+ * Copies `text` (the whole file unless `label` says otherwise, e.g. "Copy patch") and says so for a moment. An icon, as
+ * Wrap is, so a viewer header beside a terminal and the inspector keeps all its controls in view.
+ */
 export function CopyButton({ text, label = "Copy file" }: { readonly text: string; readonly label?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -46,10 +49,13 @@ export function CopyButton({ text, label = "Copy file" }: { readonly text: strin
     setCopied(true);
   };
   return (
-    <Button size="sm" variant="ghost" aria-label={label} onClick={() => void copy()}>
-      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-      {copied ? "Copied" : "Copy"}
-    </Button>
+    <IconButton
+      size="sm"
+      variant="ghost"
+      label={copied ? "Copied" : label}
+      icon={copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+      onClick={() => void copy()}
+    />
   );
 }
 
