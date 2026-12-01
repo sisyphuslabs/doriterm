@@ -10,8 +10,8 @@ test.use({ serviceWorkers: "block" });
 /** A folder with two files, as a terminal's space shows it in Files. */
 function folder(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "open-entry-e2e-")));
-  writeFileSync(join(dir, "README.md"), "# site\n");
-  writeFileSync(join(dir, "notes.md"), "open me\n");
+  writeFileSync(join(dir, "a-first.md"), "# site\n");
+  writeFileSync(join(dir, "b-second.md"), "open me\n");
   execFileSync("git", ["init", "-q"], { cwd: dir });
   return dir;
 }
@@ -60,11 +60,11 @@ test("File shows Files with the keyboard in the tree; Enter opens the file besid
   await page.getByRole("menu").getByRole("menuitem", { name: "File" }).click();
   const tree = page.getByRole("tree", { name: `Files in ${basename(dir)}` });
   await expect(tree).toBeVisible({ timeout: 15_000 });
-  await expect(tree.getByRole("treeitem", { name: "README.md" })).toBeFocused({ timeout: 15_000 });
+  await expect(tree.getByRole("treeitem", { name: /^a-first\.md/ })).toBeFocused({ timeout: 15_000 });
   await page.keyboard.press("ArrowDown");
-  await expect(tree.getByRole("treeitem", { name: "notes.md" })).toBeFocused();
+  await expect(tree.getByRole("treeitem", { name: /^b-second\.md/ })).toBeFocused();
   await page.keyboard.press("Enter");
-  const viewer = page.getByRole("region", { name: "notes.md viewer" });
+  const viewer = page.getByRole("region", { name: "b-second.md viewer" });
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("open me", { timeout: 15_000 });
   const terminalBox = await page.locator("[data-terminal]").first().boundingBox();
   const viewerBox = await viewer.boundingBox();
@@ -78,5 +78,5 @@ test("Open file from the palette does the same as the menu's File (#3201)", asyn
   await page.getByRole("combobox", { name: "Command" }).fill("Open file");
   await page.getByRole("option", { name: /^Open file/ }).click();
   const tree = page.getByRole("tree", { name: `Files in ${basename(dir)}` });
-  await expect(tree.getByRole("treeitem", { name: "README.md" })).toBeFocused({ timeout: 15_000 });
+  await expect(tree.getByRole("treeitem", { name: /^a-first\.md/ })).toBeFocused({ timeout: 15_000 });
 });
