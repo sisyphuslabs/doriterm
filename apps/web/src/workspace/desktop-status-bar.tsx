@@ -1,4 +1,5 @@
 import { terminalSpaceName } from "@doriface/protocol";
+import { DEVICES_MOD } from "@doriface/protocol/layout";
 import type { HcConnection } from "@doriface/client";
 import { Button, Kbd, StatusBar, StatusBarItem } from "@doriface/ui";
 import { Monitor } from "lucide-react";
@@ -13,6 +14,9 @@ import { HostDownHelp } from "./host-down-help.tsx";
 import { useMachineDownWhy } from "./machine-down.tsx";
 import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
 import { useMeshRecovery } from "./mesh-recovery.ts";
+import { useFocusedPanel } from "./focused-panel.ts";
+import { useMachinesContext } from "./use-machines.ts";
+import { reachableMachines } from "../devices/devices-model.ts";
 
 /** The desktop shell's restart of this computer's host, read once: absent in a browser and in an older shell. */
 const restartThisHost = desktopBridge()?.restartLocalHost;
@@ -59,6 +63,9 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
   const uplink = useMeshUplink(connection);
   const meshOffline = useMeshOffline(uplink);
   const recovery = useMeshRecovery(uplink, meshOffline !== null && !reconnecting, restartThisHost);
+  const { entries } = useMachinesContext();
+  // With the Devices panel focused the place item says how many machines answer, as mockup 04's bar does (#3195).
+  const reachable = useFocusedPanel() === DEVICES_MOD ? reachableMachines(entries).spoken : null;
   return (
     <StatusBar
       start={
@@ -67,7 +74,11 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
           <span data-status-machine className="flex min-w-0">
             <span className="sr-only">Machine: </span>
             <StatusBarItem icon={<Monitor aria-hidden />}>
-              {focusedAddress !== null && machineOf(focusedAddress) !== undefined ? focusedAddress : focusedMachine}
+              {reachable !== null
+                ? reachable
+                : focusedAddress !== null && machineOf(focusedAddress) !== undefined
+                  ? focusedAddress
+                  : focusedMachine}
             </StatusBarItem>
           </span>
           {focusedTerminal === undefined ? null : (

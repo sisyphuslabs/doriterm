@@ -12,6 +12,7 @@ import { CloseTabDialog } from "./close-tab-dialog.tsx";
 import { stillClosing } from "./close-set.ts";
 import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dialog.tsx";
 import { DEVICES_MOD } from "@doriface/protocol/layout";
+import { useShareFocusedPanel } from "./focused-panel.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
@@ -224,6 +225,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [splits] = useState(() => new SplitChain());
   // A split key reads focus from the last render; the chain hands a landed split's pane on until this render shows it.
   const shownTab = layout.active?.key;
+  useShareFocusedPanel(layout.focused?.mod ?? null);
   const shownPane = layout.focused?.id;
   useEffect(() => {
     if (shownTab !== undefined && shownPane !== undefined) splits.shown(shownTab, shownPane);

@@ -148,7 +148,7 @@ test("a dictation under way ends when its terminal's machine drops: the recogniz
     await expect(strip).toHaveAttribute("data-voice-strip", "listening");
 
     switchTo("drop");
-    await expect(page.getByText(`${MACHINE_NAME} is offline`).first()).toBeVisible({ timeout: OFFLINE_BOUND_MS });
+    await expect(page.getByText(`${MACHINE_NAME} is unreachable`).first()).toBeVisible({ timeout: OFFLINE_BOUND_MS });
     await expect(strip).toHaveCount(0);
     await expect.poll(() => speech.aborts()).toBe(1);
     await expect(page.getByRole("button", { name: /^Dictate into/ })).toHaveCount(0);

@@ -248,7 +248,12 @@ function SpacesLists({
                       onClick={() => newSpaceOn(machine)}
                     />
                   )}
-                  {machine.local || rail ? null : <MachineNotice name={machine.name} />}
+                  {/* On the desktop, the space on screen already shows this machine's offline pane, which says it and
+                      offers Reconnect; the header keeps its quiet offline state and the callout waits until another
+                      machine's space is shown (#3195). The phone's list is its own screen, so it keeps the callout. */}
+                  {machine.local || rail || (!phone && own.some((space) => space.id === selected)) ? null : (
+                    <MachineNotice name={machine.name} />
+                  )}
                 </>
               )}
             </MachineGroup>
