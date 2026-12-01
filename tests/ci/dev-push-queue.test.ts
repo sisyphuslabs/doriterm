@@ -35,17 +35,18 @@ test("the workflows a dev push starts are the ones this policy covers", () => {
     "ci.yml",
     "deploy-get.yml",
     "deploy-landing.yml",
+    "deploy-web.yml",
     "from-zero.yml",
   ]);
 });
 
-/** CI's run on a dev push, completed with success: what starts deploy-web.yml's production path (#3103). */
-const greenCiOnDev: Event = {
+/** CI's run on a dev push, as it starts: what starts deploy-web.yml's production path (#3103, #3296). */
+const ciOnDev: Event = {
   github: {
     event_name: "workflow_run",
     ref: "refs/heads/dev",
     run_id: 104,
-    event: { workflow_run: { conclusion: "success", event: "push" } },
+    event: { action: "in_progress", workflow_run: { conclusion: null, event: "push" } },
   },
 };
 
@@ -54,7 +55,8 @@ test("every dev deploy waits its turn: none is cancelled, running or waiting", (
   const deploys = [
     ["deploy-get.yml", push],
     ["deploy-landing.yml", push],
-    ["deploy-web.yml", greenCiOnDev],
+    ["deploy-web.yml", push],
+    ["deploy-web.yml", ciOnDev],
   ] as const;
   for (const [file, event] of deploys) {
     const concurrency = workflows.find((entry) => entry.file === file)?.workflow.concurrency;
