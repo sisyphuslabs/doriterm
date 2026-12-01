@@ -1,9 +1,4 @@
-import {
-  DEFAULT_KEY_IDS,
-  PAD_KEY_ID,
-  RETIRED_DEFAULT_KEY_ROWS,
-  SPECIAL_KEYS,
-} from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, RETIRED_DEFAULT_KEY_ROWS, SPECIAL_KEYS } from "./catalog.ts";
 import { MAX_TEXT_BYTES } from "./custom.ts";
 import { isPackId } from "./packs.ts";
 

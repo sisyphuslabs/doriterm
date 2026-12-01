@@ -42,7 +42,9 @@ test("393 with the home inset: a fresh terminal's grid reaches the keys, docked 
     await page.evaluate(() => {
       const rows = document.querySelectorAll("[data-terminal] .term-row:not(.term-scrollback-row)");
       const last = rows[rows.length - 1]?.getBoundingClientRect();
-      const keys = document.querySelector('[role="toolbar"][aria-label="Terminal keys"]')?.parentElement?.getBoundingClientRect();
+      const keys = document
+        .querySelector('[role="toolbar"][aria-label="Terminal keys"]')
+        ?.parentElement?.getBoundingClientRect();
       if (last === undefined || keys === undefined) return;
       const mark = document.createElement("div");
       mark.style.cssText = `position:fixed;left:0;right:0;top:${last.bottom}px;height:${Math.max(0, keys.top - last.bottom)}px;background:rgb(255 80 80 / 0.35);border-top:2px solid rgb(255 80 80);z-index:99;pointer-events:none`;
@@ -50,9 +52,25 @@ test("393 with the home inset: a fresh terminal's grid reaches the keys, docked 
     });
     await page.screenshot({ path: shot });
   }
-  await expect.poll(async () => { const { gap, row } = await band(page); return gap < row; }, { timeout: 10_000 }).toBe(true);
+  await expect
+    .poll(
+      async () => {
+        const { gap, row } = await band(page);
+        return gap < row;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
   await key(page, "Show keyboard").click();
   await showKeyboard(page, 336);
   await atRest(page);
-  await expect.poll(async () => { const { gap, row } = await band(page); return gap < row; }, { timeout: 10_000 }).toBe(true);
+  await expect
+    .poll(
+      async () => {
+        const { gap, row } = await band(page);
+        return gap < row;
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
 });
