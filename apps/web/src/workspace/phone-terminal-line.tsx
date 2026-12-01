@@ -12,7 +12,7 @@ import { useMachineDownWhy } from "./machine-down.tsx";
 import { type ConnectionNotice, useAwayShown, useConnectionNotice } from "./reconnect-status.tsx";
 
 /** Which of the link's states the line says; also the attribute a spec finds it by. */
-type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "machine-down" | "history-gap" | "unsent";
+type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "history-gap" | "unsent";
 
 interface Line {
   readonly kind: Kind;
@@ -29,7 +29,6 @@ const MARK: Record<Kind, string> = {
   offline: "data-header-offline",
   "host-down": "data-host-down",
   "machine-away": "data-header-reconnecting",
-  "machine-down": "data-machine-down",
   "history-gap": "data-history-gap-status",
   unsent: "data-unsent-input",
 };
@@ -40,14 +39,16 @@ const MARK: Record<Kind, string> = {
  */
 function linkLine(notice: ConnectionNotice, hostDown: string | null, settings: (() => unknown) | null): Line {
   if (notice.offline) return { kind: "offline", label: "Offline", detail: notice.detail };
-  if (hostDown !== null)
+  // The page redials by itself: the line says it reconnects, and why it has not yet is in the sheet. Only a failure a
+  // redial cannot fix is a line of its own, with the one thing to do about it.
+  if (hostDown !== null && settings !== null)
     return {
       kind: "host-down",
       label: "Can't connect",
       detail: hostDown,
-      action: settings === null ? undefined : { label: "Settings", run: settings },
+      action: { label: "Settings", run: settings },
     };
-  return { kind: "reconnecting", label: notice.label, detail: notice.detail };
+  return { kind: "reconnecting", label: notice.label, detail: hostDown ?? notice.detail };
 }
 
 const glyph = (kind: Kind): ReactNode => {
@@ -153,12 +154,8 @@ function GapOr({ address, fallback }: { readonly address: string; readonly fallb
 }
 
 function MachineAway({ connection, machine }: { readonly connection: HcConnection; readonly machine: string }) {
-  const why = useMachineDownWhy(connection, machine);
-  if (why === null) {
-    const sentence = `Reconnecting to ${machine}. Your typing will be sent.`;
-    return <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail: sentence }} />;
-  }
-  return <LineView line={{ kind: "machine-down", label: `Can't reach ${machine}`, detail: why }} />;
+  const why = useMachineDownWhy(connection, machine) ?? `Reconnecting to ${machine}. Your typing will be sent.`;
+  return <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail: why }} />;
 }
 
 function MachineOrGap(props: {

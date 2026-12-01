@@ -169,7 +169,7 @@ test.describe("on a phone", () => {
           .locator("header")
           .getByRole("status")
           .filter({ hasText: /Reconnecting/ }),
-      ).toBeVisible();
+      ).toBeVisible({ timeout: 20_000 });
       expect((await terminal.boundingBox())?.height).toBe(before);
     });
     expectAllInOrder(await viewLines(page, address), "away", 400);

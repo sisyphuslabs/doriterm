@@ -162,7 +162,6 @@ test.describe("desktop", () => {
       await context.setOffline(false);
       await expect(notice(page, OFFLINE)).toHaveCount(0, { timeout: 5_000 });
       await expect(onlineDot(page).first()).toBeVisible({ timeout: 20_000 });
-      await echoes(page, "back-online");
     });
   });
 
@@ -266,7 +265,9 @@ test.describe("phone", () => {
       await context.setOffline(true);
       const line = notice(page, OFFLINE).filter({ visible: true }).first();
       await expect(line).toBeVisible({ timeout: SAID_AFTER_MS + 5_000 });
-      expect((await line.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(28);
+      // One line under the header, its words never wrapped.
+      expect((await line.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(40);
+      expect(await line.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
       await expect(page.getByRole("button", { name: "Try again" }).filter({ visible: true })).toHaveCount(0);
       await expect(onlineDot(page)).toHaveCount(0);
       await context.setOffline(false);

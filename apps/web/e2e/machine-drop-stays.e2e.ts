@@ -139,12 +139,13 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     await capture(page, "reconnecting-desktop");
     const bar = page.getByRole("contentinfo");
     await expect(bar).not.toContainText("Connected");
-    // Past the 10 s grace the bar says why, with nothing to press, while hc keeps redialing (#2033): no warning is raised
-    // (#1686), and the machine reads offline only once its redial grace is over (#904).
-    const down = bar.locator("[data-machine-down]");
-    await expect(down).toContainText(MACHINE_NAME, { timeout: ACTION_GRACE_MS + STATE_BOUND_MS });
+    // Past the grace the one item says why in its tooltip, with nothing to press, while hc keeps redialing (#2033): no
+    // warning is raised (#1686), and the machine reads offline only once its redial grace is over (#904).
+    await expect(status.first()).not.toHaveAttribute("title", /Your typing will be sent/, {
+      timeout: ACTION_GRACE_MS + STATE_BOUND_MS,
+    });
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    expect(await shownWhole(down)).toBe(true);
+    expect(await shownWhole(status.first())).toBe(true);
     const pane = page.locator('[data-focused="true"]');
     await capture(page, "machine-down-desktop");
     // The page's own link is up, but beside the machine's name the bar speaks for the machine: it is offline. The pane
@@ -152,7 +153,7 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     await expect(bar).toContainText(`${MACHINE_NAME} is offline`, { timeout: OFFLINE_BOUND_MS });
     await expect(pane.locator(`[data-terminal="${remote}"]`)).toBeVisible();
     await expect(pane.getByRole("button", { name: "Reconnect" })).toHaveCount(0);
-    await expect(down).toHaveCount(0);
+    await expect(status).toHaveCount(0);
     await expect(bar).toContainText(`${MACHINE_NAME} is offline`);
     await expect(bar).not.toContainText("Connected");
     await capture(page, "offline-desktop");
@@ -182,13 +183,10 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     await capture(page, "reconnecting-phone");
     const overlaps = await Promise.all((await status.all()).map((shown) => overlap(shown, terminal)));
     expect(overlaps).not.toContain(true);
-    // Past the grace the line under the header says why, with nothing to press, still not over the terminal.
-    const down = page.locator("[data-machine-down]");
-    await expect(down).toContainText(MACHINE_NAME, { timeout: ACTION_GRACE_MS + STATE_BOUND_MS });
-    await expect(down.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    expect(await overlap(down, terminal)).toBe(false);
-    // The reason says it keeps trying, so it takes the reconnect line's place: one line, and the terminal keeps its rows.
-    await expect(status).toHaveCount(0);
+    // Past the grace the same line stays, still with nothing to press and not over the terminal; why it is not back yet
+    // is in the sheet its words open.
+    await expect(page.locator("[data-terminal-line] [data-terminal-line-action]")).toHaveCount(0);
+    expect(await overlap(status.first(), terminal)).toBe(false);
     await capture(page, "machine-down-phone");
     // Offline, the terminal keeps the screen it had; no notice takes its place, since no person can help it.
     await expect.poll(machineState, { timeout: OFFLINE_BOUND_MS }).not.toBe("connected");
@@ -241,7 +239,7 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
 });
 
 test.describe("the host link in view stays down past its grace (#2464 review)", () => {
-  test("it says why as text with nothing to press, and the workspace stays", async ({ page }) => {
+  test("it says Reconnecting with why in its detail, nothing to press, and the workspace stays", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.setViewportSize({ width: 1440, height: 900 });
     const socket = await routeHcSocket(page);
@@ -249,21 +247,24 @@ test.describe("the host link in view stays down past its grace (#2464 review)", 
     const terminal = await openNewTerminal(page);
     await socket.drop(true);
     const bar = page.getByRole("contentinfo");
-    const help = bar.locator("[data-host-down]");
-    await expect(help).toContainText("Your host", { timeout: ACTION_GRACE_MS + 10_000 });
-    expect(await shownWhole(help)).toBe(true);
+    const reconnecting = bar.getByRole("status").filter({ hasText: "Reconnecting" });
+    await expect(reconnecting).toHaveAttribute("title", /Your host/, { timeout: ACTION_GRACE_MS + 10_000 });
+    expect(await shownWhole(reconnecting)).toBe(true);
+    // A redial the page makes by itself is no failure a person must fix: no separate line, nothing to press.
+    await expect(bar.locator("[data-host-down]")).toHaveCount(0);
     await expect(bar.getByRole("button", { name: "Try again" })).toHaveCount(0);
-    await expect(bar.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
     await expect(terminal).toBeVisible();
     await capture(page, "host-down-desktop");
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const line = page.locator("[data-host-down]").filter({ visible: true });
-    await expect(line).toContainText("Your host");
-    await expect(line.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    const line = page.locator('[data-terminal-line="reconnecting"]').filter({ visible: true });
+    await expect(line.locator("[data-terminal-line-action]")).toHaveCount(0);
+    await line.getByRole("button", { name: /details$/ }).click();
+    await expect(page.getByRole("dialog").locator("[data-terminal-line-detail]")).toContainText("Your host");
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
     await capture(page, "host-down-phone");
 
     socket.restore();
-    await expect(page.locator("[data-host-down]")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('[data-terminal-line="reconnecting"]')).toHaveCount(0, { timeout: 15_000 });
   });
 });

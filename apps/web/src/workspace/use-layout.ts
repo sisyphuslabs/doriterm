@@ -251,7 +251,9 @@ export function useLayout(
     if (afterReconnect.current.length === 0 || linkDownNow.current()) return;
     for (const { machine, change } of afterReconnect.current.splice(0)) {
       const layout = layouts.find((each) => each.machine === machine);
-      if (layout === undefined) afterReconnect.current.push({ machine, change });
+      // The reconnect reads the document again first: the edit waits until it is loaded and takes edits.
+      if (layout === undefined || !layout.loaded || layout.readOnly !== null)
+        afterReconnect.current.push({ machine, change });
       else
         void layout.edit(change).catch((cause: unknown) => {
           failed(cause instanceof Error ? cause.message : String(cause));

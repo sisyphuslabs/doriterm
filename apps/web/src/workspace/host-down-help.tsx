@@ -14,15 +14,15 @@ function SettingsAction({ className = "" }: { readonly className?: string }) {
 }
 
 /**
- * Past the grace, why the host cannot be reached, said small and outside the terminal (#2464): in the status bar on a
- * desktop, in one line under the header on a phone, the whole sentence in its tooltip. The page keeps redialing by
- * itself, so a redial is never offered; only a failure no redial can fix (this device unpaired, a core to update, a
- * token refused) offers Settings, where it is fixed.
+ * Past the grace, a failure no redial can fix (this device unpaired, a core to update, a token refused), said small and
+ * outside the terminal beside Settings, where it is fixed (#2464): in the status bar on a desktop, in one line under the
+ * header on a phone. Any other failure the page redials past by itself is the Reconnecting item's detail (#2033).
  */
 export function HostDownHelp({ phone = false }: { readonly phone?: boolean }) {
   const why = useHostDownWhy();
   const needsPerson = useHostNeedsPerson();
-  if (why === null) return null;
+  // A failure the page redials past is said in the Reconnecting item's own detail; only one a person must fix stands alone.
+  if (why === null || !needsPerson) return null;
   if (phone) {
     return (
       <div className={PHONE_LINE} data-host-down>
@@ -31,7 +31,7 @@ export function HostDownHelp({ phone = false }: { readonly phone?: boolean }) {
             {firstSentence(why)}
           </span>
         </p>
-        {needsPerson ? <SettingsAction className="-my-1 shrink-0" /> : null}
+        <SettingsAction className="-my-1 shrink-0" />
       </div>
     );
   }
@@ -40,7 +40,7 @@ export function HostDownHelp({ phone = false }: { readonly phone?: boolean }) {
       <span className="text-xs whitespace-nowrap text-foreground" title={why} aria-label={why}>
         {firstSentence(why)}
       </span>
-      {needsPerson ? <SettingsAction /> : null}
+      <SettingsAction />
     </span>
   );
 }

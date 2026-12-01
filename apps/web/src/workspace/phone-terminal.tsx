@@ -176,7 +176,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
         title="This terminal could not be drawn"
         detail="The program keeps running on the host."
       >
-        <KeepScreenOffline address={session.address} machine={sessionMachine} offline={session.offline === true}>
+        <KeepScreenOffline address={session.address} machine={sessionMachine} offline={session.offline === true} shown>
           {/* Under the output and over the keys, as in the mockup, so the card hides no line of the terminal. */}
           <ApprovalOverlay
             connection={connection}

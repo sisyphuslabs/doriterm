@@ -93,8 +93,12 @@ function pastTheRelay(refused: readonly string[]): string[] {
 async function pathSaysRelay(page: Page, phone: boolean): Promise<void> {
   const sections = page.getByRole("navigation", { name: "Sections" });
   if (phone) await sections.getByRole("button", { name: "Spaces", exact: true }).click({ timeout: 30_000 });
-  await expect(page.locator('[data-connection-path="relay"]')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("contentinfo")).toContainText("Relay");
+  // The path is quiet information a desktop's bar shows; a phone's bar does not carry it (#2033).
+  if (phone) await expect(page.locator('[data-connection-path="relay"]')).toHaveCount(0);
+  else {
+    await expect(page.locator('[data-connection-path="relay"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("contentinfo")).toContainText("Relay");
+  }
   if (phone) await sections.getByRole("button", { name: /^Agents\b/ }).click();
 }
 

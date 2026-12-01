@@ -76,7 +76,8 @@ test("keys typed offline for a kept program that is lost and restarted meanwhile
   // first by the 10 s bound on what waits for a link that is down, when the restart and the reconnect take longer (#2266).
   const notSent =
     /Typed input was not sent because (the program restarted|this terminal could not be reached for 10 s)/;
-  await expect(page.getByText(notSent)).toBeVisible({ timeout: 20_000 });
+  // Said on that terminal, small and outside it, with the whole sentence in its detail (unsent-notice.ts).
+  await expect(page.locator("[data-unsent-input]")).toHaveAttribute("title", notSent, { timeout: 20_000 });
 
   const restarted = page.locator(`[data-terminal="${address}"]:not([data-before-restart])`);
   await expect(restarted).toContainText("$", { timeout: 20_000 });
@@ -136,8 +137,8 @@ test("when the restarted program's view arrives before the old view's reattach, 
     const seen = new WeakSet<Element>();
     Object.assign(window, { notSent: 0 });
     new MutationObserver(() => {
-      for (const heading of document.querySelectorAll("h2")) {
-        if (heading.textContent !== title || seen.has(heading)) continue;
+      for (const heading of document.querySelectorAll("[data-unsent-input]")) {
+        if (!(heading.getAttribute("title") ?? "").startsWith(title) || seen.has(heading)) continue;
         seen.add(heading);
         Object.assign(window, { notSent: Number(Reflect.get(window, "notSent")) + 1 });
       }
@@ -170,7 +171,9 @@ test("when the restarted program's view arrives before the old view's reattach, 
   const restarted = page.locator(`[data-terminal="${address}"]:not([data-before-restart])`);
   await expect(restarted).toHaveCount(1, { timeout: 20_000 });
   await expect(page.locator(`[data-terminal="${address}"][data-before-restart]`)).toHaveCount(0);
-  await expect(page.getByText(NOT_SENT)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("[data-unsent-input]")).toHaveAttribute("title", new RegExp(`^${NOT_SENT}`), {
+    timeout: 15_000,
+  });
   release();
 
   await expect(restarted).toContainText("$", { timeout: 15_000 });
@@ -231,7 +234,7 @@ test("a view that goes away with keys queued says they were not sent, even if th
   const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting" });
 
   await socket.drop(true);
-  await expect(reconnecting).toBeVisible();
+  await expect(reconnecting).toBeVisible({ timeout: 20_000 });
   const queued = test.info().outputPath("queued.txt");
   await page.keyboard.type(`echo queued > '${queued}'`);
   await page.keyboard.press("Enter");

@@ -105,9 +105,9 @@ function useCurrentNotice(): ConnectionNotice | null {
  * The added machine the terminal in view runs on, while its line is down: keys typed meanwhile wait for it (HeldInput,
  * #1489). Said beside the terminal, in the status bar or the phone's line, never drawn over its output (#2464).
  */
-const machineNotice = (machine: string): ConnectionNotice => {
+const machineNotice = (machine: string, why: string | null): ConnectionNotice => {
   const sentence = `Reconnecting to ${machine}. Your typing will be sent.`;
-  return { label: sentence, detail: sentence, offline: false };
+  return { label: sentence, detail: why ?? sentence, offline: false };
 };
 
 const glyph = (notice: ConnectionNotice, box: "size-3.5" | "size-4") => (
@@ -132,9 +132,12 @@ export function ReconnectStatus() {
   );
 }
 
-/** The status bar item while the focused terminal's machine line is down (useMachineLine names that machine). */
-export function MachineLineStatus({ machine }: { readonly machine: string }) {
-  const notice = machineNotice(machine);
+/**
+ * The status bar item while the focused terminal's machine line is down (useMachineLine names that machine); past the
+ * grace its tooltip says why it is not back yet (`why`, machine-down.tsx), while hc keeps redialing by itself.
+ */
+export function MachineLineStatus({ machine, why }: { readonly machine: string; readonly why: string | null }) {
+  const notice = machineNotice(machine, why);
   return (
     <span role="status" className="flex min-w-0" title={notice.detail}>
       <StatusBarItem icon={glyph(notice, "size-3.5")}>

@@ -183,7 +183,12 @@ export function Pane(props: PaneProps) {
           title="This terminal could not be drawn"
           detail="The program keeps running on the host."
         >
-          <KeepScreenOffline address={terminal.address} machine={machine} offline={terminal.offline === true}>
+          <KeepScreenOffline
+            address={terminal.address}
+            machine={machine}
+            offline={terminal.offline === true}
+            shown={shown}
+          >
             {terminal.offline === true && machine === undefined ? (
               view(null)
             ) : (
