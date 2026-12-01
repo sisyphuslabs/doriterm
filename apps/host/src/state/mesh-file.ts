@@ -179,8 +179,15 @@ export const newMeshFile = (meshId: string, records: readonly Signed[], selfN: n
   index: undefined,
 });
 
+/**
+ * The version `file` must be written in. A record held in `dangling` until its past arrives is part of the file too: an
+ * older reader would load it and drop it on its next merge.
+ */
+export const fileVersionOf = (file: MeshFile, index = file.index): number =>
+  writeVersionOf(index, [...file.records, ...file.dangling], file.version);
+
 export const meshFileJson = (file: MeshFile) => ({
-  version: writeVersionOf(file.index, file.records, file.version),
+  version: fileVersionOf(file),
   meshId: file.meshId,
   generation: file.generation,
   self: { n: file.selfN },

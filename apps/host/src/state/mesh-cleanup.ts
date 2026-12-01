@@ -3,7 +3,7 @@ import { AuthorizeIndex, indexOf } from "../mesh/authorize-index.ts";
 import { SubscriptionStore } from "../push/subscriptions.ts";
 import { DeviceStore } from "./devices.ts";
 import { KnownHosts } from "./known-hosts.ts";
-import { type MeshFile, writeVersionOf } from "./mesh-file.ts";
+import { fileVersionOf, type MeshFile } from "./mesh-file.ts";
 
 /**
  * `file` with the authorize index of its generation, carrying each client's last session time over from `previous`
@@ -22,7 +22,7 @@ export function withIndex(file: MeshFile, view: View, previous: MeshFile | undef
     const lastSessionAt = member.kind === "client" ? seen.get(member.signPub) : undefined;
     return lastSessionAt === undefined ? member : { ...member, lastSessionAt };
   });
-  return { ...file, version: writeVersionOf(index), index: { ...index, members } };
+  return { ...file, version: fileVersionOf(file, index), index: { ...index, members } };
 }
 
 /** Removes every paired device, saved host and push subscription a write of `file` made a member's, or orphaned. */
