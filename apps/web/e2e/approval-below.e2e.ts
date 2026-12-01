@@ -76,14 +76,15 @@ async function openThenAsk(
   const onPhone = page.locator(`[data-terminal="${asking.address}"]`);
   await expect(onPhone).toContainText("working", { timeout: 15_000 });
   const deskSize = desk === undefined ? undefined : await deskLeads(desk, name, asking.address, onPhone);
-  // The pty has the size the view draws (the phone's own, or the desk's) before the baseline is read.
+  // The phone in use, as a person starting to type makes it (its size goes to the pty, D1), unless a desk leads.
+  if (desk === undefined) await page.getByRole("button", { name: "Show keyboard", exact: true }).click();
+  // The pty has the size the view draws before the baseline is read, and the agent has read it (SIGWINCH).
   await expect.poll(() => sizesAgree(asking.address, onPhone), { timeout: 15_000 }).toBe("agree");
-  // ...and the agent has read that size: its SIGWINCH is logged a moment after the core resizes the pty.
   const [rows, cols] = coreSize(asking.address).split(" ");
   await expect.poll(() => asking.winches().at(-1), { timeout: 10_000 }).toBe(`${cols}x${rows}`);
   await atRest(page);
   const before = asking.winches();
-  asking.typeInTerminal("g");
+  asking.ask();
   const shown = typeof answer === "function" ? answer(asking) : answer;
   if (deskSize !== undefined) expect(coreSize(asking.address)).toBe(deskSize);
   await expect(shown).toBeVisible({ timeout: 15_000 });

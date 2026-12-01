@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { endAgent } from "./agents.ts";
@@ -15,6 +15,8 @@ export interface AskingAgent {
   readonly records: () => readonly Record<string, unknown>[];
   /** A person pressing `keys` in the terminal itself, past doriface. */
   readonly typeInTerminal: (...keys: string[]) => void;
+  /** Has an agent started `later` ask now, without input into its terminal. */
+  readonly ask: () => void;
   /** Each pty size the agent was resized to (SIGWINCH), as `<cols>x<rows>`, in order. */
   readonly winches: () => readonly string[];
   /** Ends the agent, removes its terminal and its approval document, and deletes its key log. */
@@ -63,6 +65,7 @@ export function startAskingAgent(
       return Array.isArray(records) ? records : [];
     },
     typeInTerminal: (...keys) => void hcOn("host", ["keys", address, ...keys]),
+    ask: () => writeFileSync(`${log}.go`, ""),
     winches: () =>
       existsSync(`${log}.winch`)
         ? readFileSync(`${log}.winch`, "utf8")

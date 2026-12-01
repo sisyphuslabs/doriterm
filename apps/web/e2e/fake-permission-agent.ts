@@ -10,9 +10,10 @@
 // multi: numbers toggle boxes, → moves to the review, `1` submits. codex: Codex's command approval (`app: codex`), where
 // `1`/`y`, `2`/`p` and `3`/Esc answer. keys: an omo agent blocked on `Continue? [Y/n]`, a prompt no card is drawn for.
 //
-// With `later` after the scenario it reports working and asks only once it reads `g`, so a view can be open and settled
-// first. Every SIGWINCH (the pty resized) is logged to <log>.winch as `<cols>x<rows>` (#3165).
-import { appendFileSync } from "node:fs";
+// With `later` after the scenario it reports working and asks only once <log>.go appears, so a view can be open and
+// settled first; a file, not a key, because input into the terminal is activity that makes the core apply a viewer's size. Every SIGWINCH (the pty resized) is logged to <log>.winch as `<cols>x<rows>` (#3165).
+import { appendFileSync, watch } from "node:fs";
+import { basename, dirname } from "node:path";
 import { CLAUDE_PROMPT_SCREEN, CODEX_PROMPT_SCREEN } from "../../../packages/protocol/src/testing/approval-screens.ts";
 import {
   CLAUDE_MULTI_SCREEN,
@@ -194,6 +195,12 @@ if (when === "later") {
   const app = scenario === "codex" ? "codex" : scenario === "keys" ? "omo" : "claude-code";
   report(`state=working:app=${app}`);
   process.stdout.write("working…\r\n");
+  const go = `${basename(log)}.go`;
+  const watcher = watch(dirname(log), (_event, file) => {
+    if (file !== go || step !== null) return;
+    watcher.close();
+    step = start();
+  });
 } else step = start();
 
 process.stdin.setRawMode(true);
@@ -202,7 +209,6 @@ const KEYSTROKE = /\u001B\[[\d;]*[A-Za-z~]|\u001B|[\s\S]/gu;
 process.stdin.on("data", (bytes: Buffer) => {
   for (const key of bytes.toString("utf8").match(KEYSTROKE) ?? []) {
     appendFileSync(log, `${JSON.stringify(key)}\n`);
-    if (step !== null) step(key);
-    else if (key === "g") step = start();
+    step?.(key);
   }
 });
