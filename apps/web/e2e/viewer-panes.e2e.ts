@@ -1,31 +1,23 @@
-import type { Locator, Page } from "@playwright/test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { commandModifier } from "./platform-keys.ts";
+import { ctrlClickRow, specPdf } from "./viewer-files.ts";
 
 test.use({ serviceWorkers: "block" });
+
+/** A pane's card frame as the browser paints it: border width and colour, corner radius, background. */
+const frame = (element: Element): string[] => {
+  const style = getComputedStyle(element);
+  return [style.borderTopWidth, style.borderTopColor, style.borderTopLeftRadius, style.backgroundColor];
+};
 
 // A 1x1 PNG, so the image viewer has a real image to decode.
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   "base64",
 );
-
-async function ctrlClickRow(page: Page, terminal: Locator, text: RegExp, col: number): Promise<void> {
-  const row = terminal.locator(".term-row:not(.term-scrollback-row)").filter({ hasText: text }).last();
-  await expect(row).toBeVisible({ timeout: 15_000 });
-  const box = await row.boundingBox();
-  const cell = await terminal.evaluate((element) =>
-    parseFloat(getComputedStyle(element).getPropertyValue("--term-cell-width")),
-  );
-  if (box === null) throw new Error("the row has no box");
-  const mod = (await commandModifier(page)) === "super" ? "Meta" : "Control";
-  await page.keyboard.down(mod);
-  await page.mouse.click(box.x + (col + 0.5) * cell, box.y + box.height / 2);
-  await page.keyboard.up(mod);
-}
 
 test("Cmd/Ctrl+click on a printed file path opens it in a text viewer pane (#3091)", async ({ page }, info) => {
   // The e2e core runs on this machine, so a file written here is the terminal's machine's file.
@@ -76,33 +68,6 @@ test("a viewer of a file that is gone says so and offers Retry (#3091)", async (
   await expect(viewer.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
-const pdfText = (lines: readonly string[]): string =>
-  lines.map((line, at) => `BT /F1 ${at === 0 ? 20 : 11} Tf 48 ${740 - at * 22} Td (${line}) Tj ET`).join("\n");
-
-function twoPagePdf(): Buffer {
-  const body = Array.from({ length: 12 }, (_, at) => `Section ${at + 1}: the deploy waits for an approval.`);
-  const streams = [pdfText(["Release spec v2", ...body]), pdfText(["Appendix", "Rollback steps for build-box."])];
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
-    ...streams.map((stream) => `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`),
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
-  let pdf = "%PDF-1.4\n";
-  const offsets: number[] = [];
-  objects.forEach((object, index) => {
-    offsets.push(pdf.length);
-    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
-  });
-  const xref = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(pdf, "latin1");
-}
-
 test("the image viewer shows Fit and the zoom, and Cmd/Ctrl+= zooms in (screen 5)", async ({ page }) => {
   const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
   writeFileSync(join(dir, "dot.png"), PNG);
@@ -130,7 +95,7 @@ test("the image viewer shows Fit and the zoom, and Cmd/Ctrl+= zooms in (screen 5
 
 test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ page }) => {
   const dir = mkdtempSync(join(tmpdir(), "viewer-e2e-"));
-  writeFileSync(join(dir, "spec.pdf"), twoPagePdf());
+  writeFileSync(join(dir, "spec.pdf"), specPdf(2));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const terminal = await openNewTerminal(page);
@@ -141,6 +106,10 @@ test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ p
   const viewer = page.getByRole("region", { name: "spec.pdf viewer" });
   const meta = viewer.locator('[data-slot="viewer-meta"]');
   await expect(meta).toHaveText("Page 1 of 2", { timeout: 15_000 });
+  // A viewer pane is framed as a card, exactly as the terminal pane beside it (#3195, mockups 01 and 05).
+  const viewerFrame = await viewer.evaluate(frame);
+  expect(viewerFrame[0]).not.toBe("0px");
+  expect(viewerFrame).toEqual(await terminal.locator("xpath=ancestor::section[@data-split]").evaluate(frame));
   await expect(viewer.locator('[data-page="1"]')).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });
   const pages = viewer.locator('[data-slot="viewer-pdf"]');
   await pages.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));

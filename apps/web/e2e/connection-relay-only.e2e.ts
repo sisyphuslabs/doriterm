@@ -3,6 +3,7 @@
 // only the relay path. A dev build still reads another relay and the direct address from saved settings.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { switchConnectTab } from "./connect-tabs.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -47,7 +48,7 @@ test("adding a machine offers only the relay path", async ({ page }) => {
   await footer.getByRole("button", { name: "Connect a device" }).click();
   const dialog = page.getByRole("dialog", { name: "Connect a device" });
   // A computer joins from the Computer tab; the sheet opens on a phone or browser.
-  await dialog.getByRole("button", { name: "Computer", exact: true }).click();
+  await switchConnectTab(dialog, "Computer");
   await expect(dialog).toContainText("through the relay");
   // It says it needs no ssh: what it must not offer is a direct or LAN path.
   await expect(dialog).not.toContainText(/direct|\bLAN\b|local network/i);

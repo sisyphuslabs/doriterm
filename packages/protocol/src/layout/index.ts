@@ -43,6 +43,7 @@ export {
   replaceAt,
   replacePane,
   resizeAt,
+  splitEvenly,
   splitPane,
   swapPanes,
   terminalBlock,

@@ -11,6 +11,12 @@ function lockBrowserSession(): void {
   browsing.setDevicePermissionHandler(() => false);
 }
 
+/**
+ * Whether `contents` is a browser pane's page: those keep to http(s) under their own guard (`hardenPage`), never to the
+ * app origin that every other page is held to (#3221).
+ */
+export const isPanePage = (contents: WebContents): boolean => contents.session === session.fromPartition(PARTITION);
+
 const lock = (event: { preventDefault(): void }, url: string): void => {
   if (browsableUrl(url) === null) event.preventDefault();
 };
@@ -35,11 +41,24 @@ export class BrowserViews {
   readonly #views = new Map<string, WebContentsView>();
   readonly #window: () => BrowserWindow | undefined;
   readonly #report: (state: BrowserState) => void;
+  readonly #closed: (id: string) => void;
   #locked = false;
 
-  constructor(window: () => BrowserWindow | undefined, report: (state: BrowserState) => void) {
+  /** `closed` runs as a view is destroyed, so whatever was granted on it (#3207) ends with it. */
+  constructor(
+    window: () => BrowserWindow | undefined,
+    report: (state: BrowserState) => void,
+    closed: (id: string) => void = () => {},
+  ) {
     this.#window = window;
     this.#report = report;
+    this.#closed = closed;
+  }
+
+  /** Pane `id`'s page, for the agent gateway; never the app's own page. */
+  contents(id: string): WebContents | undefined {
+    const contents = this.#views.get(id)?.webContents;
+    return contents === undefined || contents.isDestroyed() ? undefined : contents;
   }
 
   show(id: string, url: string, bounds: BrowserBounds): void {
@@ -70,6 +89,7 @@ export class BrowserViews {
     const view = this.#views.get(id);
     if (view === undefined) return;
     this.hide(id);
+    this.#closed(id);
     this.#views.delete(id);
     view.webContents.close();
   }
