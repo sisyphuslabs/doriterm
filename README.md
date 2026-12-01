@@ -292,7 +292,9 @@ bun run capture:readme                        # the README's app screenshots, 12
 Pull requests into `dev` are gated by `Check`, `Relay e2e` and `Web e2e`. [CONTRIBUTING.md](CONTRIBUTING.md) covers what each
 one runs, and what a pull request from a fork does about `Relay e2e`, which needs a secret that forks never receive. The
 platform jobs — `Desktop`, `Desktop (macOS)`, `Windows private state` on both architectures — run after the merge, on the push
-to `dev`, and never on a pull request; `Install (Linux) and wasm provenance` runs on every event.
+to `dev`, and never on a pull request; `Install (Linux) and wasm provenance` runs on every event. On a push to `dev` and the
+nightly run, the Linux jobs run on single-job runners in E2B sandboxes ([e2b-runners.yml](.github/workflows/e2b-runners.yml),
+[#3257](https://github.com/sisyphuslabs/doriterm/issues/3257)); a pull request always runs on GitHub-hosted runners.
 
 ## Contributing
 
