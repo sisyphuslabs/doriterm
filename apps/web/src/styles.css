@@ -267,11 +267,14 @@
 
 /* The Devices map (#3329): one orbit around this device inside the Encrypted Relay. Motion is transform/opacity
    or a stepped dash offset; SMIL packets are paused with the rest (map-motion.ts). */
-.dmap-card {
+/* The relay's colours reach the phone's sheet too, which is portalled outside the map. */
+:root {
   --relay-seal: var(--avatar-teal);
   --relay-ink: var(--avatar-ink);
   --relay-soft: color-mix(in oklab, var(--relay-seal) 15%, transparent);
   --relay-text: color-mix(in oklab, var(--relay-seal) 72%, var(--foreground));
+}
+.dmap-card {
   container: dmap / inline-size;
   display: flex;
   flex-direction: column;
