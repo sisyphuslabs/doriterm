@@ -4,10 +4,24 @@ import { expect, test } from "./fixtures.ts";
 
 // On an iPad and on a desktop the answer to a waiting agent sits under the output too, never over it (mockup P4, the
 // rule "no overlay on the terminal", #3184), held as a phone holds it: no RESIZE as it appears, is answered or goes.
+// Codex's long option rows are read only whole; an 820 px pane's pty cuts them, so a desk sizes the pty there, as on a
+// phone (approval-below.e2e.ts).
 const LAYOUTS = [
-  { name: "iPad portrait 820", use: { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true } },
-  { name: "iPad landscape 1194x834", use: { viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true } },
-  { name: "desktop 1440", use: { viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false } },
+  {
+    name: "iPad portrait 820",
+    narrow: true,
+    use: { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true },
+  },
+  {
+    name: "iPad landscape 1194x834",
+    narrow: false,
+    use: { viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true },
+  },
+  {
+    name: "desktop 1440",
+    narrow: false,
+    use: { viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false },
+  },
 ] as const;
 
 test.afterEach(endAsking);
@@ -36,8 +50,10 @@ for (const layout of LAYOUTS) {
     ] as const) {
       test(`${fixture.label}: the P4 card sits under the output, never resizes the pty, and presses option ${fixture.option}`, async ({
         page,
+        browser,
       }) => {
-        const { asking, shown, resizes } = await openThenAsk(page, fixture.scenario, card(page));
+        const desk = layout.narrow && fixture.scenario === "codex" ? browser : undefined;
+        const { asking, shown, resizes } = await openThenAsk(page, fixture.scenario, card(page), desk);
         await expectBelowOutput(page, asking.address, shown);
         await expectP4Card(shown, fixture.question, fixture.options);
         expect(resizes()).toBe(0);
