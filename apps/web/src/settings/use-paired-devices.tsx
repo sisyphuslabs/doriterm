@@ -1,5 +1,8 @@
+import { MESH_STATUS_DOC } from "@doriface/protocol";
 import { Button, Dialog } from "@doriface/ui";
 import { useEffect, useMemo, useState } from "react";
+import { useConnection } from "../connection/store.ts";
+import { rosterFor } from "../roster/roster.ts";
 import { desktopDevices, type DesktopDevicesAnswer } from "../desktop/device-bridge.ts";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import { pairedDevicesView, type PairedDevicesView } from "./paired-devices.ts";
@@ -18,25 +21,41 @@ export interface PairedDevices {
 /**
  * The list comes from the shell, which asks the running host over its token-guarded loopback, so a member revokes a lost
  * phone from the computer it was paired to, with no terminal. Outside the desktop app the view is `unsupported` (#2002).
+ * It is listed again whenever this computer's mesh status changes and after a gap in its feed, so a device taken into
+ * the mesh while the list is shown appears in it (#3271).
  */
 export function usePairedDevices(): PairedDevices {
   const devices = useMemo(() => desktopDevices(), []);
+  const state = useConnection();
+  const connection = state.phase === "open" ? state.connection : null;
   const [paired, setPaired] = useState<DesktopDevicesAnswer | null>(null);
   const [revoking, setRevoking] = useState<DesktopPairedDevice | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     if (devices === null) return;
-    let cancelled = false;
-    devices.list().then(
-      (answer) => !cancelled && setPaired(answer),
-      (error: unknown) =>
-        !cancelled &&
-        setPaired({ state: "unavailable", reason: error instanceof Error ? error.message : String(error) }),
-    );
-    return () => {
-      cancelled = true;
+    let live = true;
+    let asked = 0;
+    const list = (): void => {
+      asked += 1;
+      const mine = asked;
+      const shown = (answer: DesktopDevicesAnswer): void => (live && mine === asked ? setPaired(answer) : undefined);
+      devices
+        .list()
+        .then(shown, (error: unknown) =>
+          shown({ state: "unavailable", reason: error instanceof Error ? error.message : String(error) }),
+        );
     };
-  }, [devices]);
+    list();
+    const roster = connection === null ? undefined : rosterFor(connection);
+    const stops = [
+      roster?.onGap(list),
+      roster?.onDoc((machine, name) => (machine === null && name === MESH_STATUS_DOC ? list() : undefined)),
+    ];
+    return () => {
+      live = false;
+      for (const stop of stops) stop?.();
+    };
+  }, [devices, connection]);
 
   const revoke = async (device: DesktopPairedDevice): Promise<void> => {
     setRevoking(null);
