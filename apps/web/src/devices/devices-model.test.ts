@@ -74,7 +74,7 @@ describe("machineRows", () => {
 
   test("a connected machine counts its live terminals and spaces, and Open selects its first space", () => {
     expect(rows[0]).toMatchObject({ detail: "2 terminals · 2 spaces", space: "s1", subline: "This machine" });
-    expect(rows[1]).toMatchObject({ detail: "1 terminal · 1 space", space: "s3", subline: "via command · hc 0.1.22" });
+    expect(rows[1]).toMatchObject({ detail: "1 terminal · 1 space", space: "s3", subline: "hc 0.1.22" });
   });
 
   test("an unreachable machine says when it was last seen, and a machine with no spaces leaves Open to start one", () => {
@@ -109,6 +109,16 @@ test("a machine reads as the mockup draws it: its host's system and architecture
     ["Linux · x86_64 · via relay", "2 terminals · load 3.1"],
     ["macOS · last seen 2h ago", "Asleep or offline"],
   ]);
+});
+
+test("every route reads as a person says it: relay, ssh, or nothing for any other command", () => {
+  const routed = (target: string, via: boolean) =>
+    machineRows([entry("box", "connected")], [view("box", "connected", { target, via, version: "" })], new Map(), NOW, () => ({ v: 1, os: "linux" }))[0]?.subline;
+  expect(routed("'/opt/doriface/bin/doriface-host' connect --mesh h", true)).toBe("Linux · via relay");
+  expect(routed("", false)).toBe("Linux · via relay");
+  expect(routed("me@gpu-1", false)).toBe("Linux · ssh");
+  expect(routed("modal shell gpu-1", true)).toBe("Linux");
+  expect(routed("modal shell gpu-1", true)).not.toContain("command");
 });
 
 test("a Windows mesh line, quoted with .exe, reads via relay like the others", () => {

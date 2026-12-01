@@ -66,9 +66,10 @@ export interface MachineRow {
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+/** How a machine is reached, in a person's words: "via relay" or "ssh"; any other line (a provider's command) says nothing. */
 function routeOf(view: MachineView | undefined): string {
   if (view === undefined) return "";
-  if (view.via === true) return RELAY_LINE.test(view.target) ? "via relay" : "via command";
+  if (view.via === true) return RELAY_LINE.test(view.target) ? "via relay" : "";
   return view.target === "" ? "via relay" : "ssh";
 }
 
