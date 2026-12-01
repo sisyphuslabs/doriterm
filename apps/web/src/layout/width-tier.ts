@@ -31,30 +31,59 @@ export function widthTier({ width, screen, coarse }: TierInput): WidthTier {
 
 const COARSE = "(pointer: coarse)";
 
-function subscribe(listener: () => void): () => void {
-  const pointer = matchMedia(COARSE);
-  window.addEventListener("resize", listener);
-  pointer.addEventListener("change", listener);
-  return () => {
-    window.removeEventListener("resize", listener);
-    pointer.removeEventListener("change", listener);
+interface WindowShape {
+  readonly tier: WidthTier;
+  readonly portrait: boolean;
+}
+
+/**
+ * The window's shape, read once and again only after a resize or a pointer change. Reading the window's size lays the
+ * page out when it has changed, and every component that follows the tier asks for it on every render: read on each
+ * ask, a phone laid its page out several times in the middle of one screen change.
+ */
+let shape: WindowShape | null = null;
+let watching = false;
+const listeners = new Set<() => void>();
+
+function changed(): void {
+  shape = null;
+  for (const listener of listeners) listener();
+}
+
+function shapeNow(): WindowShape {
+  if (shape !== null) return shape;
+  if (!watching) watch();
+  shape = {
+    tier: widthTier({
+      width: window.innerWidth,
+      screen: { width: window.screen.width, height: window.screen.height },
+      coarse: matchMedia(COARSE).matches,
+    }),
+    portrait: window.innerHeight > window.innerWidth,
   };
+  return shape;
+}
+
+function watch(): void {
+  watching = true;
+  window.addEventListener("resize", changed);
+  matchMedia(COARSE).addEventListener("change", changed);
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 /** The window's tier now, outside React (a picture deciding whether it leaves, leave-motion.ts). */
-export const currentWidthTier = (): WidthTier =>
-  widthTier({
-    width: window.innerWidth,
-    screen: { width: window.screen.width, height: window.screen.height },
-    coarse: matchMedia(COARSE).matches,
-  });
+export const currentWidthTier = (): WidthTier => shapeNow().tier;
 
 /** The window's tier, following resizes, rotation, folding and a pointer change. */
 export function useWidthTier(): WidthTier {
   return useSyncExternalStore(subscribe, currentWidthTier);
 }
 
-const portrait = (): boolean => window.innerHeight > window.innerWidth;
+const portrait = (): boolean => shapeNow().portrait;
 
 /** Whether the window is taller than it is wide. */
 export function usePortrait(): boolean {

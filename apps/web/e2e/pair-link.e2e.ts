@@ -36,12 +36,16 @@ test("a pairing link's secret leaves the address bar and the history on load", a
   expect(secret).toHaveLength(43);
   const sent: string[] = [];
   page.on("request", (request) => sent.push(request.url(), request.headers()["referer"] ?? ""));
+  await page.goto("/");
   await page.goto(PAIR_LINK);
   // The link still pairs: it reached the step that compares the host key.
   await expect(page.getByRole("button", { name: "They match" })).toBeVisible();
   expect(page.url()).not.toContain(secret);
-  const cdp = await page.context().newCDPSession(page);
-  const { entries } = await cdp.send("Page.getNavigationHistory");
-  expect(entries.map((entry) => entry.url).filter((url) => url.includes(secret))).toEqual([]);
+  // Every engine's history, walked the way a person would: back to the page before, then forward onto the link's entry.
+  await page.goBack();
+  expect(page.url()).not.toContain(secret);
+  await page.goForward();
+  expect(page.url()).toContain("/pair");
+  expect(page.url()).not.toContain(secret);
   expect(sent.filter((line) => line.includes(secret))).toEqual([]);
 });

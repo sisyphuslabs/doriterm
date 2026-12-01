@@ -47,6 +47,12 @@ const ROWS: readonly SettingHit[] = [
   row("notifications", "Send a test notification", "Check that alerts arrive", ["test", "alerts", "push"]),
   row("appearance", "Text size", "The interface's text size", ["font size", "zoom"]),
   row("appearance", "Appearance", "Theme: dark, light or the system's", ["theme", "dark", "light", "night", "day"]),
+  row("appearance", "Terminal", "Keep the terminals dark while the app is light", [
+    "terminal theme",
+    "always dark",
+    "match app",
+    "nord",
+  ]),
   row("appearance", "Density", "How much room the rows take", ["compact", "spacing"]),
   row("appearance", "Show app name", "Show Doriterm beside the icon in the workspace sidebar", [
     "doriterm",

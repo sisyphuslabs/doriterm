@@ -63,16 +63,17 @@ props)` writes one.
 Every Doriterm panel is named `doriterm.<name>`. herdr-app's panels have bare names, so a Doriterm kind can never take
 one of theirs, and a client can tell a Doriterm panel from someone else's by its name alone.
 
-| Kind               | Props           | Draws                                                                                                                 | Opened from                                                                   |
-| ------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `doriterm.devices` | none            | every machine (hc's `connected`, `connecting`, `needs_login`, `unreachable`) and every paired device, one action each | sidebar Devices, palette Open Devices, phone Devices tab, `dt.devices.show()` |
-| `doriterm.file`    | `{ path, on? }` | a read-only text file                                                                                                 | a file path a terminal prints (Settings, Links, File paths)                   |
-| `doriterm.image`   | `{ path, on? }` | an image, by extension                                                                                                | as above                                                                      |
-| `doriterm.pdf`     | `{ path, on? }` | a PDF                                                                                                                 | as above                                                                      |
-| `doriterm.browser` | `{ url }`       | a web page; in the desktop app a view in its own session, in a browser tab an Open in new tab offer                   | a web link (Settings, Links, Web links: Browser pane, desktop app only)       |
+| Kind               | Props                        | Draws                                                                                                                 | Opened from                                                                   |
+| ------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `doriterm.devices` | none                         | every machine (hc's `connected`, `connecting`, `needs_login`, `unreachable`) and every paired device, one action each | sidebar Devices, palette Open Devices, phone Devices tab, `dt.devices.show()` |
+| `doriterm.file`    | `{ path, on?, root?, git? }` | a read-only text file                                                                                                 | a file path a terminal prints (Settings, Links, File paths)                   |
+| `doriterm.image`   | `{ path, on? }`              | an image, by extension                                                                                                | as above                                                                      |
+| `doriterm.pdf`     | `{ path, on? }`              | a PDF                                                                                                                 | as above                                                                      |
+| `doriterm.browser` | `{ url }`                    | a web page; in the desktop app a view in its own session, in a browser tab an Open in new tab offer                   | a web link (Settings, Links, Web links: Browser pane, desktop app only)       |
 
 - `path` is absolute or starts with `~/` (that machine's home); `on` is the machine (hc's name for it), absent for the
-  document's own machine. A viewer reads the file there through `machine.exec`, with the byte script shared with the
+  document's own machine. `root` (the space folder the header shows `path` relative to) and `git` (its change mark,
+  `M`, `A`, `D`, `R`, `U` or `?`) are set when Files opens the file (#3124). A viewer reads the file there through `machine.exec`, with the byte script shared with the
   host's MCP `file_read_bytes` (`packages/protocol/src/file-bytes.ts`), and stops at about 8 MB.
 - `url` is http or https only; the desktop shell refuses anything else (`apps/desktop/src/shared/browser.ts`). The
   pane writes the address back to `props.url` as the page navigates, so a reload or another device reopens it there.

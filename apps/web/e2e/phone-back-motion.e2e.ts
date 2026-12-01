@@ -2,55 +2,44 @@ import { MOTION } from "@doriface/ui";
 import { expect, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { AWAY, countDeepCopies, deepCopies, layerTaking } from "./push-layers.ts";
 
-// Back on a touch phone pops the history at once and slides an inert copy of the screen left off over the list (#2787).
+// Back on a touch phone pops the history at once and slides the terminal screen itself off over the list (#2787): the
+// real screen, inert while it leaves, not a copy of it (#3090), and nothing is left behind.
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
 endOwnTerminals();
 
-test("Back slides the terminal screen off over the list, then leaves nothing behind", async ({ page }) => {
+test("Back slides the terminal screen itself off over the list, copies nothing, and leaves nothing behind", async ({
+  page,
+}) => {
+  await countDeepCopies(page);
   await openPhoneTerminal(page);
-  // The watch is in place before Back is pressed, however slow the page is.
-  const watch = await page.evaluateHandle(() => ({
-    slid: new Promise<{ readonly inert: boolean; readonly duration: number; readonly named: number }>((resolve) => {
-      new MutationObserver((records, observer) => {
-        for (const node of records.flatMap((record) => [...record.addedNodes])) {
-          if (!(node instanceof HTMLElement) || !node.hasAttribute("data-leaving")) continue;
-          observer.disconnect();
-          const [slide] = node.getAnimations();
-          resolve({
-            inert: node.inert,
-            duration: Number(slide?.effect?.getComputedTiming().duration ?? 0),
-            // A picture names nothing: a query for the live terminal finds only the live one (#2796 full).
-            named: node.querySelectorAll("[data-terminal], [role], [id], [aria-label]").length,
-          });
-        }
-      }).observe(document.body, { childList: true });
-    }),
-  }));
+  const copiesBefore = await deepCopies(page);
+  const leaving = await layerTaking(page, "leaving");
   await page.getByRole("button", { name: "Back to agents" }).click();
-  // The list is there at once, under the sliding copy.
+  // The list is there at once, under the leaving screen.
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
-  expect(await watch.evaluate((armed) => armed.slid)).toEqual({
-    inert: true,
-    duration: MOTION.back.duration,
-    named: 0,
-  });
-  await expect(page.locator("[data-leaving]")).toHaveCount(0);
+  expect(await leaving()).toEqual({ inert: true, slide: MOTION.back.duration, shade: 0, terminals: 1 });
+  await expect(page.locator(AWAY)).toHaveCount(0);
+  expect(await deepCopies(page)).toBe(copiesBefore);
 });
 
-test("under reduced motion Back only pops: no copy slides", async ({ page }) => {
+test("under reduced motion Back only pops: nothing slides", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openPhoneTerminal(page);
   await page.evaluate(() => {
-    new MutationObserver((records) => {
-      for (const record of records)
-        for (const node of record.addedNodes)
-          if (node instanceof HTMLElement && node.hasAttribute("data-leaving")) Reflect.set(window, "__ghost", true);
-    }).observe(document.body, { childList: true });
+    new MutationObserver(() => {
+      if (document.querySelector('[data-push-layer="leaving"]') !== null) Reflect.set(window, "__left", true);
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-push-layer"],
+    });
   });
   await page.getByRole("button", { name: "Back to agents" }).click();
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
-  expect(await page.evaluate(() => Reflect.get(window, "__ghost") === true)).toBe(false);
+  expect(await page.evaluate(() => Reflect.get(window, "__left") === true)).toBe(false);
 });

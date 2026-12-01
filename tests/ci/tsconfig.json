@@ -13,6 +13,8 @@
     "../../.github/scripts/lint-ratchet.ts",
     "../../.github/scripts/oxlint",
     "../../.github/scripts/deploy-web-gate.ts",
+    "../../.github/scripts/macos-rerun.ts",
+    "../../.github/scripts/macos-scope.ts",
     "../../.github/scripts/get-deploy.ts",
     "../../.github/scripts/probe-get.ts",
     "../../.github/scripts/pre-push.ts",

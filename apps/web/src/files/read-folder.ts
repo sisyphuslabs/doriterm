@@ -1,0 +1,32 @@
+import type { HcConnection } from "@doriface/client";
+import {
+  DIR_REFUSALS,
+  dirListArgv,
+  type GitMarks,
+  gitMarksArgv,
+  parseDirList,
+  parseGitMarks,
+} from "@doriface/protocol";
+import type { FolderRead } from "./file-tree.ts";
+
+const decode = (base64: string): Uint8Array => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+
+const exec = (connection: HcConnection, argv: readonly string[], on: string | null) =>
+  connection.call("machine.exec", { argv: [...argv], ...(on === null ? {} : { on }), timeout: 30 });
+
+/** One folder on its machine (`on`; this core when null), or why it could not be listed. */
+export async function readFolder(connection: HcConnection, path: string, on: string | null): Promise<FolderRead> {
+  const reply = await exec(connection, dirListArgv(path), on);
+  const code = reply.code ?? null;
+  if (code === 0) return { phase: "read", ...parseDirList(decode(reply.stdout)) };
+  const said = new TextDecoder().decode(decode(reply.stderr)).trim();
+  const reason = (code === null ? undefined : DIR_REFUSALS[code]) ?? (said || `exit ${code ?? "by signal"}`);
+  return { phase: "failed", reason };
+}
+
+/** The git marks of the repository holding `folder`, or null when it is in none (the tree then shows no letters). */
+export async function readMarks(connection: HcConnection, folder: string, on: string | null): Promise<GitMarks | null> {
+  const reply = await exec(connection, gitMarksArgv(folder), on);
+  if (reply.code !== 0) return null;
+  return parseGitMarks(decode(reply.stdout));
+}

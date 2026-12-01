@@ -258,10 +258,12 @@ export class OutputPacer {
 
   /**
    * The stream that brought the output closed (the program ended, or the link went down): a core paint it was bringing
-   * can no longer close, so it is drawn as it stands. Queued output is kept and written as before (#2794).
+   * can no longer close, so it is drawn as it stands, an attach's first paint still waiting for its end mark included
+   * (#3148). Queued output is kept and written as before (#2794).
    */
   streamClosed(): void {
     if (this.#held.paint) this.#held.end();
+    this.#replay.end();
   }
 
   /** Forgets queued output (the stream it came from is gone); its credit is not returned. A replay held ends. */
@@ -385,7 +387,7 @@ export class OutputPacer {
     if (this.#held.paint) this.#held.wrote(size);
     else if (drawn) this.#held.drawing();
     // Its hold began in the loop above, before the replay's ends, so the paint is never let go between them (#2040).
-    this.#replay.wrote(size, synchronized);
+    this.#replay.wrote(batch, synchronized);
     return size;
   }
 }

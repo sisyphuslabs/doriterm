@@ -11,11 +11,13 @@ import {
   removePane,
   removeTab,
   replaceAt,
+  splitPane,
 } from "@doriface/protocol/layout";
 import { isJsonObject } from "@doriface/protocol";
 import { useCallback } from "react";
 import { tabKey } from "../layout/view.ts";
-import { samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
+import { localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
+import { transientSplitWrite, written } from "./pane-writes.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
 export interface PanelDeps {
@@ -23,6 +25,13 @@ export interface PanelDeps {
   readonly tabs: readonly LayoutTab[];
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
   readonly show: (key: string, pane: string | null, select?: boolean) => void;
+  /** The focused pane of the active tab, the one a panel opened `beside` splits. */
+  readonly focused: LayoutPane | null;
+}
+
+/** Where a panel opens: its own tab (the default), or split beside the focused pane of the active tab (design, flow 2). */
+export interface OpenPanelOptions {
+  readonly beside?: boolean;
 }
 
 /** Panels of this machine's layout (Devices, viewers, browser): panes that show something other than a terminal (#3091). */
@@ -31,16 +40,60 @@ export interface Panels {
    * Shows the panel `mod` with these props: its tab when the document has one for the same target, else a new tab
    * named `name` after the selected tab of this machine's space in view, else in its first space.
    */
-  readonly openPanel: (mod: string, name: string, props?: JsonObject) => Promise<unknown>;
+  readonly openPanel: (mod: string, name: string, props?: JsonObject, options?: OpenPanelOptions) => Promise<unknown>;
   /** Takes a panel pane (no program runs in it) out of its tab; the tab goes with it when it was the tab's only pane. */
   readonly closePanel: (key: string, pane: string) => Promise<unknown>;
   /** Merges `props` into a panel's `content.props`, keeping every other key of the block as another client wrote it. */
   readonly setPanelProps: (key: string, pane: string, props: JsonObject) => Promise<unknown>;
 }
 
-export function usePanels({ active, tabs, layoutOf, show }: PanelDeps): Panels {
+export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps): Panels {
+  const openBeside = useCallback(
+    (mod: string, props: JsonObject | undefined, reuse: (pane: LayoutPane) => boolean): Promise<unknown> | null => {
+      if (active === null || focused === null) return null;
+      const layout = layoutOf(active.machine);
+      if (layout === undefined || layout.readOnly !== null) return null;
+      if (active.transient) {
+        const paneId = freshId("p");
+        const copy = written(active);
+        const split = { axis: "row" as const, block: modBlock(paneId, mod, props), container: freshId("s") };
+        const space = { id: freshId("spc"), folder: "" };
+        const source = localOf(active.panes[0]?.address ?? "");
+        let there: string | null = null;
+        const saving = layout.edit((doc) => {
+          const write = transientSplitWrite(doc, source, "", copy, split, space);
+          there = write.instead?.tab ?? null;
+          return write.doc;
+        });
+        return saving.then((placed) => {
+          show(tabKey(layout.machineId, there ?? copy.id), paneId);
+          return placed;
+        });
+      }
+      const kept = active.panes.find(reuse);
+      const paneId = kept?.id ?? freshId("p");
+      const block = modBlock(paneId, mod, props);
+      const saving = layout.edit((doc) =>
+        doc === null
+          ? null
+          : editTab(doc, active.id, (root) => {
+              if (kept === undefined) return splitPane(root, focused.id, "row", block, freshId("s"));
+              const path = pathTo(root, kept.id);
+              return path === null ? null : replaceAt(root, path, () => block);
+            }),
+      );
+      show(active.key, paneId);
+      return saving;
+    },
+    [active, focused, layoutOf, show],
+  );
+
   const openPanel = useCallback(
-    (mod: string, name: string, props?: JsonObject): Promise<unknown> => {
+    (mod: string, name: string, props?: JsonObject, options?: OpenPanelOptions): Promise<unknown> => {
+      if (options?.beside === true) {
+        const opened = openBeside(mod, props, (each) => each.mod === mod);
+        if (opened !== null) return opened;
+      }
       const same = (each: LayoutPane): boolean => each.mod === mod && samePanelTarget(each.props, props);
       const found = tabs.find((tab) => tab.machine === null && tab.panes.some(same));
       const pane = found?.panes.find(same);
@@ -64,7 +117,7 @@ export function usePanels({ active, tabs, layoutOf, show }: PanelDeps): Panels {
       show(tabKey(layout.machineId, id), paneId);
       return saving;
     },
-    [active, layoutOf, show, tabs],
+    [active, layoutOf, openBeside, show, tabs],
   );
 
   const editPanelTab = useCallback(

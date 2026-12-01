@@ -149,6 +149,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   };
   const held = (menu || packs) && heldUp;
   const placed = keysPlacement({ riding, held, mouseOnly, ended, dictating, browsing, offline, pad });
+  const keysAt = keysBottom(keyboard.inset, keyboard.up);
   const { keysOpen, docked, jumpClearance: keysControls } = placed;
   // The session sheet's rows from this screen: Read-only for a touch terminal that takes typing (browse-mode.ts), and
   // the tabs switch for a terminal in a tab, which the sheet offers on a portrait phone, where the header keeps no room
@@ -176,40 +177,48 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
           <MachineOffline machine={sessionMachine} />
         ) : (
           <>
-            <ApprovalOverlay connection={connection} terminal={session} />
-            <TerminalView
-              key={sessionKey}
+            {/* Under the output and over the keys, as in the mockup, so the card hides no line of the terminal. */}
+            <ApprovalOverlay
               connection={connection}
-              address={session.address}
-              pid={session.pid ?? null}
-              live={session.state === "live"}
-              focused={focused}
-              // Opening a terminal, a session picked from the keys bar included, leaves the soft keyboard down: only the
-              // keyboard button raises it (#1375).
-              claimed={false}
-              // A soft keyboard is the phone's to ask for, so opening a terminal leaves it down (#1375); a narrow window
-              // driven by a mouse has none to raise, and keeps taking the focus as it starts (#287).
-              softKeyboard={!mouseOnly}
-              label={`${focused ? title : terminalTitle(session)} output`}
-              {...(focused
-                ? {
-                    transformInput: sticky.transform,
-                    typesComposition: sticky.latched.size > 0,
-                    browsing,
-                    onPort,
-                    onEnded: () => setEndedView(sessionKey),
-                    ...(keysControls === null ? {} : { jumpClearance: keysControls }),
+              terminal={session}
+              output={(below) => (
+                <TerminalView
+                  key={sessionKey}
+                  connection={connection}
+                  address={session.address}
+                  pid={session.pid ?? null}
+                  live={session.state === "live"}
+                  focused={focused}
+                  // Opening a terminal, a session picked from the keys bar included, leaves the soft keyboard down:
+                  // only the keyboard button raises it (#1375).
+                  claimed={false}
+                  // A soft keyboard is the phone's to ask for, so opening a terminal leaves it down (#1375); a narrow
+                  // window driven by a mouse has none to raise, and keeps taking the focus as it starts (#287).
+                  softKeyboard={!mouseOnly}
+                  label={`${focused ? title : terminalTitle(session)} output`}
+                  {...(focused
+                    ? {
+                        transformInput: sticky.transform,
+                        typesComposition: sticky.latched.size > 0,
+                        browsing,
+                        onPort,
+                        onEnded: () => setEndedView(sessionKey),
+                        ...(keysControls === null ? {} : { jumpClearance: keysControls }),
+                      }
+                    : {})}
+                  // An End of this session leaves the screen only once it has removed the terminal (see afterEnd), and
+                  // a program that ended in its first seconds stays for the just-born grace, so its failure shows
+                  // (afterGrace).
+                  onEnd={(address, end) =>
+                    closesTab(end)
+                      ? afterGrace(session.created_ms, () => afterEnd(address, () => onEnded(address)))
+                      : undefined
                   }
-                : {})}
-              // An End of this session leaves the screen only once it has removed the terminal (see afterEnd), and a
-              // program that ended in its first seconds stays for the just-born grace, so its failure shows (afterGrace).
-              onEnd={(address, end) =>
-                closesTab(end)
-                  ? afterGrace(session.created_ms, () => afterEnd(address, () => onEnded(address)))
-                  : undefined
-              }
-              // The header already has Back; this one closes the ended session.
-              closeLabel="Close"
+                  // The header already has Back; this one closes the ended session.
+                  closeLabel="Close"
+                  below={below}
+                />
+              )}
             />
           </>
         )}
@@ -265,7 +274,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
           style={
             keysOpen
               ? {
-                  paddingBottom: `calc(${keysBottom(keyboard.inset)} + ${barHeight > 0 ? `${barHeight}px` : KEYS_BAR_HEIGHT})`,
+                  paddingBottom: `calc(${keysAt} + ${barHeight > 0 ? `${barHeight}px` : KEYS_BAR_HEIGHT})`,
                 }
               : undefined
           }
@@ -316,7 +325,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
             port={port}
             open={keysOpen}
             docked={docked}
-            inset={keyboard.inset}
+            bottom={keysAt}
             host={host}
             sticky={sticky}
             terminals={terminals}

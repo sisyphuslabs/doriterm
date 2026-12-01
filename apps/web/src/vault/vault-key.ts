@@ -1,3 +1,4 @@
+import { generateKeyPair } from "@doriface/crypto";
 import type { DeviceKey } from "@doriface/vault";
 import { generateSecretKey, recipientOf, unseal } from "typevault/core";
 import { keepsStoredKeys } from "../connection/device-key.ts";
@@ -32,12 +33,10 @@ async function deviceKeyOf(stored: StoredWebCrypto | StoredText): Promise<Device
 
 async function create(storage: KeyValueStore, subtle: SubtleCrypto | null): Promise<StoredWebCrypto | StoredText> {
   if (subtle !== null && (await keepsStoredKeys(storage, subtle))) {
-    const pair = await subtle.generateKey(ALGORITHM, false, ["deriveBits"]);
-    if ("privateKey" in pair) {
-      const stored: StoredWebCrypto = { kind: "webcrypto", privateKey: pair.privateKey };
-      await storage.put(KEY, stored);
-      return stored;
-    }
+    const { privateKey } = await generateKeyPair(subtle, ALGORITHM, ["deriveBits"]);
+    const stored: StoredWebCrypto = { kind: "webcrypto", privateKey };
+    await storage.put(KEY, stored);
+    return stored;
   }
   const { identity } = await generateSecretKey({ kind: "member", name: "vault" });
   const stored: StoredText = { kind: "text", identity };

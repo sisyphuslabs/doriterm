@@ -1,8 +1,12 @@
 import type { HcConnection } from "@doriface/client";
 import { FILE_REFUSALS, fileBytesArgv, parseFileBytes } from "@doriface/protocol";
+import { formatSize } from "./viewer-kind.ts";
 
 /** The most a viewer reads: hc keeps 8 MB of a program's output, and a preview never needs more (design, screen 5). */
 export const VIEW_LIMIT = 8 * 1024 * 1024 - 4096;
+
+export const tooLargeMessage = (name: string, size: number): string =>
+  `${name} is ${formatSize(size)}, larger than the ${formatSize(VIEW_LIMIT + 4096)} preview limit.`;
 
 export type FileRead =
   | { readonly kind: "read"; readonly size: number; readonly data: Uint8Array }

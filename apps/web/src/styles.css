@@ -2,6 +2,7 @@
 @import "@doriface/ui/styles/tokens.css";
 @import "@doriface/ui/styles/base.css";
 @import "@wterm/react/css";
+@import "./viewer/pdf-text-layer.css";
 @source "../../../packages/ui/src";
 
 :root {
@@ -87,6 +88,8 @@
 
 /* wterm declares its own palette on .wterm; take the design tokens from the page instead. */
 .wterm.wterm {
+  /* The terminal's own light or dark, which can differ from the app's (Appearance > Terminal). */
+  color-scheme: var(--term-scheme, light dark);
   --term-fg: inherit;
   --term-bg: inherit;
   --term-cursor: inherit;
