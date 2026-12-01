@@ -25,6 +25,8 @@ export interface PaletteSource {
   readonly actions: readonly ShellAction[];
   /** The name the sidebar lists a terminal's space under, by address; the palette names the same space. */
   readonly spaceOf?: (address: string) => string | undefined;
+  /** The Files group as the palette found it: the space's files, or the row saying a newer core finds them. */
+  readonly files?: readonly Command[];
 }
 
 export type PaletteChoice =
@@ -59,6 +61,7 @@ export function paletteCommands(source: PaletteSource): Command[] {
       return machine === undefined ? row : Object.assign(row, { hint: machine });
     });
   return [
+    ...(source.files ?? []),
     ...agents,
     ...source.actions.filter((action) => !GENERAL.has(action.id)).map((action) => command(source, action, "Actions")),
     { id: `${HOST}${source.host}`, label: source.host, group: "Hosts", hint: source.route },

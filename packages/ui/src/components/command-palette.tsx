@@ -58,7 +58,7 @@ export function CommandPalette({
   className,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState(defaultQuery);
-  const [active, setActive] = useState(0);
+  const [active, setActive] = useState(-1);
   const [chosen, setChosen] = useState<AgentStatus | null>(null);
   const listId = useId();
   const inputId = useId();
@@ -73,13 +73,20 @@ export function CommandPalette({
     [commands, query, status],
   );
   const groups = useMemo(() => [...new Set(visible.map((command) => command.group))], [visible]);
-  const current = visible[Math.min(active, visible.length - 1)];
+  // Until the person moves, the highlight sits on the first row Enter can run: a listed-but-unavailable row leads only
+  // when nothing else is there.
+  const firstRunnable = Math.max(
+    visible.findIndex((command) => command.disabled !== true),
+    0,
+  );
+  const at = active < 0 ? firstRunnable : Math.min(active, visible.length - 1);
+  const current = visible[at];
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((index) => (index + step + visible.length) % Math.max(visible.length, 1));
+      setActive((index) => ((index < 0 ? firstRunnable : index) + step + visible.length) % Math.max(visible.length, 1));
     } else if (event.key === "Enter" && current !== undefined) {
       // The palette consumes its Enter: running a row can close it and move focus to a button,
       // which would otherwise take the same key press and act on it (reopening the palette).
@@ -107,7 +114,7 @@ export function CommandPalette({
           placeholder={placeholder}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            setActive(-1);
           }}
           onKeyDown={onKeyDown}
           className="-mx-1.5 h-12 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-lg text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
@@ -133,7 +140,7 @@ export function CommandPalette({
             value={status ?? ALL}
             onValueChange={(value) => {
               setChosen(value === ALL ? null : value);
-              setActive(0);
+              setActive(-1);
             }}
             options={[
               { value: ALL, label: `All ${agentCount(commands)}` },
