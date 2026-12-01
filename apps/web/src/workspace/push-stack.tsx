@@ -195,24 +195,29 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
     }),
     [back],
   );
+  // Every layer has one box whatever its role, all in one cell of this grid in their order (positioned, so a moving
+  // one paints in that order too): a push or Back changes a layer's role, never its layout, so the covered list is
+  // not laid out again under the arriving screen (#3180). The grid clips a screen sliding off.
   return (
     <PeekContext value={peek}>
-      {shown.map((layer) => (
-        <div
-          key={layer.id}
-          ref={(element) => {
-            if (element === null) elements.current.delete(layer.id);
-            else elements.current.set(layer.id, element);
-          }}
-          data-push-layer={layer.role}
-          className={layer.role === "current" ? undefined : "fixed inset-0 overflow-hidden"}
-          style={layer.role === "peek" ? { transform: `translateX(${-PARALLAX * 100}%)` } : undefined}
-          inert={layer.role !== "current"}
-          aria-hidden={layer.role === "current" ? undefined : true}
-        >
-          {layer.node}
-        </div>
-      ))}
+      <div className="grid overflow-clip">
+        {shown.map((layer) => (
+          <div
+            key={layer.id}
+            ref={(element) => {
+              if (element === null) elements.current.delete(layer.id);
+              else elements.current.set(layer.id, element);
+            }}
+            data-push-layer={layer.role}
+            className="relative col-start-1 row-start-1 min-w-0"
+            style={layer.role === "peek" ? { transform: `translateX(${-PARALLAX * 100}%)` } : undefined}
+            inert={layer.role !== "current"}
+            aria-hidden={layer.role === "current" ? undefined : true}
+          >
+            {layer.node}
+          </div>
+        ))}
+      </div>
     </PeekContext>
   );
 }
