@@ -3,7 +3,11 @@ name: Deploy web
 # Serves apps/web with Workers static assets (apps/web/wrangler.jsonc, #700) on staging
 # (https://staging.app.doriterm.com and https://doriface-staging.omo.dev) and production (https://app.doriterm.com and
 # https://doriface.omo.dev); each run builds once (the build job) and every host it deploys is probed and read back
-# (.github/scripts/probe-web.ts). The repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are
+# (.github/scripts/probe-web.ts). Where jobs run (#3296): with DORITERM_DEPLOY_RUNNER=on, a dev run's staging and production
+# jobs run on the fleet's self-hosted doriterm-deploy runner, whose runner group admits only this workflow on
+# refs/heads/dev; with DORITERM_CI_E2B=on, a dev run's gate, check and build run on E2B (they hold no secret). Each
+# variable set to anything else sends its jobs back to ubuntu-latest, and a pull request always runs on ubuntu-latest.
+# The repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are
 # the Cloudflare account that serves relay-doriface.omo.dev.
 #
 # Production deploys a dev commit once CI's Check job passed on it (#3296): typecheck, lint, format, the unit tests and
@@ -84,7 +88,7 @@ jobs:
       (github.event.action == 'in_progress' ||
       github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' ||
       github.event.workflow_run.conclusion == 'cancelled'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.event_name != 'pull_request' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -118,7 +122,7 @@ jobs:
     # Runs beside staging: production waits for CI's Check job on this commit, never for the rest of CI (#3296).
     needs: gate
     if: needs.gate.outputs.production == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.event_name != 'pull_request' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 35
     permissions:
       contents: read
@@ -146,7 +150,7 @@ jobs:
     # One build per run, which staging and production both deploy; it names the commit it was built from (build.json).
     needs: gate
     if: needs.gate.outputs.staging == 'true' || needs.gate.outputs.production == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.event_name != 'pull_request' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -186,7 +190,7 @@ jobs:
       cancel-in-progress: false
     needs: [gate, build]
     if: needs.gate.outputs.staging == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.DORITERM_DEPLOY_RUNNER == 'on' && github.event_name != 'pull_request' && fromJSON('["self-hosted","doriterm-deploy"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     # A labelled pull request's own code runs here, so this job's token stays read-only; the staging-report job below
     # opens the issue from dev's code.
@@ -319,7 +323,7 @@ jobs:
       group: deploy-web-production
       queue: max
       cancel-in-progress: false
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.DORITERM_DEPLOY_RUNNER == 'on' && github.event_name != 'pull_request' && fromJSON('["self-hosted","doriterm-deploy"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read
