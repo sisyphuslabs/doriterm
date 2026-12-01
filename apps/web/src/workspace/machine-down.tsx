@@ -4,9 +4,6 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { machineLines } from "../terminal/machine-lines.ts";
 import { machineCause } from "./machine-cause.ts";
 import { ACTION_GRACE_MS } from "./machine-grace.ts";
-import { firstSentence } from "./first-sentence.ts";
-import { RetryButton } from "./retry-button.tsx";
-import { useMachinesContext } from "./use-machines.ts";
 
 /**
  * Why a machine's line is down, once it has been down for the grace (#2464): hc's `why` in the words the machine's
@@ -35,30 +32,4 @@ export function useMachineDownWhy(connection: HcConnection, machine: string): st
     return () => clearTimeout(timer);
   }, [since]);
   return machineDownWhy(line, since === undefined ? undefined : Math.max(now, Date.now()) - since);
-}
-
-/**
- * Past the grace, why the machine of the terminal in view is down, as text beside its one action (#2464): in the status
- * bar on a desktop, in its own line under the header on a phone. hc keeps redialing meanwhile; the machine reads offline
- * only once its longer redial grace is over (#904), and no warning is raised before then (#1686). Never over the terminal.
- */
-export function MachineDownHelp({
-  connection,
-  machine,
-}: {
-  readonly connection: HcConnection;
-  readonly machine: string;
-}) {
-  const { retry } = useMachinesContext();
-  const why = useMachineDownWhy(connection, machine);
-  if (why === null) return null;
-  const tryNow = (): Promise<void> => retry(machine);
-  return (
-    <span data-machine-down className="flex shrink-0 items-center gap-2">
-      <span className="text-xs whitespace-nowrap text-foreground" title={why} aria-label={why}>
-        {firstSentence(why)}
-      </span>
-      <RetryButton size="sm" onRetry={tryNow} />
-    </span>
-  );
 }

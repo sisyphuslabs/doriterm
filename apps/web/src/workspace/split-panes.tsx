@@ -124,6 +124,7 @@ function usePaneActions(props: SplitPanesProps): PaneActions {
     close: (address) => latest.current.onClose(address),
     closePanel: (tab, pane) => void latest.current.layout.closePanel(tab, pane),
     setPanelProps: (tab, pane, panel) => void latest.current.layout.setPanelProps(tab, pane, panel),
+    openPanel: (mod, name, panel, options) => latest.current.layout.openPanel(mod, name, panel, options),
     answerGrant: (tab, pane, key, endpoint) => void latest.current.layout.answerGrant(tab, pane, key, endpoint),
     takeBack: (tab, pane) => void latest.current.layout.takeBack(tab, pane),
     end: (address, end) => latest.current.onEnd(address, end),
@@ -271,6 +272,7 @@ export function SplitPanes(props: SplitPanesProps) {
                         });
                       }}
                       onResize={(delta) => void layout.resize(divider.container, divider.index, delta)}
+                      onEqualize={() => void layout.equalizeAt(divider.container, divider.index)}
                     />
                   ))
                 : null}

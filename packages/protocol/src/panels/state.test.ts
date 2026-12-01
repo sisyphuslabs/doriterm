@@ -63,6 +63,12 @@ describe("panel state readers", () => {
       scroll: { line: 12 },
       rotate: 90,
     });
+    expect(readViewerState({ path: "/a.ts", wrap: true, find: "deploy" })).toEqual({
+      path: "/a.ts",
+      wrap: true,
+      find: "deploy",
+    });
+    expect(readViewerState({ path: "/a.ts", find: "" })).toEqual({ path: "/a.ts" });
     expect(readChangesState({ folder: "~/w", mode: "split", draft: "" })).toEqual({
       folder: "~/w",
       mode: "split",

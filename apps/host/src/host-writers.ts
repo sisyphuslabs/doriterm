@@ -134,10 +134,14 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
   return {
     start,
     startIfInMesh,
-    /** A state file changed on disk: the host's own reaction, then the writers, should mesh.json now name a mesh. */
+    /**
+     * A state file changed on disk: the host's own reaction, then the writers, should mesh.json now name a mesh, and the
+     * status at once, so a member merged or admitted here reaches every client without waiting for the tick (#3271).
+     */
     stateChanged: (): void => {
       e2ee?.stateChanged();
       startIfInMesh();
+      void meshDoc?.tick();
     },
     started: (): boolean => info !== undefined,
     skillChanged: skill?.changed,

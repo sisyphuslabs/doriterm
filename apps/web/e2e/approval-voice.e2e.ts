@@ -52,7 +52,7 @@ test("at 390, the approval banner sits under the output and the voice strip at t
 
   // Both still work: Yes on the card answers the agent with one key while dictation stays open.
   await banner.locator('[data-option="1"]').click();
-  await expect(banner).toContainText("from this device", { timeout: 10_000 });
+  await expect(banner).toHaveCount(0, { timeout: 10_000 });
   await expect.poll(asking.keys, { timeout: 10_000 }).toEqual(["1"]);
   await expect(strip).toHaveAttribute("data-voice-strip", "listening");
 });

@@ -71,3 +71,16 @@ test("the person's own toggle coming back through the document changes nothing",
   expect(followExpanded(tree, [], ["src"])).toBeNull();
   expect(followExpanded(toggled(tree, "src"), ["src"], [])).toBeNull();
 });
+
+test("a filter shows only matching entries and the folders above them, opened, searching what has been read", () => {
+  let tree = withFolder(emptyTree(), "", read(["README.md", "deploy.md"], ["src", "docs"]));
+  tree = withFolder(tree, "src", read(["deploy.ts", "main.ts"], ["lib"]));
+  tree = withFolder(tree, "src/lib", read(["Deploy-util.ts"]));
+  expect(shape({ ...tree, open: new Set([""]) })).toEqual(["src", "docs", "README.md", "deploy.md"]);
+  const filtered = treeRows({ ...tree, open: new Set([""]) }, " deploy ").rows.map((row) =>
+    row.kind === "entry" ? `${"  ".repeat(row.depth)}${row.entry.name}` : row.kind,
+  );
+  expect(filtered).toEqual(["src", "  lib", "    Deploy-util.ts", "  deploy.ts", "deploy.md"]);
+  expect(treeRows(tree, "zzz").rows).toEqual([]);
+  expect(treeRows(tree, "  ").rows.length).toBe(treeRows(tree).rows.length);
+});

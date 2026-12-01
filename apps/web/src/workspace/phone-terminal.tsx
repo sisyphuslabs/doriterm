@@ -11,7 +11,7 @@ import { TerminalView } from "../terminal/terminal-view.tsx";
 import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
 import { VoiceDock } from "../voice/voice-dock.tsx";
-import { MachineOffline } from "./machine-offline.tsx";
+import { KeepScreenOffline } from "./machine-offline.tsx";
 import { machineOf, type Session, terminalTitle } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import { PackSheet } from "./pack-sheet.tsx";
@@ -179,55 +179,51 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
         title="This terminal could not be drawn"
         detail="The program keeps running on the host."
       >
-        {session.offline === true && sessionMachine !== undefined ? (
-          <MachineOffline machine={sessionMachine} />
-        ) : (
-          <>
-            {/* Under the output and over the keys, as in the mockup, so the card hides no line of the terminal. */}
-            <ApprovalOverlay
-              connection={connection}
-              terminal={session}
-              output={(below) => (
-                <TerminalView
-                  key={sessionKey}
-                  connection={connection}
-                  address={session.address}
-                  pid={session.pid ?? null}
-                  live={session.state === "live"}
-                  focused={focused}
-                  // Opening a terminal, a session picked from the keys bar included, leaves the soft keyboard down:
-                  // only the keyboard button raises it (#1375).
-                  claimed={false}
-                  // A soft keyboard is the phone's to ask for, so opening a terminal leaves it down (#1375); a narrow
-                  // window driven by a mouse has none to raise, and keeps taking the focus as it starts (#287).
-                  softKeyboard={!mouseOnly}
-                  label={`${focused ? title : terminalTitle(session)} output`}
-                  {...(focused
-                    ? {
-                        transformInput: sticky.transform,
-                        typesComposition: sticky.latched.size > 0,
-                        browsing,
-                        onPort,
-                        onEnded: () => setEndedView(sessionKey),
-                        ...(keysControls === null ? {} : { jumpClearance: keysControls }),
-                      }
-                    : {})}
-                  // An End of this session leaves the screen only once it has removed the terminal (see afterEnd), and
-                  // a program that ended in its first seconds stays for the just-born grace, so its failure shows
-                  // (afterGrace).
-                  onEnd={(address, end) =>
-                    closesTab(end)
-                      ? afterGrace(session.created_ms, () => afterEnd(address, () => onEnded(address)))
-                      : undefined
-                  }
-                  // The header already has Back; this one closes the ended session.
-                  closeLabel="Close"
-                  below={below}
-                />
-              )}
-            />
-          </>
-        )}
+        <KeepScreenOffline address={session.address} machine={sessionMachine} offline={session.offline === true} shown>
+          {/* Under the output and over the keys, as in the mockup, so the card hides no line of the terminal. */}
+          <ApprovalOverlay
+            connection={connection}
+            terminal={session}
+            output={(below) => (
+              <TerminalView
+                key={sessionKey}
+                connection={connection}
+                address={session.address}
+                pid={session.pid ?? null}
+                live={session.state === "live"}
+                focused={focused}
+                // Opening a terminal, a session picked from the keys bar included, leaves the soft keyboard down:
+                // only the keyboard button raises it (#1375).
+                claimed={false}
+                // A soft keyboard is the phone's to ask for, so opening a terminal leaves it down (#1375); a narrow
+                // window driven by a mouse has none to raise, and keeps taking the focus as it starts (#287).
+                softKeyboard={!mouseOnly}
+                label={`${focused ? title : terminalTitle(session)} output`}
+                {...(focused
+                  ? {
+                      transformInput: sticky.transform,
+                      typesComposition: sticky.latched.size > 0,
+                      browsing,
+                      onPort,
+                      onEnded: () => setEndedView(sessionKey),
+                      ...(keysControls === null ? {} : { jumpClearance: keysControls }),
+                    }
+                  : {})}
+                // An End of this session leaves the screen only once it has removed the terminal (see afterEnd), and
+                // a program that ended in its first seconds stays for the just-born grace, so its failure shows
+                // (afterGrace).
+                onEnd={(address, end) =>
+                  closesTab(end)
+                    ? afterGrace(session.created_ms, () => afterEnd(address, () => onEnded(address)))
+                    : undefined
+                }
+                // The header already has Back; this one closes the ended session.
+                closeLabel="Close"
+                below={below}
+              />
+            )}
+          />
+        </KeepScreenOffline>
       </RegionBoundary>
     );
   };

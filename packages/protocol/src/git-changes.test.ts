@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitArgv, diffArgv, GIT_REFUSALS, parseChanges, parseDiff, statusArgv } from "./git-changes.ts";
+import { commitArgv, diffArgv, GIT_REFUSALS, parseChanges, statusArgv } from "./git-changes.ts";
 
 const sh = (cwd: string, ...argv: string[]) => {
   const done = Bun.spawnSync(argv, { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } });
@@ -12,6 +12,9 @@ const sh = (cwd: string, ...argv: string[]) => {
     err: new TextDecoder().decode(done.stderr),
   };
 };
+
+/** The hunk lines of a unified diff from its first @@ on, the file header left out. */
+const hunk = (patch: string): string[] => patch.slice(patch.indexOf("@@")).trimEnd().split("\n");
 
 function repo(): string {
   const dir = mkdtempSync(join(tmpdir(), "git-changes-"));
@@ -42,22 +45,16 @@ test("a clean tree has no files", () => {
   expect(parseChanges(sh(dir, ...statusArgv(dir)).out).files).toEqual([]);
 });
 
-test("the diff carries old and new line numbers for each line", () => {
+test("the diff is the file's unified patch against HEAD, hunk header included", () => {
   const dir = repo();
   writeFileSync(join(dir, "deploy.ts"), "a\nB\nc\n");
-  const lines = parseDiff(sh(dir, ...diffArgv(dir, "deploy.ts")).out);
-  expect(lines).toEqual([
-    { kind: "context", old: 1, new: 1, text: "a" },
-    { kind: "removed", old: 2, new: null, text: "b" },
-    { kind: "added", old: null, new: 2, text: "B" },
-    { kind: "context", old: 3, new: 3, text: "c" },
-  ]);
+  expect(hunk(sh(dir, ...diffArgv(dir, "deploy.ts")).out)).toEqual(["@@ -1,3 +1,3 @@", " a", "-b", "+B", " c"]);
 });
 
 test("a new file diffs as all added lines", () => {
   const dir = repo();
   writeFileSync(join(dir, "notes.md"), "x\ny\n");
-  expect(parseDiff(sh(dir, ...diffArgv(dir, "notes.md")).out).map((line) => line.kind)).toEqual(["added", "added"]);
+  expect(hunk(sh(dir, ...diffArgv(dir, "notes.md")).out)).toEqual(["@@ -0,0 +1,2 @@", "+x", "+y"]);
 });
 
 test("outside a repository, or for a path git does not know, the diff refuses instead of reading as no change", () => {
@@ -128,7 +125,7 @@ test("before the first commit a staged file has its line counts and its diff", (
   ]);
   const diff = sh(dir, ...diffArgv(dir, "a.ts"));
   expect(diff.code).toBe(0);
-  expect(parseDiff(diff.out).map((line) => line.kind)).toEqual(["added", "added"]);
+  expect(hunk(diff.out)).toEqual(["@@ -0,0 +1,2 @@", "+1", "+2"]);
 });
 
 test("a renamed and edited file, and a path holding a tab, keep their counts", () => {

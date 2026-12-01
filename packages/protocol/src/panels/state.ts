@@ -76,6 +76,8 @@ export type ViewerState = Target & {
   /** A PDF's page, from 1. */
   readonly page?: number;
   readonly wrap?: boolean;
+  /** Text to find in a text file: its matches are marked and the first is brought into view. */
+  readonly find?: string;
   readonly rotate?: 0 | 90 | 180 | 270;
   /** The space folder `path` is shown relative to in the viewer's header (#3124, contract decision 2026-12-01). */
   readonly root?: string;
@@ -204,6 +206,7 @@ export function readViewerState(props: JsonValue | null | undefined): ViewerStat
       scroll: scrollOf(props),
       page: count(props, "page", 1),
       wrap: flag(props, "wrap"),
+      find: text(props, "find"),
       rotate: rotateOf(props),
       root: text(props, "root"),
       git: STATUSES.find((each) => each === props["git"]),

@@ -27,6 +27,7 @@ const SCREENS = [
   "states",
   "sidebar-recompose",
   "approval",
+  "waiting-keys",
   "mcp-agents",
   "mcp-attach",
   "voice",

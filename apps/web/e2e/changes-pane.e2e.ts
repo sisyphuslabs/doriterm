@@ -73,15 +73,25 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
   await page.goto("/");
   const pane = page.getByRole("region", { name: "src/deploy.ts diff" });
   const body = pane.locator('[data-slot="diff-body"]');
-  await expect(body).toContainText('dt.machines.get("build-box")', { timeout: 15_000 });
+  await expect(body.getByText('dt.machines.get("build-box")').first()).toBeVisible({ timeout: 15_000 });
   await expect(pane).toContainText("vs HEAD");
-  await expect(body.getByLabel("removed")).toHaveCount(1);
-  await expect(body.getByLabel("added")).toHaveCount(3);
+  // The header counts the file's changed lines, as its row in the list does.
+  await expect(pane.locator('[data-slot="diff-counts"]')).toHaveText("\u00b7 +3 \u22121");
+  await expect(body.locator('[data-line][data-line-type="change-deletion"]')).toHaveCount(1);
+  await expect(body.locator('[data-line][data-line-type="change-addition"]')).toHaveCount(3);
+  // Each changed line is named for a screen reader by what changed and where, not by colour or a glyph alone.
+  const tree = await body.ariaSnapshot();
+  expect(tree).toContain("Removed line 3");
+  expect(tree).toContain("Added line 3");
+  expect(tree).toContain("Added line 6");
   await page.screenshot({ path: info.outputPath("changes-inline-1440.png") });
 
   await pane.getByRole("button", { name: "Split" }).click();
   await expect(pane.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true");
-  await expect(body).toContainText('dt.machines.get("local")');
+  // Split names its two sides in words.
+  await expect(pane.locator('[data-slot="diff-sides"]')).toHaveText(/HEAD\s*Working tree/);
+  await page.screenshot({ path: info.outputPath("changes-split-1440.png") });
+  await expect(body.getByText('dt.machines.get("local")').first()).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("region", { name: "src/deploy.ts diff" }).getByRole("button", { name: "Split" }),
@@ -132,9 +142,9 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   const [left, right] = [await terminal.boundingBox(), await diff.boundingBox()];
   expect(right?.x ?? 0).toBeGreaterThanOrEqual((left?.x ?? 0) + (left?.width ?? 0));
   // A line wider than the pane keeps its wash under all of its text.
-  const text = diff.getByText('const box = await dt.machines.get("build-box")');
-  const [line, wash] = [await text.boundingBox(), await text.locator("..").boundingBox()];
-  expect((wash?.x ?? 0) + (wash?.width ?? 0)).toBeGreaterThanOrEqual((line?.x ?? 0) + (line?.width ?? 0));
+  const row = diff.locator('[data-line][data-line-type="change-addition"]').filter({ hasText: "build-box" }).first();
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  expect(await row.evaluate((line) => line.getBoundingClientRect().width >= line.scrollWidth - 1)).toBe(true);
   // Another file shows in that same pane.
   await files.getByRole("button", { name: /package\.json/ }).click();
   await expect(page.getByRole("region", { name: "package.json diff" })).toBeVisible({ timeout: 15_000 });
@@ -142,6 +152,32 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   await expect(terminal).toBeVisible();
   await files.getByRole("button", { name: /src\/deploy\.ts/ }).click();
   await expect(diff).toBeVisible({ timeout: 15_000 });
+  // The header's counts carry the theme's green and red beside their + and − signs.
+  const counts = diff.locator('[data-slot="diff-counts"] span');
+  const termColor = (n: number) =>
+    page.evaluate((index) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(--term-color-${index})`;
+      document.body.append(probe);
+      const rgb = getComputedStyle(probe).color;
+      probe.remove();
+      return rgb;
+    }, n);
+  await expect(counts.first()).toHaveCSS("color", await termColor(2));
+  await expect(counts.nth(1)).toHaveCSS("color", await termColor(1));
+  // Wrap is on in the narrow pane and the choice is kept with the pane.
+  await expect(diff.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "true");
+  // In the pane beside a terminal every header control stays inside the header, none pushed off its edge.
+  const header = await diff.locator("header").first().boundingBox();
+  const controls = await Promise.all(
+    (await diff.locator("header button").all()).map((control) => control.boundingBox()),
+  );
+  for (const box of controls)
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((header?.x ?? 0) + (header?.width ?? 0) + 0.5);
+  // Open file shows the working-tree file in a viewer beside the diff, which stays.
+  await diff.getByRole("button", { name: "Open file" }).click();
+  await expect(page.getByRole("region", { name: "deploy.ts viewer" })).toBeVisible({ timeout: 15_000 });
+  await expect(diff).toBeVisible();
   await page.getByRole("textbox", { name: "Commit message" }).fill("Deploy from the build box");
   await page.screenshot({ path: info.outputPath("changes-inspector-1440.png") });
   await commit.click();

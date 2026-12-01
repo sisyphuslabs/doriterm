@@ -15,6 +15,7 @@ describe("searching across settings (#1460)", () => {
     ["push", ["notifications"]],
     ["dictation", ["voice"]],
     ["invite", ["machines"]],
+    ["skill", ["machines"]],
     ["approval", ["machines"]],
     ["pair a device", ["device"]],
     ["revoke", ["device", "machines"]],
