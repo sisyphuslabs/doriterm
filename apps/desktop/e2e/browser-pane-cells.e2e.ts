@@ -61,6 +61,34 @@ const clickInside = (app: ElectronApplication, path: string): Promise<void> =>
     view.webContents.sendInputEvent({ type: "mouseUp", ...press });
   }, path);
 
+/**
+ * A key pressed while the page at `path` holds the keyboard: it goes to the native view, as the person's key does, never
+ * to the app's page. `key` is Electron's key code, `modifiers` its modifier names.
+ */
+const pressInside = (
+  app: ElectronApplication,
+  path: string,
+  key: string,
+  modifiers: readonly string[],
+): Promise<void> =>
+  app.evaluate(
+    ({ BrowserWindow, WebContentsView }, [wanted, keyCode, mods]) => {
+      const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+        (each) => each instanceof WebContentsView && new URL(each.webContents.getURL()).pathname === wanted,
+      );
+      if (!(view instanceof WebContentsView)) throw new Error(`no view shows ${wanted}`);
+      const held = [...mods] as ("control" | "alt" | "shift" | "meta")[];
+      view.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers: held });
+      view.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers: held });
+    },
+    [path, key, modifiers] as const,
+  );
+
+/** The app's pane keys as Electron key codes and modifiers, for a key pressed inside a page (#3356). */
+const INSIDE = mac
+  ? { right: ["Right", ["meta", "alt"]], close: ["W", ["meta", "shift"]] }
+  : { right: ["L", ["alt"]], close: ["X", ["control", "shift"]] };
+
 const frameOf = (window: Page, title: string) =>
   window.locator('[data-pane-kind="browser"]', { has: window.getByRole("region", { name: `${title} browser` }) });
 
@@ -201,6 +229,15 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         await expect.poll(async () => (await boxOf(window, "Page A")).x > (await boxOf(window, "Page B")).x).toBe(true);
       });
 
+      await test.step("the pane keys act on the pane while its page holds the keyboard (#3356)", async () => {
+        // B sits left of A after the reload; the key goes to B's page, never to the app's page.
+        await clickInside(app, "/b");
+        await focused(window, "Page B");
+        const [key, modifiers] = INSIDE.right;
+        await pressInside(app, "/b", key as string, modifiers as string[]);
+        await focused(window, "Page A");
+      });
+
       await test.step("move out to a tab of its own by its header", async () => {
         const tabs = window.getByRole("tablist", { name: "Tabs" }).getByRole("tab");
         const count = await tabs.count();
@@ -232,7 +269,8 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         });
         await clickInside(app, "/b");
         await focused(window, "Page B");
-        await window.keyboard.press(KEYS.close);
+        // The key goes where the person's key goes while B's page holds the keyboard: to the page (#3356).
+        await pressInside(app, "/b", INSIDE.close[0] as string, INSIDE.close[1] as string[]);
         await expect(frameOf(window, "Page B")).toHaveCount(0, { timeout: 30_000 });
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).not.toContain("/b");
         // A, in its own tab: split it so it has a header, then close it by its x.

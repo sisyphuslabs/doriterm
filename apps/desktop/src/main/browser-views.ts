@@ -1,5 +1,12 @@
 import { session, WebContentsView, type BrowserWindow, type WebContents } from "electron";
-import { browsableUrl, type BrowserBounds, type BrowserCommand, type BrowserState } from "../shared/browser.ts";
+import {
+  browsableUrl,
+  chordKey,
+  type BrowserBounds,
+  type BrowserCommand,
+  type BrowserState,
+  type KeyChord,
+} from "../shared/browser.ts";
 
 /** Every browser pane shares one in-memory session, apart from the app's own: no app cookie, storage or preload. */
 const PARTITION = "doriterm-browser";
@@ -43,6 +50,9 @@ export class BrowserViews {
   readonly #report: (state: BrowserState) => void;
   readonly #closed: (id: string) => void;
   readonly #focused: (id: string) => void;
+  readonly #keyed: (id: string, chord: KeyChord) => void;
+  /** The keys the app binds to its own actions (`chordKey`): a page holding the keyboard hands them to the app. */
+  #keys: ReadonlySet<string> = new Set();
   /** Each pane's page zoom (#3272), kept here so a page that navigates, or a view made after it, still takes it. */
   readonly #zoom = new Map<string, number>();
   #locked = false;
@@ -56,11 +66,18 @@ export class BrowserViews {
     report: (state: BrowserState) => void,
     closed: (id: string) => void = () => {},
     focused: (id: string) => void = () => {},
+    keyed: (id: string, chord: KeyChord) => void = () => {},
   ) {
     this.#window = window;
     this.#report = report;
     this.#closed = closed;
     this.#focused = focused;
+    this.#keyed = keyed;
+  }
+
+  /** The keys the app's page binds to its own actions, as it last sent them. */
+  setKeys(chords: readonly KeyChord[]): void {
+    this.#keys = new Set(chords.map(chordKey));
   }
 
   /** Pane `id`'s page, for the agent gateway; never the app's own page. */
@@ -158,6 +175,14 @@ export class BrowserViews {
     contents.on("focus", () => this.#focused(id));
     contents.on("input-event", (_event, input) => {
       if (input.type === "mouseDown") this.#focused(id);
+    });
+    // A key the app binds (a pane key, the palette) goes to the app before the page sees it, as from any other pane.
+    contents.on("before-input-event", (event, input) => {
+      if (input.type !== "keyDown") return;
+      const chord = { code: input.code, control: input.control, alt: input.alt, shift: input.shift, meta: input.meta };
+      if (!this.#keys.has(chordKey(chord))) return;
+      event.preventDefault();
+      this.#keyed(id, chord);
     });
     this.#views.set(id, view);
     return view;

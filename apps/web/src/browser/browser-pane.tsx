@@ -7,6 +7,7 @@ import { BrowserBar } from "./browser-bar.tsx";
 import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
 import { browserRoute, paneBody } from "./browser-route.ts";
 import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
+import { usePageKeys } from "./use-page-keys.ts";
 
 /**
  * A dialog, menu or popover open over the page, or a pane, tab or agent dragged over the panes with its drop preview: a
@@ -124,6 +125,7 @@ export function BrowserPane({
   const focus = useRef(onFocus);
   focus.current = onFocus;
   useEffect(() => browser?.onFocus?.((focused) => (focused === id ? focus.current() : undefined)), [browser, id]);
+  usePageKeys(browser, id, onFocus);
   useEffect(() => () => void browser?.close(id), [browser, id]);
   const go = (event: FormEvent): void => {
     event.preventDefault();

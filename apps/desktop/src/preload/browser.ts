@@ -1,5 +1,5 @@
 import { ipcRenderer } from "electron";
-import { BrowserChannel, isBrowserState, type BrowserBridge } from "../shared/browser.ts";
+import { BrowserChannel, isBrowserState, parseKeyChords, type BrowserBridge } from "../shared/browser.ts";
 
 /** Browser panes (#3091): a web page in a view the main process lays over the pane's box. */
 export const browser: BrowserBridge = {
@@ -13,6 +13,15 @@ export const browser: BrowserBridge = {
     return { port };
   },
   revoke: async (id) => void (await ipcRenderer.invoke(BrowserChannel.revoke, id)),
+  setKeys: async (chords) => void (await ipcRenderer.invoke(BrowserChannel.keys, chords)),
+  onKey(listener) {
+    const take = (_event: unknown, id: unknown, chord: unknown): void => {
+      const [parsed] = parseKeyChords([chord]) ?? [];
+      if (typeof id === "string" && parsed !== undefined) listener(id, parsed);
+    };
+    ipcRenderer.on(BrowserChannel.key, take);
+    return () => void ipcRenderer.removeListener(BrowserChannel.key, take);
+  },
   onState(listener) {
     const take = (_event: unknown, state: unknown): void => {
       if (isBrowserState(state)) listener(state);
