@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { keysBar, openPhoneTerminal, scrollDocument, showKeyboard } from "./phone-key-bar.ts";
+import { fakeSoftKeyboard, key, keysBar, openPhoneTerminal, scrollDocument, showKeyboard } from "./phone-key-bar.ts";
 
 // An iPhone 15 Pro (393 x 852 pt) with its keyboard up, with and without the 44 pt bar iOS draws over it (#3139).
 test.use({ serviceWorkers: "block", hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
@@ -43,4 +43,26 @@ for (const accessory of [0, 44]) {
       });
     }
   }
+}
+
+// The owner's repro (#3139): the keys docked over a 34 pt home inset, then the keyboard raised. The docked bar carries the
+// inset as its own padding; riding, it drops it. The terminal must end at the riding bar at once, not only after the
+// input card opens and closes.
+for (const accessory of [0, 44]) {
+  test(`393: keys docked over the home inset, keyboard ${KEYBOARD} + ${accessory}: no band before the input card`, async ({
+    page,
+  }) => {
+    await fakeSoftKeyboard(page, { raiseOnFocus: false, innerHeightFollows: true, pan: 0 });
+    await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+    await page.goto("/");
+    await page.addStyleTag({ content: `:root { --safe-bottom: ${HOME_INDICATOR}px !important; }` });
+    await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
+    await expect(page.locator("[data-terminal]")).toContainText("$", { timeout: 15_000 });
+    await expect(keysBar(page)).toBeVisible();
+    await key(page, "Show keyboard").click();
+    await showKeyboard(page, KEYBOARD + accessory);
+    await expect(key(page, "Hide keyboard")).toBeVisible();
+    await expect.poll(async () => (await edges(page)).strip).toBe(0);
+  });
 }
