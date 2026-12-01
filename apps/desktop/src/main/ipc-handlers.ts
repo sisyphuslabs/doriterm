@@ -6,6 +6,7 @@ import { parseNoticeContext } from "@doriface/protocol";
 import {
   Channel,
   type DesktopNotice,
+  type DictationReach,
   type DictationStartAnswer,
   type DirectForwardAnswer,
   type HcInstallAnswer,
@@ -133,10 +134,10 @@ export interface IpcHandlers {
   forwardDirect(event: IpcSender): Promise<DirectForwardAnswer>;
   /** Forgets a capability this window gave up on. */
   cancelDirectForward(event: IpcSender, candidate: unknown): Promise<boolean>;
-  /** Whether this Mac recognizes the language on the device; false for anything that is not a language tag. */
-  dictationAvailable(event: IpcSender, candidate: unknown): Promise<boolean>;
-  /** One session for the page that asked, after the system's prompts, or why not (as a value). */
-  dictationStart(event: IpcOwnerSender, candidate: unknown): Promise<DictationStartAnswer>;
+  /** Where this Mac recognizes the language; none for anything that is not a language tag. */
+  dictationAvailable(event: IpcSender, candidate: unknown): Promise<DictationReach>;
+  /** One session for the page that asked, after the system's prompts, or why not (as a value); `server` is the person's yes to Apple's servers. */
+  dictationStart(event: IpcOwnerSender, candidate: unknown, server: unknown): Promise<DictationStartAnswer>;
   /** Only the page that owns the current session may stop or end it. */
   dictationStop(event: IpcOwnerSender, candidate: unknown): Promise<boolean>;
   dictationAbort(event: IpcOwnerSender, candidate: unknown): Promise<boolean>;
@@ -310,12 +311,12 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     },
     async dictationAvailable(event, candidate) {
       assertAppFrame(event, deps.origin);
-      return deps.dictation?.available(candidate) ?? false;
+      return deps.dictation?.reach(candidate) ?? "none";
     },
-    async dictationStart(event, candidate) {
+    async dictationStart(event, candidate, server) {
       assertAppFrame(event, deps.origin);
       if (deps.dictation === undefined) return { refused: "service" };
-      return deps.dictation.start(event.sender, candidate);
+      return deps.dictation.start(event.sender, candidate, server);
     },
     async dictationStop(event, candidate) {
       assertAppFrame(event, deps.origin);

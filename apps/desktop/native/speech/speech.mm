@@ -1,8 +1,10 @@
 // macOS's own speech recognizer for dictation in the desktop app (#726). It runs inside the app's process, so the
-// microphone and speech-recognition prompts name the app, and it recognizes on this Mac only
-// (requiresOnDeviceRecognition): a language without an on-device model fails, it never falls back to a server.
-// Audio buffers never leave this file and nothing is written or logged. One session at a time; every event carries
-// its session id and is delivered to JavaScript through a thread-safe function.
+// microphone and speech-recognition prompts name the app, and it recognizes on this Mac (requiresOnDeviceRecognition)
+// whenever macOS has the language here. Only a start that passes `server`, the person's yes to Apple's servers for a
+// language with no on-device recognizer, runs on Apple's servers instead. Audio buffers are never written or logged;
+// a recognition or capture error is logged by its NSError domain and code (speech-error.h) and sent as the detail.
+// One session at a time; every event carries its session id and is delivered to JavaScript through a thread-safe
+// function.
 //
 // Endpointing: speechstart at the first partial result; 1.5 s without a new partial ends the audio (speechend); no
 // partial within 8 s is no-speech; a session ends its audio after 60 s at most; after the audio ends the final result
@@ -19,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "capture.h"
+#include "speech-error.h"
 
 static const double kSilenceSeconds = 1.5;
 static const double kNoSpeechSeconds = 8.0;
@@ -29,6 +32,7 @@ typedef struct {
   int64_t session;
   char kind[16];
   char code[32];
+  char detail[DF_ERROR_DETAIL_SIZE];
   char *text;
   bool final;
 } DictationEvent;
@@ -50,6 +54,10 @@ static void CallJs(napi_env env, napi_value callback, void *context, void *data)
     } else if (strcmp(event->kind, "error") == 0) {
       napi_create_string_utf8(env, event->code, NAPI_AUTO_LENGTH, &value);
       napi_set_named_property(env, object, "code", value);
+      if (event->detail[0] != '\0') {
+        napi_create_string_utf8(env, event->detail, NAPI_AUTO_LENGTH, &value);
+        napi_set_named_property(env, object, "detail", value);
+      }
     }
     napi_get_undefined(env, &undefined);
     napi_call_function(env, undefined, callback, 1, &object, NULL);
@@ -72,6 +80,8 @@ static void CallJs(napi_env env, napi_value callback, void *context, void *data)
 @property(nonatomic) unsigned restarts;
 @property(nonatomic, strong) AVAudioFormat *requestFormat;
 @property(nonatomic, strong) id configObserver;
+/** The NSError domain and code behind the session's failure, sent with its error event. */
+@property(nonatomic, copy) NSString *failureDetail;
 @end
 
 @implementation DFSession
@@ -81,12 +91,16 @@ static DFSession *gCurrent = nil;
 static int64_t gNextSession = 1;
 static NSMutableDictionary<NSString *, SFSpeechRecognizer *> *gRecognizers = nil;
 
+static void KeepFailure(DFSession *session, NSError *error, const char *what);
+
 static void Emit(DFSession *session, const char *kind, const char *code, NSString *text, bool final) {
   DictationEvent *event = (DictationEvent *)calloc(1, sizeof(DictationEvent));
   if (event == NULL) return;
   event->session = session.identifier;
   strlcpy(event->kind, kind, sizeof(event->kind));
   if (code != NULL) strlcpy(event->code, code, sizeof(event->code));
+  if (strcmp(kind, "error") == 0 && session.failureDetail != nil)
+    strlcpy(event->detail, session.failureDetail.UTF8String, sizeof(event->detail));
   if (text != nil) event->text = strdup(text.UTF8String);
   event->final = final;
   if (napi_call_threadsafe_function(session.events, event, napi_tsfn_nonblocking) != napi_ok) {
@@ -184,6 +198,7 @@ static BOOL StartCapture(DFSession *session) {
     AVAudioInputNode *input = session.engine.inputNode;
     AVAudioFormat *format = [input outputFormatForBus:0];
     if (format.sampleRate <= 0 || format.channelCount == 0) return NO;
+    session.failureDetail = nil;
     if (session.requestFormat == nil) session.requestFormat = format;
     AVAudioConverter *converter = nil;
     if (![format isEqual:session.requestFormat]) {
@@ -200,8 +215,12 @@ static BOOL StartCapture(DFSession *session) {
     session.tapped = YES;
     [session.engine prepare];
     NSError *failure = nil;
-    return [session.engine startAndReturnError:&failure];
+    BOOL started = [session.engine startAndReturnError:&failure];
+    if (!started && failure != nil) KeepFailure(session, failure, "the audio engine did not start");
+    return started;
   } @catch (NSException *exception) {
+    os_log_error(OS_LOG_DEFAULT, "speech: starting capture raised %{public}@: %{public}@", exception.name,
+                 exception.reason);
     return NO;
   }
 }
@@ -233,9 +252,33 @@ static SFSpeechRecognizer *RecognizerFor(NSString *lang) {
   return recognizer;
 }
 
-static const char *ErrorCode(NSError *error) {
-  if ([error.domain isEqualToString:@"kAFAssistantErrorDomain"] && error.code == 1110) return "no-speech";
-  return "service";
+/** Logs `error` and keeps its domain and code as the detail of the session's error event. */
+static void KeepFailure(DFSession *session, NSError *error, const char *what) {
+  os_log_error(OS_LOG_DEFAULT, "speech: %{public}s: %{public}@ %ld: %{public}@", what, error.domain, (long)error.code,
+               error.localizedDescription);
+  char detail[DF_ERROR_DETAIL_SIZE];
+  DFErrorDetail(detail, sizeof(detail), error.domain.UTF8String ?: "", (long)error.code);
+  session.failureDetail = [NSString stringWithUTF8String:detail];
+}
+
+/**
+ * The page's reason for a recognition error, or for the one it wraps (NSUnderlyingErrorKey) when the outer error names
+ * none; the error it names is logged and kept as the detail.
+ */
+static const char *ErrorCode(DFSession *session, NSError *error) {
+  NSError *named = error;
+  const char *code = DFErrorCode(error.domain.UTF8String ?: "", (long)error.code);
+  id underlying = error.userInfo[NSUnderlyingErrorKey];
+  if (strcmp(code, "service") == 0 && [underlying isKindOfClass:[NSError class]]) {
+    NSError *inner = (NSError *)underlying;
+    const char *innerCode = DFErrorCode(inner.domain.UTF8String ?: "", (long)inner.code);
+    if (strcmp(innerCode, "service") != 0) {
+      named = inner;
+      code = innerCode;
+    }
+  }
+  KeepFailure(session, named, "recognition failed");
+  return code;
 }
 
 static NSString *StatusName(SFSpeechRecognizerAuthorizationStatus status) {
@@ -413,20 +456,39 @@ static napi_value SupportsOnDevice(napi_env env, napi_callback_info info) {
   return result;
 }
 
+static napi_value SupportsServer(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value argv[1];
+  napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
+  NSString *lang = nil;
+  bool available = false;
+  if (argc == 1 && StringArg(env, argv[0], &lang)) {
+    SFSpeechRecognizer *recognizer = RecognizerFor(lang);
+    available = recognizer != nil && recognizer.isAvailable;
+  }
+  napi_value result;
+  napi_get_boolean(env, available, &result);
+  return result;
+}
+
 static napi_value Start(napi_env env, napi_callback_info info) {
-  size_t argc = 2;
-  napi_value argv[2];
+  size_t argc = 3;
+  napi_value argv[3];
   napi_get_cb_info(env, info, &argc, argv, NULL, NULL);
   NSString *lang = nil;
   napi_valuetype type = napi_undefined;
-  if (argc == 2) napi_typeof(env, argv[1], &type);
-  if (argc != 2 || !StringArg(env, argv[0], &lang) || type != napi_function) {
-    napi_throw_type_error(env, NULL, "start(lang, onEvent)");
+  if (argc >= 2) napi_typeof(env, argv[1], &type);
+  if (argc < 2 || !StringArg(env, argv[0], &lang) || type != napi_function) {
+    napi_throw_type_error(env, NULL, "start(lang, onEvent, server)");
     return NULL;
   }
+  // Anything but a boolean true leaves the session on this Mac.
+  bool server = false;
+  if (argc == 3 && napi_get_value_bool(env, argv[2], &server) != napi_ok) server = false;
   SFSpeechRecognizer *recognizer = RecognizerFor(lang);
-  if (recognizer == nil || !recognizer.supportsOnDeviceRecognition) {
-    napi_throw_error(env, NULL, "no on-device recognizer for this language");
+  bool onDevice = recognizer != nil && recognizer.supportsOnDeviceRecognition;
+  if (recognizer == nil || (!onDevice && !(server && recognizer.isAvailable))) {
+    napi_throw_error(env, NULL, "no recognizer for this language");
     return NULL;
   }
   if (gCurrent != nil) Finish(gCurrent, "aborted");
@@ -445,7 +507,7 @@ static napi_value Start(napi_env env, napi_callback_info info) {
   gCurrent = session;
 
   SFSpeechAudioBufferRecognitionRequest *request = [SFSpeechAudioBufferRecognitionRequest new];
-  request.requiresOnDeviceRecognition = YES;
+  request.requiresOnDeviceRecognition = onDevice || !server;
   request.shouldReportPartialResults = YES;
   if (@available(macOS 13.0, *)) request.addsPunctuation = YES;
   session.request = request;
@@ -487,7 +549,9 @@ static napi_value Start(napi_env env, napi_callback_info info) {
                        if (recognized.isFinal) return Finish(session, NULL);
                        if (!session.audioEnded) ArmSilence(session);
                      }
-                     if (error != nil) Finish(session, session.heard ? NULL : ErrorCode(error));
+                     if (error == nil) return;
+                     const char *code = ErrorCode(session, error);
+                     Finish(session, session.heard ? NULL : code);
                    }];
 
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kNoSpeechSeconds * NSEC_PER_SEC)),
@@ -530,6 +594,7 @@ static napi_value Init(napi_env env, napi_value exports) {
       {"noticeAuthorization", NULL, NoticeAuthorization, NULL, NULL, NULL, napi_default, NULL},
       {"requestNoticeAuthorization", NULL, RequestNoticeAuthorization, NULL, NULL, NULL, napi_default, NULL},
       {"supportsOnDevice", NULL, SupportsOnDevice, NULL, NULL, NULL, napi_default, NULL},
+      {"supportsServer", NULL, SupportsServer, NULL, NULL, NULL, napi_default, NULL},
       {"start", NULL, Start, NULL, NULL, NULL, napi_default, NULL},
       {"stop", NULL, Stop, NULL, NULL, NULL, napi_default, NULL},
       {"abort", NULL, Abort, NULL, NULL, NULL, napi_default, NULL},

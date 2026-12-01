@@ -24,6 +24,8 @@ export interface Recognizer extends EventTarget {
 export type RecognizerClass = (new () => Recognizer) & {
   readonly available?: (options: RecognizerOptions) => Promise<LocalAvailability>;
   readonly install?: (options: RecognizerOptions) => Promise<boolean>;
+  /** The macOS app only: whether Apple's servers can recognize the language this computer cannot (with consent). */
+  readonly server?: (options: RecognizerOptions) => Promise<boolean>;
 };
 
 /**
@@ -75,6 +77,7 @@ export function errorFor(code: string, local: boolean): VoiceError | null {
     case "mic-system":
     case "speech-system":
     case "device-mac":
+    case "dictation-mac":
     case "mic-windows":
     case "device-windows":
       return code;

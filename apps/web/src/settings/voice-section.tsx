@@ -1,6 +1,7 @@
 import { Notice, SegmentedControl } from "@doriface/ui";
 import { desktopDictation } from "../voice/desktop-recognizer.ts";
 import type { Engine } from "../voice/voice-settings.ts";
+import { DesktopRecognizerNote } from "./desktop-recognizer-note.tsx";
 import { engineChoices, type ShownEngine, shownEngine } from "./engine-choices.ts";
 import { useVoiceSettings, voiceStore } from "../voice/voice-store.ts";
 import { captionClass, rowDetailClass, SectionHeader, sectionStackClass } from "./settings-layout.tsx";
@@ -73,11 +74,7 @@ export function VoiceSection() {
               </p>
             )}
             {native !== null && shown === "device" ? (
-              <p data-voice-on-mac className={noteClass}>
-                {native.unavailableReason === "device-windows"
-                  ? "Windows SAPI recognizes speech on this computer; the audio never leaves it."
-                  : "macOS recognizes speech on this Mac; the audio never leaves it."}
-              </p>
+              <DesktopRecognizerNote native={native} className={noteClass} />
             ) : null}
           </section>
           {notice}
