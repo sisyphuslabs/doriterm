@@ -17,6 +17,14 @@ test("every restore blob bucket fits one response frame with its envelope", () =
   }
 });
 
+test("a value with no JSON text is refused before a frame is built, with a valid control", () => {
+  for (const json of [undefined, () => {}, Symbol("restore")]) {
+    expect(() => encodeRestoreFrame("request", json)).toThrow(TypeError);
+    expect(() => encodeRestoreFrame("response", json, new Uint8Array(4096))).toThrow(TypeError);
+  }
+  expect(decodeRestoreFrame("request", encodeRestoreFrame("request", null)).json).toBeNull();
+});
+
 test("a restore response is one Noise transport message", () => {
   expect(RESTORE_RESPONSE_BYTES).toBeLessThanOrEqual(MAX_MESSAGE);
 });

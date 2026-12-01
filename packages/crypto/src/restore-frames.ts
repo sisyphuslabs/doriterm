@@ -24,7 +24,10 @@ export function encodeRestoreFrame(
   data = new Uint8Array(0),
 ): Uint8Array<ArrayBuffer> {
   const size = kind === "request" ? REQUEST : RESPONSE;
-  const bytes = encoder.encode(JSON.stringify(json));
+  // `undefined`, a function or a symbol has no JSON text, and an empty JSON field is a frame no reader accepts.
+  const text: string | undefined = JSON.stringify(json);
+  if (text === undefined) throw new TypeError("restore frame JSON has no JSON text");
+  const bytes = encoder.encode(text);
   if (bytes.byteLength + data.byteLength > size - LENGTH) throw new RangeError("restore frame is over the bound");
   const frame = new Uint8Array(size);
   const lengths = new DataView(frame.buffer);
