@@ -84,7 +84,7 @@ test("each dev push's CI run starts at once in a group of its own commit; from-z
 
 type CiJob = { concurrency?: Concurrency; strategy?: { matrix?: Record<string, unknown> } };
 const ciJobs = (Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
-/** The values of a matrix job's one dimension (shard, or arch from include), or [undefined] for a plain job. */
+/** The values of a matrix job's one dimension (shard, or arch from include), or [{}] for a plain job. */
 const cells = (job: CiJob): Record<string, Value>[] => {
   const matrix = job.strategy?.matrix;
   if (matrix === undefined) return [{}];

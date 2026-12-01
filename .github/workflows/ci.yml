@@ -29,6 +29,9 @@ permissions:
 # waiting one before a runner takes it, so the newest commit always gets a complete run (the proof after a merge, #3296).
 # A run whose waiting jobs were replaced ends cancelled; Check and the jobs that ran keep their results. Pull requests,
 # the merge queue and the nightly keep a group per run for each job, so nothing changes for them.
+# Re-running an older dev run's expensive job puts it in that job's group as the newest waiting one, so it replaces the
+# newest push's waiting job: re-run only the newest dev run's jobs (macos-rerun.yml re-runs a run only when its macOS
+# jobs were lost and nothing else failed, and a run whose jobs a newer push replaced is never one).
 #
 # A pull request into dev must pass three checks: Check, Relay e2e and Web e2e. The platform jobs — Desktop,
 # Desktop (macOS) and Windows private state — are gated to a push on dev, so they run after the merge and never on a
