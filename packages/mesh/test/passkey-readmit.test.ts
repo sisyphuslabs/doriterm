@@ -87,6 +87,16 @@ test("R2: another client in the past requires its approval, even without presenc
   expect([...viewOf(merged.stored).members]).toEqual([A.pub, B.pub, OTHER.pub, FRESH.pub]);
 });
 
+test("R2: the old app's approval is verified and never stands in for another client's", () => {
+  const forged = readmitFixture({ from: WITH_OTHER, approval: OTHER, oldApproval: OTHER });
+  expect(door(forged, WITH_OTHER)).toMatchObject({ ok: false, reason: "bad readmission proof" });
+  const oldOnly = readmitFixture({ from: WITH_OTHER, oldApproval: OLD });
+  expect(viewOf(mergeAtDoor(WITH_OTHER, [], [oldOnly]).stored).members.has(FRESH.pub)).toBe(false);
+  const both = readmitFixture({ from: WITH_OTHER, approval: OTHER, oldApproval: OLD });
+  expect(door(both, WITH_OTHER)).toEqual({ ok: true });
+  expect(viewOf(mergeAtDoor(WITH_OTHER, [], [both]).stored).members.has(FRESH.pub)).toBe(true);
+});
+
 test("M14: attended replacement needs another current client, not the host or old client", () => {
   for (const approval of [A, OLD, keyOf("non-member")]) {
     const record = readmitFixture({ attended: true, from: WITH_OTHER, approval });

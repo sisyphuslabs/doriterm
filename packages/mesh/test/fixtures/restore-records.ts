@@ -73,13 +73,24 @@ interface ReadmitFixture {
   readonly fresh?: TestKey;
   readonly from?: readonly Signed[];
   readonly approval?: TestKey;
+  /** Signs the old client's own approval, which a holder asks for while the old app is live. */
+  readonly oldApproval?: TestKey;
   readonly attended?: boolean;
   readonly signedMesh?: string;
   readonly subject?: Partial<RequestBody>;
 }
 
 export function readmitFixture(options: ReadmitFixture = {}): Signed {
-  const { holder = B, fresh = FRESH, from = SOLE, approval, attended = false, signedMesh = MESH, subject } = options;
+  const {
+    holder = B,
+    fresh = FRESH,
+    from = SOLE,
+    approval,
+    oldApproval,
+    attended = false,
+    signedMesh = MESH,
+    subject,
+  } = options;
   const body = requestBody(fresh);
   const request = JSON.stringify([signedMesh, body.old, body.signPub, body.noise, body.name, body.nonce, body.at]);
   const prev = from.at(-1);
@@ -101,6 +112,9 @@ export function readmitFixture(options: ReadmitFixture = {}): Signed {
         ...(approval === undefined
           ? {}
           : { approval: { by: approval.pub, sig: signRaw(request, approval, "doriterm approve readmit v1").sig } }),
+        ...(oldApproval === undefined
+          ? {}
+          : { oldApproval: signRaw(request, oldApproval, "doriterm approve readmit v1").sig }),
       },
     }),
     holder,

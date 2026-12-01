@@ -31,6 +31,11 @@ export interface Rec {
   /** name: the new mesh name. */
   readonly name?: string;
   readonly reason?: RevokeReason;
+  /**
+   * readmit. The old app's own approval is not carried: whether that app was live is the holder's observation, so the
+   * holder requires it (apps/host/src/restore/requests.ts) and the door only verifies its signature. The view requires
+   * what the record can prove, another client's approval (readmit.ts).
+   */
   readonly readmit?: {
     readonly old: string;
     readonly at: number;
