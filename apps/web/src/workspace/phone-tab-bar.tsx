@@ -1,11 +1,11 @@
 import { Badge, buttonVariants, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
-import { FolderOpen, GitBranch, MonitorSmartphone, Settings, SquareTerminal } from "lucide-react";
+import { Inbox, LayoutGrid, MonitorSmartphone, Settings } from "lucide-react";
 import type { ReactNode } from "react";
 import { usePendingUpdate } from "../update/update-store.ts";
 import { agentStatus } from "./attention.ts";
 import type { Session } from "./model.ts";
-import { isTerminalsSection, type PhoneSection } from "./phone-route.ts";
+import type { PhoneSection } from "./phone-route.ts";
 
 const ITEM = cn(
   "flex min-h-(--control) min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-xs text-muted-foreground",
@@ -56,9 +56,8 @@ export function PhoneSettingsButton() {
 }
 
 /**
- * The phone's bottom tabs, docked at the screen's foot: Terminals, Files, Changes and Devices, all four always there
- * (design screens 9 and 10). Monochrome as a platform tab bar is; the current tab is told by weight and `aria-current`,
- * and Terminals carries how many agents need the person.
+ * The phone lists' bottom tabs, docked at the screen's foot: Agents and Spaces (D3). Monochrome as a platform tab bar is;
+ * the current tab is told by weight and `aria-current`, and Agents carries how many agents need the person.
  */
 export function PhoneTabBar({
   section,
@@ -70,20 +69,17 @@ export function PhoneTabBar({
   readonly onSection: (next: PhoneSection) => void;
 }) {
   const needsYou = needsYouCount(terminals);
-  const tab = (value: PhoneSection, label: string, icon: ReactNode, name: string, mark?: ReactNode) => {
-    const current = value === "agents" ? isTerminalsSection(section) : section === value;
-    return (
-      <button
-        type="button"
-        className={ITEM}
-        aria-label={name}
-        aria-current={current ? "page" : undefined}
-        onClick={() => onSection(value)}
-      >
-        <TabFace icon={icon} label={label} mark={mark} />
-      </button>
-    );
-  };
+  const tab = (value: PhoneSection, label: string, icon: ReactNode, name: string, mark?: ReactNode) => (
+    <button
+      type="button"
+      className={ITEM}
+      aria-label={name}
+      aria-current={section === value ? "page" : undefined}
+      onClick={() => onSection(value)}
+    >
+      <TabFace icon={icon} label={label} mark={mark} />
+    </button>
+  );
   return (
     <nav
       aria-label="Sections"
@@ -91,9 +87,9 @@ export function PhoneTabBar({
     >
       {tab(
         "agents",
-        "Terminals",
-        <SquareTerminal />,
-        needsYou === 0 ? "Terminals" : `Terminals, ${needsYou} need${needsYou === 1 ? "s" : ""} you`,
+        "Agents",
+        <Inbox />,
+        needsYou === 0 ? "Agents" : `Agents, ${needsYou} need${needsYou === 1 ? "s" : ""} you`,
         needsYou === 0 ? undefined : (
           <Badge tone="blocked" className="absolute top-0 right-0 h-4 min-w-4 justify-center rounded-full px-1">
             <span data-slot="tab-badge" data-numeric>
@@ -102,8 +98,7 @@ export function PhoneTabBar({
           </Badge>
         ),
       )}
-      {tab("files", "Files", <FolderOpen />, "Files")}
-      {tab("changes", "Changes", <GitBranch />, "Changes")}
+      {tab("spaces", "Spaces", <LayoutGrid />, "Spaces")}
       {tab("devices", "Devices", <MonitorSmartphone />, "Devices")}
     </nav>
   );

@@ -99,7 +99,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
 
         await spaces
           .getByRole("navigation", { name: "Sections" })
-          .getByRole("button", { name: /^Terminals\b/ })
+          .getByRole("button", { name: /^Agents\b/ })
           .click();
         await expect(heading(spaces, "Agents")).toBeVisible();
         const agents = await coldStart(spaces);

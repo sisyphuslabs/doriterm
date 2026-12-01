@@ -143,7 +143,7 @@ test("the Needs you header says what the Agents badge says: a working agent draw
   await expect(rowNamed(needsYou, "ptree-count-lead")).toBeVisible();
   const badge = page
     .getByRole("navigation", { name: "Sections" })
-    .getByRole("button", { name: /^Terminals\b/ })
+    .getByRole("button", { name: /^Agents\b/ })
     .locator("[data-slot='tab-badge']");
   await expect(badge).toHaveText("1");
   await expect(needsYou.locator("header [data-numeric]")).toHaveText("1");

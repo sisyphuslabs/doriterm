@@ -1,6 +1,5 @@
-// The phone's bottom tab bar: Terminals (with how many need you), Files, Changes and Devices (#3197). Terminals holds the
-// agents and the spaces; Spaces is its own list at `?v=spaces`, one entry over the agents, so Back from it is the agents
-// again; the agents list holds no spaces.
+// The phone's bottom tab bar: Agents (with how many need you), Spaces and Settings, on the lists only. Spaces is its own
+// list at `?v=spaces`, one entry over the agents, so Back from it is the agents again; the agents list holds no spaces.
 import { devices, type Page } from "@playwright/test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -51,11 +50,9 @@ function seed(): Seeded {
 const end = (seeded: Seeded): void => Object.values(seeded).forEach((address) => endAgent("host", address));
 const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
 const bar = (page: Page) => page.getByRole("navigation", { name: "Sections" });
-// The bar's Terminals tab holds the agents and the spaces, picked by a switch under the title (#3197).
-const agentsTab = (page: Page) => bar(page).getByRole("button", { name: /^Terminals\b/ });
-const spacesTab = (page: Page) =>
-  page.getByRole("group", { name: "Terminals by" }).getByRole("button", { name: "Spaces", exact: true });
-// Settings is the round gear at the header's end; the bar holds Terminals, Files, Changes and Devices (#3197).
+const agentsTab = (page: Page) => bar(page).getByRole("button", { name: /^Agents\b/ });
+const spacesTab = (page: Page) => bar(page).getByRole("button", { name: "Spaces", exact: true });
+// Settings is the round gear at the header's end; the bar holds Agents and Spaces alone (D3, phone redesign P1).
 const settingsTab = (page: Page) => page.locator("header[data-titlebar]").getByRole("link", { name: /^Settings\b/ });
 const title = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 /** The router's place of the entry in view in this tab's history (@tanstack/history). */
@@ -78,16 +75,16 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
     const { defaultBrowserType: _engine, ...metrics } = device;
     test.use({ ...metrics, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-    test("the Agents list has the bar: four tabs, Terminals current with the Needs-you count, each a full target", async ({
+    test("the Agents list has the bar: three tabs, Agents current with the Needs-you count, each a full target", async ({
       page,
     }) => {
       const seeded = seed();
       try {
         await openAgents(page);
         await expect(bar(page)).toBeVisible();
-        await expect(bar(page).locator("a, button")).toHaveCount(4);
+        await expect(bar(page).locator("a, button")).toHaveCount(3);
         await expect(agentsTab(page)).toHaveAttribute("aria-current", "page");
-        await expect(spacesTab(page)).toHaveAttribute("aria-pressed", "false");
+        await expect(spacesTab(page)).not.toHaveAttribute("aria-current", /.*/);
         await expect(settingsTab(page)).not.toHaveAttribute("aria-current", /.*/);
 
         const needsYou = page
@@ -95,7 +92,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
           .getByRole("button", { name: /^(?!More for).*\b(deploy|review)\b/ });
         await expect(needsYou).toHaveCount(2);
         await expect(agentsTab(page).locator("[data-slot='tab-badge']")).toHaveText("2");
-        await expect(agentsTab(page)).toHaveAccessibleName("Terminals, 2 need you");
+        await expect(agentsTab(page)).toHaveAccessibleName("Agents, 2 need you");
 
         const box = await bar(page).boundingBox();
         expect(box?.height ?? 0).toBeGreaterThanOrEqual(49);
@@ -124,8 +121,8 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await expect(title(page, "Spaces")).toBeVisible();
         expect(param(page, "v")).toBe("spaces");
         expect(await page.evaluate(() => history.length), "Spaces is one entry over the agents").toBe(entries + 1);
-        await expect(spacesTab(page)).toHaveAttribute("aria-pressed", "true");
-        await expect(agentsTab(page), "Spaces is the Terminals tab's").toHaveAttribute("aria-current", "page");
+        await expect(spacesTab(page)).toHaveAttribute("aria-current", "page");
+        await expect(agentsTab(page)).not.toHaveAttribute("aria-current", /.*/);
         await expect(spaceRow(page, "website")).toBeVisible({ timeout: 20_000 });
         await expect(spaceRow(page, "infra")).toBeVisible();
         await expect(page.getByRole("button", { name: /\bdeploy\b/ }), "no agent rows on Spaces").toHaveCount(0);

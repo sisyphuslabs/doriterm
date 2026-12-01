@@ -559,6 +559,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                           onFile={openOnPhone}
                           recent={phoneRecent}
                           changes={phone.changes}
+                          onSpaceTab={phone.showSpaceTab}
                           changesView={phoneInspectorView({
                             tab: "changes",
                             space: listedSpace,

@@ -91,18 +91,11 @@ function pastTheRelay(refused: readonly string[]): string[] {
  * (mobile nav phase 3), which this opens and leaves again for the agents list.
  */
 async function pathSaysRelay(page: Page, phone: boolean): Promise<void> {
-  if (phone)
-    await page
-      .getByRole("group", { name: "Terminals by" })
-      .getByRole("button", { name: "Spaces", exact: true })
-      .click({ timeout: 30_000 });
+  const sections = page.getByRole("navigation", { name: "Sections" });
+  if (phone) await sections.getByRole("button", { name: "Spaces", exact: true }).click({ timeout: 30_000 });
   await expect(page.locator('[data-connection-path="relay"]')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("contentinfo")).toContainText("Relay");
-  if (phone)
-    await page
-      .getByRole("group", { name: "Terminals by" })
-      .getByRole("button", { name: "Agents", exact: true })
-      .click();
+  if (phone) await sections.getByRole("button", { name: /^Agents\b/ }).click();
 }
 
 /** A desktop shows the terminal beside the list; a phone shows the agents list first, and a tap opens the terminal. */

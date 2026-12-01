@@ -1,6 +1,6 @@
-// The phone's bottom bar (design screens 9 and 10, #3197): Terminals, Files, Changes and Devices, all four always there.
-// Terminals keeps the agents and the spaces lists; Files and Changes show the space last opened, or the spaces to pick
-// one from; Changes is review and commit with one 48 px primary action.
+// The phone's two bars (design screens 9 and 10, #3197): the lists keep theirs (Agents, Spaces, Devices); inside a space
+// its own bar (Terminals, Files, Changes, Devices) takes the foot, never both at once. Changes is review and commit with
+// one 48 px primary action.
 import { devices, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -13,7 +13,9 @@ import { hcOn } from "./machine-switch.ts";
 const { defaultBrowserType: _engine, ...phone } = devices["iPhone 14"];
 test.use({ ...phone, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-const bar = (page: Page) => page.getByRole("navigation", { name: "Sections" });
+const lists = (page: Page) => page.getByRole("navigation", { name: "Sections" });
+const bar = (page: Page) => page.getByRole("navigation", { name: "Space sections" });
+const bars = (page: Page) => page.getByRole("navigation", { name: /^(Sections|Space sections)$/ });
 
 /** The core's own home, where the space's repository lives. */
 const coreHome = (): string => {
@@ -49,41 +51,57 @@ const sidesOf = (scope: ReturnType<Page["locator"]>) =>
       all.map((each) => Math.round(Math.min(each.getBoundingClientRect().width, each.getBoundingClientRect().height))),
     );
 
-test("the bar holds Terminals, Files, Changes and Devices; Terminals keeps the agents and the spaces (#3197)", async ({
+/** Opens the website space from the Spaces list. */
+async function openSpace(page: Page): Promise<void> {
+  await page.goto("/?v=spaces");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^website\b/ })
+    .first()
+    .click({ timeout: 20_000 });
+}
+
+test("inside a space its bar holds Terminals, Files, Changes and Devices; the lists keep theirs; never both (#3197)", async ({
   page,
 }) => {
-  await page.goto("/");
-  await expect(bar(page).getByRole("button")).toHaveText(["Terminals", "Files", "Changes", "Devices"], {
-    timeout: 20_000,
-  });
-  expect(Math.min(...(await sidesOf(bar(page))))).toBeGreaterThanOrEqual(44);
-  await expect(bar(page).getByRole("button", { name: /^Terminals/ })).toHaveAttribute("aria-current", "page");
+  const dir = repo();
+  const agent = startAgent("host", "baragent", "idle", "website");
+  seedSpaces([{ id: "spc-web", name: "website", folder: dir, tabs: [{ id: "tb-web", name: "", terminal: agent }] }]);
+  try {
+    await page.goto("/");
+    await expect(lists(page).getByRole("button")).toHaveText(["Agents", "Spaces", "Devices"], { timeout: 20_000 });
+    await expect(bars(page)).toHaveCount(1);
 
-  const view = page.getByRole("group", { name: "Terminals by" });
-  await view.getByRole("button", { name: "Spaces" }).click();
-  expect(new URL(page.url()).searchParams.get("v")).toBe("spaces");
-  await expect(view.getByRole("button", { name: "Spaces" })).toHaveAttribute("aria-pressed", "true");
-  await expect(bar(page).getByRole("button", { name: /^Terminals/ })).toHaveAttribute("aria-current", "page");
-  await view.getByRole("button", { name: "Agents" }).click();
-  expect(new URL(page.url()).searchParams.get("v")).toBeNull();
+    await openSpace(page);
+    await expect(bar(page).getByRole("button")).toHaveText(["Terminals", "Files", "Changes", "Devices"], {
+      timeout: 20_000,
+    });
+    await expect(bars(page)).toHaveCount(1);
+    expect(Math.min(...(await sidesOf(bar(page))))).toBeGreaterThanOrEqual(44);
+    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
+
+    // Devices leaves the space for the lists' Devices, under the lists' bar; Back is the space again.
+    await bar(page).getByRole("button", { name: "Devices" }).click();
+    await expect(lists(page).getByRole("button", { name: "Devices" })).toHaveAttribute("aria-current", "page");
+    await expect(bars(page)).toHaveCount(1);
+    await page.goBack();
+    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
+  } finally {
+    endAgent("host", agent);
+  }
 });
 
-test("Changes shows the space last opened: its files, a file's diff under its row, one 48 px Commit; Back the way it came (#3197)", async ({
+test("Changes from the space bar: its files, a file's diff under its row, one 48 px Commit; Files beside it; Back is the space (#3197)", async ({
   page,
 }, info) => {
   const dir = repo();
   const agent = startAgent("host", "baragent", "idle", "website");
   seedSpaces([{ id: "spc-web", name: "website", folder: dir, tabs: [{ id: "tb-web", name: "", terminal: agent }] }]);
   try {
-    await page.goto("/");
-    // With no space opened yet, Changes offers the spaces to pick from.
+    await openSpace(page);
     await bar(page).getByRole("button", { name: "Changes" }).click({ timeout: 20_000 });
     await expect(bar(page).getByRole("button", { name: "Changes" })).toHaveAttribute("aria-current", "page");
-    await page
-      .getByRole("main")
-      .getByRole("button", { name: /^website\b/ })
-      .first()
-      .click({ timeout: 20_000 });
+    await expect(bars(page)).toHaveCount(1);
 
     const changes = page.getByRole("region", { name: "Changes" });
     const files = changes.getByRole("list", { name: "Changed files" });
@@ -105,37 +123,31 @@ test("Changes shows the space last opened: its files, a file's diff under its ro
     await changes.getByRole("textbox", { name: "Commit message" }).fill("Deploy from the build box");
     await page.screenshot({ path: info.outputPath("changes-390.png") });
 
-    // Back goes the way it came, to the spaces to pick from; from Terminals, Changes goes straight to the space last opened.
-    await changes.getByRole("button", { name: "Back" }).click();
-    await expect(
-      page
-        .getByRole("main")
-        .getByRole("button", { name: /^website\b/ })
-        .first(),
-    ).toBeVisible();
-    await expect(bar(page).getByRole("button", { name: "Changes" })).toHaveAttribute("aria-current", "page");
-    await bar(page)
-      .getByRole("button", { name: /^Terminals/ })
-      .click();
-    await expect(bar(page).getByRole("button", { name: /^Terminals/ })).toHaveAttribute("aria-current", "page");
-    await bar(page).getByRole("button", { name: "Changes" }).click();
-    await expect(
-      page.getByRole("region", { name: "Changes" }).getByRole("list", { name: "Changed files" }),
-    ).toBeVisible({
-      timeout: 15_000,
-    });
-
-    // Files goes to the same space's Files.
+    // Files takes Changes' place; Back from it is the space, not Changes.
     await bar(page).getByRole("button", { name: "Files" }).click();
     await expect(page.getByRole("button", { name: "README.md" })).toBeVisible({ timeout: 15_000 });
     await expect(bar(page).getByRole("button", { name: "Files" })).toHaveAttribute("aria-current", "page");
+    await page.goBack();
+    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
+
+    // Changes again, then Terminals: the space's tabs, by Back.
+    await bar(page).getByRole("button", { name: "Changes" }).click();
+    await expect(files.getByRole("button", { name: /src\/deploy\.ts/ })).toBeVisible({ timeout: 15_000 });
+    await bar(page).getByRole("button", { name: "Terminals" }).click();
+    await expect(page.getByRole("button", { name: "New tab in website" })).toBeVisible();
+    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
+
+    // Back out of the space is the lists, under their own bar alone.
+    await page.getByRole("button", { name: "Back to Spaces" }).click();
+    await expect(lists(page)).toBeVisible();
+    await expect(bars(page)).toHaveCount(1);
   } finally {
     endAgent("host", agent);
   }
 });
 
 for (const scheme of ["night", "day"] as const) {
-  test(`capture: phone Changes and Files from the bar at 390 ${scheme} (#3197)`, async ({ page }, info) => {
+  test(`capture: a space's Changes and Files at 390 ${scheme} (#3197)`, async ({ page }, info) => {
     test.skip(process.env["CAPTURE"] !== "1", "captures run only with CAPTURE=1");
     const dir = repo();
     const agent = startAgent("host", `bar${scheme}`, "idle", "website");
@@ -145,13 +157,8 @@ for (const scheme of ["night", "day"] as const) {
     await page.addInitScript((value) => localStorage.setItem("doriface.appearance", value), JSON.stringify(appearance));
     const settle = () => page.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished)));
     try {
-      await page.goto("/");
+      await openSpace(page);
       await bar(page).getByRole("button", { name: "Changes" }).click({ timeout: 20_000 });
-      await page
-        .getByRole("main")
-        .getByRole("button", { name: /^website\b/ })
-        .first()
-        .click({ timeout: 20_000 });
       const changes = page.getByRole("region", { name: "Changes" });
       await changes.getByRole("button", { name: /src\/deploy\.ts/ }).click({ timeout: 15_000 });
       await expect(changes.getByRole("region", { name: "src/deploy.ts diff" })).toBeVisible({ timeout: 15_000 });
@@ -164,6 +171,9 @@ for (const scheme of ["night", "day"] as const) {
       await expect(page.getByRole("button", { name: "README.md" })).toBeVisible({ timeout: 15_000 });
       await settle();
       await page.screenshot({ path: info.outputPath(`phone-files-390-${scheme}.png`) });
+      await page.goBack();
+      await settle();
+      await page.screenshot({ path: info.outputPath(`phone-space-390-${scheme}.png`) });
     } finally {
       endAgent("host", agent);
     }

@@ -130,6 +130,7 @@ function seedSpacesEach(): string[] {
 }
 
 const agentsList = (page: Page) => page.locator('[data-slot="agents-list"]');
+const sections = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 const spaceTabs = (page: Page) => page.locator('[data-slot="space-tabs"]');
 const agentsHeading = (page: Page) => page.getByRole("heading", { name: "Agents", exact: true });
 
@@ -214,10 +215,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         const agents = await scrollHalfway(list);
 
         // The Spaces tab starts at its own top, not at the offset the agents were left at.
-        await page
-          .getByRole("group", { name: "Terminals by" })
-          .getByRole("button", { name: "Spaces", exact: true })
-          .click();
+        await sections(page).getByRole("button", { name: "Spaces", exact: true }).click();
         await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible();
         await expect(list.getByRole("button", { name: /^keep24\b/ })).toBeAttached();
         await expect.poll(() => list.evaluate((el) => el.scrollTop), "Spaces opens at its top").toBe(0);
@@ -231,10 +229,9 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible();
         await expectSamePlace(agentsList(page), spaces);
 
-        // The Agents view is the agents where they were left.
-        await page
-          .getByRole("group", { name: "Terminals by" })
-          .getByRole("button", { name: "Agents", exact: true })
+        // The Agents tab is the agents where they were left.
+        await sections(page)
+          .getByRole("button", { name: /^Agents\b/ })
           .click();
         await expect(agentsHeading(page)).toBeVisible();
         await expectSamePlace(agentsList(page), agents);

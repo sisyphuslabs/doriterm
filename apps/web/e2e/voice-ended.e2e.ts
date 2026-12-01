@@ -32,7 +32,7 @@ async function openOnMachine(page: Page, name: string, address: string) {
   await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
   await page
     .getByRole("navigation", { name: "Sections" })
-    .getByRole("button", { name: /^Terminals\b/ })
+    .getByRole("button", { name: /^Agents\b/ })
     .click();
   await agentRow(page, name, true).click();
   const terminal = page.locator(`[data-terminal="${MACHINE_NAME}/${address}"]`);

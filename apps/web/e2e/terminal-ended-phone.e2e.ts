@@ -31,7 +31,7 @@ test("on a phone, a session that ended while its machine was offline shows as en
     await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
     await page
       .getByRole("navigation", { name: "Sections" })
-      .getByRole("button", { name: /^Terminals\b/ })
+      .getByRole("button", { name: /^Agents\b/ })
       .click();
     await agentRow(page, "ended-phone", true).click();
     const terminal = page.locator(`[data-terminal="${MACHINE_NAME}/${local}"]`);

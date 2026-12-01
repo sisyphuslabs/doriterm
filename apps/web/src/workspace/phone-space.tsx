@@ -36,6 +36,8 @@ export interface PhoneSpaceProps {
   readonly onNew: () => void;
   /** Opens the space's Files screen over this one (mockup 09). */
   readonly onFiles: () => void;
+  /** Under New tab: the space's bar (Terminals, Files, Changes, Devices). */
+  readonly footer?: ReactNode;
 }
 
 /**
@@ -150,6 +152,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
               <span className="min-w-0 truncate">{`New tab in ${space.name}`}</span>
             </Button>
           </div>
+          {props.footer}
         </>
       )}
     </SpaceFrame>
