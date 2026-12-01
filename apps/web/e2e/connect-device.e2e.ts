@@ -1,6 +1,7 @@
 // #2939: one place to connect anything. A phone or browser gets an invite as a QR and an https link it can open; the
 // link it gives is the hosted app's join page, never the desktop app's own scheme, which a phone cannot open.
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { switchConnectTab } from "./connect-tabs.ts";
 import { expect, test } from "./fixtures.ts";
 
 test("Connect a device opens on a phone or browser invite: a QR and an https link that opens Join this mesh", async ({
@@ -26,26 +27,15 @@ test("Connect a device opens on a phone or browser invite: a QR and an https lin
   }
 });
 
-/**
- * Opens Connect a device and waits for its phone invite. The sheet opens on that tab and grows when the invite arrives:
- * on a phone it is anchored to the bottom edge, so its tabs rise with it, and a tab pressed as the invite lands is let go
- * of somewhere else and never switches (#3265). A tab is switched only once the sheet has its invite.
- */
-async function openConnect(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: "Connect a device" }).first().click({ timeout: 60_000 });
-  const dialog = page.getByRole("dialog", { name: "Connect a device" });
-  await expect(dialog.getByRole("img", { name: "Invite QR code" })).toBeVisible({ timeout: 20_000 });
-  return dialog;
-}
-
 // The sheet on a phone (#2949 review): a computer's tab is the tallest; it stays a bounded scroller inside the viewport,
 // and its Done stays reachable at the end, at 390 and at 320.
 for (const width of [390, 320] as const) {
   test(`at ${width} the Computer tab stays inside the screen and its Done stays in view`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/settings#machines");
-    const dialog = await openConnect(page);
-    await dialog.getByRole("button", { name: "Computer", exact: true }).click();
+    await page.getByRole("button", { name: "Connect a device" }).first().click({ timeout: 60_000 });
+    const dialog = page.getByRole("dialog", { name: "Connect a device" });
+    await switchConnectTab(dialog, "Computer");
     await expect(dialog.getByLabel("Join command")).toBeVisible({ timeout: 20_000 });
     const box = await dialog.boundingBox();
     expect(
@@ -88,8 +78,9 @@ const stubPairBridge = (page: Page) =>
 
 const openAgentTab = async (page: Page, path: string) => {
   await page.goto(path);
-  const dialog = await openConnect(page);
-  await dialog.getByRole("button", { name: "AI agent", exact: true }).click();
+  await page.getByRole("button", { name: "Connect a device" }).first().click({ timeout: 60_000 });
+  const dialog = page.getByRole("dialog", { name: "Connect a device" });
+  await switchConnectTab(dialog, "AI agent");
   await expect(dialog.getByLabel("OmO prompt")).toBeVisible({ timeout: 20_000 });
   return dialog;
 };
