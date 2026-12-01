@@ -1,3 +1,4 @@
+import { encodeRequest, parseJsonRpc } from "@doriface/protocol";
 import { _electron as electron, expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -5,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scratchHcSession } from "./hc-session.ts";
-import { launchOptions, pressNewTab } from "./launch.ts";
+import { launchOptions } from "./launch.ts";
 
 const PAGE = "<!doctype html><title>Pane page</title><h1>served to the browser pane</h1>";
 
@@ -50,22 +51,20 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
         (entry): entry is [string, string] => entry[1] !== undefined,
       ),
     );
+    // The layout is written before the app starts, while nothing else writes it: written after, it raced the app's own
+    // write of the new tab, and the compare-and-set that lost was refused as a conflict, so the space never came (#3181).
+    const reply = execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
+      env,
+      input: `${encodeRequest(1, "doc.set", { name: "herdr-app", version: 0, value: doc })}\n`,
+      encoding: "utf8",
+    });
+    const written = reply.split("\n").find((line) => line.startsWith("{"));
+    if (written === undefined || parseJsonRpc(written).kind !== "success") throw new Error(`doc.set failed: ${reply}`);
     const app = await electron.launch(await launchOptions([`--user-data-dir=${join(dir, "profile")}`], { env }));
     try {
       const page = await app.firstWindow();
       await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
-      await pressNewTab(page, { timeout: 60_000 });
-      const call = (method: string, params: object): unknown => {
-        const reply = execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
-          env,
-          input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })}\n`,
-        }).toString();
-        const line = reply.split("\n").find((each) => each.includes('"id":1'));
-        return line === undefined ? undefined : Reflect.get(Object(JSON.parse(line)), "result");
-      };
-      const version = Reflect.get(Object(call("doc.get", { name: "herdr-app" })), "version");
-      call("doc.set", { name: "herdr-app", version: typeof version === "number" ? version : 0, value: doc });
-      await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 30_000 });
+      await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 60_000 });
       await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
       await expect
@@ -82,9 +81,13 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
         const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
           (each) => each instanceof WebContentsView,
         );
-        return view instanceof WebContentsView
-          ? (await view.webContents.capturePage()).toPNG().toString("base64")
-          : undefined;
+        if (!(view instanceof WebContentsView)) return undefined;
+        // A capture before the view's first frame fails in the compositor (UnknownVizError, #3181): the second animation
+        // frame callback runs only once the first frame was produced.
+        await view.webContents.executeJavaScript(
+          "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))",
+        );
+        return (await view.webContents.capturePage()).toPNG().toString("base64");
       });
       if (capture !== undefined)
         writeFileSync(test.info().outputPath("browser-pane.png"), Buffer.from(capture, "base64"));
