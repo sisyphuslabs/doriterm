@@ -20,8 +20,10 @@ The [revision 6 review](https://github.com/sisyphuslabs/doriterm/issues/2898) is
 
 Each holder keeps the latest encrypted envelope bound to the owner's current signing and Noise keys. The authenticated
 owner can remove it. A mesh revoke, supersession, or leave purges it as that update reaches each holder. Holders can
-correlate records using the owner keys they already know; the holder-specific lookup ids add no stable correlator. The
-relay can see what holders a restore touched, but does not get a stable credential id, lookup id, blob or roster.
+correlate records using the owner keys they already know. A lookup id is stable for one credential epoch, so the holder
+that stores it can link the restore requests of that epoch to that owner; it is holder-local (each holder derives its
+own) and never visible to the relay, which sees only Noise-encrypted bytes. The relay can see what holders a restore
+touched, but does not get a stable credential id, lookup id, blob or roster.
 
 If a provider account could be compromised, remove the old passkey in the provider account and revoke the old mesh
 member. Use a new invite to regain access and create a new credential when setting up restore again. A stolen card seed
@@ -39,7 +41,9 @@ keeps one invariant for every `readmit` a holder writes: it carries `oldSig`.
 
 ## Relay rollout gate
 
-The client requires `/v1/restore/<hostId>` rather than an ordinary member socket. The relay must independently
+Anonymous restore traffic (fetching the envelope, reading the roster, submitting the readmission) requires
+`/v1/restore/<hostId>` rather than an ordinary member socket. Authenticated owner operations (writing or removing an
+envelope, reading and answering pending requests) stay on the ordinary member socket as a `restore-owner` stream. The relay must independently
 enforce 5 requests per minute and 30 per day per source before forwarding a restore `OPEN` frame (payload `01`).
 The holder separately budgets lookup ids and all anonymous handshakes. Never forward the source address or lookup
 id to logs, and never accept a client-provided route marker as the relay's `OPEN` marker. Normal and pairing sockets

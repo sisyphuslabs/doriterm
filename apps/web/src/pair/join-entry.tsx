@@ -51,7 +51,8 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
       ) : null}
       {restoreFirst ? <RestoreEntry primary /> : null}
       <InviteField onOffer={onOffer} />
-      {restoreFirst ? null : <RestoreEntry primary={false} />}
+      {/* A restore installs into this app's own default slot: offered only to an app with no connection yet. */}
+      {restoreFirst || connection.phase !== "unconfigured" ? null : <RestoreEntry primary={false} />}
       {connection.phase === "open" ? null : (
         <Button size="lg" render={<a href="/settings#connect" />}>
           From a terminal

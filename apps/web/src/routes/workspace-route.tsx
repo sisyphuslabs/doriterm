@@ -12,7 +12,8 @@ import { useOnline } from "../pwa/use-online.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { ConnectingState } from "./connecting-state.tsx";
 import { useBootSettled } from "../connection/boot-state.ts";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useContext, useState } from "react";
+import { ActionsPaused } from "../keys/dispatcher.ts";
 import { restoreMembership } from "../mesh/membership-lifecycle.ts";
 import { useBrowserMembership, useMembershipFailure } from "../mesh/membership-state.ts";
 import { RemovedMembership } from "../settings/membership-device.tsx";
@@ -47,6 +48,7 @@ export function WorkspaceRoute() {
   const online = useOnline();
   const mesh = useBrowserMembership();
   const membershipFailure = useMembershipFailure();
+  const underSettings = useContext(ActionsPaused);
   // Until start-up has read what this device is joined to, `unconfigured` means not loaded yet: neither the workspace
   // nor Join a mesh is known to be right, so neither is drawn (#3022).
   if (!booted) return <QuietBusy label="Starting Doriterm" text="Starting Doriterm…" className="h-dvh bg-background" />;
@@ -77,9 +79,12 @@ export function WorkspaceRoute() {
       >
         <Workspace connection={shown} />
         {state.phase === "open" ? <JoinRequestCard connection={state.connection} /> : null}
-        <div className="fixed right-2 bottom-2 z-40 flex max-w-[min(26rem,calc(100%-1rem))] flex-col gap-2">
-          <RestoreMemberNotices />
-        </div>
+        {/* Under Settings the workspace is inert and Settings shows its own notices: one instance polls the holders. */}
+        {underSettings ? null : (
+          <div className="fixed right-2 bottom-[calc(var(--statusbar-height)+0.5rem)] z-40 flex max-w-[min(26rem,calc(100%-1rem))] flex-col gap-2">
+            <RestoreMemberNotices />
+          </div>
+        )}
       </Suspense>
     );
   }

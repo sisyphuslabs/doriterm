@@ -90,14 +90,15 @@ Three things are missing, all of them in the client or at its edge:
 - **Inviter**: the machine member that serves a join. A client member can ask its machine to open an invite, but the
   inviter is always a machine, because only machines sign records.
 
-## 3. Two ways in, one membership
+## 3. Three ways in, one membership
 
 | how the browser arrives                               | path                                                                 | approval                                             |
 | ----------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
 | **a join link or code from any member** (new default) | the existing mesh join on a mesh offer, with a `kind: "client"` card | the join code, confirmed on both sides (§9)          |
 | **already paired with one host** (migration)          | the `"roster"` stream admits the paired key (§5)                     | none: the pairing already was the approval (§5, §11) |
+| **a cleared app with a restore passkey**              | a `readmit` record replacing its old client key (§4.3)               | as §4.3 and [passkey restore](passkey-restore.md)    |
 
-Both end in the same state: the browser is a client member of the mesh, it holds a verified record bundle (§6), and it
+All three end in the same state: the browser is a client member of the mesh, it holds a verified record bundle (§6), and it
 dials every machine member over the relay (§8).
 
 ## 4. The web joins the mesh
@@ -140,7 +141,9 @@ offer for machines.
 
 The separately reviewed [passkey restore](passkey-restore.md) is the `readmit` exception. It authorizes a fresh client
 key with continuity from the old client and, when the preceding view names another client, that client's verified
-approval. An ordinary invite is unchanged.
+approval. While the old app is live the holder asks it first, so with another client present both approve: the old
+app and one other client. The old app's approval is the holder's rule, because whether it was live is not in the
+record; the other client's approval is what every view checks. An ordinary invite is unchanged.
 
 An offer opened for a browser never auto-admits. A link sent through a messenger can leak, and the browser's membership
 is owner-equivalent on every machine (revision 4 §4). So a client is admitted only on an offer that carries the join

@@ -1,11 +1,12 @@
 import { mergeAtDoor, viewOf } from "@doriface/mesh";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { at, ios, passkey, restoredMemberships, restorePartition } from "./passkey-restore-fixture.ts";
 import { seedMeshes } from "./two-meshes-page.ts";
 
 test("an empty Home Screen app offers passkey restore as well as a new invite", async ({ page }) => {
   await page.addInitScript((agent) => {
     Object.defineProperty(Navigator.prototype, "userAgent", { configurable: true, get: () => agent });
+    Object.defineProperty(navigator, "standalone", { value: true });
   }, ios);
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Restore with a passkey", exact: true })).toBeVisible();
@@ -95,15 +96,16 @@ test("two cleared apps restoring across a holder partition lose both successors 
   baseURL,
 }) => {
   const partition = await restorePartition();
-  const pages = await Promise.all(
-    partition.holders.map(async (holder) => {
-      const page = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }), serviceWorkers: "block" });
-      await holder.connect(page);
-      await passkey(page, partition.locator);
-      return page;
-    }),
-  );
+  const pages: Page[] = [];
   try {
+    await Promise.all(
+      partition.holders.map(async (holder) => {
+        const page = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }), serviceWorkers: "block" });
+        pages.push(page);
+        await holder.connect(page);
+        await passkey(page, partition.locator);
+      }),
+    );
     await Promise.all(
       pages.map(async (page) => {
         await page.goto("/");

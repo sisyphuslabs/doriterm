@@ -31,6 +31,9 @@ test("S4: a browser must be WebKit and both stored identity keys must already be
   const card = { kind: "raw", privateKey: new Uint8Array(32).fill(5) } as const;
   expect(rawCardForEnrollment(safari, device, card)).toEqual(card.privateKey);
   expect(rawCardForEnrollment(chromium, device, card)).toBeUndefined();
+  const x25519 = await crypto.subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]);
+  const webCryptoDevice = { kind: "webcrypto", privateKey: x25519.privateKey, publicKey: new Uint8Array(32) };
+  expect(rawCardForEnrollment(safari, webCryptoDevice, card)).toBeUndefined();
   const pair = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
   expect(
     rawCardForEnrollment(safari, device, {
@@ -61,6 +64,7 @@ test("H5/M6/S7: every enrollment creates a fresh user handle, no mesh name, exac
   expect(creates).toHaveLength(2);
   const [first, second] = creates.map((request) => request.publicKey);
   expect(first?.rp.id).toBe("app.example.com");
+  expect(first?.rp.name).toBe("Doriterm");
   expect(first?.user.name).toMatch(/^Doriterm on this phone \d{4}-\d{2}-\d{2}$/);
   expect(first?.user.displayName).toBe(first?.user.name);
   expect(first?.user.id.byteLength).toBe(32);
@@ -104,6 +108,7 @@ test("M8/S6/S8: discovery reads PRF and largeBlob together; second assertion wri
   });
   const read = await client.read();
   expect(read.bytes).toEqual(sealed);
+  expect(read.p0).toEqual(new Uint8Array(p0));
   await expect(client.write(read.credential, sealed)).rejects.toThrow("not written");
   expect(gets).toHaveLength(2);
   expect(gets[0]?.publicKey?.allowCredentials).toEqual([]);

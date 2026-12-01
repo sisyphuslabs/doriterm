@@ -14,7 +14,8 @@ import { anonymousRestore } from "./transport.ts";
 
 export interface PreparedRestore {
   readonly code: string;
-  attempt(): Promise<"waiting" | "restored" | "restore-off">;
+  /** `invite` (a member cannot read a readmit, M12) and `denied` end the attempt: its keys are discarded. */
+  attempt(): Promise<"waiting" | "restored" | "restore-off" | "invite" | "denied">;
   discard(): void;
 }
 
@@ -111,6 +112,11 @@ function ready(
       const lookup = await lookupFor(p0, locator, holder.hostId);
       const { json } = await anonymousRestore(relayUrl, holder, () => ({ t: "readmit", lookup, proof }));
       if (object(json) && json["t"] === "waiting") return "waiting";
+      const ended = object(json) ? json["t"] : undefined;
+      if (ended === "invite" || ended === "denied") {
+        discard();
+        return ended;
+      }
       if (!object(json) || json["t"] !== "admitted" || !signed(json["record"]))
         throw new Error("The member was not readmitted. Ask a member for an invite, and to remove the old device.");
       const verified = mergeAtDoor(records, [], [json["record"]]);

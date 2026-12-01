@@ -1,4 +1,4 @@
-import { hashOf, memberCardOf, parseRecord, viewOf, type CardBody, type Signed } from "@doriface/mesh";
+import { hashOf, memberCardOf, parseRecord, viewOf, type CardBody, type Signed, type View } from "@doriface/mesh";
 import type { MemberTarget } from "../connection/settings.ts";
 import type { ReadmitSubject } from "@doriface/mesh";
 
@@ -19,8 +19,7 @@ export interface ClientKeys {
 }
 
 /** Uses governing cards and the view's current keys; a client survives only while its admitter is a machine. */
-export function memberCards(records: readonly Signed[]): readonly CardBody[] {
-  const view = viewOf(records);
+export function memberCards(records: readonly Signed[], view: View = viewOf(records)): readonly CardBody[] {
   const byHash = new Map(records.map((record) => [hashOf(record), record]));
   const members = new Map<string, CardBody>();
   for (const signPub of view.members) {
@@ -43,13 +42,13 @@ export function memberCards(records: readonly Signed[]): readonly CardBody[] {
 }
 
 export function bundleView(records: readonly Signed[], mesh: string, keys: ClientKeys): BundleView {
-  const cards = memberCards(records);
+  const view = viewOf(records);
+  const cards = memberCards(records, view);
   const machines = cards.filter((card) => card.kind !== "client");
   const clients = cards.filter((card) => card.kind === "client");
   const self = clients.find(
     (card) => card.signPub === keys.signPub && card.devicePub === keys.devicePub && card.noisePub === keys.devicePub,
   );
-  const view = viewOf(records);
   const replacedAt = keys === undefined ? undefined : view.restoredOld?.get(keys.signPub);
   const readmissions = records.flatMap((record) => {
     const body = parseRecord(record);

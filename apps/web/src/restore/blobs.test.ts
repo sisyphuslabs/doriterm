@@ -24,6 +24,7 @@ test("H1/H6/L1: fixed PRF salt and holder-specific lookup match the revision 6 H
 
 test("M16/R1: in enrollment and after readmission, the actual plaintext contains only the card key", async () => {
   const { wrapCard, unwrapCard } = await import("./blobs.ts");
+  const { wrappingKey } = await import("./keys.ts");
   const card = new Uint8Array(32).fill(51);
   const newCard = new Uint8Array(32).fill(68);
   const oldDevice = new Uint8Array(32).fill(85);
@@ -49,8 +50,17 @@ test("M16/R1: in enrollment and after readmission, the actual plaintext contains
   expect(await unwrapCard(p0, base, blob)).toEqual(card);
   expect(await unwrapCard(p0, next, rotated)).toEqual(newCard);
   expect(deviceInPlaintext(new Uint8Array(plain), oldDevice)).toBe(false);
-  expect(deviceInPlaintext(Uint8Array.from([...newCard, ...newDevice]), newDevice)).toBe(true);
-  expect(deviceInPlaintext(await unwrapCard(p0, next, rotated), newDevice)).toBe(false);
+  const rotatedAad = concatBytes(fromHex("0000000000000004000000000000002b"), new TextEncoder().encode(`${mesh}${holder}`));
+  const rotatedPlain = new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: Uint8Array.from(rotated.subarray(0, 12)), additionalData: Uint8Array.from(rotatedAad) },
+      await wrappingKey(p0, next),
+      Uint8Array.from(rotated.subarray(12)),
+    ),
+  );
+  expect(rotatedPlain).toEqual(Uint8Array.from([...newCard, ...new Uint8Array(4096 - 28 - 32)]));
+  expect(deviceInPlaintext(rotatedPlain, newDevice)).toBe(false);
+  expect(deviceInPlaintext(rotatedPlain, oldDevice)).toBe(false);
   await expect(unwrapCard(p0, { ...next, r_e: epoch.r_e }, rotated)).rejects.toThrow();
 });
 

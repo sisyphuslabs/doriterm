@@ -1,7 +1,7 @@
 import { Button, SettingRow } from "@doriface/ui";
 import { useEffect, useState } from "react";
 import { loadBrowserIdentity } from "../mesh/identity.ts";
-import { slotKeys } from "../mesh/identity-slots.ts";
+import { DEFAULT_SLOT, slotKeys } from "../mesh/identity-slots.ts";
 import { inViewSlot, membershipBundle, useBrowserMembership } from "../mesh/membership-state.ts";
 import { deviceStore } from "../storage/idb.ts";
 import { enrollRestore, removeRestore } from "./enrollment.ts";
@@ -10,25 +10,34 @@ import { browserPasskey, rawCardForEnrollment } from "./passkey.ts";
 export function RestoreSetting() {
   const mesh = useBrowserMembership();
   const slot = inViewSlot();
-  const [status, setStatus] = useState<"unsupported" | "off" | "on">("unsupported");
+  // The status read for one slot: another slot in view starts again from "unsupported", never from this one's state.
+  const [loaded, setLoaded] = useState<{ readonly slot: string; readonly status: "off" | "on" }>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const flag = `restore-enabled:${slot}`;
+  const status = loaded?.slot === slot ? loaded.status : "unsupported";
+  const setStatus = (next: "off" | "on") => setLoaded({ slot, status: next });
 
   useEffect(() => {
     let active = true;
+    setLoaded(undefined);
     const storage = slotKeys(deviceStore, slot);
-    if (mesh.phase === "joined" && browserPasskey() !== undefined)
-      void Promise.all([storage.get("device-key"), storage.get("mesh-sign-key"), deviceStore.get(flag)]).then(
-        ([device, card, enabled]) => {
+    const passkey = browserPasskey();
+    // A restore installs into the default slot (restore.ts), so only that slot can be set up.
+    if (mesh.phase === "joined" && slot === DEFAULT_SLOT && passkey !== undefined)
+      void Promise.all([
+        passkey.supported(),
+        storage.get("device-key"),
+        storage.get("mesh-sign-key"),
+        deviceStore.get(flag),
+      ]).then(
+        ([supported, device, card, enabled]) => {
           const raw = rawCardForEnrollment(navigator.userAgent, device, card);
-          if (active) setStatus(raw === undefined ? "unsupported" : enabled === true ? "on" : "off");
+          if (active && supported && raw !== undefined) setLoaded({ slot, status: enabled === true ? "on" : "off" });
           raw?.fill(0);
           return undefined;
         },
-        () => {
-          if (active) setStatus("unsupported");
-        },
+        () => undefined,
       );
     return () => {
       active = false;

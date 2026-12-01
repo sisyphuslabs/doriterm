@@ -23,7 +23,15 @@ export function RestoreEntry({ primary }: { readonly primary: boolean }) {
       else {
         setAttempt(undefined);
         if (result === "restored") location.assign("/");
-        else setState("off");
+        else if (result === "restore-off") setState("off");
+        else {
+          setState("idle");
+          setMessage(
+            result === "denied"
+              ? "A member declined this restore. Ask a member for an invite, and to remove the old device."
+              : "This mesh cannot restore with a passkey yet. Ask a member for an invite, and to remove the old device.",
+          );
+        }
       }
     } catch (error) {
       setState(prepared === undefined ? "idle" : "waiting");

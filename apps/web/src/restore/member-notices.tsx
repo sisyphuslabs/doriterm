@@ -10,6 +10,9 @@ import type { RestoreHolder } from "./blobs.ts";
 import { restoreOwner } from "./transport.ts";
 
 interface Prompt {
+  /** The mesh and slot the request was read for: it is answered only while they are still in view. */
+  readonly mesh: string;
+  readonly slot: string;
   readonly holder: RestoreHolder;
   readonly relayUrl: string;
   readonly proof: ReadmitSubject;
@@ -24,6 +27,12 @@ export function RestoreMemberNotices() {
   const [busy, setBusy] = useState(false);
   const [ignored, setIgnored] = useState<string>();
   const [dismissed, dismiss] = useState<ReadonlySet<string>>(new Set());
+  const meshId = mesh.phase === "joined" ? mesh.mesh : undefined;
+  useEffect(() => {
+    setPrompt(undefined);
+    setCode("");
+    setError(undefined);
+  }, [meshId, slot]);
   useEffect(() => {
     if (mesh.phase !== "joined") return;
     let live = true;
@@ -41,7 +50,7 @@ export function RestoreMemberNotices() {
               const proof = parseReadmit(raw);
               return proof === undefined || proof.newSig === ignored || !verifyReadmit(mesh.mesh, proof)
                 ? []
-                : [{ holder, proof, relayUrl: state.relayUrl }];
+                : [{ mesh: mesh.mesh, slot, holder, proof, relayUrl: state.relayUrl }];
             });
           }),
         );
@@ -59,9 +68,10 @@ export function RestoreMemberNotices() {
   if (mesh.phase !== "joined" || mesh.self === undefined) return null;
   const self = mesh.self.signPub;
   const readmission = mesh.readmissions?.find((entry) => entry.signPub !== self && !dismissed.has(entry.newSig));
+  const current = prompt?.mesh === mesh.mesh && prompt.slot === slot ? prompt : undefined;
   const answer = async (approve: boolean) => {
-    if (prompt === undefined) return;
-    const { holder, relayUrl, proof } = prompt;
+    if (current === undefined) return;
+    const { holder, relayUrl, proof } = current;
     if (approve && code !== readmitCode(mesh.mesh, proof)) return;
     setBusy(true);
     setError(undefined);
@@ -92,8 +102,8 @@ export function RestoreMemberNotices() {
           </Button>
         </Notice>
       )}
-      {prompt === undefined ? null : (
-        <Notice title={`Allow ${prompt.proof.name} to restore on a new device?`}>
+      {current === undefined ? null : (
+        <Notice title={`Allow ${current.proof.name} to restore on a new device?`}>
           <p>Ask for the code shown on the new device to confirm that this is the request you expect.</p>
           <label>
             Restore comparison code
@@ -106,7 +116,7 @@ export function RestoreMemberNotices() {
             />
           </label>
           <div className="flex gap-2">
-            <Button disabled={busy || code !== readmitCode(mesh.mesh, prompt.proof)} onClick={() => void answer(true)}>
+            <Button disabled={busy || code !== readmitCode(mesh.mesh, current.proof)} onClick={() => void answer(true)}>
               Allow restore
             </Button>
             <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
