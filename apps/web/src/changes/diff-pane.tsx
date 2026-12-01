@@ -26,7 +26,7 @@ function Row({ line, number }: { readonly line: DiffLine; readonly number: numbe
       <span className="text-foreground select-none" aria-label={SPOKEN[line.kind] || undefined}>
         {MARK[line.kind]}
       </span>
-      <span className="whitespace-pre text-term-fg">{line.text}</span>
+      <span className="whitespace-pre text-foreground">{line.text}</span>
     </div>
   );
 }

@@ -3,9 +3,56 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setCoreDoc } from "./core-doc.ts";
+import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
+
+/** Doriterm's own Night or Day, pinned as Settings > Appearance stores it: a fresh profile opens in Nord whatever the
+ * system scheme (#3122), so emulating the scheme alone never shows Day. */
+const pinTheme = (page: Page, scheme: "dark" | "light") =>
+  page.addInitScript((mode) => {
+    localStorage.setItem(
+      "doriface.appearance",
+      JSON.stringify({
+        mode,
+        dark: "night",
+        light: "day",
+        terminal: "dark",
+        density: "comfortable",
+        showWordmark: true,
+        custom: [],
+      }),
+    );
+  }, scheme);
+
+type Rgba = readonly number[];
+const blend = (top: Rgba, bottom: Rgba): Rgba => {
+  const alpha = top[3] ?? 1;
+  return [0, 1, 2].map((i) => (top[i] ?? 0) * alpha + (bottom[i] ?? 0) * (1 - alpha));
+};
+const WEIGHTS = [0.2126, 0.7152, 0.0722];
+const luminance = (c: Rgba): number =>
+  c.reduce((sum, value, i) => {
+    const v = value / 255;
+    return sum + (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * (WEIGHTS[i] ?? 0);
+  }, 0);
+
+/** WCAG contrast of an element's text over what is painted under it: every background on its path, blended. */
+async function contrastOf(cell: Locator): Promise<number> {
+  const { color, backgrounds } = await cell.evaluate((element) => {
+    const chain: number[][] = [];
+    for (let node: Element | null = element; node !== null; node = node.parentElement)
+      chain.unshift((getComputedStyle(node).backgroundColor.match(/[\d.]+/g) ?? []).map(Number));
+    return { color: (getComputedStyle(element).color.match(/[\d.]+/g) ?? []).map(Number), backgrounds: chain };
+  });
+  const under = backgrounds.reduce<Rgba>(
+    (bottom, bg) => ((bg[3] ?? 1) > 0 ? blend(bg, bottom) : bottom),
+    [255, 255, 255],
+  );
+  const [hi = 0, lo = 0] = [luminance(blend(color, under)), luminance(under)].toSorted((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
 
 const BEFORE = `export async function deploy(env) {
   const dt = connect()
@@ -19,6 +66,7 @@ const AFTER = `export async function deploy(env) {
   // run the release on the build box
   await box.exec(\`./release \${env}\`)
   await box.exec("./smoke")
+  await box.exec("./notify --channel releases --message 'deploy finished on the build box, see the release notes for every change' END_OF_LONG_LINE")
 }
 `;
 
@@ -36,6 +84,13 @@ function repo(): string {
   writeFileSync(join(dir, "package.json"), '{"name":"site"}\n');
   git("add", "-A");
   git("commit", "-q", "-m", "init");
+  // An upstream two commits behind, so the summary has an ahead count to show (mockup 02: "main · 2 ahead").
+  execFileSync("git", ["clone", "-q", "--bare", dir, `${dir}.up`]);
+  git("remote", "add", "origin", `${dir}.up`);
+  git("fetch", "-q", "origin");
+  git("branch", "-q", "--set-upstream-to=origin/main", "main");
+  git("commit", "-q", "--allow-empty", "-m", "one");
+  git("commit", "-q", "--allow-empty", "-m", "two");
   writeFileSync(join(dir, "src/deploy.ts"), AFTER);
   writeFileSync(join(dir, "package.json"), '{"name":"site","private":true}\n');
   mkdirSync(join(dir, "docs"));
@@ -76,7 +131,7 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
   await expect(body).toContainText('dt.machines.get("build-box")', { timeout: 15_000 });
   await expect(pane).toContainText("vs HEAD");
   await expect(body.getByLabel("removed")).toHaveCount(1);
-  await expect(body.getByLabel("added")).toHaveCount(3);
+  await expect(body.getByLabel("added")).toHaveCount(4);
   await page.screenshot({ path: info.outputPath("changes-inline-1440.png") });
 
   await pane.getByRole("button", { name: "Split" }).click();
@@ -209,4 +264,42 @@ for (const width of [1440, 768]) {
       await page.mouse.up();
     });
   }
+}
+
+test("the summary shows how far the branch is ahead of its upstream (#3242)", async ({ page }) => {
+  const dir = repo();
+  setCoreDoc("doriterm.ui", { v: 1 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type(`cd '${dir}'`);
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Show inspector" }).click({ timeout: 15_000 });
+  await page.getByRole("tab", { name: "Changes" }).click();
+  await expect(page.locator('[data-slot="changes"]')).toContainText("main \u00b7 2 ahead", { timeout: 15_000 });
+});
+
+for (const scheme of ["dark", "light"] as const) {
+  test(`at 768 ${scheme} a long diff line scrolls into view and every row's text passes AA (#3242)`, async ({
+    page,
+  }) => {
+    const dir = repo();
+    await pinTheme(page, scheme);
+    setCoreDoc("herdr-app", doc({ folder: dir, path: "src/deploy.ts" }));
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.goto("/");
+    const body = page.getByRole("region", { name: "src/deploy.ts diff" }).locator('[data-slot="diff-body"]');
+    const end = body.getByText("END_OF_LONG_LINE", { exact: false });
+    await expect(end).toBeAttached({ timeout: 15_000 });
+    expect(await body.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    await body.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+    await expect(end).toBeInViewport();
+    const ratios = await Promise.all(
+      ["added", "removed"].map((kind) =>
+        contrastOf(body.getByLabel(kind).first().locator("xpath=following-sibling::span[1]")),
+      ),
+    );
+    for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
+  });
 }
