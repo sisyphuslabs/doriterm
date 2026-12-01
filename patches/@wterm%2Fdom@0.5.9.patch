@@ -1,5 +1,75 @@
+diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610486a4ef6 100644
+--- a/dist/gpu-renderer.js
++++ b/dist/gpu-renderer.js
+@@ -53,8 +53,20 @@ void main() {
+   vMisc = misc;
+   vSpan = w;
+ }`;
++/**
++ * How much light text on a dark ground is thinned. macOS draws the page's own text with -webkit-font-smoothing:
++ * antialiased (no stem dilation) while canvas text keeps the platform's dilation, so glyphs from the atlas came out
++ * about 20% heavier there (measured: ink of the same words, DOM against WebGL); 2.0 matched the stems. Elsewhere,
++ * iPadOS included (it reports MacIntel with touch points), page and canvas text already matched.
++ */
++const TEXT_GAMMA = typeof navigator !== "undefined" &&
++    navigator.platform.startsWith("Mac") &&
++    navigator.maxTouchPoints === 0
++    ? "2.0"
++    : "0.0";
+ const FRAGMENT = `#version 300 es
+ precision highp float;
++#define TEXT_GAMMA ${TEXT_GAMMA}
+ in vec2 vLocal;
+ in vec2 vUv;
+ flat in vec4 vBg;
+@@ -89,7 +101,12 @@ void main() {
+   } else {
+     vec4 t = texture(atlas, vUv);
+     if ((deco & ${DECO_COLOR_GLYPH}u) != 0u) c = vec4(mix(vBg.rgb, t.rgb / max(t.a, 0.001), t.a), 1.0);
+-    else c = mix(vBg, vFg, t.a);
++    else {
++      // Coverage blended linearly draws light text on a dark ground heavier than the browser's own text, which thins it
++      // with a contrast curve: thin it the same way, by how much lighter the text is than its ground.
++      float lift = max(0.0, dot(vFg.rgb - vBg.rgb, vec3(0.2126, 0.7152, 0.0722)));
++      c = mix(vBg, vFg, pow(t.a, 1.0 + TEXT_GAMMA * lift));
++    }
+   }
+   float py = vLocal.y * cellSize.y;
+   float thick = max(1.0, floor(cellSize.y / 16.0));
+@@ -183,8 +200,8 @@ class GlyphAtlas {
+         this.generation++;
+     }
+     /** Packed slot coordinate, with bit 31 set for color (emoji) glyphs. */
+-    slot(text, bold, italic, wide) {
+-        const key = `${bold ? "b" : ""}${italic ? "i" : ""}${wide ? "w" : ""}${text}`;
++    slot(text, bold, italic, wide, scale = 1) {
++        const key = `${bold ? "b" : ""}${italic ? "i" : ""}${wide ? "w" : ""}${scale === 1 ? "" : `s${scale}:`}${text}`;
+         const known = this.slots.get(key);
+         if (known !== undefined)
+             return known;
+@@ -203,7 +220,8 @@ class GlyphAtlas {
+         ctx.beginPath();
+         ctx.rect(x, y, this.slotW * span, this.slotH);
+         ctx.clip();
+-        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr}px ${this.font.family}`;
++        // A wide glyph takes the size the host gives it so its advance fits the two cells, as the DOM path's font-size em.
++        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr * scale}px ${this.font.family}`;
+         // Center the font box in the row the way CSS line-height does.
+         ctx.textBaseline = "alphabetic";
+         ctx.fillStyle = "#fff";
+@@ -515,7 +533,8 @@ export class GpuGrid {
+                 deco |= DECO_STRIKE;
+             let slot = 0;
+             if (!mask && text) {
+-                const packed = atlas.slot(text, (flags & FLAG_BOLD) !== 0, (flags & FLAG_ITALIC) !== 0, wide);
++                const scale = wide ? (this.wideGlyphScale?.(text) ?? 1) : 1;
++                const packed = atlas.slot(text, (flags & FLAG_BOLD) !== 0, (flags & FLAG_ITALIC) !== 0, wide, scale);
+                 slot = packed & 0x7fffffff;
+                 if (packed & 0x80000000)
+                     deco |= DECO_COLOR_GLYPH;
 diff --git a/dist/graphics-layer.js b/dist/graphics-layer.js
-index 118caa6f23aa3aec975f6303376e13a1263fb90b..33d9d40d1ef5dfefbcee93ba2f24f0ba6de925a1 100644
+index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8ab7d7fd45 100644
 --- a/dist/graphics-layer.js
 +++ b/dist/graphics-layer.js
 @@ -71,7 +71,9 @@ export class GraphicsLayer {
@@ -86,78 +156,8 @@ index 118caa6f23aa3aec975f6303376e13a1263fb90b..33d9d40d1ef5dfefbcee93ba2f24f0ba
          return true;
      }
      /** One reusable canvas for scaling and cropping; images paint one at a time. */
-diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610486a4ef6 100644
---- a/dist/gpu-renderer.js
-+++ b/dist/gpu-renderer.js
-@@ -53,8 +53,20 @@ void main() {
-   vMisc = misc;
-   vSpan = w;
- }`;
-+/**
-+ * How much light text on a dark ground is thinned. macOS draws the page's own text with -webkit-font-smoothing:
-+ * antialiased (no stem dilation) while canvas text keeps the platform's dilation, so glyphs from the atlas came out
-+ * about 20% heavier there (measured: ink of the same words, DOM against WebGL); 2.0 matched the stems. Elsewhere,
-+ * iPadOS included (it reports MacIntel with touch points), page and canvas text already matched.
-+ */
-+const TEXT_GAMMA = typeof navigator !== "undefined" &&
-+    navigator.platform.startsWith("Mac") &&
-+    navigator.maxTouchPoints === 0
-+    ? "2.0"
-+    : "0.0";
- const FRAGMENT = `#version 300 es
- precision highp float;
-+#define TEXT_GAMMA ${TEXT_GAMMA}
- in vec2 vLocal;
- in vec2 vUv;
- flat in vec4 vBg;
-@@ -89,7 +101,12 @@ void main() {
-   } else {
-     vec4 t = texture(atlas, vUv);
-     if ((deco & ${DECO_COLOR_GLYPH}u) != 0u) c = vec4(mix(vBg.rgb, t.rgb / max(t.a, 0.001), t.a), 1.0);
--    else c = mix(vBg, vFg, t.a);
-+    else {
-+      // Coverage blended linearly draws light text on a dark ground heavier than the browser's own text, which thins it
-+      // with a contrast curve: thin it the same way, by how much lighter the text is than its ground.
-+      float lift = max(0.0, dot(vFg.rgb - vBg.rgb, vec3(0.2126, 0.7152, 0.0722)));
-+      c = mix(vBg, vFg, pow(t.a, 1.0 + TEXT_GAMMA * lift));
-+    }
-   }
-   float py = vLocal.y * cellSize.y;
-   float thick = max(1.0, floor(cellSize.y / 16.0));
-@@ -183,8 +200,8 @@ class GlyphAtlas {
-         this.generation++;
-     }
-     /** Packed slot coordinate, with bit 31 set for color (emoji) glyphs. */
--    slot(text, bold, italic, wide) {
--        const key = `${bold ? "b" : ""}${italic ? "i" : ""}${wide ? "w" : ""}${text}`;
-+    slot(text, bold, italic, wide, scale = 1) {
-+        const key = `${bold ? "b" : ""}${italic ? "i" : ""}${wide ? "w" : ""}${scale === 1 ? "" : `s${scale}:`}${text}`;
-         const known = this.slots.get(key);
-         if (known !== undefined)
-             return known;
-@@ -203,7 +220,8 @@ class GlyphAtlas {
-         ctx.beginPath();
-         ctx.rect(x, y, this.slotW * span, this.slotH);
-         ctx.clip();
--        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr}px ${this.font.family}`;
-+        // A wide glyph takes the size the host gives it so its advance fits the two cells, as the DOM path's font-size em.
-+        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr * scale}px ${this.font.family}`;
-         // Center the font box in the row the way CSS line-height does.
-         ctx.textBaseline = "alphabetic";
-         ctx.fillStyle = "#fff";
-@@ -515,7 +533,8 @@ export class GpuGrid {
-                 deco |= DECO_STRIKE;
-             let slot = 0;
-             if (!mask && text) {
--                const packed = atlas.slot(text, (flags & FLAG_BOLD) !== 0, (flags & FLAG_ITALIC) !== 0, wide);
-+                const scale = wide ? (this.wideGlyphScale?.(text) ?? 1) : 1;
-+                const packed = atlas.slot(text, (flags & FLAG_BOLD) !== 0, (flags & FLAG_ITALIC) !== 0, wide, scale);
-                 slot = packed & 0x7fffffff;
-                 if (packed & 0x80000000)
-                     deco |= DECO_COLOR_GLYPH;
 diff --git a/dist/input.d.ts b/dist/input.d.ts
-index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..6ba17c257aac15dc7ecbdfc5f838beb0dda5353e 100644
+index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..f9054ef858f97c3f12130a833da7878a6f43bf92 100644
 --- a/dist/input.d.ts
 +++ b/dist/input.d.ts
 @@ -18,8 +18,10 @@ export declare class InputHandler {
@@ -181,7 +181,16 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..6ba17c257aac15dc7ecbdfc5f838beb0
          charWidth: number;
          rowHeight: number;
      } | null, prepareComposition?: () => void, onBinary?: (data: Uint8Array) => void, selectionActions?: {
-@@ -61,10 +63,19 @@ export declare class InputHandler {
+@@ -53,6 +55,8 @@ export declare class InputHandler {
+     } | undefined);
+     focus(): void;
+     syncInputPosition(): void;
++    /** What the rows above the grid amount to as last drawn; null to measure the first row at each placement. */
++    setLayoutKey(key: number | null): void;
+     destroy(): void;
+     private handleKeyDown;
+     private handleKeyUp;
+@@ -61,10 +65,19 @@ export declare class InputHandler {
      encodeKey(key: SyntheticKey): string | null;
      /** Send text the way a clipboard paste would. */
      sendPaste(text: string): void;
@@ -202,7 +211,7 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..6ba17c257aac15dc7ecbdfc5f838beb0
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4df2342cfa 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..3ef9b4b001e526d145b4eeeb804b524f9271b5b2 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,56 @@ const FIXED_KEYS = {
@@ -292,7 +301,22 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          // The first native deletion mirrors the Backspace already sent on keydown.
          this.suppressNextTouchDeleteInput = false;
          this.mouseButtons = 0;
-@@ -153,10 +220,14 @@ export class InputHandler {
+@@ -104,6 +171,14 @@ export class InputHandler {
+         this.touchPrimary =
+             element.ownerDocument.defaultView?.matchMedia?.("(pointer: coarse)")
+                 .matches ?? false;
++        // Where the grid's first row sits in the element's scrolled content, kept while what places it stays the same
++        // (doriterm #3180): a scroll never moves it, so the field is placed at each render without reading layout.
++        this.layoutKey = null;
++        this.placedBase = null;
++        this.placementResize = new ResizeObserver(() => {
++            this.placedBase = null;
++        });
++        this.placementResize.observe(element);
+         this.textarea = document.createElement("textarea");
+         this.textarea.setAttribute("autocapitalize", "off");
+         this.textarea.setAttribute("autocomplete", "off");
+@@ -153,10 +228,14 @@ export class InputHandler {
              this.positionTextarea();
              this.element.classList.add("focused");
              if (this.getBridge()?.focusEvents?.())
@@ -308,7 +332,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
              this.focused = false;
              this.composing = false;
              this.recentCompositionCommit = null;
-@@ -169,7 +240,7 @@ export class InputHandler {
+@@ -169,7 +248,7 @@ export class InputHandler {
              this.pressedModifiers.clear();
              this.deliveredKeys.clear();
              if (this.getBridge()?.focusEvents?.())
@@ -317,7 +341,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          };
          this._onMouseDown = (event) => {
              this.tabExitArmed = false;
-@@ -224,11 +295,14 @@ export class InputHandler {
+@@ -224,11 +303,23 @@ export class InputHandler {
          this.textarea.focus({ preventScroll: true });
      }
      syncInputPosition() {
@@ -325,15 +349,24 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
 +        if (this.composing || this.touchPrimary || this.localPreedit !== "")
              this.positionTextarea();
      }
++    /**
++     * What the rows above the grid amount to, as the renderer last drew them (doriterm #3180): while it and the grid's
++     * rows and cells stay the same, the first row has not moved in the scrolled content. Null when it cannot say (rows
++     * of different heights), and the first row is measured at each placement.
++     */
++    setLayoutKey(key) {
++        this.layoutKey = key;
++    }
      destroy() {
 +        // A syllable still being typed belongs to this terminal: it is sent before the field goes.
 +        this.commitLocalPreedit();
++        this.placementResize.disconnect();
          this.accessibility.destroy();
 +        this.sentMeasure?.remove();
          this.textarea.removeEventListener("keydown", this._onKeyDown);
          this.textarea.removeEventListener("keyup", this._onKeyUp);
          this.textarea.removeEventListener("paste", this._onPaste);
-@@ -253,13 +327,46 @@ export class InputHandler {
+@@ -253,13 +344,46 @@ export class InputHandler {
          if (physicalModifier) {
              this.pressedModifiers.add(e.code);
          }
@@ -382,7 +415,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          const bridge = this.getBridge();
          const kittyFlags = bridge?.kittyKeyboardFlags?.() ?? 0;
          const kittyOwnsModifier = physicalModifier && Boolean(kittyFlags & KITTY_REPORT_ALL);
-@@ -320,8 +427,12 @@ export class InputHandler {
+@@ -320,8 +444,12 @@ export class InputHandler {
              this.selectionActions.clearSelection();
              return;
          }
@@ -396,7 +429,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
              !e.altKey &&
              e.key.toLowerCase() === "c") {
              const sel = window.getSelection();
-@@ -345,6 +456,9 @@ export class InputHandler {
+@@ -345,6 +473,9 @@ export class InputHandler {
              this.suppressedKeyUps.add(keyId);
              if (e.key === "Backspace") {
                  e.preventDefault();
@@ -406,7 +439,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
                  this.selectionActions?.clearSelection();
                  this.onData("\x15");
              }
-@@ -371,6 +485,8 @@ export class InputHandler {
+@@ -371,6 +502,8 @@ export class InputHandler {
          if (kittyFlags !== 0) {
              const seq = encodeKittyKey(e, kittyFlags, e.repeat ? "repeat" : "press", this.pressedModifiers, bridge?.cursorKeysApp?.() ?? false);
              if (seq) {
@@ -415,7 +448,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
                  if (!physicalModifier)
                      this.selectionActions?.clearSelection();
                  if (nativeTouchDelete)
-@@ -385,6 +501,7 @@ export class InputHandler {
+@@ -385,6 +518,7 @@ export class InputHandler {
          }
          const seq = this.keyToSequence(e);
          if (seq) {
@@ -423,7 +456,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
              this.selectionActions?.clearSelection();
              if (nativeTouchDelete)
                  this.suppressNextTouchDeleteInput = true;
-@@ -395,6 +512,9 @@ export class InputHandler {
+@@ -395,6 +529,9 @@ export class InputHandler {
          }
      }
      handleKeyUp(e) {
@@ -433,7 +466,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          const keyId = e.code || e.key;
          this.pressedModifiers.delete(e.code);
          const delivered = this.deliveredKeys.delete(keyId);
-@@ -421,6 +541,9 @@ export class InputHandler {
+@@ -421,6 +558,9 @@ export class InputHandler {
          this.recentCompositionCommit = null;
          this.suppressNextTouchDeleteInput = false;
          const text = e.clipboardData?.getData("text");
@@ -443,7 +476,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          // Some mobile browsers leave clipboardData empty but insert the paste
          // into the textarea. Let that input event carry the text instead.
          if (!text)
-@@ -462,6 +585,8 @@ export class InputHandler {
+@@ -462,6 +602,8 @@ export class InputHandler {
      }
      handleCompositionStart() {
          this.tabExitArmed = false;
@@ -452,7 +485,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          this.prepareComposition();
          this.composing = true;
          this.recentCompositionCommit = null;
-@@ -472,11 +597,22 @@ export class InputHandler {
+@@ -472,11 +614,22 @@ export class InputHandler {
          this.positionTextarea();
          const s = this.textarea.style;
          s.opacity = "1";
@@ -478,7 +511,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          this.composing = false;
          this.hideComposition();
          this.resetInputValue();
-@@ -485,9 +621,58 @@ export class InputHandler {
+@@ -485,9 +638,58 @@ export class InputHandler {
              this.onData(e.data);
          }
      }
@@ -538,7 +571,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          s.opacity = this.touchPrimary ? "1" : "0";
          s.width = this.touchPrimary ? "var(--term-cell-width, 1ch)" : "1px";
          s.height = this.touchPrimary ? "var(--term-row-height)" : "1px";
-@@ -502,8 +687,8 @@ export class InputHandler {
+@@ -502,8 +704,8 @@ export class InputHandler {
          if (!bridge || !cellSize || !firstRow || !bridge.getCursor) {
              this.textarea.style.left = "0px";
              this.textarea.style.top = "0px";
@@ -549,12 +582,38 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -519,22 +704,151 @@ export class InputHandler {
+@@ -514,28 +716,174 @@ export class InputHandler {
+         const cursor = bridge.getCursor();
+         const col = Math.max(0, Math.min(cursor.col, bridge.getCols() - 1));
+         const row = Math.max(0, Math.min(cursor.row, bridge.getRows() - 1));
+-        const hostRect = this.element.getBoundingClientRect();
+-        const rowRect = firstRow.getBoundingClientRect();
++        let base = this.placedBase;
++        if (this.layoutKey === null ||
++            base === null ||
++            base.key !== this.layoutKey ||
++            base.row !== firstRow ||
++            base.charWidth !== charWidth ||
++            base.rowHeight !== rowHeight) {
++            const hostRect = this.element.getBoundingClientRect();
++            const rowRect = firstRow.getBoundingClientRect();
++            base = {
++                key: this.layoutKey,
++                row: firstRow,
++                charWidth,
++                rowHeight,
++                left: rowRect.left - hostRect.left - this.element.clientLeft + this.element.scrollLeft,
++                top: rowRect.top - hostRect.top - this.element.clientTop + this.element.scrollTop,
++            };
++            this.placedBase = base;
++        }
          const s = this.textarea.style;
-         s.left = `${rowRect.left - hostRect.left - this.element.clientLeft + this.element.scrollLeft + col * charWidth}px`;
-         s.top = `${rowRect.top - hostRect.top - this.element.clientTop + this.element.scrollTop + row * rowHeight}px`;
+-        s.left = `${rowRect.left - hostRect.left - this.element.clientLeft + this.element.scrollLeft + col * charWidth}px`;
+-        s.top = `${rowRect.top - hostRect.top - this.element.clientTop + this.element.scrollTop + row * rowHeight}px`;
 -        if (this.composing) {
 -            s.width = `${Math.min((bridge.getCols() - col) * charWidth, Math.max(charWidth, this.compositionWidth))}px`;
++        s.left = `${base.left + col * charWidth}px`;
++        s.top = `${base.top + row * rowHeight}px`;
 +        if (this.composing || this.localPreedit !== "") {
 +            // The syllable being typed is drawn by the host's preedit overlay at the cells' own metrics; the field only
 +            // holds the text for the input method, painting none of it. A touch screen keeps the field's font at iOS's
@@ -615,8 +674,8 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
 -            ? Math.max(charWidth, this.textarea.scrollWidth + charWidth)
 -            : charWidth;
 +        this.compositionCols = this.compositionCells();
-+        this.positionTextarea();
-+    }
+         this.positionTextarea();
+     }
 +    compositionCells() {
 +        const value = this.textarea.value;
 +        if (!value)
@@ -703,15 +762,16 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
 +        s.caretColor = "transparent";
 +        // A syllable takes two cells; one more is left for the caret.
 +        this.compositionCols = 3;
-         this.positionTextarea();
++        this.positionTextarea();
 +        this.notifyPreedit();
 +    }
 +    notifyPreedit() {
 +        this.preeditListener?.(this.localPreedit);
-     }
++    }
      resetInputValue() {
          this.textarea.value = this.touchPrimary ? TOUCH_INPUT_PLACEHOLDER : "";
-@@ -556,6 +870,18 @@ export class InputHandler {
+         if (this.touchPrimary)
+@@ -556,6 +904,18 @@ export class InputHandler {
      }
      handleInput(event) {
          this.tabExitArmed = false;
@@ -730,7 +790,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          if (this.composing) {
              this.sizeComposition();
              return;
-@@ -565,6 +891,36 @@ export class InputHandler {
+@@ -565,6 +925,36 @@ export class InputHandler {
          const value = this.touchPrimary && rawValue.startsWith(TOUCH_INPUT_PLACEHOLDER)
              ? rawValue.slice(TOUCH_INPUT_PLACEHOLDER.length)
              : rawValue;
@@ -767,7 +827,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
          this.resetInputValue();
          const recent = this.recentCompositionCommit;
          this.recentCompositionCommit = null;
-@@ -821,7 +1177,7 @@ export class InputHandler {
+@@ -821,7 +1211,7 @@ export class InputHandler {
                  return other;
          }
          if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -776,7 +836,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..608f8812d479cb7cbbe26bd263901f4d
              if (control !== null)
                  return control;
              if (e.key === "Backspace")
-@@ -855,6 +1211,24 @@ export class InputHandler {
+@@ -855,6 +1245,24 @@ export class InputHandler {
          return null;
      }
  }
@@ -1111,7 +1171,7 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..3a01ecad025122dda73777de9027676f
      setOutputAnnouncements(enabled: boolean): void;
      /** Expose this terminal to in-page agents through WebMCP, or withdraw it. */
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b1e12580f 100644
+index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..a8dd147c3faaa4be886c867d3017ec22318be1fa 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,6 +13,8 @@ import { registerWebMCPTerminal, } from "./webmcp.js";
@@ -1495,7 +1555,16 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1343,8 +1504,7 @@ export class WTerm {
+@@ -1304,6 +1465,8 @@ export class WTerm {
+             !this._canRender() ||
+             this._synchronizedOutputState === "held")
+             return;
++        // The rows above the grid take a row's height each unless an image flows among them (doriterm #3180).
++        this.input?.setLayoutKey(this.renderer.hasImageFlow ? null : this.renderer._renderedScrollbackCount);
+         this.input?.syncInputPosition();
+         if (this._searchReveal) {
+             this._searchReveal = false;
+@@ -1343,8 +1506,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -1505,7 +1574,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
              }
              catch (error) {
                  if (!hasError) {
-@@ -1576,14 +1736,16 @@ export class WTerm {
+@@ -1576,14 +1738,16 @@ export class WTerm {
          const height = this._visibleContentHeight(contentHeight);
          const newCols = Math.max(1, Math.floor(containerRect.width / charWidth));
          const newRows = Math.max(1, Math.floor(height / rowHeight));
@@ -1525,7 +1594,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..e09a8e43ddac2b67762648c4d5dfd16b
      }
      destroy() {
          this._destroyed = true;
-@@ -1604,6 +1766,8 @@ export class WTerm {
+@@ -1604,6 +1768,8 @@ export class WTerm {
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
          this.element.removeEventListener("mousedown", this._onTextNeeded, true);
