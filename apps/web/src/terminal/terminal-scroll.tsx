@@ -124,18 +124,33 @@ export interface ScrollState {
   readonly unread: boolean;
 }
 
-/** One frame per change at most: output can arrive many times a frame. */
+/**
+ * Runs `run` once the next frame has painted, and returns its cancel. A read there finds the page laid out: read in the
+ * frame itself, right after the terminal wrote its rows, it laid the page out again for every frame of a scroll (#3180).
+ */
+function afterNextPaint(run: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(run, 0);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+}
+
+/** One read per frame at most, after it paints: output can arrive many times a frame. */
 function createStore() {
   let state: ScrollState = { view: null, unread: false };
   const listeners = new Set<() => void>();
-  let frame = 0;
+  let booked: (() => void) | null = null;
   let wroteSince = false;
   const publish = (next: ScrollState): void => {
     state = next;
     for (const listener of listeners) listener();
   };
   const measure = (wt: WTerm): void => {
-    frame = 0;
+    booked = null;
     const view = readView(wt);
     const away = view !== null && !view.alt && awayFromBottom(view.box);
     const unread = away && (state.unread || wroteSince);
@@ -143,18 +158,18 @@ function createStore() {
     publish({ view, unread });
   };
   const read = (wt: WTerm): void => {
-    if (frame === 0) frame = requestAnimationFrame(() => measure(wt));
+    booked ??= afterNextPaint(() => measure(wt));
   };
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
-        if (listeners.size > 0 || frame === 0) return;
+        if (listeners.size > 0 || booked === null) return;
         // Nobody is left to draw the read that was booked. The readers come and go with the terminal (a retry mounts
         // a new one under the same view), so the next read books its own frame.
-        cancelAnimationFrame(frame);
-        frame = 0;
+        booked();
+        booked = null;
       };
     },
     snapshot: () => state,

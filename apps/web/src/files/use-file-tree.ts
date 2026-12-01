@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { GitMarks } from "@doriface/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { emptyTree, toggled, type TreeState, withFolder } from "./file-tree.ts";
+import { emptyTree, followExpanded, toggled, type TreeState, withFolder } from "./file-tree.ts";
 import { readFolder, readMarks } from "./read-folder.ts";
 
 const join = (root: string, path: string): string =>
@@ -67,6 +67,18 @@ export function useFileTree(
     // The saved folders seed a fresh tree only; later toggles are this tree's own, so they are not a dependency.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, root, on, load]);
+
+  // An agent or another device changes `expanded` in the space's inspector state (dt.files.expand / collapse): the tree
+  // on screen opens and closes what changed since the last value. Only the change is applied, so the person's own toggle,
+  // which this tree already shows when its write comes back, changes nothing.
+  const followed = useRef(expanded);
+  useEffect(() => {
+    const change = followExpanded(current.current, followed.current, expanded);
+    followed.current = expanded;
+    if (change === null) return;
+    setState(change.state);
+    for (const path of change.unread) load(path);
+  }, [expanded, load]);
 
   const toggle = useCallback(
     (path: string) => {

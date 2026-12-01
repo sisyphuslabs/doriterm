@@ -160,8 +160,25 @@ function multi(): Step {
   };
 }
 
+/**
+ * A line as Codex's TUI draws it in a narrow terminal: a row longer than the terminal goes on under its label (the
+ * column after `N. `) rather than being cut, so its key stays on screen.
+ */
+const wrapped = (line: string): string[] => {
+  const under = /^\s*(?:›\s+)?\d+\. /.exec(line)?.[0].length ?? line.length - line.trimStart().length;
+  const out: string[] = [];
+  let rest = line;
+  while (rest.length > width()) {
+    const space = rest.lastIndexOf(" ", width());
+    const at = space > under ? space : width();
+    out.push(rest.slice(0, at));
+    rest = " ".repeat(under) + rest.slice(at).trimStart();
+  }
+  return [...out, rest];
+};
+
 function codex(): Step {
-  const asked = CODEX_PROMPT_SCREEN.split("\n");
+  const asked = CODEX_PROMPT_SCREEN.split("\n").flatMap(wrapped);
   report("state=working:app=codex");
   draw(asked);
   report("state=blocked:kind=permission:app=codex");

@@ -75,3 +75,24 @@ export function toggled(state: TreeState, path: string): TreeState {
     ? { ...state, open }
     : { open, folders: new Map(state.folders).set(path, { phase: "reading" }) };
 }
+
+/**
+ * The tree after `expanded` went from `before` to `after` (another device or an agent changed it): folders added are
+ * opened, folders removed are closed, and nothing else moves; null when the tree already shows the change. `unread`
+ * are the opened folders still to be read.
+ */
+export function followExpanded(
+  state: TreeState,
+  before: readonly string[],
+  after: readonly string[],
+): { readonly state: TreeState; readonly unread: readonly string[] } | null {
+  const was = new Set(before);
+  const now = new Set(after);
+  const opened = after.filter((path) => !was.has(path) && !state.open.has(path));
+  const closed = before.filter((path) => !now.has(path) && state.open.has(path));
+  if (opened.length === 0 && closed.length === 0) return null;
+  return {
+    state: [...opened, ...closed].reduce(toggled, state),
+    unread: opened.filter((path) => !state.folders.has(path)),
+  };
+}

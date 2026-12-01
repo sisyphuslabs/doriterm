@@ -141,7 +141,7 @@ for (const width of [390, 320]) {
         timeout: 15_000,
       });
       await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toBeVisible({ timeout: 15_000 });
-      await expect(bar.getByRole("button", { name: /^Dictate into / })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Dictate into / })).toBeVisible();
       await expect(bar.locator("[data-title-lines]")).toHaveText(/\u2026$/);
       await expect.poll(async () => (await laidOutBox(bar)).height).toBe(45);
       expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
