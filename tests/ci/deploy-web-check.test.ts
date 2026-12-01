@@ -23,7 +23,10 @@ test("production waits only for CI's Check job: its success passes, anything els
 });
 
 /** An Io on a virtual clock: sleep advances it, and each fetch answers from the scripted Actions API. */
-function virtual(answer: (url: string, clock: number) => unknown): { io: Io; urls: string[]; clock: () => number } {
+function virtual(
+  answer: (url: string, clock: number) => unknown,
+  raw: (url: string) => Response | undefined = () => undefined,
+): { io: Io; urls: string[]; clock: () => number } {
   let clock = 0;
   const urls: string[] = [];
   const io: Io = {
@@ -33,7 +36,7 @@ function virtual(answer: (url: string, clock: number) => unknown): { io: Io; url
     },
     fetch: async (url) => {
       urls.push(url);
-      return Response.json(answer(url, clock));
+      return raw(url) ?? Response.json(answer(url, clock));
     },
   };
   return { io, urls, clock: () => clock };
@@ -91,24 +94,51 @@ test("an Actions API error fails the check job instead of passing or skipping si
   expect(waitForCheck(io, { repository: "o/r", token: "t", runId: "77", sha: HEAD }, wait)).rejects.toThrow("403");
 });
 
-/** An Io whose every fetch answers with one status and body. */
-const answering = (status: number, body: string): Io => ({
-  now: () => 0,
-  sleep: async () => {},
-  fetch: async () => new Response(body, { status }),
-});
+const NEWER = "3333333333333333333333333333333333333333";
+/** dev's head is `head` (status and body as given); the head's CI run has a Check in `headCheck`'s state. */
+function devAt(
+  head: { status: number; body: string } | Error,
+  headCheck: ReturnType<typeof job> | Error = job("in_progress"),
+) {
+  return virtual(
+    (url) => {
+      if (url.endsWith("/commits/dev")) {
+        if (head instanceof Error) throw head;
+        return undefined;
+      }
+      if (headCheck instanceof Error) throw headCheck;
+      return url.includes("/workflows/ci.yml/runs?")
+        ? { workflow_runs: [{ id: 92, status: "in_progress", conclusion: null }] }
+        : { jobs: [headCheck] };
+    },
+    (url) =>
+      url.endsWith("/commits/dev") && !(head instanceof Error)
+        ? new Response(head.body, { status: head.status })
+        : undefined,
+  );
+}
 // #3296: production's group keeps one waiting job, the last to arrive; an older commit's run arriving late must not
-// replace the newest one's, so a candidate that is no longer dev's head steps aside.
-test("a passed candidate deploys only while it is dev's head; an unreadable head lets it go ahead", async () => {
+// replace the newest one's, so a candidate that is no longer dev's head steps aside, unless the head's Check failed.
+test("a passed candidate steps aside for a newer dev head whose Check is pending or passed, and only then", async () => {
   const target = { repository: "o/r", token: "t", runId: "77", sha: HEAD };
   const pass = { kind: "pass", reason: "CI's Check job passed" } as const;
-  expect((await headVerdict(answering(200, HEAD), target, pass)).kind).toBe("pass");
-  const newer = await headVerdict(answering(200, "3333333333333333333333333333333333333333"), target, pass);
-  expect(newer.kind).toBe("fail");
-  expect(newer.reason).toContain("dev's head is now 3333");
-  expect((await headVerdict(answering(502, "bad gateway"), target, pass)).kind).toBe("pass");
-  const failing: Io = { now: () => 0, sleep: async () => {}, fetch: async () => Promise.reject(new Error("down")) };
-  expect((await headVerdict(failing, target, pass)).kind).toBe("pass");
+  const verdict = async (...args: Parameters<typeof devAt>) => {
+    const { io, urls } = devAt(...args);
+    return { kind: (await headVerdict(io, target, pass)).kind, urls };
+  };
+  const pending = await verdict({ status: 200, body: NEWER });
+  expect(pending.kind).toBe("fail");
+  expect(pending.urls[0]).toBe("https://api.github.com/repos/o/r/commits/dev");
+  expect(pending.urls[1]).toContain(`head_sha=${NEWER}&event=push`);
+  expect((await verdict({ status: 200, body: NEWER }, job("completed", "success"))).kind).toBe("fail");
+  // The newer head's Check failed: this commit is the newest that passed, so it deploys.
+  expect((await verdict({ status: 200, body: NEWER }, job("completed", "failure"))).kind).toBe("pass");
+  expect((await verdict({ status: 200, body: HEAD })).kind).toBe("pass");
+  // Anything unreadable lets the candidate go ahead: an error, a non-SHA body, the head's CI.
+  expect((await verdict({ status: 502, body: NEWER })).kind).toBe("pass");
+  expect((await verdict({ status: 200, body: "<html>" })).kind).toBe("pass");
+  expect((await verdict(new Error("down"))).kind).toBe("pass");
+  expect((await verdict({ status: 200, body: NEWER }, new Error("down"))).kind).toBe("pass");
   const red = { kind: "fail", reason: "CI's Check job ended failure" } as const;
-  expect(await headVerdict(answering(200, HEAD), target, red)).toEqual(red);
+  expect(await headVerdict(devAt({ status: 200, body: HEAD }).io, target, red)).toEqual(red);
 });
