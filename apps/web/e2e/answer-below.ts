@@ -118,7 +118,7 @@ export async function expectBelowOutput(page: Page, address: string, shown: Loca
  * every row laid out inside the card's visible box (it grows before it scrolls).
  */
 export async function expectP4Card(shown: Locator, question: RegExp, options: readonly string[]): Promise<void> {
-  await expect(shown.getByText("Needs you", { exact: true })).toBeVisible();
+  await expect(shown.locator("[data-slot=badge]")).toHaveText(/Needs you/);
   await expect(shown.getByRole("heading", { name: question })).toBeVisible();
   const box = await boxOf(shown);
   const rows = options.map((id) => shown.locator(`[data-option="${id}"]`));

@@ -289,6 +289,10 @@ function Answers({
                   <span className="block text-xs font-normal opacity-75">{option.detail}</span>
                 )}
               </span>
+              {/* The agent's own key for the row where it is not the row's number (Codex's y, p), for a keyboard (#895). */}
+              {option.keys[0] === undefined || option.keys[0] === option.id ? null : (
+                <Kbd keys={[option.keys[0]]} className={chip} />
+              )}
             </Button>
           ),
         )}
