@@ -114,8 +114,7 @@ export default defineConfig({
     target: "es2023",
     rolldownOptions: {
       output: {
-        chunkFileNames: (chunk) =>
-          isCodeChunk(chunk.facadeModuleId) ? `${CODE_CHUNKS}/[name]-[hash].js` : "assets/[name]-[hash].js",
+        chunkFileNames: (chunk) => (isCodeChunk(chunk) ? `${CODE_CHUNKS}/[name]-[hash].js` : "assets/[name]-[hash].js"),
       },
     },
   },

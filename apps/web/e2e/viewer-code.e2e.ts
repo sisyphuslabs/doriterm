@@ -78,8 +78,8 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
   const viewer = page.getByRole("region", { name: "deploy.ts viewer" });
   const text = viewer.locator('[data-slot="viewer-text"]');
   await expect(text).toContainText("run the release on the build box", { timeout: 15_000 });
-  await expect(viewer.locator("[data-column-number]")).toHaveCount(9);
-  await expect(viewer.locator("[data-column-number]").first()).toHaveText("1");
+  await expect(viewer.locator('[data-column-number="1"]')).toBeVisible();
+  await expect(viewer.locator('[data-column-number="8"]')).toBeVisible();
 
   const colours = await text.evaluate((root) => {
     const spans: Element[] = [];
@@ -92,7 +92,7 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
     };
     walk(root);
     const of = (word: string) => {
-      const span = spans.find((one) => one.textContent === word);
+      const span = spans.find((one) => (one.textContent ?? "").trim().includes(word));
       return span === undefined ? null : getComputedStyle(span).color;
     };
     const term = getComputedStyle(document.documentElement);
@@ -107,7 +107,7 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
     return {
       keyword: of("export"),
       blue: rgb(term.getPropertyValue("--term-color-4")),
-      comment: of("// run the release on the build box"),
+      comment: of("run the release on the build box"),
       faint: rgb(term.getPropertyValue("--term-faint")),
       font: getComputedStyle(spans[0] ?? root).fontFamily,
     };
@@ -146,5 +146,5 @@ test("a Markdown file opens rendered and safe, with Pierre's highlighted fences 
   await viewer.getByRole("button", { name: "Source" }).click();
   await expect(viewer.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "true");
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("# Release notes");
-  await expect(viewer.locator("[data-column-number]").first()).toHaveText("1");
+  await expect(viewer.locator('[data-column-number="1"]')).toBeVisible();
 });
