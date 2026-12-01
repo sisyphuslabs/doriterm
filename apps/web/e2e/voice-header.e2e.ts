@@ -37,8 +37,8 @@ for (const width of [390, 320]) {
     const bar = header(page);
     // One line at 390; at 320 the mic may push #207's second row to wrap, and the header grows instead of hiding it (#207).
     const held = await laidOutBox(bar);
-    if (width === 390) expect(held.height).toBeCloseTo(56, 0);
-    else expect(held.height).toBeGreaterThanOrEqual(56 - 0.5);
+    if (width === 390) expect(held.height).toBeCloseTo(60, 0);
+    else expect(held.height).toBeGreaterThanOrEqual(60 - 0.5);
     // Its rows never spill; the header's own scrollHeight is not compared, as in #207's check: the buttons' 44 px hit
     // areas reach past it by design, and nothing there is cut.
     const spills = await bar.evaluate((el) =>

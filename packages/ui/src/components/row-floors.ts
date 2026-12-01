@@ -86,7 +86,10 @@ function contentWidth(row: HTMLElement, style: CSSStyleDeclaration): number {
 
 /** The width the row has for its parts: its content box minus everything else in it and the gaps between. */
 function room(row: HTMLElement, style: CSSStyleDeclaration, content: number, parts: ReadonlySet<Element>): number {
-  const children = [...row.children];
+  const children = [...row.children].filter((child) => {
+    const position = getComputedStyle(child).position;
+    return position !== "absolute" && position !== "fixed";
+  });
   const others = children
     .filter((child) => !parts.has(child))
     .reduce((sum, child) => {

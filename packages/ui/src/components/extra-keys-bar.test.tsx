@@ -46,6 +46,38 @@ describe("the keys bar without a keys prop", () => {
   });
 });
 
+/** The bar's markup from its pinned group on. */
+const pinned = (markup: string): string => markup.slice(markup.indexOf('aria-label="Actions"'));
+
+describe("the input card's toggle (#3359)", () => {
+  const esc = { id: "esc", label: "esc", name: "Escape" };
+
+  test("stays pinned in Actions before the mic and the keyboard when onInputBox is provided", () => {
+    const markup = renderToStaticMarkup(
+      <ExtraKeysBar
+        keys={[esc]}
+        onInputBox={() => undefined}
+        inputBox
+        mic={<button type="button" aria-label="Dictate" />}
+      />,
+    );
+    expect([...pinned(markup).matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1])).toEqual([
+      "Actions",
+      "Type in a field",
+      "Dictate",
+      "Hide keyboard",
+    ]);
+    expect(markup).toContain('aria-label="Type in a field" aria-pressed="true"');
+  });
+
+  test("omits Type in a field when onInputBox is not provided", () => {
+    const markup = renderToStaticMarkup(
+      <ExtraKeysBar keys={[esc]} mic={<button type="button" aria-label="Dictate" />} />,
+    );
+    expect(markup).not.toContain('aria-label="Type in a field"');
+  });
+});
+
 /** The pointers whose pointerdown on the keyboard button start a press, as `onPressStart` hears them. */
 function pressStarts(...pointers: readonly { button: number; isPrimary: boolean; pointerId: number }[]) {
   const started: string[] = [];

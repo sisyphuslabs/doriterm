@@ -57,16 +57,8 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
       expect(name(card(status))).toContain("text-foreground");
   });
 
-  test("the name alone on the first line, full width; space, machine and age under it; then what it said", () => {
-    const markup = card("working", { machine: "build-box", pinned: true });
-    const lines = /data-card-lines[^>]*>([\s\S]*)$/.exec(markup)?.[1] ?? "";
-    const first = lines.slice(0, lines.indexOf("data-card-meta"));
-    expect(first).toContain('title="deploy"');
-    expect(first).not.toContain("data-card-where");
-    expect(first).not.toContain("<time");
-    expect(name(markup)).toContain("flex-1");
-    expect(name(markup)).not.toMatch(/max-w-/);
-    expect(lines.slice(lines.indexOf("data-card-meta"))).toMatch(/data-card-where[\s\S]*Pinned[\s\S]*<time/);
+  test("separate lines: name and age on line 1, what it said on line 2, space and machine on the bottom row", () => {
+    const markup = card("working", { machine: "build-box" });
     // Space and machine are each their own part with its own tooltip, so each keeps a share of the line (#3078).
     expect(markup).toMatch(/data-card-where="true" data-floor="detail" title="website"/);
     expect(markup).toMatch(/data-card-where="true" data-floor="machine" title="build-box"/);
@@ -75,7 +67,7 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
     expect(classOf(markup, "data-card-said")).toContain("line-clamp-2");
   });
 
-  test("with nothing said the space is drawn once, under the name, and an age under a minute reads now", () => {
+  test("with nothing said the space is drawn once on the bottom where row, and an age under a minute reads now", () => {
     const markup = card("idle", { detail: "website", age: "<1m" });
     expect(textOf(markup, "data-card-said")).toBeNull();
     expect(textOf(markup, "data-card-where")).toBe("website");
@@ -85,6 +77,14 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
   test("the tile carries the agent's mark, and a prompt glyph for an agent with none", () => {
     expect(card("working", { kind: "claude" })).toMatch(/data-card-tile[\s\S]*aria-label="Claude"/);
     expect(card("working")).toContain("&gt;_");
+  });
+
+  test("footRoom reserves trailing clearance on the bottom where row for the sub-agent fold", () => {
+    const markup = renderToStaticMarkup(
+      <AgentCard agent={agent("idle", { detail: "website", machine: "box" })} footRoom />,
+    );
+    expect(markup).toContain("data-card-location");
+    expect(classOf(markup, "data-card-location")).toContain("pr-[7.5rem]");
   });
 
   test("a sub-agent keeps the tree gutter left of its row, capped at the phone's two levels", () => {

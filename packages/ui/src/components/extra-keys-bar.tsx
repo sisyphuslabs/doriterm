@@ -41,7 +41,7 @@ export interface ExtraKeysBarProps {
   readonly onReturn?: () => void;
   /** The input card is open; its toggle reads pressed. */
   readonly inputBox?: boolean;
-  /** The input card's toggle, the first of the two pinned buttons. Unset where there is no card to open. */
+  /** The input card's toggle, pinned first in Actions before the optional mic and keyboard button. Unset where there is no card to open. */
   readonly onInputBox?: () => void;
   readonly ref?: Ref<HTMLDivElement>;
   readonly onHideKeyboard?: () => void;

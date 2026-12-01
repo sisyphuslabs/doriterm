@@ -66,7 +66,7 @@ for (const { name, width, height, inset } of [
       expect(screen.height - (await rows(page)) * row.height).toBeLessThan(row.height + 8);
       // The header keeps its one height, the photo's two lines (#3197); the tabs chip is in it only on a phone on its side
       // (#2879).
-      expect(header.height).toBe(56);
+      expect(header.height).toBe(60);
       const chip = page
         .getByRole("banner")
         .locator("[data-phone-tabs]")
@@ -150,7 +150,7 @@ for (const width of [390, 320]) {
       await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toBeHidden();
       await expect(page.getByRole("button", { name: /^Dictate into / })).toBeVisible();
       await expect(bar.locator("[data-title-lines]")).toHaveText(/\u2026$/);
-      await expect.poll(async () => (await laidOutBox(bar)).height).toBe(56);
+      await expect.poll(async () => (await laidOutBox(bar)).height).toBe(60);
       expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
       await expect(bar.locator("[data-phone-tabs]").getByRole("button", { name: /^Switch tab, / })).toHaveCount(0);

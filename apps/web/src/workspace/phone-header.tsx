@@ -89,7 +89,7 @@ export function PhoneHeader({
     <header
       data-titlebar
       data-phone-top
-      className="group/header flex min-h-14 shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[env(safe-area-inset-top)] pr-1.5 pl-[var(--titlebar-inset-start,0.375rem)]"
+      className="group/header flex min-h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[calc(var(--safe-top)+0.25rem)] pr-1.5 pb-2 pl-[var(--titlebar-inset-start,0.375rem)]"
     >
       <Button
         variant="ghost"
@@ -105,13 +105,13 @@ export function PhoneHeader({
       {kind === null ? null : (
         <span
           data-agent-badge
-          className="flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-selected px-1.5 font-mono text-xs text-muted-foreground"
+          className="mr-1.5 flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-selected px-1.5 font-mono text-xs text-muted-foreground"
         >
           {agentShort(kind)}
         </span>
       )}
       <StatusIndicator status={agentStatus(terminal)} className="sr-only" />
-      <div className="flex min-w-0 flex-1 flex-col justify-center py-1">
+      <div className="mr-1 flex min-w-0 flex-1 flex-col justify-center gap-0.5 py-0.5">
         {/* The title names the screen in one line, ending in an ellipsis; whole in its tooltip and accessible name. */}
         <h1
           ref={heading}
