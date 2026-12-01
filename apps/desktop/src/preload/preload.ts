@@ -68,6 +68,12 @@ const browser: BrowserBridge = {
   hide: async (id) => void (await ipcRenderer.invoke(BrowserChannel.hide, id)),
   close: async (id) => void (await ipcRenderer.invoke(BrowserChannel.close, id)),
   command: async (id, command) => void (await ipcRenderer.invoke(BrowserChannel.command, id, command)),
+  grant: async (id, key) => {
+    const port: unknown = Reflect.get(Object(await ipcRenderer.invoke(BrowserChannel.grant, id, key)), "port");
+    if (typeof port !== "number") throw new Error("the app opened no port for the agent");
+    return { port };
+  },
+  revoke: async (id) => void (await ipcRenderer.invoke(BrowserChannel.revoke, id)),
   onState(listener) {
     const take = (_event: unknown, state: unknown): void => {
       if (isBrowserState(state)) listener(state);

@@ -80,8 +80,8 @@ test("the ended view offers no dictation: no mic, no strip, no keys bar, and a b
     ).toBeVisible();
     // The speech service, so the bound key would start a real dictation if the ended view still took one.
     await openSettingsSection(page, "Voice input");
-    await page.getByRole("button", { name: "Service", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Service", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Browser", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Browser", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     const terminal = await openOnMachine(page, "voice-ended", address);
     switchTo("drop");
