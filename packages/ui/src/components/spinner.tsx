@@ -11,8 +11,10 @@ export interface SpinnerProps {
 /**
  * Starts every spinner's turn (or reduced-motion pulse) at the document timeline's zero, so all the spinners on a page
  * stand at the same angle at the same moment however late each one mounted (#1565). An animation already there is left
- * alone, so a re-render writes nothing (#1555). A paused turn is left as it stands: setting its start time would set it
- * going again (the landing's motion toggle pauses the mockups' spinners, #1179).
+ * alone, so a second call writes nothing (#1555). A paused turn is left as it stands: setting its start time would set it
+ * going again (the landing's motion toggle pauses the mockups' spinners, #1179). Reading the animations makes the browser
+ * work out the page's style there and then, so the spinner calls this when its turn starts, never on a re-render: a list
+ * of working agents re-rendered on every roster message did one such pass per spinner per commit (#3180).
  */
 export function inStep(element: Pick<Element, "getAnimations"> | null): void {
   if (element === null || typeof element.getAnimations !== "function") return;
@@ -31,7 +33,9 @@ export function inStep(element: Pick<Element, "getAnimations"> | null): void {
  */
 export function Spinner({ className, label }: SpinnerProps) {
   const turn = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => inStep(turn.current));
+  // Mounting starts the turn: it is put in step before its first frame. Any later turn (reduced motion switched, the box
+  // shown again) starts its own animation, and animationstart puts that one in step.
+  useLayoutEffect(() => inStep(turn.current), []);
   return (
     <span
       ref={turn}

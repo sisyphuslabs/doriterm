@@ -28,8 +28,8 @@ describe("putting a spinner in step", () => {
     expect(late.startTime).toBe(0);
   });
 
-  // The spinner re-runs this on every render; an animation already on the shared clock is left alone (#1555).
-  test("writes nothing on a re-render with nothing changed", () => {
+  // Mount and animationstart can both reach one animation; one already on the shared clock is left alone (#1555).
+  test("writes nothing when called again with nothing changed", () => {
     const late = fakeAnimation(4_250);
     const element = glyph([late]);
     inStep(element);
