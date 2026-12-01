@@ -1,13 +1,15 @@
 import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
 import { Menu as BaseMenu } from "@base-ui/react/menu";
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import {
   type ComponentProps,
+  createContext,
   type MouseEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
   type SyntheticEvent,
+  useContext,
   useLayoutEffect,
   useRef,
   useState,
@@ -46,6 +48,9 @@ function revealCurrent(popup: HTMLElement | null): void {
   popup?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
 }
 
+/** Closes the Menu an item is in, for a submenu's row that acts on a click as well as opening its submenu. */
+const CloseMenu = createContext<() => void>(() => {});
+
 export function Menu(props: MenuProps) {
   const {
     trigger,
@@ -61,8 +66,10 @@ export function Menu(props: MenuProps) {
     disabled = false,
   } = props;
   const popup = useRef<HTMLDivElement | null>(null);
+  const actions = useRef<BaseMenu.Root.Actions | null>(null);
   return (
     <BaseMenu.Root
+      actionsRef={actions}
       {...(defaultOpen === undefined ? {} : { defaultOpen })}
       {...(modal === undefined ? {} : { modal })}
       {...(onOpenChange === undefined ? {} : { onOpenChange: (open: boolean) => onOpenChange(open) })}
@@ -84,7 +91,7 @@ export function Menu(props: MenuProps) {
             {...(finalFocus === undefined ? {} : { finalFocus })}
             className={cn(overlaySurface, "min-w-48 p-1", bounded, className)}
           >
-            {children}
+            <CloseMenu.Provider value={() => actions.current?.close()}>{children}</CloseMenu.Provider>
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>
@@ -198,6 +205,12 @@ export function MenuCaption({ children }: { readonly children: ReactNode }) {
   return <div className="max-w-80 px-2 pt-1 pb-1.5 font-mono text-xs break-all text-muted-foreground">{children}</div>;
 }
 
+const ITEM = cn(
+  // A label too long for the menu's width wraps, so the row grows from its usual height instead of running out.
+  "flex min-h-(--row) cursor-default items-center gap-2.5 rounded-md px-2 py-1 text-sm outline-none select-none",
+  "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
+);
+
 export interface MenuItemProps extends Omit<ComponentProps<typeof BaseMenu.Item>, "className" | "children"> {
   readonly icon?: ReactNode;
   readonly keys?: readonly string[];
@@ -210,9 +223,7 @@ export function MenuItem({ icon, keys, destructive = false, children, ...props }
     <BaseMenu.Item
       {...props}
       className={cn(
-        // A label too long for the menu's width wraps, so the row grows from its usual height instead of running out.
-        "flex min-h-(--row) cursor-default items-center gap-2.5 rounded-md px-2 py-1 text-sm outline-none select-none",
-        "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
+        ITEM,
         destructive && "text-destructive [&_svg]:text-destructive",
         "data-disabled:text-muted-foreground data-disabled:[&_svg]:text-muted-foreground",
       )}
@@ -221,6 +232,46 @@ export function MenuItem({ icon, keys, destructive = false, children, ...props }
       <span className="min-w-0 flex-1">{children}</span>
       {keys === undefined ? null : <Kbd keys={keys} />}
     </BaseMenu.Item>
+  );
+}
+
+export interface MenuSubmenuProps {
+  readonly label: ReactNode;
+  readonly icon?: ReactNode;
+  readonly keys?: readonly string[];
+  /** What a click on the row itself does, after which the whole menu closes; hover or ArrowRight opens the submenu. */
+  readonly onClick?: () => void;
+  readonly children: ReactNode;
+}
+
+/** A row that opens more items beside it, e.g. the agents a new terminal can start as (#3201). */
+export function MenuSubmenu({ label, icon, keys, onClick, children }: MenuSubmenuProps) {
+  const close = useContext(CloseMenu);
+  return (
+    <BaseMenu.SubmenuRoot>
+      <BaseMenu.SubmenuTrigger
+        className={ITEM}
+        {...(onClick === undefined
+          ? {}
+          : {
+              onClick: (event: MouseEvent) => {
+                skipMenuHandler(event);
+                onClick();
+                close();
+              },
+            })}
+      >
+        {icon}
+        <span className="min-w-0 flex-1">{label}</span>
+        {keys === undefined ? null : <Kbd keys={keys} />}
+        <ChevronRight aria-hidden />
+      </BaseMenu.SubmenuTrigger>
+      <BaseMenu.Portal>
+        <BaseMenu.Positioner side="inline-end" align="start" alignOffset={-4} sideOffset={4} positionMethod="fixed">
+          <BaseMenu.Popup className={cn(overlaySurface, "min-w-48 p-1", bounded)}>{children}</BaseMenu.Popup>
+        </BaseMenu.Positioner>
+      </BaseMenu.Portal>
+    </BaseMenu.SubmenuRoot>
   );
 }
 

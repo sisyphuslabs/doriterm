@@ -2,8 +2,9 @@ import { markAt } from "@doriface/protocol";
 import type { ChangeStatus } from "@doriface/protocol/panels";
 import { Button, cn, Spinner } from "@doriface/ui";
 import { ChevronDown, ChevronRight, File, FileText, Image } from "lucide-react";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { type TreeRow, treeRows } from "./file-tree.ts";
+import { answerTreeFocus, useTreeFocusAsked } from "./tree-focus.ts";
 import type { FileTree } from "./use-file-tree.ts";
 
 export const MARK_WORDS: Readonly<Record<ChangeStatus, string>> = {
@@ -55,6 +56,15 @@ export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewP
     setFocus(path);
     list.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus();
   };
+
+  // Open file's ask lands on the tree's one Tab stop as soon as it has a row (#3201).
+  const asked = useTreeFocusAsked();
+  const first = stop?.path;
+  useEffect(() => {
+    if (!asked || first === undefined) return;
+    list.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(first)}"]`)?.focus();
+    answerTreeFocus();
+  }, [asked, first]);
 
   const onKey = (event: KeyboardEvent, row: Extract<TreeRow, { kind: "entry" }>) => {
     const at = entries.indexOf(row);

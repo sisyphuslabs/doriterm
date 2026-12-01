@@ -57,7 +57,7 @@ test("5: + sits outside the scrolling tabs, so with 22 tabs it stays in view and
   });
 });
 
-test("7: + opens the new menu (a terminal, the agents hc can start, a new space); Ctrl+Shift+T stays a new tab", async ({
+test("7: + opens the new menu (a terminal, the agents hc can start under it, a file); Ctrl+Shift+T stays a new tab", async ({
   page,
 }) => {
   await page.goto("/");
@@ -65,20 +65,17 @@ test("7: + opens the new menu (a terminal, the agents hc can start, a new space)
   const before = await tabs(page).count();
 
   await newTab(page).click();
-  const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: /^Terminal/ })).toBeVisible();
-  await expect(menu.getByText("Start an agent")).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "New space" })).toBeVisible();
+  const terminal = page.getByRole("menu").getByRole("menuitem", { name: /^Terminal/ });
+  await terminal.hover();
+  const agents = page.getByRole("menu").filter({ hasText: "Start an agent" });
+  await expect(agents).toBeVisible();
   // The agents come from hc's templates; this host's list has loaded once Checking is gone.
-  await expect(menu.getByText("Checking installed agents…")).toHaveCount(0);
+  await expect(agents.getByText("Checking installed agents…")).toHaveCount(0);
   await expect(tabs(page)).toHaveCount(before);
 
-  await menu.getByRole("menuitem", { name: /^Terminal/ }).click();
+  await terminal.click();
   await expect(tabs(page)).toHaveCount(before + 1);
-
-  await newTab(page).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "New space" }).click();
-  await expect(tabs(page)).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByRole("menu")).toHaveCount(0);
 });
 
 test("8: the wheel over the strip wraps at the ends, as tab.next and tab.prev", async ({ page }) => {
