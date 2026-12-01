@@ -8,7 +8,7 @@ import { useMeshUplink } from "../mesh/use-mesh-uplink.ts";
 import { useMachineLine } from "../terminal/use-machine-line.ts";
 import { agentStatus, nextNeedingYou } from "./attention.ts";
 import { machineOf, type Session } from "./model.ts";
-import { HistoryGapStatus } from "./history-gap-status.tsx";
+import { HistoryGapStatus, UnsentStatus } from "./history-gap-status.tsx";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { MachineDownHelp } from "./machine-down.tsx";
 import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
@@ -114,6 +114,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
             <MeshOfflineStatus uplink={meshOffline} recovery={recovery} />
           )}
           {reconnecting ? null : <HistoryGapStatus address={focusedAddress} />}
+          <UnsentStatus address={focusedAddress} />
           <ConnectionPathItem />
         </>
       }

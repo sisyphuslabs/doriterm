@@ -1,16 +1,18 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, Sheet, Spinner } from "@doriface/ui";
-import { History, TriangleAlert, WifiOff } from "lucide-react";
+import { History, Keyboard, TriangleAlert, WifiOff } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
-import { dismissHistoryGap, type HistoryGapCause, useHistoryGap } from "../terminal/history-gap-notice.ts";
+import { dismissHistoryGap, useHistoryGap } from "../terminal/history-gap-notice.ts";
+import { unsentInput } from "../terminal/unsent-notice.ts";
+import { GAP_DETAIL } from "./history-gap-status.tsx";
 import { useMachineLine } from "../terminal/use-machine-line.ts";
 import { useHostDownWhy, useHostNeedsPerson } from "./host-down.ts";
 import { useMachineDownWhy } from "./machine-down.tsx";
 import { type ConnectionNotice, useAwayShown, useConnectionNotice } from "./reconnect-status.tsx";
 
 /** Which of the link's states the line says; also the attribute a spec finds it by. */
-type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "machine-down" | "history-gap";
+type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "machine-down" | "history-gap" | "unsent";
 
 interface Line {
   readonly kind: Kind;
@@ -29,13 +31,7 @@ const MARK: Record<Kind, string> = {
   "machine-away": "data-header-reconnecting",
   "machine-down": "data-machine-down",
   "history-gap": "data-history-gap-status",
-};
-
-const GAP_DETAIL: Record<HistoryGapCause, string> = {
-  reconnect:
-    "After the reconnect, output that scrolled off the screen while the connection was down is not in this terminal's history.",
-  stream:
-    "The terminal's stream ended and it attached again: output that scrolled off the screen meanwhile is not in its history.",
+  unsent: "data-unsent-input",
 };
 
 /**
@@ -58,6 +54,7 @@ const glyph = (kind: Kind): ReactNode => {
   if (kind === "reconnecting" || kind === "machine-away") return <Spinner />;
   if (kind === "offline") return <WifiOff aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
   if (kind === "history-gap") return <History aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
+  if (kind === "unsent") return <Keyboard aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
   return <TriangleAlert aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
 };
 
@@ -127,8 +124,21 @@ function LineView({ line }: { readonly line: Line }) {
   );
 }
 
+/** The terminal's own notes, typed input that was not sent first, else `fallback`. */
 function GapOr({ address, fallback }: { readonly address: string; readonly fallback: ReactNode }) {
   const cause = useHistoryGap(address);
+  const unsent = unsentInput.use(address);
+  if (unsent !== null)
+    return (
+      <LineView
+        line={{
+          kind: "unsent",
+          label: "Typed input was not sent",
+          detail: `${unsent}. Type it again.`,
+          action: { label: "Dismiss", run: () => unsentInput.dismiss(address) },
+        }}
+      />
+    );
   if (cause === null) return fallback;
   return (
     <LineView

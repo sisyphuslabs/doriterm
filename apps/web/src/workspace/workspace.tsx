@@ -57,7 +57,12 @@ import { useMachineOrder } from "./use-machine-order.ts";
 import { useTerminals } from "./use-terminals.ts";
 import { LiveTerminalsContext } from "./use-shown.ts";
 import { rosterFor } from "../roster/roster.ts";
-import { useForgetEndedHistoryGaps } from "../terminal/history-gap-notice.ts";
+import { historyGaps } from "../terminal/history-gap-notice.ts";
+import { useForgetEndedNotes } from "../terminal/terminal-notes.ts";
+import { unsentInput } from "../terminal/unsent-notice.ts";
+
+/** The terminals' own notes, dropped with the terminal they were raised for (#2292). */
+const TERMINAL_NOTES = [historyGaps, unsentInput];
 import { useResumeEnds } from "./resume-ends.ts";
 import { useSteady } from "./steady.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
@@ -84,7 +89,7 @@ export function Workspace({ connection }: WorkspaceProps) {
 
 function WorkspaceScreen({ connection }: WorkspaceProps) {
   const fed = useTerminals(connection);
-  useForgetEndedHistoryGaps(fed.loaded, fed.terminals);
+  useForgetEndedNotes(TERMINAL_NOTES, fed.loaded, fed.terminals);
   const {
     entries: listed,
     terminals,
@@ -124,19 +129,13 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     },
     [saveMove, toasts],
   );
-  // A write the link dropped under is lost with the link, which the connection notice already names: the toast says what
-  // to do, as a failed New terminal does, never the closed link's raw cause (#698).
+  // A write the link dropped under is made again once it is back (use-layout.ts), so only a write refused on a live link
+  // says it failed.
   const failed = useCallback(
-    (message: string) =>
-      toasts.add({
-        type: "error",
-        title: "The layout was not saved",
-        description: connection.closed
-          ? `Reconnecting to ${connection.hello.core.name}; make the change again once it is back.`
-          : message,
-      }),
-    [connection, toasts],
+    (message: string) => toasts.add({ type: "error", title: "The layout was not saved", description: message }),
+    [toasts],
   );
+  const linkDown = useCallback(() => connection.closed, [connection]);
   const told = useCallback((message: string) => toasts.add({ type: "info", title: message }), [toasts]);
   const unsaved = useCallback(
     (message: string) =>
@@ -152,6 +151,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     layouts,
     fed.loaded ? terminals : [],
     failed,
+    linkDown,
     told,
     unsaved,
     machineReads > 0,

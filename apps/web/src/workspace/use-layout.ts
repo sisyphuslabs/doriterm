@@ -147,6 +147,8 @@ export function useLayout(
   layouts: readonly MachineLayout[],
   terminals: readonly Terminal[],
   failed: (message: string) => void,
+  /** Whether the workspace's link is down now: an edit refused meanwhile is made again once it is back. */
+  linkDown: () => boolean,
   told: (message: string) => void,
   /** This screen's selected tabs and focus could not be saved for the next reload; said once until a save works again. */
   unsaved: (message: string) => void,
@@ -225,19 +227,37 @@ export function useLayout(
     setView((prev) => ({ ...prev, spaces: { ...prev.spaces, [active.spaceKey]: active.key } }));
   }, [active, remembered]);
   const focusedIn = view.focused;
+  // An edit refused because the link went down is made again on the document as the reconnect reads it: a DocEdit is a
+  // change to whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it.
+  // Only an edit refused on a live link, or refused again after the reconnect, is said to have failed.
+  const afterReconnect = useRef<{ readonly machine: string | null; readonly change: DocEdit }[]>([]);
+  const linkDownNow = useRef(linkDown);
+  linkDownNow.current = linkDown;
   const layoutOf = useCallback(
     (machine: string | null) => {
       const layout = layouts.find((each) => each.machine === machine);
       if (layout === undefined) return undefined;
       const edit = (change: DocEdit): Promise<boolean> =>
         layout.edit(change).catch((cause: unknown) => {
-          failed(cause instanceof Error ? cause.message : String(cause));
+          if (linkDownNow.current()) afterReconnect.current.push({ machine, change });
+          else failed(cause instanceof Error ? cause.message : String(cause));
           return false;
         });
       return { ...layout, edit };
     },
     [failed, layouts],
   );
+  useEffect(() => {
+    if (afterReconnect.current.length === 0 || linkDownNow.current()) return;
+    for (const { machine, change } of afterReconnect.current.splice(0)) {
+      const layout = layouts.find((each) => each.machine === machine);
+      if (layout === undefined) afterReconnect.current.push({ machine, change });
+      else
+        void layout.edit(change).catch((cause: unknown) => {
+          failed(cause instanceof Error ? cause.message : String(cause));
+        });
+    }
+  }, [failed, layouts]);
 
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());
