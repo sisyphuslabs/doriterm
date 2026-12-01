@@ -1,3 +1,4 @@
+import type { CodeChord } from "../keys/trigger.ts";
 /** The desktop app's browser panes as the page uses them (apps/desktop/src/shared/browser.ts); null in a browser tab. */
 export interface PaneBox {
   readonly x: number;
@@ -26,6 +27,12 @@ export interface DesktopBrowser {
   close(id: string): Promise<void>;
   command(id: string, command: BrowserCommand): Promise<void>;
   onState(listener: (state: PageState) => void): () => void;
+  /** Pane `id`'s page took the focus, as a click in it does (#3331); absent in an older desktop app. */
+  onFocus?(listener: (id: string) => void): () => void;
+  /** The keys the app binds, which a page holding the keyboard hands to the app instead (#3356); absent in an older app. */
+  setKeys?(chords: readonly CodeChord[]): Promise<void>;
+  /** Pane `id`'s page was handed one of those keys. */
+  onKey?(listener: (id: string, chord: CodeChord) => void): () => void;
   /** Lets the agent holding the secret whose SHA-256 is `key` drive pane `id` (#3207); absent in an older desktop app. */
   grant?(id: string, key: string): Promise<{ readonly port: number }>;
   revoke?(id: string): Promise<void>;
@@ -50,6 +57,24 @@ export function desktopBrowser(scope: object = globalThis): DesktopBrowser | nul
       const stop = call("onState", [listener]);
       return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : () => {};
     },
+    ...(typeof Reflect.get(browser, "onFocus") === "function"
+      ? {
+          onFocus: (listener: (id: string) => void) => {
+            const stop: unknown = Reflect.apply(Reflect.get(browser, "onFocus"), browser, [listener]);
+            return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : () => {};
+          },
+        }
+      : {}),
+    ...(typeof Reflect.get(browser, "setKeys") === "function" && typeof Reflect.get(browser, "onKey") === "function"
+      ? {
+          setKeys: async (chords: readonly CodeChord[]) =>
+            void (await Reflect.apply(Reflect.get(browser, "setKeys"), browser, [chords])),
+          onKey: (listener: (id: string, chord: CodeChord) => void) => {
+            const stop: unknown = Reflect.apply(Reflect.get(browser, "onKey"), browser, [listener]);
+            return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : () => {};
+          },
+        }
+      : {}),
     ...(typeof Reflect.get(browser, "grant") === "function" && typeof Reflect.get(browser, "revoke") === "function"
       ? {
           grant: async (id: string, key: string) => {
