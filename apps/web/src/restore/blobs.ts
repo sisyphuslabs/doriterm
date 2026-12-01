@@ -1,10 +1,15 @@
-import { base64urlDecode, base64urlEncode, concatBytes } from "@doriface/crypto";
+import {
+  base64urlDecode,
+  base64urlEncode,
+  concatBytes,
+  isRestoreBlobSize,
+  RESTORE_BLOB_BUCKETS,
+} from "@doriface/crypto";
 import { locatorKey, type RestoreEpoch, u64, wrappingKey } from "./keys.ts";
 
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const CARD_BYTES = 32;
-const BUCKETS = [4096, 16384, 65536] as const;
 const MAX_LOCATOR = 1024;
 const HOST_ID = /^[a-z2-7]{26}$/;
 const utf8 = new TextEncoder();
@@ -57,7 +62,7 @@ function bindingBytes(binding: BlobBinding): Uint8Array<ArrayBuffer> {
 /** Fixed 32-byte Ed25519 seed followed by padding. The format has no slot for a device or vault key. */
 export async function wrapCard(p0: Uint8Array, binding: BlobBinding, card: Uint8Array): Promise<Uint8Array> {
   if (card.byteLength !== CARD_BYTES) throw new RangeError("not an Ed25519 card seed");
-  const bytes = new Uint8Array(BUCKETS[0] - IV_BYTES - TAG_BYTES);
+  const bytes = new Uint8Array(RESTORE_BLOB_BUCKETS[0] - IV_BYTES - TAG_BYTES);
   bytes.set(card);
   try {
     return await seal(await wrappingKey(p0, binding), bytes, bindingBytes(binding));
@@ -67,7 +72,7 @@ export async function wrapCard(p0: Uint8Array, binding: BlobBinding, card: Uint8
 }
 
 export async function unwrapCard(p0: Uint8Array, binding: BlobBinding, blob: Uint8Array): Promise<Uint8Array> {
-  if (!BUCKETS.some((size) => size === blob.byteLength)) throw new RangeError("invalid restore envelope size");
+  if (!isRestoreBlobSize(blob.byteLength)) throw new RangeError("invalid restore envelope size");
   const payload = await open(await wrappingKey(p0, binding), blob, bindingBytes(binding));
   try {
     if (payload.subarray(CARD_BYTES).some((byte) => byte !== 0)) throw new Error("invalid restore envelope padding");

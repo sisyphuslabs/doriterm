@@ -113,6 +113,8 @@ export { MAX_PLAINTEXT, REKEY_INTERVAL } from "./transport.ts";
 export {
   decodeRestoreFrame,
   encodeRestoreFrame,
+  isRestoreBlobSize,
+  RESTORE_BLOB_BUCKETS,
   RESTORE_REQUEST_BYTES,
   RESTORE_RESPONSE_BYTES,
 } from "./restore-frames.ts";

@@ -1,10 +1,9 @@
-import { base64urlDecode, base64urlEncode } from "@doriface/crypto";
+import { base64urlDecode, base64urlEncode, isRestoreBlobSize, RESTORE_BLOB_BUCKETS } from "@doriface/crypto";
 import { isKey } from "@doriface/mesh";
 import { join } from "node:path";
 import { isRecord, readJson, writePrivateJson } from "../state/files.ts";
 
 const TTL = 90 * 24 * 60 * 60 * 1_000;
-const BUCKETS = [4096, 16384, 65536];
 const MAX_OWNERS = 128;
 
 export interface BlobOwner {
@@ -39,7 +38,7 @@ function stored(raw: unknown): raw is Stored {
     validNumber(epoch) &&
     validNumber(updatedAt) &&
     typeof blob === "string" &&
-    BUCKETS.some((size) => Math.ceil((4 * size) / 3) === blob.length) &&
+    RESTORE_BLOB_BUCKETS.some((size) => Math.ceil((4 * size) / 3) === blob.length) &&
     /^[A-Za-z0-9_-]+$/.test(blob)
   );
 }
@@ -67,7 +66,7 @@ export class RestoreBlobs {
       !isKey(lookup) ||
       !validNumber(version) ||
       !validNumber(epoch) ||
-      !BUCKETS.includes(blob.byteLength)
+      !isRestoreBlobSize(blob.byteLength)
     )
       return false;
     this.prune(() => true, now);
