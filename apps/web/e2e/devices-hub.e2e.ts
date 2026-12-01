@@ -2,6 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
+// The hub reads its rows in List; #3285 opens it on a Map by default, so these specs pin List up front.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem("doriterm.devices.view", "list")));
 
 // These specs read the hub's rows: the List view, which this device keeps once chosen (the map is the default, #3273).
 test.beforeEach(async ({ page }) => {
