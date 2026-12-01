@@ -15,11 +15,11 @@ export interface FileRoot {
 }
 
 /**
- * The interim listing (contract-approved until R7): git's own file list in the space's folder, else every file under
- * it, never the .git folder, at most FILE_CAP paths. One shell line, run on the space's machine by machine.exec.
+ * The interim listing (contract-approved until R7): git's own file list in the space's folder, new files it does not
+ * ignore included, else every file under it, never the .git folder, at most FILE_CAP paths. One shell line, run on the space's machine by machine.exec.
  */
 export const listFilesLine = (): string =>
-  `{ git ls-files 2>/dev/null || find . -type f -not -path './.git/*' | sed 's|^\\./||'; } | head -n ${FILE_CAP}`;
+  `{ git ls-files --cached --others --exclude-standard 2>/dev/null || find . -type f -not -path './.git/*' | sed 's|^\\./||'; } | head -n ${FILE_CAP}`;
 
 /** Paths from the listing's stdout (base64, one per line), empty lines dropped, capped. */
 export function parseListing(stdoutBase64: string): readonly string[] {

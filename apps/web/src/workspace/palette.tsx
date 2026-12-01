@@ -18,7 +18,11 @@ import { jumpCommands } from "./palette-jumps.ts";
 import { useSpaceSelection } from "./space-selection.ts";
 import { useOverlayFocus } from "./use-overlay-focus.ts";
 
+/** What the palette lists: everything, or only the space's files (the tab strip's + File, the palette's Open file). */
+export type PaletteMode = "all" | "files";
+
 export interface PaletteProps {
+  readonly mode?: PaletteMode;
   readonly terminals: readonly Terminal[];
   readonly host: string;
   readonly connection: HcConnection;
@@ -38,6 +42,7 @@ export interface PaletteProps {
 const QUIET_GROUPS: readonly string[] = ["Files"];
 
 export function Palette({
+  mode = "all",
   terminals: listed,
   host,
   connection,
@@ -57,6 +62,7 @@ export function Palette({
   const files = useSpaceFiles(connection, fileRoot);
   const fileRows = useMemo(() => filesGroup(fileRoot, files), [fileRoot, files]);
   const commands = useMemo(() => {
+    if (mode === "files") return fileRows;
     const platform = currentPlatform();
     return paletteCommands({
       terminals,
@@ -69,7 +75,7 @@ export function Palette({
       spaceOf: spaceNameOf(spaces),
       jumps: jumpCommands(spaces),
     });
-  }, [terminals, host, fileRows, route, actions, spaces, overrides]);
+  }, [mode, terminals, host, fileRows, route, actions, spaces, overrides]);
   const frame = useRef<HTMLDivElement>(null);
   useOverlayFocus(frame, '[role="combobox"]');
   const run = (id: string): void => {
@@ -102,7 +108,13 @@ export function Palette({
         }}
         className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[calc(var(--safe-top)+0.75rem)] md:pt-[12vh] [&>*]:pointer-events-auto"
       >
-        <CommandPalette commands={commands} quietGroups={QUIET_GROUPS} onRun={run} onCancel={onClose} />
+        <CommandPalette
+          commands={commands}
+          quietGroups={mode === "files" ? [] : QUIET_GROUPS}
+          {...(mode === "files" ? { placeholder: "Open a file" } : {})}
+          onRun={run}
+          onCancel={onClose}
+        />
       </div>
     </>
   ) : null;

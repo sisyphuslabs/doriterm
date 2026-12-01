@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -51,24 +51,27 @@ test("the palette offers New tab and Open file, and no Open browser in a browser
   await expect(page.getByRole("option", { name: /^New tab/ })).toBeVisible();
 });
 
-test("File shows Files with the keyboard in the tree; Enter opens the file beside the terminal (#3201)", async ({
+test("File lists the space's files; Enter opens the one picked as a file pane beside the terminal (#3201, #3330)", async ({
   page,
 }) => {
   const dir = folder();
   await terminalIn(page, dir);
   await plus(page).click();
   await page.getByRole("menu").getByRole("menuitem", { name: "File" }).click();
-  const tree = page.getByRole("tree", { name: `Files in ${basename(dir)}` });
-  await expect(tree).toBeVisible({ timeout: 15_000 });
-  await expect(tree.getByRole("treeitem", { name: /^a-first\.md/ })).toBeFocused({ timeout: 15_000 });
-  await page.keyboard.press("ArrowDown");
-  await expect(tree.getByRole("treeitem", { name: /^b-second\.md/ })).toBeFocused();
+  const picker = page.getByRole("combobox", { name: "Command" });
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveAttribute("placeholder", "Open a file");
+  // Only files: a command's name lists nothing here.
+  await expect(page.getByRole("option", { name: /^a-first\.md/ })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("option", { name: /^New tab/ })).toHaveCount(0);
+  await picker.fill("second");
   await page.keyboard.press("Enter");
-  const viewer = page.getByRole("region", { name: "b-second.md viewer" });
-  await expect(viewer).toContainText("open me", { timeout: 15_000 });
+  const pane = page.locator('section[data-pane-kind="viewer"]');
+  await expect(pane.locator("header h2")).toHaveText("b-second.md", { timeout: 15_000 });
+  await expect(pane).toContainText("open me");
   const terminalBox = await page.locator("[data-terminal]").first().boundingBox();
-  const viewerBox = await viewer.boundingBox();
-  expect(terminalBox !== null && viewerBox !== null && viewerBox.x > terminalBox.x + terminalBox.width - 1).toBe(true);
+  const paneBox = await pane.boundingBox();
+  expect(terminalBox !== null && paneBox !== null && paneBox.x > terminalBox.x + terminalBox.width - 1).toBe(true);
 });
 
 test("Open file from the palette does the same as the menu's File (#3201)", async ({ page }) => {
@@ -77,6 +80,6 @@ test("Open file from the palette does the same as the menu's File (#3201)", asyn
   await page.getByRole("button", { name: "Command palette" }).first().click();
   await page.getByRole("combobox", { name: "Command" }).fill("Open file");
   await page.getByRole("option", { name: /^Open file/ }).click();
-  const tree = page.getByRole("tree", { name: `Files in ${basename(dir)}` });
-  await expect(tree.getByRole("treeitem", { name: /^a-first\.md/ })).toBeFocused({ timeout: 15_000 });
+  await expect(page.getByRole("combobox", { name: "Command" })).toHaveAttribute("placeholder", "Open a file");
+  await expect(page.getByRole("option", { name: /^a-first\.md/ })).toBeVisible({ timeout: 15_000 });
 });

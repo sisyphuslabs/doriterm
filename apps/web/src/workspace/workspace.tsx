@@ -23,7 +23,7 @@ import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
 import { AgentFocusNotice } from "./agent-focus-notice.tsx";
 import { DesktopShell } from "./desktop-shell.tsx";
-import { Palette } from "./palette.tsx";
+import { Palette, type PaletteMode } from "./palette.tsx";
 import { fileRootOf } from "./palette-files.ts";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
 import { SessionDialogs } from "./session-dialogs.tsx";
@@ -193,7 +193,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);
   // A pane is asked about only on what hc said: a machine held connected through a redial may have no terminals listed.
   useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, machineReads, dropDead);
-  const [palette, setPalette] = useState(false);
+  const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
   const [spaceClosing, setSpaceClosing] = useState<string | null>(null);
@@ -201,7 +201,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [connectTab, setConnectTab] = useState<ConnectDeviceTab>("phone");
   useActionHandler("app", (action) => {
     if (action !== "app.palette") return false;
-    setPalette((shown) => !shown);
+    setPalette((shown) => (shown === null ? "all" : null));
     return true;
   });
   const { openTerminal: openInLayout } = layout;
@@ -350,7 +350,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // What this screen reads for attention: a finish it has looked at reads idle here, and only here (#611).
   const sessions = useAttention(terminals, layout, narrow ? phoneOpen : null);
   const spaces = useSteady(useMemo(() => layoutSpaces(layouts, sessions, gitOf), [layouts, sessions, gitOf]));
-  const onPalette = (): void => setPalette(true);
+  const onPalette = (): void => setPalette("all");
   const onSession: SessionVerb = (verb) => {
     const space = inView === null ? undefined : spaceOfAddress(spaces, inView);
     if (inView === null || (verb === "rename-space" && space === undefined)) return false;
@@ -649,6 +649,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             closeWaiting={holding}
                             onEnd={onEnd}
                             onPalette={onPalette}
+                            // Asked from the palette's own Open file row, the palette closes as that row runs: files mode follows it.
+                            onQuickOpen={() => queueMicrotask(() => setPalette("files"))}
                             onSession={onSession}
                           />
                         )}
@@ -730,8 +732,10 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                     onKept={kept}
                   />
                 )}
-                {palette ? (
+                {palette !== null ? (
                   <Palette
+                    key={palette}
+                    mode={palette}
                     terminals={sessions}
                     spaces={spaces}
                     host={connection.hello.core.name}
@@ -751,7 +755,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                       desktopBrowser() !== null,
                     )}
                     onOpenTerminal={opened}
-                    onClose={() => setPalette(false)}
+                    onClose={() => setPalette(null)}
                   />
                 ) : null}
                 <ShortcutsHelp />
