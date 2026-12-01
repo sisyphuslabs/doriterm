@@ -29,15 +29,15 @@ export async function passkey(page: Page, locator: Uint8Array) {
         }
       }
       Object.defineProperty(window, "PublicKeyCredential", { configurable: true, writable: true, value: Credential });
-      // WebKit answers navigator.credentials from its prototype, so the stub goes there for every engine.
-      Object.defineProperty(CredentialsContainer.prototype, "get", {
-        configurable: true,
-        value: async (request: CredentialRequestOptions) => {
-          if (request.publicKey?.extensions?.largeBlob?.write !== undefined)
-            throw new DOMException("Declined", "NotAllowedError");
-          return new Credential();
-        },
-      });
+      const get = async (request: CredentialRequestOptions) => {
+        if (request.publicKey?.extensions?.largeBlob?.write !== undefined)
+          throw new DOMException("Declined", "NotAllowedError");
+        return new Credential();
+      };
+      // macOS WebKit answers navigator.credentials from its prototype; the Linux WebKit build has no container at all.
+      if (typeof CredentialsContainer === "undefined" || navigator.credentials === undefined)
+        Object.defineProperty(navigator, "credentials", { configurable: true, value: { get } });
+      else Object.defineProperty(CredentialsContainer.prototype, "get", { configurable: true, value: get });
     },
     { agent: ios, prf: [...p0], blob: [...locator] },
   );
