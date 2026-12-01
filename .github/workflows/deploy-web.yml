@@ -6,7 +6,11 @@ name: Deploy web
 # (.github/scripts/probe-web.ts). Where jobs run (#3296): with DORITERM_DEPLOY_RUNNER=on, a dev run's staging and production
 # jobs run on the fleet's self-hosted doriterm-deploy runner, whose runner group admits only this workflow on
 # refs/heads/dev; with DORITERM_DEPLOY_E2B=on, a dev run's gate, check and build run on E2B (they hold no secret). Each
-# variable set to anything else sends its jobs back to ubuntu-latest. No pull_request event reaches this workflow: a labelled
+# variable set to anything else sends its jobs back to ubuntu-latest, but only jobs queued after the change: a job already
+# queued for the self-hosted runner keeps its labels, and a Production job among them holds deploy-web-production for
+# every later run until a runner takes it. Turning DORITERM_DEPLOY_RUNNER off therefore ends with the drain step: cancel
+# each Deploy web run that still has a job queued with the doriterm-deploy label (a newer run carries its commit). On
+# 12-01 one such job held production for 14 minutes (#3296). No pull_request event reaches this workflow: a labelled
 # pull request's staging deploy is deploy-web-pr.yml, which runs only on hosted runners.
 # The repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are
 # the Cloudflare account that serves relay-doriface.omo.dev.
