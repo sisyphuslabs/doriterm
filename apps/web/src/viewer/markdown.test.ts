@@ -26,6 +26,15 @@ test("GitHub tables, task lists and fences render", async () => {
   expect(html).toContain('data-markdown="code-block" data-language="ts"');
 });
 
+test("a mermaid fence becomes a diagram drawn by Pele in CSS-variable colours, its labels escaped", async () => {
+  const html = await renderMarkdown('```mermaid\ngraph LR\n  A["<img src=x onerror=alert(1)>"] --> B[Deploy]\n```');
+  expect(html).toContain("<svg");
+  expect(html).toContain('class="pele');
+  expect(html).toContain("var(--pele-fg");
+  expect(html).toContain("Deploy");
+  expect(html).not.toContain("<img");
+});
+
 test("a fence's language is Pierre's name for it, by extension or by name; anything else is text", () => {
   expect(["ts", "typescript", "TS", "json", "nonsense", undefined].map(fenceLanguage)).toEqual([
     "typescript",

@@ -36,6 +36,7 @@
     "jsqr": "1.4.0",
     "lucide-react": "1.66.0",
     "pdfjs-dist": "^5",
+    "pele": "1.13.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typevault": "github:typeclaw/typevault#c8e05fe78e13a0d0a4d4faae1b35062b7d5a142c",

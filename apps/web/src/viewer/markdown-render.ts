@@ -7,12 +7,29 @@ import { EXTENSION_TO_FILE_FORMAT, type SupportedLanguages } from "@pierre/diffs
  */
 export async function renderMarkdown(text: string): Promise<string> {
   const { createHtmlRenderer } = await import("@pierre/words/html");
-  const renderer = createHtmlRenderer({ controls: false, lineNumbers: false, math: true });
+  const mermaid = MERMAID_FENCE.test(text) ? await mermaidPlugin() : undefined;
+  const renderer = createHtmlRenderer({
+    controls: false,
+    lineNumbers: false,
+    math: true,
+    ...(mermaid === undefined ? {} : { plugins: { mermaid } }),
+  });
   try {
     return renderer.render(text, false).html;
   } finally {
     renderer.dispose();
   }
+}
+
+const MERMAID_FENCE = /^\s{0,3}(```|~~~)\s*mermaid\b/im;
+
+/**
+ * Mermaid diagrams drawn by Pele through Words' plugin, as SVG coloured by `--pele-*` (set from our tokens in
+ * markdown.css). Pele escapes diagram text and filters links and styles. It loads only for a file with a mermaid fence.
+ */
+async function mermaidPlugin() {
+  const [{ render }, { createMermaidPlugin }] = await Promise.all([import("pele"), import("@pierre/words/mermaid")]);
+  return createMermaidPlugin({ render });
 }
 
 const LANGUAGES = new Map<string, SupportedLanguages>(

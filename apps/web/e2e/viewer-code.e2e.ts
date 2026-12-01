@@ -40,6 +40,11 @@ Some **bold** text, a [web link](https://example.com) and a [trap](javascript:wi
 \`\`\`ts
 export const answer = 42;
 \`\`\`
+
+\`\`\`mermaid
+graph LR
+  build --> deploy
+\`\`\`
 `;
 
 function space(): string {
@@ -204,6 +209,8 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
   await expect(fence).toContainText("export const answer = 42;");
   await expect(fence.locator('[data-markdown="code-header"]')).toContainText("ts");
   await expect(fence.locator('[data-column-number="1"]')).toBeVisible();
+  await expect(preview.locator("svg.pele")).toBeVisible();
+  await expect(preview.locator("svg.pele")).toContainText("deploy");
   const syntax = await syntaxOf(fence, ["export"]);
   expect(syntax.words["export"]).toEqual(syntax.tokens.keyword);
   expectReadableSyntax(syntax);
@@ -216,7 +223,7 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
 
   const footer = viewer.locator('[data-slot="viewer-footer"]');
   await Promise.all(
-    ["Markdown", "1 heading", "1 table", "1 code block"].map((fact) => expect(footer).toContainText(fact)),
+    ["Markdown", "1 heading", "1 table", "2 code blocks"].map((fact) => expect(footer).toContainText(fact)),
   );
   await page.screenshot({ path: info.outputPath("viewer-markdown-1440.png") });
   await viewer.getByRole("button", { name: "Split" }).click();

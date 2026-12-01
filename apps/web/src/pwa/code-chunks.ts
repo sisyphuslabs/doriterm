@@ -5,7 +5,7 @@ export const CODE_CHUNKS = "assets/code";
 export const CODE_CHUNK_CACHE = "doriterm-code-chunks";
 
 const CODE_MODULES =
-  /\/node_modules\/(?:@shikijs\/(?:langs|themes|engine-oniguruma)|@pierre\/(?:highlights|theme|words))\//;
+  /\/node_modules\/(?:@shikijs\/(?:langs|themes|engine-oniguruma)|@pierre\/(?:highlights|theme|words)|pele)\//;
 
 /** Pierre's optional engines, loaded only when chosen: a chunk they start holds only what that engine needs. */
 const OPTIONAL_ENGINES = /\/node_modules\/@pierre\/diffs\/dist\/highlighter\/backends\/highlights\.js$/;

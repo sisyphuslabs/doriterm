@@ -28,7 +28,10 @@ function copyButton(contents: string): HTMLButtonElement {
 
 /** Each fenced block's code drawn by Pierre in our colours with line numbers, under Words' header naming its language. */
 function highlightFences(root: HTMLElement): readonly PierreFile<undefined, undefined>[] {
-  return [...root.querySelectorAll<HTMLElement>('[data-markdown="code-block"]')].map((block) => {
+  const fences = [...root.querySelectorAll<HTMLElement>('[data-markdown="code-block"]')].filter(
+    (block) => block.querySelector("svg") === null,
+  );
+  return fences.map((block) => {
     const holder = document.createElement("div");
     holder.className = CODE_CLASS;
     const pre = block.querySelector("pre");
