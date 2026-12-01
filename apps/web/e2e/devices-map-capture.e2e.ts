@@ -29,8 +29,9 @@ test.beforeAll(() => {
   test.setTimeout(120_000);
   mkdirSync(OUT, { recursive: true });
   for (const name of EXTRA) fleet.push(addExtraCore(name));
-  for (const machine of fleet) {
-    machine.turn("off");
+  // Two ask for a login when hc redials them, the rest refuse: the map shows each way a machine can be away.
+  for (const [index, machine] of fleet.entries()) {
+    machine.turn(index < 2 ? "login" : "off");
     machine.stopCore();
   }
 });
@@ -78,9 +79,15 @@ async function openMap(page: Page, phone: boolean): Promise<void> {
       .click();
   const node = page.locator('[data-slot="dmap-node"]').filter({ hasText: MACHINE_NAME });
   await expect(node).toContainText("Connected", { timeout: STATE_BOUND_MS });
-  await expect(page.locator('[data-slot="dmap-node"][data-tone="unreachable"]')).toHaveCount(EXTRA.length, {
-    timeout: STATE_BOUND_MS * 2,
-  });
+  await Promise.all(
+    EXTRA.map((name) =>
+      expect(page.locator('[data-slot="dmap-node"]').filter({ hasText: name })).toHaveAttribute(
+        "data-tone",
+        /^(connecting|login|unreachable)$/,
+        { timeout: STATE_BOUND_MS * 2 },
+      ),
+    ),
+  );
   await page.evaluate(() => document.fonts.ready);
 }
 

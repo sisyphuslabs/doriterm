@@ -8,7 +8,7 @@ export function MapLegend({ tones }: { readonly tones: readonly LinkTone[] }) {
     <ul aria-label="Legend" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
       {tones.map((tone) => (
         <li key={tone} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <svg aria-hidden width={20} height={8} viewBox="0 0 20 8" className="dmap-links">
+          <svg aria-hidden width={20} height={8} viewBox="0 0 20 8" className="dmap-legend-line">
             <path d="M1 4 L19 4" className="dmap-link" data-tone={tone} />
           </svg>
           {TONE_LABEL[tone]}

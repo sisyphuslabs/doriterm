@@ -33,17 +33,19 @@ export const MapLinks = memo(function MapLinks({
       {layout.links.map((link) => {
         const state = states.get(link.id);
         if (state === undefined) return null;
+        // A connecting link marches its own dashes; an in-use link stays solid and carries dots along it.
         return (
-          <path
-            key={`${link.id}:${state.changes}`}
-            d={link.d}
-            className="dmap-link"
-            data-id={link.id}
-            data-tone={state.tone}
-            data-moving={state.moving || undefined}
-            data-changed={state.changes > 0 || undefined}
-            data-dim={state.dimmed || undefined}
-          />
+          <g key={`${link.id}:${state.changes}`} data-dim={state.dimmed || undefined} className="dmap-link-group">
+            <path
+              d={link.d}
+              className="dmap-link"
+              data-id={link.id}
+              data-tone={state.tone}
+              data-moving={(state.moving && state.tone === "connecting") || undefined}
+              data-changed={state.changes > 0 || undefined}
+            />
+            {state.moving && state.tone === "in-use" ? <path d={link.d} className="dmap-flow" data-moving /> : null}
+          </g>
         );
       })}
     </svg>

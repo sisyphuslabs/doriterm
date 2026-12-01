@@ -54,7 +54,7 @@ export interface MapMachine {
 
 /** Below this container width the map stands up: one column, this device on top. */
 export const TALL_BELOW = 640;
-export const CARD = { w: 224, h: 52 } as const;
+export const CARD = { w: 256, h: 52 } as const;
 const SELF = { w: 176, h: 56 } as const;
 const PITCH = 64;
 const HEADING = 28;
@@ -114,16 +114,19 @@ function wide(machines: readonly MapMachine[], devices: readonly string[], width
   const columns = hasDevices ? 3 : 2;
   const fixed = PAD * 2 + SELF.w + CARD.w * (columns - 1);
   const gap = Math.min(MAX_GAP, Math.max(MIN_GAP, (width - fixed) / (columns - 1)));
-  const mapWidth = Math.max(width, Math.ceil(fixed + gap * (columns - 1)));
-  const selfX = hasDevices ? PAD + CARD.w + gap : PAD;
+  const content = Math.ceil(fixed + gap * (columns - 1));
+  const mapWidth = Math.max(width, content);
+  // A container wider than the map's content centres it, as the reference does.
+  const left = PAD + Math.floor((mapWidth - content) / 2);
+  const selfX = hasDevices ? left + CARD.w + gap : left;
   const rightX = selfX + SELF.w + gap;
   const right = stack(
     groups.map((group) => ({ label: GROUP_LABEL[group.route], ids: group.ids })),
     rightX,
     CARD.w,
   );
-  const left = stack(hasDevices ? [{ label: "Paired devices", ids: devices }] : [], PAD, CARD.w);
-  const height = Math.max(right.bottom, left.bottom, SELF.h + PAD * 2) + PAD;
+  const paired = stack(hasDevices ? [{ label: "Paired devices", ids: devices }] : [], left, CARD.w);
+  const height = Math.max(right.bottom, paired.bottom, SELF.h + PAD * 2) + PAD;
   const self = { x: selfX, y: r(height / 2 - SELF.h / 2), w: SELF.w, h: SELF.h };
   const sy = self.y + SELF.h / 2;
   const routeOf = new Map(machines.map((machine) => [machine.id, machine.route]));
@@ -139,9 +142,9 @@ function wide(machines: readonly MapMachine[], devices: readonly string[], width
       pill: labelled ? { x: px, y: cy } : null,
     };
   });
-  for (const node of left.nodes) {
+  for (const node of paired.nodes) {
     const cy = node.y + CARD.h / 2;
-    const sx = PAD + CARD.w;
+    const sx = left + CARD.w;
     const mx = r((sx + selfX) / 2);
     links.push({ id: node.id, d: `M${sx} ${cy} C${mx} ${cy} ${mx} ${sy} ${selfX} ${sy}`, pill: null });
   }
@@ -150,9 +153,9 @@ function wide(machines: readonly MapMachine[], devices: readonly string[], width
     width: mapWidth,
     height,
     self,
-    nodes: [...right.nodes, ...left.nodes],
+    nodes: [...right.nodes, ...paired.nodes],
     links,
-    headings: [...right.headings, ...left.headings],
+    headings: [...right.headings, ...paired.headings],
     rail: null,
   };
 }

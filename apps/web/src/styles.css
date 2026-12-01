@@ -275,7 +275,7 @@
   background-size: 20px 20px;
 }
 .dmap[data-mode="wide"] {
-  max-height: min(70vh, 720px);
+  max-height: max(320px, min(56vh, 640px));
 }
 .dmap-layer {
   position: relative;
@@ -319,10 +319,19 @@
   stroke-opacity: 0.45;
   stroke-dasharray: 1 5;
 }
-.dmap-link[data-moving][data-tone="in-use"] {
-  stroke-dasharray: 10 6;
+.dmap-legend-line {
+  overflow: visible;
 }
-.dmap-link[data-moving] {
+.dmap-flow {
+  fill: none;
+  stroke: var(--status-done);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 15.9;
+  pointer-events: none;
+}
+.dmap-link[data-moving],
+.dmap-flow {
   animation: dmap-flow 0.8s steps(16) infinite;
 }
 .dmap-link[data-changed] {
@@ -333,7 +342,7 @@
     dmap-arrive 600ms var(--ease-out),
     dmap-flow 0.8s steps(16) infinite;
 }
-.dmap-link[data-dim],
+.dmap-link-group[data-dim],
 .dmap-dim {
   opacity: 0.3;
 }
