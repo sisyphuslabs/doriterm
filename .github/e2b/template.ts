@@ -13,6 +13,7 @@ const ANDROID_TOOLS = { build: "16111833", sha256: "0877a1d048fe4a24efe2eff536ca
 const ANDROID_PACKAGES = ["platform-tools", "platforms;android-36", "build-tools;35.0.0"];
 const ANDROID_HOME = "/opt/android-sdk";
 const RUNNER_DIR = "/home/user/actions-runner";
+const CHROME = "/usr/local/bin/chromium";
 
 type Manifest = { readonly packageManager?: string; readonly devDependencies?: Readonly<Record<string, string>> };
 const manifest = async (path: string): Promise<Manifest> => Bun.file(`${ROOT}${path}`).json();
@@ -60,7 +61,7 @@ export const template = Template()
     `echo "${RUNNER.sha256}  /tmp/runner.tgz" | sha256sum --check --strict`,
     `tar -xzf /tmp/runner.tgz -C ${RUNNER_DIR} && rm /tmp/runner.tgz`,
     // The runner reads .env beside it into every job's environment, as the hosted image's own variables would be.
-    `printf 'ANDROID_HOME=${ANDROID_HOME}\\nANDROID_SDK_ROOT=${ANDROID_HOME}\\nLANG=C.UTF-8\\n' > ${RUNNER_DIR}/.env`,
+    `printf 'ANDROID_HOME=${ANDROID_HOME}\\nANDROID_SDK_ROOT=${ANDROID_HOME}\\nLANG=C.UTF-8\\nBUN_CHROME_PATH=${CHROME}\\n' > ${RUNNER_DIR}/.env`,
   ])
   .runCmd(`${RUNNER_DIR}/bin/installdependencies.sh`, root)
   // Debian can configure ca-certificates-java before the JRE it needs, leaving Java's keystore empty; rebuild it.
@@ -73,6 +74,11 @@ export const template = Template()
     "cd /tmp/warm/apps/mobile/android && ./gradlew --no-daemon --version",
   ])
   .runCmd("cd /tmp/warm/apps/web && bunx playwright install-deps chromium && rm -rf /var/lib/apt/lists/*", root)
+  // The hosted image ships a Chrome that Bun.WebView finds by itself; here it is Playwright's, under one fixed path.
+  .runCmd(
+    `ln -sf "$(ls -d /home/user/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)" ${CHROME} && ${CHROME} --version`,
+    root,
+  )
   .runCmd("rm -rf /tmp/warm");
 
 if (import.meta.main) {
