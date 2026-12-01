@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitArgv, diffArgv, parseChanges, parseDiff, statusArgv } from "./git-changes.ts";
+import { commitArgv, diffArgv, GIT_REFUSALS, parseChanges, parseDiff, statusArgv } from "./git-changes.ts";
 
 const sh = (cwd: string, ...argv: string[]) => {
   const done = Bun.spawnSync(argv, { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } });
@@ -62,7 +62,7 @@ test("a new file diffs as all added lines", () => {
 
 test("outside a repository, or for a path git does not know, the diff refuses instead of reading as no change", () => {
   const plain = mkdtempSync(join(tmpdir(), "git-changes-plain-"));
-  expect(sh(plain, ...diffArgv(plain, "x.ts")).code).toBe(128);
+  expect(GIT_REFUSALS[sh(plain, ...diffArgv(plain, "x.ts")).code]).toBe("not a git repository");
   const dir = repo();
   expect(sh(dir, ...diffArgv(dir, "missing.ts")).code).toBe(4);
 });
@@ -85,6 +85,20 @@ test("commit stages edits, deletions and new files, and a message shaped like a 
   ]);
   expect(existsSync(join(dir, "pwned"))).toBe(false);
   expect(parseChanges(sh(dir, ...statusArgv(dir)).out).files).toEqual([]);
+});
+
+test("a commit git refuses in a repository says git's reason, never that the folder is not a repository", () => {
+  const dir = repo();
+  sh(dir, "git", "config", "--unset", "user.email");
+  sh(dir, "git", "config", "--unset", "user.name");
+  writeFileSync(join(dir, "deploy.ts"), "changed\n");
+  const done = Bun.spawnSync([...commitArgv(dir, "x")], {
+    cwd: dir,
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", EMAIL: "", GIT_AUTHOR_EMAIL: "" },
+  });
+  expect(done.exitCode).not.toBe(0);
+  expect(GIT_REFUSALS[done.exitCode]).toBeUndefined();
+  expect(new TextDecoder().decode(done.stderr)).toContain("email");
 });
 
 test("the diff reads only paths of the repository: an absolute path or one leaving it is refused", () => {

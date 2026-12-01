@@ -28,6 +28,9 @@ function repo(): string {
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.com", ...args], { cwd: dir });
   git("init", "-q", "-b", "main");
+  // Its own identity, as a working copy has: the panel's commit must not depend on the machine's global git config.
+  git("config", "user.name", "e2e");
+  git("config", "user.email", "e2e@example.com");
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, "src/deploy.ts"), BEFORE);
   writeFileSync(join(dir, "package.json"), '{"name":"site"}\n');
