@@ -37,7 +37,9 @@ export class FirstPaint {
       }
       this.#state = "painting";
     }
-    if (indexOf(bytes, FIRST_PAINT_END) >= 0 || indexOf(bytes, FIRST_PAINT_END_SET) >= 0) return this.#settle("painted");
+    if (indexOf(bytes, FIRST_PAINT_END) >= 0 || indexOf(bytes, FIRST_PAINT_END_SET) >= 0) {
+      return this.#settle("painted");
+    }
     this.#carry = bytes.slice(Math.max(0, bytes.length - (FIRST_PAINT_END.length - 1)));
     return this.#state;
   }
