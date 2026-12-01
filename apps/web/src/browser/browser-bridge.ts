@@ -26,8 +26,6 @@ export interface DesktopBrowser {
   close(id: string): Promise<void>;
   command(id: string, command: BrowserCommand): Promise<void>;
   onState(listener: (state: PageState) => void): () => void;
-  /** Pane `id`'s page took the focus, as a click in it does (#3331); absent in an older desktop app. */
-  onFocus?(listener: (id: string) => void): () => void;
   /** Lets the agent holding the secret whose SHA-256 is `key` drive pane `id` (#3207); absent in an older desktop app. */
   grant?(id: string, key: string): Promise<{ readonly port: number }>;
   revoke?(id: string): Promise<void>;
@@ -52,14 +50,6 @@ export function desktopBrowser(scope: object = globalThis): DesktopBrowser | nul
       const stop = call("onState", [listener]);
       return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : () => {};
     },
-    ...(typeof Reflect.get(browser, "onFocus") === "function"
-      ? {
-          onFocus: (listener: (id: string) => void) => {
-            const stop: unknown = Reflect.apply(Reflect.get(browser, "onFocus"), browser, [listener]);
-            return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : () => {};
-          },
-        }
-      : {}),
     ...(typeof Reflect.get(browser, "grant") === "function" && typeof Reflect.get(browser, "revoke") === "function"
       ? {
           grant: async (id: string, key: string) => {

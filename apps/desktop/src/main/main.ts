@@ -54,8 +54,9 @@ import { revealWhenReady } from "./window-reveal.ts";
 import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
-import { isPanePage } from "./browser-views.ts";
-import { browserPanes } from "./browser-panes.ts";
+import { BrowserViews, isPanePage } from "./browser-views.ts";
+import { PaneCdpGateway } from "./pane-cdp.ts";
+import { BrowserChannel } from "../shared/browser.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
 const platform = parsePlatform(process.platform);
@@ -113,7 +114,14 @@ const backgroundFile = (): string => savedFile("run-in-background.json");
 const liveWindow = (): BrowserWindow | undefined =>
   mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined;
 
-const { views: browserViews, agents: paneCdp } = browserPanes(liveWindow);
+/** The window's browser panes, laid over the page; each one's changes are told to the page. */
+const browserViews: BrowserViews = new BrowserViews(
+  liveWindow,
+  (state) => liveWindow()?.webContents.send(BrowserChannel.state, state),
+  (id) => paneCdp.revoke(id),
+);
+/** Agents' CDP to the panes they were granted (#3207): listening only while a grant exists. */
+const paneCdp = new PaneCdpGateway((id) => browserViews.contents(id));
 
 /** The app has one window: brings it back when it exists and creates it, at `path`, only when it does not. */
 function showWindow(path = "/"): BrowserWindow {

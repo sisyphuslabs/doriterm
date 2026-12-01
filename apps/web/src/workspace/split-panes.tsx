@@ -266,7 +266,7 @@ export function SplitPanes(props: SplitPanesProps) {
                   ))
                 : null}
               {drag?.tab === tab.key || (selected && fromList !== null) ? (
-                <div aria-hidden data-pane-dragging className="absolute inset-0 z-10 cursor-grabbing" />
+                <div aria-hidden className="absolute inset-0 z-10 cursor-grabbing" />
               ) : null}
               {dropping !== null && dropOn !== undefined ? (
                 <div

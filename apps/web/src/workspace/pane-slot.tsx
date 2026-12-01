@@ -110,12 +110,12 @@ function PaneSlot(props: PaneSlotProps) {
         <p className="max-w-measure">Waiting for this terminal to start…</p>
       </section>
     );
+  const ctx = { connection, tab, pane, mod, props: panel, shown, titled: split, actions, sends, grant };
+  const kind = paneKindOf(mod, panel);
+  const Icon = kind.icon;
   const take = (): void => {
     if (!focused) onFocus();
   };
-  const ctx = { connection, tab, pane, mod, props: panel, shown, titled: split, actions, sends, grant, focus: take };
-  const kind = paneKindOf(mod, panel);
-  const Icon = kind.icon;
   return (
     <PaneFrame
       kind={kind.id}

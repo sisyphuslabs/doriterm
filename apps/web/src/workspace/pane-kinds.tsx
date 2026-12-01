@@ -65,11 +65,6 @@ export interface PaneBodyContext {
   /** Types into a terminal once a view shows it (a restored command from Sessions). */
   readonly sends: Pick<PaneSends, "typeWhenShown">;
   readonly grant: PaneGrant | null;
-  /**
-   * Focuses the pane, for a body whose clicks never reach the page (a browser pane's native view, #3331); absent where the
-   * pane is the only one on screen.
-   */
-  readonly focus?: () => void;
 }
 
 /** One kind of pane: only what it shows. The pane frame owns everything else (header, close, split, drag, focus, zoom). */
@@ -160,7 +155,6 @@ const browser: PaneKind = {
       zoom={readBrowserZoom(ctx.props?.["zoom"])}
       shown={ctx.shown}
       onNavigated={(url) => setProps(ctx)({ url })}
-      {...(ctx.focus === undefined ? {} : { onFocus: ctx.focus })}
       grant={ctx.grant}
       onGranted={(key, endpoint) => ctx.actions.answerGrant(ctx.tab, ctx.pane, key, endpoint)}
     />
