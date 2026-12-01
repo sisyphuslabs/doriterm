@@ -79,6 +79,7 @@ describe("menus", () => {
     const shell = submenuOf(menuTemplate(options("darwin", { keys, runAction: (id) => ran.push(id) }))[3]);
     expect(roles(shell)).toEqual([
       "New Tab",
+      "Open File",
       "Rename Tab…",
       "separator",
       "Split Right",
@@ -98,11 +99,12 @@ describe("menus", () => {
       "Next Space",
       "New Space",
     ]);
-    expect(shell[3]).toMatchObject({ accelerator: "Command+D", registerAccelerator: false });
-    expect(shell[4]).toMatchObject({ accelerator: "Command+Shift+D", registerAccelerator: false });
-    expect(submenuOf(shell[6])[0]).toMatchObject({ label: "Left", accelerator: "Command+Option+Left" });
+    const labelled = (label: string) => shell.find((item) => item.label === label);
+    expect(labelled("Split Right")).toMatchObject({ accelerator: "Command+D", registerAccelerator: false });
+    expect(labelled("Split Down")).toMatchObject({ accelerator: "Command+Shift+D", registerAccelerator: false });
+    expect(submenuOf(labelled("Select Pane"))[0]).toMatchObject({ label: "Left", accelerator: "Command+Option+Left" });
     expect(shell[0]?.accelerator).toBeUndefined();
-    shell[4]?.click?.(Object.create(null), undefined, Object.create(null));
+    labelled("Split Down")?.click?.(Object.create(null), undefined, Object.create(null));
     expect(ran).toEqual(["pane.split:down"]);
   });
 

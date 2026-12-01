@@ -2,6 +2,7 @@ import { Button } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
 import { startOffscreenProbe } from "../perf/offscreen-probe.ts";
 import { RateCounter, type RateSnapshot } from "../perf/rate-counter.ts";
+import { ReattachCountsPanel } from "../perf/reattach-counts-panel.tsx";
 import { readScrollController } from "../perf/scroll-controller.ts";
 
 /** Logical extent of the scroll controller surface before devicePixelRatio scaling. */
@@ -259,6 +260,8 @@ export function PerfRoute() {
         </div>
         <div ref={workerHostRef} className={`overflow-hidden ${CANVAS_BOX}`} />
       </section>
+
+      <ReattachCountsPanel className={PANEL} />
 
       <footer className={`${PANEL} gap-3 text-xs text-muted-foreground`}>
         <div className="flex flex-col gap-1 font-mono">

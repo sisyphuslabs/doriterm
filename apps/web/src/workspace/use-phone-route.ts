@@ -29,6 +29,14 @@ export interface PhoneNavigation {
   readonly show: (address: string) => void;
   /** Opens a space's screen, one entry over the list. */
   readonly showSpace: (key: string) => void;
+  /** The Files folder shown over the space screen (`/` for the space's own folder); null when Files is not open. */
+  readonly folder: string | null;
+  /** The file shown over Files, from the space's folder; null when none is open. */
+  readonly file: string | null;
+  /** Opens Files at a folder of the space in view, one entry over the screen it is opened from. */
+  readonly showFolder: (folder: string) => void;
+  /** Opens a file of the Files folder in view as its own screen, one entry over Files. */
+  readonly showFile: (path: string) => void;
   /** One level up: the screen under this one, never out of the app. */
   readonly back: () => void;
   /** The space screen's Back: to the list, also when the address still names a terminal that has gone. */
@@ -200,6 +208,20 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     (spaceKey: string) => go({ section: listed.section, space: spaceKey, terminal: null, sheet: false }, false),
     [go, listed.section],
   );
+  const showFolder = useCallback(
+    (folder: string) => {
+      if (listed.space === null || listed.terminal !== null) return;
+      go({ section: listed.section, space: listed.space, terminal: null, sheet: false, folder }, false);
+    },
+    [go, listed.section, listed.space, listed.terminal],
+  );
+  const showFile = useCallback(
+    (file: string) => {
+      if (listed.folder === undefined || listed.file !== undefined) return;
+      go({ ...listed, file }, false);
+    },
+    [go, listed],
+  );
   const showSection = useCallback(
     (section: PhoneSection) => {
       const atRoot = listed.space === null && listed.terminal === null;
@@ -301,6 +323,10 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     section,
     show,
     showSpace,
+    folder: narrow ? (listed.folder ?? null) : null,
+    file: narrow ? (listed.file ?? null) : null,
+    showFolder,
+    showFile,
     showSection,
     back,
     backFromSpace,

@@ -167,8 +167,13 @@ export class MeshVault {
     return this.#round(async (doc, ctx) => writeEntry(await maintain(doc, ctx), ctx, SONIOX_ENTRY, fields), true);
   }
 
-  /** The Soniox key in memory, for one dictation; undefined when there is none this device can open. */
+  /**
+   * The Soniox key in memory, for one dictation; undefined when there is none this device can open. A page that holds
+   * no copy for the selected mesh yet (nothing opened Settings since it loaded) syncs one first.
+   */
   async sonioxKey(): Promise<SonioxKey | undefined> {
+    const before = (await this.#context())?.ctx;
+    if (before !== undefined && (this.#doc === undefined || this.#docMesh !== before.mesh)) await this.sync();
     const ctx = (await this.#context())?.ctx;
     // The document read last belongs to the mesh it was synced for; another mesh's selection does not open it.
     if (this.#doc === undefined || ctx === undefined || this.#docMesh !== ctx.mesh) return undefined;

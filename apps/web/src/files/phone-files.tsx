@@ -8,6 +8,8 @@ import type { FileTree } from "./use-file-tree.ts";
 export interface RecentFile {
   readonly path: string;
   readonly detail: string;
+  /** When the file was last written, in full, for the card's accessible name (the line shows it relative). */
+  readonly written?: string;
 }
 
 export interface PhoneFilesProps {
@@ -110,6 +112,7 @@ export function PhoneFiles({ tree, title, where, recent, onBack, onSearch, onEnt
           <button
             type="button"
             data-slot="recent-file"
+            aria-label={`${recent.path}, ${recent.detail}${recent.written === undefined ? "" : `, last written ${recent.written}`}`}
             onClick={() => onRecent(recent.path)}
             className={cn(
               "mt-6 flex min-h-12 flex-col items-start gap-0.5 rounded-lg bg-raised px-3.5 py-3 text-left",

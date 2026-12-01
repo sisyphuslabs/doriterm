@@ -6,6 +6,7 @@ import {
   readUiDoc,
   withInspector,
   type InspectorState,
+  type InspectorTab,
 } from "@doriface/protocol/panels";
 import type { HcConnection } from "@doriface/client";
 import { useCallback, useMemo } from "react";
@@ -23,6 +24,8 @@ export interface Inspector {
   /** Why the column cannot be changed now (the layout takes no edits), or null. */
   readonly readOnly: string | null;
   readonly toggle: () => void;
+  /** Opens the column on a tab, e.g. Files for Open file (#3201). */
+  readonly show: (tab: InspectorTab) => void;
 }
 
 export const TOGGLE_INSPECTOR = "layout.toggle:inspector";
@@ -72,5 +75,7 @@ export function useInspector({ layout, connection, folder }: InspectorDeps): Ins
     openPanel: layout.openPanel,
   };
   const tab = tabs.find((each) => each.id === state.tab) ?? first;
-  return { tabs, tab, context, readOnly: machine.readOnly ?? (editUi === undefined ? LAYOUT_LOADING : null), toggle };
+  const show = (id: InspectorTab): void => void setState({ open: true, tab: id });
+  const readOnly = machine.readOnly ?? (editUi === undefined ? LAYOUT_LOADING : null);
+  return { tabs, tab, context, readOnly, toggle, show };
 }

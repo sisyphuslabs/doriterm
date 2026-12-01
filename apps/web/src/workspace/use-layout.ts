@@ -67,6 +67,8 @@ export interface Layout extends PaneMoves, TerminalDrops {
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
   readonly closePanel: Panels["closePanel"];
   readonly setPanelProps: Panels["setPanelProps"];
+  readonly answerGrant: Panels["answerGrant"];
+  readonly takeBack: Panels["takeBack"];
   /** Puts a terminal started for a pane (the focused one unless `target` names another) beside it, and focuses it. */
   readonly split: (axis: Axis, address: string, target?: PaneTarget, pane?: string) => void;
   /** Takes the terminal's pane out of its tab, and the tab when it was the last pane; the terminal is untouched. */

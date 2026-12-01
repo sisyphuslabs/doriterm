@@ -5,6 +5,7 @@ import type { DesktopPlatform } from "../shared/bridge.ts";
 const ITEMS: readonly (readonly [string, string] | null | readonly [string, readonly (readonly [string, string])[]])[] =
   [
     ["tab.new", "New Tab"],
+    ["app.open_file", "Open File"],
     ["tab.rename", "Rename Tab…"],
     null,
     ["pane.split:right", "Split Right"],
