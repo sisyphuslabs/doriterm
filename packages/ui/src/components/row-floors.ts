@@ -57,14 +57,16 @@ function partText(part: HTMLElement): PartText {
  */
 function textWidths(): (part: PartText, text: string) => number {
   const known = new Map<string, number>();
+  let font = "";
+  let spacing = "";
   return (part, text) => {
     const key = `${part.font}\u0000${part.spacing}\u0000${text}`;
     const seen = known.get(key);
     if (seen !== undefined) return seen;
     pen ??= document.createElement("canvas").getContext("2d");
     if (pen === null) return 0;
-    if (pen.font !== part.font) pen.font = part.font;
-    if (pen.letterSpacing !== part.spacing) pen.letterSpacing = part.spacing;
+    if (font !== part.font) pen.font = font = part.font;
+    if (spacing !== part.spacing) pen.letterSpacing = spacing = part.spacing;
     const width = pen.measureText(text).width;
     known.set(key, width);
     return width;
