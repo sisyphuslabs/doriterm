@@ -3,6 +3,7 @@ import type { HcConnection } from "@doriface/client";
 import { useToastManager } from "@doriface/ui";
 import { inspectorOf, readUiDoc, withInspector } from "@doriface/protocol/panels";
 import { phoneInspectorView } from "../inspector/phone-inspector.tsx";
+import { spaceIdOfKey } from "../layout/view.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { useActionHandler } from "../keys/dispatcher.ts";
@@ -481,7 +482,9 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // a file opened here is the one the list's card shows next, there and here (mockup 09).
   const phoneUi = listedSpace === undefined ? undefined : layout.layoutOf(listedSpace.machine ?? null);
   const phoneFiles =
-    listedSpace === undefined || phoneUi?.ui === undefined ? undefined : inspectorOf(phoneUi.ui, listedSpace.id).files;
+    listedSpace === undefined || phoneUi?.ui === undefined
+      ? undefined
+      : inspectorOf(phoneUi.ui, spaceIdOfKey(listedSpace.id)).files;
   const phoneRecent =
     listedSpace !== undefined && phoneFiles?.folder === listedSpace.dir ? (phoneFiles.selected?.[0] ?? null) : null;
   const { showFile } = phone;
@@ -490,7 +493,9 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     (path: string) => {
       showFile(path);
       if (listedSpace === undefined || editPhoneUi === undefined) return;
-      const { id, dir } = listedSpace;
+      // Filed under the space's own id, as the desktop column files it, so the two share the file last opened.
+      const id = spaceIdOfKey(listedSpace.id);
+      const { dir } = listedSpace;
       void editPhoneUi((doc) => {
         const read = readUiDoc(doc);
         const files = inspectorOf(read, id).files;

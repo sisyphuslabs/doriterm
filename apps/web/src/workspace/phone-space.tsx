@@ -152,9 +152,10 @@ export function PhoneSpace(props: PhoneSpaceProps) {
               <span className="min-w-0 truncate">{`New tab in ${space.name}`}</span>
             </Button>
           </div>
-          {props.footer}
         </>
       )}
+      {/* The space bar, on the empty space too: its four tabs are always there (design screen 9). */}
+      {props.footer}
     </SpaceFrame>
   );
 }

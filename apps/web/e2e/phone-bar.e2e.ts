@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
+import { getCoreDoc } from "./core-doc.ts";
+import { MACHINE_NAME } from "./machine.ts";
 import { hcOn } from "./machine-switch.ts";
 
 const { defaultBrowserType: _engine, ...phone } = devices["iPhone 14"];
@@ -209,6 +211,32 @@ test("a terminal's header follows Q's photo: the agent's badge, its name over sp
   } finally {
     endAgent("host", agent);
   }
+});
+
+/** The file a space's Files last opened, as the desktop column reads it: under the space's own id in `doriterm.ui`. */
+const lastOpened = (spaceId: string, on?: string): unknown => {
+  const doc = getCoreDoc("doriterm.ui", on);
+  const inspector = typeof doc === "object" && doc !== null ? Reflect.get(doc, "inspector") : undefined;
+  const space = typeof inspector === "object" && inspector !== null ? Reflect.get(inspector, spaceId) : undefined;
+  const files = typeof space === "object" && space !== null ? Reflect.get(space, "files") : undefined;
+  return typeof files === "object" && files !== null ? Reflect.get(files, "selected") : undefined;
+};
+
+test("a file opened in a machine's space on the phone is that space's last file for the desktop too (#3197)", async ({
+  page,
+}) => {
+  const dir = repo();
+  seedSpaces([{ id: "spc-mach", name: "on-machine", folder: dir, tabs: [] }], MACHINE_NAME);
+  await page.goto("/?v=spaces");
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^on-machine\b/ })
+    .first()
+    .click({ timeout: 20_000 });
+  await bar(page).getByRole("button", { name: "Files" }).click({ timeout: 20_000 });
+  await page.getByRole("button", { name: "README.md" }).click({ timeout: 20_000 });
+  // Filed under the space's own id on its machine, where the desktop inspector column reads it.
+  await expect.poll(() => lastOpened("spc-mach", MACHINE_NAME), { timeout: 15_000 }).toEqual(["README.md"]);
 });
 
 for (const scheme of ["night", "day"] as const) {
