@@ -28,7 +28,7 @@ async function openShell(page: Page): Promise<void> {
 }
 
 for (const width of [390, 320]) {
-  test(`at ${width} px the header mic is a full touch target beside the session actions, and the title keeps its room`, async ({
+  test(`at ${width} px the mic is a full touch target at the key bar's end, and the header's title keeps its room`, async ({
     page,
   }) => {
     await stubSpeech(page);
@@ -49,17 +49,19 @@ for (const width of [390, 320]) {
     expect(spills).toEqual([]);
     const firstRow = await laidOutBox(page.locator("[data-terminal] .term-row").first());
     expect(firstRow.y).toBeGreaterThanOrEqual(held.y + held.height - 0.5);
-    await expect(
-      bar.locator("[data-header-action]").getByRole("button", { name: `Dictate into ${NAME}` }),
-    ).toBeVisible();
-    const mic = await bar.getByRole("button", { name: `Dictate into ${NAME}` }).boundingBox();
+    // With the key bar on screen the mic is its pinned end's, before the keyboard's button (mockup P8); the header has none.
+    await expect(bar.getByRole("button", { name: `Dictate into ${NAME}` })).toHaveCount(0);
+    const pinned = page
+      .getByRole("toolbar", { name: "Terminal keys" })
+      .getByRole("group", { name: "Actions", exact: true });
+    await expect(pinned.getByRole("button", { name: `Dictate into ${NAME}` })).toBeVisible();
+    const mic = await pinned.getByRole("button", { name: `Dictate into ${NAME}` }).boundingBox();
     const actions = await bar.getByRole("button", { name: /^Session actions for / }).boundingBox();
     for (const box of [mic, actions]) {
       expect(box?.width).toBeGreaterThanOrEqual(44);
       expect(box?.height).toBeGreaterThanOrEqual(44);
     }
-    // In the header's row, before the actions menu, and inside the screen.
-    expect((mic?.x ?? 0) + (mic?.width ?? 0)).toBeLessThanOrEqual((actions?.x ?? 0) + 0.5);
+    expect((mic?.x ?? 0) + (mic?.width ?? 0)).toBeLessThanOrEqual(width + 0.5);
     expect((actions?.x ?? 0) + (actions?.width ?? 0)).toBeLessThanOrEqual(width + 0.5);
     expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     const title = await bar.getByRole("heading", { level: 1 }).boundingBox();
@@ -73,7 +75,7 @@ for (const width of [390, 320]) {
 test("where the browser has no speech recognition the mic says so, and why, and nothing listens", async ({ page }) => {
   await removeSpeech(page);
   await openShell(page);
-  const mic = header(page).getByRole("button", { name: "Dictation unavailable" });
+  const mic = page.getByRole("button", { name: "Dictation unavailable" });
   await expect(mic).toBeVisible();
   await mic.click();
   const notice = page.getByRole("status").filter({ hasText: "Dictation isn't available here" });

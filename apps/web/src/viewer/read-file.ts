@@ -15,6 +15,16 @@ export type FileRead =
 
 const decode = (base64: string): Uint8Array => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 
+/** Whether an absolute (or `~/`) path is a regular file on its machine (`on`; this core when null): a stat, no bytes. */
+export async function isFile(connection: HcConnection, path: string, on: string | null): Promise<boolean> {
+  const reply = await connection.call("machine.exec", {
+    argv: [...fileBytesArgv(path, 0, 0)],
+    ...(on === null ? {} : { on }),
+    timeout: 10,
+  });
+  return reply.code === 0;
+}
+
 /** A file's bytes on its machine (`on`; this core when null), or why it was not read. */
 export async function readFile(connection: HcConnection, path: string, on: string | null): Promise<FileRead> {
   const reply = await connection.call("machine.exec", {
