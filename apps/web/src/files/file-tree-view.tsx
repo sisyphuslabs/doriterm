@@ -6,7 +6,7 @@ import { type KeyboardEvent, useRef, useState } from "react";
 import { type TreeRow, treeRows } from "./file-tree.ts";
 import type { FileTree } from "./use-file-tree.ts";
 
-const MARK_WORDS: Readonly<Record<ChangeStatus, string>> = {
+export const MARK_WORDS: Readonly<Record<ChangeStatus, string>> = {
   M: "modified",
   A: "added",
   D: "deleted",
