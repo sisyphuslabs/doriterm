@@ -1,6 +1,6 @@
 import { ExtraKeysBar } from "@doriface/ui";
 import { useState } from "react";
-import { activeEntries, packName, specialEntries } from "../keybar/entries.ts";
+import { activeEntries, specialEntries } from "../keybar/entries.ts";
 import { toExtra } from "../keybar/render.tsx";
 import type { KeyBarSettings } from "../keybar/settings.ts";
 import { MODIFIERS, type HostPlatform } from "../terminal/keys.ts";
@@ -19,28 +19,16 @@ const toggle = (latched: readonly string[], id: string): readonly string[] =>
  */
 export function KeyBarHero({ settings, host }: KeyBarHeroProps) {
   const [latched, setLatched] = useState<readonly string[]>([]);
-  const keys = specialEntries(settings, host).map(toExtra);
-  const packKeys = activeEntries(settings).map(toExtra);
-  const pack = settings.activePack === null ? null : packName(settings.activePack);
   return (
-    <div className="overflow-hidden rounded-lg border border-border bg-card" data-key-bar-hero>
-      <div className="flex items-center justify-between px-3 pt-3">
-        <p className="font-mono text-xs text-muted-foreground">$ doriterm</p>
-        {pack === null ? null : <p className="text-xs text-muted-foreground">{pack}</p>}
-      </div>
-      <div className="px-1 pt-2 pb-1">
-        <ExtraKeysBar
-          keys={keys}
-          packKeys={packKeys}
-          latched={latched}
-          onKey={(id) => {
-            if (MODIFIERS.has(id)) setLatched((current) => toggle(current, id));
-          }}
-        />
-      </div>
-      <p className="px-3 pb-2 text-xs text-muted-foreground">
-        {latched.length === 0 ? "This is the bar in every terminal." : "Latched for the next key."}
-      </p>
+    <div data-key-bar-hero className="-mx-1.5">
+      <ExtraKeysBar
+        keys={specialEntries(settings, host).map(toExtra)}
+        packKeys={activeEntries(settings).map(toExtra)}
+        latched={latched}
+        onKey={(id) => {
+          if (MODIFIERS.has(id)) setLatched((current) => toggle(current, id));
+        }}
+      />
     </div>
   );
 }

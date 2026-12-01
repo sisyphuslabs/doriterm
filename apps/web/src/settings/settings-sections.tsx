@@ -26,7 +26,7 @@ export const SECTIONS = [
   { id: "machines", label: "Machines", group: "Connection", tile: "coarse:bg-(--avatar-green)", icon: <Network /> },
   { id: "appearance", label: "Appearance", group: "Look", tile: "coarse:bg-(--avatar-violet)", icon: <Palette /> },
   { id: "terminal", label: "Terminal", group: "Look", tile: "coarse:bg-dim", icon: <SquareTerminal /> },
-  { id: "keyboard", label: "Keyboard", group: "Input", tile: "coarse:bg-(--avatar-orange)", icon: <PanelBottom /> },
+  { id: "keyboard", label: "Key bar", group: "Input", tile: "coarse:bg-(--avatar-orange)", icon: <PanelBottom /> },
   { id: "keybindings", label: "Keybindings", group: "Input", tile: "coarse:bg-dim", icon: <Keyboard /> },
   { id: "voice", label: "Voice input", group: "Input", tile: "coarse:bg-(--avatar-pink)", icon: <Mic /> },
   { id: "links", label: "Links", group: "More", tile: "coarse:bg-(--avatar-blue)", icon: <Link /> },

@@ -1,18 +1,18 @@
-import { Button, Notice } from "@doriface/ui";
+import { Button, Notice, cn } from "@doriface/ui";
 import { useState } from "react";
 import { useConnection, useConnectionSettings } from "../connection/store.ts";
-import { packName, specialEntries } from "../keybar/entries.ts";
+import { packName } from "../keybar/entries.ts";
 import { useKeyBarError, useKeyBarSettings } from "../keybar/store.ts";
 import { asSentence } from "../storage/sentence.ts";
 import { useHostPlatform } from "../terminal/host-os.ts";
+import { AddKeys } from "./add-keys.tsx";
 import { CustomKeySheet } from "./custom-key-sheet.tsx";
 import { KeyBarHero } from "./key-bar-hero.tsx";
-import { KeyboardEdit } from "./keyboard-edit.tsx";
-import { KeyPickerSheet } from "./key-picker-sheet.tsx";
+import { KeyBarList } from "./key-bar-list.tsx";
 import { PacksSheet } from "./packs-sheet.tsx";
-import { LinkRow, SectionHeader, SettingsCard, sectionStackClass } from "./settings-layout.tsx";
+import { LinkRow, SettingsCard, captionClass, sectionStackClass } from "./settings-layout.tsx";
 
-type SheetId = "keys" | "packs" | "custom" | null;
+type SheetId = "packs" | "custom" | null;
 
 /**
  * The platform the bar is drawn for: the connected host's, exactly as the terminal decides it, not this phone's. An
@@ -37,8 +37,9 @@ function useBarHost() {
 }
 
 /**
- * Settings > Keyboard: the bar as the terminal draws it, three rows into the sheets that change it (keys, packs, the
- * person's own), and Edit for the only screen where keys can be removed or reordered.
+ * Settings > Key bar, as mockup P8 draws it (#3185): the bar as the terminal draws it, "In the bar · N" in the bar's
+ * order with a grip on every row, Edit for the only place keys are removed, "Add keys" pills, then the packs and the
+ * person's own keys.
  */
 export function KeyboardSection() {
   const settings = useKeyBarSettings();
@@ -47,46 +48,42 @@ export function KeyboardSection() {
   const readOnly = error !== null;
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState<SheetId>(null);
-  const shown = specialEntries(settings, host).length;
   const packs = settings.packs.length;
   const own = settings.favorites.length;
   const packsValue =
     packs === 0 ? "None" : settings.activePack === null ? `${packs} on` : packName(settings.activePack);
   return (
-    <section aria-label="Keyboard" className="flex flex-col">
-      <SectionHeader
-        title="Keyboard"
-        actions={
-          <Button variant="ghost" disabled={readOnly} onClick={() => setEditing(!editing)}>
+    <section aria-label="Key bar" className={sectionStackClass}>
+      <div className="flex flex-col gap-2">
+        <div className="flex min-h-6 items-end justify-between gap-3">
+          {/* A phone's page already has this name as its title, so the caption stays for the wide layout only. */}
+          <h2 className={cn(captionClass, "max-md:sr-only")}>Key bar</h2>
+          <Button
+            variant="ghost"
+            disabled={readOnly}
+            onClick={() => setEditing(!editing)}
+            className="ml-auto text-ring"
+          >
             {editing ? "Done" : "Edit"}
           </Button>
-        }
-      />
-      <div className={sectionStackClass}>
-        {error === null ? null : (
-          <Notice tone="error" title="Key settings could not be read from this browser's storage">
-            Changes are not saved, so the stored keys stay as they are. Reload the page to try again.{" "}
-            {asSentence(error.message)}
-          </Notice>
-        )}
-        <KeyBarHero settings={settings} host={host} />
-        {editing ? (
-          <KeyboardEdit settings={settings} host={host} readOnly={readOnly} />
-        ) : (
-          <SettingsCard>
-            <LinkRow title="Keys" value={`${shown} shown`} onClick={() => setSheet("keys")} />
-            <LinkRow title="Packs" value={packsValue} onClick={() => setSheet("packs")} />
-            <LinkRow title="Your keys" value={own === 0 ? "None" : `${own}`} onClick={() => setSheet("custom")} />
-          </SettingsCard>
-        )}
+        </div>
+        <p className="max-w-measure px-(--settings-caption-inset) text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
+          The bar, as the terminal draws it. Swipe it sideways; the keyboard button stays at the end.
+        </p>
       </div>
-      <KeyPickerSheet
-        open={sheet === "keys"}
-        onOpenChange={(open) => setSheet(open ? "keys" : null)}
-        settings={settings}
-        host={host}
-        readOnly={readOnly}
-      />
+      {error === null ? null : (
+        <Notice tone="error" title="Key settings could not be read from this browser's storage">
+          Changes are not saved, so the stored keys stay as they are. Reload the page to try again.{" "}
+          {asSentence(error.message)}
+        </Notice>
+      )}
+      <KeyBarHero settings={settings} host={host} />
+      <KeyBarList settings={settings} host={host} readOnly={readOnly} editing={editing} />
+      <AddKeys settings={settings} host={host} readOnly={readOnly} />
+      <SettingsCard>
+        <LinkRow title="Packs" value={packsValue} onClick={() => setSheet("packs")} />
+        <LinkRow title="Your keys" value={own === 0 ? "None" : `${own}`} onClick={() => setSheet("custom")} />
+      </SettingsCard>
       <PacksSheet
         open={sheet === "packs"}
         onOpenChange={(open) => setSheet(open ? "packs" : null)}

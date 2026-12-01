@@ -63,6 +63,8 @@ export interface ExtraKeysBarProps {
 
 /** The arrow pad's key, as the keys list names it: drawn wherever the person put it, and at the strip's end if not. */
 const PAD_KEY_ID = "arrows";
+/** Paste's key, likewise: drawn where the person put it, and at the strip's end if not. */
+const PASTE_KEY_ID = "paste";
 
 /** Where the open pad sits over the bar, and where its tail points: centred over its key as drawn now, kept on the bar. */
 function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: number; tail: number } {
@@ -102,9 +104,23 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
       <Move />
     </button>
   );
+  const pasteKey = (
+    <button
+      key={PASTE_KEY_ID}
+      type="button"
+      aria-label="Paste"
+      onMouseDown={keepFocus}
+      onClick={props.onPaste}
+      className={cn(key, idleKey)}
+    >
+      <ClipboardPaste />
+    </button>
+  );
   const textKey = (entry: ExtraKey) =>
     entry.id === PAD_KEY_ID ? (
       padKey
+    ) : entry.id === PASTE_KEY_ID ? (
+      pasteKey
     ) : (
       <KeyButton
         key={entry.id}
@@ -164,15 +180,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
               <CornerDownLeft />
             </button>
             {props.renderSessions === undefined ? sessions : props.renderSessions(sessions)}
-            <button
-              type="button"
-              aria-label="Paste"
-              onMouseDown={keepFocus}
-              onClick={props.onPaste}
-              className={cn(key, idleKey)}
-            >
-              <ClipboardPaste />
-            </button>
+            {own.some((entry) => entry.id === PASTE_KEY_ID) ? null : pasteKey}
           </KeyStrip>
         </div>
         <span aria-hidden className="h-6 w-px shrink-0 bg-border" />
