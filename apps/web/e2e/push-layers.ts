@@ -25,24 +25,43 @@ export const deepCopies = (page: Page): Promise<number> =>
   page.evaluate(() => Number(Reflect.get(window, "__deepCopies")));
 
 /**
- * The first layer that takes `role`, from now on, read a frame after it took it: whether it is inert, how long its own
+ * The first layer that takes `role`, from now on, read a frame after it took it: whether it is out of reach (hidden from
+ * assistive tech, a cover over all of it takes the pointer, and focus put on a control in it does not stay), how long its own
  * slide and its shade run (0 for none), and how many terminals it holds (a real screen holds the real one).
  */
 export async function layerTaking(
   page: Page,
   role: "under" | "leaving" | "peek",
 ): Promise<
-  () => Promise<{ readonly inert: boolean; readonly slide: number; readonly shade: number; readonly terminals: number }>
+  () => Promise<{
+    readonly outOfReach: boolean;
+    readonly slide: number;
+    readonly shade: number;
+    readonly terminals: number;
+  }>
 > {
   const watch = await page.evaluateHandle((sought) => {
-    const seen = new Promise<{ inert: boolean; slide: number; shade: number; terminals: number }>((resolve) => {
+    const seen = new Promise<{ outOfReach: boolean; slide: number; shade: number; terminals: number }>((resolve) => {
       const check = (layer: Element): boolean => {
         if (!(layer instanceof HTMLElement) || layer.dataset["pushLayer"] !== sought) return false;
         requestAnimationFrame(() => {
           const [slide] = layer.getAnimations();
           const [shade] = layer.querySelector(":scope > [data-shade]")?.getAnimations() ?? [];
           resolve({
-            inert: layer.inert,
+            outOfReach: ((): boolean => {
+              const box = layer.getBoundingClientRect();
+              const cover = layer.querySelector(":scope > [data-layer-cover]")?.getBoundingClientRect();
+              const control = layer.querySelector<HTMLElement>("button, a[href], input, textarea, [tabindex]");
+              control?.focus();
+              return (
+                layer.getAttribute("aria-hidden") === "true" &&
+                cover !== undefined &&
+                cover.width === box.width &&
+                cover.height === box.height &&
+                control !== null &&
+                !layer.contains(document.activeElement)
+              );
+            })(),
             slide: Number(slide?.effect?.getComputedTiming().duration ?? 0),
             shade: Number(shade?.effect?.getComputedTiming().duration ?? 0),
             terminals: layer.querySelectorAll("[data-terminal]").length,
