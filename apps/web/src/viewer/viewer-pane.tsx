@@ -7,7 +7,7 @@ import { PdfView } from "./pdf-view.tsx";
 import { readFile, tooLargeMessage, type FileRead } from "./read-file.ts";
 import { TextView } from "./text-view.tsx";
 import type { ViewerControl } from "./viewer-control.ts";
-import { ViewerHeader } from "./viewer-header.tsx";
+import { ViewerHeader, type ViewerPlace } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
 
 type Shown =
@@ -44,6 +44,13 @@ function useBlobUrl(data: Uint8Array | null, type: string): string | null {
   return url;
 }
 
+/** The text viewer's place from the pane's state when Files opened it (it wrote `root`); null keeps today's header. */
+function placeOf(kind: ViewerKind, control: ViewerControl): ViewerPlace | null {
+  const state = control.state;
+  if (kind !== "text" || state?.root === undefined) return null;
+  return { root: state.root, on: state.on ?? null, ...(state.git === undefined ? {} : { git: state.git }) };
+}
+
 type BodyProps = {
   readonly kind: ViewerKind;
   readonly path: string;
@@ -58,7 +65,9 @@ function Body({ kind, path, where, size, data, control }: BodyProps) {
   if (kind === "image")
     return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} control={control} />;
   if (kind === "pdf") return <PdfView path={path} where={where} data={data} size={size} control={control} />;
-  const header = <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} />;
+  const header = (
+    <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} place={placeOf(kind, control)} />
+  );
   if (kind === "text") {
     if (looksBinary(data))
       return (
@@ -109,6 +118,7 @@ export function ViewerPane({
           path={path}
           where={where}
           meta={shown.phase === "done" && shown.kind === "too-large" ? formatSize(shown.size) : null}
+          place={placeOf(kind, control)}
         />
       )}
       {shown.phase === "reading" ? (
