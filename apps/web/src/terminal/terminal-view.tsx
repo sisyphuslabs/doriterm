@@ -2,7 +2,9 @@ import type { TerminalStream } from "@doriface/client";
 import { cn } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
-import { type FocusEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useHeldGrid } from "./use-held-grid.ts";
+import { handBack } from "./hand-back.ts";
 import { useScreenAwake } from "../device/keep-awake.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
 import { isBrowsing, useBrowseMode } from "./browse-mode.ts";
@@ -53,17 +55,6 @@ import { usePtySize } from "./use-pty-size.ts";
 import { useCursor } from "./use-cursor.ts";
 import { useTerminalSizing } from "./use-terminal-sizing.ts";
 
-/**
- * Gives a focus event's focus back to the element that had it, unless that sits in a pane no longer focused (focus
- * moved on while this terminal started; the focused pane takes it as it attaches), or drops it when nothing had.
- */
-function handBack(event: FocusEvent<HTMLElement>): void {
-  const from = event.relatedTarget;
-  const stale = from instanceof HTMLElement && from.closest('[data-focused="false"]') !== null;
-  if (from instanceof HTMLElement && from.isConnected && !stale) from.focus();
-  else if (event.target instanceof HTMLElement) event.target.blur();
-}
-
 /** One libghostty terminal attached to one hc channel; output credit returns once it is written. */
 export function TerminalView(props: TerminalViewProps) {
   const { connection, address, pid, live, focused, label, className, transformInput, onPort, onEnd } = props;
@@ -75,8 +66,10 @@ export function TerminalView(props: TerminalViewProps) {
     softKeyboard = false,
     typesComposition = false,
   } = props;
-  const { browsing = false } = props;
+  const { browsing = false, below } = props;
   const [wt, setWt] = useState<WTerm | null>(null);
+  const pane = useRef<HTMLDivElement | null>(null);
+  const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
   const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
   const options = useMemo(() => rendererOptions(config), [config]);
@@ -270,98 +263,110 @@ export function TerminalView(props: TerminalViewProps) {
   }
   if (core === null) return <div className={cn("min-h-0 flex-1 bg-term-bg", className)} aria-busy="true" />;
   return (
-    // The scrollbar and the jump button overlay the terminal: neither takes room from the grid.
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" aria-busy={attachment.opening}>
-      <Terminal
-        ref={handle}
-        core={core}
-        autoResize
-        renderer={TERMINAL_RENDERER}
-        renderingPaused={paintHeld}
-        {...(options.cursorBlink === undefined ? {} : { cursorBlink: options.cursorBlink })}
-        aria-label={label}
-        data-slot="terminal-viewport"
-        data-terminal={address}
-        data-ready={wt !== null}
-        data-predictor-ready={seam !== null || predictor !== null}
-        className={cn("min-h-0 flex-1 bg-term-bg", options.hollowCursor && "cursor-hollow", className)}
-        onReady={(ready) => {
-          // The renderer no longer focuses itself as it starts (patches/@wterm%2Fdom@0.5.9.patch); the view decides.
-          focusWhenFree(ready);
-          // It attaches once it is shown (useTerminalAttach): a pane that mounts out of view opens no stream yet.
-          setWt(ready);
-        }}
-        onData={(data) => isRegainingReport(handle, data) || typedInto(data)}
-        onResize={(cols, rows) => {
-          // The core reflows its rows to the new width, with no output: the cells a find read have moved.
-          written.current += 1;
-          pacer.resized(cols);
-          hostSize.resize(stream.current, cols, rows);
-        }}
-        onFocus={(event) => {
-          // The field taken again for the soft keyboard never left the terminal, as far as the program knows (#1519).
-          if (regainingFocus(event.target)) return;
-          // wterm focuses the terminal as it starts, and the patch drops that start call; a focus event can still
-          // arrive for a pane the view did not choose. Only the focused pane's keeps it; any other hands it back to
-          // where it was, so a pane another device adds never takes the keyboard.
-          if (wt === null && !isFocused.current) return handBack(event);
-          hostSize.focus(stream.current, true);
-        }}
-        onBlur={(event) => {
-          if (!regainingFocus(event.target)) hostSize.focus(stream.current, false);
-        }}
-      />
-      <QuietBusy
-        busy={attachment.opening}
-        label="Opening terminal"
-        text="Opening…"
-        className="absolute inset-0 z-10 bg-term-bg"
-      />
-      {wt === null ? null : (
-        <>
-          <TerminalScrollbar wt={wt} scroll={scroll} />
-          <TerminalLinks wt={wt} address={address} />
-          {finding === null ? null : (
-            <TerminalFind
+    <>
+      {/* The scrollbar and the jump button overlay the terminal: neither takes room from the grid. */}
+      <div
+        ref={pane}
+        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", answer.held && "overflow-hidden")}
+        aria-busy={attachment.opening}
+        data-held-grid={answer.held ? "" : undefined}
+      >
+        <Terminal
+          ref={handle}
+          core={core}
+          autoResize
+          renderer={TERMINAL_RENDERER}
+          renderingPaused={paintHeld}
+          {...(options.cursorBlink === undefined ? {} : { cursorBlink: options.cursorBlink })}
+          aria-label={label}
+          data-slot="terminal-viewport"
+          data-terminal={address}
+          data-ready={wt !== null}
+          data-predictor-ready={seam !== null || predictor !== null}
+          className={cn("min-h-0 flex-1 bg-term-bg", options.hollowCursor && "cursor-hollow", className)}
+          onReady={(ready) => {
+            // The renderer no longer focuses itself as it starts (patches/@wterm%2Fdom@0.5.9.patch); the view decides.
+            focusWhenFree(ready);
+            // It attaches once it is shown (useTerminalAttach): a pane that mounts out of view opens no stream yet.
+            setWt(ready);
+          }}
+          onData={(data) => isRegainingReport(handle, data) || typedInto(data)}
+          onResize={(cols, rows) => {
+            // The core reflows its rows to the new width, with no output: the cells a find read have moved.
+            written.current += 1;
+            pacer.resized(cols);
+            hostSize.resize(stream.current, cols, rows);
+          }}
+          onFocus={(event) => {
+            // The field taken again for the soft keyboard never left the terminal, as far as the program knows (#1519).
+            if (regainingFocus(event.target)) return;
+            // wterm focuses the terminal as it starts, and the patch drops that start call; a focus event can still
+            // arrive for a pane the view did not choose. Only the focused pane's keeps it; any other hands it back to
+            // where it was, so a pane another device adds never takes the keyboard.
+            if (wt === null && !isFocused.current) return handBack(event);
+            hostSize.focus(stream.current, true);
+          }}
+          onBlur={(event) => {
+            if (!regainingFocus(event.target)) hostSize.focus(stream.current, false);
+          }}
+        />
+        <QuietBusy
+          busy={attachment.opening}
+          label="Opening terminal"
+          text="Opening…"
+          className="absolute inset-0 z-10 bg-term-bg"
+        />
+        {wt === null ? null : (
+          <>
+            <TerminalScrollbar wt={wt} scroll={scroll} />
+            <TerminalLinks wt={wt} address={address} />
+            {finding === null ? null : (
+              <TerminalFind
+                wt={wt}
+                address={address}
+                scroll={scroll}
+                written={written}
+                opened={finding}
+                onClose={() => {
+                  setFinding(null);
+                  if (isBrowsing(wt.element)) return;
+                  askingForKeyboard(handle, softKeyboard);
+                  wt.focus();
+                }}
+              />
+            )}
+            <JumpToBottom
               wt={wt}
-              address={address}
               scroll={scroll}
-              written={written}
-              opened={finding}
-              onClose={() => {
-                setFinding(null);
-                if (isBrowsing(wt.element)) return;
-                askingForKeyboard(handle, softKeyboard);
-                wt.focus();
-              }}
+              {...(jumpClearance === undefined ? {} : { clearance: jumpClearance })}
             />
-          )}
-          <JumpToBottom
-            wt={wt}
-            scroll={scroll}
-            {...(jumpClearance === undefined ? {} : { clearance: jumpClearance })}
-          />
-        </>
-      )}
-      <PasteDialog
-        paste={paste}
-        onCancel={() => setPaste(null)}
-        onPaste={(text) => {
-          typed(text);
-          setPaste(null);
-          // The confirmed paste is the line now being typed: the terminal takes the keyboard back, as its keys do.
-          askingForKeyboard(handle, softKeyboard);
-          handle.current?.focus();
-        }}
-      />
-      <SelectionMenu
-        at={selectAt}
-        handle={handle}
-        trimCopy={options.trimCopy}
-        pasteFiles={pasteFiles}
-        onClose={closeSelectionMenu}
-        readOnly={browsing}
-      />
-    </div>
+          </>
+        )}
+        <PasteDialog
+          paste={paste}
+          onCancel={() => setPaste(null)}
+          onPaste={(text) => {
+            typed(text);
+            setPaste(null);
+            // The confirmed paste is the line now being typed: the terminal takes the keyboard back, as its keys do.
+            askingForKeyboard(handle, softKeyboard);
+            handle.current?.focus();
+          }}
+        />
+        <SelectionMenu
+          at={selectAt}
+          handle={handle}
+          trimCopy={options.trimCopy}
+          pasteFiles={pasteFiles}
+          onClose={closeSelectionMenu}
+          readOnly={browsing}
+        />
+      </div>
+      {answer.held ? (
+        <div ref={answer.ref} className="flex max-h-[50%] min-h-0 flex-none flex-col">
+          {below}
+        </div>
+      ) : null}
+    </>
   );
 }
