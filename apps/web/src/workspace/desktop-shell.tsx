@@ -12,7 +12,7 @@ import { TOGGLE_INSPECTOR, useInspector } from "../inspector/use-inspector.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actionChosen, runAction } from "../keys/dispatcher.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
-import { useWidthTier } from "../layout/width-tier.ts";
+import { useCoarsePointer, useWidthTier } from "../layout/width-tier.ts";
 import { WORKTREES_TAB } from "../worktrees/worktrees-tab.tsx";
 import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
@@ -29,6 +29,7 @@ import { SplitPanes } from "./split-panes.tsx";
 import { useTabRename } from "./tab-rename.tsx";
 import { useRenameMigration } from "./rename-migration.ts";
 import { DesktopStatusBar } from "./desktop-status-bar.tsx";
+import { TabletKeys } from "./tablet-keys.tsx";
 import { SessionMenu } from "./session-menu.tsx";
 import { renameSession, renameTerminalAndTab, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
 import { Sidebar } from "./sidebar.tsx";
@@ -120,6 +121,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const [sidebar, setSidebar] = useSidebarShown();
   const [{ rail }, setSidebarSize] = useSidebarSize();
   const tier = useWidthTier();
+  const coarse = useCoarsePointer();
   const medium = tier === "medium";
   const railed = medium || rail;
   const shown = medium || sidebar;
@@ -515,6 +517,16 @@ export function DesktopShell(props: DesktopShellProps) {
                 />
                 {inspector?.context.state.open === true ? <InspectorColumn inspector={inspector} /> : null}
               </div>
+              {/* A touch tablet types with the phone's keys, under the panes (the design photo, #3319). */}
+              {coarse && focusedTerminal !== undefined && !nothingToType ? (
+                <TabletKeys
+                  connection={connection}
+                  sends={sends}
+                  focused={focusedTerminal}
+                  terminals={terminals}
+                  onOpen={openTerminal}
+                />
+              ) : null}
             </main>
             <DesktopStatusBar
               connection={connection}

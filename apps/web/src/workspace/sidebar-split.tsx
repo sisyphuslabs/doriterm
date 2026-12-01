@@ -25,13 +25,15 @@ export interface SidebarSplitProps {
   readonly agents: ReactNode;
   /** The icon rail: each list shows whole rows only and scrolls a row at a time. */
   readonly rail?: boolean;
+  /** Agents on top and Spaces under them, as a touch tablet's photo draws the sidebar (#3319). */
+  readonly agentsFirst?: boolean;
 }
 
 /**
  * Spaces on top, Agents docked at the bottom, with herdr-app's divider between them: drag it, or focus it and use the
  * arrows (Home and End for the limits) to share the height; each section keeps a minimum, and a double-click resets.
  */
-export function SidebarSplit({ spaces, agents, rail = false }: SidebarSplitProps) {
+export function SidebarSplit({ spaces, agents, rail = false, agentsFirst = false }: SidebarSplitProps) {
   const [share, setShare] = useAgentsShare();
   const root = useRef<HTMLDivElement | null>(null);
   const [total, setTotal] = useState(0);
@@ -57,53 +59,69 @@ export function SidebarSplit({ spaces, agents, rail = false }: SidebarSplitProps
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (!active || root.current === null) return;
     const box = root.current.getBoundingClientRect();
-    set((box.bottom - event.clientY) / box.height);
+    // The share is the agents pane's: measured from the edge it is docked at.
+    set((agentsFirst ? event.clientY - box.top : box.bottom - event.clientY) / box.height);
   };
   const end = (): void => setActive(false);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const step = total > 0 ? STEP / total : 0;
-    if (event.key === "ArrowUp") set(shown + step);
-    else if (event.key === "ArrowDown") set(shown - step);
+    // The arrow toward the agents' docked edge shrinks them, the other grows them.
+    const grow = agentsFirst ? "ArrowDown" : "ArrowUp";
+    if (event.key === grow) set(shown + step);
+    else if (event.key === (agentsFirst ? "ArrowUp" : "ArrowDown")) set(shown - step);
     else if (event.key === "Home") set(bounds.min);
     else if (event.key === "End") set(bounds.max);
     else return;
     event.preventDefault();
   };
 
+  const spacesPane = (
+    <div data-sidebar-pane="spaces" className="flex min-h-0 flex-1 flex-col">
+      <ScrollArea slot="spaces-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
+        {spaces}
+      </ScrollArea>
+    </div>
+  );
+  const agentsPane = (
+    <div
+      data-sidebar-pane="agents"
+      className={cn("flex min-h-0 flex-col", agentsFirst ? "pb-2" : "pt-2")}
+      style={{ flex: `0 0 ${shown * 100}%` }}
+    >
+      <ScrollArea slot="agents-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
+        {agents}
+      </ScrollArea>
+    </div>
+  );
+  const separator = (
+    <div
+      role="separator"
+      aria-label="Resize Spaces and Agents"
+      aria-orientation="horizontal"
+      aria-valuemin={Math.round(bounds.min * 100)}
+      aria-valuemax={Math.round(bounds.max * 100)}
+      aria-valuenow={Math.round(shown * 100)}
+      aria-valuetext={`Agents ${Math.round(shown * 100)} percent`}
+      tabIndex={0}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onDoubleClick={() => setShare(DEFAULT_AGENTS_SHARE)}
+      onKeyDown={onKeyDown}
+      className={cn(
+        "relative z-10 h-px shrink-0 cursor-row-resize touch-none bg-sidebar-border outline-none",
+        "before:absolute before:inset-x-0 before:-inset-y-1 transition-colors duration-(--duration-micro)",
+        "hover:bg-ring focus-visible:bg-ring",
+        active && "bg-ring",
+      )}
+    />
+  );
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
-      <div data-sidebar-pane="spaces" className="flex min-h-0 flex-1 flex-col">
-        <ScrollArea slot="spaces-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
-          {spaces}
-        </ScrollArea>
-      </div>
-      <div
-        role="separator"
-        aria-label="Resize Spaces and Agents"
-        aria-orientation="horizontal"
-        aria-valuemin={Math.round(bounds.min * 100)}
-        aria-valuemax={Math.round(bounds.max * 100)}
-        aria-valuenow={Math.round(shown * 100)}
-        aria-valuetext={`Agents ${Math.round(shown * 100)} percent`}
-        tabIndex={0}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onDoubleClick={() => setShare(DEFAULT_AGENTS_SHARE)}
-        onKeyDown={onKeyDown}
-        className={cn(
-          "relative z-10 h-px shrink-0 cursor-row-resize touch-none bg-sidebar-border outline-none",
-          "before:absolute before:inset-x-0 before:-inset-y-1 transition-colors duration-(--duration-micro)",
-          "hover:bg-ring focus-visible:bg-ring",
-          active && "bg-ring",
-        )}
-      />
-      <div data-sidebar-pane="agents" className="flex min-h-0 flex-col pt-2" style={{ flex: `0 0 ${shown * 100}%` }}>
-        <ScrollArea slot="agents-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
-          {agents}
-        </ScrollArea>
-      </div>
+      {agentsFirst ? agentsPane : spacesPane}
+      {separator}
+      {agentsFirst ? spacesPane : agentsPane}
     </div>
   );
 }

@@ -34,6 +34,7 @@ const COARSE = "(pointer: coarse)";
 interface WindowShape {
   readonly tier: WidthTier;
   readonly portrait: boolean;
+  readonly coarse: boolean;
 }
 
 /**
@@ -53,13 +54,15 @@ function changed(): void {
 function shapeNow(): WindowShape {
   if (shape !== null) return shape;
   if (!watching) watch();
+  const coarse = matchMedia(COARSE).matches;
   shape = {
     tier: widthTier({
       width: window.innerWidth,
       screen: { width: window.screen.width, height: window.screen.height },
-      coarse: matchMedia(COARSE).matches,
+      coarse,
     }),
     portrait: window.innerHeight > window.innerWidth,
+    coarse,
   };
   return shape;
 }
@@ -84,6 +87,13 @@ export function useWidthTier(): WidthTier {
 }
 
 const portrait = (): boolean => shapeNow().portrait;
+
+const coarse = (): boolean => shapeNow().coarse;
+
+/** Whether the primary pointer is a finger: a touch tablet's shell follows the design photo (#3319). */
+export function useCoarsePointer(): boolean {
+  return useSyncExternalStore(subscribe, coarse);
+}
 
 /** Whether the window is taller than it is wide. */
 export function usePortrait(): boolean {
