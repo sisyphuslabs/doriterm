@@ -5,13 +5,15 @@ import { CODE_CLASS, CODE_OPTIONS } from "../code/code-theme.ts";
 import { besideFile, isExternal, type ReadImage } from "./markdown-links.ts";
 import { fenceLanguage, renderMarkdown } from "./markdown-render.ts";
 
-/** Each fenced block drawn by Pierre in our colours, in place of Words' plain code block. */
+/** Each fenced block's code drawn by Pierre in our colours, under Words' header that names its language. */
 function highlightFences(root: HTMLElement): readonly PierreFile<undefined, undefined>[] {
   return [...root.querySelectorAll<HTMLElement>('[data-markdown="code-block"]')].map((block) => {
     const holder = document.createElement("div");
-    holder.className = `${CODE_CLASS} dt-markdown-code`;
-    const contents = block.querySelector("code")?.textContent ?? "";
-    block.replaceWith(holder);
+    holder.className = CODE_CLASS;
+    const pre = block.querySelector("pre");
+    const contents = pre?.textContent ?? "";
+    if (pre === null) block.append(holder);
+    else pre.replaceWith(holder);
     const view = new PierreFile<undefined, undefined>({ ...CODE_OPTIONS, disableLineNumbers: true });
     const lang = fenceLanguage(block.dataset["language"]);
     view.render({ file: { name: "snippet", contents, lang }, containerWrapper: holder });

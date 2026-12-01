@@ -29,7 +29,7 @@
 .dt-markdown :is(h4, h5, h6) {
   font-size: var(--type-base);
 }
-.dt-markdown :is(p, ul, ol, table, blockquote, .dt-markdown-code) {
+.dt-markdown :is(p, ul, ol, table, blockquote, [data-markdown="code-block"]) {
   margin: 0 0 1em;
 }
 .dt-markdown :is(ul, ol) {
@@ -64,10 +64,17 @@
   font-family: var(--font-term);
   font-size: 0.9em;
 }
-.dt-markdown .dt-markdown-code {
+.dt-markdown [data-markdown="code-block"] {
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+}
+.dt-markdown [data-markdown="code-header"] {
+  padding: 0.35rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-family: var(--font-term);
+  font-size: var(--type-xs);
 }
 .dt-markdown table {
   display: block;

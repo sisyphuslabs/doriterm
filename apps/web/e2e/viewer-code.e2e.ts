@@ -144,7 +144,8 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
   await expect
     .poll(() => preview.getByRole("img", { name: "pixels" }).evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBe(2);
-  await expect(preview.locator(".dt-markdown-code")).toContainText("export const answer = 42;");
+  await expect(preview.locator('[data-markdown="code-block"]')).toContainText("export const answer = 42;");
+  await expect(preview.locator('[data-markdown="code-header"]')).toContainText("ts");
 
   await page.screenshot({ path: info.outputPath("viewer-markdown-1440.png") });
   await viewer.getByRole("button", { name: "Source" }).click();
