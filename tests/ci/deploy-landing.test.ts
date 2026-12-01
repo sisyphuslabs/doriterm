@@ -75,7 +75,16 @@ test("the page frames the mockup at its folder index, which the host serves with
     expect(assets.html_handling).toBe("auto-trailing-slash");
   const page = readFileSync(join(ROOT, "apps", "landing", "index.html"), "utf8");
   const sources = [...page.matchAll(/data-src="([^"]+)"/g)].map((match) => match[1]);
-  expect(sources).toEqual(["/mockup/?view=desktop", "/mockup/?view=phone"]);
+  expect(sources).toEqual([
+    "/mockup/?view=desktop",
+    "/mockup/?view=phone",
+    "/mockup/?view=workspace",
+    "/mockup/?view=browser",
+    "/mockup/?view=files",
+    "/mockup/?view=phone-agents",
+    "/mockup/?view=agents",
+    "/mockup/?view=devices",
+  ]);
   expect(readFileSync(join(ROOT, "apps", "landing", "mockup", "index.html"), "utf8")).toContain("/src/mockup/main.tsx");
   const probe = readFileSync(join(ROOT, ".github", "scripts", "probe-landing.ts"), "utf8");
   expect(probe).toContain('path: "/mockup/"');

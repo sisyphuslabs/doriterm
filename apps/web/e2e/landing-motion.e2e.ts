@@ -85,9 +85,9 @@ const astray = (root: Locator, state: "paused" | "running") =>
  * terminal has none today, but anything that starts animating there is held to the same toggle.
  */
 async function expectPlayState(page: Page, state: "paused" | "running"): Promise<void> {
-  const desktop = page.frameLocator(".app-desktop iframe");
+  const desktop = page.frameLocator(".hero__stage .app-desktop iframe");
   await expect(desktop.locator('[data-slot="spinner"]').first()).toBeAttached({ timeout: 30_000 });
-  const phone = page.frameLocator(".app-phone iframe").locator("#root > *");
+  const phone = page.frameLocator(".hero__stage .app-phone iframe").locator("#root > *");
   await expect(phone).toBeAttached({ timeout: 30_000 });
   const body = desktop.locator("body");
   // The spinners are animations the check below actually reads.
