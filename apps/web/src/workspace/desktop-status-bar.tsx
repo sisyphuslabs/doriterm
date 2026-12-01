@@ -22,6 +22,7 @@ import {
   MachineLineStatus,
   MachineOfflineStatus,
   ReconnectStatus,
+  useAwayShown,
   useConnectionNotice,
 } from "./reconnect-status.tsx";
 
@@ -53,7 +54,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
   const watched = focusedTerminal?.offline === true ? null : focusedAddress;
   // The focused terminal's machine past its grace: the bar says so, never the page's own Connected beside its name.
   const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
-  const away = useMachineLine(connection, watched ?? "", watched !== null);
+  const away = useAwayShown(useMachineLine(connection, watched ?? "", watched !== null));
   const uplink = useMeshUplink(connection);
   const meshOffline = useMeshOffline(uplink);
   const recovery = useMeshRecovery(uplink, meshOffline !== null && !reconnecting, restartThisHost);

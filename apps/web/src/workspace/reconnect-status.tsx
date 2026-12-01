@@ -9,7 +9,6 @@ import { connectionStore, useConnection } from "../connection/store.ts";
 import { useOnline } from "../pwa/use-online.ts";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { PHONE_LINE, PHONE_LINE_TEXT } from "./phone-line.ts";
-import { RetryButton } from "./retry-button.tsx";
 
 function useSecondsUntil(at: number | null, longest: number): number | null {
   const [now, setNow] = useState(Date.now);
@@ -44,11 +43,12 @@ export function reconnectingLabel(machine: string, seconds: number | null): stri
 }
 
 /**
- * How long a lost link goes unsaid, and how long its notice then stays. The page learns the link is back only from a
- * redial that succeeds, and it redials at 250, 500 and 1000 ms, so a link back from a sub-second blip is found by about
- * 1.3 s; 1.5 s says only an outage that outlasted it, and half a second on screen keeps the notice from blinking (#2853).
+ * How long a lost link goes unsaid, and how long its notice then stays. The page keeps the screen it had, resumes the
+ * session by itself and reads back what it missed (history-backfill.ts), so a blip, a handover or a host restart needs
+ * nothing from the person and says nothing. Only an outage past 10 s is said, in one small item outside the terminal,
+ * and half a second on screen keeps it from blinking (#2853, #2033).
  */
-export const LINK_NOTICE_TIMING: ShowTiming = { delayMs: 1_500, minMs: INDICATOR_MIN_MS };
+export const LINK_NOTICE_TIMING: ShowTiming = { delayMs: 10_000, minMs: INDICATOR_MIN_MS };
 
 /**
  * What to say about the workspace's connection while it is not usable, or null while it is: said only once the link
@@ -61,6 +61,17 @@ export function useConnectionNotice(): ConnectionNotice | null {
   const last = useRef<ConnectionNotice | null>(null);
   if (notice !== null) last.current = notice;
   return shown ? (notice ?? last.current) : null;
+}
+
+/**
+ * The machine of the terminal in view while its line has been down for {@link LINK_NOTICE_TIMING}, else null: hc
+ * redials by itself and the keys typed meanwhile wait for it, so a line back within that time says nothing.
+ */
+export function useAwayShown(away: string | null): string | null {
+  const shown = useShownAfter(away !== null, LINK_NOTICE_TIMING);
+  const last = useRef<string | null>(null);
+  if (away !== null) last.current = away;
+  return shown ? (away ?? last.current) : null;
 }
 
 function useCurrentNotice(): ConnectionNotice | null {
@@ -105,31 +116,18 @@ const glyph = (notice: ConnectionNotice, box: "size-3.5" | "size-4") => (
   </span>
 );
 
-/** Status bar item while the workspace on screen is offline or waits for its connection; typing meanwhile is kept. */
-/** `compact`: the label only, for a phone, whose screen says the whole notice in a ConnectionLine instead. */
-export function ReconnectStatus({ compact = false }: { readonly compact?: boolean }) {
+/**
+ * Status bar item while the workspace on screen is offline or waits for its connection; typing meanwhile is kept. The
+ * page reconnects by itself, so it offers nothing to press: the whole sentence is its tooltip.
+ */
+export function ReconnectStatus() {
   const notice = useConnectionNotice();
   if (notice === null) return null;
-  if (compact) {
-    return (
-      <span role="status" className="flex min-w-0" title={notice.detail}>
-        <StatusBarItem icon={glyph(notice, "size-3.5")}>
-          <span className="text-foreground">{notice.label}</span>
-        </StatusBarItem>
-      </span>
-    );
-  }
-  // Offline, what happens next is said in the bar itself (a phone shows no tooltip), with a way to try at once (#475).
   return (
-    <span
-      role="status"
-      className={notice.offline ? "flex shrink-0 items-center gap-2" : "flex min-w-0"}
-      title={notice.detail}
-    >
+    <span role="status" className="flex min-w-0" title={notice.detail}>
       <StatusBarItem icon={glyph(notice, "size-3.5")}>
-        <span className="text-foreground">{notice.offline ? notice.detail : notice.label}</span>
+        <span className="text-foreground">{notice.label}</span>
       </StatusBarItem>
-      {notice.offline ? <RetryButton size="sm" onRetry={() => Promise.resolve(connectionStore.retryNow())} /> : null}
     </span>
   );
 }
@@ -234,6 +232,7 @@ export function ConnectionLine() {
   );
 }
 
+/** One short line, never wrapped: the page reconnects by itself, so the line only says it does, with nothing to press. */
 function NoticeLine({ notice }: { readonly notice: ConnectionNotice }) {
   return (
     <div className={PHONE_LINE}>
@@ -242,14 +241,10 @@ function NoticeLine({ notice }: { readonly notice: ConnectionNotice }) {
         className={`${PHONE_LINE_TEXT} [&_svg:not([data-slot=spinner])]:mt-0.5 [&_svg:not([data-slot=spinner])]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground`}
       >
         {glyph(notice, "size-4")}
-        {/* The sentence is required content (DESIGN.md 5 (e)): it wraps at narrow widths rather than losing its end. */}
-        <span className="min-w-0 text-pretty break-words" title={notice.detail}>
-          {notice.offline ? notice.detail : notice.label}
+        <span className="min-w-0 truncate" title={notice.detail}>
+          {notice.label}
         </span>
       </p>
-      {notice.offline ? (
-        <RetryButton size="sm" className="-my-1 shrink-0" onRetry={() => Promise.resolve(connectionStore.retryNow())} />
-      ) : null}
     </div>
   );
 }

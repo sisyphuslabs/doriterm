@@ -1,14 +1,13 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, Sheet, Spinner } from "@doriface/ui";
 import { History, TriangleAlert, WifiOff } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
-import { connectionStore } from "../connection/store.ts";
 import { dismissHistoryGap, type HistoryGapCause, useHistoryGap } from "../terminal/history-gap-notice.ts";
 import { useMachineLine } from "../terminal/use-machine-line.ts";
-import { useHostDownWhy } from "./host-down.ts";
+import { useHostDownWhy, useHostNeedsPerson } from "./host-down.ts";
 import { useMachineDownWhy } from "./machine-down.tsx";
-import { type ConnectionNotice, useConnectionNotice } from "./reconnect-status.tsx";
-import { useMachinesContext } from "./use-machines.ts";
+import { type ConnectionNotice, useAwayShown, useConnectionNotice } from "./reconnect-status.tsx";
 
 /** Which of the link's states the line says; also the attribute a spec finds it by. */
 type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "machine-down" | "history-gap";
@@ -39,18 +38,18 @@ const GAP_DETAIL: Record<HistoryGapCause, string> = {
     "The terminal's stream ended and it attached again: output that scrolled off the screen meanwhile is not in its history.",
 };
 
-const tryNow = (): void => connectionStore.retryNow();
-
-/** The workspace's own link, as the page says it: offline, why the host cannot be reached past the grace, or redialing. */
-function linkLine(notice: ConnectionNotice, hostDown: string | null): Line {
-  if (notice.offline)
-    return { kind: "offline", label: "Offline", detail: notice.detail, action: { label: "Try again", run: tryNow } };
+/**
+ * The workspace's own link, as the page says it: offline, why the host cannot be reached past the grace, or redialing.
+ * The page redials by itself, so only a failure no redial can fix offers something to do: Settings (`settings`).
+ */
+function linkLine(notice: ConnectionNotice, hostDown: string | null, settings: (() => unknown) | null): Line {
+  if (notice.offline) return { kind: "offline", label: "Offline", detail: notice.detail };
   if (hostDown !== null)
     return {
       kind: "host-down",
       label: "Can't connect",
       detail: hostDown,
-      action: { label: "Try again", run: tryNow },
+      action: settings === null ? undefined : { label: "Settings", run: settings },
     };
   return { kind: "reconnecting", label: notice.label, detail: notice.detail };
 }
@@ -144,22 +143,12 @@ function GapOr({ address, fallback }: { readonly address: string; readonly fallb
 }
 
 function MachineAway({ connection, machine }: { readonly connection: HcConnection; readonly machine: string }) {
-  const { retry } = useMachinesContext();
   const why = useMachineDownWhy(connection, machine);
   if (why === null) {
     const sentence = `Reconnecting to ${machine}. Your typing will be sent.`;
     return <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail: sentence }} />;
   }
-  return (
-    <LineView
-      line={{
-        kind: "machine-down",
-        label: `Can't reach ${machine}`,
-        detail: why,
-        action: { label: "Try again", run: () => retry(machine) },
-      }}
-    />
-  );
+  return <LineView line={{ kind: "machine-down", label: `Can't reach ${machine}`, detail: why }} />;
 }
 
 function MachineOrGap(props: {
@@ -167,7 +156,7 @@ function MachineOrGap(props: {
   readonly address: string;
   readonly fallback: ReactNode;
 }) {
-  const away = useMachineLine(props.connection, props.address, true);
+  const away = useAwayShown(useMachineLine(props.connection, props.address, true));
   if (away === null) return <GapOr address={props.address} fallback={props.fallback} />;
   return <MachineAway connection={props.connection} machine={away} />;
 }
@@ -185,7 +174,9 @@ export function PhoneTerminalLine(props: {
 }) {
   const notice = useConnectionNotice();
   const hostDown = useHostDownWhy();
-  if (notice !== null) return <LineView line={linkLine(notice, hostDown)} />;
+  const navigate = useNavigate();
+  const settings = useHostNeedsPerson() ? () => navigate({ to: "/settings" }) : null;
+  if (notice !== null) return <LineView line={linkLine(notice, hostDown, settings)} />;
   if (props.connection === undefined) return <GapOr address={props.address} fallback={props.fallback} />;
   return <MachineOrGap connection={props.connection} address={props.address} fallback={props.fallback} />;
 }

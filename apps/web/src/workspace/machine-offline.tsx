@@ -1,6 +1,6 @@
 import { Button, EmptyState, cn } from "@doriface/ui";
 import { Unplug, WifiOff } from "lucide-react";
-import { use, useSyncExternalStore } from "react";
+import { type ReactNode, use, useRef, useSyncExternalStore } from "react";
 import { runAction } from "../keys/dispatcher.ts";
 import { NO_TERMINALS } from "../roster/terminals-state.ts";
 import { machineCause } from "./machine-cause.ts";
@@ -17,6 +17,33 @@ export interface MachineOfflineProps {
 }
 
 const nothing = (): (() => void) => () => undefined;
+
+/**
+ * A terminal on an added machine, or that machine's offline notice in its place. A terminal whose machine went offline
+ * while it was shown keeps the screen it had: hc redials by itself, and the status bar or the phone's line says the
+ * machine is offline, small and outside it (#2033). The notice takes its place only when a person must act (a login, a
+ * pairing: machine-cause.ts needsPerson), or when the terminal never had a screen to keep.
+ */
+export function KeepScreenOffline({
+  address,
+  machine,
+  offline,
+  children,
+}: {
+  readonly address: string;
+  readonly machine: string | undefined;
+  readonly offline: boolean;
+  readonly children: ReactNode;
+}) {
+  const { views } = useMachinesContext();
+  const view = machine === undefined ? undefined : views.find((entry) => entry.name === machine);
+  const needsPerson = view !== undefined && machineCause(view)?.needsPerson === true;
+  const shownAt = useRef<string | null>(offline ? null : address);
+  if (!offline) shownAt.current = address;
+  if (offline && machine !== undefined && (needsPerson || shownAt.current !== address))
+    return <MachineOffline machine={machine} />;
+  return children;
+}
 
 /**
  * Shown instead of a terminal whose machine cannot be reached. A machine simply out of reach says its terminals still

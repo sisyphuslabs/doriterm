@@ -1,21 +1,18 @@
 import type { MeshUplink } from "@doriface/protocol";
-import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, useShownAfter } from "@doriface/ui";
+import { Spinner, StatusBarItem } from "@doriface/ui";
 import { CloudOff } from "lucide-react";
 import type { MeshRecovery } from "./mesh-recovery.ts";
 import { formatAge } from "./model.ts";
 import { RetryButton } from "./retry-button.tsx";
 
 /**
- * How long the uplink may be redialing before the bar says so: a stable uplink the relay ends redials within a second
- * (#2498), so only an outage past one redial and its backoff is said.
+ * The uplink to say in the bar, or null: only one that will not come back by itself (stopped, or a state this page
+ * cannot read), which the app restarts and, failing that, the person must. A redialing uplink comes back on its own and
+ * this page still reaches its host meanwhile, so it says nothing (#2033).
  */
-export const UPLINK_NOTICE_TIMING: ShowTiming = { delayMs: 15_000, minMs: INDICATOR_MIN_MS };
-
-/** The uplink to say in the bar, or null: a stopped one at once, a redialing one past {@link UPLINK_NOTICE_TIMING}. */
 export function useMeshOffline(uplink: MeshUplink | undefined): MeshUplink | null {
-  const redialing = useShownAfter(uplink?.state === "reconnecting", UPLINK_NOTICE_TIMING);
-  if (uplink === undefined || uplink.state === "up") return null;
-  return uplink.state !== "reconnecting" || redialing ? uplink : null;
+  if (uplink === undefined || uplink.state === "up" || uplink.state === "reconnecting") return null;
+  return uplink;
 }
 
 export function meshOfflineDetail(uplink: MeshUplink, now: number): string {
