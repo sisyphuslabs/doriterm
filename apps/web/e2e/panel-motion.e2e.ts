@@ -131,7 +131,7 @@ test.describe("a touch phone", () => {
     await openPhoneTerminal(page);
     const leaving = await layerTaking(page, "leaving");
     await page.getByRole("button", { name: "Back to agents" }).click();
-    expect(await leaving()).toEqual({ inert: true, slide: MOTION.back.duration, shade: 0, terminals: 1 });
+    expect(await leaving()).toEqual({ outOfReach: true, slide: MOTION.back.duration, shade: 0, terminals: 1 });
     expect(
       await page
         .locator('[data-push-layer="leaving"] .motion-push')
@@ -150,7 +150,7 @@ test.describe("a touch phone", () => {
     // The list itself stays under the arriving screen for the push, so it never slides over an empty page; it dims by
     // a shade's opacity, which the compositor plays, not by a filter repainted every frame.
     expect(await covered()).toEqual({
-      inert: true,
+      outOfReach: true,
       slide: MOTION.push.duration,
       shade: MOTION.push.duration,
       terminals: 0,

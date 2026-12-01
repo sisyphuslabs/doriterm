@@ -38,7 +38,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const names = await actionsPill(page)
       .getByRole("button")
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
-    expect(names).toEqual(["Type in a field", "Hide keyboard"]);
+    expect(names).toEqual(["Type in a field", expect.stringMatching(/^Dictate into /), "Hide keyboard"]);
     await expectTouchTargets(keysBar(page));
 
     // The field is not part of the row: it waits for the card toggle.
@@ -105,11 +105,14 @@ test("the open card holds the mic just before Enter, and Enter with an empty fie
 }) => {
   const terminal = await openPhoneTerminal(page, 390);
   const header = page.locator("header[data-titlebar]");
-  await expect(mic(header)).toHaveCount(1);
+  // With the bar on screen its end holds the mic (mockup P8), and the header none.
+  await expect(mic(actionsPill(page))).toHaveCount(1);
+  await expect(mic(header)).toHaveCount(0);
   await page.keyboard.type("echo empty-$((3*3))");
 
   await actionsPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
   // One mic on the screen: the card's, in the place the Herdr app draws it.
+  await expect(mic(actionsPill(page))).toHaveCount(0);
   await expect(mic(header)).toHaveCount(0);
   await expect(mic(card(page))).toHaveCount(1);
   const enter = card(page).getByRole("button", { name: "Send", exact: true });
@@ -128,7 +131,7 @@ test("the open card holds the mic just before Enter, and Enter with an empty fie
   await enter.click();
   await expect(terminal).toContainText("empty-9");
   await actionsPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
-  await expect(mic(header)).toHaveCount(1);
+  await expect(mic(actionsPill(page))).toHaveCount(1);
 });
 
 // Review of #2855: a line of spaces is a line (a pager pages on a space); only an empty field presses Return alone.

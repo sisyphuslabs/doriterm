@@ -319,7 +319,7 @@ export function TerminalView(props: TerminalViewProps) {
         {wt === null ? null : (
           <>
             <TerminalScrollbar wt={wt} scroll={scroll} />
-            <TerminalLinks wt={wt} address={address} />
+            <TerminalLinks wt={wt} address={address} connection={connection} />
             {finding === null ? null : (
               <TerminalFind
                 wt={wt}

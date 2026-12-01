@@ -16,6 +16,7 @@ import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { viaOf } from "../browser/browser-route.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
+import { AgentFocusNotice } from "./agent-focus-notice.tsx";
 import { DesktopShell } from "./desktop-shell.tsx";
 import { Palette } from "./palette.tsx";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
@@ -359,8 +360,12 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via });
   });
   const openFile = useStableCallback(
-    (path: string, on: string | null) =>
-      void layout.openPanel(VIEWER_MODS[viewerKind(path)], fileName(path), on === null ? { path } : { path, on }),
+    (path: string, on: string | null, line?: number) =>
+      void layout.openPanel(VIEWER_MODS[viewerKind(path)], fileName(path), {
+        path,
+        ...(on === null ? {} : { on }),
+        ...(line === undefined ? {} : { scroll: { line } }),
+      }),
   );
   const terminalsLoaded = fed.loaded;
   const terminalsError = fed.loaded ? null : fed.error;
@@ -647,6 +652,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                 />
               ) : null}
               <ShortcutsHelp />
+              <AgentFocusNotice layout={layout} />
             </SpaceSelectionContext>
           </TodoProgressContext>
         </GitFactsContext>

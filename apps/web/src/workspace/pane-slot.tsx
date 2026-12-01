@@ -9,6 +9,8 @@ import { BrowserPane } from "../browser/browser-pane.tsx";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
 import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
+import { CHANGES_MOD } from "../changes/changes-kind.ts";
+import { DiffPane } from "../changes/diff-pane.tsx";
 import type { JsonObject } from "@doriface/protocol";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
@@ -119,6 +121,31 @@ function PaneSlot(props: PaneSlotProps) {
         onGranted={(key, endpoint) => actions.answerGrant(tab, pane, key, endpoint)}
         onTakeBack={() => actions.takeBack(tab, pane)}
       />
+    );
+  }
+  const folder = panel?.["folder"];
+  const changed = panel?.["path"];
+  if (mod === CHANGES_MOD && typeof folder === "string" && typeof changed === "string") {
+    const on = panel?.["on"];
+    return (
+      <DiffPane
+        connection={connection}
+        folder={folder}
+        path={changed}
+        on={typeof on === "string" ? on : null}
+        mode={panel?.["mode"] === "split" ? "split" : "inline"}
+        onMode={(mode) => actions.setPanelProps(tab, pane, { mode })}
+      />
+    );
+  }
+  if (mod === CHANGES_MOD && typeof folder === "string") {
+    return (
+      <section
+        aria-label="Changes panel"
+        className="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground"
+      >
+        <p>Pick a file in Changes to see its diff.</p>
+      </section>
     );
   }
   const viewer = mod === null ? null : viewerKindOfMod(mod);

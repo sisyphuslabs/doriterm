@@ -91,8 +91,8 @@ test.describe("a touch phone", () => {
     await page.keyboard.type("q\r");
     await expect(terminal.locator(".term-row").filter({ hasText: /^\^Iq\s*$/ })).toHaveCount(1, { timeout: 15_000 });
     await expect(terminal.locator(".term-row").filter({ hasText: /\^\[|\^I\^I/ })).toHaveCount(0);
+    // Tab's neighbours are Control and ^C: a ^C would have ended cat before the ^Iq line above.
     await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "false");
-    await expect(key(page, "Shift")).toHaveAttribute("aria-pressed", "false");
   });
 
   test("under reduced motion the keys panel takes its place at once", async ({ page }) => {

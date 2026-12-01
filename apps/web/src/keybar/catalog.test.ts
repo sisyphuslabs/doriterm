@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_KEY_IDS, PAD_KEY_ID, SPECIAL_KEYS, specialKey, specialKeysOn } from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, PASTE_KEY_ID, SPECIAL_KEYS, specialKey, specialKeysOn } from "./catalog.ts";
 import { keySequence } from "../terminal/keys.ts";
 
 const BYTES: Readonly<Record<string, string>> = {
@@ -39,13 +39,16 @@ test.each(MODIFIER_IDS)("the %p key is a modifier: it sends nothing and latches 
   expect(keySequence(id)).toBeUndefined();
 });
 
-test("every special key sends bytes, is one of the four modifiers, or is the arrow pad's key", () => {
+test("every special key sends bytes, is one of the four modifiers, or is the arrow pad's or Paste's key", () => {
+  const acts = new Set([PAD_KEY_ID, PASTE_KEY_ID]);
   for (const entry of SPECIAL_KEYS) {
     const sends = keySequence(entry.id) !== undefined;
-    expect([entry.id, sends || MODIFIER_IDS.includes(entry.id) || entry.id === PAD_KEY_ID]).toEqual([entry.id, true]);
+    expect([entry.id, sends || MODIFIER_IDS.includes(entry.id) || acts.has(entry.id)]).toEqual([entry.id, true]);
   }
   expect(keySequence(PAD_KEY_ID)).toBeUndefined();
   expect(specialKey(PAD_KEY_ID)?.icon).toBe("pad");
+  expect(keySequence(PASTE_KEY_ID)).toBeUndefined();
+  expect(specialKey(PASTE_KEY_ID)?.icon).toBe("paste");
 });
 
 test("each key has a label and a spoken name, and no two share an id", () => {
@@ -66,31 +69,22 @@ const defaultRowOn = (host: "mac" | "other"): readonly string[] => {
   return DEFAULT_KEY_IDS.filter((id) => allowed.has(id)).map((id) => specialKey(id)?.name ?? id);
 };
 
-test("the default bar opens on the same three keys on either host: no gap where a host has no Command", () => {
-  // A Mac hides nothing, so its row starts Control, Command, Shift; a Linux host has no Command key, and the next real
-  // key fills its place rather than Option taking the slot.
-  expect(defaultRowOn("mac").slice(0, 3)).toEqual(["Control", "Command", "Shift"]);
-  expect(defaultRowOn("other").slice(0, 3)).toEqual(["Control", "Shift", "Tab"]);
+test("the default bar is the same on either host: it carries no key only a Mac has", () => {
+  expect(defaultRowOn("mac")).toEqual(defaultRowOn("other"));
+  expect(defaultRowOn("other").slice(0, 3)).toEqual(["Escape", "Control", "Tab"]);
 });
 
-test("the default strip is the modifiers, the arrow pad, the control chords, Alt, then the keys behind the old swipe", () => {
+test("the default strip is mockup P8's: esc ctrl tab ^C ^D, the arrow pad, Paste, | and ~", () => {
   expect(DEFAULT_KEY_IDS).toEqual([
-    "ctrl",
-    "cmd",
-    "shift",
-    "tab",
     "esc",
-    PAD_KEY_ID,
-    "shifttab",
+    "ctrl",
+    "tab",
     "interrupt",
-    "ctrl-r",
     "ctrl-d",
-    "ctrl-z",
-    "alt",
-    "tilde",
+    PAD_KEY_ID,
+    PASTE_KEY_ID,
     "pipe",
-    "slash",
-    "dash",
+    "tilde",
   ]);
   for (const id of DEFAULT_KEY_IDS) expect([id, specialKey(id) !== undefined]).toEqual([id, true]);
   // The strip's own Return stands in for Enter, and the pad for the four arrows (both still offered in Settings).
