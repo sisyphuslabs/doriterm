@@ -9,8 +9,9 @@ import { machineState, OFFLINE_TEST_TIMEOUT_MS, reconnect, STATE_BOUND_MS, switc
 
 test.use({ serviceWorkers: "block" });
 
-const ZERO = /\b0 spaces\b/;
-const ONE = /\b1 space\b/;
+// A row's text runs its cells together ("1 space0 terminals"), so a count is bounded by digits and letters, not \b.
+const ZERO = /(?<!\d)0 spaces(?![a-z])/;
+const ONE = /(?<!\d)1 space(?![a-z])/;
 
 /** Records each text the added machine's hub row shows, from the first paint on, so a zero that only passes is seen too. */
 async function rowTexts(page: Page): Promise<() => Promise<readonly string[]>> {
