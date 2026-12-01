@@ -4,6 +4,7 @@ import { INDEX_RULES } from "../mesh/authorize-index.ts";
 import { meshFileJson, newMeshFile, parseMeshFile, RESTORE_FORMAT } from "./mesh-file.ts";
 
 const record = { body: "body", sig: "sig" };
+const key = (fill: number) => base64urlEncode(new Uint8Array(32).fill(fill));
 
 /** A version-3 mesh file holding `saved` as its persisted index. */
 const fileWithIndex = (saved: object) =>
@@ -34,7 +35,6 @@ describe("the mesh file format guard", () => {
   });
 
   test("a readmit still waiting for its past in dangling is written in the format that reads it", () => {
-    const key = (fill: number) => base64urlEncode(new Uint8Array(32).fill(fill));
     const sig = base64urlEncode(new Uint8Array(64).fill(9));
     const readmit = {
       body: JSON.stringify({

@@ -9,6 +9,7 @@ const owner = { devicePub: key(1), signPub: key(2) };
 const stranger = { devicePub: key(3), signPub: key(4) };
 const envelope = { lookup: key(5), epoch: 42, version: 7, blob: new Uint8Array(4096).fill(23) };
 const day = 24 * 60 * 60 * 1000;
+const id = (i: number): string => base64urlEncode(new Uint8Array(32).map((_, at) => (at < 4 ? i >> (8 * at) : 0)));
 
 test("H2/M5: latest-version owner-bound writes and removals survive a holder restart", async () => {
   const { RestoreBlobs } = await import("./blobs.ts");
@@ -93,7 +94,6 @@ test("S5: the same holder limits active lookup ids and all anonymous requests wi
 test("S5: the active lookup ids stay at 4,096, and a full table evicts the stalest instead of refusing new restores", async () => {
   const { RestoreBudget } = await import("./budget.ts");
   const budget = new RestoreBudget();
-  const id = (i: number): string => base64urlEncode(new Uint8Array(32).map((_, at) => (at < 4 ? i >> (8 * at) : 0)));
   for (let i = 0; i < 6; i += 1) expect(budget.lookup(key(7), 0)).toBe(i < 5);
   for (let i = 1; i < 4_096; i += 1) expect(budget.lookup(id(i), 1)).toBe(true);
   expect(budget.size).toBe(4_096);

@@ -50,7 +50,10 @@ test("M16/R1: in enrollment and after readmission, the actual plaintext contains
   expect(await unwrapCard(p0, base, blob)).toEqual(card);
   expect(await unwrapCard(p0, next, rotated)).toEqual(newCard);
   expect(deviceInPlaintext(new Uint8Array(plain), oldDevice)).toBe(false);
-  const rotatedAad = concatBytes(fromHex("0000000000000004000000000000002b"), new TextEncoder().encode(`${mesh}${holder}`));
+  const rotatedAad = concatBytes(
+    fromHex("0000000000000004000000000000002b"),
+    new TextEncoder().encode(`${mesh}${holder}`),
+  );
   const rotatedPlain = new Uint8Array(
     await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: Uint8Array.from(rotated.subarray(0, 12)), additionalData: Uint8Array.from(rotatedAad) },
