@@ -4,6 +4,8 @@
 
 @source "../../../../packages/ui/src";
 @source "./";
+@source "../../../web/src/viewer";
+@source "../../../web/src/files/file-tree-view.tsx";
 
 /* The landing sets every font in Timeless; the app mockups follow, with JetBrains Mono kept inside terminal panes. */
 @font-face {
