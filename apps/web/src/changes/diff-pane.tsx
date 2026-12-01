@@ -1,6 +1,9 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, cn, EmptyState, SegmentedControl, Spinner } from "@doriface/ui";
-import { FileWarning, GitBranch } from "lucide-react";
+import { Button, cn, EmptyState, IconButton, SegmentedControl, Spinner } from "@doriface/ui";
+import { FileText, FileWarning, GitBranch } from "lucide-react";
+import { CopyButton, WrapToggle } from "../viewer/text-controls.tsx";
+import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
+import type { Panels } from "../workspace/use-panels.ts";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { CHANGES_COMMITTED } from "./changes-kind.ts";
 import type { DiffMode } from "./diff-view.tsx";
@@ -82,8 +85,22 @@ export function DiffPane(props: {
   readonly on: string | null;
   readonly mode: DiffMode;
   readonly onMode: (mode: DiffMode) => void;
+  readonly wrap: boolean;
+  readonly onWrap: (wrap: boolean) => void;
+  readonly openPanel: Panels["openPanel"];
 }) {
-  const { connection, folder, path, on, mode, onMode } = props;
+  const { connection, folder, path, on, mode, onMode, wrap, onWrap, openPanel } = props;
+  // The working-tree file in a viewer beside this pane, the block the Files tab opens.
+  const openFile = () => {
+    const full = `${folder.replace(/\/+$/, "")}/${path}`;
+    const where = on === null ? {} : { on };
+    void openPanel(
+      VIEWER_MODS[viewerKind(full)],
+      fileName(full),
+      { path: full, root: folder, ...where },
+      { beside: true },
+    );
+  };
   const [attempt, setAttempt] = useState(0);
   const read = useDiff(connection, folder, path, on, attempt);
   const counts = read !== "reading" && read.kind === "read" ? patchCounts(read.value) : null;
@@ -102,8 +119,11 @@ export function DiffPane(props: {
           vs HEAD
           {counts === null ? null : (
             <span data-slot="diff-counts" className="tabular-nums">
-              {"\u00b7"} +{counts.added} {"\u2212"}
-              {counts.removed}
+              {"\u00b7"} <span className="text-(--term-color-2)">+{counts.added}</span>{" "}
+              <span className="text-(--term-color-1)">
+                {"\u2212"}
+                {counts.removed}
+              </span>
             </span>
           )}
         </span>
@@ -117,6 +137,9 @@ export function DiffPane(props: {
             { value: "split", label: "Split" },
           ]}
         />
+        <WrapToggle wrap={wrap} onWrap={onWrap} />
+        {read !== "reading" && read.kind === "read" ? <CopyButton text={read.value} label="Copy patch" /> : null}
+        <IconButton size="sm" variant="ghost" label="Open file" icon={<FileText aria-hidden />} onClick={openFile} />
       </header>
       {read === "reading" ? (
         <Reading className="p-4" />
@@ -145,7 +168,7 @@ export function DiffPane(props: {
             tabIndex={0}
             className="flex min-h-0 flex-1 flex-col py-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           >
-            <DiffView patch={read.value} mode={mode} />
+            <DiffView patch={read.value} mode={mode} wrap={wrap} />
           </div>
         </Suspense>
       )}

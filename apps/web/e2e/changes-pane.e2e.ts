@@ -152,6 +152,25 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   await expect(terminal).toBeVisible();
   await files.getByRole("button", { name: /src\/deploy\.ts/ }).click();
   await expect(diff).toBeVisible({ timeout: 15_000 });
+  // The header's counts carry the theme's green and red beside their + and − signs.
+  const counts = diff.locator('[data-slot="diff-counts"] span');
+  const termColor = (n: number) =>
+    page.evaluate((index) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(--term-color-${index})`;
+      document.body.append(probe);
+      const rgb = getComputedStyle(probe).color;
+      probe.remove();
+      return rgb;
+    }, n);
+  await expect(counts.first()).toHaveCSS("color", await termColor(2));
+  await expect(counts.nth(1)).toHaveCSS("color", await termColor(1));
+  // Wrap is on in the narrow pane and the choice is kept with the pane.
+  await expect(diff.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "true");
+  // Open file shows the working-tree file in a viewer beside the diff, which stays.
+  await diff.getByRole("button", { name: "Open file" }).click();
+  await expect(page.getByRole("region", { name: "deploy.ts viewer" })).toBeVisible({ timeout: 15_000 });
+  await expect(diff).toBeVisible();
   await page.getByRole("textbox", { name: "Commit message" }).fill("Deploy from the build box");
   await page.screenshot({ path: info.outputPath("changes-inspector-1440.png") });
   await commit.click();

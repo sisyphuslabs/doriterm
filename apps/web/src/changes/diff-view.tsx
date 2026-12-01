@@ -9,6 +9,8 @@ export interface DiffViewProps {
   /** One file's unified diff as git prints it. */
   readonly patch: string;
   readonly mode: DiffMode;
+  /** Long lines wrap (the default in a narrow pane) or scroll sideways. */
+  readonly wrap?: boolean;
   readonly className?: string;
 }
 
@@ -17,7 +19,7 @@ export interface DiffViewProps {
  * a + or − in front of every changed line so colour is never the only sign, and each skipped stretch named by its line
  * count. Loaded lazily from diff-pane.tsx; it pulls in Pierre and Shiki.
  */
-export default function DiffView({ patch, mode, className }: DiffViewProps) {
+export default function DiffView({ patch, mode, wrap = true, className }: DiffViewProps) {
   const options = useMemo(
     () =>
       ({
@@ -26,10 +28,9 @@ export default function DiffView({ patch, mode, className }: DiffViewProps) {
         diffIndicators: "classic",
         lineDiffType: "word-alt",
         hunkSeparators: "line-info",
-        // A diff beside a terminal is narrow: a long line wraps rather than hiding its end off the pane's edge.
-        overflow: "wrap",
+        overflow: wrap ? "wrap" : "scroll",
       }) as const,
-    [mode],
+    [mode, wrap],
   );
   return (
     <Virtualizer className={cn(CODE_CLASS, "min-h-0 flex-1 overflow-auto bg-card", className)}>
