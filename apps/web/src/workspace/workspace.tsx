@@ -82,6 +82,9 @@ export function Workspace({ connection }: WorkspaceProps) {
   );
 }
 
+/** A machine's key in the set of read layouts (null: this machine); never empty, and prefixed so no hc name can equal it. */
+const readKey = (machine: string | null): string => (machine === null ? "local" : `machine:${machine}`);
+
 function WorkspaceScreen({ connection }: WorkspaceProps) {
   const fed = useTerminals(connection);
   useForgetEndedHistoryGaps(fed.loaded, fed.terminals);
@@ -443,12 +446,13 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     [narrow, counted, selectedSpace, selectSpace, showSpace, moveSpace],
   );
   // Which machines' layouts the page has read, so the Devices hub tells a machine with no spaces from one not read (#3226).
-  // Kept as one string (this machine is "", no hc name is), so the context changes only when what is read does.
-  const readLayouts = layouts.flatMap((each) => (each.loaded ? [each.machine ?? ""] : [])).join("\n");
+  // Kept as one string, so the context changes only when what is read does; every key is non-empty, so this machine
+  // read alone is never the empty string that means none is read.
+  const readLayouts = layouts.flatMap((each) => (each.loaded ? [readKey(each.machine)] : [])).join("\n");
   const coreId = connection.hello.core.id;
   const countsRead = useMemo(() => {
     const read = new Set(readLayouts === "" ? [] : readLayouts.split("\n"));
-    return { core: coreId, layout: (machine: string | null) => read.has(machine ?? ""), terminals: fed.loaded };
+    return { core: coreId, layout: (machine: string | null) => read.has(readKey(machine)), terminals: fed.loaded };
   }, [coreId, readLayouts, fed.loaded]);
   // A space is known once the terminals and every layout document are read; until then its screen says it is loading.
   const spacesRead = fed.loaded && layout.restored;

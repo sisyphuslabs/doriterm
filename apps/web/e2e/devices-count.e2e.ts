@@ -91,6 +91,9 @@ test("a connected machine whose layout is not read yet shows no number, then its
   const row = await openHub(page);
   await expect(row).toContainText("Connected", { timeout: STATE_BOUND_MS });
   await expect(row).toContainText("Counting…");
+  // This machine's layout is not held: its row counts while the added machine's waits.
+  const local = page.locator('[data-slot="devices-hub"] li').filter({ hasText: "This machine" });
+  await expect(local).toContainText(/(?<!\d)\d+ spaces?(?![a-z])/);
   layouts.release();
   await expect(row).toContainText(ONE, { timeout: STATE_BOUND_MS });
   expect((await texts()).filter((text) => ZERO.test(text))).toEqual([]);
