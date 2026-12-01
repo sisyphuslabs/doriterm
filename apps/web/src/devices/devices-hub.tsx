@@ -82,7 +82,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
               Machines whose terminals this window can show, and phones paired to it.
             </p>
           </div>
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap gap-2">
             <Button onClick={() => machines.openConnect("phone")}>Pair a phone</Button>
             <Button variant="primary" onClick={() => machines.openConnect("computer")}>
               <Plus aria-hidden />
