@@ -7,13 +7,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
-import { setCoreDoc } from "./core-doc.ts";
+import { getCoreDoc, setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { LAYOUT_DOC, savedTab } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { pressShortcut } from "./platform-keys.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
+
+const UI_DOC = "doriterm.ui";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const PDF = `%PDF-1.4
@@ -99,6 +101,7 @@ const KINDS: readonly Kind[] = [
 const shells: string[] = [];
 /** Ends the shells a spec started that still run: closing a terminal's pane has already ended its own. */
 test.afterEach(() => {
+  setCoreDoc(UI_DOC, null);
   const running = hcOn("host", ["ls", "--json"]);
   for (const address of shells.splice(0)) if (running.includes(`"${address}"`)) hcOn("host", ["kill", address]);
 });
@@ -225,6 +228,21 @@ for (const kind of KINDS) {
       await expect(terminals).toHaveCount(before + 1, { timeout: 15_000 });
       shells.push(...(await terminals.evaluateAll((els) => els.map((el) => el.getAttribute("data-terminal") ?? ""))));
       await expect.poll(() => savedTab("tb-two")).toMatch(/^tb-two\(p-t[^,]*,p-x[^,]*,[^,]+\)$/);
+    });
+
+    test("shows the agent driving it in its header, with Take back, as every pane does", async ({ page }) => {
+      const { subject } = await splitTab(page, kind);
+      const driver = shell(`kind-agent-${kind.name}`)();
+      setCoreDoc(UI_DOC, { holds: { "local/tb-two/p-x": { kind: "agent", terminal: driver } } });
+      const chip = subject
+        .locator("header")
+        .getByRole("status")
+        .filter({ hasText: `${driver} is driving this pane` });
+      await expect(chip).toBeVisible({ timeout: 15_000 });
+      await expect(subject).toHaveAttribute("data-agent", "driving");
+      await subject.locator("header").getByRole("button", { name: "Take back" }).click();
+      await expect(chip).toHaveCount(0);
+      await expect.poll(() => JSON.stringify(getCoreDoc(UI_DOC))).not.toContain("tb-two/p-x");
     });
 
     test.describe("alone in its tab", () => {

@@ -1,5 +1,5 @@
 import type { BrowserEndpoint } from "@doriface/protocol/panels";
-import { Badge, Button, EmptyState } from "@doriface/ui";
+import { Button, EmptyState } from "@doriface/ui";
 import { Globe, Unplug } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
@@ -80,7 +80,6 @@ export function BrowserPane({
   onNavigated,
   grant = null,
   onGranted = () => {},
-  onTakeBack = () => {},
 }: {
   readonly id: string;
   readonly url: string;
@@ -89,10 +88,9 @@ export function BrowserPane({
   readonly zoom?: number | null;
   readonly shown: boolean;
   readonly onNavigated: (url: string) => void;
-  /** An agent's request to drive this page (#3207): the pane says who drives it and offers Take back. */
+  /** An agent's request to drive this page (#3207): the pane answers it; its frame says who drives it, as for any pane. */
   readonly grant?: PaneGrant | null;
   readonly onGranted?: (key: string, endpoint: BrowserEndpoint) => void;
-  readonly onTakeBack?: () => void;
 }) {
   const browser = useMemo(() => desktopBrowser(), []);
   const [page, setPage] = useState<PageState | null>(null);
@@ -128,8 +126,7 @@ export function BrowserPane({
     <section
       aria-label={`${page?.title || shownAddress(current) || "New page"} browser`}
       data-slot="browser"
-      data-agent={grant === null ? undefined : "driving"}
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card data-agent:border-2 data-agent:border-status-working"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
     >
       <BrowserBar
         address={typed}
@@ -143,19 +140,6 @@ export function BrowserPane({
         onSubmit={go}
         onCommand={(kind) => void browser?.command(id, { kind })}
       />
-      {grant === null ? null : (
-        <div
-          role="status"
-          data-slot="browser-agent"
-          className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-2 text-sm"
-        >
-          <Badge tone="working">Agent</Badge>
-          <span className="min-w-0 flex-1 truncate">{`${grant.driver} is driving this page`}</span>
-          <Button size="sm" onClick={onTakeBack}>
-            Take back
-          </Button>
-        </div>
-      )}
       {body.kind === "needs-forward" ? (
         <EmptyState
           icon={<Unplug aria-hidden />}

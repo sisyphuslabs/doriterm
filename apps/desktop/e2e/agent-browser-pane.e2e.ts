@@ -137,7 +137,7 @@ test("an agent drives the browser pane it asked for, only that pane, until the p
       const secret = randomBytes(32).toString("base64url");
       const key = createHash("sha256").update(secret).digest("hex");
       setDoc("doriterm.ui", { holds: { [HOLD]: { kind: "agent", terminal: "review-agent", key, at: Date.now() } } });
-      await expect(page.getByText("review-agent is driving this page")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("review-agent is driving this pane")).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole("status").filter({ hasText: "is driving" })).toHaveCount(1);
       await expect
         .poll(() => typeof Reflect.get(Object(hold()["endpoint"]), "port"), { timeout: 30_000 })
@@ -207,7 +207,7 @@ test("an agent drives the browser pane it asked for, only that pane, until the p
       // Take back: the connection closes, the debugger lets go, the hold is gone and the chip with it.
       await page.getByRole("button", { name: "Take back" }).click();
       await agent.closed;
-      await expect(page.getByText("is driving this page")).toHaveCount(0);
+      await expect(page.getByText("is driving this pane")).toHaveCount(0);
       await expect.poll(() => Object.keys(hold()).length).toBe(0);
       expect(
         await app.evaluate(({ BrowserWindow, WebContentsView }) =>

@@ -155,7 +155,6 @@ const browser: PaneKind = {
       onNavigated={(url) => setProps(ctx)({ url })}
       grant={ctx.grant}
       onGranted={(key, endpoint) => ctx.actions.answerGrant(ctx.tab, ctx.pane, key, endpoint)}
-      onTakeBack={() => ctx.actions.takeBack(ctx.tab, ctx.pane)}
     />
   ),
 };

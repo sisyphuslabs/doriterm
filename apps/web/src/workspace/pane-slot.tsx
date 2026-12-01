@@ -44,6 +44,8 @@ export interface PaneSlotProps {
   readonly onGrab: Parameters<typeof Pane>[0]["onGrab"];
   /** An agent's request to drive this browser pane, from the machine's `doriterm.ui` (#3207). */
   readonly grant?: PaneGrant | null;
+  /** The agent driving this pane, by the name its hold gives, whatever the pane shows; null when the person drives it. */
+  readonly driver?: string | null;
 }
 
 function PaneSlot(props: PaneSlotProps) {
@@ -64,7 +66,10 @@ function PaneSlot(props: PaneSlotProps) {
     dock,
     onGrab,
     grant = null,
+    driver: driverName = null,
   } = props;
+  const onTakeBack = useCallback(() => actions.takeBack(tab, pane), [actions, tab, pane]);
+  const driver = driverName === null ? null : { name: driverName, onTakeBack };
   const onFocus = useCallback(() => actions.focus(tab, pane), [actions, tab, pane]);
   const onSplit = useCallback((axis: Axis) => actions.split(axis, tab, pane), [actions, tab, pane]);
   const onZoom = useCallback(() => actions.zoom(tab, pane), [actions, tab, pane]);
@@ -89,6 +94,7 @@ function PaneSlot(props: PaneSlotProps) {
         onPort={sends.onPort(terminal.address)}
         dock={dock}
         onGrab={onGrab}
+        driver={driver}
       />
     );
   }
@@ -122,6 +128,7 @@ function PaneSlot(props: PaneSlotProps) {
       onZoom={onZoom}
       onClose={() => actions.closePanel(tab, pane)}
       onGrab={onGrab}
+      driver={driver}
       onFocusCapture={take}
       onPointerDownCapture={take}
     >

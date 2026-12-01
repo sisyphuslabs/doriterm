@@ -1,4 +1,4 @@
-import { cn, IconButton, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
+import { Badge, Button, cn, IconButton, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
 import { Columns2, Maximize2, Minimize2, Rows2, X } from "lucide-react";
 import type { Axis } from "@doriface/protocol/layout";
 import {
@@ -69,6 +69,12 @@ const PaneButtons = memo(function PaneButtons({
   );
 });
 
+/** An agent driving a pane: what it is called, and the person taking the pane back. */
+export interface PaneDriver {
+  readonly name: string;
+  readonly onTakeBack: () => void;
+}
+
 export interface PaneFrameProps extends PaneFrameActions {
   /** The pane kind (`terminal`, `viewer`, `browser`, ...), for styles and specs. */
   readonly kind: string;
@@ -81,6 +87,11 @@ export interface PaneFrameProps extends PaneFrameActions {
   readonly label?: string;
   readonly onFocusCapture?: (event: ReactFocusEvent<HTMLElement>) => void;
   readonly onPointerDownCapture?: (event: ReactPointerEvent<HTMLElement>) => void;
+  /**
+   * The agent driving this pane, as its machine's `doriterm.ui` holds it, with the person's Take back; the header then
+   * shows on a tab's only pane too, so who drives a pane is always in view, the same way for every kind.
+   */
+  readonly driver?: PaneDriver | null;
   /** Wraps the header, e.g. in the terminal's session context menu. */
   readonly header?: (header: ReactElement) => ReactNode;
   readonly className?: string;
@@ -94,6 +105,7 @@ export interface PaneFrameProps extends PaneFrameActions {
  */
 export function PaneFrame(props: PaneFrameProps) {
   const { kind, title, icon, focused, split, label, zoomed, onSplit, onZoom, onClose, onGrab, children } = props;
+  const driver = props.driver ?? null;
   const header = (
     <header
       onPointerDown={onGrab}
@@ -111,6 +123,15 @@ export function PaneFrame(props: PaneFrameProps) {
       <h2 title={title} className="min-w-0 truncate">
         {title}
       </h2>
+      {driver === null ? null : (
+        <span role="status" data-slot="pane-driver" className="flex min-w-0 items-center gap-1.5">
+          <Badge tone="working">Agent</Badge>
+          <span className="min-w-0 truncate">{`${driver.name} is driving this pane`}</span>
+          <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={driver.onTakeBack}>
+            Take back
+          </Button>
+        </span>
+      )}
       <PaneButtons zoomed={zoomed} onSplit={onSplit} onZoom={onZoom} onClose={onClose} />
     </header>
   );
@@ -120,14 +141,15 @@ export function PaneFrame(props: PaneFrameProps) {
       data-pane-kind={kind}
       data-split={split}
       data-focused={focused}
+      data-agent={driver === null ? undefined : "driving"}
       onFocusCapture={props.onFocusCapture}
       onPointerDownCapture={props.onPointerDownCapture}
       className={cn(
-        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card",
+        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card data-agent:border-status-working",
         props.className,
       )}
     >
-      {split ? (props.header === undefined ? header : props.header(header)) : null}
+      {split || driver !== null ? (props.header === undefined ? header : props.header(header)) : null}
       {children}
     </section>
   );

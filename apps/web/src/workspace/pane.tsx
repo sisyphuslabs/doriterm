@@ -11,7 +11,7 @@ import { TerminalView } from "../terminal/terminal-view.tsx";
 import { KeepScreenOffline } from "./machine-offline.tsx";
 import { machineOf, type Session, terminalTitle } from "./model.ts";
 import { picksPane } from "./pane-focus.ts";
-import { PaneFrame, type PaneFrameActions } from "./pane-frame.tsx";
+import { PaneFrame, type PaneDriver, type PaneFrameActions } from "./pane-frame.tsx";
 import { SessionMenuItems, useSessionMenuFocus } from "./session-menu.tsx";
 
 export interface PaneProps extends PaneFrameActions {
@@ -32,6 +32,7 @@ export interface PaneProps extends PaneFrameActions {
   readonly onPort: (port: TerminalPort | null) => void;
   /** Docked under the terminal, inside the card: the voice strip while this pane is dictated into. */
   readonly dock?: ReactNode;
+  readonly driver?: PaneDriver | null;
 }
 
 /**
@@ -92,6 +93,7 @@ export function Pane(props: PaneProps) {
       onZoom={onZoom}
       onClose={onClose}
       onGrab={onGrab}
+      driver={props.driver ?? null}
       onFocusCapture={(event) => {
         const starting = event.target instanceof Element && event.target.closest('[data-ready="false"]') !== null;
         if (picksPane(starting, focused)) onFocus();
