@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_KEY_IDS, PAD_KEY_ID, PREVIOUS_DEFAULT_KEY_IDS } from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, PREVIOUS_DEFAULT_KEY_IDS, VERSION_2_DEFAULT_KEY_IDS } from "./catalog.ts";
 import {
   addFavorite,
   addPack,
@@ -62,6 +62,20 @@ test("a version-1 bar that was never customized takes the new default strip", ()
   const revived = reviveSettings({ version: 1, keys: [...PREVIOUS_DEFAULT_KEY_IDS], packs: [], favorites: [] });
   expect(revived.version).toBe(KEYBAR_VERSION);
   expect(revived.keys).toEqual(DEFAULT_KEY_IDS);
+});
+
+test("a version-2 bar that was never customized takes mockup P8's strip; a customized one stays as stored", () => {
+  const untouched = reviveSettings({
+    version: 2,
+    keys: [...VERSION_2_DEFAULT_KEY_IDS],
+    packs: ["tmux"],
+    favorites: [],
+  });
+  expect(untouched.version).toBe(KEYBAR_VERSION);
+  expect(untouched.keys).toEqual(DEFAULT_KEY_IDS);
+  expect(untouched.packs).toEqual(["tmux"]);
+  const moved = [...VERSION_2_DEFAULT_KEY_IDS.slice(1), VERSION_2_DEFAULT_KEY_IDS[0] ?? ""];
+  expect(reviveSettings({ version: 2, keys: moved, packs: [] }).keys).toEqual(moved);
 });
 
 test("a customized version-1 bar keeps its order and gains the arrow pad's key at its end", () => {

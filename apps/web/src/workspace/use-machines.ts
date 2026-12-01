@@ -32,8 +32,11 @@ export interface Machines {
   readonly openConnect: (tab?: ConnectDeviceTab) => void;
   /** Shows the Devices hub: its tab in this machine's layout, added when there is none (#3091). */
   readonly openDevices: () => void;
-  /** Opens a file of a machine (null: this one) in a viewer pane, or shows the pane already open on it. */
-  readonly openFile: (path: string, on: string | null) => void;
+  /**
+   * Opens a file of a machine (null: this one) in a viewer pane, or shows the pane already open on it; with a line (from
+   * 1), the viewer opens there (`scroll.line` of its state).
+   */
+  readonly openFile: (path: string, on: string | null, line?: number) => void;
   /** Opens a web page of a machine (null: this one) in a browser pane (desktop app), or shows the pane already on it. */
   readonly openUrl: (url: string, on: string | null) => void;
   /**

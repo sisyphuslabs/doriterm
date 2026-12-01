@@ -1,8 +1,14 @@
-import { DEFAULT_KEY_IDS, PAD_KEY_ID, PREVIOUS_DEFAULT_KEY_IDS, SPECIAL_KEYS } from "./catalog.ts";
+import {
+  DEFAULT_KEY_IDS,
+  PAD_KEY_ID,
+  PREVIOUS_DEFAULT_KEY_IDS,
+  SPECIAL_KEYS,
+  VERSION_2_DEFAULT_KEY_IDS,
+} from "./catalog.ts";
 import { MAX_TEXT_BYTES } from "./custom.ts";
 import { isPackId } from "./packs.ts";
 
-export const KEYBAR_VERSION = 2;
+export const KEYBAR_VERSION = 3;
 
 /** A key the person defined: the label it shows, what they typed, and the exact bytes it sends. */
 export interface CustomKey {
@@ -74,23 +80,23 @@ function distinctFavorites(entries: readonly CustomKey[]): readonly CustomKey[] 
   });
 }
 
+const same = (keys: readonly string[], row: readonly string[]): boolean =>
+  keys.length === row.length && keys.every((id, index) => id === row[index]);
+
 /**
- * A version-1 row as the scrolling strip takes it: the old default row was never customized, so it becomes the new
- * default; any other row keeps its order and gains the arrow pad's key at its end where it lacks one, so nobody loses the
- * pad; an empty row stays empty, since its owner removed every key on purpose. A version-2 row is taken as stored, so a
- * pad removed in Settings stays removed, unless it is still the old default row exactly: a bundle from before the strip
- * could save that row as version 2 without anyone choosing it (#3139), and it takes the new default too.
+ * A stored row as today's bar takes it. A row equal to its version's default was never customized, so it becomes
+ * today's default. Any other version-1 row keeps its order and gains the arrow pad's key at its end where it lacks one,
+ * so nobody loses the pad; an empty row stays empty, since its owner removed every key on purpose. Any other later row is
+ * taken as stored, so a key removed in Settings stays removed, except a version-2 row still holding the version-1
+ * default exactly: a bundle from before the strip could save it as version 2 without anyone choosing it (#3139).
  */
-const migrated = (version: unknown, keys: readonly string[]): readonly string[] => {
-  if (isPreviousDefault(keys)) return DEFAULT_KEY_IDS;
-  return version === 1 ? fromVersion1(keys) : keys;
-};
-
-const isPreviousDefault = (keys: readonly string[]): boolean =>
-  keys.length === PREVIOUS_DEFAULT_KEY_IDS.length && keys.every((id, index) => id === PREVIOUS_DEFAULT_KEY_IDS[index]);
-
-function fromVersion1(keys: readonly string[]): readonly string[] {
-  return keys.length === 0 || keys.includes(PAD_KEY_ID) ? keys : [...keys, PAD_KEY_ID];
+function migrated(version: unknown, keys: readonly string[]): readonly string[] {
+  if (version === 1) {
+    if (same(keys, PREVIOUS_DEFAULT_KEY_IDS)) return DEFAULT_KEY_IDS;
+    return keys.length === 0 || keys.includes(PAD_KEY_ID) ? keys : [...keys, PAD_KEY_ID];
+  }
+  const untouched = same(keys, VERSION_2_DEFAULT_KEY_IDS) || same(keys, PREVIOUS_DEFAULT_KEY_IDS);
+  return version === 2 && untouched ? DEFAULT_KEY_IDS : keys;
 }
 
 /**
@@ -99,7 +105,7 @@ function fromVersion1(keys: readonly string[]): readonly string[] {
  */
 export function reviveSettings(stored: unknown): KeyBarSettings {
   const version = field(stored, "version");
-  if (version !== KEYBAR_VERSION && version !== 1) return defaultSettings();
+  if (version !== KEYBAR_VERSION && version !== 1 && version !== 2) return defaultSettings();
   const keys = onlyStrings(field(stored, "keys"));
   const packs = onlyStrings(field(stored, "packs"));
   const favorites = field(stored, "favorites");
