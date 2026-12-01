@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { FRAME_BYTES, OutputPacer } from "./output-pacer.ts";
-import { FIRST_PAINT_END, FIRST_PAINT_START } from "@doriface/client";
+import { FIRST_PAINT_END, FIRST_PAINT_END_SET, FIRST_PAINT_START } from "@doriface/client";
 import { PAINT_MAX_BYTES } from "./replay-hold.ts";
 import { bytes, CLOSE, KIB, manualFrames, manualTimers, OPEN, text } from "./output-pacer.test-support.ts";
 
@@ -310,6 +310,14 @@ describe("OutputPacer holding an attach replay (D5)", () => {
     pacer.push(new Uint8Array([...FIRST_PAINT_START, ...bytes(KIB)]));
     expect(holds).toEqual([true]);
     pacer.push(end);
+    expect(holds).toEqual([true, false]);
+  });
+
+  test("a Windows core's paint, which ends with win32-input-mode set, lets the hold go at its end mark (#3192)", () => {
+    const { holds, pacer } = replaying(300);
+    pacer.push(new Uint8Array([...FIRST_PAINT_START, ...bytes(KIB)]));
+    expect(holds).toEqual([true]);
+    pacer.push(new Uint8Array([...FIRST_PAINT_END_SET, ...text("C:\\> ")]));
     expect(holds).toEqual([true, false]);
   });
 
