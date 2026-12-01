@@ -44,6 +44,12 @@ test.beforeAll(async () => {
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
   await pressNewTab(page, { timeout: 60_000 });
+  // + > Terminal starts the terminal on the task after its menu closes, and the terminal then takes the focus (#3206).
+  // The tests open + again at once: under load that late focus closed their menu before it drew (dev CI, open-entry:104),
+  // so they start once the terminal has drawn its prompt and holds the keyboard.
+  const terminal = page.locator('[data-focused="true"] [data-terminal]');
+  await expect(terminal).toContainText("$", { timeout: 60_000 });
+  await expect(terminal.getByRole("textbox")).toBeFocused({ timeout: 30_000 });
   rig = { app, page, url, server, hc, dir };
 });
 

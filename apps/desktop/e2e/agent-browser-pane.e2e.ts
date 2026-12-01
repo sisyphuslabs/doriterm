@@ -60,12 +60,18 @@ const result = (reply: Record<string, unknown>): Record<string, unknown> => {
   return Object(value);
 };
 
-const viewUrls = (app: ElectronApplication): Promise<string[]> =>
-  app.evaluate(({ BrowserWindow, WebContentsView }) =>
-    (BrowserWindow.getAllWindows()[0]?.contentView.children ?? []).flatMap((view) =>
-      view instanceof WebContentsView ? [view.webContents.getURL()] : [],
-    ),
-  );
+/**
+ * The pages laid over the window, sorted: two panes side by side attach their views as their loads land, in either
+ * order, and they do not overlap, so which is stacked first says nothing about what the person sees.
+ */
+const viewUrls = async (app: ElectronApplication): Promise<string[]> =>
+  (
+    await app.evaluate(({ BrowserWindow, WebContentsView }) =>
+      (BrowserWindow.getAllWindows()[0]?.contentView.children ?? []).flatMap((view) =>
+        view instanceof WebContentsView ? [view.webContents.getURL()] : [],
+      ),
+    )
+  ).toSorted();
 
 /** What the pane at `path` shows, read from the app's side: the person's view, not the agent's. */
 const paneText = (app: ElectronApplication, path: string, script: string): Promise<unknown> =>
