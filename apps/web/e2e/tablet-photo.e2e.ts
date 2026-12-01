@@ -107,7 +107,15 @@ test.describe("an iPad in landscape: the photo's chrome", () => {
       await expect(page.getByRole("button", { name: "Command palette" })).toBeVisible();
       // ⋯ holds what the footer held.
       await page.getByRole("button", { name: "More", exact: true }).click();
-      await expect(page.getByRole("menuitem")).toContainText(["Devices", "Settings", "Connect a device"]);
+      // The photo's bar draws no split or inspector icons: they are in the menu, before what the footer held.
+      await expect(page.getByRole("menuitem")).toContainText([
+        "Split right",
+        "Split down",
+        "Devices",
+        "Settings",
+        "Connect a device",
+      ]);
+      await expect(page.getByRole("button", { name: "Split right" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       // With a speech engine the key bar's mic is the plain one, as in the photo.
       await sidebar(page)

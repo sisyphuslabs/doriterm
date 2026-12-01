@@ -1,18 +1,20 @@
 import { IconButton, Menu, MenuItem, MenuSeparator } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { Ellipsis, MonitorSmartphone, Plus, Search, Settings } from "lucide-react";
+import type { ReactNode } from "react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { SessionMenuItems } from "./session-menu.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 
-/** A touch tablet's tab bar end (the design photo, #3319): search, then the ⋯ menu. */
-export function TabletBarEnd({
-  address,
-  onPalette,
-}: {
+interface TabletBarEndProps {
   readonly address: string | null;
   readonly onPalette: () => void;
-}) {
+  /** The tab bar's layout controls a desktop draws as icons (split, inspector), as menu items here. */
+  readonly layoutItems: ReactNode;
+}
+
+/** A touch tablet's tab bar end (the design photo, #3319): search, then the ⋯ menu. */
+export function TabletBarEnd({ address, onPalette, layoutItems }: TabletBarEndProps) {
   const paletteKeys = useActionKeys("app.palette");
   return (
     <>
@@ -22,20 +24,22 @@ export function TabletBarEnd({
         icon={<Search />}
         onClick={onPalette}
       />
-      <TabletMenu address={address} />
+      <TabletMenu address={address} layoutItems={layoutItems} />
     </>
   );
 }
 
 /**
- * A touch tablet's ⋯ at the tab bar's end (the design photo, #3319): the focused session's actions, then what the
- * sidebar's footer holds on a desktop (Devices, Settings, Connect a device), since the photo's sidebar has no footer.
+ * A touch tablet's ⋯ (the photo's bar draws no other controls): the layout controls, the focused session's actions,
+ * then what a desktop sidebar's footer holds (Devices, Settings, Connect a device), since the photo's sidebar has none.
  */
-export function TabletMenu({ address }: { readonly address: string | null }) {
+function TabletMenu({ address, layoutItems }: Omit<TabletBarEndProps, "onPalette">) {
   const machines = useMachinesContext();
   const navigate = useNavigate();
   return (
     <Menu align="end" trigger={<IconButton label="More" icon={<Ellipsis />} />}>
+      {layoutItems}
+      <MenuSeparator />
       {address === null ? null : (
         <>
           <SessionMenuItems address={address} />

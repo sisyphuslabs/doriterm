@@ -472,7 +472,7 @@ export function DesktopShell(props: DesktopShellProps) {
                 <>
                   {needsYou}
                   {needsYou === null ? null : divider}
-                  {inspector === null ? null : (
+                  {inspector === null || tabletChrome ? null : (
                     <IconButton
                       label={inspector.context.state.open ? "Hide inspector" : "Show inspector"}
                       aria-expanded={inspector.context.state.open}
@@ -482,11 +482,33 @@ export function DesktopShell(props: DesktopShellProps) {
                       onClick={inspector.toggle}
                     />
                   )}
-                  {split}
+                  {tabletChrome ? null : split}
                   {tabletChrome ? (
                     <>
                       {divider}
-                      <TabletBarEnd address={focusedTerminal?.address ?? null} onPalette={onPalette} />
+                      <TabletBarEnd
+                        address={focusedTerminal?.address ?? null}
+                        onPalette={onPalette}
+                        layoutItems={
+                          <>
+                            <MenuItem icon={<Columns2 />} disabled={cannotSplit} onClick={() => onSplit("row")}>
+                              Split right
+                            </MenuItem>
+                            <MenuItem icon={<Rows2 />} disabled={cannotSplit} onClick={() => onSplit("column")}>
+                              Split down
+                            </MenuItem>
+                            {inspector === null ? null : (
+                              <MenuItem
+                                icon={<PanelRight />}
+                                disabled={inspector.readOnly !== null}
+                                onClick={inspector.toggle}
+                              >
+                                {inspector.context.state.open ? "Hide inspector" : "Show inspector"}
+                              </MenuItem>
+                            )}
+                          </>
+                        }
+                      />
                     </>
                   ) : (
                     <>
