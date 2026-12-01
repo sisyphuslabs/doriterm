@@ -435,6 +435,8 @@ test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, c
   const on = { DORITERM_DEPLOY_RUNNER: "on", DORITERM_DEPLOY_E2B: "on" };
   for (const event of [push, ciStarted, dispatch("refs/heads/dev", true)]) {
     for (const id of ["staging", "production"]) {
+      // Unset, or any value but 'on', keeps the job on a hosted runner.
+      expect(runsOn(id, event, { DORITERM_DEPLOY_RUNNER: "off" })).toBe("ubuntu-latest");
       expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, {}) }).toEqual({
         id,
         on: ["self-hosted", "doriterm-deploy"],
@@ -442,6 +444,8 @@ test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, c
       });
     }
     for (const id of ["gate", "check", "build"]) {
+      // CI's own E2B switch does not move these jobs (it is on while theirs is unset); theirs set to "off" keeps them hosted.
+      expect(runsOn(id, event, { DORITERM_DEPLOY_E2B: "off", DORITERM_CI_E2B: "on" })).toBe("ubuntu-latest");
       expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, { DORITERM_CI_E2B: "on" }) }).toEqual({
         id,
         on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
