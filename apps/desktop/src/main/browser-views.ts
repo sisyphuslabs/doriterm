@@ -42,6 +42,8 @@ export class BrowserViews {
   readonly #window: () => BrowserWindow | undefined;
   readonly #report: (state: BrowserState) => void;
   readonly #closed: (id: string) => void;
+  /** Each pane's page zoom (#3272), kept here so a page that navigates, or a view made after it, still takes it. */
+  readonly #zoom = new Map<string, number>();
   #locked = false;
 
   /** `closed` runs as a view is destroyed, so whatever was granted on it (#3207) ends with it. */
@@ -91,10 +93,12 @@ export class BrowserViews {
     this.hide(id);
     this.#closed(id);
     this.#views.delete(id);
+    this.#zoom.delete(id);
     view.webContents.close();
   }
 
   command(id: string, command: BrowserCommand): void {
+    if (command.kind === "zoom") this.#zoom.set(id, command.factor);
     const contents = this.#views.get(id)?.webContents;
     if (contents === undefined) return;
     const history = contents.navigationHistory;
@@ -103,6 +107,7 @@ export class BrowserViews {
     else if (command.kind === "forward" && history.canGoForward()) history.goForward();
     else if (command.kind === "reload") contents.reload();
     else if (command.kind === "stop") contents.stop();
+    else if (command.kind === "zoom") contents.setZoomFactor(command.factor);
   }
 
   /** Closes every view, as the window that holds them goes. */
@@ -134,6 +139,10 @@ export class BrowserViews {
         loading: contents.isLoading(),
       });
     };
+    // Chromium keeps zoom per site: a page of another site would show at its own, so the pane's is put back.
+    const zoom = (): void => contents.setZoomFactor(this.#zoom.get(id) ?? 1);
+    contents.on("did-navigate", zoom);
+    zoom();
     contents.on("did-navigate", report);
     contents.on("did-navigate-in-page", report);
     contents.on("page-title-updated", report);
