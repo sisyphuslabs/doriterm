@@ -91,6 +91,26 @@ export async function waitForCheck(io: Io, target: CiTarget, timing: Timing): Pr
   };
 }
 
+/**
+ * A passed candidate that is no longer dev's head steps aside: production's group keeps one waiting job and the last to
+ * arrive wins, so an older commit's run arriving late would replace the newest one's. The head's own run deploys it,
+ * and that deploy contains this commit. When dev's head cannot be read, the candidate goes ahead.
+ */
+export async function headVerdict(io: Io, target: CiTarget, passed: Verdict): Promise<Verdict> {
+  if (passed.kind !== "pass") return passed;
+  const response = await io
+    .fetch(`https://api.github.com/repos/${target.repository}/commits/dev`, {
+      headers: { authorization: `Bearer ${target.token}`, accept: "application/vnd.github.sha" },
+    })
+    .catch(() => undefined);
+  const head = response?.ok ? (await response.text()).trim() : "";
+  if (head === "" || head === target.sha) return passed;
+  return {
+    kind: "fail",
+    reason: `CI's Check passed, but dev's head is now ${head}; its own run deploys this commit with it`,
+  };
+}
+
 async function waitCheck(): Promise<void> {
   const target = {
     repository: env("GITHUB_REPOSITORY"),
@@ -99,7 +119,11 @@ async function waitCheck(): Promise<void> {
     sha: env("HEAD_SHA"),
   };
   // Check's p95 is under 8 min and its timeout 16 min; the rest is a runner's queue. Past this, a later run carries it.
-  const verdict = await waitForCheck(realIo, target, { deadlineMs: 30 * 60_000, intervalMs: 60_000 });
+  const verdict = await headVerdict(
+    realIo,
+    target,
+    await waitForCheck(realIo, target, { deadlineMs: 30 * 60_000, intervalMs: 60_000 }),
+  );
   output({ passed: verdict.kind === "pass" });
   summary(
     [

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { checkVerdict, type CiState, waitForCheck } from "../../.github/scripts/deploy-web-check.ts";
+import { checkVerdict, type CiState, headVerdict, waitForCheck } from "../../.github/scripts/deploy-web-check.ts";
 import type { Io } from "../../.github/scripts/deploy-web-gate.ts";
 
 const HEAD = "2222222222222222222222222222222222222222";
@@ -89,4 +89,26 @@ test("an Actions API error fails the check job instead of passing or skipping si
     fetch: async () => new Response("rate limited", { status: 403 }),
   };
   expect(waitForCheck(io, { repository: "o/r", token: "t", runId: "77", sha: HEAD }, wait)).rejects.toThrow("403");
+});
+
+/** An Io whose every fetch answers with one status and body. */
+const answering = (status: number, body: string): Io => ({
+  now: () => 0,
+  sleep: async () => {},
+  fetch: async () => new Response(body, { status }),
+});
+// #3296: production's group keeps one waiting job, the last to arrive; an older commit's run arriving late must not
+// replace the newest one's, so a candidate that is no longer dev's head steps aside.
+test("a passed candidate deploys only while it is dev's head; an unreadable head lets it go ahead", async () => {
+  const target = { repository: "o/r", token: "t", runId: "77", sha: HEAD };
+  const pass = { kind: "pass", reason: "CI's Check job passed" } as const;
+  expect((await headVerdict(answering(200, HEAD), target, pass)).kind).toBe("pass");
+  const newer = await headVerdict(answering(200, "3333333333333333333333333333333333333333"), target, pass);
+  expect(newer.kind).toBe("fail");
+  expect(newer.reason).toContain("dev's head is now 3333");
+  expect((await headVerdict(answering(502, "bad gateway"), target, pass)).kind).toBe("pass");
+  const failing: Io = { now: () => 0, sleep: async () => {}, fetch: async () => Promise.reject(new Error("down")) };
+  expect((await headVerdict(failing, target, pass)).kind).toBe("pass");
+  const red = { kind: "fail", reason: "CI's Check job ended failure" } as const;
+  expect(await headVerdict(answering(200, HEAD), target, red)).toEqual(red);
 });
