@@ -27,15 +27,20 @@ export function useHeldGrid(
       const hidden = Math.max(0, element.offsetHeight - clip.clientHeight);
       element.style.marginTop = `${-Math.min(hidden, Math.max(0, Math.ceil(end - clip.clientHeight)))}px`;
     };
+    const height = (box: Element): number => box.getBoundingClientRect().height;
+    // What the pane holds besides the element (its padding, anything else in its flow) stays the same, so the element
+    // keeps the room it had before the answer took its share: the pane's and the answer's, less that.
+    const besides = height(clip) - height(element);
     // Laid out before the browser's next resize observations, so wterm never sees its box shrink.
     const fill = (): void => {
-      element.style.height = `${clip.clientHeight + room.offsetHeight}px`;
+      element.style.height = `${height(clip) + height(room) - besides}px`;
       place();
     };
     element.style.flex = "none";
     fill();
     const sized = new ResizeObserver(fill);
     sized.observe(room);
+    sized.observe(clip);
     const painted = new MutationObserver(place);
     painted.observe(element, { childList: true, subtree: true, characterData: true });
     // A frame drawn with WebGL changes no DOM, so the observer above never sees it.
