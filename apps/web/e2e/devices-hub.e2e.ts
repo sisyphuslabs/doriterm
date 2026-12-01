@@ -20,8 +20,10 @@ test("Devices in the sidebar footer opens the hub as a tab that stays after a re
   const studio = machines.getByRole("listitem").filter({ hasText: "studio" });
   await expect(studio).toContainText("This machine");
   await expect(studio).toContainText("Connected");
-  // The e2e's added machine is listed with how hc reaches it.
-  await expect(machines.getByRole("listitem").filter({ hasText: "build-box" })).toContainText("via command");
+  // The e2e's added machine is reached through a test command, which the hub leaves out rather than calling it "command".
+  const added = machines.getByRole("listitem").filter({ hasText: "build-box" });
+  await expect(added).toContainText("Connected");
+  await expect(added).not.toContainText("command");
   await expect(page.getByRole("tab", { name: /Devices/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath("devices-1440.png") });
 

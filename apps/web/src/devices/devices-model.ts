@@ -55,7 +55,7 @@ export interface MachineRow {
   readonly name: string;
   readonly local: boolean;
   readonly state: MachineStateName;
-  /** What hc says about how it is reached: this machine, an ssh target, a command, or the version alone. */
+  /** Its system and architecture as its host last said, then how it is reached (via relay, ssh) or when it was last seen. */
   readonly subline: string;
   /** The count of its live terminals and spaces when connected, else what its state means for the person. */
   readonly detail: string;
