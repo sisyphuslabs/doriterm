@@ -28,7 +28,7 @@ const firstScreenShown = (): boolean =>
   shownTerminal() !== null || [...document.querySelectorAll("[data-agent-group-card]")].some(shown);
 
 const WATCH_MS = 3000;
-/** Marks the /perf page's own controls, whose clicks are not timed (Reset would be undone by its own sample). */
+/** Marks the /perf page, whose clicks are not timed (its Reset would be undone by its own sample). */
 const UNTIMED = "data-untimed";
 
 /**
@@ -65,6 +65,12 @@ export function watchInteractions(build: string): void {
     requestAnimationFrame(look);
   };
   watch();
+  // Time spent in the background is not waiting for the app: what was pending is dropped, not timed.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") return;
+    firstScreen = false;
+    tap = null;
+  });
   window.addEventListener(
     "click",
     (event) => {

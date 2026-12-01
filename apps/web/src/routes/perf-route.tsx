@@ -210,7 +210,10 @@ export function PerfRoute() {
   const surfaceStyle = { width: `${SURFACE_PX * dpr}px`, height: `${SURFACE_PX * dpr}px` };
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-4 bg-background px-4 py-6 text-foreground">
+    <main
+      data-untimed
+      className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-4 bg-background px-4 py-6 text-foreground"
+    >
       <header className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
           <h1 className="text-lg font-semibold">Refresh-rate probe</h1>
