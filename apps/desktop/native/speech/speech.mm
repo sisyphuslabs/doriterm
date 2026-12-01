@@ -6,16 +6,19 @@
 //
 // Endpointing: speechstart at the first partial result; 1.5 s without a new partial ends the audio (speechend); no
 // partial within 8 s is no-speech; a session ends its audio after 60 s at most; after the audio ends the final result
-// is awaited for 5 s at most. Every exit path stops the engine, removes the tap and emits `end` exactly once.
+// is awaited for 5 s at most. Every exit path stops the engine, removes the tap and emits `end` exactly once. An input
+// device change before any speech restarts capture on the new input in the same session (capture.h, #869).
 
 #import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #import <Speech/Speech.h>
 #import <UserNotifications/UserNotifications.h>
 #import <os/log.h>
+#include <math.h>
 #include <node_api.h>
 #include <stdlib.h>
 #include <string.h>
+#include "capture.h"
 
 static const double kSilenceSeconds = 1.5;
 static const double kNoSpeechSeconds = 8.0;
@@ -66,6 +69,8 @@ static void CallJs(napi_env env, napi_value callback, void *context, void *data)
 @property(nonatomic) BOOL audioEnded;
 @property(nonatomic) BOOL ended;
 @property(nonatomic) NSUInteger silenceMark;
+@property(nonatomic) unsigned restarts;
+@property(nonatomic, strong) AVAudioFormat *requestFormat;
 @property(nonatomic, strong) id configObserver;
 @end
 
@@ -138,6 +143,74 @@ static void EndAudio(DFSession *session) {
                    Finish(session, NULL);
                  });
 }
+
+/** One input buffer in the converter's output format, or nil when it yields nothing for it yet. */
+static AVAudioPCMBuffer *Converted(AVAudioConverter *converter, AVAudioPCMBuffer *buffer) {
+  AVAudioFormat *target = converter.outputFormat;
+  double ratio = target.sampleRate / buffer.format.sampleRate;
+  AVAudioFrameCount capacity = (AVAudioFrameCount)ceil(buffer.frameLength * ratio) + 1;
+  AVAudioPCMBuffer *output = [[AVAudioPCMBuffer alloc] initWithPCMFormat:target frameCapacity:capacity];
+  if (output == nil) return nil;
+  __block BOOL supplied = NO;
+  NSError *error = nil;
+  // NoDataNow, not EndOfStream, after the one buffer: the converter keeps its resampler state for the next buffer.
+  AVAudioConverterOutputStatus status =
+      [converter convertToBuffer:output
+                           error:&error
+              withInputFromBlock:^AVAudioBuffer *(AVAudioPacketCount count, AVAudioConverterInputStatus *inputStatus) {
+                if (supplied) {
+                  *inputStatus = AVAudioConverterInputStatus_NoDataNow;
+                  return nil;
+                }
+                supplied = YES;
+                *inputStatus = AVAudioConverterInputStatus_HaveData;
+                return buffer;
+              }];
+  if (status == AVAudioConverterOutputStatus_Error || output.frameLength == 0) return nil;
+  return output;
+}
+
+/**
+ * Taps the engine's input at its current format into the session's request and starts the engine. The request hears
+ * one format for its whole life, the input's format when the session started: capture that follows a new input (#869)
+ * converts to it, since a Bluetooth headset's call profile is usually 16 or 24 kHz mono and the recognizer is not
+ * promised to take a format change within one request. AVFoundation raises NSException (a device or format change
+ * between the read and the tap); it must never cross the Node-API boundary, where it would abort the app, so any
+ * failure answers NO.
+ */
+static BOOL StartCapture(DFSession *session) {
+  SFSpeechAudioBufferRecognitionRequest *request = session.request;
+  @try {
+    AVAudioInputNode *input = session.engine.inputNode;
+    AVAudioFormat *format = [input outputFormatForBus:0];
+    if (format.sampleRate <= 0 || format.channelCount == 0) return NO;
+    if (session.requestFormat == nil) session.requestFormat = format;
+    AVAudioConverter *converter = nil;
+    if (![format isEqual:session.requestFormat]) {
+      converter = [[AVAudioConverter alloc] initFromFormat:format toFormat:session.requestFormat];
+      if (converter == nil) return NO;
+    }
+    [input installTapOnBus:0
+                bufferSize:1024
+                    format:format
+                     block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
+                       AVAudioPCMBuffer *audio = converter != nil ? Converted(converter, buffer) : buffer;
+                       if (audio != nil) [request appendAudioPCMBuffer:audio];
+                     }];
+    session.tapped = YES;
+    [session.engine prepare];
+    NSError *failure = nil;
+    return [session.engine startAndReturnError:&failure];
+  } @catch (NSException *exception) {
+    return NO;
+  }
+}
+
+// The audio calls capture.h's input-change decision makes, on the session passed as its context.
+static void CaptureStopAudio(void *context) { StopAudio((__bridge DFSession *)context); }
+static bool CaptureStart(void *context) { return StartCapture((__bridge DFSession *)context); }
+static void CaptureEndAudio(void *context) { EndAudio((__bridge DFSession *)context); }
+static void CaptureFinish(void *context, const char *error) { Finish((__bridge DFSession *)context, error); }
 
 static void ArmSilence(DFSession *session) {
   NSUInteger mark = session.silenceMark + 1;
@@ -380,42 +453,24 @@ static napi_value Start(napi_env env, napi_callback_info info) {
 
   napi_value result;
   napi_create_int64(env, session.identifier, &result);
-  // AVFoundation raises NSException (a device or format change between the read and the tap); it must never cross
-  // the Node-API boundary, where it would abort the app. Any failure here ends the session as audio-capture.
-  BOOL started = NO;
-  @try {
-    AVAudioInputNode *input = session.engine.inputNode;
-    AVAudioFormat *format = [input outputFormatForBus:0];
-    if (format.sampleRate > 0 && format.channelCount > 0) {
-      [input installTapOnBus:0
-                  bufferSize:1024
-                      format:format
-                       block:^(AVAudioPCMBuffer *buffer, AVAudioTime *when) {
-                         [request appendAudioPCMBuffer:buffer];
-                       }];
-      session.tapped = YES;
-      [session.engine prepare];
-      NSError *failure = nil;
-      started = [session.engine startAndReturnError:&failure];
-    }
-  } @catch (NSException *exception) {
-    started = NO;
-  }
-  if (!started) {
+  if (!StartCapture(session)) {
     dispatch_async(dispatch_get_main_queue(), ^{
       Finish(session, "audio-capture");
     });
     return result;
   }
-  // The input device changed (AirPods connected, a mic unplugged): the engine stops on its own. End the audio so the
-  // words heard so far still arrive, or say the microphone went away when nothing was heard yet.
+  // The input device changed (AirPods connected, a headset switching profile, a mic unplugged): capture.h decides.
   session.configObserver = [[NSNotificationCenter defaultCenter]
       addObserverForName:AVAudioEngineConfigurationChangeNotification
                   object:session.engine
                    queue:[NSOperationQueue mainQueue]
               usingBlock:^(NSNotification *note) {
-                if (session.heard) EndAudio(session);
-                else Finish(session, "audio-capture");
+                DFCaptureState state = {(bool)session.ended, (bool)session.audioEnded, (bool)session.heard,
+                                        session.restarts};
+                DFCaptureOps ops = {(__bridge void *)session, CaptureStopAudio, CaptureStart, CaptureEndAudio,
+                                    CaptureFinish};
+                DFInputChanged(&state, &ops);
+                session.restarts = state.restarts;
               }];
 
   session.task = [recognizer
