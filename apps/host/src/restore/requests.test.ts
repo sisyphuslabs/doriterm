@@ -26,7 +26,7 @@ function setup() {
     other: { signPub: pub(other), devicePub: base64urlEncode(other.noise.publicKey) },
   };
   const proof = (who: typeof old) => ({ by: pub(who), sig: approveReadmit(mesh, fields, who.sign.secretKey) });
-  return { mesh, request, members, proof, old, other, pub };
+  return { mesh, request, members, proof, old, other, fresh, pub };
 }
 
 test("M13: a live old client stays required after going offline; denial is final for this request", async () => {
@@ -59,6 +59,30 @@ test("R2/M13: an offline other client blocks; when both participate, old approva
     kind: "approved",
     proof: { ...f.request, oldApproval: f.proof(f.old).sig, approval: f.proof(f.other) },
   });
+});
+
+test("denied requests do not use up the pending slots: a new request still prompts after 128 denials", async () => {
+  const { RestoreRequests } = await import("./requests.ts");
+  const f = setup();
+  const pending = new RestoreRequests();
+  const clients = [{ ...f.members.old, live: true }];
+  const requestWith = (i: number) => {
+    const fields = { ...f.request, nonce: base64urlEncode(new Uint8Array(16).fill(i)) };
+    const { oldSig: _old, newSig: _new, ...signed } = fields;
+    return {
+      ...signed,
+      oldSig: signReadmit(f.mesh, signed, f.old.sign.secretKey),
+      newSig: signReadmit(f.mesh, signed, f.fresh.sign.secretKey),
+    };
+  };
+  for (let i = 0; i < 128; i += 1) {
+    const request = requestWith(i);
+    expect(pending.offer(f.mesh, request, clients)).toEqual({ kind: "waiting" });
+    expect(pending.answer(f.mesh, request, f.members.old.signPub, null)).toBe(true);
+    expect(pending.offer(f.mesh, request, clients)).toEqual({ kind: "denied" });
+  }
+  expect(pending.offer(f.mesh, requestWith(200), clients)).toEqual({ kind: "waiting" });
+  expect(pending.offer(f.mesh, requestWith(0), clients)).toEqual({ kind: "denied" });
 });
 
 test("C2: invalid continuity or possession never creates a prompt, with a valid control", async () => {

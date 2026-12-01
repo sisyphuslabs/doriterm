@@ -9,25 +9,31 @@ function take(times: number[], now: number, limit: number, duration: number): bo
   return true;
 }
 
-/** The relay independently limits the source address on its restore-only upgrade route. */
+/**
+ * The relay independently limits the source address on its restore-only upgrade route. The holder keeps at most
+ * {@link MAX_ACTIVE_IDS} lookup ids, least recently used first: a full table evicts the stalest instead of refusing
+ * every unseen lookup, so many random ids cannot turn the bound into a holder-wide denial of new restores.
+ */
 export class RestoreBudget {
   readonly #attempts = new Map<string, number[]>();
   readonly #global: number[] = [];
+
+  get size(): number {
+    return this.#attempts.size;
+  }
 
   handshake(now: number): boolean {
     return take(this.#global, now, 120, MINUTE);
   }
 
   lookup(id: string, now: number): boolean {
-    let prior = this.#attempts.get(id);
-    if (prior === undefined) {
-      if (this.#attempts.size >= MAX_ACTIVE_IDS) {
-        for (const [key, times] of this.#attempts) {
-          if ((times.at(-1) ?? 0) <= now - DAY) this.#attempts.delete(key);
-        }
-        if (this.#attempts.size >= MAX_ACTIVE_IDS) return false;
-      }
-      this.#attempts.set(id, (prior = []));
+    const prior = this.#attempts.get(id) ?? [];
+    // Re-inserting keeps the map in least recently used order.
+    this.#attempts.delete(id);
+    this.#attempts.set(id, prior);
+    for (const stalest of this.#attempts.keys()) {
+      if (this.#attempts.size <= MAX_ACTIVE_IDS) break;
+      this.#attempts.delete(stalest);
     }
     if (prior.filter((at) => at > now - MINUTE).length >= 5) return false;
     return take(prior, now, 30, DAY);

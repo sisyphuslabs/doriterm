@@ -122,6 +122,8 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     if (secure.stream === "push") return servePush(secure);
     if (secure.stream === "restore-owner") {
+      // Counted against the session limit and closed on revocation, as the attached and MCP streams are.
+      if (!e2ee.sessions.admitLimited(secure, e2ee.policy)) return;
       if (e2ee.restoreOwner === undefined) secure.close(1000, "this host serves no restore owner stream");
       else e2ee.restoreOwner(secure);
       return;

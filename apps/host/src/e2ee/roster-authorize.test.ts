@@ -91,7 +91,16 @@ test("C3: even interpreting an enrolled card seed as X25519 does not open any st
   const devices = new DeviceStore(a.dir);
   const openedByCardSeed = x25519FromSecret(raw).publicKey;
   const mcp = { enabled: () => true };
-  const streams: readonly (Stream | undefined)[] = [undefined, "hc", "mesh", "push", "roster", "mcp", "restore-owner"];
+  const streams: readonly (Stream | undefined)[] = [
+    undefined,
+    "hc",
+    "mesh",
+    "push",
+    "roster",
+    "mcp",
+    "attached",
+    "restore-owner",
+  ];
   for (const stream of streams) expect(sessionPeer(stream, openedByCardSeed, index, devices, mcp).kind).toBe("refused");
   for (const stream of ["hc", "push", "roster", "mcp", "restore-owner"] as const)
     expect(sessionPeer(stream, c.m.identity.noise.publicKey, index, devices, mcp).kind).toBe("client");

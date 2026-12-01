@@ -91,7 +91,12 @@ async function serve(
         stateDir,
         () => {
           e2ee.sessions.closeRevoked();
-          e2ee.restore.prune();
+          // A failed write must not end the watch: the next change to the authorization file tries again.
+          try {
+            e2ee.restore.prune();
+          } catch (error) {
+            options.log(`restore: cannot prune holder state: ${String(error)}`);
+          }
         },
         options.log,
       ),
@@ -162,7 +167,9 @@ async function serve(
     onSession: (session) => {
       if (session.restore) {
         if (e2ee === undefined) session.close();
-        else void e2ee.restore.anonymous(session);
+        else
+          // anonymous() prunes before it serves, which can throw before its promise exists.
+          void Promise.try(() => e2ee.restore.anonymous(session)).catch(() => session.close());
         return;
       }
       gateway
