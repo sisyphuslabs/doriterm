@@ -32,7 +32,9 @@ test("Cmd/Ctrl+click on a printed file path opens it in a text viewer pane (#309
 
   await ctrlClickRow(page, terminal, /^F \//, 4);
   const text = page.getByRole("region", { name: "notes.md viewer" });
-  await expect(text.locator('[data-slot="viewer-text"]')).toContainText("hello from the viewer", { timeout: 15_000 });
+  await expect(text.locator('[data-slot="viewer-markdown"]')).toContainText("hello from the viewer", {
+    timeout: 15_000,
+  });
   await expect(text.locator('[data-slot="viewer-meta"]')).toHaveText("30 B");
   await expect(text.locator('[data-slot="viewer-crumbs"]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("viewer-text-1440.png") });

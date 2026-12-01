@@ -36,7 +36,8 @@ test("a connection blip keeps the terminal on screen and runs what was typed mea
   const sentBefore = socket.sent().length;
 
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  // The page has noticed the drop once it redials and is refused (the notice itself waits 10 s).
+  await expect.poll(socket.refused).toBeGreaterThan(0);
   await expect(terminal).toBeVisible();
   await expect(input).toBeFocused();
   // The shell prints typed-42 only when it runs the line; the echoed command line reads typed-$((40+2)).
@@ -80,7 +81,8 @@ test("a terminal whose program ends while the connection is down closes its tab 
   await expect(terminal).toContainText("armed-9", { timeout: 15_000 });
 
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  // The page has noticed the drop once it redials and is refused (the notice itself waits 10 s).
+  await expect.poll(socket.refused).toBeGreaterThan(0);
   // A second page on its own connection sees the program end before this one is back.
   const watcher = await context.newPage();
   await watcher.goto("/");
@@ -104,7 +106,8 @@ test("New tab while reconnecting says it could not open one instead of doing not
   await page.goto("/");
   await openNewTerminal(page);
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  // The page has noticed the drop once it redials and is refused (the notice itself waits 10 s).
+  await expect.poll(socket.refused).toBeGreaterThan(0);
   await pressNewTab(page.getByRole("button", { name: "New tab" }));
   await expect(page.getByText("Could not open a new tab")).toBeVisible();
   await expect(page.getByText(/try again once it is back/)).toBeVisible();
@@ -116,10 +119,12 @@ test("the reconnect label counts down to the next attempt", async ({ page }) => 
   await page.goto("/");
   await openNewTerminal(page);
   await socket.drop(true);
-  // Refused attempts back off 0.5, 1, 2, then 5 s; the 5 s wait must read 5 s and then 4 s.
+  // Refused attempts back off 0.25 x 3, 0.5, 1, 2, 5, then 10 s; the notice shows from 10 s, inside the 10 s wait, which
+  // must count down a second at a time.
   const status = page.getByRole("status").filter({ hasText: "Reconnecting" });
-  await expect(status).toHaveText("Reconnecting in 5 s", { timeout: 15_000 });
-  await expect(status).toHaveText("Reconnecting in 4 s", { timeout: 3_000 });
+  await expect(status).toHaveText(/^Reconnecting in (9|10) s$/, { timeout: 20_000 });
+  const first = Number(/in (\d+) s/.exec((await status.textContent()) ?? "")?.[1]);
+  await expect(status).toHaveText(`Reconnecting in ${first - 1} s`, { timeout: 3_000 });
   socket.restore();
 });
 
@@ -142,7 +147,8 @@ test("a reattach while the window is in the background does not tell the core th
   await page.evaluate(() => Object.assign(window, { windowInBackground: true }));
   const opened = socket.opened();
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  // The page has noticed the drop once it redials and is refused (the notice itself waits 10 s).
+  await expect.poll(socket.refused).toBeGreaterThan(0);
   const from = socket.sent().length;
   socket.restore();
   await expect.poll(socket.opened, { timeout: 15_000 }).toBeGreaterThan(opened);

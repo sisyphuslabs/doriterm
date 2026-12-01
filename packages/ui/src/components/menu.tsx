@@ -17,7 +17,7 @@ import {
 } from "react";
 import { cn } from "../lib/cn.ts";
 import { Kbd } from "./kbd.tsx";
-import { fitsViewportWidth, overlaySurface } from "./overlay.ts";
+import { fitsViewportWidth, modalLayer, overlaySurface } from "./overlay.ts";
 
 export interface MenuProps {
   readonly trigger: ReactElement;
@@ -83,6 +83,7 @@ export function Menu(props: MenuProps) {
           align={align}
           sideOffset={6}
           positionMethod="fixed"
+          className={modalLayer}
         >
           <BaseMenu.Popup
             ref={(element) => {
@@ -139,7 +140,7 @@ export function ContextMenu({ trigger, children, open, onOpenChange, finalFocus,
     >
       <BaseContextMenu.Trigger render={trigger} />
       <BaseContextMenu.Portal>
-        <BaseContextMenu.Positioner positionMethod="fixed">
+        <BaseContextMenu.Positioner positionMethod="fixed" className={modalLayer}>
           <BaseContextMenu.Popup
             {...(popupRef === undefined ? {} : { ref: popupRef })}
             {...(finalFocus === undefined ? {} : { finalFocus })}
@@ -191,7 +192,7 @@ export function PointMenu({ at, onClose, children, label }: PointMenuProps) {
       onOpenChangeComplete={(next) => !next && !open && setShown(false)}
     >
       <BaseMenu.Portal>
-        <BaseMenu.Positioner anchor={anchor} sideOffset={6} positionMethod="fixed">
+        <BaseMenu.Positioner anchor={anchor} sideOffset={6} positionMethod="fixed" className={modalLayer}>
           <BaseMenu.Popup aria-label={label} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
             {children}
           </BaseMenu.Popup>

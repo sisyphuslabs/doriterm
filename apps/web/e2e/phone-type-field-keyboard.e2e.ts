@@ -1,7 +1,18 @@
 import { devices, type Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { atRest } from "./at-rest.ts";
-import { key, type KeyboardShape, keysBar, openPhoneTerminal, showKeyboard } from "./phone-key-bar.ts";
+import {
+  CARD_ROW,
+  key,
+  keysBar,
+  openPhoneTerminal,
+  seedKeyBar,
+  showKeyboard,
+  type KeyboardShape,
+} from "./phone-key-bar.ts";
+
+// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
+test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
 
 const { defaultBrowserType: _iphoneBrowser, ...IPHONE } = devices["iPhone 14"];
 const { defaultBrowserType: _pixelBrowser, ...PIXEL } = devices["Pixel 7"];

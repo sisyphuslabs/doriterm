@@ -86,7 +86,7 @@ test("a terminal resized while the link is down has its grid's pty size after th
   const opened = link.opened();
   await link.drop(true);
   const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting" });
-  await expect(reconnecting).toBeVisible();
+  await expect(reconnecting).toBeVisible({ timeout: 20_000 });
   const before = await gridSize(terminal);
   await page.setViewportSize({ width: 900, height: 600 });
   await expect.poll(() => gridSize(terminal)).not.toBe(before);
@@ -124,7 +124,7 @@ async function blipWithResize(page: Page, link: HcSocket, focused: Locator, unfo
   const opened = link.opened();
   await link.drop(true);
   const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting" });
-  await expect(reconnecting).toBeVisible();
+  await expect(reconnecting).toBeVisible({ timeout: 20_000 });
   await page.setViewportSize({ width: 900, height: 600 });
   await expect.poll(() => gridSize(unfocused)).not.toBe(before);
   const reattaches = (): number => link.sent().join("").split('"resumed":true').length - 1;

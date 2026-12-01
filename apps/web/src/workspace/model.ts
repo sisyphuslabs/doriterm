@@ -42,6 +42,9 @@ const SHELLS: ReadonlySet<string> = new Set([
   "ion",
 ]);
 
+/** Whether this program (a path or a bare name) is one of the shells herdr-app reads as a prompt. */
+export const isShell = (program: string): boolean => SHELLS.has(programName(program));
+
 /**
  * What runs in a terminal, as herdr-app's tab strip draws its icon: an agent (one that reports its state over OSC 7501),
  * a shell at its prompt, or another program in front of the shell.

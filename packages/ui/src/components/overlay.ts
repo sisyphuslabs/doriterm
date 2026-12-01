@@ -23,8 +23,8 @@ export const overlaySurface = cn(
 export const fitsViewportWidth = "max-w-(--available-width)";
 
 /**
- * A modal's backdrop and popup sit above everything in the page, so nothing under them takes a click meant for them:
- * a split's pane divider is `z-10` in the workspace (#321).
+ * A modal's backdrop and popup, and a menu, sit above everything in the page, so nothing under them takes a click meant
+ * for them: a split's pane divider and the sidebar's resize edge are `z-10` in the workspace (#321, #3195).
  */
 export const modalLayer = "z-50";
 

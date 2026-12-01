@@ -1,3 +1,4 @@
+import { codeVariables } from "./code-colors.ts";
 import { contrast, hex, mix, parseRgba, type Rgb } from "./color.ts";
 import { AA_GRAPHIC, AA_TEXT, ensureContrast, flatten } from "./guard.ts";
 import type { ResolvedTheme } from "./resolve.ts";
@@ -111,6 +112,7 @@ export function themeVariables(theme: ResolvedTheme): CssVariables {
   theme.ansi.forEach((value, index) => {
     vars[`term-color-${index}`] = value;
   });
+  Object.assign(vars, codeVariables(theme.ansi, termBg, termFg));
   return vars;
 }
 

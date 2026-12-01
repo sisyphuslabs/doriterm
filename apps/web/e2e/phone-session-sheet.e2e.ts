@@ -107,11 +107,10 @@ test("the session sheet offers Find in terminal only while its machine is online
     await sheet.getByRole("button", { name: "Done", exact: true }).click();
     await expect(sheet).toBeHidden();
 
-    // Offline, the screen draws MachineOffline in place of the terminal, so no view can take terminal.search.
+    // Offline, the terminal keeps its screen, but there is nothing to search or type into: the keys bar goes with it.
     switchTo("drop");
-    await expect(page.getByRole("heading", { name: `${MACHINE_NAME} is offline` })).toBeVisible({
-      timeout: OFFLINE_BOUND_MS,
-    });
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    await expect(terminal).toBeVisible();
     await actions.click();
     await opened(sheet);
     await expect(find).toHaveCount(0);

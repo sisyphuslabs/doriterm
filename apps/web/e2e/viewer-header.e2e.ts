@@ -40,9 +40,7 @@ test("a changed file opened from Files has its path from the space, a Modified c
   await expect(header.locator('[data-slot="badge"]')).toHaveText("Modified");
   await expect(header.locator('[data-slot="viewer-meta"]')).toHaveText("Read-only");
   await expect(header).not.toContainText(dir);
-  const gutter = viewer.locator('[data-slot="viewer-gutter"]');
-  await expect(gutter).toContainText("1");
-  await expect(gutter).toHaveAttribute("aria-hidden", "true");
+  await expect(viewer.locator('[data-column-number="1"]')).toBeVisible();
   await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
   const shoot = async (scheme: "dark" | "light", name: string) => {
     await page.emulateMedia({ colorScheme: scheme });

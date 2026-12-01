@@ -25,7 +25,8 @@ test("the status bar says Connected while the session is healthy, and only then 
   await expect(bar(page).locator("[data-status-place-separator]")).toHaveAttribute("aria-hidden", "true");
 
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  // Past the 10 s a lost link goes unsaid (reconnect-status.tsx LINK_NOTICE_TIMING).
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   await expect(connected(page)).toHaveCount(0);
 
   socket.restore();

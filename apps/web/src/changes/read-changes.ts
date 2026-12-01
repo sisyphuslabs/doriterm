@@ -1,13 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import {
-  commitArgv,
-  diffArgv,
-  GIT_REFUSALS,
-  parseChanges,
-  parseDiff,
-  statusArgv,
-  type DiffLine,
-} from "@doriface/protocol";
+import { commitArgv, diffArgv, GIT_REFUSALS, parseChanges, statusArgv } from "@doriface/protocol";
 import type { ChangesSummary } from "@doriface/protocol/panels";
 
 export type GitRead<T> =
@@ -44,12 +36,23 @@ export const readChanges = async (
   on: string | null,
 ): Promise<GitRead<ChangesSummary>> => mapped(await run(connection, statusArgv(folder), on), parseChanges);
 
+/** Added and removed lines of one file's unified diff; the +++/--- file header lines are not lines of the file. */
+export function patchCounts(patch: string): { readonly added: number; readonly removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++ ")) added += 1;
+    else if (line.startsWith("-") && !line.startsWith("--- ")) removed += 1;
+  }
+  return { added, removed };
+}
+
 export const readDiff = async (
   connection: HcConnection,
   folder: string,
   path: string,
   on: string | null,
-): Promise<GitRead<readonly DiffLine[]>> => mapped(await run(connection, diffArgv(folder, path), on), parseDiff);
+): Promise<GitRead<string>> => run(connection, diffArgv(folder, path), on);
 
 export const commitAll = async (
   connection: HcConnection,

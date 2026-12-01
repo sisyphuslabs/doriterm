@@ -1,3 +1,4 @@
+import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
 import { CommandPalette } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -8,6 +9,8 @@ import { runAction } from "../keys/dispatcher.ts";
 import { currentPlatform } from "../keys/trigger.ts";
 import { useOverlayActive } from "../keys/use-overlay-active.ts";
 import { choiceOf, paletteCommands, spaceNameOf } from "./palette-commands.ts";
+import { type FileRoot, fileOfRow, filesGroup } from "./palette-files.ts";
+import { useSpaceFiles } from "./use-space-files.ts";
 import type { ListedSpace } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import type { ShellAction } from "./shell-actions.ts";
@@ -18,6 +21,10 @@ import { useOverlayFocus } from "./use-overlay-focus.ts";
 export interface PaletteProps {
   readonly terminals: readonly Terminal[];
   readonly host: string;
+  readonly connection: HcConnection;
+  /** The active space's folder and machine, whose files the Files group lists; null when no space is in view. */
+  readonly fileRoot: FileRoot | null;
+  readonly onOpenFile: (path: string, on: string | null) => void;
   readonly route: string;
   readonly actions: readonly ShellAction[];
   /** The spaces as the sidebar lists them, to name an agent's space the same way. */
@@ -27,17 +34,34 @@ export interface PaletteProps {
 }
 
 /** The palette over the dimmed workspace, near the top; Escape or the backdrop closes it. */
-export function Palette({ terminals: listed, host, route, actions, spaces, onOpenTerminal, onClose }: PaletteProps) {
+/** A file matching what was typed is listed first but never runs on a bare Enter ahead of a command. */
+const QUIET_GROUPS: readonly string[] = ["Files"];
+
+export function Palette({
+  terminals: listed,
+  host,
+  connection,
+  fileRoot,
+  onOpenFile,
+  route,
+  actions,
+  spaces,
+  onOpenTerminal,
+  onClose,
+}: PaletteProps) {
   const terminals = useShown(listed);
   const active = useOverlayActive(onClose);
   const { select: selectSpace } = useSpaceSelection();
   const navigate = useNavigate();
   const overrides = useOverrides();
+  const files = useSpaceFiles(connection, fileRoot);
+  const fileRows = useMemo(() => filesGroup(fileRoot, files), [fileRoot, files]);
   const commands = useMemo(() => {
     const platform = currentPlatform();
     return paletteCommands({
       terminals,
       host,
+      files: fileRows,
       route,
       actions,
       platform,
@@ -45,10 +69,16 @@ export function Palette({ terminals: listed, host, route, actions, spaces, onOpe
       spaceOf: spaceNameOf(spaces),
       jumps: jumpCommands(spaces),
     });
-  }, [terminals, host, route, actions, spaces, overrides]);
+  }, [terminals, host, fileRows, route, actions, spaces, overrides]);
   const frame = useRef<HTMLDivElement>(null);
   useOverlayFocus(frame, '[role="combobox"]');
   const run = (id: string): void => {
+    const file = fileOfRow(id);
+    if (file !== null && fileRoot !== null) {
+      onClose();
+      onOpenFile(`${fileRoot.dir}/${file}`, fileRoot.machine ?? null);
+      return;
+    }
     const choice = choiceOf(id);
     // An action nobody took leaves the palette open on its row instead of closing on nothing.
     if (choice.kind === "action") return void (runAction(choice.id) && onClose());
@@ -72,7 +102,7 @@ export function Palette({ terminals: listed, host, route, actions, spaces, onOpe
         }}
         className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[calc(var(--safe-top)+0.75rem)] md:pt-[12vh] [&>*]:pointer-events-auto"
       >
-        <CommandPalette commands={commands} onRun={run} onCancel={onClose} />
+        <CommandPalette commands={commands} quietGroups={QUIET_GROUPS} onRun={run} onCancel={onClose} />
       </div>
     </>
   ) : null;

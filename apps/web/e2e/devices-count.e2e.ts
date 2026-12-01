@@ -9,6 +9,11 @@ import { machineState, OFFLINE_TEST_TIMEOUT_MS, reconnect, STATE_BOUND_MS, switc
 
 test.use({ serviceWorkers: "block" });
 
+// These specs read the hub's rows: the List view, which this device keeps once chosen (the map is the default, #3273).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("doriterm.devices.view", "list"));
+});
+
 // A row's text runs its cells together ("1 space0 terminals"), so a count is bounded by digits and letters, not \b.
 const ZERO = /(?<!\d)0 spaces(?![a-z])/;
 const ONE = /(?<!\d)1 space(?![a-z])/;

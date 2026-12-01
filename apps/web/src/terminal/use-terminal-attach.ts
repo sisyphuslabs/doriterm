@@ -11,6 +11,7 @@ import { reattachClear, useRepaintingCore } from "./reattach-clear.ts";
 import { countReattach } from "../perf/reattach-counts.ts";
 import { type Backfill, backfillBytes, catchUp, viewHistoryLines } from "./history-backfill.ts";
 import { clearHistoryGap, noteHistoryGap } from "./history-gap-notice.ts";
+import { unsentInput } from "./unsent-notice.ts";
 import { type EndHolder, fromEndOf, holdFromEnd, readerInputOn } from "./hold-view-from-end.ts";
 import { type HeldEntry, streamSink } from "./held-input.ts";
 import type { KittyPngTranscoder } from "./kitty-png.ts";
@@ -144,9 +145,12 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
   /** The view the core last painted: a reattach to it keeps its history, a new one (Try again) has none to keep. */
   const paintedView = useRef<WTerm | null>(null);
   const program = useRef(pid);
+  // A restarted program keeps its terminal, so the note stays with it (unsent-notice.ts); an ended one has no terminal
+  // left to say it beside, so a toast says it.
   const reportUnsent = (why: Unsent): void => {
     const title = why === null ? "Typed input was not sent" : `Typed input was not sent because the program ${why}`;
-    toasts.add({ type: "warning", title });
+    if (why === "restarted") unsentInput.note(address, title);
+    else toasts.add({ type: "warning", title });
   };
   /** The core's answer about this terminal over `over`, as a CoreAnswer. */
   const askCore = (over: HcConnection): Promise<CoreAnswer> =>
@@ -246,7 +250,10 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     // (Try again after a refused reattach) holds no history, so it asks for it as a first attach does.
     const keepsHistory = paintedView.current === ready;
     const history = keepsHistory ? 0 : HISTORY_LINES;
-    // The view's history as it stands before the reattach writes anything: where it left off.
+    // The view's history as it stands before the reattach writes anything: where it left off. The old stream's output
+    // still waiting to be written is part of it: written first, so the view's place counts it and the core's history is
+    // not taken twice (#2033).
+    if (keepsHistory) pacer.writePending();
     const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? viewHistoryLines(ready) : null;
     // A reattach after a reconnect keeps its screen and has the connection's own status; only a first attach says so.
     if (!attachedBefore.current) setOpening(true);
@@ -280,6 +287,19 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         }
         stream.current = attached;
         let catchingUp: Promise<void> | null = null;
+        // A reattach reading back what scrolled off (#2033) asks for the core's history before the view's size goes out
+        // below: the core answers in order, so it reads at the size its repaint was made at. Read after a resize to the
+        // view's grid, a screen shorter than the repaint's leaves its top rows in the history read back as well as in the
+        // repaint, and they show twice.
+        const writeBack = (found: Backfill): void => {
+          if (unmounted.current) return;
+          const lines = "lines" in found ? found.lines : [];
+          ready.write(reattachClear(repaintingCore.current) + backfillBytes(lines, ready.bridge?.getRows() ?? rows));
+          if (found.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
+          countReattach(found);
+        };
+        if (attachedBefore.current && keepsHistory && leftOff !== null)
+          catchingUp = catchUp(connection, address, leftOff).then(writeBack);
         // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the core's size
         // events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach
         // causes ahead of its answer, and one heard since, as another viewer leaving, is newer than the answer (#2390).
@@ -307,15 +327,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           // answered: by then the core has taken this view's size (a core with no viewer runs at its own, taller one),
           // so what its history holds is exactly what the repaint leaves out. The repaint and anything after it wait,
           // with the old screen still drawn, until the history is written.
-          const writeBack = (found: Backfill): void => {
-            if (unmounted.current) return;
-            const lines = "lines" in found ? found.lines : [];
-            ready.write(reattachClear(repaintingCore.current) + backfillBytes(lines, ready.bridge?.getRows() ?? rows));
-            if (found.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
-            countReattach(found);
-          };
           if (keepsHistory && leftOff === null) ready.write(reattachClear(repaintingCore.current));
-          else if (keepsHistory && leftOff !== null) catchingUp = catchUp(connection, address, leftOff).then(writeBack);
           // The repaint lands where the reader was: at the end for one who was following, in history for one who was not.
           endHold.current?.stop();
           // Only the reader's own input lets go early: on the terminal or what overlays it, its scrollbar included.
@@ -330,14 +342,20 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         // Every attach's first paint is its replay: written as it arrives with the paint held, then drawn once it has
         // settled, so a view mounted anew, or a tab first attached when switched to, does not walk its history past the
         // person (D5, #812, #1588). A terminal this page just started (`fresh`) is the exception: see replayOnAttach.
-        replayOnAttach(
-          pacer,
-          {
-            srtt: () => connection.rtt?.srtt,
-            hold: (held) => ready.setRenderingPaused(holdPaint("replay", held)),
-          },
-          fresh,
-        );
+        // A reattach reading back what scrolled off (#2033) begins its replay once that is written: its hold then covers
+        // the cleared screen, the lines read back and the repaint together, as it covers the clear and the repaint of a
+        // reattach without one. Begun at the answer, the hold could settle on no bytes while the read went on, and the
+        // cleared screen be drawn alone before the repaint (#1997, D5).
+        const replay = (): void =>
+          replayOnAttach(
+            pacer,
+            {
+              srtt: () => connection.rtt?.srtt,
+              hold: (held) => ready.setRenderingPaused(holdPaint("replay", held)),
+            },
+            fresh,
+          );
+        if (catchingUp === null) replay();
         // The terminal is paused at once, not at the view's next render: wterm's own hold of the update may run out first.
         pacer.holdSynchronized((held) => ready.setRenderingPaused(holdPaint("update", held)));
         onStream?.current?.();
@@ -365,6 +383,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         });
         void catchingUp?.finally(() => {
           catchingUp = null;
+          replay();
           for (const bytes of waiting.splice(0)) deliver(bytes);
         });
         attached.onClose((close) => {

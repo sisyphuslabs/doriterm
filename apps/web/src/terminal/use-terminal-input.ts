@@ -13,6 +13,7 @@ import { sendFiles } from "./file-send.ts";
 import { desktopHolder } from "../desktop/local-files.ts";
 import { scrollTerminal } from "./terminal-scroll.tsx";
 import type { TerminalInput } from "./terminal-view-props.ts";
+import { unsentInput } from "./unsent-notice.ts";
 
 export interface TerminalInputPath {
   /**
@@ -78,8 +79,6 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
   latestConnection.current = connection;
   const latestAddress = useRef(address);
   latestAddress.current = address;
-  const latestToasts = useRef(toasts);
-  latestToasts.current = toasts;
   // Every human-input write goes through send, so keys pressed during a reconnect or a wake replay in the order pressed.
   const [held] = useState(
     () =>
@@ -90,7 +89,7 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
         {
           lines: machineLines,
           machine: () => machineOf(latestAddress.current),
-          dropped: (why, machine) => latestToasts.current.add({ type: "warning", title: notSent(why, machine) }),
+          dropped: (why, machine) => unsentInput.note(latestAddress.current, notSent(why, machine)),
         },
       ),
   );
