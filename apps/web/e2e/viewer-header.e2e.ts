@@ -21,6 +21,7 @@ test("a changed file opened from Files has its path from the space, a Modified c
   writeFileSync(join(dir, "src", "deploy.ts"), body);
 
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("doriface.appearance", JSON.stringify({ mode: "system" })));
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
@@ -42,5 +43,9 @@ test("a changed file opened from Files has its path from the space, a Modified c
   const gutter = viewer.locator('[data-slot="viewer-gutter"]');
   await expect(gutter).toContainText("1");
   await expect(gutter).toHaveAttribute("aria-hidden", "true");
-  await page.screenshot({ path: info.outputPath("viewer-header-1440.png") });
+  for (const [scheme, name] of [["dark", "night"], ["light", "day"]] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
+    await page.screenshot({ path: info.outputPath(`viewer-header-1440-${name}.png`) });
+  }
 });
