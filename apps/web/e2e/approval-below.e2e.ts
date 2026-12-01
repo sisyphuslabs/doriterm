@@ -76,6 +76,8 @@ async function openThenAsk(
   const onPhone = page.locator(`[data-terminal="${asking.address}"]`);
   await expect(onPhone).toContainText("working", { timeout: 15_000 });
   const deskSize = desk === undefined ? undefined : await deskLeads(desk, name, asking.address, onPhone);
+  // The pty has the size the view draws (the phone's own, or the desk's) before the baseline is read.
+  await expect.poll(() => sizesAgree(asking.address, onPhone), { timeout: 15_000 }).toBe("agree");
   await atRest(page);
   const before = asking.winches();
   asking.typeInTerminal("g");

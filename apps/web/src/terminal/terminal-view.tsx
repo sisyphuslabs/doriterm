@@ -269,6 +269,7 @@ export function TerminalView(props: TerminalViewProps) {
         ref={pane}
         className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", answer.held && "overflow-hidden")}
         aria-busy={attachment.opening}
+        data-held-grid={answer.held ? "" : undefined}
       >
         <Terminal
           ref={handle}
