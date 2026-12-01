@@ -133,7 +133,8 @@ for (const theme of ["night", "day"] as const) {
       page,
     }) => {
       const run = Date.now().toString(36).slice(-3);
-      const parentName = `personal-agent-${run}`;
+      // A 23-character name like Q's personal-yelim-20261202, unique per run: it must fit the first line whole (#3363).
+      const parentName = `personal-yelim-${Date.now().toString(36).slice(-8).padStart(8, "0")}`;
       const childName = `sub-worker-2026${run}`;
       const dutyName = `duty-${run}`;
       const space = "workspace-main";
@@ -187,28 +188,38 @@ for (const theme of ["night", "day"] as const) {
             expect(whereBox.y, `${label}: where sits on a separate line below name`).toBeGreaterThanOrEqual(
               nameBox.y + nameBox.height - 2,
             );
+            // The pin and the age share the where line, never the name's (#3363).
+            const meta = await laidOutBox(card.locator("time"));
+            expect(meta.y, `${label}: age sits below the name`).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 2);
           }),
         );
 
-        // 2. Long names and space are NOT truncated at 390 px.
-        await Promise.all(
-          (
-            [
-              ["parent", parentCard],
-              ["child", childCard],
-            ] as const
-          ).map(async ([label, card]) => {
-            const truncated = await card.evaluate((el) => {
+        // 2. Long names are NOT truncated at 390 px: the 23-character parent name has the whole first line (#3363).
+        //    The child's space is whole too; the parent's shares its line with the pin, the age and the fold, so it
+        //    keeps at least its row floor (five characters and the ellipsis) instead.
+        const measured = await Promise.all(
+          [parentCard, childCard].map((card) =>
+            card.evaluate((el) => {
               const nameEl = el.querySelector<HTMLElement>("[data-card-name]");
               const whereEl = el.querySelector<HTMLElement>("[data-card-where]");
+              const pen = document.createElement("canvas").getContext("2d");
+              if (pen !== null && whereEl !== null) pen.font = getComputedStyle(whereEl).font;
+              const text = whereEl?.textContent ?? "";
               return {
                 nameOverflow: nameEl ? nameEl.scrollWidth - nameEl.clientWidth : -1,
                 whereOverflow: whereEl ? whereEl.scrollWidth - whereEl.clientWidth : -1,
+                whereWidth: whereEl?.clientWidth ?? 0,
+                floor: pen === null ? Number.POSITIVE_INFINITY : pen.measureText(`${text.slice(0, 5)}\u2026`).width,
               };
-            });
-            expect(truncated.nameOverflow, `${label} name must not truncate`).toBeLessThanOrEqual(1);
-            expect(truncated.whereOverflow, `${label} space must not truncate`).toBeLessThanOrEqual(1);
-          }),
+            }),
+          ),
+        );
+        const [parentFit, childFit] = measured;
+        expect(parentFit?.nameOverflow, "parent name must not truncate").toBeLessThanOrEqual(1);
+        expect(childFit?.nameOverflow, "child name must not truncate").toBeLessThanOrEqual(1);
+        expect(childFit?.whereOverflow, "child space must not truncate").toBeLessThanOrEqual(1);
+        expect(parentFit?.whereWidth, "parent space keeps its row floor").toBeGreaterThanOrEqual(
+          Math.floor(parentFit?.floor ?? Number.POSITIVE_INFINITY),
         );
 
         // 3. Sub-agent fold ("1 sub-agent") does not collide with parent where line and sits on the same bottom band.
@@ -219,8 +230,12 @@ for (const theme of ["night", "day"] as const) {
           .evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
         const lastWhere = parentWhereBoxes.at(-1);
         expect(lastWhere, "parent has where parts").toBeDefined();
+        const metaBox = await laidOutBox(parentCard.locator("[data-card-meta]"));
+        expect(metaBox.x + metaBox.width, "pin and age do not collide with sub-agent fold").toBeLessThanOrEqual(
+          foldBox.x - 4,
+        );
         if (lastWhere) {
-          expect(lastWhere.right, "where does not collide with sub-agent fold").toBeLessThanOrEqual(foldBox.x - 4);
+          expect(lastWhere.right, "where does not collide with pin and age").toBeLessThanOrEqual(metaBox.x);
           expect(
             Math.abs(foldBox.y - lastWhere.y),
             "sub-agent fold aligns vertically with where line",

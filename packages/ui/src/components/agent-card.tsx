@@ -30,10 +30,11 @@ const UNREAD = new Set(["blocked", "done"]);
 /**
  * One agent on the phone's Agents screen, a row of its state's card: an unread dot for news, the agent's mark on a
  * tile with its state glyph at the tile's corner, then its lines:
- * - Line 1: the session name across the available width with its status badges and age aligned at the trailing edge.
+ * - Line 1: the session name alone, across the whole width, since the name is what a person looks for (#3363).
  * - Line 2 (when present): what it said last, up to two lines.
- * - Bottom line: its space and machine, each its own titled part with row floors, leaving trailing room for the
- *   sub-agents fold on the same baseline when the row has sub-agents (#3359).
+ * - Bottom line: its space and machine, each its own titled part with row floors, then its marks and age at the
+ *   trailing edge, leaving room for the sub-agents fold on the same baseline when the row has sub-agents (#3359). The
+ *   row measures the fold into `--foot-room`, so the line gives up only the width the fold takes.
  *
  * Idle and an unreachable machine's agent read in the muted ink. Sub-agents keep the tree's gutter indented inside
  * the card with tight padding into the child tile. The glyph names the state for assistive tech, except Needs you,
@@ -129,18 +130,6 @@ export function AgentCard({
             </span>
             {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
             {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
-            {hasMeta ? (
-              <span className="flex shrink-0 items-center gap-1.5">
-                {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
-                {agent.ownerless === true ? <OwnerlessMark /> : null}
-                {agent.pinned === true ? <PinnedMark /> : null}
-                {age === undefined ? null : (
-                  <time data-numeric data-row-meta className="shrink-0 text-xs text-muted-foreground">
-                    {age}
-                  </time>
-                )}
-              </span>
-            ) : null}
           </span>
           {said === undefined ? null : (
             <span
@@ -154,11 +143,11 @@ export function AgentCard({
               {said}
             </span>
           )}
-          {where.length > 0 ? (
+          {where.length > 0 || hasMeta ? (
             <span
               ref={whereLine}
               data-card-location
-              className={cn("flex min-w-0 items-center gap-1.5", footRoom && "pr-[7.5rem]")}
+              className={cn("flex min-w-0 items-center gap-1.5", footRoom && "pr-[var(--foot-room,7.5rem)]")}
             >
               {where.map((part, index) => (
                 <Fragment key={part.floor}>
@@ -177,6 +166,18 @@ export function AgentCard({
                   </span>
                 </Fragment>
               ))}
+              {hasMeta ? (
+                <span data-card-meta className="ml-auto flex shrink-0 items-center gap-1.5">
+                  {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
+                  {agent.ownerless === true ? <OwnerlessMark /> : null}
+                  {agent.pinned === true ? <PinnedMark /> : null}
+                  {age === undefined ? null : (
+                    <time data-numeric data-row-meta className="shrink-0 text-xs text-muted-foreground">
+                      {age}
+                    </time>
+                  )}
+                </span>
+              ) : null}
             </span>
           ) : footRoom ? (
             <span aria-hidden className="block h-4" />
