@@ -4,7 +4,7 @@ import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
-import { AWAY, countDeepCopies, deepCopies } from "./push-layers.ts";
+import { AWAY, countDeepCopies, deepCopies, leftward } from "./push-layers.ts";
 
 // Back by swiping from a pushed phone screen's leading edge (#3032): the screen follows the finger, a release past half
 // way or a flick goes back, anything else springs back. The screen under the finger and the one it uncovers are both
@@ -77,15 +77,41 @@ test("a swipe that does not start at the edge is the terminal's, not Back", asyn
   await expect(agents(page)).toHaveCount(0);
 });
 
-test("Settings on a phone goes back by the same swipe", async ({ page }) => {
+// The sheet once vanished where the finger let go, over an empty page: the workspace under it stayed hidden for the swipe.
+test("Settings on a phone goes back by the same swipe, sliding off over the workspace from where the finger let go", async ({
+  page,
+}) => {
   await page.goto("/");
   await expect(agents(page)).toBeVisible({ timeout: 20_000 });
   await page.getByRole("link", { name: "Settings" }).first().click();
   await expect(page.locator("[data-settings-sheet]")).toBeVisible();
   await atRest(page);
+  await page.evaluate(() => {
+    const frames = { lefts: [] as number[], hidden: 0 };
+    Reflect.set(window, "settingsFrames", frames);
+    const sample = (): void => {
+      // The sheet, then the picture of it that plays the rest of its slide once Settings is left.
+      const sheet = document.querySelector("[data-settings-sheet]") ?? document.querySelector("body > [data-leaving]");
+      if (sheet !== null) {
+        const left = sheet.getBoundingClientRect().left;
+        frames.lefts.push(left);
+        const screen = document.querySelector('[data-workspace] [data-push-layer="current"]');
+        if (left > 0 && (screen === null || getComputedStyle(screen).visibility !== "visible")) frames.hidden++;
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
   await swipe(page, 4, 300, 600);
   await expect(page.locator("[data-settings-sheet]")).toHaveCount(0);
   await expect(agents(page)).toBeVisible();
+  await atRest(page);
+  const frames = await page.evaluate(
+    () => Reflect.get(window, "settingsFrames") as { lefts: number[]; hidden: number },
+  );
+  expect(leftward(frames.lefts)).toEqual([]);
+  expect(frames.lefts.at(-1)).toBeGreaterThanOrEqual(389);
+  expect(frames.hidden).toBe(0);
 });
 
 test.describe("under reduced motion", () => {
