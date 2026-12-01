@@ -47,14 +47,20 @@ const terminal = async (page: Page): Promise<void> => {
   await atRest(page);
 };
 
+/** A space's row in the Spaces section, by itself or under its machine's row when there are several machines. */
+const spaceRow = (page: Page) =>
+  page
+    .getByRole("main")
+    .getByRole("button", { name: /\d+ tabs?$/ })
+    .filter({ hasNotText: "connected" })
+    .first();
+
 /** A space with a terminal in it, opened from the Spaces section. */
 const space = async (page: Page): Promise<void> => {
   await terminal(page);
   await atRestAfter(page, () => page.getByRole("button", { name: /^Back to / }).click());
   await atRestAfter(page, () => sections(page, "Spaces").click());
-  await atRestAfter(page, () =>
-    page.getByRole("region", { name: "Spaces on connected machine" }).getByRole("button").first().click(),
-  );
+  await atRestAfter(page, () => spaceRow(page).click());
 };
 
 const inSpace = (name: string) => (page: Page) =>
@@ -105,8 +111,7 @@ export const PHONE_CASES: readonly FlashCase[] = [
       await atRestAfter(page, () => page.getByRole("button", { name: /^Back to / }).click());
       await atRestAfter(page, () => sections(page, "Spaces").click());
     },
-    act: (page) =>
-      page.getByRole("region", { name: "Spaces on connected machine" }).getByRole("button").first().click(),
+    act: (page) => spaceRow(page).click(),
   },
   { name: "the space's Files tab", setup: space, act: inSpace("Files") },
   { name: "the space's Changes tab", setup: space, act: inSpace("Changes") },
