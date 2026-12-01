@@ -115,7 +115,9 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
     // The file just opened is the card under the list, with its change, as mockup 09 draws it.
     const card = page.locator('[data-slot="recent-file"]');
     await expect(card).toContainText("src/deploy.ts");
-    await expect(card).toContainText("Modified · opened last in Files");
+    await expect(card).toContainText(/Modified (just now|\d+m ago) · opened last in Files/);
+    // The line says it relative; the accessible name carries the moment in full.
+    await expect(card).toHaveAccessibleName(/^src\/deploy\.ts, Modified .+, last written .*\d{4}/);
     await capture(page, shot, "4-files-recent");
     await files.getByRole("button", { name: "Back" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "website", exact: true })).toBeVisible();

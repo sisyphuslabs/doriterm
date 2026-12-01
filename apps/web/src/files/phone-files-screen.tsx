@@ -6,10 +6,10 @@ import { useEffect, useState } from "react";
 import { PushedScreen } from "../workspace/pushed-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
 import { MARK_WORDS } from "./file-tree-view.tsx";
-import { entryTarget, folderPath, homeShort } from "./phone-files-place.ts";
-import { readHome } from "./read-folder.ts";
+import { entryTarget, folderPath, homeShort, recentDetail } from "./phone-files-place.ts";
+import { readHome, readModified } from "./read-folder.ts";
 import { PhoneFiles } from "./phone-files.tsx";
-import { useFileTree } from "./use-file-tree.ts";
+import { type FileTree, useFileTree } from "./use-file-tree.ts";
 
 export interface PhoneFilesScreenProps {
   readonly connection: HcConnection;
@@ -44,12 +44,37 @@ function useHome(connection: PhoneFilesScreenProps["connection"], on: string | n
   return home;
 }
 
-const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
+/** When `path` was last written, read again whenever the folder's git marks move; null until read or when unreadable. */
+function useModified(
+  connection: HcConnection,
+  path: string | null,
+  on: string | null,
+  marks: FileTree["marks"],
+): number | null {
+  const [modified, setModified] = useState<number | null>(null);
+  useEffect(() => {
+    if (path === null) return;
+    let current = true;
+    readModified(connection, path, on).then(
+      (read) => current && setModified(read),
+      () => current && setModified(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [connection, path, on, marks]);
+  return path === null ? null : modified;
+}
+
+const ABSOLUTE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 function FilesOfFolder(props: PhoneFilesScreenProps) {
   const path = folderPath(props.root, props.folder);
   const tree = useFileTree(props.connection, path, props.on);
   const home = useHome(props.connection, props.on);
+  const recentPath =
+    props.recent === null || props.folder !== "/" ? null : `${path.replace(/\/+$/, "")}/${props.recent}`;
+  const modified = useModified(props.connection, recentPath, props.on, tree.marks);
   const mark =
     props.recent === null || tree.marks === null || props.folder !== "/"
       ? undefined
@@ -59,7 +84,8 @@ function FilesOfFolder(props: PhoneFilesScreenProps) {
       ? null
       : {
           path: props.recent,
-          detail: mark === undefined ? "Opened last in Files" : `${capital(MARK_WORDS[mark])} · opened last in Files`,
+          detail: recentDetail(mark === undefined ? undefined : MARK_WORDS[mark], modified, Date.now()),
+          ...(modified === null ? {} : { written: ABSOLUTE.format(modified) }),
         };
   return (
     <PhoneFiles

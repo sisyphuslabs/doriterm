@@ -6,6 +6,8 @@ import {
   gitMarksArgv,
   parseDirList,
   parseGitMarks,
+  STAT_FN,
+  statLine,
 } from "@doriface/protocol";
 import type { FolderRead } from "./file-tree.ts";
 
@@ -35,6 +37,14 @@ export async function readHome(connection: HcConnection, on: string | null): Pro
     .decode(decode(reply.stdout))
     .split("\n")
     .filter((line) => line.startsWith("/"));
+}
+
+/** When the file at `path` was last written (ms since the epoch), or null when it cannot be read (gone, refused). */
+export async function readModified(connection: HcConnection, path: string, on: string | null): Promise<number | null> {
+  const reply = await exec(connection, ["sh", "-c", `${STAT_FN}; st -L "$1"`, "sh", path], on);
+  if (reply.code !== 0) return null;
+  const { type, mtime } = statLine(new TextDecoder().decode(decode(reply.stdout)).trim());
+  return type === "file" && mtime > 0 ? mtime * 1000 : null;
 }
 
 /** The git marks of the repository holding `folder`, or null when it is in none (the tree then shows no letters). */
