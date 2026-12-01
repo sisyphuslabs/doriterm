@@ -64,6 +64,8 @@ export function findOverflows(skip: readonly string[]): Overflow[] {
       // way past the leading edge.
       el.closest("[data-leaving]") === null &&
       el.closest('[data-push-layer]:not([data-push-layer="current"])') === null &&
+      // The stack holds only those layers, each checked on its own; it clips a layer sliding off by design (#3188).
+      !el.hasAttribute("data-push-stack") &&
       el.checkVisibility({ visibilityProperty: true }) &&
       !hidden(el),
   );
