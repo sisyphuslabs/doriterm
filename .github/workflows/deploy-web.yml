@@ -6,7 +6,8 @@ name: Deploy web
 # (.github/scripts/probe-web.ts). Where jobs run (#3296): with DORITERM_DEPLOY_RUNNER=on, a dev run's staging and production
 # jobs run on the fleet's self-hosted doriterm-deploy runner, whose runner group admits only this workflow on
 # refs/heads/dev; with DORITERM_DEPLOY_E2B=on, a dev run's gate, check and build run on E2B (they hold no secret). Each
-# variable set to anything else sends its jobs back to ubuntu-latest, and a pull request always runs on ubuntu-latest.
+# variable set to anything else sends its jobs back to ubuntu-latest. No pull_request event reaches this workflow: a labelled
+# pull request's staging deploy is deploy-web-pr.yml, which runs only on hosted runners.
 # The repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are
 # the Cloudflare account that serves relay-doriface.omo.dev.
 #
@@ -28,7 +29,7 @@ name: Deploy web
 #   (.github/scripts/deploy-web-rollback.ts); the run stays red.
 # A manual run deploys dev only and can stop at staging; its smoke_fail input makes staging's smoke check fail on
 # purpose to exercise the rollback. A "not ready" or "would move back" ends as a skip with the reason in the summary, so
-# it never pages as a red run. A pull request from this repository labelled deploy-staging deploys its head to staging.
+# it never pages as a red run.
 on:
   push:
     branches: [dev]
@@ -36,9 +37,6 @@ on:
     workflows: [CI]
     types: [in_progress, completed]
     branches: [dev]
-  pull_request:
-    # A labelled draft deploys nothing; ready_for_review deploys it once it leaves draft.
-    types: [labeled, synchronize, ready_for_review]
   workflow_dispatch:
     inputs:
       production:
@@ -53,16 +51,12 @@ on:
 permissions:
   contents: read
 
-# Runs do not wait for each other: staging and production each have a queue of their own below, so a run that waits for
-# CI's Check never holds up a newer commit (#3296). A newer push to a pull request replaces that pull request's older run
-# (GitHub rejects queue: max with cancel-in-progress: true, so both are derived from the event); no dev run is
-# cancelled (#868, #1783).
+# Runs do not wait for each other: staging and production each have a group of their own below, so a run that waits for
+# CI's Check never holds up a newer commit, and no run is cancelled (#868, #1783, #3296).
 concurrency:
-  group: >-
-    ${{ github.event_name == 'pull_request' && format('deploy-web-pr-{0}', github.event.pull_request.number) ||
-    format('deploy-web-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-  queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
+  group: deploy-web-run-${{ github.run_id }}
+  cancel-in-progress: false
+  queue: max
 
 env:
   BUN_VERSION: 1.4.4
@@ -72,15 +66,11 @@ env:
 jobs:
   gate:
     name: Gate
-    # Admitted: a dev push, a manual run, a labelled pull request from this repository that is not a draft, and CI's run
-    # on a dev push in this repository when it starts or when it completed with success, failure or cancelled (its Check
-    # may have passed before another job failed or a newer push replaced the rest; the check job reads that Check). A pull request's or a merge queue's CI run deploys nothing.
+    # Admitted: a dev push, a manual run, and CI's run on a dev push in this repository when it starts or when it
+    # completed with success, failure or cancelled (its Check may have passed before another job failed or a newer push
+    # replaced the rest; the check job reads that Check). A pull request's or a merge queue's CI run deploys nothing.
     if: >-
       github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
-      (github.event_name == 'pull_request' &&
-      contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft) ||
       (github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'dev' &&
@@ -88,7 +78,7 @@ jobs:
       (github.event.action == 'in_progress' ||
       github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' ||
       github.event.workflow_run.conclusion == 'cancelled'))
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.event_name != 'pull_request' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -122,7 +112,7 @@ jobs:
     # Runs beside staging: production waits for CI's Check job on this commit, never for the rest of CI (#3296).
     needs: gate
     if: needs.gate.outputs.production == 'true'
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.event_name != 'pull_request' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 35
     permissions:
       contents: read
@@ -150,12 +140,12 @@ jobs:
     # One build per run, which staging and production both deploy; it names the commit it was built from (build.json).
     needs: gate
     if: needs.gate.outputs.staging == 'true' || needs.gate.outputs.production == 'true'
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.event_name != 'pull_request' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
-      # A CI run's own commit; any other event's commit (a push, a manual run's dev, a pull request's merge) by default.
+      # A CI run's own commit; any other event's commit (a push, a manual run's dev) by default.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
@@ -190,10 +180,9 @@ jobs:
       cancel-in-progress: false
     needs: [gate, build]
     if: needs.gate.outputs.staging == 'true'
-    runs-on: ${{ vars.DORITERM_DEPLOY_RUNNER == 'on' && github.event_name != 'pull_request' && fromJSON('["self-hosted","doriterm-deploy"]') || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_RUNNER == 'on' && fromJSON('["self-hosted","doriterm-deploy"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
-    # A labelled pull request's own code runs here, so this job's token stays read-only; the staging-report job below
-    # opens the issue from dev's code.
+    # Its token stays read-only; the staging-report job below opens the issue.
     permissions:
       contents: read
     outputs:
@@ -201,7 +190,7 @@ jobs:
       previous: ${{ steps.before.outputs.sha }}
       rollback: ${{ steps.rollback.outcome }}
     steps:
-      # A CI run's own commit; any other event's commit (a push, a manual run's dev, a pull request's merge) by default.
+      # A CI run's own commit; any other event's commit (a push, a manual run's dev) by default.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
@@ -220,11 +209,10 @@ jobs:
       # What a failed smoke check rolls back to. Not knowing it does not stop the deploy; it only leaves nothing to roll
       # back to, which the issue then says.
       # Runs reach this lock out of order, so a dev commit older than what staging serves is skipped, never deployed over a
-      # newer one (a labelled pull request always deploys).
+      # newer one.
       - name: Skip a commit older than what staging serves
         id: fresh
         env:
-          EVENT: ${{ github.event_name }}
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
           ORIGIN: https://staging.app.doriterm.com
         run: bun .github/scripts/deploy-web-gate.ts fresh
@@ -239,7 +227,7 @@ jobs:
           ORIGIN: https://staging.app.doriterm.com
           WRANGLER_ENV: staging
         run: bun ../../.github/scripts/deploy-web-rollback.ts before
-      # The pull request's own wrangler.jsonc is what deploys: anything but the staging worker and hosts stops here (#816).
+      # The commit's own wrangler.jsonc is what deploys: anything but the staging worker and hosts stops here (#816).
       - name: Staging deploys to staging only
         if: steps.fresh.outputs.deploy == 'true'
         env:
@@ -280,7 +268,7 @@ jobs:
   staging-report:
     name: Staging rollback report
     # After a failed staging smoke check: both staging hosts must name the previous commit again, and an issue says what
-    # happened. It runs dev's own scripts, never a pull request's, because its token can open issues.
+    # happened. It runs dev's own scripts, because its token can open issues.
     needs: [gate, staging]
     if: failure() && needs.staging.outputs.deployed == 'success'
     runs-on: ubuntu-latest
@@ -315,7 +303,7 @@ jobs:
     # stand in for staging (#3296).
     needs: [gate, check, build]
     if: >-
-      github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' && needs.gate.outputs.production == 'true' &&
+      github.ref == 'refs/heads/dev' && needs.gate.outputs.production == 'true' &&
       needs.check.outputs.passed == 'true'
     # One production deploy at a time, every waiting one kept in order; each decides again once it holds the lock, so a
     # commit older than what went live meanwhile is skipped and the newest commit whose Check passed wins.
@@ -323,7 +311,7 @@ jobs:
       group: deploy-web-production
       queue: max
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_DEPLOY_RUNNER == 'on' && github.event_name != 'pull_request' && fromJSON('["self-hosted","doriterm-deploy"]') || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_RUNNER == 'on' && fromJSON('["self-hosted","doriterm-deploy"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read

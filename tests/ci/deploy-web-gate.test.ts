@@ -32,9 +32,8 @@ test("CI's run on a dev push is a production candidate only forward, only when t
 });
 
 // #3296: every dev push is on staging within minutes, whatever CI does with it.
-test("a dev push and a labelled pull request deploy staging only, whatever production serves", () => {
+test("a dev push deploys staging only, whatever production serves", () => {
   expect(kind({ ...ciRun, event: "push", liveIsAncestor: false })).toBe("deploy staging");
-  expect(kind({ ...ciRun, event: "pull_request", production: true })).toBe("deploy staging");
 });
 
 // A commit that is not ready is not a failure: a refused run went red and paged duty as CI_RED.
@@ -51,13 +50,11 @@ test("a manual run whose staging smoke check fails on purpose never reaches prod
 });
 
 // #3296: runs reach the staging lock out of order, so a dev run never puts an older commit over a newer one.
-test("under the staging lock a dev commit older than what staging serves is skipped; a pull request always deploys", () => {
-  expect(stagingFresh("push", HEAD, OLD, false)).toBe(true);
-  expect(stagingFresh("push", OLD, HEAD, true)).toBe(false);
-  expect(stagingFresh("workflow_dispatch", OLD, HEAD, true)).toBe(false);
-  expect(stagingFresh("push", HEAD, HEAD, false)).toBe(true);
-  expect(stagingFresh("push", HEAD, null, false)).toBe(true);
-  expect(stagingFresh("pull_request", OLD, HEAD, true)).toBe(true);
+test("under the staging lock a dev commit older than what staging serves is skipped", () => {
+  expect(stagingFresh(HEAD, OLD, false)).toBe(true);
+  expect(stagingFresh(OLD, HEAD, true)).toBe(false);
+  expect(stagingFresh(HEAD, HEAD, false)).toBe(true);
+  expect(stagingFresh(HEAD, null, false)).toBe(true);
 });
 
 test("a staging commit dev's history does not hold (a pull request's merge) never stops a dev deploy", async () => {
