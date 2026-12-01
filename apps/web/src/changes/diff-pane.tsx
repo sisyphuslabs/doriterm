@@ -1,72 +1,20 @@
 import type { HcConnection } from "@doriface/client";
-import type { DiffLine } from "@doriface/protocol";
 import { Button, cn, EmptyState, SegmentedControl, Spinner } from "@doriface/ui";
 import { FileWarning, GitBranch } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { CHANGES_COMMITTED } from "./changes-kind.ts";
+import type { DiffMode } from "./diff-view.tsx";
 import { readDiff, type GitRead } from "./read-changes.ts";
 
-export type DiffMode = "inline" | "split";
+export type { DiffMode };
 
-const MARK = { added: "+", removed: "\u2212", context: "", gap: "" } as const;
-const WASH = { added: "bg-diff-added", removed: "bg-diff-removed", context: "", gap: "" } as const;
-const SPOKEN = { added: "added", removed: "removed", context: "", gap: "" } as const;
+const DiffView = lazy(() => import("./diff-view.tsx"));
 
-function Row({ line, number }: { readonly line: DiffLine; readonly number: number | null }) {
-  if (line.kind === "gap") {
-    return (
-      <div className="px-3 py-1 text-xs text-muted-foreground">
-        {line.text === "" ? "\u22ef" : `\u22ef ${line.text}`}
-      </div>
-    );
-  }
-  return (
-    <div className={cn("grid grid-cols-[3rem_1.5rem_1fr] rounded-xs", WASH[line.kind])}>
-      <span className="pr-3 text-right text-muted-foreground tabular-nums select-none">{number ?? ""}</span>
-      <span className="text-foreground select-none" aria-label={SPOKEN[line.kind] || undefined}>
-        {MARK[line.kind]}
-      </span>
-      <span className="whitespace-pre text-term-fg">{line.text}</span>
-    </div>
-  );
-}
-
-const shownNumber = (line: DiffLine): number | null => line.new ?? line.old;
-
-function Inline({ lines }: { readonly lines: readonly DiffLine[] }) {
-  return lines.map((line, at) => <Row key={at} line={line} number={shownNumber(line)} />);
-}
-
-function sideBySideRows(lines: readonly DiffLine[]): ReadonlyArray<readonly [DiffLine | null, DiffLine | null]> {
-  const out: Array<readonly [DiffLine | null, DiffLine | null]> = [];
-  let removed: DiffLine[] = [];
-  let added: DiffLine[] = [];
-  const flush = () => {
-    for (let at = 0; at < Math.max(removed.length, added.length); at += 1)
-      out.push([removed[at] ?? null, added[at] ?? null]);
-    removed = [];
-    added = [];
-  };
-  for (const line of lines) {
-    if (line.kind === "removed") removed.push(line);
-    else if (line.kind === "added") added.push(line);
-    else {
-      flush();
-      out.push([line, line]);
-    }
-  }
-  flush();
-  return out;
-}
-
-function Split({ lines }: { readonly lines: readonly DiffLine[] }) {
-  return sideBySideRows(lines).map(([left, right], at) => (
-    <div key={at} className="grid grid-cols-2 gap-2">
-      {left === null ? <div /> : <Row line={left} number={left.old} />}
-      {right === null ? <div /> : <Row line={right} number={right.new} />}
-    </div>
-  ));
-}
+const Reading = ({ className }: { readonly className: string }) => (
+  <p role="status" className={cn("flex items-center gap-2 text-sm text-muted-foreground", className)}>
+    <Spinner /> Reading the diff…
+  </p>
+);
 
 function useDiff(connection: HcConnection, folder: string, path: string, on: string | null, attempt: number) {
   const [committed, setCommitted] = useState(0);
@@ -75,7 +23,7 @@ function useDiff(connection: HcConnection, folder: string, path: string, on: str
     window.addEventListener(CHANGES_COMMITTED, bump);
     return () => window.removeEventListener(CHANGES_COMMITTED, bump);
   }, []);
-  const [read, setRead] = useState<GitRead<readonly DiffLine[]> | "reading">("reading");
+  const [read, setRead] = useState<GitRead<string> | "reading">("reading");
   useEffect(() => {
     let current = true;
     setRead("reading");
@@ -106,12 +54,10 @@ export function DiffCard(props: {
       role="region"
       data-slot="diff-card"
       tabIndex={0}
-      className="outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring overflow-x-auto rounded-lg border border-border bg-card px-2 py-2 font-mono text-xs leading-5"
+      className="overflow-hidden rounded-lg border border-border bg-card py-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
     >
       {read === "reading" ? (
-        <p role="status" className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
-          <Spinner /> Reading the diff…
-        </p>
+        <Reading className="p-2" />
       ) : read.kind === "refused" ? (
         <p className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
           Can't read the diff: {read.reason}
@@ -120,9 +66,9 @@ export function DiffCard(props: {
           </Button>
         </p>
       ) : (
-        <div className="w-max min-w-full">
-          <Inline lines={read.value} />
-        </div>
+        <Suspense fallback={<Reading className="p-2" />}>
+          <DiffView patch={read.value} mode="inline" />
+        </Suspense>
       )}
     </div>
   );
@@ -164,9 +110,7 @@ export function DiffPane(props: {
         />
       </header>
       {read === "reading" ? (
-        <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-          <Spinner /> Reading the diff…
-        </p>
+        <Reading className="p-4" />
       ) : read.kind === "refused" ? (
         <EmptyState
           icon={<FileWarning aria-hidden />}
@@ -174,19 +118,18 @@ export function DiffPane(props: {
           description={read.reason}
           actions={<Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}
         />
-      ) : read.value.length === 0 ? (
+      ) : read.value.trim() === "" ? (
         <p className="p-4 text-sm text-muted-foreground">{path} has no text changes to show.</p>
       ) : (
-        <div
-          data-slot="diff-body"
-          tabIndex={0}
-          className="min-h-0 flex-1 overflow-auto px-3 py-3 font-mono text-sm leading-5 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-        >
-          {/* As wide as the longest line, so a wash runs under the whole line when it scrolls sideways. */}
-          <div className="w-max min-w-full">
-            {mode === "inline" ? <Inline lines={read.value} /> : <Split lines={read.value} />}
+        <Suspense fallback={<Reading className="p-4" />}>
+          <div
+            data-slot="diff-body"
+            tabIndex={0}
+            className="flex min-h-0 flex-1 flex-col py-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            <DiffView patch={read.value} mode={mode} />
           </div>
-        </div>
+        </Suspense>
       )}
     </section>
   );

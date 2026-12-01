@@ -1,13 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import {
-  commitArgv,
-  diffArgv,
-  GIT_REFUSALS,
-  parseChanges,
-  parseDiff,
-  statusArgv,
-  type DiffLine,
-} from "@doriface/protocol";
+import { commitArgv, diffArgv, GIT_REFUSALS, parseChanges, statusArgv } from "@doriface/protocol";
 import type { ChangesSummary } from "@doriface/protocol/panels";
 
 export type GitRead<T> =
@@ -45,7 +37,7 @@ export const readDiff = async (
   folder: string,
   path: string,
   on: string | null,
-): Promise<GitRead<readonly DiffLine[]>> => mapped(await run(connection, diffArgv(folder, path), on), parseDiff);
+): Promise<GitRead<string>> => run(connection, diffArgv(folder, path), on);
 
 export const commitAll = async (
   connection: HcConnection,
