@@ -1,6 +1,7 @@
 // #2939: one place to connect anything. A phone or browser gets an invite as a QR and an https link it can open; the
 // link it gives is the hosted app's join page, never the desktop app's own scheme, which a phone cannot open.
 import type { Page } from "@playwright/test";
+import { switchConnectTab } from "./connect-tabs.ts";
 import { expect, test } from "./fixtures.ts";
 
 test("Connect a device opens on a phone or browser invite: a QR and an https link that opens Join this mesh", async ({
@@ -34,7 +35,7 @@ for (const width of [390, 320] as const) {
     await page.goto("/settings#machines");
     await page.getByRole("button", { name: "Connect a device" }).first().click({ timeout: 60_000 });
     const dialog = page.getByRole("dialog", { name: "Connect a device" });
-    await dialog.getByRole("button", { name: "Computer", exact: true }).click();
+    await switchConnectTab(dialog, "Computer");
     await expect(dialog.getByLabel("Join command")).toBeVisible({ timeout: 20_000 });
     const box = await dialog.boundingBox();
     expect(
@@ -79,7 +80,7 @@ const openAgentTab = async (page: Page, path: string) => {
   await page.goto(path);
   await page.getByRole("button", { name: "Connect a device" }).first().click({ timeout: 60_000 });
   const dialog = page.getByRole("dialog", { name: "Connect a device" });
-  await dialog.getByRole("button", { name: "AI agent", exact: true }).click();
+  await switchConnectTab(dialog, "AI agent");
   await expect(dialog.getByLabel("OmO prompt")).toBeVisible({ timeout: 20_000 });
   return dialog;
 };
