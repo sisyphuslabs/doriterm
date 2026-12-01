@@ -1,4 +1,5 @@
 import type { HcConnection } from "@doriface/client";
+import { fingerprintOf } from "@doriface/crypto";
 import { byDeadline, JoinRefused, meshInviteOf } from "@doriface/mesh/join";
 import {
   type JsonValue,
@@ -13,9 +14,12 @@ import {
 } from "@doriface/protocol";
 import type { MemberTarget } from "../connection/settings.ts";
 import { parsePairingFragment, type PairingOffer } from "../pair/fragment.ts";
-import { JOIN_ANCHOR_KEY } from "../pair/join-anchor.ts";
+import { JOIN_ANCHOR_KEY, loadJoinAnchor } from "../pair/join-anchor.ts";
 import { deviceStore } from "../storage/idb.ts";
 import { askOnce, OFFER_ANSWER_MS, offerFor } from "../workspace/join-command.ts";
+import { AdmissionEnded } from "./admission.ts";
+import { memberIdentityOf } from "./identity.ts";
+import { answeredIn, type HostOutcome } from "./mesh-reader.ts";
 import { openBrowserJoin } from "./join.ts";
 import { joinOnLink } from "./joiner.ts";
 import type { RosterContext } from "./roster-client.ts";
@@ -55,12 +59,40 @@ export function docCallsOf(connection: HcConnection): DocCalls {
   };
 }
 
-/** Joins with `offer` as `context`'s identity into `context.bundle`; `confirm` answers the join code. */
+/**
+ * Joins with `offer` as `context`'s identity into `context.bundle`; `confirm` answers the join code, given the nonce of
+ * the offer this device's card answered (its join's id on the host).
+ */
 export type JoinWith = (
   offer: PairingOffer,
   context: RosterContext,
-  confirm: (code: string) => Promise<boolean>,
+  confirm: (code: string, nonce: string) => Promise<boolean>,
 ) => Promise<void>;
+
+/** This device's own join as its host lists it: the join's id, this device's card id and device key, and the code. */
+export interface OwnJoin {
+  readonly nonce: string;
+  readonly hostId: string;
+  readonly fingerprint: string;
+  readonly code: string;
+}
+
+export function ownJoinOf(context: RosterContext, code: string, nonce: string): OwnJoin {
+  const { card, device } = context.identity;
+  return {
+    nonce,
+    hostId: memberIdentityOf(card, device.publicKey).hostId,
+    fingerprint: fingerprintOf(device.publicKey),
+    code,
+  };
+}
+
+const isOwn = (held: MeshPendingJoin, own: OwnJoin): boolean =>
+  held.kind === "client" &&
+  held.nonce === own.nonce &&
+  held.hostId === own.hostId &&
+  held.fingerprint === own.fingerprint &&
+  held.code === own.code;
 
 export interface ThisComputerDeps {
   readonly calls: DocCalls;
@@ -96,7 +128,7 @@ async function ownInvite(calls: DocCalls, now: () => number): Promise<PairingOff
   await askOnce(offerCalls, { request, client: true }, () => false);
   const answer = await answered;
   if (answer.phase === "failed") throw new JoinRefused(answer.reason);
-  if (answer.phase !== "ready") throw new JoinRefused("The invite ended before this device used it.");
+  if (answer.phase !== "ready") throw new AdmissionEnded("The invite ended before this device used it.");
   const parsed = parsePairingFragment(answer.link.slice(answer.link.indexOf("#")));
   if (!parsed.ok) throw new JoinRefused(parsed.reason);
   return parsed.offer;
@@ -105,25 +137,58 @@ async function ownInvite(calls: DocCalls, now: () => number): Promise<PairingOff
 const pendingIn = (status: JsonValue, solo: JsonValue): readonly MeshPendingJoin[] =>
   parseMeshStatus(status)?.pending ?? parseSoloJoins(solo)?.pending ?? [];
 
+/** What the host wrote back about this device's join in the approval document; undefined when it names another. */
+const outcomeFor = (value: JsonValue, own: OwnJoin): HostOutcome | undefined => {
+  const answered = answeredIn(value);
+  return answered?.nonce === own.nonce && answered.verdict === "approve" ? answered.outcome : undefined;
+};
+
+function ended(outcome: HostOutcome): AdmissionEnded {
+  if (outcome.kind === "refused") return new AdmissionEnded(outcome.reason);
+  return new AdmissionEnded(
+    outcome.kind === "taken"
+      ? "This device's join was already approved, and did not finish."
+      : "This device's join ended before this computer approved it.",
+  );
+}
+
 /**
- * Approves this device's own pending join on its own host: the comparison a person makes on two screens, made here
- * because both ends are this computer and the invite came over its token-authenticated loopback socket, not a link
- * someone could have swapped.
+ * Approves this device's own pending join on its own host, and nothing else: the one join whose id, card id, device key
+ * and code are this device's own (`isOwn`). That is the comparison a person makes on two screens, made here because both
+ * ends are this computer and the invite came over its token-authenticated loopback socket, not a link someone could have
+ * swapped. Another device's join, the same code included, is never answered. An answer the host already took, refused or
+ * found gone ends the admission (`AdmissionEnded`) instead of being written again.
  */
-async function approveOwnJoin(calls: DocCalls, code: string): Promise<boolean> {
+async function approveOwnJoin(calls: DocCalls, own: OwnJoin): Promise<boolean> {
   const join = await calls.until(
     [MESH_STATUS_DOC, SOLO_JOINS_DOC],
     async () => {
       const [status, solo] = await Promise.all([calls.get(MESH_STATUS_DOC), calls.get(SOLO_JOINS_DOC)]);
-      return pendingIn(status.value, solo.value).find((held) => held.kind === "client" && held.code === code);
+      return pendingIn(status.value, solo.value).find((held) => isOwn(held, own));
     },
     APPROVE_MS,
     "This computer's host did not show this device's join.",
   );
-  const { version } = await calls.get(MESH_APPROVAL_DOC);
-  await calls.set(MESH_APPROVAL_DOC, { approve: join.nonce, code }, version);
+  const approval = await calls.get(MESH_APPROVAL_DOC);
+  const before = outcomeFor(approval.value, own);
+  if (before !== undefined && before.kind !== "sent") throw ended(before);
+  if (before === undefined)
+    await calls.set(MESH_APPROVAL_DOC, { approve: join.nonce, code: own.code }, approval.version);
+  const outcome = await calls.until(
+    [MESH_APPROVAL_DOC],
+    async () => {
+      const after = outcomeFor((await calls.get(MESH_APPROVAL_DOC)).value, own);
+      return after === undefined || after.kind === "sent" ? undefined : after;
+    },
+    APPROVE_MS,
+    "This computer's host did not answer this device's approval.",
+  );
+  if (outcome.kind !== "taken") throw ended(outcome);
   return true;
 }
+
+/** A refusal of the host's that asking again cannot change: the join was decided on the host, or its invite expired. */
+const DECIDED = /^(the join was (denied|expired) on the inviting member|Ask for a new invite)$/;
 
 /** The browser's own join on an invite, as the join page runs it, minus the page: the code is answered by `confirm`. */
 const joinWithInvite: JoinWith = async (offer, context, confirm) => {
@@ -139,7 +204,12 @@ const joinWithInvite: JoinWith = async (offer, context, confirm) => {
         membership: context.bundle,
         name: context.name,
         handshakeHash: secure.handshakeHash,
-        confirm,
+        // The join saved its anchor, with the offer its card answered, before the code is asked for.
+        confirm: async (code) => {
+          const anchor = await loadJoinAnchor();
+          if (anchor === undefined) throw new JoinRefused("This device's join lost its invite.");
+          return confirm(code, anchor.offer.nonce);
+        },
       },
     );
   } catch (error) {
@@ -164,7 +234,12 @@ export function thisComputerTalk(
   return async (member, context) => {
     if (context.bundle.snapshot().phase === "empty") {
       const offer = await ownInvite(calls, now);
-      await join(offer, context, (code) => approveOwnJoin(calls, code));
+      try {
+        await join(offer, context, (code, nonce) => approveOwnJoin(calls, ownJoinOf(context, code, nonce)));
+      } catch (error) {
+        const final = error instanceof JoinRefused && !(error instanceof AdmissionEnded) && DECIDED.test(error.message);
+        throw final ? new AdmissionEnded(error.message, { cause: error }) : error;
+      }
       return adopt(offer.hostId);
     }
     // A loopback selection saved before its host was known names none: this computer's host says which it is.

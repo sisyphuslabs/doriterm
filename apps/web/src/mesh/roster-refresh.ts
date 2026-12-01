@@ -4,7 +4,7 @@ import { connectionStore } from "../connection/store.ts";
 import type { MemberTarget } from "../connection/settings.ts";
 import { deviceStore } from "../storage/idb.ts";
 import { deviceName } from "../pair/device-name.ts";
-import { ASKING, admissionOf, setAdmission } from "./admission.ts";
+import { AdmissionEnded, ASKING, admissionOf, setAdmission } from "./admission.ts";
 import { DEFAULT_SLOT, slotKeys } from "./identity-slots.ts";
 import { openRosterSession } from "./join.ts";
 import { enrollFor } from "./join-claim.ts";
@@ -40,6 +40,8 @@ export interface RosterDeps {
   readonly enroll: (bundle: MembershipStore) => Promise<(() => Promise<void>) | undefined>;
   /** The name this browser gives a machine it asks (`nameForBrowser`). */
   readonly name: (bundle: MembershipStore) => Promise<string>;
+  /** How many admissions one session asks for; unbounded when absent, as a paired machine keeps asking (#3069). */
+  readonly attempts?: number;
 }
 
 async function talkTo(member: MemberTarget, context: RosterContext): Promise<void> {
@@ -57,7 +59,7 @@ async function talkTo(member: MemberTarget, context: RosterContext): Promise<voi
   }
 }
 
-const BROWSER: RosterDeps = {
+export const BROWSER_ROSTER: RosterDeps = {
   prepare: prepareMembership,
   // Through `slotKeys`: an enrolled identity is only read here, never created again (review of #2890).
   identity: (slot) => loadBrowserIdentity(slotKeys(deviceStore, slot)),
@@ -72,7 +74,7 @@ const BROWSER: RosterDeps = {
 export async function refreshFrom(
   entry: Entry,
   claimed: (bundle: MembershipStore) => boolean,
-  deps: RosterDeps = BROWSER,
+  deps: RosterDeps = BROWSER_ROSTER,
 ): Promise<void> {
   const slot = entry.target.keySlot ?? DEFAULT_SLOT;
   const bundle = await deps.prepare(slot);
@@ -120,9 +122,10 @@ export interface Following {
  * not taken in yet (an owner-paired device whose identity holds no mesh, a legacy one included) is admitted on that
  * session and asked again on `ADMIT_RETRY_MS` while the session stays open, never only on the next reconnect; where it
  * stands is published (`admission.ts`), so a connected device shows that it is being added, or the machine's reason it
- * is not yet, instead of being told to join (#3069).
+ * is not yet, instead of being told to join (#3069). A refusal that asking again cannot change (`AdmissionEnded`), or
+ * the deps' `attempts` spent, ends the asking with the reason left on show: never a loop.
  */
-export function followSession(open: OpenSession, deps: RosterDeps = BROWSER, wait: Wait = timer): Following {
+export function followSession(open: OpenSession, deps: RosterDeps = BROWSER_ROSTER, wait: Wait = timer): Following {
   const { entry, session, live } = open;
   const hostId = entry.target.hostId;
   const slot = entry.target.keySlot ?? DEFAULT_SLOT;
@@ -131,7 +134,7 @@ export function followSession(open: OpenSession, deps: RosterDeps = BROWSER, wai
   let stopped = false;
   let cancel: (() => void) | undefined;
   const run = async (): Promise<void> => {
-    const attempt = { admitting: false };
+    const attempt: { admitting: boolean; ended: boolean } = { admitting: false, ended: false };
     try {
       await refreshFrom(
         entry,
@@ -146,11 +149,13 @@ export function followSession(open: OpenSession, deps: RosterDeps = BROWSER, wai
       );
     } catch (error) {
       if (attempt.admitting) setAdmission(hostId, { kind: "refused", reason: messageOf(error) });
+      attempt.ended = error instanceof AdmissionEnded;
     }
     tries += 1;
-    const waiting = attempt.admitting && !stopped && live() && deps.bundle(slot)?.snapshot().phase === "empty";
-    if (!waiting) {
-      if (attempt.admitting) setAdmission(hostId, undefined);
+    const out = attempt.admitting && !stopped && live() && deps.bundle(slot)?.snapshot().phase === "empty";
+    const spent = attempt.ended || (deps.attempts !== undefined && tries >= deps.attempts);
+    if (!out || spent) {
+      if (attempt.admitting && !out) setAdmission(hostId, undefined);
       return done.resolve();
     }
     const last = ADMIT_RETRY_MS.length - 1;
@@ -169,6 +174,9 @@ export function followSession(open: OpenSession, deps: RosterDeps = BROWSER, wai
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** How many times one loopback session asks its own host to take the desktop app in before it shows why it stopped. */
+export const THIS_COMPUTER_ATTEMPTS = ADMIT_RETRY_MS.length;
+
 /** The connections a page follows: the app's store, or a test's. */
 export type Sessions = Pick<typeof connectionStore, "entries" | "subscribe">;
 
@@ -184,9 +192,9 @@ function adoptThisComputer(hostId: string): void {
  */
 export function sessionDeps(entry: Entry): RosterDeps {
   const { state } = entry;
-  if (state.phase !== "open" || state.path !== "loopback") return BROWSER;
+  if (state.phase !== "open" || state.path !== "loopback") return BROWSER_ROSTER;
   const talk = thisComputerTalk({ calls: docCallsOf(state.connection), refresh: talkTo, adopt: adoptThisComputer });
-  return { ...BROWSER, talk };
+  return { ...BROWSER_ROSTER, talk, attempts: THIS_COMPUTER_ATTEMPTS };
 }
 
 const isOpen = (sessions: Sessions, hostId: string, session: object): boolean =>
@@ -252,7 +260,7 @@ export function followRoster(
 export async function leaveMembership(
   slot: string = inViewSlot(),
   entries: readonly Entry[] = connectionStore.entries(),
-  deps: RosterDeps = BROWSER,
+  deps: RosterDeps = BROWSER_ROSTER,
 ): Promise<void> {
   const bundle = deps.bundle(slot);
   if (bundle === undefined || bundle.snapshot().phase !== "joined") throw new Error("This browser is not in a mesh.");
