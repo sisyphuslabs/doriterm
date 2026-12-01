@@ -142,12 +142,18 @@ test("the palette's Open browser does the same as the menu's Browser (#3201)", a
 
 test("a web link opens in a browser pane by default; with Shift it goes to the system browser (#3201)", async () => {
   const { app, page, url } = ready();
+  const tabs = await page.getByRole("tab").count();
   await clickLink(page, url);
-  await expect(page.locator('[data-slot="browser"]')).toBeVisible({ timeout: 15_000 });
+  // Beside the terminal it was clicked in, as a file link opens: the same tab, split (#3330).
+  const shown = page.locator('[role="tabpanel"]:not([hidden])');
+  const pane = shown.locator('section[data-pane-kind="browser"]');
+  await expect(pane).toBeVisible({ timeout: 15_000 });
+  await expect(shown.locator("[data-terminal]")).toBeVisible();
+  await expect(page.getByRole("tab")).toHaveCount(tabs);
   await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
   expect(await systemOpened(app)).toEqual([]);
 
-  await closeShownTab(page);
+  await pane.getByRole("button", { name: "Close pane", exact: true }).click();
   await expect.poll(() => viewUrls(app)).toEqual([]);
   await clickLink(page, url, true);
   await expect.poll(() => systemOpened(app)).toEqual([url]);

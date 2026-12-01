@@ -381,7 +381,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
   const openUrl = useStableCallback((url: string, on: string | null) => {
     const via = viaOf(url, on);
-    void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via });
+    // Opened from a terminal, a page goes beside it as a file does: one pane per kind there, reused by the next link.
+    void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via }, { beside: true });
   });
   const openFile = useStableCallback(
     (path: string, on: string | null, line?: number) =>
