@@ -53,7 +53,7 @@ for (const width of [390, 320]) {
       "Machines",
       "Appearance",
       "Terminal",
-      "Keyboard",
+      "Key bar",
       "Keybindings",
       "Voice input",
       "Links",

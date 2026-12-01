@@ -7,6 +7,7 @@ import {
   withInspector,
   type InspectorState,
 } from "@doriface/protocol/panels";
+import type { HcConnection } from "@doriface/client";
 import { useCallback, useMemo } from "react";
 import { useActionHandler } from "../keys/dispatcher.ts";
 import type { Layout } from "../workspace/use-layout.ts";
@@ -28,12 +29,13 @@ export const TOGGLE_INSPECTOR = "layout.toggle:inspector";
 
 export interface InspectorDeps {
   readonly layout: Layout;
+  readonly connection: HcConnection;
   /** The focused pane's folder, null while it is unknown. */
   readonly folder: string | null;
 }
 
 /** Null when no tab is registered or no saved space is in view: then there is no column and no toggle. */
-export function useInspector({ layout, folder }: InspectorDeps): Inspector | null {
+export function useInspector({ layout, connection, folder }: InspectorDeps): Inspector | null {
   const active = layout.active;
   const tabs = inspectorTabs(INSPECTOR_TABS);
   const machine = active === null || active.transient ? undefined : layout.layoutOf(active.machine);
@@ -63,6 +65,7 @@ export function useInspector({ layout, folder }: InspectorDeps): Inspector | nul
     address: inspectorAddress(active.machine ?? LOCAL_MACHINE, space),
     machine: active.machine ?? LOCAL_MACHINE,
     space,
+    connection,
     folder,
     state,
     setState,

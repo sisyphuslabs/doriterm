@@ -82,7 +82,8 @@ const SHAPES: readonly Shape[] = [
     cell: ["• Calling deployments.deploy({})"],
     header: ["Server: deployments", "", "Approve deploying the reviewed release?"],
     rows: ["Yes, provide the requested info (y)", "No, but continue without it", "Cancel this request (esc)"],
-    keys: ["y", "esc"],
+    // The middle row has no key of its own: the card keeps it, reached with the cursor (#3194).
+    keys: ["y", "", "esc"],
     asks: "asks for permission",
   },
 ];
@@ -124,7 +125,7 @@ describe("every approval title Codex draws", () => {
   test.each(AT)("approval_overlay.rs%s reads as its prompt under the cell Codex draws above it", (_, shape) => {
     const prompt = readScreenPrompt("codex", screen(shape.title, shape, shape.cell));
     expect(prompt).toMatchObject({ kind: "permission", question: shape.title, asks: shape.asks });
-    expect(prompt?.options.map((option) => option.keys[0])).toEqual([...shape.keys]);
+    expect(prompt?.options.map((option) => option.keys[0] ?? "")).toEqual([...shape.keys]);
   });
 
   test.each(AT)(

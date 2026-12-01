@@ -164,6 +164,9 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   // The card is on screen only with its keys bar (not while dictation holds that place, nor with the bar put away): only
   // then does the header give it the mic, so one mic is always within reach.
   const cardShown = card && !dictating && !offline && !ended && (keysOpen || docked !== null);
+  // With the keys bar on screen the mic sits at its end, before the keyboard's button (mockup P8); the header keeps it
+  // only while the bar is away.
+  const barShown = !ended && !offline && (keysOpen || docked !== null);
 
   // One terminal of the screen: the open one, or in a split the half out of focus, which takes no keys of its own.
   const view = (session: Session, focused: boolean) => {
@@ -267,7 +270,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
                     onCloseTab={onCloseTab}
                   />
                 )}
-                {untyped || cardShown ? null : <DictateButton voice={voice} target={title} ref={mic} />}
+                {untyped || cardShown || barShown ? null : <DictateButton voice={voice} target={title} ref={mic} />}
               </>
             }
           />
@@ -352,7 +355,12 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
             browsing={browsing}
             card={card}
             onCard={setCard}
-            {...(untyped ? {} : { mic: <DictateButton voice={voice} target={title} ref={mic} /> })}
+            {...(untyped
+              ? {}
+              : {
+                  mic: <DictateButton voice={voice} target={title} ref={mic} />,
+                  barMic: <DictateButton voice={voice} target={title} ref={mic} className="text-foreground" />,
+                })}
             {...(mouseOnly ? { onKeys: setKeysShown } : { onBrowse: setBrowsing })}
           />
         )}

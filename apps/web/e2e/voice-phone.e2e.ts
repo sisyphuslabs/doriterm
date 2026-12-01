@@ -11,8 +11,8 @@ const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
 test.use({ ...phone, serviceWorkers: "block" });
 
 const NAME = "dictate";
-const header = (page: Page) => page.getByRole("banner");
-const mic = (page: Page) => header(page).getByRole("button", { name: `Dictate into ${NAME}` });
+// The mic sits at the key bar's end while the bar is on screen, else in the header (mockup P8).
+const mic = (page: Page) => page.getByRole("button", { name: `Dictate into ${NAME}` });
 // With the soft keyboard down (always, in headless Chromium) the keys bar is its round Show keyboard button (#195).
 const keyBar = (page: Page) => page.getByRole("button", { name: "Show keyboard" });
 const transcript = (page: Page) => page.getByRole("textbox", { name: `Transcript for ${NAME}` });
