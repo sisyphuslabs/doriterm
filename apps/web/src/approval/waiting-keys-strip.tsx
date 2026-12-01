@@ -23,15 +23,7 @@ function usePromptLine(address: string): string | undefined {
  * agent draws again; the card goes once the agent stops waiting. When the latest press fails the card says so, and it
  * can be tapped again.
  */
-export function WaitingKeysStrip({
-  connection,
-  address,
-  agent,
-}: {
-  connection: HcConnection;
-  address: string;
-  agent: string;
-}) {
+export function WaitingKeysStrip({ connection, address }: { connection: HcConnection; address: string }) {
   const [failed, setFailed] = useState(false);
   const [pressed, setPressed] = useState<string | undefined>(undefined);
   const [send] = useState(() => latestPress(setFailed));
@@ -47,7 +39,6 @@ export function WaitingKeysStrip({
   return (
     <WaitingKeysCard
       data-waiting-keys={address}
-      agent={agent}
       prompt={prompt}
       keys={WAITING_KEYS}
       pressed={pressed}

@@ -20,7 +20,7 @@ async function asking(page: Page, scenario: "question" | "steps" | "multi"): Pro
   await page.goto("/");
   await expect(agentRow(page, name, false)).toBeVisible({ timeout: 20_000 });
   await agentRow(page, name, false).click();
-  await expect(card(page, started)).toContainText("Claude Code", { timeout: 15_000 });
+  await expect(card(page, started).getByRole("region", { name: /^Claude Code / })).toBeVisible({ timeout: 15_000 });
   return started;
 }
 
@@ -31,7 +31,7 @@ test("a question: every row in the agent's words, its words in the output above 
   page,
 }) => {
   const it = await asking(page, "question");
-  await expect(card(page, it)).toContainText("asks a question");
+  await expect(card(page, it).getByRole("region", { name: "Claude Code asks a question" })).toBeVisible();
   await expect(card(page, it)).toContainText("Which database should the migration target?");
   // What the agent said above its dialog stays in the output, which the card sits under and never covers (#3184).
   await expect(page.locator(`[data-terminal="${it.address}"]`)).toContainText("I need to know which database to use");
@@ -84,14 +84,4 @@ test("multi-select: the checked boxes are toggled on the agent's screen, then su
   await row(page, it, "1").click();
   await expect.poll(it.keys, { timeout: 10_000 }).toEqual(["1", "3", "\u001B[C", "1"]);
   await expect(page.locator(`[data-terminal="${it.address}"]`)).toContainText("Lint, Unit tests", { timeout: 10_000 });
-});
-
-test("a question's cancel presses Esc and is recorded as a decline", async ({ page }) => {
-  const it = await asking(page, "question");
-  await card(page, it).locator("[data-cancel]").click();
-  await expect.poll(it.keys, { timeout: 10_000 }).toEqual(["\u001B"]);
-  // The key reaches the agent before the claim is settled as `sent`.
-  await expect
-    .poll(it.records, { timeout: 10_000 })
-    .toMatchObject([{ answer: "deny", choice: "Cancel", outcome: "sent" }]);
 });

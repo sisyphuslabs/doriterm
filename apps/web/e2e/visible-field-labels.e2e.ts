@@ -162,7 +162,7 @@ for (const width of [390, 1440] as const) {
         await page.goto("/");
         await agentRow(page, name, false).click({ timeout: 20_000 });
         const card = page.locator(`[data-approval="${agent.address}"]`);
-        await expect(card).toContainText("Claude Code", { timeout: 15_000 });
+        await expect(card.getByRole("region", { name: /^Claude Code / })).toBeVisible({ timeout: 15_000 });
         await card.locator('[data-option="4"]').click();
         const answer = card.getByRole("textbox", { name: "Type something." });
         await expectVisibleLabel(answer);

@@ -37,13 +37,7 @@ const STATES: readonly { readonly label: string; readonly state: State }[] = [
 
 const card = (state: State) => (
   <div className="flex flex-col items-center px-2 pb-2">
-    <WaitingKeysCard
-      agent="Claude Code"
-      keys={KEYS}
-      onPress={() => undefined}
-      className="w-full max-w-2xl"
-      {...state}
-    />
+    <WaitingKeysCard keys={KEYS} onPress={() => undefined} className="w-full max-w-2xl" {...state} />
   </div>
 );
 

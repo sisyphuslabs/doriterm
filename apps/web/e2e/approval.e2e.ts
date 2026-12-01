@@ -34,7 +34,7 @@ const cancel = (page: Page) => banner(page).locator("[data-cancel]");
 async function openAsking(page: Page): Promise<void> {
   await expect(agentRow(page, name, false)).toBeVisible({ timeout: 20_000 });
   await agentRow(page, name, false).click();
-  await expect(banner(page)).toContainText("Claude Code", { timeout: 15_000 });
+  await expect(banner(page).getByRole("region", { name: /^Claude Code / })).toBeVisible({ timeout: 15_000 });
   await expect(banner(page)).toContainText("touch probe-a.txt");
   await expect(yes(page)).toBeEnabled();
   await expect(yes(page)).toHaveText(/Yes$/);
@@ -57,16 +57,18 @@ test("Yes presses the agent's own key once, and the card goes as the agent moves
   await expect(banner(page)).toHaveCount(0, { timeout: 10_000 });
 });
 
-test("Cancel presses Esc, for an agent that starts asking while the page is open", async ({ page }) => {
+test("the agent's own No row declines, for an agent that starts asking while the page is open", async ({ page }) => {
   // Known only from events, this terminal has no status_ms on the page (hc's status event carries none).
   await page.goto("/");
   await expect(page.getByRole("contentinfo")).toContainText(/\d+ terminals?/, { timeout: 20_000 });
   ask();
   await openAsking(page);
-  await cancel(page).click();
+  // Mockup P4 has no Cancel button: the dialog's own No row is the decline (#3269).
+  await expect(cancel(page)).toHaveCount(0);
+  await banner(page).locator('[data-option="4"]').click();
   await expect(banner(page)).toHaveCount(0, { timeout: 10_000 });
-  await expect.poll(agent.keys, { timeout: 10_000 }).toEqual(["\u001B"]);
-  expect(agent.records()).toMatchObject([{ answer: "deny", choice: "Cancel", outcome: "sent" }]);
+  await expect.poll(agent.keys, { timeout: 10_000 }).toEqual(["4"]);
+  expect(agent.records()).toMatchObject([{ answer: "deny", outcome: "sent" }]);
 });
 
 test("stale: answered in the terminal before the status caught up, so the banner sends nothing", async ({ page }) => {

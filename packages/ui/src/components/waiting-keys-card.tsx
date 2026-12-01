@@ -13,8 +13,6 @@ export interface WaitingKey {
 }
 
 export interface WaitingKeysCardProps {
-  /** The terminal's own name, as its pane and tab show it. */
-  readonly agent: string;
   /** The line the agent asks on, as its screen shows it; none when nothing there reads as one. */
   readonly prompt: string | undefined;
   readonly keys: readonly WaitingKey[];
@@ -28,11 +26,10 @@ export interface WaitingKeysCardProps {
 
 /**
  * A waiting agent with no dialog a card can be drawn for (#1527), as mockup P4 draws the answer card (#3269): the Needs
- * you badge, the agent's own prompt line, and one button per key, the first the default answer. A tap answers at once
+ * you badge, the title, the agent's own prompt line in the command box, and one button per key, the first the default answer. A tap answers at once
  * and says so on the key until the agent moves on; the card then goes.
  */
 export function WaitingKeysCard({
-  agent,
   prompt,
   keys,
   pressed,
@@ -49,21 +46,12 @@ export function WaitingKeysCard({
       aria-label="Answer the waiting agent"
       className={cn(answerFrame, "border-status-blocked", className)}
     >
-      <div className="flex items-center gap-2">
-        <Badge tone="blocked">
-          <StatusIndicator status="blocked" decorative className="-ml-0.5" />
-          Needs you
-        </Badge>
-        <p
-          title={`${agent} is waiting for input`}
-          className="m-0 min-w-0 flex-1 truncate text-xs text-muted-foreground"
-        >
-          {agent} is waiting for input
-        </p>
-      </div>
-      {prompt === undefined ? (
-        <p className="m-0 text-base font-semibold text-foreground">Waiting for input</p>
-      ) : (
+      <Badge tone="blocked" className="self-start">
+        <StatusIndicator status="blocked" decorative className="-ml-0.5" />
+        Needs you
+      </Badge>
+      <p className="m-0 text-base font-semibold text-pretty text-foreground">Waiting for input</p>
+      {prompt === undefined ? null : (
         <pre data-waiting-prompt className={answerBlock}>
           {prompt}
         </pre>
