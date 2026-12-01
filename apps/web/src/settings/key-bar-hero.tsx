@@ -1,4 +1,5 @@
-import { ExtraKeysBar } from "@doriface/ui";
+import { ExtraKeysBar, IconButton } from "@doriface/ui";
+import { Mic } from "lucide-react";
 import { useState } from "react";
 import { activeEntries, specialEntries } from "../keybar/entries.ts";
 import { toExtra } from "../keybar/render.tsx";
@@ -25,6 +26,7 @@ export function KeyBarHero({ settings, host }: KeyBarHeroProps) {
         keys={specialEntries(settings, host).map(toExtra)}
         packKeys={activeEntries(settings).map(toExtra)}
         latched={latched}
+        mic={<IconButton label="Dictate" icon={<Mic />} size="md" />}
         onKey={(id) => {
           if (MODIFIERS.has(id)) setLatched((current) => toggle(current, id));
         }}

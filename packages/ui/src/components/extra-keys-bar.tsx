@@ -45,6 +45,8 @@ export interface ExtraKeysBarProps {
   readonly onInputBox?: () => void;
   readonly ref?: Ref<HTMLDivElement>;
   readonly onHideKeyboard?: () => void;
+  /** The mic, pinned just before the keyboard's button: dictation starts from the bar's end (mockup P8). */
+  readonly mic?: ReactNode;
   /** The hide button's name: Hide keyboard by default; Hide keys where the bar shows without a soft keyboard. */
   readonly hideLabel?: string;
   /**
@@ -197,6 +199,7 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
               <SquarePen />
             </button>
           )}
+          {props.mic}
           <button
             type="button"
             aria-label={keyboardDown ? "Show keyboard" : (props.hideLabel ?? "Hide keyboard")}

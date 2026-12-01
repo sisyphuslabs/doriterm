@@ -68,7 +68,7 @@ export function KeyboardSection() {
           </Button>
         </div>
         <p className="max-w-measure px-(--settings-caption-inset) text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
-          The bar, as the terminal draws it. Swipe it sideways; the keyboard button stays at the end.
+          The bar, as the terminal draws it. Swipe it sideways; the mic and keyboard stay at the end.
         </p>
       </div>
       {error === null ? null : (
