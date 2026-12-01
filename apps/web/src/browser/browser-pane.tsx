@@ -1,8 +1,9 @@
-import { Button, EmptyState, IconButton, Input } from "@doriface/ui";
-import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, X } from "lucide-react";
+import { Button, EmptyState, IconButton, cn, inputClass } from "@doriface/ui";
+import { ChevronLeft, ChevronRight, Globe, RotateCw, Unplug, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
-import { addressToUrl, desktopBrowser, type PageState } from "./browser-bridge.ts";
+import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
+import { browserRoute, paneBody } from "./browser-route.ts";
 
 /** A dialog, menu or popover open over the page: a native view would draw over it, so the view steps aside. */
 const overlayOpen = (): boolean =>
@@ -50,87 +51,113 @@ function useViewOverBox(id: string, url: string, shown: boolean): RefObject<HTML
 }
 
 /**
- * A web page as a pane (#3091). In the desktop app the page runs in a view of its own session laid over the pane; a
- * browser tab cannot show another site inside the app, so there the pane offers to open it in a new tab (design,
- * screen 3). `onNavigated` keeps the address in the pane's props, so the layout reopens it where it was.
+ * A web page as a pane (#3091, design screen 3). In the desktop app the page runs in a view of its own session laid
+ * over the pane; a browser tab cannot show another site inside the app, so there the pane offers a new tab. `via` is
+ * the machine whose localhost the page is: the address bar says so, and that page is never loaded from this computer
+ * under its name (browser-route.ts). `onNavigated` keeps the address in the props.
  */
 export function BrowserPane({
   id,
   url,
+  via,
   shown,
   onNavigated,
   onClose,
 }: {
   readonly id: string;
   readonly url: string;
+  readonly via: string | null;
   readonly shown: boolean;
   readonly onNavigated: (url: string) => void;
   readonly onClose: () => void;
 }) {
   const browser = useMemo(() => desktopBrowser(), []);
   const [page, setPage] = useState<PageState | null>(null);
-  const [typed, setTyped] = useState(url);
-  const box = useViewOverBox(id, url, shown);
+  const [typed, setTyped] = useState(() => shownAddress(url));
+  const current = page?.url ?? url;
+  const route = browserRoute(current, via);
+  const body = paneBody(current, via, browser !== null);
+  const loads = browser !== null && body.kind === "page";
+  const box = useViewOverBox(id, url, shown && loads);
   useEffect(() => {
     if (browser === null) return undefined;
     return browser.onState((state) => {
       if (state.id !== id) return;
       setPage(state);
-      setTyped(state.url);
+      setTyped(shownAddress(state.url));
       if (!state.loading) onNavigated(state.url);
     });
   }, [browser, id, onNavigated]);
   useEffect(() => () => void browser?.close(id), [browser, id]);
-  const current = page?.url ?? url;
   const go = (event: FormEvent): void => {
     event.preventDefault();
     const next = addressToUrl(typed);
-    if (next !== null && browser !== null) void browser.command(id, { kind: "navigate", url: next });
-    else if (next !== null) onNavigated(next);
+    if (next === null) return;
+    if (loads && browserRoute(next, via).kind === "direct") void browser.command(id, { kind: "navigate", url: next });
+    else onNavigated(next);
   };
+  const loading = page?.loading === true;
   return (
     <section
-      aria-label={`${page?.title || current} browser`}
+      aria-label={`${page?.title || shownAddress(current)} browser`}
       data-slot="browser"
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
     >
-      <form onSubmit={go} className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-2">
+      <form onSubmit={go} className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
         <IconButton
           label="Back"
-          icon={<ArrowLeft />}
-          disabled={page?.canGoBack !== true}
+          icon={<ChevronLeft />}
+          disabled={!loads || page?.canGoBack !== true}
           onClick={() => void browser?.command(id, { kind: "back" })}
         />
         <IconButton
           label="Forward"
-          icon={<ArrowRight />}
-          disabled={page?.canGoForward !== true}
+          icon={<ChevronRight />}
+          disabled={!loads || page?.canGoForward !== true}
           onClick={() => void browser?.command(id, { kind: "forward" })}
         />
         <IconButton
-          label="Reload"
-          icon={<RotateCw />}
-          disabled={browser === null}
-          onClick={() => void browser?.command(id, { kind: "reload" })}
+          label={loading ? "Stop" : "Reload"}
+          icon={loading ? <X /> : <RotateCw />}
+          disabled={!loads}
+          onClick={() => void browser?.command(id, { kind: loading ? "stop" : "reload" })}
         />
-        <Input
-          aria-label="Address"
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-          className="h-(--control-sm) min-w-0 flex-1 font-mono text-sm"
-        />
-        <IconButton
-          label={browser === null ? "Open in new tab" : "Open in system browser"}
-          icon={<ExternalLink />}
-          onClick={() => openTerminalLink(current)}
-        />
-        <IconButton label="Close browser" icon={<X />} onClick={onClose} />
+        <label
+          data-slot="browser-address"
+          className={cn(
+            inputClass,
+            "ml-1 flex h-(--control-sm) flex-1 cursor-text items-center gap-2 px-2.5 text-sm has-focus-visible:border-ring",
+          )}
+        >
+          <input
+            aria-label="Address"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            spellCheck={false}
+            className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
+          />
+          {route.kind === "remote-loopback" ? (
+            <span className="shrink-0 text-xs text-muted-foreground">via {route.machine}</span>
+          ) : null}
+        </label>
+        <IconButton label="Close browser" icon={<X />} onClick={onClose} className="ml-1" />
       </form>
-      {browser === null ? (
+      {body.kind === "needs-forward" ? (
+        <EmptyState
+          icon={<Unplug aria-hidden />}
+          title="Needs a newer core"
+          description={`Showing ${body.machine}'s localhost:${body.port} here needs herdr-core with port forwarding on ${body.machine}.`}
+          actions={
+            <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
+              Copy address
+            </Button>
+          }
+        />
+      ) : body.kind === "new-tab" ? (
         <EmptyState
           icon={<Globe aria-hidden />}
           title="Pages open inside Doriterm in the desktop app"
-          description={`${current} opens in a new tab here.`}
+          description={`${shownAddress(current)} opens in a new tab here.`}
           actions={
             <Button variant="primary" onClick={() => openTerminalLink(current)}>
               Open in new tab
@@ -138,7 +165,7 @@ export function BrowserPane({
           }
         />
       ) : (
-        <div ref={box} data-slot="browser-view" className="min-h-0 flex-1 bg-white" />
+        <div ref={box} data-slot="browser-view" className="min-h-0 flex-1 bg-card" />
       )}
     </section>
   );

@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+## v0.1.32 - 2026-12-01
+
+### Terminal
+
+- A terminal whose stream ends while its first screen is still arriving is drawn as it stands instead of staying on
+  its old screen. (#3172)
+- On Windows, a terminal opens with its prompt and history again instead of a blank pane with only a cursor: the first
+  screen a Windows host sends now ends where the view expects it to. (#3192)
+
+### Workspace
+
+- The Devices hub reads like the design: each machine says its system, architecture and how it is reached, a connected one its load,
+  and every row has one Open action; a paired phone or browser shows what it runs in, what it may do and whether it is on now.
+  (#3133)
+- A pane whose machine cannot be reached says its terminals are still running there, when it was last in
+  contact, and offers Reconnect and Open Devices; it never reads as if the work were gone.
+
+### Joining a mesh
+
+- A browser join no longer ends in "Not joined: The operation failed for an operation-specific reason" when Safari's
+  engine refuses a new key once: the key is made again. (#3174)
+
+### Phone
+
+- The approval card for a waiting agent sits under the terminal output and above the key bar, as in the phone mockup,
+  and neither it nor the "Waiting for input" strip resizes the terminal as it appears or goes, so the agent does not
+  redraw under the answer. (#3165)
+- In the installed iPhone app the key bar sits right on the keyboard again, with no empty band between the terminal, the bar
+  and the keyboard: the home-indicator space is kept only while the keyboard is down. (#3139)
+
+### Files
+
+- Doriterm can list a folder and its git change marks on any machine, the base of the Files inspector. (#3123)
+- A file opened from Files shows its path from the space folder, a Modified chip when it has
+  changes and Read-only with its machine in the viewer header, with line numbers beside the text.
+
+### Web
+
+- The answer card for a waiting agent looks like the phone mockup: a Needs you badge, the agent's question as its title,
+  the command, and the agent's own options as numbered rows. It grows before it scrolls, so a few short options all show
+  at once on a phone. (#3184)
+- On an iPad and on a desktop, too, the card and the "Waiting for input" strip sit under the terminal output instead of
+  over it, and neither resizes the terminal as it appears or goes. (#3184)
+
 ## v0.1.31 - 2026-12-01
 
 ### Terminal

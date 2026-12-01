@@ -1,9 +1,14 @@
-import { EmptyState, cn } from "@doriface/ui";
-import { Unplug } from "lucide-react";
+import { Button, EmptyState, cn } from "@doriface/ui";
+import { Unplug, WifiOff } from "lucide-react";
+import { use, useSyncExternalStore } from "react";
+import { runAction } from "../keys/dispatcher.ts";
+import { NO_TERMINALS } from "../roster/terminals-state.ts";
 import { machineCause } from "./machine-cause.ts";
+import { lastContact, stillRunning, stillRunningDetail } from "./machine-offline-copy.ts";
 import { offlineReason } from "./machine-state.ts";
 import { RemoveMachineButton, removable } from "./remove-machine.tsx";
 import { RetryButton } from "./retry-button.tsx";
+import { LiveTerminalsContext } from "./use-shown.ts";
 import { useMachinesContext } from "./use-machines.ts";
 
 export interface MachineOfflineProps {
@@ -11,23 +16,37 @@ export interface MachineOfflineProps {
   readonly className?: string;
 }
 
+const nothing = (): (() => void) => () => undefined;
+
 /**
- * Shown instead of a terminal whose machine cannot be reached: why, in plain words, a way to dial it now and, for a
- * machine added by hand, a way to remove it (#2456).
+ * Shown instead of a terminal whose machine cannot be reached. A machine simply out of reach says its terminals still
+ * run there and offers Reconnect and Devices; a refusal with a known cause says that cause in plain words instead.
+ * A machine added by hand can be removed from here (#2456).
  */
 export function MachineOffline({ machine, className }: MachineOfflineProps) {
   const { views, retry, remove } = useMachinesContext();
+  const live = use(LiveTerminalsContext);
+  const read = (): number | undefined => stillRunning(live?.state ?? NO_TERMINALS, machine);
+  const running = useSyncExternalStore(live?.subscribe ?? nothing, read, read);
   const view = views.find((entry) => entry.name === machine);
   const cause = view === undefined ? undefined : machineCause(view);
+  const unexplained = cause === undefined || cause.unexplained === true;
+  const since = view?.since_ms;
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col justify-center bg-card", className)}>
       <EmptyState
-        icon={<Unplug aria-hidden />}
+        icon={unexplained ? <WifiOff aria-hidden /> : <Unplug aria-hidden />}
         title={cause?.title ?? offlineReason(machine)}
-        description={cause?.detail ?? `${machine} can't be reached right now.`}
+        description={unexplained ? stillRunningDetail(running) : cause.detail}
+        note={typeof since === "number" ? lastContact(since, Date.now()) : undefined}
         actions={
           <>
-            <RetryButton onRetry={() => retry(machine)} />
+            {cause?.retryless === true ? null : (
+              <RetryButton variant="primary" label="Reconnect" onRetry={() => retry(machine)} />
+            )}
+            <Button variant="ghost" onClick={() => void runAction("app.devices")}>
+              Open Devices
+            </Button>
             {removable(view) ? <RemoveMachineButton name={machine} onRemove={remove} /> : null}
           </>
         }

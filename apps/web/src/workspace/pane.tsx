@@ -126,6 +126,23 @@ export function Pane(props: PaneProps) {
   const away = useMachineLine(connection, terminal.address, shown && terminal.offline !== true);
   // A machine line that is back within a second never says it was away; one that says so says it for half a second at least (#2768).
   const awayShown = useShownAfter(away !== null && terminal.offline !== true);
+  // A restarted program (a kept terminal's loss) has a new pid: its view attaches to it afresh.
+  const view = (below: ReactNode) => (
+    <TerminalView
+      key={terminal.pid ?? undefined}
+      connection={connection}
+      address={terminal.address}
+      pid={terminal.pid ?? null}
+      live={terminal.state === "live"}
+      focused={focused}
+      claimed={claimed}
+      label={`${title} output`}
+      onEnd={onEnd}
+      onEnded={() => onEnded(terminal.address, terminal.pid ?? null)}
+      onPort={onPort}
+      below={below}
+    />
+  );
   return (
     <section
       aria-label={`${title} terminal`}
@@ -172,31 +189,19 @@ export function Pane(props: PaneProps) {
           <SessionMenuItems address={terminal.address} />
         </ContextMenu>
       ) : null}
-      {/* The terminal's own box: the approval banner pins to its top, under a split pane's header, never over it. */}
+      {/* The terminal's own box: the answer to a waiting agent sits under its output, inside it (#3184). */}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <RegionBoundary
           region={`pane:${terminal.address}`}
           title="This terminal could not be drawn"
           detail="The program keeps running on the host."
         >
-          {terminal.offline === true ? null : <ApprovalOverlay connection={connection} terminal={terminal} />}
           {terminal.offline === true && machine !== undefined ? (
             <MachineOffline machine={machine} />
+          ) : terminal.offline === true ? (
+            view(null)
           ) : (
-            // A restarted program (a kept terminal's loss) has a new pid: its view attaches to it afresh.
-            <TerminalView
-              key={terminal.pid ?? undefined}
-              connection={connection}
-              address={terminal.address}
-              pid={terminal.pid ?? null}
-              live={terminal.state === "live"}
-              focused={focused}
-              claimed={claimed}
-              label={`${title} output`}
-              onEnd={onEnd}
-              onEnded={() => onEnded(terminal.address, terminal.pid ?? null)}
-              onPort={onPort}
-            />
+            <ApprovalOverlay connection={connection} terminal={terminal} output={view} />
           )}
         </RegionBoundary>
       </div>

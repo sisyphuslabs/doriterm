@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { endAgent } from "./agents.ts";
@@ -15,6 +15,8 @@ export interface AskingAgent {
   readonly records: () => readonly Record<string, unknown>[];
   /** A person pressing `keys` in the terminal itself, past doriface. */
   readonly typeInTerminal: (...keys: string[]) => void;
+  /** Makes an agent started `later` ask now, without input into its terminal. */
+  readonly ask: () => void;
   /** Ends the agent, removes its terminal and its approval document, and deletes its key log. */
   readonly end: () => void;
 }
@@ -22,7 +24,8 @@ export interface AskingAgent {
 /** Starts the fake Claude Code prompt (its permission dialog by default) on the e2e host's core, in its own space. */
 export function startAskingAgent(
   name: string,
-  scenario: "permission" | "question" | "steps" | "multi" = "permission",
+  scenario: "permission" | "question" | "steps" | "multi" | "codex" | "keys" = "permission",
+  when: "now" | "later" = "now",
 ): AskingAgent {
   const dir = mkdtempSync(join(tmpdir(), "df-approval-"));
   const log = join(dir, "keys.log");
@@ -38,6 +41,7 @@ export function startAskingAgent(
     AGENT,
     log,
     scenario,
+    ...(when === "later" ? ["later"] : []),
   ]);
   const started: unknown = JSON.parse(out);
   if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
@@ -59,6 +63,7 @@ export function startAskingAgent(
       return Array.isArray(records) ? records : [];
     },
     typeInTerminal: (...keys) => void hcOn("host", ["keys", address, ...keys]),
+    ask: () => writeFileSync(`${log}.go`, ""),
     end: () => {
       endAgent("host", address);
       setCoreDoc(doc, null);
