@@ -29,7 +29,7 @@ function PlaceTitle({ path, place }: { readonly path: string; readonly place: Vi
         </Badge>
       )}
       <span className="min-w-0 flex-1" />
-      <span data-slot="viewer-meta" className="shrink-0 truncate text-xs text-muted-foreground">
+      <span data-slot="viewer-meta" className="min-w-0 shrink truncate text-xs text-muted-foreground">
         {place.on === null ? "Read-only" : `Read-only · ${place.on}`}
       </span>
     </>

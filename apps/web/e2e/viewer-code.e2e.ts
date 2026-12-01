@@ -234,6 +234,18 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
   await viewer.getByRole("button", { name: "Split" }).click();
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("# Release notes");
   await expect(preview.getByRole("heading", { level: 1, name: "Release notes" })).toBeVisible();
+  const header = viewer.locator('[data-slot="viewer-header"]');
+  const edge = await header.evaluate((element) => element.getBoundingClientRect().right);
+  const controls = ["Preview", "Wrap lines", "Copy file"];
+  const boxes = await Promise.all(
+    controls.map((name) => viewer.getByRole("button", { name, exact: true }).boundingBox()),
+  );
+  boxes.forEach((box, at) =>
+    expect(
+      box === null ? Number.POSITIVE_INFINITY : box.x + box.width,
+      `${controls[at]} inside the header`,
+    ).toBeLessThanOrEqual(edge),
+  );
   await page.screenshot({ path: info.outputPath("viewer-markdown-split-1440.png") });
   await viewer.getByRole("button", { name: "Source" }).click();
   await expect(viewer.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "true");
