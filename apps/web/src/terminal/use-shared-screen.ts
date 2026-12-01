@@ -26,6 +26,7 @@ export function useSharedScreen(address: string, wt: WTerm | null, pacer: Output
     if (wt === null) return undefined;
     return shareScreen(address, {
       text: () => screenText(wt),
+      cursorRow: () => wt.bridge?.getCursor().row,
       idle: (signal) => idleOf(pacer, signal),
       onWritten: (listener) => pacer.onWrite(listener),
     });

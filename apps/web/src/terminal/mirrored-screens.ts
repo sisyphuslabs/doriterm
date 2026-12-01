@@ -5,6 +5,8 @@
 export interface MirroredScreen {
   /** One line per row, as screenText reads the page's grid. */
   readonly text: () => string;
+  /** The cursor's row on that screen, once the grid is up. */
+  readonly cursorRow: () => number | undefined;
   /** Resolves once output this page has already received is written to the grid (at once when none waits). */
   readonly idle: (signal?: AbortSignal) => Promise<void>;
   /** Runs `listener` after each batch of output is written; returns how to stop. */

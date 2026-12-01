@@ -1,6 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { ApprovalBanner, approvalAnnouncement } from "@doriface/ui";
 import { type ReactNode, useEffect, useState } from "react";
+import { terminalTitle } from "../workspace/display-name.ts";
 import type { Session } from "../workspace/model.ts";
 import { canOpenFile, FileView } from "./file-view.tsx";
 import { useApproval } from "./use-approval.ts";
@@ -45,7 +46,7 @@ export function ApprovalOverlay({
       <>
         {keys ? (
           <div className={BELOW}>
-            <WaitingKeysStrip connection={connection} address={terminal.address} />
+            <WaitingKeysStrip connection={connection} address={terminal.address} agent={terminalTitle(terminal)} />
           </div>
         ) : null}
         {approval === undefined ? null : (

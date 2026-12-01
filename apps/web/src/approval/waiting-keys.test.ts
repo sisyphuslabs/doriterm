@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Terminal } from "@doriface/protocol";
-import { latestPress, waitsOnKeys } from "./waiting-keys.ts";
+import { latestPress, promptLine, waitsOnKeys } from "./waiting-keys.ts";
 
 type Status = NonNullable<Terminal["status"]>;
 
@@ -35,6 +35,25 @@ describe("the keys a waiting agent is answered with (#1527)", () => {
         "none",
       ),
     ).toBe(false);
+  });
+});
+
+describe("the line a waiting agent asks on, as its card shows it (#3269)", () => {
+  const screen = ["$ bun run deploy", "✓ tests    passed", "Continue? [Y/n] ", "", ""].join("\n");
+
+  test("the cursor's row, trimmed", () => {
+    expect(promptLine(screen, 2)).toBe("Continue? [Y/n]");
+  });
+
+  test("the nearest words just above a cursor on a blank row", () => {
+    expect(promptLine(screen, 3)).toBe("Continue? [Y/n]");
+    expect(promptLine(screen, 4)).toBe("Continue? [Y/n]");
+  });
+
+  test("none with no cursor, blank rows all the way up the reach, or a line too long to be a question", () => {
+    expect(promptLine(screen, undefined)).toBeUndefined();
+    expect(promptLine(["Continue?", "", "", "", ""].join("\n"), 4)).toBeUndefined();
+    expect(promptLine("x".repeat(200), 0)).toBeUndefined();
   });
 });
 

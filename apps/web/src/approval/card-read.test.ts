@@ -16,6 +16,7 @@ function mirror(text: string) {
   const written = new Set<() => void>();
   const screen: MirroredScreen = {
     text: () => shown,
+    cursorRow: () => undefined,
     idle: () => held?.promise ?? Promise.resolve(),
     onWritten: (listener) => {
       written.add(listener);

@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import { ApprovalScreen } from "./screens/approval.tsx";
+import { WaitingKeysScreen } from "./screens/waiting-keys.tsx";
 import { ConceptKeyboardScreen } from "./screens/concept-keyboard.tsx";
 import { McpAgentsScreen } from "./screens/mcp-agents.tsx";
 import { McpAttachScreen } from "./screens/mcp-attach.tsx";
@@ -37,6 +38,7 @@ export const ROUTES = [
   { id: "sidebar-recompose", title: "Sidebar recompose (#206)", render: SidebarRecomposeScreen },
   { id: "states", title: "Empty, offline and error states", render: StatesScreen },
   { id: "approval", title: "Permission banner", render: ApprovalScreen },
+  { id: "waiting-keys", title: "Waiting for input", render: WaitingKeysScreen },
   { id: "mcp-agents", title: "MCP clients: Settings", render: McpAgentsScreen },
   { id: "mcp-attach", title: "MCP clients: connect", render: McpAttachScreen },
   { id: "voice", title: "Voice input", render: VoiceScreen },
