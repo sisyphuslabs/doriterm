@@ -107,6 +107,18 @@ export interface ThisComputerDeps {
 /** The offer requests this page wrote: an invite one of them opened may be replaced by the next attempt. */
 const ownRequests = new Set<string>();
 
+/**
+ * Waits until this computer's host is in a mesh and up on its relay, as its own mesh status says. The join reaches the
+ * host only through that relay, so nothing is dialled before: until then the app talks to its host over loopback alone.
+ */
+const hostOnRelay = (calls: DocCalls): Promise<true> =>
+  calls.until(
+    [MESH_STATUS_DOC],
+    async () => (parseMeshStatus((await calls.get(MESH_STATUS_DOC)).value)?.uplink?.state === "up" ? true : undefined),
+    APPROVE_MS,
+    "This computer's host is not in a mesh on the relay yet.",
+  );
+
 async function ownInvite(calls: DocCalls, now: () => number): Promise<PairingOffer> {
   const held = parseMeshOfferDoc((await calls.get(MESH_OFFER_DOC)).value);
   if (held !== undefined && "link" in held && held.expiresAt > now() && !ownRequests.has(held.request)) {
@@ -233,6 +245,7 @@ export function thisComputerTalk(
   const { calls, refresh, adopt, join = joinWithInvite, now = Date.now } = deps;
   return async (member, context) => {
     if (context.bundle.snapshot().phase === "empty") {
+      await hostOnRelay(calls);
       const offer = await ownInvite(calls, now);
       try {
         await join(offer, context, (code, nonce) => approveOwnJoin(calls, ownJoinOf(context, code, nonce)));
