@@ -5,15 +5,12 @@ const refused = (name: string): DOMException => new DOMException("The operation 
 
 describe("generateKeyPair", () => {
   test("a key the engine refuses with OperationError is generated again (#3163)", async () => {
-    const real = crypto.subtle.generateKey.bind(crypto.subtle);
-    let calls = 0;
-    const generate = spyOn(crypto.subtle, "generateKey").mockImplementation((...args) => {
-      calls += 1;
-      return calls < 3 ? Promise.reject(refused("OperationError")) : Reflect.apply(real, crypto.subtle, args);
-    });
+    const generate = spyOn(crypto.subtle, "generateKey")
+      .mockRejectedValueOnce(refused("OperationError"))
+      .mockRejectedValueOnce(refused("OperationError"));
     try {
       const pair = await generateKeyPair(crypto.subtle, { name: "Ed25519" }, ["sign", "verify"]);
-      expect(calls).toBe(3);
+      expect(generate).toHaveBeenCalledTimes(3);
       expect(pair.privateKey.extractable).toBe(false);
       expect(pair.privateKey.algorithm.name).toBe("Ed25519");
     } finally {

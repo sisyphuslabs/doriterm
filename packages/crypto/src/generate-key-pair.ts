@@ -1,5 +1,8 @@
 const ATTEMPTS = 3;
 
+type Curve = "Ed25519" | "X25519";
+type CurveUsage = "sign" | "verify" | "deriveBits";
+
 /**
  * Generates a key pair whose private half is non-extractable. WebKit's WebCrypto now and then refuses a fresh Ed25519
  * or X25519 key with OperationError (measured in Playwright's WebKit on Linux: 4 of 400 Ed25519 and 1 of 400 X25519 keys, while
@@ -9,8 +12,8 @@ const ATTEMPTS = 3;
  */
 export async function generateKeyPair(
   subtle: SubtleCrypto,
-  algorithm: AlgorithmIdentifier,
-  usages: readonly KeyUsage[],
+  algorithm: Curve | { readonly name: Curve },
+  usages: readonly CurveUsage[],
 ): Promise<CryptoKeyPair> {
   for (let attempt = 1; ; attempt += 1) {
     try {

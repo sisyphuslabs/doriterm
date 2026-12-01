@@ -24,13 +24,9 @@ describe("readOrCreateCardKey", () => {
   });
 
   test("a key WebKit refuses once with OperationError is generated again, not a failed join (#3163)", async () => {
-    const real = crypto.subtle.generateKey.bind(crypto.subtle);
-    let refused = false;
-    const generate = spyOn(crypto.subtle, "generateKey").mockImplementation((...args) => {
-      if (refused) return Reflect.apply(real, crypto.subtle, args);
-      refused = true;
-      return Promise.reject(new DOMException("The operation failed for an operation-specific reason", "OperationError"));
-    });
+    const generate = spyOn(crypto.subtle, "generateKey").mockRejectedValueOnce(
+      new DOMException("The operation failed for an operation-specific reason", "OperationError"),
+    );
     try {
       const key = await readOrCreateCardKey(memoryStore(), crypto.subtle);
       const message = new TextEncoder().encode("client card");
