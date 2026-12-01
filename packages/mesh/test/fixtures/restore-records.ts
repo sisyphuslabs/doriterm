@@ -77,7 +77,10 @@ interface ReadmitFixture {
   readonly oldApproval?: TestKey;
   readonly attended?: boolean;
   readonly signedMesh?: string;
+  /** Fields changed after signing: the signatures no longer cover them. */
   readonly subject?: Partial<RequestBody>;
+  /** Fields changed before signing: a well-signed request with these values. */
+  readonly fields?: Partial<RequestBody>;
 }
 
 export function readmitFixture(options: ReadmitFixture = {}): Signed {
@@ -90,8 +93,9 @@ export function readmitFixture(options: ReadmitFixture = {}): Signed {
     attended = false,
     signedMesh = MESH,
     subject,
+    fields,
   } = options;
-  const body = requestBody(fresh);
+  const body = { ...requestBody(fresh), ...fields };
   const request = JSON.stringify([signedMesh, body.old, body.signPub, body.noise, body.name, body.nonce, body.at]);
   const prev = from.at(-1);
   if (prev === undefined) throw new Error("fixture has no heads");

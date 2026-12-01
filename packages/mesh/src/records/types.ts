@@ -47,7 +47,9 @@ export interface NameSubject {
   readonly signPub: string;
   readonly name: string;
 }
-export type Subject = CardSubject | RevokeSubject | NameSubject | ReadmitSubject;
+/** What a version 2 record can carry; a readmit subject exists only in a version 3 `readmit` record. */
+export type LegacySubject = CardSubject | RevokeSubject | NameSubject;
+export type Subject = LegacySubject | ReadmitSubject;
 
 interface RecordHeader {
   /** The meshId, or "-" only in the found record. */
@@ -63,7 +65,7 @@ export const READMIT_RECORD_VERSION = 3;
 
 export type RecordBody = RecordHeader &
   (
-    | { readonly v: 2; readonly type: Exclude<RecordType, "readmit">; readonly subject?: Subject }
+    | { readonly v: 2; readonly type: Exclude<RecordType, "readmit">; readonly subject?: LegacySubject }
     | { readonly v: typeof READMIT_RECORD_VERSION; readonly type: "readmit"; readonly subject: ReadmitSubject }
   );
 

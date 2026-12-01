@@ -1,8 +1,14 @@
 import { expect, test } from "bun:test";
-import { mergeAtDoor, door, hashOf, viewOf, signRecord } from "../src/index.ts";
-import { A, B, MESH, noise } from "./fixtures/door-set.ts";
+import { mergeAtDoor, door, hashOf, viewOf, signRecord, type Signed } from "../src/index.ts";
+import { A, B, MESH, noise, nonce } from "./fixtures/door-set.ts";
 import { CLONE, clientCard, FRESH, OLD, OTHER, readmitFixture, SOLE, WITH_OTHER } from "./fixtures/restore-records.ts";
 import { keyOf } from "./fixtures/signed.ts";
+
+function expectRefused(merged: ReturnType<typeof mergeAtDoor>, record: Signed): void {
+  expect(merged.refused.map((entry) => entry.record)).toEqual([record]);
+  expect(merged.added).not.toContain(record);
+  expect(merged.stored).not.toContain(record);
+}
 
 test("M10: two holders publishing the same replacement admit it once", () => {
   const one = readmitFixture();
@@ -23,9 +29,15 @@ test("M11: a descendant readmit cannot retroactively void the first", () => {
   const one = readmitFixture();
   const past = [...SOLE, one];
   const later = readmitFixture({ holder: A, fresh: CLONE, from: past });
+  // The door refuses it: after the first readmit its old client is no longer current.
   const merged = mergeAtDoor(SOLE, [], [later, one]);
-  expect([...viewOf(merged.stored).members]).toEqual([A.pub, B.pub, FRESH.pub]);
-  expect(viewOf(merged.stored).eff.has(hashOf(later))).toBe(false);
+  expect(merged.added).toEqual([one]);
+  expect(merged.refused).toEqual([{ record: later, reason: "invalid readmission" }]);
+  // The view holds on its own too, for a set that carries both (both records present, the first still effective).
+  const both = viewOf([...past, later]);
+  expect([...both.members]).toEqual([A.pub, B.pub, FRESH.pub]);
+  expect(both.eff.has(hashOf(one))).toBe(true);
+  expect(both.eff.has(hashOf(later))).toBe(false);
 });
 
 test("H7: distinct concurrent replacements remove the old client and admit neither successor", () => {
@@ -80,6 +92,7 @@ test("R2: another client in the past requires its approval, even without presenc
   const approved = readmitFixture({ from: WITH_OTHER, approval: OTHER });
   for (const refused of [noApproval, oldOnly]) {
     const merged = mergeAtDoor(WITH_OTHER, [], [refused]);
+    expectRefused(merged, refused);
     expect(viewOf(merged.stored).members.has(FRESH.pub)).toBe(false);
     expect(viewOf(merged.stored).members.has(OLD.pub)).toBe(true);
   }
@@ -100,10 +113,35 @@ test("R2: the old app's approval is verified and never stands in for another cli
 test("M14: attended replacement needs another current client, not the host or old client", () => {
   for (const approval of [A, OLD, keyOf("non-member")]) {
     const record = readmitFixture({ attended: true, from: WITH_OTHER, approval });
-    expect(viewOf(mergeAtDoor(WITH_OTHER, [], [record]).stored).members.has(OLD.pub)).toBe(true);
+    const merged = mergeAtDoor(WITH_OTHER, [], [record]);
+    expectRefused(merged, record);
+    expect(viewOf(merged.stored).members.has(OLD.pub)).toBe(true);
   }
   const record = readmitFixture({ attended: true, from: WITH_OTHER, approval: OTHER });
   expect(viewOf(mergeAtDoor(WITH_OTHER, [], [record]).stored).members.has(FRESH.pub)).toBe(true);
+});
+
+test("a readmit's card nonce is unique in the mesh, except for an identical replacement", () => {
+  const reused = readmitFixture({ fields: { nonce: nonce(3) } });
+  expect(door(reused, SOLE)).toMatchObject({ ok: false, reason: "card nonce reused" });
+  const one = readmitFixture();
+  const past = [...SOLE, one];
+  expect(door(readmitFixture({ holder: A }), past)).toEqual({ ok: true });
+  const parent = past.at(-1);
+  if (parent === undefined) throw new Error("fixture lost the readmit");
+  const admit = signRecord(
+    {
+      v: 2,
+      mesh: MESH,
+      by: B.pub,
+      n: 3,
+      type: "admit",
+      prev: [hashOf(parent)],
+      subject: { card: clientCard(CLONE, B.pub, 5) },
+    },
+    B.secret,
+  );
+  expect(door(admit, past)).toMatchObject({ ok: false, reason: "card nonce reused" });
 });
 
 test("C1: an approval cannot be used for a request with another new Noise key", () => {
