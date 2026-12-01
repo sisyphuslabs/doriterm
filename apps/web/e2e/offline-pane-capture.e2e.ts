@@ -55,7 +55,7 @@ for (const theme of THEMES) {
       await agentRow(page, name, true).click();
       await expect(terminal).toBeVisible({ timeout: 15_000 });
       switchTo("drop");
-      const offline = page.getByText(`${MACHINE_NAME} is unreachable`).filter({ visible: true }).first();
+      const offline = page.getByText(`${MACHINE_NAME} is offline`).filter({ visible: true }).first();
       await expect(offline).toBeVisible({ timeout: OFFLINE_BOUND_MS });
       const shootFrom = async (index: number): Promise<void> => {
         const size = SIZES[index];

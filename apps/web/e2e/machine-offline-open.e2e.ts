@@ -12,7 +12,6 @@ import {
   OFFLINE_TEST_TIMEOUT_MS,
 } from "./machine-switch.ts";
 
-const OFFLINE = `${MACHINE_NAME} is offline`;
 /** The offline pane's own title (mockup 08, #3195). */
 const UNREACHABLE = `${MACHINE_NAME} is unreachable`;
 
