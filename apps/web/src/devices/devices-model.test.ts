@@ -111,9 +111,16 @@ test("a machine reads as the mockup draws it: its host's system and architecture
   ]);
 });
 
+const routed = (target: string, via: boolean) =>
+  machineRows(
+    [entry("box", "connected")],
+    [view("box", "connected", { target, via, version: "" })],
+    new Map(),
+    NOW,
+    () => ({ v: 1, os: "linux" }),
+  )[0]?.subline;
+
 test("every route reads as a person says it: relay, ssh, or nothing for any other command", () => {
-  const routed = (target: string, via: boolean) =>
-    machineRows([entry("box", "connected")], [view("box", "connected", { target, via, version: "" })], new Map(), NOW, () => ({ v: 1, os: "linux" }))[0]?.subline;
   expect(routed("'/opt/doriface/bin/doriface-host' connect --mesh h", true)).toBe("Linux · via relay");
   expect(routed("", false)).toBe("Linux · via relay");
   expect(routed("me@gpu-1", false)).toBe("Linux · ssh");
