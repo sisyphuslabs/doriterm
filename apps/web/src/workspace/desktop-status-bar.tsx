@@ -108,7 +108,8 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
             </span>
           )}
           {loaded ? (
-            <span className="flex shrink-0 items-center gap-1">
+            // The live count as a value, whatever the line's words (a tablet's counts panes): what a reader of the bar checks.
+            <span data-terminal-count={live.length} className="flex shrink-0 items-center gap-1">
               <StatusBarItem>
                 {tablet === undefined
                   ? `${live.length} ${live.length === 1 ? "terminal" : "terminals"}`
