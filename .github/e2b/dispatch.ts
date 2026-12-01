@@ -76,8 +76,13 @@ type Serving = {
   readonly runId: string;
   readonly sha: string;
   readonly served: Map<number, Served>;
-  readonly others: Set<number>;
+  /** Jobs whose runner name was registered already, and when that was last seen. */
+  readonly others: Map<number, number>;
 };
+
+// A registration whose dispatcher died before it started the sandbox stays offline for ever; after this long a job
+// still queued behind one gets its registration removed and a runner of this dispatcher.
+const RECLAIM_MS = 120_000;
 
 async function main(): Promise<void> {
   const runIds = required("RUN_ID")
@@ -95,17 +100,30 @@ async function main(): Promise<void> {
   const tick = async (runId: string): Promise<boolean> => {
     const [run, jobs] = await Promise.all([gh.run(runId), gh.jobs(runId)]);
     // Jobs in `others` have a runner another dispatcher registered first (a run served by hand beside this one).
-    const state = open.get(runId) ?? { runId, sha: run.head_sha, served: new Map(), others: new Set() };
+    const state = open.get(runId) ?? { runId, sha: run.head_sha, served: new Map(), others: new Map() };
     open.set(runId, state);
     await Promise.all(
       jobs.map(async (job) => {
         const routed = routedJob(job.labels);
         if (routed === undefined || routed.runId !== runId) return;
         const known = state.served.get(job.id);
+        const since = state.others.get(job.id);
+        if (known === undefined && job.status === "queued" && since !== undefined) {
+          if (Date.now() - since < RECLAIM_MS) return;
+          const name = runnerName(routed, job.run_attempt);
+          const stale = (await gh.runners(groupId)).find((runner) => runner.name === name);
+          if (stale !== undefined && (stale.status === "online" || stale.busy)) {
+            state.others.set(job.id, Date.now());
+            return;
+          }
+          if (stale !== undefined) await gh.deleteRunner(stale.id);
+          state.others.delete(job.id);
+          console.log(`${routed.job}: the other dispatcher's runner never came online, serving it`);
+        }
         if (known === undefined && job.status === "queued" && !state.others.has(job.id)) {
           const sandboxId = await serve(job, routed, state.sha, groupId, gh);
           if (sandboxId === undefined) {
-            state.others.add(job.id);
+            state.others.set(job.id, Date.now());
             console.log(`${routed.job}: another dispatcher's runner serves it`);
             return;
           }
@@ -122,8 +140,9 @@ async function main(): Promise<void> {
 
   const close = async (runId: string): Promise<void> => {
     const served = open.get(runId)?.served ?? new Map<number, Served>();
-    open.delete(runId);
+    // The run leaves `open` only once its sweep succeeded; a sweep that fails is tried again on the next round.
     const swept = await sweepRun(gh, groupId, runId);
+    open.delete(runId);
     const end = Date.now();
     const seconds = [...served.values()].reduce((sum, s) => sum + ((s.endedAt ?? end) - s.startedAt) / 1000, 0);
     const summary = [

@@ -33,14 +33,16 @@ export type TokenSource = () => Promise<string>;
 
 export function appTokens(appId: string, privateKey: string): TokenSource {
   let current: { token: string; expiresAt: number } | undefined;
-  return async () => {
-    if (current !== undefined && current.expiresAt - Date.now() > REFRESH_MS) return current.token;
+  let minting: Promise<string> | undefined;
+  const mint = async (): Promise<string> => {
     const jwt = appJwt(appId, privateKey);
     const installation = await appCall<{ id: number }>(jwt, `/repos/${REPO}/installation`);
     const minted = await appCall<{ token: string; expires_at: string }>(
       jwt,
       `/app/installations/${installation.id}/access_tokens`,
-      // Only what the dispatcher and the sweep use, on this repository, whatever else the App is ever granted.
+      // Only the two permissions the dispatcher and the sweep use, whatever else the App is ever granted. `actions`
+      // is narrowed to this repository; the runner permission is an organization one and stays organization-wide
+      // (the runner group is what confines the runners to this repository's workflows).
       {
         repositories: [REPO.split("/")[1]],
         permissions: { actions: "write", organization_self_hosted_runners: "write" },
@@ -48,5 +50,13 @@ export function appTokens(appId: string, privateKey: string): TokenSource {
     );
     current = { token: minted.token, expiresAt: Date.parse(minted.expires_at) };
     return current.token;
+  };
+  return async () => {
+    if (current !== undefined && current.expiresAt - Date.now() > REFRESH_MS) return current.token;
+    // Callers that arrive while a token is being minted wait for that one.
+    minting ??= mint().finally(() => {
+      minting = undefined;
+    });
+    return minting;
   };
 }
