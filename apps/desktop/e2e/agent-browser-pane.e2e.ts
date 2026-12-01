@@ -200,25 +200,6 @@ test("an agent drives the browser pane it asked for, only that pane, until the p
       expect(await paneText(app, "/other", "document.title")).toBe("Other pane");
       await shoot("3-typed-and-clicked");
 
-      // A key the agent sends is the page's, never the app's (#3356): the app's close-pane chord sent over the agent's
-      // connection closes no pane, though the same chord from the person's keyboard would.
-      const panes = await page.locator("[data-pane-kind]").count();
-      await paneText(
-        app,
-        "/form",
-        "window.zzSeen = []; addEventListener('keydown', (e) => window.zzSeen.push(e.code), true); 1",
-      );
-      const close =
-        process.platform === "darwin"
-          ? { modifiers: 4 | 8, key: "w", code: "KeyW", windowsVirtualKeyCode: 87 }
-          : { modifiers: 2 | 8, key: "X", code: "KeyX", windowsVirtualKeyCode: 88 };
-      await agent.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...close }, sessionId);
-      await agent.send("Input.dispatchKeyEvent", { type: "keyUp", ...close }, sessionId);
-      // The page got it (its own keydown), and the app's page never did: no pane closed.
-      await expect.poll(() => paneText(app, "/form", "(window.zzSeen ?? []).join(' ')")).toContain(close.code);
-      await expect(page.locator("[data-pane-kind]")).toHaveCount(panes);
-      await expect(page.getByText("review-agent is driving this pane")).toBeVisible();
-
       const shot = String(result(await agent.send("Page.captureScreenshot", { format: "png" }, sessionId))["data"]);
       expect(Buffer.from(shot, "base64").subarray(1, 4).toString()).toBe("PNG");
       writeFileSync(test.info().outputPath("agent-screenshot.png"), Buffer.from(shot, "base64"));

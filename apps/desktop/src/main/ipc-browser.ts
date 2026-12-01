@@ -1,11 +1,5 @@
 import { ipcMain } from "electron";
-import {
-  BrowserChannel,
-  browsableUrl,
-  isBrowserBounds,
-  parseBrowserCommand,
-  parseKeyChords,
-} from "../shared/browser.ts";
+import { BrowserChannel, browsableUrl, isBrowserBounds, parseBrowserCommand } from "../shared/browser.ts";
 import { assertAppFrame } from "./app-frame.ts";
 import type { BrowserViews } from "./browser-views.ts";
 import type { PaneCdpGateway } from "./pane-cdp.ts";
@@ -37,12 +31,6 @@ export function registerBrowserIpc(origin: string, views: BrowserViews, agents: 
     const parsed = parseBrowserCommand(command);
     if (parsed === null) throw new Error("not a browser command");
     views.command(paneId(id), parsed);
-  });
-  ipcMain.handle(BrowserChannel.keys, (event, chords: unknown) => {
-    assertAppFrame(event, origin);
-    const parsed = parseKeyChords(chords);
-    if (parsed === null) throw new Error("the app's keys are a short list of key chords");
-    views.setKeys(parsed);
   });
   ipcMain.handle(BrowserChannel.grant, (event, id: unknown, key: unknown) => {
     assertAppFrame(event, origin);

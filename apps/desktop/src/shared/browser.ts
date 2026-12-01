@@ -13,10 +13,6 @@ export const BrowserChannel = {
   state: "doriface:browser-state",
   /** Main to renderer: pane `id`'s page took the focus (a click in it), which the app's page never sees as an event. */
   focus: "doriface:browser-focus",
-  /** Renderer to main: the keys the app binds to its own actions; a page that holds the keyboard hands these to the app. */
-  keys: "doriface:browser-keys",
-  /** Main to renderer: pane `id`'s page was handed a key the app binds (`keys`), which the page never saw. */
-  key: "doriface:browser-key",
   /** Renderer to main: an agent holds pane `id` (#3207); open its CDP to the secret whose SHA-256 is `key`. */
   grant: "doriface:browser-grant",
   /** Renderer to main: the person took pane `id` back, or the hold ended; its agent connections close. */
@@ -47,40 +43,6 @@ export interface BrowserState {
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
   readonly loading: boolean;
-}
-
-/** One key with its modifiers, by its layout-independent code (`KeyK`, `ArrowLeft`), as Electron's input names it. */
-export interface KeyChord {
-  readonly code: string;
-  readonly control: boolean;
-  readonly alt: boolean;
-  readonly shift: boolean;
-  readonly meta: boolean;
-}
-
-/** A chord as one string, the same for equal chords: what a set of them is keyed by. */
-export const chordKey = (chord: KeyChord): string =>
-  `${chord.control ? "c" : ""}${chord.alt ? "a" : ""}${chord.shift ? "s" : ""}${chord.meta ? "m" : ""}:${chord.code}`;
-
-function isKeyChord(value: unknown): value is KeyChord {
-  if (typeof value !== "object" || value === null) return false;
-  const get = (key: string): unknown => Reflect.get(value, key);
-  const code = get("code");
-  return (
-    typeof code === "string" &&
-    /^[A-Za-z0-9]{1,24}$/.test(code) &&
-    ["control", "alt", "shift", "meta"].every((mod) => typeof get(mod) === "boolean")
-  );
-}
-
-/** A chord with Ctrl, Alt or Cmd held: typing (shift included) is never one, so a page's text input is never taken. */
-export const withCommandModifier = (chord: KeyChord): boolean => chord.control || chord.alt || chord.meta;
-
-/** The chords the app sends (`keys`), or null when that is not a short list of chords that each hold a command modifier. */
-export function parseKeyChords(value: unknown): readonly KeyChord[] | null {
-  if (!Array.isArray(value) || value.length > 400 || !value.every(isKeyChord) || !value.every(withCommandModifier))
-    return null;
-  return value.map(({ code, control, alt, shift, meta }) => ({ code, control, alt, shift, meta }));
 }
 
 /** Only web pages load in a browser pane: an app page, a file, javascript: or a custom scheme never does. */
@@ -134,8 +96,6 @@ export interface BrowserBridge {
   command(id: string, command: BrowserCommand): Promise<void>;
   onState(listener: (state: BrowserState) => void): () => void;
   onFocus(listener: (id: string) => void): () => void;
-  setKeys(chords: readonly KeyChord[]): Promise<void>;
-  onKey(listener: (id: string, chord: KeyChord) => void): () => void;
   grant(id: string, key: string): Promise<BrowserGrant>;
   revoke(id: string): Promise<void>;
 }
