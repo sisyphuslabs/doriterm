@@ -5,6 +5,24 @@ const rawId = new Uint8Array(32).fill(29).buffer;
 const p0 = new Uint8Array(32).fill(11).buffer;
 const sealed = new Uint8Array([8, 9]);
 
+test("restore is offered only where the deployment says its relay route is live, even in WebKit with passkeys", async () => {
+  const { browserPasskey } = await import("./passkey.ts");
+  const saved = { navigator: globalThis.navigator, location: globalThis.location, pkc: globalThis.PublicKeyCredential };
+  const define = (name: string, value: unknown) =>
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  try {
+    define("navigator", { userAgent: "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.6 Mobile/15E148 Safari/604.1" });
+    define("location", { hostname: options.hostname });
+    define("PublicKeyCredential", class {});
+    expect(browserPasskey(false)).toBeUndefined();
+    expect(browserPasskey(true)).toBeDefined();
+  } finally {
+    define("navigator", saved.navigator);
+    define("location", saved.location);
+    define("PublicKeyCredential", saved.pkc);
+  }
+});
+
 test("S4: a browser must be WebKit and both stored identity keys must already be raw", async () => {
   const { rawCardForEnrollment } = await import("./passkey.ts");
   const safari = "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.6 Mobile/15E148 Safari/604.1";

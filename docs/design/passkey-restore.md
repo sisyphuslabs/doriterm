@@ -45,6 +45,10 @@ The holder separately budgets lookup ids and all anonymous handshakes. Never for
 id to logs, and never accept a client-provided route marker as the relay's `OPEN` marker. Normal and pairing sockets
 must not reach this endpoint.
 
+The web app offers restore (the Settings row and the join screen's entry) only in a build made with
+`VITE_PASSKEY_RESTORE=1`. A cleared app knows no relay until it reads the passkey, and probing the route would spend the
+source's budget, so the deployment declares the route instead: set the flag only once the relay it ships with serves it.
+
 Before claiming support, verify on physical iOS devices that the intended provider syncs the discoverable credential
 and up-to-eight-holder `largeBlob` across devices. The Chromium fixture tests the protocol with simulated credential
 extension results; it does not verify iCloud Keychain.

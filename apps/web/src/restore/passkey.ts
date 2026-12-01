@@ -150,8 +150,16 @@ function snapshot(result: Credential | null): RestoreCredential | undefined {
     : undefined;
 }
 
-export function browserPasskey(): Passkey | undefined {
-  if (!isRestoreWebKit(navigator.userAgent) || typeof PublicKeyCredential === "undefined") return undefined;
+/**
+ * Whether this deployment's relay serves the separately budgeted `/v1/restore` route (docs/design/passkey-restore.md,
+ * "Relay rollout gate"). A cleared app knows no relay before it reads the passkey, and probing the route would spend the
+ * source's restore budget, so the deployment says it: a build sets VITE_PASSKEY_RESTORE=1 once its relay has the route.
+ */
+export const PASSKEY_RESTORE_DEPLOYED: boolean = import.meta.env["VITE_PASSKEY_RESTORE"] === "1";
+
+export function browserPasskey(deployed = PASSKEY_RESTORE_DEPLOYED): Passkey | undefined {
+  if (!deployed || !isRestoreWebKit(navigator.userAgent) || typeof PublicKeyCredential === "undefined")
+    return undefined;
   return new Passkey(location.hostname, {
     create: async (options) => snapshot(await navigator.credentials.create(options)),
     get: async (options) => snapshot(await navigator.credentials.get(options)),
