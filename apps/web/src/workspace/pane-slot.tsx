@@ -9,7 +9,7 @@ import { ViewerPane } from "../viewer/viewer-pane.tsx";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { BrowserPane } from "../browser/browser-pane.tsx";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
-import type { BrowserEndpoint } from "@doriface/protocol/panels";
+import { readBrowserZoom, type BrowserEndpoint } from "@doriface/protocol/panels";
 import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { DiffPane } from "../changes/diff-pane.tsx";
@@ -128,6 +128,7 @@ function PaneSlot(props: PaneSlotProps) {
         id={`${tab}/${pane}`}
         url={page}
         via={typeof panel?.["via"] === "string" ? panel["via"] : null}
+        zoom={readBrowserZoom(panel?.["zoom"])}
         shown={shown}
         onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
         onClose={() => actions.closePanel(tab, pane)}

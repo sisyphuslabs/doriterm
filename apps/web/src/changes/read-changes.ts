@@ -18,7 +18,11 @@ const text = (base64: string): string =>
   new TextDecoder().decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
 
 /** Runs one git script on the folder's machine (`on`; this core when null) and keeps its stdout, or says why it failed. */
-async function run(connection: HcConnection, argv: readonly string[], on: string | null): Promise<GitRead<string>> {
+export async function run(
+  connection: HcConnection,
+  argv: readonly string[],
+  on: string | null,
+): Promise<GitRead<string>> {
   const reply = await connection.call("machine.exec", { argv: [...argv], ...(on === null ? {} : { on }), timeout: 60 });
   const code = reply.code ?? null;
   if (reply.truncated === true) return { kind: "refused", reason: "git printed more than one reply holds" };
