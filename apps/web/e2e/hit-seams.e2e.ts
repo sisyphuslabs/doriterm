@@ -105,12 +105,12 @@ const cases: readonly {
   {
     name: "settings-voice-input",
     width: 390,
-    pairs: (page) => neighbours(page.getByRole("group", { name: "Speech recognition" }).getByRole("button")),
+    pairs: (page) => neighbours(page.getByRole("group", { name: "Speech engine" }).getByRole("button")),
   },
   {
     name: "settings-voice-input",
     width: 1440,
-    pairs: (page) => neighbours(page.getByRole("group", { name: "Speech recognition" }).getByRole("button")),
+    pairs: (page) => neighbours(page.getByRole("group", { name: "Speech engine" }).getByRole("button")),
   },
 ];
 

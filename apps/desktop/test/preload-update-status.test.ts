@@ -18,6 +18,7 @@ const held = (): number => [...listeners.values()].reduce((sum, set) => sum + se
 let exposed: DorifaceBridge | undefined;
 mock.module("electron", () => ({
   ipcRenderer,
+  webUtils: { getPathForFile: () => "" },
   contextBridge: {
     exposeInMainWorld: (_name: string, api: DorifaceBridge) => {
       exposed = api;

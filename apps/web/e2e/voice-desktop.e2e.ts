@@ -174,8 +174,8 @@ test("an ended program's tab offers no dictation: its tab goes, and nothing offe
     ).toBeVisible();
     // The speech service, so the bound key would start a real dictation if the ended view still took one.
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Voice input" }).click();
-    await page.getByRole("button", { name: "Service", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Service", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Browser", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Browser", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     await page.goto("/");
     await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });

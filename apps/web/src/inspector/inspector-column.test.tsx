@@ -22,6 +22,7 @@ describe("the inspector column (#3130)", () => {
       tab: changes,
       readOnly: null,
       toggle: () => undefined,
+      show: () => undefined,
       context: {
         address: inspectorAddress("local", "spc1"),
         machine: "local",

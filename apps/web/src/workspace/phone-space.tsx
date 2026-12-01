@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, IconButton, Menu, ScrollArea } from "@doriface/ui";
-import { ChevronLeft, Ellipsis, Plus, SquareTerminal } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import { ChevronLeft, Ellipsis, FolderOpen, Plus, SquareTerminal } from "lucide-react";
+import type { ReactNode } from "react";
 import type { ListedSpace, Session } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import type { PhoneSection } from "./phone-route.ts";
@@ -14,7 +14,7 @@ import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
 import { useSpaceClosing } from "./space-close-context.ts";
 import { SpaceMenuItems } from "./space-actions.tsx";
-import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
+import { PushedScreen } from "./pushed-screen.tsx";
 import { useNow } from "./use-now.ts";
 import { useKeptScroll } from "./kept-scroll.ts";
 import { NotNowLine, notNowText } from "./not-now-line.tsx";
@@ -34,6 +34,8 @@ export interface PhoneSpaceProps {
   readonly onBack: () => void;
   /** Starts a terminal as a new tab of this space and opens it. */
   readonly onNew: () => void;
+  /** Opens the space's Files screen over this one (mockup 09). */
+  readonly onFiles: () => void;
 }
 
 /**
@@ -41,7 +43,7 @@ export interface PhoneSpaceProps {
  * pushed over the list, so it slides in from the trailing edge (DESIGN.md 6, Standard); Back unmounts it at once.
  */
 export function PhoneSpace(props: PhoneSpaceProps) {
-  const { connection, space, terminals, host, arrive, from, onOpen, onBack, onNew } = props;
+  const { connection, space, terminals, host, arrive, from, onOpen, onBack, onNew, onFiles } = props;
   const now = useNow();
   const closing = useSpaceClosing();
   const shownTerminals = useShown(terminals);
@@ -76,9 +78,12 @@ export function PhoneSpace(props: PhoneSpaceProps) {
       from={from}
       onBack={onBack}
       actions={
-        <Menu align="end" trigger={<IconButton label={`More for ${space.name}`} icon={<Ellipsis />} size="md" />}>
-          <SpaceMenuItems space={space} reorder={undefined} />
-        </Menu>
+        <>
+          <IconButton label={`Files in ${space.name}`} icon={<FolderOpen />} size="md" onClick={onFiles} />
+          <Menu align="end" trigger={<IconButton label={`More for ${space.name}`} icon={<Ellipsis />} size="md" />}>
+            <SpaceMenuItems space={space} reorder={undefined} />
+          </Menu>
+        </>
       }
       title={
         <>
@@ -182,35 +187,26 @@ function SpaceFrame(props: {
   readonly actions?: ReactNode;
   readonly children: ReactNode;
 }) {
-  const screen = useRef<HTMLDivElement>(null);
-  useEdgeSwipeBack(screen, props.onBack);
-  // The clip keeps the slide's first frames inside the screen: no sideways scroll or pan while it arrives.
   return (
-    <div className="h-dvh overflow-x-clip">
-      <div
-        ref={screen}
-        {...(props.arrive ? {} : { "data-arrived": "" })}
-        className="motion-arrive flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left) motion-push"
+    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-sidebar">
+      <header
+        data-titlebar
+        data-phone-top
+        className="flex min-h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-2 border-b border-border bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,0.375rem)]"
       >
-        <header
-          data-titlebar
-          data-phone-top
-          className="flex min-h-[calc(3rem+var(--safe-top))] shrink-0 items-center gap-2 border-b border-border bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,0.375rem)]"
+        <Button
+          variant="ghost"
+          aria-label={`Back to ${props.from}`}
+          className="size-(--control) px-0 text-foreground"
+          onClick={props.onBack}
         >
-          <Button
-            variant="ghost"
-            aria-label={`Back to ${props.from}`}
-            className="size-(--control) px-0 text-foreground"
-            onClick={props.onBack}
-          >
-            <ChevronLeft aria-hidden />
-          </Button>
-          <div className="flex min-w-0 flex-1 flex-col py-1">{props.title}</div>
-          {props.actions}
-        </header>
-        <ConnectionLine />
-        <main className="flex min-h-0 flex-1 flex-col">{props.children}</main>
-      </div>
-    </div>
+          <ChevronLeft aria-hidden />
+        </Button>
+        <div className="flex min-w-0 flex-1 flex-col py-1">{props.title}</div>
+        {props.actions}
+      </header>
+      <ConnectionLine />
+      <main className="flex min-h-0 flex-1 flex-col">{props.children}</main>
+    </PushedScreen>
   );
 }

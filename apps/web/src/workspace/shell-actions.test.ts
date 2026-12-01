@@ -22,6 +22,7 @@ const handlers = {
       onFilterSidebar: noop,
       onSession: () => true,
       onDictate: () => true,
+      onOpenFile: () => true,
     },
     noop,
   ),
@@ -50,6 +51,14 @@ describe("every palette row runs something", () => {
       expect(others).toEqual(["terminal.search"]);
     },
   );
+});
+
+test("the desktop palette leads with what the tab strip's + opens, in its order: a terminal, then a file (#3201)", () => {
+  expect(
+    availableActions("desktop", true)
+      .slice(0, 2)
+      .map(({ id }) => id),
+  ).toEqual(["tab.new", "app.open_file"]);
 });
 
 const sessionRows = (shell: Shell, inView: boolean) =>
@@ -104,6 +113,7 @@ describe("moving a tab", () => {
           onFilterSidebar: noop,
           onSession: () => true,
           onDictate: () => true,
+          onOpenFile: () => false,
           focusedTab: () => focused,
         },
         noop,
@@ -165,6 +175,7 @@ const dictateDesktop = (onDictate: () => boolean) =>
       onFilterSidebar: noop,
       onSession: () => true,
       onDictate,
+      onOpenFile: () => false,
     },
     noop,
   );
@@ -221,6 +232,7 @@ const spaceHandler = (spaceKeys: readonly string[], active: string | null, calls
       onFilterSidebar: noop,
       onSession: () => true,
       onDictate: () => false,
+      onOpenFile: () => false,
     },
     noop,
   );

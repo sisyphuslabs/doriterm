@@ -51,7 +51,12 @@ test("an agent from the new menu opens in the selected space, not a new one, whe
     const before = docSpaces().map((space) => space.id);
 
     await page.getByRole("button", { name: "New tab", exact: true }).click();
-    await page.getByRole("menu").getByRole("menuitem", { name: TEMPLATE }).click();
+    // The agents hc can start sit under the menu's Terminal (#3201).
+    await page
+      .getByRole("menu")
+      .getByRole("menuitem", { name: /^Terminal/ })
+      .hover();
+    await page.getByRole("menuitem", { name: TEMPLATE }).click();
 
     // The run has answered once its tab is the selected one: the page shows the tab it opened for it.
     await expect.poll(agentAddress, { timeout: 20_000 }).not.toBeUndefined();
