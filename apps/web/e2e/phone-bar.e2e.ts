@@ -133,3 +133,39 @@ test("Changes shows the space last opened: its files, a file's diff under its ro
     endAgent("host", agent);
   }
 });
+
+for (const scheme of ["night", "day"] as const) {
+  test(`capture: phone Changes and Files from the bar at 390 ${scheme} (#3197)`, async ({ page }, info) => {
+    test.skip(process.env["CAPTURE"] !== "1", "captures run only with CAPTURE=1");
+    const dir = repo();
+    const agent = startAgent("host", `bar${scheme}`, "idle", "website");
+    seedSpaces([{ id: "spc-web", name: "website", folder: dir, tabs: [{ id: "tb-web", name: "", terminal: agent }] }]);
+    // The theme as Settings stores a pick: the mockups are Night (09) and Day (10).
+    const appearance = { mode: scheme === "night" ? "dark" : "light", dark: "night", light: "day", custom: [] };
+    await page.addInitScript((value) => localStorage.setItem("doriface.appearance", value), JSON.stringify(appearance));
+    const settle = () => page.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished)));
+    try {
+      await page.goto("/");
+      await bar(page).getByRole("button", { name: "Changes" }).click({ timeout: 20_000 });
+      await page
+        .getByRole("main")
+        .getByRole("button", { name: /^website\b/ })
+        .first()
+        .click({ timeout: 20_000 });
+      const changes = page.getByRole("region", { name: "Changes" });
+      await changes.getByRole("button", { name: /src\/deploy\.ts/ }).click({ timeout: 15_000 });
+      await expect(changes.getByRole("region", { name: "src/deploy.ts diff" })).toBeVisible({ timeout: 15_000 });
+      // As in the mockup, a message is typed, so Commit shows as the screen's one primary action.
+      await changes.getByRole("textbox", { name: "Commit message" }).fill("Deploy from the build box");
+      await page.keyboard.press("Escape");
+      await settle();
+      await page.screenshot({ path: info.outputPath(`phone-changes-390-${scheme}.png`) });
+      await bar(page).getByRole("button", { name: "Files" }).click();
+      await expect(page.getByRole("button", { name: "README.md" })).toBeVisible({ timeout: 15_000 });
+      await settle();
+      await page.screenshot({ path: info.outputPath(`phone-files-390-${scheme}.png`) });
+    } finally {
+      endAgent("host", agent);
+    }
+  });
+}
