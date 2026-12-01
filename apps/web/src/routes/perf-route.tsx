@@ -228,6 +228,8 @@ export function PerfRoute() {
         </div>
       </header>
 
+      <InteractionTimingsPanel className={PANEL} />
+
       <section role="group" aria-label="Scroll controller" className={PANEL}>
         <div className={ROW}>
           <h2 className="text-sm font-medium">Scroll controller</h2>
@@ -268,7 +270,6 @@ export function PerfRoute() {
         <div ref={workerHostRef} className={`overflow-hidden ${CANVAS_BOX}`} />
       </section>
 
-      <InteractionTimingsPanel className={PANEL} />
       <ReattachCountsPanel className={PANEL} />
 
       <footer className={`${PANEL} gap-3 text-xs text-muted-foreground`}>
