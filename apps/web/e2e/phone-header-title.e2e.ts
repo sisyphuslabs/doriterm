@@ -90,6 +90,8 @@ for (const [script, title] of Object.entries(TITLES)) {
           ),
         ),
       );
+      // The terminal's screen slides in on a push: measured once it has arrived, so every box is read in one place.
+      await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
       expect(await shownCharacters(page)).toBeGreaterThanOrEqual(12);
       // Nothing of the title sits under the controls beside it.
       const headingRight = await heading.evaluate((el) => el.getBoundingClientRect().right);

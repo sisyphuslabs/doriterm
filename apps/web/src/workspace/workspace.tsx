@@ -285,6 +285,12 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       (address, pane, made) => layout.split(axis, address, { tab: tab.key, pane }, made),
     );
   };
+  // The phone header's split: a new terminal under the open one, in the pane's own tab.
+  const splitBelow = (address: string): void => {
+    const tab = layout.tabs.find((each) => each.panes.some((pane) => pane.address === address));
+    const pane = tab?.panes.find((each) => each.address === address);
+    if (tab !== undefined && pane !== undefined) split("column", { tab: tab.key, pane: pane.id });
+  };
   const {
     closingTab,
     setClosingTab,
@@ -560,6 +566,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                           recent={phoneRecent}
                           changes={phone.changes}
                           onSpaceTab={phone.showSpaceTab}
+                          onSplit={splitBelow}
                           changesView={phoneInspectorView({
                             tab: "changes",
                             space: listedSpace,

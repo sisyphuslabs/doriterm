@@ -16,6 +16,7 @@ import { machineOf, type Session, terminalTitle } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import { PackSheet } from "./pack-sheet.tsx";
 import { PhoneHeader } from "./phone-header.tsx";
+import { SplitButton } from "./phone-split-button.tsx";
 import { PaneSwitcher } from "./phone-pane-switcher.tsx";
 import { focusPair } from "./split-focus.ts";
 import { SplitFocusView } from "./split-focus-view.tsx";
@@ -56,6 +57,8 @@ export interface PhoneTerminalProps {
   readonly dictate: RefObject<(() => void) | null>;
   /** Reached by a push: slides in from the trailing edge; false on a cold open or switch. */
   readonly arrive: boolean;
+  /** Starts a new terminal in a pane under this one, in its tab. */
+  readonly onSplit: (address: string) => void;
 }
 
 /** One session full screen on a phone, its terminal kept clear of the soft keyboard and the keys bar riding on it. */
@@ -249,6 +252,13 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
             onBack={back}
             onOpen={onOpen}
             connection={offline ? undefined : connection}
+            split={
+              <SplitButton
+                split={panes.length > 1}
+                full={full}
+                onClick={() => (panes.length > 1 ? setFull((was) => !was) : props.onSplit(terminal.address))}
+              />
+            }
             action={
               <>
                 {place === null ? null : (

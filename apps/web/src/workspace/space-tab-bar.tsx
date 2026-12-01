@@ -32,7 +32,7 @@ export function SpaceTabBar({
 }) {
   return (
     <nav
-      aria-label="Space sections"
+      aria-label="This space"
       className="flex shrink-0 items-stretch gap-1 border-t border-border bg-chrome px-2 pt-1 pb-[max(0.25rem,var(--safe-bottom))]"
     >
       {TABS.map(({ tab, label, icon }) => (

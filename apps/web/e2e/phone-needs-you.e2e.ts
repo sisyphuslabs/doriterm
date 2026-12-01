@@ -1,5 +1,7 @@
-// Phone terminal header's compact needs-you pill (#2863): shows other blocked agents without leaving the terminal,
-// keeps a 44x44 touch target and header fit at 390 px and at 320 px, and jumps to the blocked agent on tap.
+// The phone terminal header and the other agents that need you. Q's photo (P3, P4, #3197) keeps a phone's header to Back,
+// the agent's badge, the title over its place, the split and the menu, so below 430 px #2863's compact pill gives way: a
+// dot on Back says another agent needs you (its name says how many), and the session menu opens the next of them. A
+// wider screen still shows the pill.
 import type { Locator, Page } from "@playwright/test";
 import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
@@ -34,24 +36,23 @@ async function openShellBesideBlocked(page: Page, suffix: string): Promise<numbe
   return totalBlocked;
 }
 
-// The header's second line also says Reconnecting while the host link is down (#2887): with the pill beside a long title,
-// that line takes the place of the machine and space, and the header still never grows.
+// The header's second line also says Reconnecting while the host link is down (#2887): it takes the place of the space
+// and machine, and the header neither grows nor scrolls sideways.
 for (const width of [390, 320]) {
-  test(`at ${width} px a dropped link reads Reconnecting in the header beside the pill, and the header stays 45 px`, async ({
+  test(`at ${width} px a dropped link reads Reconnecting under the title, and the header keeps its height and width`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
     const socket = await routeHcSocket(page);
-    const totalBlocked = await openShellBesideBlocked(page, `${width}-relink`);
+    await openShellBesideBlocked(page, `${width}-relink`);
     const bar = header(page);
-    await expect(
-      bar.getByRole("button", { name: `${totalBlocked} needs you, open the next`, exact: true }),
-    ).toBeVisible();
-    await expectHeaderNoTaller(bar);
+    await expectOneTitleLine(bar);
+    const before = (await laidOutBox(bar)).height;
 
     await socket.drop(true);
     await expect(bar.locator("[data-header-reconnecting]")).toBeVisible({ timeout: 5_000 });
-    await expectHeaderNoTaller(bar);
+    await expectOneTitleLine(bar);
+    await expect.poll(async () => (await laidOutBox(bar)).height).toBe(before);
     expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
     socket.restore();
@@ -59,30 +60,45 @@ for (const width of [390, 320]) {
   });
 }
 
-/**
- * The pill never costs the terminal a row (#2865): beside it the title keeps one line, ending in an ellipsis, and the
- * header stays at its 45 px row (44 and its rule), as tall as without the pill for a title that fits one line.
- */
-async function expectHeaderNoTaller(bar: Locator): Promise<void> {
+/** The title keeps one line, ending in an ellipsis where it does not fit, so the terminal keeps its rows (#2865). */
+async function expectOneTitleLine(bar: Locator): Promise<void> {
   const lines = await bar.locator("[data-title-lines]").evaluate((el) => (el.textContent ?? "").split("\n"));
   expect(lines).toHaveLength(1);
-  await expect.poll(async () => (await laidOutBox(bar)).height).toBe(45);
 }
 
-test("at 390 px the phone header shows a tappable compact needs-you pill that opens the blocked agent", async ({
+test("at 390 px Back carries a dot for the others that need you, and the session menu opens the next of them", async ({
   page,
 }) => {
   const totalBlocked = await openShellBesideBlocked(page, "390-longtitle");
 
   const bar = header(page);
-  const pill = bar.getByRole("button", { name: `${totalBlocked} needs you, open the next`, exact: true });
-  await expect(pill).toBeVisible();
-  await expectHeaderNoTaller(bar);
+  await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toBeHidden();
+  const others = `${totalBlocked} other${totalBlocked === 1 ? "" : "s"} need${totalBlocked === 1 ? "s" : ""} you`;
+  await expect(bar.getByRole("button", { name: new RegExp(`^Back.*, ${others}$`) })).toBeVisible();
+  await expect(bar.locator("[data-back-needs-you]")).toBeVisible();
+  await expectOneTitleLine(bar);
   // The 32-character title is wider than its column: it ends in an ellipsis instead of taking a second line.
   await expect(bar.locator("[data-title-lines]")).toHaveText(/\u2026$/);
+  expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
-  const pillBox = await laidOutBox(pill);
-  expect(pillBox.height).toBeGreaterThanOrEqual(24);
+  await bar.getByRole("button", { name: /^Session actions for / }).tap();
+  await page.getByRole("button", { name: /^Open the next agent that needs you/ }).tap();
+  // It opens a blocked agent: the header no longer names the shell.
+  await expect(bar.getByRole("heading", { level: 1, name: TAG + "-390-longtitle-shell", exact: true })).toHaveCount(0, {
+    timeout: 15_000,
+  });
+});
+
+test("on a screen 480 px wide the header keeps the compact needs-you pill, a full touch target that opens the next", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 480, height: 900 });
+  const totalBlocked = await openShellBesideBlocked(page, "480");
+
+  const bar = header(page);
+  const pill = bar.getByRole("button", { name: `${totalBlocked} needs you, open the next`, exact: true });
+  await expect(pill).toBeVisible();
+  await expect(bar.locator("[data-back-needs-you]")).toBeHidden();
   const hitBox = await pill.evaluate((el) => {
     const after = getComputedStyle(el, "::after");
     return { width: Number.parseFloat(after.width), height: Number.parseFloat(after.height) };
@@ -92,35 +108,24 @@ test("at 390 px the phone header shows a tappable compact needs-you pill that op
   expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
   await pill.tap();
-  // The pill opens a blocked agent: the header no longer names the shell.
-  await expect(bar.getByRole("heading", { level: 1, name: TAG + "-390-longtitle-shell", exact: true })).toHaveCount(0, {
+  await expect(bar.getByRole("heading", { level: 1, name: TAG + "-480-shell", exact: true })).toHaveCount(0, {
     timeout: 15_000,
   });
-
-  const remaining = totalBlocked - 1;
-  if (remaining === 0) {
-    await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toHaveCount(0);
-  } else {
-    await expect(bar.getByRole("button", { name: `${remaining} needs you, open the next`, exact: true })).toBeVisible();
-  }
 });
 
-// DESIGN.md (e): 320 px is the tight case. The pill is one more trailing control, yet the header still fits the width
-// and the title column keeps at least 96 px: the room it has at 320 with Back, the pill, a header action (the mic) and
-// the session menu all drawn at 44 px.
-test("at 320 px the phone header keeps the needs-you pill and the title column fits beside it", async ({ page }) => {
+// DESIGN.md (e): 320 px is the tight case. With Back, the badge, the split and the session menu, the header still fits
+// the width and the title column keeps at least 96 px.
+test("at 320 px the phone header fits its width and the title column keeps at least 96 px", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  const totalBlocked = await openShellBesideBlocked(page, "320");
+  await openShellBesideBlocked(page, "320");
 
   const bar = header(page);
-  const pill = bar.getByRole("button", { name: `${totalBlocked} needs you, open the next`, exact: true });
-  await expect(pill).toBeVisible();
   expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await expectHeaderNoTaller(bar);
-
+  await expectOneTitleLine(bar);
   const title = bar.getByRole("heading", { level: 1, name: TAG + "-320-shell", exact: true });
-  const [titleBox, pillBox, barBox] = [await laidOutBox(title), await laidOutBox(pill), await laidOutBox(bar)];
+  const split = bar.getByRole("button", { name: "Split pane" });
+  const [titleBox, splitBox, barBox] = [await laidOutBox(title), await laidOutBox(split), await laidOutBox(bar)];
   expect(titleBox.width).toBeGreaterThanOrEqual(96);
-  expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(pillBox.x);
-  expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(barBox.x + barBox.width);
+  expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(splitBox.x);
+  expect(splitBox.x + splitBox.width).toBeLessThanOrEqual(barBox.x + barBox.width);
 });

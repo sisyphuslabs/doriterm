@@ -70,6 +70,8 @@ export interface PhoneShellProps {
   readonly changesView: ReactNode | null;
   /** The space bar's tabs, at the foot of the space's own screens. */
   readonly onSpaceTab: (tab: SpaceTab) => void;
+  /** Starts a new terminal in a pane under the open one. */
+  readonly onSplit: (address: string) => void;
   /** The file last opened in the space's Files on any device; null when none is recorded. */
   readonly recent: string | null;
 }
@@ -263,6 +265,7 @@ export function PhoneShell(props: PhoneShellProps) {
         sheet={sheet}
         onSheet={onSheet}
         dictate={dictate}
+        onSplit={props.onSplit}
       />
     );
   }
