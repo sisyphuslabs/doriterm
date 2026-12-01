@@ -1,18 +1,20 @@
 import { File as PierreFile } from "@pierre/diffs";
-import { type MouseEvent, useEffect, useMemo, useRef } from "react";
+import { Spinner } from "@doriface/ui";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { CODE_CLASS, CODE_OPTIONS } from "../code/code-theme.ts";
 import { besideFile, isExternal, type ReadImage } from "./markdown-links.ts";
 import { fenceLanguage, renderMarkdown } from "./markdown-render.ts";
 
-/** Each fenced block drawn by Pierre in our colours, in place of micromark's plain `<pre>`. */
+/** Each fenced block drawn by Pierre in our colours, in place of Words' plain code block. */
 function highlightFences(root: HTMLElement): readonly PierreFile<undefined, undefined>[] {
-  return [...root.querySelectorAll("pre > code")].map((code) => {
+  return [...root.querySelectorAll<HTMLElement>('[data-markdown="code-block"]')].map((block) => {
     const holder = document.createElement("div");
     holder.className = `${CODE_CLASS} dt-markdown-code`;
-    code.parentElement?.replaceWith(holder);
+    const contents = block.querySelector("code")?.textContent ?? "";
+    block.replaceWith(holder);
     const view = new PierreFile<undefined, undefined>({ ...CODE_OPTIONS, disableLineNumbers: true });
-    const lang = fenceLanguage(/language-(\S+)/.exec(code.className)?.[1]);
-    view.render({ file: { name: "snippet", contents: code.textContent ?? "", lang }, containerWrapper: holder });
+    const lang = fenceLanguage(block.dataset["language"]);
+    view.render({ file: { name: "snippet", contents, lang }, containerWrapper: holder });
     return view;
   });
 }
@@ -56,11 +58,19 @@ export default function MarkdownView({
   readonly text: string;
   readonly readImage: ReadImage;
 }) {
-  const html = useMemo(() => renderMarkdown(text), [text]);
+  const [html, setHtml] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    setHtml(null);
+    void renderMarkdown(text).then((rendered) => current && setHtml(rendered));
+    return () => {
+      current = false;
+    };
+  }, [text]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const root = ref.current;
-    if (root === null) return;
+    if (root === null || html === null) return;
     let shown = true;
     const views = highlightFences(root);
     const release = loadImages(root, path, readImage, () => shown);
@@ -70,9 +80,15 @@ export default function MarkdownView({
       release();
     };
   }, [html, path, readImage]);
+  if (html === null)
+    return (
+      <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+        <Spinner /> Rendering…
+      </p>
+    );
   return (
     <div className="min-h-0 flex-1 overflow-auto bg-card" tabIndex={0}>
-      {/* oxlint-disable-next-line react/no-danger -- micromark's output: raw HTML escaped, unsafe protocols dropped */}
+      {/* oxlint-disable-next-line react/no-danger -- Words' output: raw HTML dropped, unsafe URL schemes rejected */}
       <div ref={ref} className="dt-markdown" onClick={onLink} dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   );

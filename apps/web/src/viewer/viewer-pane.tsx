@@ -89,7 +89,7 @@ function Body({ connection, on, kind, path, where, size, data, control }: BodyPr
           <p className="p-4 text-sm text-muted-foreground">This file is binary and is not shown as text.</p>
         </>
       );
-    return <TextView path={path} data={data} readImage={readImage} header={header} />;
+    return <TextView path={path} data={data} state={control.state} readImage={readImage} header={header} />;
   }
   return null;
 }

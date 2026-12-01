@@ -17,7 +17,7 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-kLmvWqfziFavKtqHqRsb90f006UAK2Dmd0It5Iz2KFA='; img-src 'self'; font-src 'self' data:; connect-src 'self' https://relay-doriface.omo.dev wss://relay-doriface.omo.dev wss://relay-doriface.omo.dev:8443 wss://relay-doriface.omo.dev:2053 wss://*.soniox.com; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'sha256-kLmvWqfziFavKtqHqRsb90f006UAK2Dmd0It5Iz2KFA='; img-src 'self' blob:; font-src 'self' data:; connect-src 'self' https://relay-doriface.omo.dev wss://relay-doriface.omo.dev wss://relay-doriface.omo.dev:8443 wss://relay-doriface.omo.dev:2053 wss://*.soniox.com; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin
 

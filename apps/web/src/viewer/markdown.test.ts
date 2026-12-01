@@ -2,25 +2,28 @@ import { expect, test } from "bun:test";
 import { besideFile, isExternal, isMarkdown } from "./markdown-links.ts";
 import { fenceLanguage, renderMarkdown } from "./markdown-render.ts";
 
-test("raw HTML in a Markdown file is shown as text, never parsed", () => {
-  const html = renderMarkdown('<script>alert(1)</script>\n\n<img src=x onerror="alert(1)">');
+test("raw HTML in a Markdown file is dropped, never parsed", async () => {
+  const html = await renderMarkdown('before\n\n<script>alert(1)</script>\n\n<img src=x onerror="alert(1)">\n\nafter');
   expect(html).not.toContain("<script");
   expect(html).not.toContain("<img");
-  expect(html).toContain("&lt;script&gt;");
+  expect(html).not.toContain("onerror");
+  expect(html).toContain("after");
 });
 
-test("links and images with an unsafe protocol lose their target", () => {
-  const html = renderMarkdown("[a](javascript:alert(1)) ![b](data:image/png;base64,AAAA) [c](https://example.com)");
+test("links and images with an unsafe protocol lose their target", async () => {
+  const html = await renderMarkdown(
+    "[a](javascript:alert(1)) ![b](data:image/png;base64,AAAA) [c](https://example.com)",
+  );
   expect(html).not.toContain("javascript:");
   expect(html).not.toContain("data:image");
   expect(html).toContain('href="https://example.com"');
 });
 
-test("GitHub tables, task lists and fences render", () => {
-  const html = renderMarkdown("| a | b |\n| - | - |\n| 1 | 2 |\n\n- [x] done\n\n```ts\nconst a = 1;\n```");
-  expect(html).toContain("<table>");
+test("GitHub tables, task lists and fences render", async () => {
+  const html = await renderMarkdown("| a | b |\n| - | - |\n| 1 | 2 |\n\n- [x] done\n\n```ts\nconst a = 1;\n```");
+  expect(html).toContain('<table data-markdown="table">');
   expect(html).toContain('type="checkbox"');
-  expect(html).toContain('<code class="language-ts">');
+  expect(html).toContain('data-markdown="code-block" data-language="ts"');
 });
 
 test("a fence's language is Pierre's name for it, by extension or by name; anything else is text", () => {

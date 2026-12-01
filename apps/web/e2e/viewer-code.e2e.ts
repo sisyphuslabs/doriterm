@@ -25,7 +25,7 @@ const PIXELS = Buffer.from(
 
 const README = `# Release notes
 
-Some **bold** text and a [web link](https://example.com).
+Some **bold** text, a [web link](https://example.com) and a [trap](javascript:window.__ran=true).
 
 | Step | Machine |
 | ---- | ------- |
@@ -120,7 +120,7 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
   await page.screenshot({ path: info.outputPath("viewer-code-1440-night.png") });
 });
 
-test("a Markdown file opens rendered and safe, with Pierre's highlighted fences and a Source view", async ({
+test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's highlighted fences and a Source view", async ({
   page,
 }, info) => {
   const dir = space();
@@ -134,9 +134,13 @@ test("a Markdown file opens rendered and safe, with Pierre's highlighted fences 
   await expect(preview.getByRole("cell", { name: "build-box" })).toBeVisible();
   await expect(preview.getByRole("checkbox")).toBeChecked();
   await expect(preview.getByRole("link", { name: "web link" })).toHaveAttribute("href", "https://example.com");
-  await expect(preview).toContainText("<script>window.__ran = true</script>");
-  expect(await page.evaluate(() => Reflect.get(window, "__ran"))).toBeUndefined();
+  const trap = preview.getByText("trap", { exact: true });
+  await expect(trap).toBeVisible();
+  expect(await trap.evaluate((link) => link.getAttribute("href"))).toBeNull();
+  await trap.click();
+  await expect(preview).not.toContainText("window.__ran");
   await expect(preview.locator("script")).toHaveCount(0);
+  expect(await page.evaluate(() => Reflect.get(window, "__ran"))).toBeUndefined();
   await expect
     .poll(() => preview.getByRole("img", { name: "pixels" }).evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBe(2);
