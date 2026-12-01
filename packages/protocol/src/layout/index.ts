@@ -31,6 +31,7 @@ export type { Axis, Node } from "./node.ts";
 export {
   DEVICES_MOD,
   equalize,
+  equalizeAt,
   MIN_SHARE,
   modBlock,
   movePane,

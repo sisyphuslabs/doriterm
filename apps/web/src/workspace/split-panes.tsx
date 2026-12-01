@@ -257,6 +257,7 @@ export function SplitPanes(props: SplitPanesProps) {
                         });
                       }}
                       onResize={(delta) => void layout.resize(divider.container, divider.index, delta)}
+                      onEqualize={() => void layout.equalizeAt(divider.container, divider.index)}
                     />
                   ))
                 : null}

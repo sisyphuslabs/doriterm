@@ -5,7 +5,7 @@ import { tabKey } from "../layout/view.ts";
 import { landingPane, type LayoutTab, localOf } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
 import type { SpaceDrop } from "./space-drop.tsx";
-import { paneToTabWrite, terminalDropWrite } from "./terminal-drop.ts";
+import { paneToTabWrite, tabDropWrite, terminalDropWrite } from "./terminal-drop.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
 /** Where a terminal dragged from the sidebar or tab strip lands: pane `pane` of the tab keyed `tab`, in `zone`. */
@@ -24,6 +24,12 @@ export interface TerminalDrops {
   readonly takesTerminal: (address: string, tab: string) => boolean;
   /** Makes the terminal a pane at `target` (terminal-drop.ts) and focuses it; true once the write landed. */
   readonly dropTerminal: (address: string, target: TerminalDropTarget) => Promise<boolean>;
+  /**
+   * Drops tab `key`, dragged from the strip by its pane showing `address`, at `target`: a split tab onto another tab
+   * brings all its panes (terminal-drop.ts), and otherwise that one terminal moves as dropTerminal moves it. Focuses that
+   * pane; true once the write landed.
+   */
+  readonly dropTab: (key: string, address: string, target: TerminalDropTarget) => Promise<boolean>;
   /**
    * Moves pane `pane` out of split tab `tab` into a new tab in its space, says so, and focuses it only when it had focus;
    * the new tab's key once the write landed, else null.
@@ -88,6 +94,22 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       return written;
     },
     [show, writable],
+  );
+
+  const dropTab = useCallback(
+    async (key: string, address: string, target: TerminalDropTarget): Promise<boolean> => {
+      const source = tabs.find((each) => each.key === key);
+      if (source === undefined || source.panes.length < 2 || key === target.tab) return dropTerminal(address, target);
+      const place = writable(address, target.tab);
+      const pane = source.panes.find((each) => each.address === address)?.id;
+      if (place === null || pane === undefined || source.transient || source.readOnly !== null) return false;
+      const drop = { tab: place.tab.id, target: target.pane, zone: target.zone };
+      const container = freshId("s");
+      const written = await place.layout.edit((doc) => tabDropWrite(doc, source.id, drop, container));
+      if (written) show(place.tab.key, pane);
+      return written;
+    },
+    [dropTerminal, show, tabs, writable],
   );
 
   const detachPane = useCallback(
@@ -165,5 +187,5 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
     [focused, tabs],
   );
 
-  return { takesTerminal, dropTerminal, detachPane, spaceDrop, moveToSpace, focusedTerminalOf };
+  return { takesTerminal, dropTerminal, dropTab, detachPane, spaceDrop, moveToSpace, focusedTerminalOf };
 }
