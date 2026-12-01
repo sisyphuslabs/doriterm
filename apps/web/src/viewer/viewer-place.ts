@@ -7,7 +7,10 @@ const trimSlashes = (path: string): string => path.replace(/\/+$/, "");
 export function crumbsOf(path: string, root: string): Crumbs | null {
   const base = trimSlashes(root);
   if (base === "" || !path.startsWith(`${base}/`)) return null;
-  const parts = path.slice(base.length + 1).split("/").filter((part) => part !== "");
+  const parts = path
+    .slice(base.length + 1)
+    .split("/")
+    .filter((part) => part !== "");
   const name = parts.pop();
   return name === undefined ? null : { folders: parts, name };
 }

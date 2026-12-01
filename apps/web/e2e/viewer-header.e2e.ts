@@ -43,9 +43,11 @@ test("a changed file opened from Files has its path from the space, a Modified c
   const gutter = viewer.locator('[data-slot="viewer-gutter"]');
   await expect(gutter).toContainText("1");
   await expect(gutter).toHaveAttribute("aria-hidden", "true");
-  for (const [scheme, name] of [["dark", "night"], ["light", "day"]] as const) {
+  await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
+  const shoot = async (scheme: "dark" | "light", name: string) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
     await page.screenshot({ path: info.outputPath(`viewer-header-1440-${name}.png`) });
-  }
+  };
+  await shoot("dark", "night");
+  await shoot("light", "day");
 });
