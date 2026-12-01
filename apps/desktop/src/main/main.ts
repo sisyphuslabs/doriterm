@@ -54,7 +54,8 @@ import { revealWhenReady } from "./window-reveal.ts";
 import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
-import { BrowserViews } from "./browser-views.ts";
+import { BrowserViews, isPanePage } from "./browser-views.ts";
+import { PaneCdpGateway } from "./pane-cdp.ts";
 import { BrowserChannel } from "../shared/browser.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
@@ -114,9 +115,13 @@ const liveWindow = (): BrowserWindow | undefined =>
   mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined;
 
 /** The window's browser panes, laid over the page; each one's changes are told to the page. */
-const browserViews = new BrowserViews(liveWindow, (state) =>
-  liveWindow()?.webContents.send(BrowserChannel.state, state),
+const browserViews: BrowserViews = new BrowserViews(
+  liveWindow,
+  (state) => liveWindow()?.webContents.send(BrowserChannel.state, state),
+  (id) => paneCdp.revoke(id),
 );
+/** Agents' CDP to the panes they were granted (#3207): listening only while a grant exists. */
+const paneCdp = new PaneCdpGateway((id) => browserViews.contents(id));
 
 /** The app has one window: brings it back when it exists and creates it, at `path`, only when it does not. */
 function showWindow(path = "/"): BrowserWindow {
@@ -246,6 +251,7 @@ function ready(): void {
   app.on("will-quit", () => void localHost.stop());
   forwarder = new DirectForwarder({ origin });
   app.on("will-quit", () => void forwarder?.stop());
+  app.on("will-quit", () => void paneCdp.stop());
   dictation =
     speech === undefined
       ? undefined
@@ -277,7 +283,7 @@ function ready(): void {
       openSettings();
     };
   }
-  registerBrowserIpc(origin, browserViews);
+  registerBrowserIpc(origin, browserViews, paneCdp);
   registerUpdateIpc({
     origin,
     status: () => updates?.status ?? null,
@@ -403,7 +409,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("web-contents-created", (_event, contents) => {
-    hardenContents(contents, origin, navigate);
+    if (!isPanePage(contents)) hardenContents(contents, origin, navigate);
     const id = contents.id;
     contents.on("input-event", (_input, input) => gestures.note(id, input.type));
     contents.once("destroyed", () => gestures.forget(id));
