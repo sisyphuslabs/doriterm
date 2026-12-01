@@ -78,16 +78,18 @@ function distinctFavorites(entries: readonly CustomKey[]): readonly CustomKey[] 
  * A version-1 row as the scrolling strip takes it: the old default row was never customized, so it becomes the new
  * default; any other row keeps its order and gains the arrow pad's key at its end where it lacks one, so nobody loses the
  * pad; an empty row stays empty, since its owner removed every key on purpose. A version-2 row is taken as stored, so a
- * pad removed in Settings stays removed.
+ * pad removed in Settings stays removed, unless it is still the old default row exactly: a bundle from before the strip
+ * could save that row as version 2 without anyone choosing it (#3139), and it takes the new default too.
  */
-const migrated = (version: unknown, keys: readonly string[]): readonly string[] =>
-  version === 1 ? fromVersion1(keys) : keys;
+const migrated = (version: unknown, keys: readonly string[]): readonly string[] => {
+  if (isPreviousDefault(keys)) return DEFAULT_KEY_IDS;
+  return version === 1 ? fromVersion1(keys) : keys;
+};
+
+const isPreviousDefault = (keys: readonly string[]): boolean =>
+  keys.length === PREVIOUS_DEFAULT_KEY_IDS.length && keys.every((id, index) => id === PREVIOUS_DEFAULT_KEY_IDS[index]);
 
 function fromVersion1(keys: readonly string[]): readonly string[] {
-  const unchanged =
-    keys.length === PREVIOUS_DEFAULT_KEY_IDS.length &&
-    keys.every((id, index) => id === PREVIOUS_DEFAULT_KEY_IDS[index]);
-  if (unchanged) return DEFAULT_KEY_IDS;
   return keys.length === 0 || keys.includes(PAD_KEY_ID) ? keys : [...keys, PAD_KEY_ID];
 }
 

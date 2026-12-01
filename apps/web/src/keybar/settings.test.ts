@@ -84,6 +84,17 @@ test("a version-2 bar is taken as stored, so a pad removed in Settings stays rem
   expect(reviveSettings(JSON.parse(JSON.stringify(removed))).keys).not.toContain(PAD_KEY_ID);
 });
 
+test("a version-2 bar still holding the old default row exactly takes the new default strip (#3139)", () => {
+  expect(reviveSettings({ version: 2, keys: [...PREVIOUS_DEFAULT_KEY_IDS], packs: [] }).keys).toEqual(DEFAULT_KEY_IDS);
+});
+
+test("a version-2 bar that differs from the old default in order or by one key stays as its owner set it", () => {
+  const reordered = [...PREVIOUS_DEFAULT_KEY_IDS].reverse();
+  expect(reviveSettings({ version: 2, keys: reordered, packs: [] }).keys).toEqual(reordered);
+  const trimmed = PREVIOUS_DEFAULT_KEY_IDS.slice(1);
+  expect(reviveSettings({ version: 2, keys: trimmed, packs: [] }).keys).toEqual(trimmed);
+});
+
 test("an unreadable entry is dropped rather than trusted", () => {
   const revived = reviveSettings({
     version: 2,
