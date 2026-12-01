@@ -73,6 +73,10 @@ for (const width of [390, 1440] as const) {
       await page.waitForTimeout(29_000);
       await shot(page, width, "outage-30s-during");
       link.restore();
+      // Past 30 s the page redials on its backoff: the picture after is of the session back, not of its next redial.
+      await expect(page.getByRole("status").filter({ hasText: /Reconnecting|Offline/ })).toHaveCount(0, {
+        timeout: 60_000,
+      });
       await typed(page, terminal, "echo outage-$((1+1))", "outage-2");
       await shot(page, width, "outage-30s-after");
     });

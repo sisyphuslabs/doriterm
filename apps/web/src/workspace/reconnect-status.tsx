@@ -1,6 +1,6 @@
 import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, useShownAfter } from "@doriface/ui";
 import { Cable, Globe, WifiOff } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DirectReason } from "../connection/direct-attempt.ts";
 import { directPathAvailable } from "../connection/direct-switch.ts";
 import { hostFailure } from "../connection/host-failure.ts";
@@ -74,6 +74,9 @@ export function useAwayShown(away: string | null): string | null {
   return shown ? (away ?? last.current) : null;
 }
 
+/** An outage is due once past its delay: then it shows at once, and stays its minimum. */
+const OUTAGE_SHOWN: ShowTiming = { delayMs: 0, minMs: LINK_NOTICE_TIMING.minMs };
+
 /** The outage under way of each kind (the session's link, the line to the machine in view) and when it began. */
 const outages = new Map<"link" | "machine", { readonly key: string; readonly since: number }>();
 
@@ -86,11 +89,19 @@ function useOutageShown(kind: "link" | "machine", key: string | null): boolean {
   if (key === null) outages.delete(kind);
   else if (outages.get(kind)?.key !== key) outages.set(kind, { key, since: Date.now() });
   const since = outages.get(kind)?.since;
-  const timing = useMemo<ShowTiming>(() => {
-    const gone = since === undefined ? 0 : Date.now() - since;
-    return { ...LINK_NOTICE_TIMING, delayMs: Math.max(0, LINK_NOTICE_TIMING.delayMs - gone) };
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (since === undefined) return undefined;
+    const left = LINK_NOTICE_TIMING.delayMs - (Date.now() - since);
+    if (left <= 0) {
+      setNow(Date.now());
+      return undefined;
+    }
+    const timer = setTimeout(() => setNow(Date.now()), left);
+    return () => clearTimeout(timer);
   }, [since]);
-  return useShownAfter(key !== null, timing);
+  const due = since !== undefined && now - since >= LINK_NOTICE_TIMING.delayMs;
+  return useShownAfter(due, OUTAGE_SHOWN);
 }
 
 function useCurrentNotice(): ConnectionNotice | null {
