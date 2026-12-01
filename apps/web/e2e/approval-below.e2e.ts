@@ -4,12 +4,14 @@ import { type AskingAgent, startAskingAgent } from "./approval-agent.ts";
 import { atRest } from "./at-rest.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
+import { FrameDecoder, FrameKind } from "../../../packages/protocol/src/frame.ts";
 import { expect, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { keysBar, PHONE } from "./phone-key-bar.ts";
 
 // On a phone the answer to a waiting agent sits under its output and over the key bar (Notion mockup P4, #3113, #3165),
-// and showing or answering it never resizes the pty: a resize makes the agent redraw, and the answer must still press
-// exactly the option the person chose.
+// and showing, answering or removing it sends the host no RESIZE: a resize makes the agent redraw under the answer, which
+// must still press exactly the option the person chose.
 test.use({ ...PHONE, serviceWorkers: "block" });
 
 let agent: AskingAgent | undefined;
@@ -26,6 +28,14 @@ const boxOf = async (locator: Locator) => {
 
 /** The output as it is shown: the terminal's pane, which clips a held grid above the answer. */
 const output = (page: Page, address: string): Locator => page.locator(`[data-terminal="${address}"]`).locator("..");
+
+/** How many RESIZE frames the page has sent, read from every frame it sent. */
+const resizesIn = (sent: readonly string[]): number => {
+  const frames = new FrameDecoder();
+  return sent
+    .flatMap((message) => frames.push(Uint8Array.from(message, (char) => char.charCodeAt(0))))
+    .filter((frame) => frame.kind === FrameKind.Resize).length;
+};
 
 const CONNECTION = JSON.stringify({
   mode: "loopback",
@@ -61,35 +71,37 @@ async function deskLeads(browser: Browser, name: string, address: string, phone:
   return coreSize(address);
 }
 
-/** Opens the agent while it is still working, lets the views settle, then has it ask; returns the pty sizes seen so far. */
+/**
+ * Opens the agent while it is still working and lets the views settle, then has it ask; `resizes` counts the RESIZE
+ * frames the phone has sent since.
+ */
 async function openThenAsk(
   page: Page,
   scenario: "permission" | "question" | "codex" | "keys",
   answer: Locator | ((asking: AskingAgent) => Locator),
   desk?: Browser,
-): Promise<{ readonly asking: AskingAgent; readonly shown: Locator; readonly before: readonly string[] }> {
+): Promise<{ readonly asking: AskingAgent; readonly shown: Locator; readonly resizes: () => number }> {
   const name = `below-${scenario}-${crypto.randomUUID().slice(0, 6)}`;
   agent = startAskingAgent(name, scenario, "later");
   const asking = agent;
+  const socket = await routeHcSocket(page);
   await page.goto("/");
   await agentRow(page, name, false).click({ timeout: 20_000 });
   const onPhone = page.locator(`[data-terminal="${asking.address}"]`);
   await expect(onPhone).toContainText("working", { timeout: 15_000 });
   const deskSize = desk === undefined ? undefined : await deskLeads(desk, name, asking.address, onPhone);
-  // The phone in use, as a person starting to type makes it (its size goes to the pty, D1), unless a desk leads.
+  // The phone in use, as a person starting to type makes it, unless a desk leads: its first input sends its size (D1),
+  // which is not the answer's doing.
   if (desk === undefined) await page.getByRole("button", { name: "Show keyboard", exact: true }).click();
-  // The pty has the size the view draws before the baseline is read, and the agent has read it (SIGWINCH).
   await expect.poll(() => sizesAgree(asking.address, onPhone), { timeout: 15_000 }).toBe("agree");
-  const [rows, cols] = coreSize(asking.address).split(" ");
-  await expect.poll(() => asking.winches().at(-1), { timeout: 10_000 }).toBe(`${cols}x${rows}`);
   await atRest(page);
-  const before = asking.winches();
+  const before = resizesIn(socket.sent());
   asking.ask();
   const shown = typeof answer === "function" ? answer(asking) : answer;
   if (deskSize !== undefined) expect(coreSize(asking.address)).toBe(deskSize);
   await expect(shown).toBeVisible({ timeout: 15_000 });
   await atRest(page);
-  return { asking, shown, before };
+  return { asking, shown, resizes: () => resizesIn(socket.sent()) - before };
 }
 
 async function expectBelowOutput(page: Page, address: string, shown: Locator): Promise<void> {
@@ -114,15 +126,15 @@ for (const fixture of [
     browser,
   }) => {
     const desk = fixture.desk ? browser : undefined;
-    const { asking, shown, before } = await openThenAsk(page, fixture.scenario, card(page), desk);
+    const { asking, shown, resizes } = await openThenAsk(page, fixture.scenario, card(page), desk);
     await expectBelowOutput(page, asking.address, shown);
-    expect(asking.winches()).toEqual(before);
+    expect(resizes()).toBe(0);
     const pressed = asking.keys().length;
     await shown.locator(`[data-option="${fixture.option}"]`).click();
     await expect.poll(() => asking.keys().slice(pressed), { timeout: 10_000 }).toEqual([fixture.key]);
     await expect(shown).toHaveCount(0, { timeout: 15_000 });
     await atRest(page);
-    expect(asking.winches()).toEqual(before);
+    expect(resizes()).toBe(0);
   });
 }
 
@@ -130,14 +142,14 @@ test("an omo agent waiting on keys: the strip sits under the output, never resiz
   page,
 }) => {
   const strip = page.getByRole("group", { name: "Answer the waiting agent" });
-  const { asking, shown, before } = await openThenAsk(page, "keys", strip);
+  const { asking, shown, resizes } = await openThenAsk(page, "keys", strip);
   await expectBelowOutput(page, asking.address, shown);
   await expect(output(page, asking.address)).toContainText("Continue? [Y/n]");
-  expect(asking.winches()).toEqual(before);
+  expect(resizes()).toBe(0);
   const pressed = asking.keys().length;
   await strip.getByRole("button", { name: "Enter" }).tap();
   await expect.poll(() => asking.keys().slice(pressed), { timeout: 10_000 }).toEqual(["\r"]);
   await expect(strip).toHaveCount(0, { timeout: 15_000 });
   await atRest(page);
-  expect(asking.winches()).toEqual(before);
+  expect(resizes()).toBe(0);
 });

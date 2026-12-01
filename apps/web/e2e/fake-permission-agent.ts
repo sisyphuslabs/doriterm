@@ -11,7 +11,7 @@
 // `1`/`y`, `2`/`p` and `3`/Esc answer. keys: an omo agent blocked on `Continue? [Y/n]`, a prompt no card is drawn for.
 //
 // With `later` after the scenario it reports working and asks only once <log>.go appears, so a view can be open and
-// settled first; a file, not a key, because input into the terminal is activity that makes the core apply a viewer's size. Every SIGWINCH (the pty resized) is logged to <log>.winch as `<cols>x<rows>` (#3165).
+// settled first: a file, not a key, because input into the terminal is activity that makes the core apply a viewer's size.
 import { appendFileSync, watch } from "node:fs";
 import { basename, dirname } from "node:path";
 import { CLAUDE_PROMPT_SCREEN, CODEX_PROMPT_SCREEN } from "../../../packages/protocol/src/testing/approval-screens.ts";
@@ -26,7 +26,6 @@ import {
 
 const [log, scenario = "permission", when] = process.argv.slice(2);
 if (log === undefined) throw new Error("usage: fake-permission-agent.ts <log> [scenario] [later]");
-process.on("SIGWINCH", () => appendFileSync(`${log}.winch`, `${process.stdout.columns}x${process.stdout.rows}\n`));
 
 const ESC = "\u001B";
 const RIGHT = `${ESC}[C`;

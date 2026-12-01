@@ -15,10 +15,8 @@ export interface AskingAgent {
   readonly records: () => readonly Record<string, unknown>[];
   /** A person pressing `keys` in the terminal itself, past doriface. */
   readonly typeInTerminal: (...keys: string[]) => void;
-  /** Has an agent started `later` ask now, without input into its terminal. */
+  /** Makes an agent started `later` ask now, without input into its terminal. */
   readonly ask: () => void;
-  /** Each pty size the agent was resized to (SIGWINCH), as `<cols>x<rows>`, in order. */
-  readonly winches: () => readonly string[];
   /** Ends the agent, removes its terminal and its approval document, and deletes its key log. */
   readonly end: () => void;
 }
@@ -66,12 +64,6 @@ export function startAskingAgent(
     },
     typeInTerminal: (...keys) => void hcOn("host", ["keys", address, ...keys]),
     ask: () => writeFileSync(`${log}.go`, ""),
-    winches: () =>
-      existsSync(`${log}.winch`)
-        ? readFileSync(`${log}.winch`, "utf8")
-            .split("\n")
-            .filter((line) => line !== "")
-        : [],
     end: () => {
       endAgent("host", address);
       setCoreDoc(doc, null);
