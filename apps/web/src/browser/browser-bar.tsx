@@ -6,7 +6,7 @@ import type { BrowserCommand } from "./browser-bridge.ts";
 type PageCommand = Extract<BrowserCommand["kind"], "back" | "forward" | "reload" | "stop">;
 
 /**
- * A browser pane's toolbar (design screen 3): Back, Forward, Reload or Stop, the address field, and Close. `via` names
+ * A browser pane's toolbar (design screen 3): Back, Forward, Reload or Stop, and the address field. `via` names
  * the machine whose localhost the address is; `live` is false where no page loads here, which disables the page buttons.
  */
 export function BrowserBar({
@@ -20,7 +20,6 @@ export function BrowserBar({
   onAddress,
   onSubmit,
   onCommand,
-  onClose,
 }: {
   readonly address: string;
   readonly via: string | null;
@@ -33,7 +32,6 @@ export function BrowserBar({
   readonly onAddress: (typed: string) => void;
   readonly onSubmit: (event: FormEvent) => void;
   readonly onCommand: (kind: PageCommand) => void;
-  readonly onClose: () => void;
 }) {
   return (
     <form onSubmit={onSubmit} className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
@@ -73,7 +71,6 @@ export function BrowserBar({
         />
         {via === null ? null : <span className="shrink-0 text-xs text-muted-foreground">via {via}</span>}
       </label>
-      <IconButton label="Close browser" icon={<X />} onClick={onClose} className="ml-1" />
     </form>
   );
 }

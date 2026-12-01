@@ -1,4 +1,4 @@
-// A file opened in Doriterm closes like a terminal pane does: its header's Close pane, or the pane.close key inside it.
+// A file opened in Doriterm closes like a terminal pane does: its pane header's Close pane, or the pane.close key inside it.
 // A user said a file opened in Doriterm had no way to close it.
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,11 +24,12 @@ async function openNotes(page: Page): Promise<void> {
 }
 
 const viewer = (page: Page) => page.getByRole("region", { name: "notes.txt viewer" });
+const frame = (page: Page) => page.locator('section[data-pane-kind="viewer"]');
 
 test("a file's viewer closes from its header's Close pane, and the terminal stays", async ({ page }) => {
   await page.goto("/");
   await openNotes(page);
-  await viewer(page).getByRole("button", { name: "Close pane", exact: true }).click();
+  await frame(page).getByRole("button", { name: "Close pane", exact: true }).click();
   await expect(viewer(page)).toHaveCount(0);
   await expect(page.locator('[data-focused="true"] [data-terminal]')).toBeVisible();
 });

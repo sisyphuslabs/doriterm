@@ -161,5 +161,6 @@ export { ThemePicker, type ThemeOption, type ThemePickerProps } from "./componen
 export { ToastProvider, ToastViewport, useToastManager, type ToastViewportProps } from "./components/toast.tsx";
 export { Tooltip, TooltipProvider, type TooltipProps } from "./components/tooltip.tsx";
 export { VOICE_ERROR_COPY, type VoiceError } from "./components/voice-copy.ts";
+export { VoiceServerConsent, type VoiceServerConsentProps } from "./components/voice-server-consent.tsx";
 export { VoiceStrip, type VoiceState, type VoiceStripProps } from "./components/voice-strip.tsx";
 export * from "./theme/index.ts";

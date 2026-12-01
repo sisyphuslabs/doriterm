@@ -459,21 +459,21 @@ describe("dictation over IPC (#726)", () => {
         const owner = { ...event, sender: page.sender };
         return [
           expect(handlers.dictationAvailable(event, "en-US")).rejects.toThrow("refused IPC"),
-          expect(handlers.dictationStart(owner, "en-US")).rejects.toThrow("refused IPC"),
+          expect(handlers.dictationStart(owner, "en-US", false)).rejects.toThrow("refused IPC"),
           expect(handlers.dictationStop(owner, 1)).rejects.toThrow("refused IPC"),
           expect(handlers.dictationAbort(owner, 1)).rejects.toThrow("refused IPC"),
         ];
       }),
     );
     expect(speech.started).toEqual([]);
-    expect(await handlers.dictationStart(page, "en-US")).toEqual({ session: 1 });
+    expect(await handlers.dictationStart(page, "en-US", false)).toEqual({ session: 1 });
     expect(speech.started).toEqual(["en-US"]);
   });
 
   test("a build without the system recognizer answers no and refuses every start", async () => {
     const { handlers } = setup();
-    expect(await handlers.dictationAvailable(app, "en-US")).toBe(false);
-    expect(await handlers.dictationStart(page, "en-US")).toEqual({ refused: "service" });
+    expect(await handlers.dictationAvailable(app, "en-US")).toBe("none");
+    expect(await handlers.dictationStart(page, "en-US", true)).toEqual({ refused: "service" });
     expect(await handlers.dictationStop(page, 1)).toBe(false);
   });
 });

@@ -72,7 +72,6 @@ export function BrowserScene() {
               onAddress={noop}
               onSubmit={(event) => event.preventDefault()}
               onCommand={noop}
-              onClose={noop}
             />
             <div data-slot="browser-view" className="min-h-0 flex-1">
               <SampleSite />

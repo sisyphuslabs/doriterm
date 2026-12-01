@@ -78,7 +78,6 @@ export function BrowserPane({
   zoom = null,
   shown,
   onNavigated,
-  onClose,
   grant = null,
   onGranted = () => {},
   onTakeBack = () => {},
@@ -90,7 +89,6 @@ export function BrowserPane({
   readonly zoom?: number | null;
   readonly shown: boolean;
   readonly onNavigated: (url: string) => void;
-  readonly onClose: () => void;
   /** An agent's request to drive this page (#3207): the pane says who drives it and offers Take back. */
   readonly grant?: PaneGrant | null;
   readonly onGranted?: (key: string, endpoint: BrowserEndpoint) => void;
@@ -144,7 +142,6 @@ export function BrowserPane({
         onAddress={setTyped}
         onSubmit={go}
         onCommand={(kind) => void browser?.command(id, { kind })}
-        onClose={onClose}
       />
       {grant === null ? null : (
         <div

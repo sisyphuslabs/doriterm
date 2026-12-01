@@ -90,7 +90,7 @@ export function HubHeader({
           Machines whose terminals this window can show, and phones paired to it.
         </p>
       </div>
-      <div className="flex shrink-0 gap-2">
+      <div className="flex shrink-0 flex-wrap gap-2">
         <Button onClick={onPair}>Pair a phone</Button>
         <Button variant="primary" onClick={onAdd}>
           <Plus aria-hidden />

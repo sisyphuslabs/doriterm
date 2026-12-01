@@ -107,7 +107,7 @@ test("a PDF shows its page count and pages with PageDown (screen 5)", async ({ p
   const meta = viewer.locator('[data-slot="viewer-meta"]');
   await expect(meta).toHaveText("Page 1 of 2", { timeout: 15_000 });
   // A viewer pane is framed as a card, exactly as the terminal pane beside it (#3195, mockups 01 and 05).
-  const viewerFrame = await viewer.evaluate(frame);
+  const viewerFrame = await viewer.locator("xpath=ancestor::section[@data-pane-kind]").evaluate(frame);
   expect(viewerFrame[0]).not.toBe("0px");
   expect(viewerFrame).toEqual(await terminal.locator("xpath=ancestor::section[@data-split]").evaluate(frame));
   await expect(viewer.locator('[data-page="1"]')).toHaveAttribute("aria-busy", "false", { timeout: 15_000 });

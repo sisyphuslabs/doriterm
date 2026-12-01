@@ -419,3 +419,41 @@ test("both sites preview with one card at a URL that changes with the card, so c
   // The GitHub social preview is uploaded from this copy, so the repo and the sites show one card.
   expect(readFileSync(join(ROOT, ".github", "social-preview.png")).equals(card)).toBe(true);
 });
+
+type RunsOnJob = Job & { "runs-on"?: string };
+/** Where one job runs for one event, with the two repository variables that move jobs off hosted runners. */
+const runsOn = (id: string, event: Event, vars: Record<string, Value>): Value => {
+  const value = String((workflow.jobs[id] as RunsOnJob | undefined)?.["runs-on"] ?? "");
+  if (!value.trim().startsWith("${{")) return value;
+  return evaluate(value, { contexts: { ...event, github: { ...event.github, run_id: 9 }, vars } });
+};
+
+// #3296: hosted-runner starvation held production for hours. A dev run's deploy jobs run on the fleet's doriterm-deploy
+// runner and its gate, check and build on E2B, each behind a repository variable that sends them back to ubuntu-latest.
+// A pull request never asks for either (the runner group also admits only this workflow on refs/heads/dev).
+test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, check and build for E2B, each behind its own switch; a pull request never does", () => {
+  const on = { DORITERM_DEPLOY_RUNNER: "on", DORITERM_DEPLOY_E2B: "on" };
+  for (const event of [push, ciStarted, dispatch("refs/heads/dev", true)]) {
+    for (const id of ["staging", "production"]) {
+      // Unset, or any value but 'on', keeps the job on a hosted runner.
+      expect(runsOn(id, event, { DORITERM_DEPLOY_RUNNER: "off" })).toBe("ubuntu-latest");
+      expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, {}) }).toEqual({
+        id,
+        on: ["self-hosted", "doriterm-deploy"],
+        off: "ubuntu-latest",
+      });
+    }
+    for (const id of ["gate", "check", "build"]) {
+      // CI's own E2B switch does not move these jobs (it is on while theirs is unset); theirs set to "off" keeps them hosted.
+      expect(runsOn(id, event, { DORITERM_DEPLOY_E2B: "off", DORITERM_CI_E2B: "on" })).toBe("ubuntu-latest");
+      expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, { DORITERM_CI_E2B: "on" }) }).toEqual({
+        id,
+        on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
+        off: "ubuntu-latest",
+      });
+    }
+  }
+  for (const id of ["gate", "check", "build", "staging", "production", "staging-report"]) {
+    expect({ id, pr: runsOn(id, pullRequest, on) }).toEqual({ id, pr: "ubuntu-latest" });
+  }
+});

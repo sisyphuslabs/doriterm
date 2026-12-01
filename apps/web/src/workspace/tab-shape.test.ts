@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { keepPanes, shapePanes, tabShape } from "./tab-shape.ts";
+import { keepPanes, shapePanes, tabShape, shapePanels } from "./tab-shape.ts";
 
 const block = (id: string, terminal: string, weight?: number) => ({
   id,
@@ -36,10 +36,22 @@ describe("tabShape: a tab's panes as its layout lays them out", () => {
     });
   });
 
-  test("a split left with one terminal is that pane; a panel-only tree is no shape", () => {
+  test("an empty block is left out; a pane that shows no terminal is a panel of the shape (#3171)", () => {
     const root = { id: "r", type: "row", children: [block("a", "t1"), { id: "p", type: "block", content: {} }] };
     expect(tabShape(root, (t) => t)).toEqual({ kind: "pane", address: "t1" });
-    expect(tabShape({ id: "p", type: "block", content: { mod: "x" } }, (t) => t)).toBeNull();
+    const panel = { kind: "panel", pane: "p", mod: "doriterm.devices", props: null } as const;
+    expect(tabShape({ id: "p", type: "block", content: { mod: "doriterm.devices" } }, (t) => t)).toEqual(panel);
+    const both = tabShape(
+      {
+        id: "r",
+        type: "row",
+        children: [block("a", "t1"), { id: "p", type: "block", content: { mod: "doriterm.devices" } }],
+      },
+      (t) => t,
+    );
+    expect(both === null ? [] : shapePanels(both)).toEqual([panel]);
+    // A panel has no program to end, so keeping only live terminals keeps it.
+    expect(both === null ? null : keepPanes(both, () => false)).toEqual(panel);
   });
 
   test("keepPanes drops ended panes and collapses what is left; shapePanes lists them in order", () => {
