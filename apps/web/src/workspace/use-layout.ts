@@ -227,39 +227,57 @@ export function useLayout(
     setView((prev) => ({ ...prev, spaces: { ...prev.spaces, [active.spaceKey]: active.key } }));
   }, [active, remembered]);
   const focusedIn = view.focused;
-  // An edit refused because the link went down is made again on the document as the reconnect reads it: a DocEdit is a
-  // change to whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it.
-  // Only an edit refused on a live link, or refused again after the reconnect, is said to have failed.
-  const afterReconnect = useRef<{ readonly machine: string | null; readonly change: DocEdit }[]>([]);
+  // An edit the link went down under is made again on the document as the reconnect reads it: a DocEdit is a change to
+  // whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it. Such an edit
+  // may be refused, or never settle at all (its write and the re-read after it went with the link), so every edit still
+  // in flight on a document the reconnect replaced is made again too. Only an edit refused on a live link, or refused
+  // again after the reconnect, is said to have failed.
+  type Pending = { readonly machine: string | null; readonly change: DocEdit; readonly link: () => boolean };
+  const afterReconnect = useRef<Pending[]>([]);
+  const inFlight = useRef(new Set<Pending>());
   const linkDownNow = useRef(linkDown);
   linkDownNow.current = linkDown;
   const layoutOf = useCallback(
     (machine: string | null) => {
       const layout = layouts.find((each) => each.machine === machine);
       if (layout === undefined) return undefined;
-      const edit = (change: DocEdit): Promise<boolean> =>
-        layout.edit(change).catch((cause: unknown) => {
-          if (linkDownNow.current()) afterReconnect.current.push({ machine, change });
-          else failed(cause instanceof Error ? cause.message : String(cause));
-          return false;
-        });
+      const edit = (change: DocEdit): Promise<boolean> => {
+        const pending: Pending = { machine, change, link: linkDownNow.current };
+        inFlight.current.add(pending);
+        return layout
+          .edit(change)
+          .catch((cause: unknown) => {
+            // Already queued when the reconnect replaced its document: its own late refusal says nothing new.
+            if (!inFlight.current.has(pending)) return false;
+            if (linkDownNow.current()) afterReconnect.current.push(pending);
+            else failed(cause instanceof Error ? cause.message : String(cause));
+            return false;
+          })
+          .finally(() => inFlight.current.delete(pending));
+      };
       return { ...layout, edit };
     },
     [failed, layouts],
   );
   useEffect(() => {
+    // A reconnect is a new connection: its `linkDown` is another function.
+    for (const pending of inFlight.current) {
+      if (pending.link === linkDown) continue;
+      inFlight.current.delete(pending);
+      afterReconnect.current.push(pending);
+    }
     if (afterReconnect.current.length === 0 || linkDownNow.current()) return;
-    for (const { machine, change } of afterReconnect.current.splice(0)) {
+    for (const pending of afterReconnect.current.splice(0)) {
+      const { machine, change } = pending;
       const layout = layouts.find((each) => each.machine === machine);
       // The reconnect reads the document again first: the edit waits until it is loaded and takes edits.
-      if (layout === undefined || !layout.loaded || layout.readOnly !== null)
-        afterReconnect.current.push({ machine, change });
+      if (layout === undefined || !layout.loaded || layout.readOnly !== null) afterReconnect.current.push(pending);
       else
         void layout.edit(change).catch((cause: unknown) => {
           failed(cause instanceof Error ? cause.message : String(cause));
         });
     }
-  }, [failed, layouts]);
+  }, [failed, layouts, linkDown]);
 
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());
