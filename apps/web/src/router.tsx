@@ -82,7 +82,6 @@ function useCoveredBySheet(
     if (!sheet || !(screen instanceof HTMLElement) || reducedMotion()) return undefined;
     if (!document.documentElement.hasAttribute("data-ready")) return undefined;
     setCovering(true);
-    screen.style.cssText += ";position:relative;z-index:-1;";
     const over = Object.assign(document.createElement("div"), { inert: true });
     over.style.cssText = "position:absolute;inset:0;background:#000;pointer-events:none;z-index:2147483647;";
     screen.append(over);
@@ -97,8 +96,6 @@ function useCoveredBySheet(
       cover.current = null;
       slide.cancel();
       over.remove();
-      screen.style.removeProperty("position");
-      screen.style.removeProperty("z-index");
       setCovering(false);
     };
     cover.current = end;
@@ -114,10 +111,24 @@ const workspaceScreen = (workspace: RefObject<HTMLDivElement | null>): HTMLEleme
   return screen instanceof HTMLElement ? screen : null;
 };
 
-const unsink = (screen: HTMLElement): void => {
-  screen.style.removeProperty("position");
-  screen.style.removeProperty("z-index");
-};
+/**
+ * Sinks the workspace's screen below the phone's Settings sheet exactly while it is drawn under it (the push's cover, an
+ * edge swipe's peek), in the same commit that shows or hides it: a screen raised again a frame before it is hidden paints
+ * over Settings for that frame, since the sheet comes first in the page.
+ */
+function useSunkUnderSheet(workspace: RefObject<HTMLDivElement | null>, sunk: boolean): void {
+  useLayoutEffect(() => {
+    const screen = workspaceScreen(workspace);
+    if (screen === null) return;
+    if (sunk) {
+      screen.style.position = "relative";
+      screen.style.zIndex = "-1";
+    } else {
+      screen.style.removeProperty("position");
+      screen.style.removeProperty("z-index");
+    }
+  }, [workspace, sunk]);
+}
 
 /**
  * An edge swipe on the phone's Settings sheet shows the real workspace under it, as the screen stack shows the screen
@@ -138,29 +149,18 @@ function useSheetPeek(
         // A swipe that starts while the sheet still arrives: the push's slide would hold the screen off the finger.
         endCover();
         flushSync(() => setPeeking(true));
-        screen.style.cssText += ";position:relative;z-index:-1;";
         return screen;
       },
       hide: () => {
         const screen = workspaceScreen(workspace);
-        if (screen !== null) {
-          for (const motion of screen.getAnimations()) motion.cancel();
-          unsink(screen);
-        }
+        if (screen !== null) for (const motion of screen.getAnimations()) motion.cancel();
         setPeeking(false);
       },
     }),
     [workspace, endCover],
   );
   // Settings left by the swipe: the workspace is in view again, and the swipe's slide of it plays on to its end.
-  useLayoutEffect(
-    () => () => {
-      const screen = workspaceScreen(workspace);
-      if (screen !== null) unsink(screen);
-      setPeeking(false);
-    },
-    [sheet, workspace],
-  );
+  useLayoutEffect(() => () => setPeeking(false), [sheet]);
   return { peeking, peek };
 }
 
@@ -185,6 +185,7 @@ function Root() {
   const workspace = useRef<HTMLDivElement>(null);
   const { covering, endCover } = useCoveredBySheet(sheet, workspace);
   const { peeking, peek } = useSheetPeek(sheet, workspace, endCover);
+  useSunkUnderSheet(workspace, sheet && (covering || peeking));
   const [frame] = useState(() => Object.assign(document.createElement("div"), { className: "h-full" }));
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);
