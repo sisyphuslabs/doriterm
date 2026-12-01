@@ -6,10 +6,14 @@ const p0 = new Uint8Array(32).fill(11).buffer;
 const sealed = new Uint8Array([8, 9]);
 const define = (name: string, value: unknown) =>
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+/** Puts a global back exactly as it was: a key that did not exist is removed, so `name in globalThis` holds again. */
+const restore = (name: string, saved: PropertyDescriptor | undefined) =>
+  saved === undefined ? Reflect.deleteProperty(globalThis, name) : Object.defineProperty(globalThis, name, saved);
 
 test("restore is offered only where the deployment says its relay route is live, even in WebKit with passkeys", async () => {
   const { browserPasskey } = await import("./passkey.ts");
-  const saved = { navigator: globalThis.navigator, location: globalThis.location, pkc: globalThis.PublicKeyCredential };
+  const names = ["navigator", "location", "PublicKeyCredential"];
+  const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
   try {
     define("navigator", {
       userAgent: "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.6 Mobile/15E148 Safari/604.1",
@@ -19,9 +23,7 @@ test("restore is offered only where the deployment says its relay route is live,
     expect(browserPasskey(false)).toBeUndefined();
     expect(browserPasskey(true)).toBeDefined();
   } finally {
-    define("navigator", saved.navigator);
-    define("location", saved.location);
-    define("PublicKeyCredential", saved.pkc);
+    names.forEach((name, i) => restore(name, saved[i]));
   }
 });
 
