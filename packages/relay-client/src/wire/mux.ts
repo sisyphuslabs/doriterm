@@ -2,7 +2,8 @@ import { PAIR_SLOT_LENGTH, PAIR_SLOT_PATTERN } from "./pair-code.ts";
 
 /**
  * Relay <-> host multiplexing frame: `[type u8][sessionId u32 LE][payload]`.
- * OPEN has no payload, or the 3 slot characters for a pairing session; DATA carries opaque bytes; CLOSE carries a u16
+ * OPEN has no payload, the 3 slot characters for a pairing session, or the single byte `01` for an anonymous restore
+ * session the relay accepted on its source-budgeted `/v1/restore` route; DATA carries opaque bytes; CLOSE carries a u16
  * LE close code. PAIR_SLOT and PAIR_SLOT_ACK are control frames on sessionId 0; their payloads are in pair-slot.ts.
  * CREDIT carries a u32 LE count of session bytes the peer consumed (credit.ts); only peers that opted in see it.
  * PASS (sessionId 0) carries the relay's clock and a pass relay to host, and is empty host to relay (a request); only

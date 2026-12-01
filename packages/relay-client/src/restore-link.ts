@@ -1,21 +1,34 @@
 import type { ByteLink } from "./link.ts";
-import { relaySocketUrl } from "./socket.ts";
+import { type CreateSocket, defaultCreateSocket, relaySocketUrl } from "./socket.ts";
 import { WebSocketLink } from "./websocket-link.ts";
+import { HOST_ID_PATTERN } from "./wire/identity.ts";
+
+interface RestoreLinkOptions {
+  /** As for every relay socket: the default honours the proxy variables a Bun deployment sets. */
+  readonly createSocket?: CreateSocket;
+  readonly timeoutMs?: number;
+}
 
 /** Open only the separately budgeted relay route. Never fall back to an ordinary client socket. */
-export async function restoreLink(relayUrl: string, hostId: string): Promise<WebSocketLink> {
-  if (!/^[a-z2-7]{26}$/.test(hostId)) throw new Error("invalid restore host id");
-  const wire = new WebSocket(relaySocketUrl(relayUrl, `/v1/restore/${hostId}`));
+export async function restoreLink(
+  relayUrl: string,
+  hostId: string,
+  { createSocket = defaultCreateSocket, timeoutMs = 10_000 }: RestoreLinkOptions = {},
+): Promise<WebSocketLink> {
+  if (!HOST_ID_PATTERN.test(hostId)) throw new Error("invalid restore host id");
+  const wire = createSocket(relaySocketUrl(relayUrl, `/v1/restore/${hostId}`));
   const link = new WebSocketLink(wire);
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const open = () => resolve();
   wire.addEventListener("open", open, { once: true });
   const close = link.onClose(() => reject(new Error("the relay does not have this restore holder")));
-  const timer = setTimeout(() => reject(new Error("the restore holder did not connect")), 10_000);
+  const timer = setTimeout(() => reject(new Error("the restore holder did not connect")), timeoutMs);
   try {
     await promise;
     return link;
   } catch (error) {
+    // The link closes only an open wire, so a handshake the relay never completes is ended here.
+    if (wire.readyState === WebSocket.CONNECTING) wire.close();
     link.close();
     throw error;
   } finally {
