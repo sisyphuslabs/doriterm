@@ -78,6 +78,9 @@ async function openThenAsk(
   const deskSize = desk === undefined ? undefined : await deskLeads(desk, name, asking.address, onPhone);
   // The pty has the size the view draws (the phone's own, or the desk's) before the baseline is read.
   await expect.poll(() => sizesAgree(asking.address, onPhone), { timeout: 15_000 }).toBe("agree");
+  // ...and the agent has read that size: its SIGWINCH is logged a moment after the core resizes the pty.
+  const [rows, cols] = coreSize(asking.address).split(" ");
+  await expect.poll(() => asking.winches().at(-1), { timeout: 10_000 }).toBe(`${cols}x${rows}`);
   await atRest(page);
   const before = asking.winches();
   asking.typeInTerminal("g");
