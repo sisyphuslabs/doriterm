@@ -61,9 +61,18 @@ export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewP
   const asked = useTreeFocusAsked();
   const first = stop?.path;
   useEffect(() => {
-    if (!asked || first === undefined) return;
-    list.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(first)}"]`)?.focus();
-    answerTreeFocus();
+    if (!asked || first === undefined) return undefined;
+    // A dialog that asked (the palette) keeps the keyboard until it closes and then hands it back to the terminal:
+    // the row takes it once no dialog is open, and the ask ends only when it holds it.
+    const take = (): void => {
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      const row = list.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(first)}"]`);
+      row?.focus();
+      if (row !== undefined && row !== null && document.activeElement === row) answerTreeFocus();
+    };
+    take();
+    document.addEventListener("focusin", take);
+    return () => document.removeEventListener("focusin", take);
   }, [asked, first]);
 
   const onKey = (event: KeyboardEvent, row: Extract<TreeRow, { kind: "entry" }>) => {

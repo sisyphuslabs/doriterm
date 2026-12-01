@@ -211,6 +211,8 @@ const ITEM = cn(
   "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
 );
 
+const DISABLED = "data-disabled:text-muted-foreground data-disabled:[&_svg]:text-muted-foreground";
+
 export interface MenuItemProps extends Omit<ComponentProps<typeof BaseMenu.Item>, "className" | "children"> {
   readonly icon?: ReactNode;
   readonly keys?: readonly string[];
@@ -222,11 +224,7 @@ export function MenuItem({ icon, keys, destructive = false, children, ...props }
   return (
     <BaseMenu.Item
       {...props}
-      className={cn(
-        ITEM,
-        destructive && "text-destructive [&_svg]:text-destructive",
-        "data-disabled:text-muted-foreground data-disabled:[&_svg]:text-muted-foreground",
-      )}
+      className={cn(ITEM, destructive && "text-destructive [&_svg]:text-destructive", DISABLED)}
     >
       {icon}
       <span className="min-w-0 flex-1">{children}</span>
@@ -250,14 +248,16 @@ export function MenuSubmenu({ label, icon, keys, onClick, children }: MenuSubmen
   return (
     <BaseMenu.SubmenuRoot>
       <BaseMenu.SubmenuTrigger
-        className={ITEM}
+        className={cn(ITEM, DISABLED)}
         {...(onClick === undefined
           ? {}
           : {
               onClick: (event: MouseEvent) => {
                 skipMenuHandler(event);
-                onClick();
                 close();
+                // After the close has committed: a still-open menu would take the focus back from what the click
+                // starts (a new terminal's type-ahead input).
+                setTimeout(onClick, 0);
               },
             })}
       >
