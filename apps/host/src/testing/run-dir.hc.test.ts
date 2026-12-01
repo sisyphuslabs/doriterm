@@ -54,6 +54,8 @@ test("the run's sweep stops a core a spec left under the run's dir, names it, an
   }
 }, 60_000);
 
+// Ratchet #3245: like the test above, this starts a real hc core and stops it through stop-left.ts, which runs past
+// bun's 5 s default on a loaded runner; the file's baseline goes 1 -> 2 with this reason.
 test("a run killed before its teardown: the next run stops the core it left and removes its dir, not a live run's (#3245)", async () => {
   // Short and its own, so the sockets nested in it fit and no other run's dir is in reach.
   const base = realpathSync(mkdtempSync("/tmp/rb-"));

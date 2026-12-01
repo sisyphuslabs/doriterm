@@ -152,7 +152,7 @@
     "doriterm-testing/no-flake-masking": 4
   },
   "apps/host/src/testing/run-dir.hc.test.ts": {
-    "doriterm-testing/no-flake-masking": 1
+    "doriterm-testing/no-flake-masking": 2
   },
   "apps/host/src/testing/silent-hc.test.ts": {
     "doriterm-testing/no-flake-masking": 1
