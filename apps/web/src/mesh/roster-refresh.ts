@@ -13,6 +13,7 @@ import { inViewSlot, membershipBundle, prepareMembership } from "./membership-st
 import type { MembershipStore } from "./membership.ts";
 import { exchangeRoster, type RosterContext } from "./roster-client.ts";
 import { meshNameOf } from "./member-name.ts";
+import { docCallsOf, thisComputerTalk } from "./this-computer.ts";
 
 const tried = new WeakSet<object>();
 /** When each settling machine was last asked for the roster. */
@@ -168,8 +169,28 @@ export function followSession(open: OpenSession, deps: RosterDeps = BROWSER, wai
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-const isOpen = (hostId: string, session: object): boolean =>
-  connectionStore
+/** The connections a page follows: the app's store, or a test's. */
+export type Sessions = Pick<typeof connectionStore, "entries" | "subscribe">;
+
+/** This computer's host, recorded on the loopback selection once known, so the vault and Settings name it (#3069). */
+function adoptThisComputer(hostId: string): void {
+  const { mode, hostId: selected } = connectionStore.settings;
+  if (mode === "loopback" && selected !== hostId) connectionStore.edit({ hostId, hostKey: "", directUrl: "" });
+}
+
+/**
+ * The roster deps of one open session. The desktop app's loopback session to its own computer's host carries no device
+ * key, so its admission and refresh go through that host's documents instead (`this-computer.ts`).
+ */
+export function sessionDeps(entry: Entry): RosterDeps {
+  const { state } = entry;
+  if (state.phase !== "open" || state.path !== "loopback") return BROWSER;
+  const talk = thisComputerTalk({ calls: docCallsOf(state.connection), refresh: talkTo, adopt: adoptThisComputer });
+  return { ...BROWSER, talk };
+}
+
+const isOpen = (sessions: Sessions, hostId: string, session: object): boolean =>
+  sessions
     .entries()
     .some(
       (entry) => entry.target.hostId === hostId && entry.state.phase === "open" && entry.state.connection === session,
@@ -179,19 +200,23 @@ const isOpen = (hostId: string, session: object): boolean =>
  * Every open session gets its roster conversation (`followSession`); older hosts leave the existing roster untouched. A
  * machine that keeps refusing this browser while it is settling is asked too, at most once a minute: a machine that
  * removed the browser still serves it the records up to that removal on the roster stream, and that refresh is how the
- * browser learns it was removed (design 10.3). A machine that has not learned the browser yet refuses the session.
+ * browser learns it was removed (design 10.3). A machine that has not learned the browser yet refuses the session. The
+ * desktop app's loopback session to its own computer's host is followed too, so that app is in the mesh (`sessionDeps`).
  */
-export function followRoster(): () => void {
+export function followRoster(
+  sessions: Sessions = connectionStore,
+  depsFor: (entry: Entry) => RosterDeps = sessionDeps,
+): () => void {
   let stopped = false;
   const following = new Map<object, Following>();
   const read = (): void => {
     for (const [session, follow] of following) {
-      if (connectionStore.entries().some((entry) => entry.state.phase === "open" && entry.state.connection === session))
+      if (sessions.entries().some((entry) => entry.state.phase === "open" && entry.state.connection === session))
         continue;
       follow.stop();
       following.delete(session);
     }
-    for (const entry of connectionStore.entries()) {
+    for (const entry of sessions.entries()) {
       const { state } = entry;
       if (state.phase === "failed" && state.settling === true) {
         const hostId = entry.target.hostId;
@@ -202,14 +227,15 @@ export function followRoster(): () => void {
         void refreshFrom(entry, (bundle) => !stopped && bundle.snapshot().phase === "joined").catch(() => undefined);
         continue;
       }
-      if (state.phase !== "open" || state.path === "loopback" || tried.has(state.connection)) continue;
+      if (state.phase !== "open" || tried.has(state.connection)) continue;
       const session = state.connection;
       tried.add(session);
       const hostId = entry.target.hostId;
-      following.set(session, followSession({ entry, session, live: () => !stopped && isOpen(hostId, session) }));
+      const live = (): boolean => !stopped && isOpen(sessions, hostId, session);
+      following.set(session, followSession({ entry, session, live }, depsFor(entry)));
     }
   };
-  const off = connectionStore.subscribe(read);
+  const off = sessions.subscribe(read);
   read();
   return () => {
     stopped = true;

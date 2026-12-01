@@ -76,10 +76,9 @@ if ((await shell.exited) !== 0) throw new Error(`hc run on b failed: ${await new
  * also names a's loopback `/v1/hc` address and a's hostId (desktop-mesh-member.e2e.ts).
  */
 const loopback = async (token: string): Promise<{ readonly loopbackUrl: string; readonly aHostId: string }> => {
-  a.session.env["DORIFACE_HOST_TOKEN"] = token;
   const listening = a.nextLog(/listening on ws:\/\/\S+\/v1\/hc/, "a's loopback listener", 60_000);
   await a.stop();
-  await a.start();
+  await a.start({ DORIFACE_HOST_TOKEN: token });
   const loopbackUrl = /listening on (ws:\/\/\S+\/v1\/hc)/.exec(await listening)?.[1] ?? "";
   await mesh.until("b connected again on a's core", async () => (await machineOfB()) !== undefined, 120_000);
   return { loopbackUrl, aHostId: a.hostId };

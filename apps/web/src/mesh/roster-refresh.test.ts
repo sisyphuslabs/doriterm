@@ -10,6 +10,7 @@ import { admissionOf } from "./admission.ts";
 import { MembershipStore } from "./membership.ts";
 import {
   ADMIT_RETRY_MS,
+  followRoster,
   followSession,
   leaveMembership,
   refreshFrom,
@@ -191,6 +192,27 @@ describe("a paired machine takes this browser in while its session stays open (#
     expect(talks()).toBe(1);
     expect(waits.delays).toEqual([]);
     expect(admissionOf(hostId)).toBeUndefined();
+  });
+
+  test("the desktop app's loopback session to its own computer's host is followed, so that app is taken in too", async () => {
+    const { deps } = await pairedBrowser(0);
+    const own: MemberEntry = {
+      target: { hostId: "", hostName: "", hostKey: "", directUrl: "" },
+      state: { phase: "open", connection: {} as unknown as HcConnection, path: "loopback" },
+    };
+    const talked = Promise.withResolvers<string>();
+    const stop = followRoster({ entries: () => [own], subscribe: () => () => true }, (entry) => ({
+      ...deps,
+      talk: async (member, context) => {
+        talked.resolve(entry.state.phase === "open" ? entry.state.path : entry.state.phase);
+        return deps.talk(member, context);
+      },
+    }));
+    try {
+      expect(await talked.promise).toBe("loopback");
+    } finally {
+      stop();
+    }
   });
 
   test("a member is refreshed once on its session and never retried", async () => {
