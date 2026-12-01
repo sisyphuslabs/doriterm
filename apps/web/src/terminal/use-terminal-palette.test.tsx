@@ -183,9 +183,10 @@ describe("useTerminalPalette (#2966)", () => {
         ),
       );
 
+    // A terminal just mounted has no host colors to clear: clearing would make wterm read the page's colors again (#3180).
     await render();
     frames.flush();
-    expect(events).toEqual(["clear", "read:cleared=true", "set:161513:e08a7e", "facts:#161513"]);
+    expect(events).toEqual(["read:cleared=false", "set:161513:e08a7e", "facts:#161513"]);
     events.length = 0;
 
     // Unrelated appearance updates (density, inactive light theme) do not re-render or schedule work.
