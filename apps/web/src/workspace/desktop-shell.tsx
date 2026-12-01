@@ -89,8 +89,8 @@ export interface DesktopShellProps {
   readonly closeWaiting?: string | null;
   readonly onEnd: (address: string, end: TerminalEnd) => void;
   readonly onPalette: () => void;
-  /** Lists the space's files to open one as a pane: the tab strip's + File and the palette's Open file. */
-  readonly onQuickOpen: () => void;
+  /** Lists the space's files (+ File, Open file) or its changed files (+ Diff) to open one as a pane. */
+  readonly onQuickOpen: (mode: "files" | "changes") => void;
   readonly onSession: SessionVerb;
 }
 
@@ -224,7 +224,7 @@ export function DesktopShell(props: DesktopShellProps) {
     // A file opens as a pane, as a terminal and a page do: picked from the space's files, beside the focused pane.
     onOpenFile: () => {
       if (inspector === null || inspector.readOnly !== null) return false;
-      props.onQuickOpen();
+      props.onQuickOpen("files");
       return true;
     },
     onOpenBrowser: () => {
@@ -447,6 +447,9 @@ export function DesktopShell(props: DesktopShellProps) {
                   onAgent={onNewAgent}
                   onFile={() => void runAction("app.open_file")}
                   fileDisabled={inspector === null || inspector.readOnly !== null}
+                  onDiff={() => props.onQuickOpen("changes")}
+                  onDevices={() => void runAction("app.devices")}
+                  onSessions={() => void runAction("app.sessions")}
                   {...(desktopBrowser() === null
                     ? {}
                     : { onBrowser: () => void runAction("app.open_browser"), openBrowserKeys })}

@@ -27,12 +27,14 @@ async function terminalIn(page: Page, dir: string): Promise<void> {
 
 const plus = (page: Page) => page.getByRole("button", { name: "New tab" }).first();
 
-test("+ opens Terminal and File, in that order; a browser tab has no Browser (#3201)", async ({ page }) => {
+test("+ lists every kind of pane as peers: Terminal, File, Diff, Devices, Sessions; a browser tab has no Browser (#3201, #3330)", async ({
+  page,
+}) => {
   await page.goto("/");
   await openNewTerminal(page);
   await plus(page).click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem")).toHaveText([/^Terminal/, "File"]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/^Terminal/, "File", "Diff", /^Devices/, /^Sessions/]);
   // The agents hc can start sit under Terminal, so none of them became unreachable.
   await menu.getByRole("menuitem", { name: /^Terminal/ }).hover();
   await expect(page.getByRole("menu").getByText("Start an agent")).toBeVisible();
@@ -51,11 +53,12 @@ test("the palette offers New tab and Open file, and no Open browser in a browser
   await expect(page.getByRole("option", { name: /^New tab/ })).toBeVisible();
 });
 
-test("File lists the space's files; Enter opens the one picked as a file pane beside the terminal (#3201, #3330)", async ({
+test("File lists the space's files; Enter opens the one picked as a file pane in a tab of its own (#3201, #3330)", async ({
   page,
 }) => {
   const dir = folder();
   await terminalIn(page, dir);
+  const tabs = await page.getByRole("tab").count();
   await plus(page).click();
   await page.getByRole("menu").getByRole("menuitem", { name: "File" }).click();
   const picker = page.getByRole("combobox", { name: "Command" });
@@ -66,13 +69,61 @@ test("File lists the space's files; Enter opens the one picked as a file pane be
   await expect(page.getByRole("option", { name: /^New tab/ })).toHaveCount(0);
   await picker.fill("second");
   await page.keyboard.press("Enter");
-  const pane = page.locator('section[data-pane-kind="viewer"]');
-  await expect(pane.locator("header h2")).toHaveText("b-second.md", { timeout: 15_000 });
-  await expect(pane).toContainText("open me");
-  const terminalBox = await page.locator("[data-terminal]").first().boundingBox();
-  const paneBox = await pane.boundingBox();
-  expect(terminalBox !== null && paneBox !== null && paneBox.x > terminalBox.x + terminalBox.width - 1).toBe(true);
+  // From the app, as + Terminal: a tab of its own.
+  await expect(page.getByRole("tab")).toHaveCount(tabs + 1);
+  const pane = page.locator('[role="tabpanel"]:not([hidden]) section[data-pane-kind="viewer"]');
+  await expect(pane).toContainText("open me", { timeout: 15_000 });
+  await expect(page.locator('[role="tabpanel"]:not([hidden]) [data-terminal]')).toHaveCount(0);
 });
+
+test("Diff lists the space's changed files; Enter opens the picked file's diff in a tab of its own (#3330)", async ({
+  page,
+}) => {
+  const dir = folder();
+  execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "add", "-A"], { cwd: dir });
+  execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.com", "commit", "-q", "-m", "init"], {
+    cwd: dir,
+  });
+  writeFileSync(join(dir, "b-second.md"), "open me\nchanged\n");
+  await terminalIn(page, dir);
+  const tabs = await page.getByRole("tab").count();
+  await plus(page).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Diff" }).click();
+  await expect(page.getByRole("combobox", { name: "Command" })).toHaveAttribute(
+    "placeholder",
+    "Open a changed file's diff",
+  );
+  await page.getByRole("option", { name: /^b-second\.md/ }).click({ timeout: 15_000 });
+  await expect(page.getByRole("tab")).toHaveCount(tabs + 1);
+  await expect(
+    page
+      .locator(
+        '[role="tabpanel"]:not([hidden]) section[data-pane-kind="diff"] header, [role="tabpanel"]:not([hidden]) section[data-pane-kind="diff"]',
+      )
+      .first(),
+  ).toContainText("b-second.md", { timeout: 15_000 });
+});
+
+for (const [item, kind] of [
+  ["Devices", "devices"],
+  ["Sessions", "sessions"],
+] as const) {
+  test(`${item} opens from + as a pane in a tab of its own (#3330)`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    await openNewTerminal(page);
+    const tabs = await page.getByRole("tab").count();
+    await plus(page).click();
+    await page
+      .getByRole("menu")
+      .getByRole("menuitem", { name: new RegExp(`^${item}`) })
+      .click();
+    await expect(page.getByRole("tab")).toHaveCount(tabs + 1);
+    await expect(page.locator(`[role="tabpanel"]:not([hidden]) section[data-pane-kind="${kind}"]`)).toBeVisible({
+      timeout: 15_000,
+    });
+  });
+}
 
 test("Open file from the palette does the same as the menu's File (#3201)", async ({ page }) => {
   const dir = folder();

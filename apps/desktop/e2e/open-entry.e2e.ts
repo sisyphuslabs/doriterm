@@ -106,10 +106,17 @@ const closeShownTab = (page: Page) =>
     .getByRole("button", { name: /^Close / })
     .click();
 
-test("+ opens Terminal, File and Browser, in that order (#3201)", async () => {
+test("+ lists every kind of pane as peers: Terminal, File, Diff, Browser, Devices, Sessions (#3201, #3330)", async () => {
   const { page } = ready();
   await page.getByRole("button", { name: "New tab" }).first().click();
-  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([/^Terminal/, "File", "Browser"]);
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
+    /^Terminal/,
+    "File",
+    "Diff",
+    /^Browser/,
+    /^Devices/,
+    /^Sessions/,
+  ]);
   await page.keyboard.press("Escape");
 });
 

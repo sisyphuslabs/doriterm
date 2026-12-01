@@ -13,12 +13,8 @@ import { closesTab, type TerminalEnd } from "../terminal/terminal-end.ts";
 import { CloseTabDialog } from "./close-tab-dialog.tsx";
 import { stillClosing } from "./close-set.ts";
 import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dialog.tsx";
-import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { useShareFocusedPanel } from "./focused-panel.ts";
-import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
-import { BROWSER_MOD } from "../browser/browser-kind.ts";
-import { viaOf } from "../browser/browser-route.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
 import { AgentFocusNotice } from "./agent-focus-notice.tsx";
@@ -74,6 +70,7 @@ const TERMINAL_NOTES = [historyGaps, unsentInput];
 import { useResumeEnds } from "./resume-ends.ts";
 import { useSteady } from "./steady.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
+import { useOpenPanes } from "./use-open-panes.ts";
 import { useNoticeOpen } from "../push/notice-open.ts";
 import { usePushPresence } from "../push/use-push-presence.ts";
 import { PromptAnswerBanner } from "../push/prompt-answer-banner.tsx";
@@ -378,25 +375,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     setConnectTab(tab);
     setAdding(true);
   }, []);
-  const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
-  const openUrl = useStableCallback((url: string, on: string | null) => {
-    const via = viaOf(url, on);
-    // Opened from a terminal, a page goes beside it as a file does: one pane per kind there, reused by the next link.
-    void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via }, { beside: true });
-  });
-  const openFile = useStableCallback(
-    (path: string, on: string | null, line?: number) =>
-      void layout.openPanel(
-        VIEWER_MODS[viewerKind(path)],
-        fileName(path),
-        {
-          path,
-          ...(on === null ? {} : { on }),
-          ...(line === undefined ? {} : { scroll: { line } }),
-        },
-        { beside: true },
-      ),
-  );
+  const { openDevices, openUrl, openFile, openFileTab, openDiffTab } = useOpenPanes(layout);
   const terminalsLoaded = fed.loaded;
   const terminalsError = fed.loaded ? null : fed.error;
   const retryTerminals = fed.retry;
@@ -650,7 +629,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             onEnd={onEnd}
                             onPalette={onPalette}
                             // Asked from the palette's own Open file row, the palette closes as that row runs: files mode follows it.
-                            onQuickOpen={() => queueMicrotask(() => setPalette("files"))}
+                            onQuickOpen={(mode) => queueMicrotask(() => setPalette(mode))}
                             onSession={onSession}
                           />
                         )}
@@ -741,7 +720,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                     host={connection.hello.core.name}
                     connection={connection}
                     fileRoot={fileRootOf(spaces, layout.active?.spaceKey)}
-                    onOpenFile={openFile}
+                    onOpenFile={openFileTab}
+                    onOpenDiff={openDiffTab}
                     route={connectionStore.settings.mode === "relay" ? "relay" : "loopback"}
                     actions={availableActions(
                       narrow ? "phone" : "desktop",
