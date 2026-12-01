@@ -22,46 +22,49 @@ test("a phone that cannot receive a link scans the host's QR and joins", async (
     // BarcodeDetector, so WebKit reads the code with the app's bundled decoder; elsewhere the detector stands in for
     // Android Chrome's (#3163).
     const { data: qr } = encode(invite, { ecc: "L", border: 4 });
-    await page.addInitScript(({ link, modules, detector }) => {
-      // A camera starts when the page asks for it: a stream made before the page loaded never reaches WebKit's video.
-      const camera = (): MediaStream => {
-        const scale = 8;
-        const canvas = document.createElement("canvas");
-        canvas.width = modules.length * scale;
-        canvas.height = modules.length * scale;
-        const context = canvas.getContext("2d");
-        const paint = (): void => {
-          if (context === null) return;
-          context.fillStyle = "#fff";
-          context.fillRect(0, 0, canvas.width, canvas.height);
-          context.fillStyle = "#000";
-          modules.forEach((row, y) =>
-            row.forEach((dark, x) => {
-              if (dark) context.fillRect(x * scale, y * scale, scale, scale);
-            }),
-          );
+    await page.addInitScript(
+      ({ link, modules, detector }) => {
+        // A camera starts when the page asks for it: a stream made before the page loaded never reaches WebKit's video.
+        const camera = (): MediaStream => {
+          const scale = 8;
+          const canvas = document.createElement("canvas");
+          canvas.width = modules.length * scale;
+          canvas.height = modules.length * scale;
+          const context = canvas.getContext("2d");
+          const paint = (): void => {
+            if (context === null) return;
+            context.fillStyle = "#fff";
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.fillStyle = "#000";
+            modules.forEach((row, y) =>
+              row.forEach((dark, x) => {
+                if (dark) context.fillRect(x * scale, y * scale, scale, scale);
+              }),
+            );
+          };
+          paint();
+          setInterval(paint, 100);
+          return canvas.captureStream(10);
         };
-        paint();
-        setInterval(paint, 100);
-        return canvas.captureStream(10);
-      };
-      Object.defineProperty(navigator, "mediaDevices", {
-        configurable: true,
-        value: { getUserMedia: () => Promise.resolve(camera()) },
-      });
-      if (!detector) return;
-      let reads = 0;
-      class FakeBarcodeDetector {
-        static getSupportedFormats(): Promise<string[]> {
-          return Promise.resolve(["qr_code"]);
+        Object.defineProperty(navigator, "mediaDevices", {
+          configurable: true,
+          value: { getUserMedia: () => Promise.resolve(camera()) },
+        });
+        if (!detector) return;
+        let reads = 0;
+        class FakeBarcodeDetector {
+          static getSupportedFormats(): Promise<string[]> {
+            return Promise.resolve(["qr_code"]);
+          }
+          detect(): Promise<{ rawValue: string }[]> {
+            reads += 1;
+            return Promise.resolve(reads > 1 ? [{ rawValue: link }] : []);
+          }
         }
-        detect(): Promise<{ rawValue: string }[]> {
-          reads += 1;
-          return Promise.resolve(reads > 1 ? [{ rawValue: link }] : []);
-        }
-      }
-      Object.defineProperty(globalThis, "BarcodeDetector", { configurable: true, value: FakeBarcodeDetector });
-    }, { link: invite, modules: qr, detector: browserName !== "webkit" });
+        Object.defineProperty(globalThis, "BarcodeDetector", { configurable: true, value: FakeBarcodeDetector });
+      },
+      { link: invite, modules: qr, detector: browserName !== "webkit" },
+    );
 
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Join a mesh" })).toBeVisible({ timeout: 30_000 });
