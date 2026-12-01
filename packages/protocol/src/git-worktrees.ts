@@ -1,7 +1,7 @@
 /**
  * Worktrees for the inspector's Worktrees tab (#3209), run through hc's `machine.exec` on the machine that owns the
  * folder like the Changes git calls, with herdr-app's worktree mod as the model (`defaults/mods/worktree/main.js`).
- * Folder, path and branch go in as arguments, never into a shell line. Exit codes 3 and 128 are `GIT_REFUSALS`; a git
+ * Folder, path and branch go in as arguments, never into a shell line. Exit codes 3 and 5 are `GIT_REFUSALS`; a git
  * command that fails exits 1, so its own reason on stderr is what the person reads.
  */
 
@@ -29,10 +29,10 @@ export interface WorktreeState {
   readonly behind: number | null;
 }
 
-/** Enters the folder (a leading ~/ is the machine's home); exit 3: missing, 128: not a repository. */
+/** Enters the folder (a leading ~/ is the machine's home); exit 3: missing, 5: not a repository. */
 const IN = (script: string) => `f=$1; case "$f" in "~/"*) f="$HOME/\${f#"~/"}";; esac
 cd "$f" 2>/dev/null || exit 3
-git rev-parse --git-dir >/dev/null 2>&1 || exit 128
+git rev-parse --git-dir >/dev/null 2>&1 || exit 5
 ${script}`;
 
 /** The machine's home, then `git worktree list --porcelain -z`. */
@@ -73,13 +73,13 @@ export function worktreeSlug(branch: string): string {
 
 /**
  * Adds a worktree for `branch` in `~/.herdr/worktrees/<repo>/<slug>`, herdr-app's default, so both apps share the
- * checkouts: a branch that exists is checked out, a new one starts from HEAD. Prints the new folder; exit 5, with git's
- * reason, for a name git refuses as a branch.
+ * checkouts: a branch that exists is checked out, a new one starts from HEAD. Prints the new folder; a name git refuses as
+ * a branch exits 1 with git's reason.
  */
 export const worktreeAddArgv = (folder: string, branch: string): readonly string[] => [
   "sh",
   "-c",
-  IN(`git check-ref-format --branch "$2" >/dev/null || exit 5
+  IN(`git check-ref-format --branch "$2" >/dev/null || exit 1
 c=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
 m=\${c%/.git}; n=\${m##*/}
 if [ "$n" = .bare ]; then m=\${m%/.bare}; n=\${m##*/}; fi

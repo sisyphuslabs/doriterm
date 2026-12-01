@@ -47,12 +47,17 @@ test("a new branch gets a worktree in herdr-app's folder, listed after the main 
   });
 });
 
-test("a branch that exists is checked out instead of made, and a name git refuses exits 5", () => {
+test("a branch that exists is checked out instead of made, and a name git refuses says why", () => {
   const { dir, home } = repo();
   git(dir, "branch", "old");
   expect(sh(dir, worktreeAddArgv(dir, "old"), home).code).toBe(0);
   expect(git(join(home, ".herdr/worktrees/site/old"), "rev-parse", "HEAD").out).toBe(git(dir, "rev-parse", "old").out);
-  expect(sh(dir, worktreeAddArgv(dir, "bad..name"), home).code).toBe(5);
+  const refused = Bun.spawnSync([...worktreeAddArgv(dir, "bad..name")], {
+    cwd: dir,
+    env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expect(refused.exitCode).toBe(1);
+  expect(new TextDecoder().decode(refused.stderr)).toContain("not a valid branch name");
 });
 
 test("each worktree's state: changed files, ahead and behind its upstream, and a missing folder as gone", () => {
@@ -74,7 +79,7 @@ test("each worktree's state: changed files, ahead and behind its upstream, and a
   ]);
 });
 
-test("remove takes a clean worktree and refuses one with changes; a folder outside git exits 128", () => {
+test("remove takes a clean worktree and refuses one with changes; a folder outside git exits 5", () => {
   const { dir, home } = repo();
   const clean = sh(dir, worktreeAddArgv(dir, "clean"), home).out;
   const dirty = sh(dir, worktreeAddArgv(dir, "dirty"), home).out;
@@ -85,7 +90,7 @@ test("remove takes a clean worktree and refuses one with changes; a folder outsi
     "main",
     "dirty",
   ]);
-  expect(sh(home, worktreesArgv(scratch("not-git-")), home).code).toBe(128);
+  expect(sh(home, worktreesArgv(scratch("not-git-")), home).code).toBe(5);
 });
 
 test("a ~/ folder is read in the machine's home, and a worktree folder holding a newline keeps its whole path", () => {
