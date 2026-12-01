@@ -165,6 +165,7 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
   await expect(text).toContainText("run the release on the build box", { timeout: 15_000 });
   await expect(viewer.locator('[data-column-number="1"]')).toBeVisible();
   await expect(viewer.locator('[data-column-number="8"]')).toBeVisible();
+  await expect(viewer.locator('[data-column-number="9"]')).toHaveCount(0);
 
   const footer = viewer.locator('[data-slot="viewer-footer"]');
   await Promise.all(["TypeScript", "UTF-8", "LF", "8 lines"].map((fact) => expect(footer).toContainText(fact)));

@@ -91,6 +91,8 @@ export function TextView({
   readonly header: (controls: ReactNode) => ReactNode;
 }) {
   const text = useMemo(() => new TextDecoder().decode(data), [data]);
+  // An editor numbers lines without a row for the final line break, as the footer counts them (mockup 01: 8 lines).
+  const shown = useMemo(() => text.replace(/\r?\n$/, ""), [text]);
   const state = control.state;
   const markdown = isMarkdown(path);
   const line = lineOf(state);
@@ -106,7 +108,7 @@ export function TextView({
   const source = (
     <LazyCodeFile
       name={fileName(path)}
-      text={text}
+      text={shown}
       wrap={wrap}
       {...(line === undefined ? {} : { line })}
       {...(find === undefined ? {} : { find })}
