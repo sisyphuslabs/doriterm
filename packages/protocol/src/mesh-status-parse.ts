@@ -1,5 +1,4 @@
 import { isJsonObject } from "./json.ts";
-import { type MeshStatusExtras, readStatusExtras } from "./mesh-status-extras.ts";
 import {
   listOf,
   nullable,
@@ -31,6 +30,7 @@ import {
   type MeshRevokedStatus,
   type MeshStatus,
   type MeshStuckReason,
+  type MeshUplink,
   SOLO_JOINS_VERSION,
   type SoloJoins,
 } from "./mesh-status.ts";
@@ -188,7 +188,7 @@ const readPendingList: Reader<readonly MeshPendingJoin[]> = (value) =>
     : undefined;
 const readBudget = objectOf<MeshBudget>({ waiting: readCount, halvedUntil: nullable(readTime) });
 
-const STATUS: Shape<Omit<MeshStatus, keyof MeshStatusExtras>> = {
+const STATUS: Shape<Omit<MeshStatus, "uplink">> = {
   v: when((value): value is typeof MESH_STATUS_VERSION => value === MESH_STATUS_VERSION),
   meshId: readId,
   self: readId,
@@ -202,12 +202,17 @@ const STATUS: Shape<Omit<MeshStatus, keyof MeshStatusExtras>> = {
   pending: readPendingList,
   budget: readBudget,
 };
+const readUplink = objectOf<MeshUplink>({
+  state: oneOfOrUnknown("up", "reconnecting", "stopped"),
+  since: readTime,
+  reason: nullable(readString),
+});
 const readStatusBase = objectOf(STATUS);
 const readMeshStatus: Reader<MeshStatus> = (value) => {
   const base = readStatusBase(value);
-  if (base === undefined || !isJsonObject(value)) return base;
-  const extras = readStatusExtras(value);
-  return extras === undefined ? undefined : { ...base, ...extras };
+  if (base === undefined || !isJsonObject(value) || value["uplink"] === undefined) return base;
+  const uplink = readUplink(value["uplink"]);
+  return uplink === undefined ? undefined : { ...base, uplink };
 };
 
 /**

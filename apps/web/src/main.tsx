@@ -41,7 +41,6 @@ import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-wait
 import { updateStore } from "./update/update-store.ts";
 import { stepTerminalFont, takesTextSizeKey } from "./workspace/use-app-actions.ts";
 import { restoreMembership } from "./mesh/membership-lifecycle.ts";
-import { followMeshHeads } from "./mesh/roster-follow.ts";
 import { followRoster } from "./mesh/roster-refresh.ts";
 
 // First: a browser below the baseline is told to update before the app starts or connects (#556).
@@ -103,7 +102,6 @@ if (desktop === null) {
   void restoreMembership()
     .then(() => {
       followRoster();
-      followMeshHeads();
       return bootConnection(desktop, connectionStore);
     })
     // A browser or Home Screen app that holds no identity asks whether it was paired before, so Join a mesh can say its

@@ -13,7 +13,6 @@ export {
   signRecord,
   verifyCard,
 } from "./records/codec.ts";
-export { type RecordsHead, recordsHead } from "./records/head.ts";
 export {
   type CardBody,
   type CardSubject,

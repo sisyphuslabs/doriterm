@@ -236,15 +236,6 @@ export type MeshUplink = {
   readonly reason: string | null;
 };
 
-/**
- * The version of the record set the status was computed from (`recordsHead` in `@doriface/mesh`): a client whose own
- * record set has another digest is behind or ahead of this host, and asks it for the roster (#3271).
- */
-export type MeshRecordsHead = {
-  readonly count: number;
-  readonly digest: string;
-};
-
 export type MeshStatus = {
   readonly v: typeof MESH_STATUS_VERSION;
   readonly meshId: string;
@@ -263,8 +254,6 @@ export type MeshStatus = {
   readonly budget: MeshBudget;
   /** Absent from a host with no relay uplink (`--local-only`, no relay) and from hosts that predate it. */
   readonly uplink?: MeshUplink;
-  /** Absent from hosts that predate it. */
-  readonly records?: MeshRecordsHead;
 };
 
 export type SoloJoins = {

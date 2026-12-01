@@ -282,15 +282,6 @@ test("the host's relay uplink is read when present, a newer state as unknown, an
   expect(parseMeshStatus({ ...status, uplink: { ...uplink, since: 5 } })).toBeUndefined();
 });
 
-test("the record set's head is read when present, with the uplink beside it, and a broken one refuses the document (#3271)", () => {
-  const records = { count: 7, digest: "A".repeat(43) };
-  const uplink = { state: "up", since: "2026-11-30T09:00:00.000Z", reason: null } as const;
-  expect(parseMeshStatus(status)?.records).toBeUndefined();
-  expect(parseMeshStatus({ ...status, records, uplink })).toMatchObject({ records, uplink });
-  expect(parseMeshStatus({ ...status, records: { ...records, digest: "short" } })).toBeUndefined();
-  expect(parseMeshStatus({ ...status, records: { ...records, count: -1 } })).toBeUndefined();
-});
-
 test("a solo host's joins document is read forward compatibly, and refused in another version (#2939)", () => {
   const fixtureJoin = status.pending[0];
   if (fixtureJoin === undefined) throw new Error("the status fixture has a pending join");

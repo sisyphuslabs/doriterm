@@ -80,18 +80,10 @@ export function publishMeshStatusOnCore(
     }
   };
 
-  // One tick at a time, so publishes cannot overtake each other, and at most one waiting: it reads the status when it
-  // starts, so every tick asked for meanwhile (a merge writes mesh.json more than once) is that one (#3271).
-  let waiting: Promise<void> | undefined;
-  const startWaiting = (): Promise<void> => {
-    waiting = undefined;
-    return runTick();
-  };
+  // One tick at a time: a timer that fires while a tick runs waits for it, so publishes cannot overtake each other.
   const tick = (): Promise<void> => {
-    if (waiting !== undefined) return waiting;
-    waiting = running.then(startWaiting, startWaiting);
-    running = waiting;
-    return waiting;
+    running = running.then(runTick, runTick);
+    return running;
   };
   const schedule = (): void => {
     if (stopped) return;
