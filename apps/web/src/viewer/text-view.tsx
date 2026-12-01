@@ -1,11 +1,18 @@
 import type { ViewerState } from "@doriface/protocol/panels";
-import { Button, Spinner } from "@doriface/ui";
+import { Spinner } from "@doriface/ui";
 import { type ReactNode, Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { LazyCodeFile } from "../code/lazy.tsx";
 import { isMarkdown, type ReadImage } from "./markdown-links.ts";
-import { fileName } from "./viewer-kind.ts";
+import { CopyButton, MarkdownModes, type MarkdownMode, ViewerFooter, WrapToggle } from "./text-controls.tsx";
+import { languageOf, lineCount, lineEnding, markdownFacts } from "./text-facts.ts";
+import { useBoxSize } from "./use-box-size.ts";
+import type { ViewerControl } from "./viewer-control.ts";
+import { fileName, formatSize } from "./viewer-kind.ts";
 
 const LazyMarkdownView = lazy(() => import("./markdown-view.tsx"));
+
+/** Below this width a Markdown file opens on its page alone; wider, its source and page side by side. */
+export const SPLIT_MIN_PX = 900;
 
 function Loading({ path }: { readonly path: string }) {
   return (
@@ -15,81 +22,126 @@ function Loading({ path }: { readonly path: string }) {
   );
 }
 
-function SourceToggle({ source, onSource }: { readonly source: boolean; readonly onSource: (on: boolean) => void }) {
-  return (
-    <span className="flex shrink-0 items-center gap-1">
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-pressed={!source}
-        className="aria-pressed:bg-selected aria-pressed:text-foreground"
-        onClick={() => onSource(false)}
-      >
-        Preview
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-pressed={source}
-        className="aria-pressed:bg-selected aria-pressed:text-foreground"
-        onClick={() => onSource(true)}
-      >
-        Source
-      </Button>
-    </span>
-  );
-}
-
 /** The line the pane's props point at (`scroll: { line }`), from 1; a pixel scroll is not a line. */
 export const lineOf = (state: ViewerState | null): number | undefined =>
   state?.scroll !== undefined && "line" in state.scroll ? state.scroll.line : undefined;
 
+const plural = (count: number, one: string): string => `${count.toLocaleString("en")} ${one}${count === 1 ? "" : "s"}`;
+
+function TextFooter({ path, text, size }: { readonly path: string; readonly text: string; readonly size: number }) {
+  return (
+    <ViewerFooter
+      start={
+        <>
+          <span className="font-medium text-foreground">{languageOf(path)}</span>
+          <span>UTF-8</span>
+          <span>{lineEnding(text)}</span>
+          <span>{plural(lineCount(text), "line")}</span>
+        </>
+      }
+      end={<span>{formatSize(size)}</span>}
+    />
+  );
+}
+
+function MarkdownFooter({ text }: { readonly text: string }) {
+  const facts = useMemo(() => markdownFacts(text), [text]);
+  return (
+    <ViewerFooter
+      start={
+        <>
+          <span className="font-medium text-foreground">Markdown</span>
+          <span>{plural(facts.lines, "line")}</span>
+          <span>{plural(facts.words, "word")}</span>
+        </>
+      }
+      end={
+        <span>
+          {[
+            plural(facts.headings, "heading"),
+            plural(facts.tables, "table"),
+            plural(facts.codeBlocks, "code block"),
+          ].join(" · ")}
+        </span>
+      }
+    />
+  );
+}
+
 /**
- * A text file highlighted by Pierre with numbered lines (mockup 01); a Markdown file opens rendered, with Source
- * beside Preview in the header for its highlighted text. Both load with the viewer, never at app start. The pane's
+ * A text file in Pierre's code view (mockup 01) with AutoRAG-app's Quick Look interaction around it: wrap and copy in
+ * the header, and a footer naming the language, encoding, line ending and line count. A Markdown file offers Source,
+ * Split and Preview (Split when the pane is wide enough). Both load with the viewer, never at app start. The pane's
  * props steer it after it opens (#3195): `scroll.line` brings a line into view and marks it, `wrap` wraps long lines,
- * `find` marks matches; a Markdown file shows its source for a line or a find, since the preview has no lines.
+ * `find` marks matches; a Markdown page shows its source for a line or a find, since the page has no lines.
  */
 export function TextView({
   path,
   data,
-  state,
+  size,
+  control,
   readImage,
   header,
 }: {
   readonly path: string;
   readonly data: Uint8Array;
-  readonly state: ViewerState | null;
+  readonly size: number;
+  readonly control: ViewerControl;
   readonly readImage: ReadImage;
   readonly header: (controls: ReactNode) => ReactNode;
 }) {
   const text = useMemo(() => new TextDecoder().decode(data), [data]);
+  const state = control.state;
   const markdown = isMarkdown(path);
   const line = lineOf(state);
   const find = state?.find;
-  const [source, setSource] = useState(false);
+  const wrap = state?.wrap ?? false;
+  const [box, { width }] = useBoxSize();
+  const [chosen, setChosen] = useState<MarkdownMode | null>(null);
+  const mode: MarkdownMode = chosen ?? (width >= SPLIT_MIN_PX ? "split" : "preview");
   useEffect(() => {
-    if (line !== undefined || (find ?? "") !== "") setSource(true);
+    if (line !== undefined || (find ?? "") !== "") setChosen((current) => (current === "split" ? current : "source"));
   }, [line, find]);
-  const rendered = markdown && !source;
+
+  const source = (
+    <LazyCodeFile
+      name={fileName(path)}
+      text={text}
+      wrap={wrap}
+      {...(line === undefined ? {} : { line })}
+      {...(find === undefined ? {} : { find })}
+    />
+  );
+  const page = <LazyMarkdownView path={path} text={text} readImage={readImage} />;
+  const showsSource = !markdown || mode !== "preview";
   return (
     <>
-      {header(markdown ? <SourceToggle source={source} onSource={setSource} /> : null)}
-      <div data-slot={rendered ? "viewer-markdown" : "viewer-text"} className="flex min-h-0 flex-1 flex-col">
+      {header(
+        <span className="flex shrink-0 items-center gap-1">
+          {markdown ? <MarkdownModes mode={mode} onMode={setChosen} /> : null}
+          {showsSource ? <WrapToggle wrap={wrap} onWrap={(next) => control.onChange({ wrap: next })} /> : null}
+          <CopyButton text={text} />
+        </span>,
+      )}
+      <div ref={box} className="flex min-h-0 flex-1">
         <Suspense fallback={<Loading path={path} />}>
-          {rendered ? (
-            <LazyMarkdownView path={path} text={text} readImage={readImage} />
+          {markdown && mode === "split" ? (
+            <>
+              <div data-slot="viewer-text" className="flex min-w-0 flex-1 basis-0 flex-col">
+                {source}
+              </div>
+              <div data-slot="viewer-markdown" className="flex min-w-0 flex-1 basis-0 flex-col border-l border-border">
+                {page}
+              </div>
+            </>
           ) : (
-            <LazyCodeFile
-              name={fileName(path)}
-              text={text}
-              wrap={state?.wrap ?? false}
-              {...(line === undefined ? {} : { line })}
-              {...(find === undefined ? {} : { find })}
-            />
+            <div data-slot={showsSource ? "viewer-text" : "viewer-markdown"} className="flex min-w-0 flex-1 flex-col">
+              {showsSource ? source : page}
+            </div>
           )}
         </Suspense>
       </div>
+      {markdown ? <MarkdownFooter text={text} /> : <TextFooter path={path} text={text} size={size} />}
     </>
   );
 }

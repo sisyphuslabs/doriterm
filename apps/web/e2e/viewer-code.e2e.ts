@@ -157,6 +157,16 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
   await expect(viewer.locator('[data-column-number="1"]')).toBeVisible();
   await expect(viewer.locator('[data-column-number="8"]')).toBeVisible();
 
+  const footer = viewer.locator('[data-slot="viewer-footer"]');
+  await Promise.all(["TypeScript", "UTF-8", "LF", "8 lines"].map((fact) => expect(footer).toContainText(fact)));
+  const wrap = viewer.getByRole("button", { name: "Wrap lines" });
+  await expect(wrap).toHaveAttribute("aria-pressed", "false");
+  await wrap.click();
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  await expect(viewer.locator('[data-overflow="wrap"]').first()).toBeAttached();
+  await wrap.click();
+  await expect(wrap).toHaveAttribute("aria-pressed", "false");
+
   const syntax = await syntaxOf(text, ["export", "// run the release on the build box"]);
   expect(syntax.words["export"]).toEqual(syntax.tokens.keyword);
   expect(syntax.words["// run the release on the build box"]).toEqual(syntax.tokens.comment);
@@ -204,7 +214,15 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("export const answer = 42;");
   }
 
+  const footer = viewer.locator('[data-slot="viewer-footer"]');
+  await Promise.all(
+    ["Markdown", "1 heading", "1 table", "1 code block"].map((fact) => expect(footer).toContainText(fact)),
+  );
   await page.screenshot({ path: info.outputPath("viewer-markdown-1440.png") });
+  await viewer.getByRole("button", { name: "Split" }).click();
+  await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("# Release notes");
+  await expect(preview.getByRole("heading", { level: 1, name: "Release notes" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("viewer-markdown-split-1440.png") });
   await viewer.getByRole("button", { name: "Source" }).click();
   await expect(viewer.getByRole("button", { name: "Source" })).toHaveAttribute("aria-pressed", "true");
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("# Release notes");
