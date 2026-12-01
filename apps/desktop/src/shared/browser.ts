@@ -1,3 +1,4 @@
+import { readBrowserZoom } from "@doriface/protocol/panels";
 /** The browser pane's IPC (#3091): a page shown in a view the main process lays over the pane's box. */
 export const BrowserChannel = {
   /** Renderer to main: show pane `id` at `url` in `bounds` (creating its view), or move it to `bounds`. */
@@ -10,7 +11,16 @@ export const BrowserChannel = {
   command: "doriface:browser-command",
   /** Main to renderer: a view's page changed (url, title, history, loading). */
   state: "doriface:browser-state",
+  /** Renderer to main: an agent holds pane `id` (#3207); open its CDP to the secret whose SHA-256 is `key`. */
+  grant: "doriface:browser-grant",
+  /** Renderer to main: the person took pane `id` back, or the hold ended; its agent connections close. */
+  revoke: "doriface:browser-revoke",
 } as const;
+
+/** Where an agent granted a pane connects: 127.0.0.1 on this port, on the computer running the app. */
+export interface BrowserGrant {
+  readonly port: number;
+}
 
 export interface BrowserBounds {
   readonly x: number;
@@ -21,7 +31,8 @@ export interface BrowserBounds {
 
 export type BrowserCommand =
   | { readonly kind: "navigate"; readonly url: string }
-  | { readonly kind: "back" | "forward" | "reload" | "stop" };
+  | { readonly kind: "back" | "forward" | "reload" | "stop" }
+  | { readonly kind: "zoom"; readonly factor: number };
 
 export interface BrowserState {
   readonly id: string;
@@ -53,6 +64,10 @@ export function parseBrowserCommand(value: unknown): BrowserCommand | null {
   if (typeof value !== "object" || value === null) return null;
   const kind: unknown = Reflect.get(value, "kind");
   if (kind === "back" || kind === "forward" || kind === "reload" || kind === "stop") return { kind };
+  if (kind === "zoom") {
+    const factor = readBrowserZoom(Reflect.get(value, "factor"));
+    return factor === null ? null : { kind, factor };
+  }
   if (kind !== "navigate") return null;
   const url = browsableUrl(Reflect.get(value, "url"));
   return url === null ? null : { kind, url };
@@ -78,4 +93,6 @@ export interface BrowserBridge {
   close(id: string): Promise<void>;
   command(id: string, command: BrowserCommand): Promise<void>;
   onState(listener: (state: BrowserState) => void): () => void;
+  grant(id: string, key: string): Promise<BrowserGrant>;
+  revoke(id: string): Promise<void>;
 }

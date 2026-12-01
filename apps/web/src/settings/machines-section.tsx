@@ -17,6 +17,7 @@ import { useConnectionSettings } from "../connection/store.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { MembershipMachines } from "./membership-device.tsx";
 import { AgentSkill, type SkillParts } from "./agent-skill-line.tsx";
+import { AGENT_SKILL_ROW } from "./setting-rows.ts";
 
 const NO_TERMINALS: readonly Terminal[] = [];
 
@@ -104,6 +105,7 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
           {(skill) => (
             <li>
               <SettingRow
+                id={AGENT_SKILL_ROW}
                 className="border-b-0"
                 title={title(<Monitor aria-hidden />, connection.hello.core.name)}
                 description={

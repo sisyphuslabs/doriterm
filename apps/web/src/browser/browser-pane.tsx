@@ -1,17 +1,27 @@
-import { Button, EmptyState, IconButton, cn, inputClass } from "@doriface/ui";
+import type { BrowserEndpoint } from "@doriface/protocol/panels";
+import { Badge, Button, EmptyState, IconButton, cn, inputClass } from "@doriface/ui";
 import { ChevronLeft, ChevronRight, Globe, RotateCw, Unplug, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
 import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
 import { browserRoute, paneBody } from "./browser-route.ts";
+import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
 
 /** A dialog, menu or popover open over the page: a native view would draw over it, so the view steps aside. */
 const overlayOpen = (): boolean =>
   document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-slot="popover"]') !== null;
 
-/** Keeps the native view on the pane's box while the pane is shown and nothing overlays it; hides it otherwise. */
-function useViewOverBox(id: string, url: string, shown: boolean): RefObject<HTMLDivElement | null> {
+/**
+ * Keeps the native view on the pane's box while the pane is shown and nothing overlays it; hides it otherwise. `placed`
+ * turns true once the view exists on the window.
+ */
+function useViewOverBox(
+  id: string,
+  url: string,
+  shown: boolean,
+): { readonly box: RefObject<HTMLDivElement | null>; readonly placed: boolean } {
   const box = useRef<HTMLDivElement>(null);
+  const [placed, setPlaced] = useState(false);
   // The view is created once at its first address; later ones go through `navigate`.
   const first = useRef(url);
   const browser = useMemo(() => desktopBrowser(), []);
@@ -25,7 +35,9 @@ function useViewOverBox(id: string, url: string, shown: boolean): RefObject<HTML
         const rect = element.getBoundingClientRect();
         if (!shown || overlayOpen() || rect.width === 0 || rect.height === 0) void browser.hide(id);
         else
-          void browser.show(id, first.current, { x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+          void browser
+            .show(id, first.current, { x: rect.left, y: rect.top, width: rect.width, height: rect.height })
+            .then(() => setPlaced(true));
       });
     };
     const resized = new ResizeObserver(place);
@@ -47,7 +59,7 @@ function useViewOverBox(id: string, url: string, shown: boolean): RefObject<HTML
       void browser.hide(id);
     };
   }, [browser, id, shown]);
-  return box;
+  return { box, placed };
 }
 
 /**
@@ -60,16 +72,26 @@ export function BrowserPane({
   id,
   url,
   via,
+  zoom = null,
   shown,
   onNavigated,
   onClose,
+  grant = null,
+  onGranted = () => {},
+  onTakeBack = () => {},
 }: {
   readonly id: string;
   readonly url: string;
   readonly via: string | null;
+  /** The page zoom the pane's props carry (#3272), or null for 100%. */
+  readonly zoom?: number | null;
   readonly shown: boolean;
   readonly onNavigated: (url: string) => void;
   readonly onClose: () => void;
+  /** An agent's request to drive this page (#3207): the pane says who drives it and offers Take back. */
+  readonly grant?: PaneGrant | null;
+  readonly onGranted?: (key: string, endpoint: BrowserEndpoint) => void;
+  readonly onTakeBack?: () => void;
 }) {
   const browser = useMemo(() => desktopBrowser(), []);
   const [page, setPage] = useState<PageState | null>(null);
@@ -78,7 +100,11 @@ export function BrowserPane({
   const route = browserRoute(current, via);
   const body = paneBody(current, via, browser !== null);
   const loads = browser !== null && body.kind === "page";
-  const box = useViewOverBox(id, url, shown && loads);
+  const { box, placed } = useViewOverBox(id, url, shown && loads);
+  useAgentGrant(browser, id, grant, placed, onGranted);
+  useEffect(() => {
+    if (loads) void browser.command(id, { kind: "zoom", factor: zoom ?? 1 });
+  }, [browser, id, loads, zoom]);
   useEffect(() => {
     if (browser === null) return undefined;
     return browser.onState((state) => {
@@ -101,7 +127,8 @@ export function BrowserPane({
     <section
       aria-label={`${page?.title || shownAddress(current)} browser`}
       data-slot="browser"
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
+      data-agent={grant === null ? undefined : "driving"}
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card data-agent:border-2 data-agent:border-status-working"
     >
       <form onSubmit={go} className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
         <IconButton
@@ -142,6 +169,19 @@ export function BrowserPane({
         </label>
         <IconButton label="Close browser" icon={<X />} onClick={onClose} className="ml-1" />
       </form>
+      {grant === null ? null : (
+        <div
+          role="status"
+          data-slot="browser-agent"
+          className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-2 text-sm"
+        >
+          <Badge tone="working">Agent</Badge>
+          <span className="min-w-0 flex-1 truncate">{`${grant.driver} is driving this page`}</span>
+          <Button size="sm" onClick={onTakeBack}>
+            Take back
+          </Button>
+        </div>
+      )}
       {body.kind === "needs-forward" ? (
         <EmptyState
           icon={<Unplug aria-hidden />}

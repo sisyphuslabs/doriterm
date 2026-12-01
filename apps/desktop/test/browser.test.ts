@@ -17,6 +17,8 @@ test("commands and boxes from the page are parsed, never trusted", () => {
   });
   expect(parseBrowserCommand({ kind: "navigate", url: "file:///x" })).toBeNull();
   expect(parseBrowserCommand({ kind: "exec" })).toBeNull();
+  expect(parseBrowserCommand({ kind: "zoom", factor: 1.5 })).toEqual({ kind: "zoom", factor: 1.5 });
+  for (const factor of [0, 9, "2", Number.NaN]) expect(parseBrowserCommand({ kind: "zoom", factor })).toBeNull();
   expect(isBrowserBounds({ x: 0, y: 0, width: 10, height: 10 })).toBe(true);
   expect(isBrowserBounds({ x: 0, y: 0, width: -1, height: 10 })).toBe(false);
   expect(isBrowserBounds({ x: Number.NaN, y: 0, width: 1, height: 1 })).toBe(false);
