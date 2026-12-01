@@ -62,6 +62,11 @@ export interface ExtraKeysBarProps {
   readonly onShowKeyboardStart?: (button: HTMLButtonElement, pointerId: number) => void;
   /** Wraps the Switch session button, e.g. in the menu it opens. */
   readonly renderSessions?: (trigger: ReactElement) => ReactNode;
+  /**
+   * Return and the sessions switch, drawn after the person's keys (default). A touch tablet's bar leaves them out: its
+   * whole row is in view and its sidebar switches sessions (the design photo, #3319).
+   */
+  readonly fixedSlots?: boolean;
   readonly className?: string;
   readonly style?: CSSProperties;
 }
@@ -193,16 +198,20 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
           <KeyStrip onScroll={closeIfMoved}>
             {own.map(textKey)}
             {own.some((entry) => entry.id === PAD_KEY_ID) ? null : padKey}
-            <button
-              type="button"
-              aria-label="Return"
-              onMouseDown={keepFocus}
-              onClick={props.onReturn}
-              className={cn(key, "text-ring active:bg-selected")}
-            >
-              <CornerDownLeft />
-            </button>
-            {props.renderSessions === undefined ? sessions : props.renderSessions(sessions)}
+            {props.fixedSlots === false ? null : (
+              <>
+                <button
+                  type="button"
+                  aria-label="Return"
+                  onMouseDown={keepFocus}
+                  onClick={props.onReturn}
+                  className={cn(key, "text-ring active:bg-selected")}
+                >
+                  <CornerDownLeft />
+                </button>
+                {props.renderSessions === undefined ? sessions : props.renderSessions(sessions)}
+              </>
+            )}
             {own.some((entry) => entry.id === PASTE_KEY_ID) ? null : pasteKey}
           </KeyStrip>
         </div>

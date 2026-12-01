@@ -2,7 +2,6 @@
 // pane, and the sidebar listing the agents (Needs you, Done, Working) above the spaces. A desktop keeps neither change.
 import type { Page } from "@playwright/test";
 import { endAgent, startShell } from "./agents.ts";
-import { seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 import { keysBar } from "./phone-key-bar.ts";
@@ -95,46 +94,18 @@ test.describe("capture: an iPad in landscape beside the design photo", () => {
 
   test("Night (#3319)", async ({ page }, info) => {
     test.skip(process.env["CAPTURE"] !== "1", "captures run only with CAPTURE=1");
-    const agents = [
-      namedAgent("deploy-ipad", "omo", "blocked", "website"),
-      namedAgent("migrate-ipad", "claude", "blocked", "api"),
-      namedAgent("flaky-ipad", "codex", "done", "api"),
-      namedAgent("lead-ipad", "omo", "working", "infra"),
-    ];
-    const shell = startShell("host", "zsh-ipad");
-    seedSpaces([
-      {
-        id: "spc-ipad-web",
-        name: "website",
-        folder: "/tmp",
-        tabs: [{ id: "tb-ipad-release", name: "release", terminal: agents[0] ?? "" }],
-      },
-      {
-        id: "spc-ipad-api",
-        name: "api",
-        folder: "/tmp",
-        tabs: [{ id: "tb-ipad-api", name: "", terminal: agents[1] ?? "" }],
-      },
-      {
-        id: "spc-ipad-infra",
-        name: "infra",
-        folder: "/tmp",
-        tabs: [{ id: "tb-ipad-infra", name: "", terminal: shell }],
-      },
-    ]);
+    // CAPTURE=1 runs the harness's demo scene (deploy waiting, tests done, review working), the photo's own.
     const appearance = { mode: "dark", dark: "night", light: "day", custom: [] };
     await page.addInitScript((value) => localStorage.setItem("doriface.appearance", value), JSON.stringify(appearance));
-    try {
+    {
       await page.goto("/");
       await sidebar(page)
-        .getByRole("button", { name: /deploy-ipad/ })
+        .getByRole("button", { name: /^Needs you, / })
         .first()
         .click({ timeout: 20_000 });
       await expect(keysBar(page)).toBeVisible({ timeout: 15_000 });
       // Finite animations shown at their end and looping ones (a working agent's spinner) stopped, as a still photo.
       await page.screenshot({ path: info.outputPath("ipad-landscape-1194-night.png"), animations: "disabled" });
-    } finally {
-      for (const address of [...agents, shell]) endAgent("host", address);
     }
   });
 });

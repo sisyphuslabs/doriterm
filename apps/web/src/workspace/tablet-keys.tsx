@@ -55,6 +55,7 @@ export function TabletKeys({ connection, sends, focused, terminals, onOpen, mic 
         card={card}
         onCard={setCard}
         deviceKeys={TABLET_DEFAULT_KEY_IDS}
+        fixedSlots={false}
         {...(mic === undefined ? {} : { barMic: mic })}
       />
       <PackSheet

@@ -85,6 +85,8 @@ export interface PhoneKeysProps {
   readonly barMic?: ReactNode;
   /** The row this device's design draws while the person's is still the default (a tablet's, #3319). */
   readonly deviceKeys?: readonly string[];
+  /** Return and the sessions switch after the keys (default); a tablet's bar leaves them out (#3319). */
+  readonly fixedSlots?: boolean;
 }
 
 /** Reports an element's border-box height as it changes, and 0 once it is gone. */
@@ -206,6 +208,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
       inputBox={card}
       onInputBox={toggleCard}
       mic={card ? undefined : barMic}
+      {...(props.fixedSlots === false ? { fixedSlots: false } : {})}
       {...(onKeys === undefined
         ? { onHideKeyboard: hideKeyboard }
         : { hideLabel: "Hide keys", onHideKeyboard: () => onKeys(false) })}
