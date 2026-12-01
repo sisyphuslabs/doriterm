@@ -82,6 +82,9 @@ export function PdfView({
   }, [data]);
   const pages = doc?.numPages ?? 0;
   const show = (target: number) => {
+    // A page asked for wins over the page a scroll was about to save (its settle would page back there).
+    if (settle.current !== null) clearTimeout(settle.current);
+    settle.current = null;
     setPage(target);
     scroller.current?.querySelector(`[data-page="${target}"]`)?.scrollIntoView({ block: "start" });
   };

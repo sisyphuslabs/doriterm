@@ -6,8 +6,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { cancelTap, edgeStep, useClickLatch } from "./tab-drag-helpers.ts";
-import { type DragState, landingIndex, landingLeft, measure, type Settle, type Slot } from "./tab-drop-geometry.ts";
+import { cancelTap, edgeScroll, edgeStep, useClickLatch } from "./tab-drag-helpers.ts";
+import {
+  drawnOffset,
+  type DragState,
+  landingIndex,
+  landingLeft,
+  measure,
+  type Settle,
+  type Strip,
+} from "./tab-drop-geometry.ts";
 
 /** Pointer travel before a press becomes a drag; less is still a click that selects. */
 export const DRAG_THRESHOLD_PX = 4;
@@ -27,7 +35,7 @@ interface Press {
   clientX: number;
   clientY: number;
   detached: boolean;
-  dragging: { readonly slots: readonly Slot[]; readonly gap: number; readonly startScroll: number } | null;
+  dragging: Strip | null;
 }
 
 /** Handles a tab dragged past the strip's lower edge onto another drop surface (e.g. terminal panes). */
@@ -92,7 +100,7 @@ export function useTabDrag(
       id: current.id,
       from: current.from,
       to: landingIndex(slots, current.from, offset),
-      offset,
+      offset: drawnOffset(slots, current.from, offset),
       slots,
       gap,
     };
@@ -157,8 +165,9 @@ export function useTabDrag(
         const element = list.current;
         if (element !== null && current.dragging !== null && !current.detached) {
           const step = edgeStep(current.clientX, element.getBoundingClientRect());
-          if (step !== 0) {
-            element.scrollLeft += step;
+          const scroll = edgeScroll(element.scrollLeft, step, current.dragging.maxScroll);
+          if (scroll !== element.scrollLeft) {
+            element.scrollLeft = scroll;
             update();
           }
         }
@@ -177,7 +186,7 @@ export function useTabDrag(
         if (current.dragging === null) {
           const element = list.current;
           if (element === null || Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
-          current.dragging = { ...measure(element), startScroll: element.scrollLeft };
+          current.dragging = measure(element);
           window.getSelection()?.removeAllRanges();
           latest.current.onStart?.();
           frame = window.requestAnimationFrame(scrollEdges);

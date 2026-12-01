@@ -10,6 +10,7 @@ import {
   type RefObject,
   type SyntheticEvent,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -237,7 +238,7 @@ export interface MenuSubmenuProps {
   readonly label: ReactNode;
   readonly icon?: ReactNode;
   readonly keys?: readonly string[];
-  /** What a click on the row itself does, after which the whole menu closes; hover or ArrowRight opens the submenu. */
+  /** What a click on the row itself does; the whole menu then closes. Hover or ArrowRight opens the submenu. */
   readonly onClick?: () => void;
   readonly children: ReactNode;
 }
@@ -245,6 +246,11 @@ export interface MenuSubmenuProps {
 /** A row that opens more items beside it, e.g. the agents a new terminal can start as (#3201). */
 export function MenuSubmenu({ label, icon, keys, onClick, children }: MenuSubmenuProps) {
   const close = useContext(CloseMenu);
+  // Where the row's action put the keyboard (a new terminal's type-ahead input): the closing menu focuses its trigger
+  // again for a moment, and the trigger hands that focus straight back (#3281).
+  const handedTo = useRef<HTMLElement | null>(null);
+  const stopWatching = useRef<() => void>(() => {});
+  useEffect(() => () => stopWatching.current(), []);
   return (
     <BaseMenu.SubmenuRoot>
       <BaseMenu.SubmenuTrigger
@@ -252,12 +258,23 @@ export function MenuSubmenu({ label, icon, keys, onClick, children }: MenuSubmen
         {...(onClick === undefined
           ? {}
           : {
-              onClick: (event: MouseEvent) => {
+              onClick: (event: MouseEvent<HTMLElement>) => {
                 skipMenuHandler(event);
+                const trigger = event.currentTarget;
+                const menu = trigger.closest('[role="menu"]');
+                stopWatching.current();
+                const watch = (focus: FocusEvent): void => {
+                  const target = focus.target;
+                  if (target instanceof HTMLElement && menu?.contains(target) !== true) handedTo.current = target;
+                };
+                document.addEventListener("focusin", watch, true);
+                stopWatching.current = () => document.removeEventListener("focusin", watch, true);
+                onClick();
                 close();
-                // After the close has committed: a still-open menu would take the focus back from what the click
-                // starts (a new terminal's type-ahead input).
-                setTimeout(onClick, 0);
+              },
+              onFocus: () => {
+                const target = handedTo.current;
+                if (target?.isConnected === true) target.focus();
               },
             })}
       >

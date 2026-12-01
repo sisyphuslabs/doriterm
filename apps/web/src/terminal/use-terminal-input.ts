@@ -152,24 +152,16 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
   // left there and pasted as a reference (#3224).
   const pasteFiles = useCallback(
     (files: readonly File[]): void => {
-      const sending = new Map<string, string>();
       const holderOf = desktopHolder();
-      void sendFiles(latestConnection.current, address, files, {
-        ...(holderOf === null ? {} : { holderOf }),
-        progress: (name, sent, size, to) => {
-          const title = `Sending ${name} to ${to}... ${Math.floor((sent * 100) / size)}%`;
-          const shown = sending.get(name);
-          if (shown === undefined) sending.set(name, toasts.add({ title, timeout: 0 }));
-          else toasts.update(shown, { title });
+      void sendFiles(latestConnection.current, address, files, holderOf === null ? {} : { holderOf }).then(
+        ({ texts, refused, notes }) => {
+          for (const why of refused) toasts.add({ type: "warning", title: why });
+          for (const note of notes) toasts.add({ title: note });
+          const element = handle.current?.instance?.element;
+          if (texts.length > 0 && element !== undefined) pasteInto(element, quotePaths(texts));
+          return texts;
         },
-      }).then(({ texts, refused, notes }) => {
-        for (const shown of sending.values()) toasts.close(shown);
-        for (const why of refused) toasts.add({ type: "warning", title: why });
-        for (const note of notes) toasts.add({ title: note });
-        const element = handle.current?.instance?.element;
-        if (texts.length > 0 && element !== undefined) pasteInto(element, quotePaths(texts));
-        return texts;
-      });
+      );
     },
     [address, toasts, handle],
   );

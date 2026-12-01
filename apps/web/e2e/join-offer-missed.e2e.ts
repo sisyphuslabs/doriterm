@@ -3,6 +3,7 @@ import { coreDoc, setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { openSettingsSection } from "./settings-sections.ts";
+import { switchConnectTab } from "./connect-tabs.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -15,7 +16,7 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "Connect a device" }).click();
     const dialog = page.getByRole("dialog", { name: "Connect a device" });
     // A computer joins from the Computer tab; the sheet opens on a phone or browser.
-    await dialog.getByRole("button", { name: "Computer", exact: true }).click();
+    await switchConnectTab(dialog, "Computer");
     await expect(dialog.getByLabel("Join command")).toBeVisible({ timeout: 30_000 });
 
     // Keep the actual doc event off the page. A missed notification is the only signal it receives for the join.

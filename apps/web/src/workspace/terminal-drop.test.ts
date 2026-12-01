@@ -1,7 +1,7 @@
 import type { JsonObject } from "@doriface/protocol";
 import { childrenOf, idOf, panesOf, tabsOf, typeOf, type Node } from "@doriface/protocol/layout";
 import { describe, expect, test } from "bun:test";
-import { landsAfter, paneToTabWrite, terminalDropWrite } from "./terminal-drop.ts";
+import { landsAfter, paneToTabWrite, tabDropWrite, terminalDropWrite } from "./terminal-drop.ts";
 
 /** A layout document of one space whose tabs are rows of terminal panes (local addresses); pane ids are `p<terminal>`. */
 const docOf = (tabs: readonly (readonly string[])[]): JsonObject => ({
@@ -91,6 +91,39 @@ describe("a terminal dropped from the sidebar onto a pane", () => {
     expect(terminalDropWrite(doc, "t9", { tab: "tb0", target: "pgone", zone: "left" }, fresh)).toBeNull();
     expect(terminalDropWrite(doc, "t9", { tab: "tb-gone", target: "pt1", zone: "left" }, fresh)).toBeNull();
     expect(terminalDropWrite(null, "t9", { tab: "tb0", target: "pt1", zone: "left" }, fresh)).toBeNull();
+  });
+});
+
+describe("a split tab dragged from the strip onto a pane of another tab", () => {
+  test("on an edge: all its panes, as arranged, split the target's place, and the tab goes", () => {
+    const doc = docOf([
+      ["t1", "t2"],
+      ["t3", "t4"],
+    ]);
+    const at = (zone: "left" | "right" | "top" | "bottom") =>
+      tabs(tabDropWrite(doc, "tb1", { tab: "tb0", target: "pt1", zone }, "s-new"));
+    expect(at("left")).toEqual(["tb0:row(row(t3,t4),t1,t2)"]);
+    expect(at("right")).toEqual(["tb0:row(t1,row(t3,t4),t2)"]);
+    expect(at("top")).toEqual(["tb0:row(column(row(t3,t4),t1),t2)"]);
+    expect(at("bottom")).toEqual(["tb0:row(column(t1,row(t3,t4)),t2)"]);
+  });
+
+  test("in the middle: its panes take the target's place, and the target becomes its tab's only pane", () => {
+    const doc = docOf([
+      ["t1", "t2"],
+      ["t3", "t4"],
+    ]);
+    const swap = tabDropWrite(doc, "tb1", { tab: "tb0", target: "pt2", zone: "swap" }, "s-new");
+    expect(tabs(swap)).toEqual(["tb0:row(t1,row(t3,t4))", "tb1:row(t2)"]);
+  });
+
+  test("writes nothing for a tab of one pane, onto its own tab, a target or tab that is gone, or no document", () => {
+    const doc = docOf([["t1", "t2"], ["t3"]]);
+    expect(tabDropWrite(doc, "tb1", { tab: "tb0", target: "pt1", zone: "left" }, "s-new")).toBeNull();
+    expect(tabDropWrite(doc, "tb0", { tab: "tb0", target: "pt1", zone: "left" }, "s-new")).toBeNull();
+    expect(tabDropWrite(doc, "tb0", { tab: "tb1", target: "pgone", zone: "left" }, "s-new")).toBeNull();
+    expect(tabDropWrite(doc, "tb-gone", { tab: "tb0", target: "pt1", zone: "left" }, "s-new")).toBeNull();
+    expect(tabDropWrite(null, "tb0", { tab: "tb1", target: "pt3", zone: "left" }, "s-new")).toBeNull();
   });
 });
 

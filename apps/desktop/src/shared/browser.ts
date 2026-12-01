@@ -1,3 +1,4 @@
+import { readBrowserZoom } from "@doriface/protocol/panels";
 /** The browser pane's IPC (#3091): a page shown in a view the main process lays over the pane's box. */
 export const BrowserChannel = {
   /** Renderer to main: show pane `id` at `url` in `bounds` (creating its view), or move it to `bounds`. */
@@ -30,7 +31,8 @@ export interface BrowserBounds {
 
 export type BrowserCommand =
   | { readonly kind: "navigate"; readonly url: string }
-  | { readonly kind: "back" | "forward" | "reload" | "stop" };
+  | { readonly kind: "back" | "forward" | "reload" | "stop" }
+  | { readonly kind: "zoom"; readonly factor: number };
 
 export interface BrowserState {
   readonly id: string;
@@ -62,6 +64,10 @@ export function parseBrowserCommand(value: unknown): BrowserCommand | null {
   if (typeof value !== "object" || value === null) return null;
   const kind: unknown = Reflect.get(value, "kind");
   if (kind === "back" || kind === "forward" || kind === "reload" || kind === "stop") return { kind };
+  if (kind === "zoom") {
+    const factor = readBrowserZoom(Reflect.get(value, "factor"));
+    return factor === null ? null : { kind, factor };
+  }
   if (kind !== "navigate") return null;
   const url = browsableUrl(Reflect.get(value, "url"));
   return url === null ? null : { kind, url };
