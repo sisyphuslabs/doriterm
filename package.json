@@ -38,6 +38,7 @@
   "packageManager": "bun@1.4.4",
   "patchedDependencies": {
     "@wterm/dom@0.5.9": "patches/@wterm%2Fdom@0.5.9.patch",
-    "@wterm/ghostty@0.5.9": "patches/@wterm%2Fghostty@0.5.9.patch"
+    "@wterm/ghostty@0.5.9": "patches/@wterm%2Fghostty@0.5.9.patch",
+    "@pierre/diffs@1.7.2": "patches/@pierre%2Fdiffs@1.7.2.patch"
   }
 }

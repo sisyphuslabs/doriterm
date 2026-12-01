@@ -77,6 +77,11 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
   await expect(pane).toContainText("vs HEAD");
   await expect(body.locator('[data-line][data-line-type="change-deletion"]')).toHaveCount(1);
   await expect(body.locator('[data-line][data-line-type="change-addition"]')).toHaveCount(3);
+  // Each changed line is named for a screen reader by what changed and where, not by colour or a glyph alone.
+  const tree = await body.ariaSnapshot();
+  expect(tree).toContain("Removed line 3");
+  expect(tree).toContain("Added line 3");
+  expect(tree).toContain("Added line 6");
   await page.screenshot({ path: info.outputPath("changes-inline-1440.png") });
 
   await pane.getByRole("button", { name: "Split" }).click();
