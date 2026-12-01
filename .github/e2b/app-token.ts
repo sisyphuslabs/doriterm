@@ -14,10 +14,16 @@ function appJwt(appId: string, privateKey: string): string {
   return `${unsigned}.${signature}`;
 }
 
-async function appCall<T>(jwt: string, path: string, method = "GET"): Promise<T> {
+async function appCall<T>(jwt: string, path: string, body?: unknown): Promise<T> {
+  const method = body === undefined ? "GET" : "POST";
   const response = await fetch(`https://api.github.com${path}`, {
     method,
-    headers: { authorization: `Bearer ${jwt}`, accept: "application/vnd.github+json" },
+    headers: {
+      authorization: `Bearer ${jwt}`,
+      accept: "application/vnd.github+json",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
   return (await response.json()) as T;
@@ -34,7 +40,11 @@ export function appTokens(appId: string, privateKey: string): TokenSource {
     const minted = await appCall<{ token: string; expires_at: string }>(
       jwt,
       `/app/installations/${installation.id}/access_tokens`,
-      "POST",
+      // Only what the dispatcher and the sweep use, on this repository, whatever else the App is ever granted.
+      {
+        repositories: [REPO.split("/")[1]],
+        permissions: { actions: "write", organization_self_hosted_runners: "write" },
+      },
     );
     current = { token: minted.token, expiresAt: Date.parse(minted.expires_at) };
     return current.token;

@@ -82,7 +82,8 @@ if (import.meta.main) {
   const appId = process.env["APP_ID"];
   const key = process.env["APP_PRIVATE_KEY"];
   const groupId = Number(process.env["RUNNER_GROUP_ID"]);
-  if (appId === undefined || key === undefined || !Number.isInteger(groupId)) {
+  // An unset repository variable or secret arrives as an empty string, and Number("") is 0.
+  if (!appId || !key || !Number.isInteger(groupId) || groupId < 1) {
     throw new Error("APP_ID, APP_PRIVATE_KEY and RUNNER_GROUP_ID are required");
   }
   const swept = await sweepStale(github(appTokens(appId, key)), groupId);

@@ -9,6 +9,10 @@ name: E2B runners
 # 'on' sends every job back to ubuntu-latest and stops the dispatcher. Deploy web's gate, check and build jobs ask for
 # the same runners on dev (never its staging and production jobs, which hold the Cloudflare token), so its runs are
 # served too; the runner group admits ci.yml and deploy-web.yml on refs/heads/dev.
+# One dispatcher job per run does not hold under load: on 2026-12-01 about 17 of them, each reading its run every few
+# seconds, used up the App's hourly API limit. So the per-run job starts only while DORITERM_E2B_HOSTED_DISPATCH is
+# 'on' (unset by default); until a webhook-driven dispatcher replaces it, one process outside Actions serves every run
+# (dispatch.ts with several run ids). The hourly sweep and the manual run do not depend on that switch.
 on:
   workflow_run:
     workflows: [CI, Deploy web]
@@ -16,11 +20,12 @@ on:
     branches: [dev]
   schedule:
     - cron: "23 * * * *"
-  # Serves one CI run by hand: a run the automatic trigger missed, such as one created before DORITERM_CI_E2B was on.
+  # Serves runs by hand whose jobs already ask for E2B runners and that no dispatcher is serving (a run created while
+  # the switch was off asks for ubuntu-latest and cannot be served: re-run it instead).
   workflow_dispatch:
     inputs:
       run_id:
-        description: CI run id to serve
+        description: Run id to serve, or several separated by commas
         required: true
 
 permissions:
@@ -36,6 +41,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
+      vars.DORITERM_E2B_HOSTED_DISPATCH == 'on' &&
       vars.DORITERM_CI_E2B == 'on' &&
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' ||
       github.event.workflow_run.event == 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch') &&

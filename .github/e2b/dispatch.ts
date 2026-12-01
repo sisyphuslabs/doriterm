@@ -84,6 +84,8 @@ async function main(): Promise<void> {
     .split(",")
     .map((id) => id.trim())
     .filter((id) => id !== "");
+  // The ids go into API paths; a manual run's input is the only place one is typed by hand.
+  for (const id of runIds) if (!/^[1-9]\d*$/.test(id)) throw new Error(`RUN_ID holds "${id}", not a run id`);
   const groupId = Number(required("RUNNER_GROUP_ID"));
   const gh = github(appTokens(required("APP_ID"), required("APP_PRIVATE_KEY")));
   const open = new Map<string, Serving | undefined>(runIds.map((id) => [id, undefined]));
