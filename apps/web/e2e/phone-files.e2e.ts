@@ -3,18 +3,28 @@
 import { devices, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
+import { hcOn } from "./machine-switch.ts";
 
 const { defaultBrowserType: _engine, ...phone } = devices["iPhone 14"];
 test.use({ ...phone, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-/** A repository with one committed file changed since, as an agent leaves it. */
+/** The core's own home, which Files shortens to `~`. */
+const coreHome = (): string => {
+  const out = hcOn("host", ["exec", "--json", "--", "sh", "-c", 'printf %s "$HOME"']);
+  const parsed: unknown = JSON.parse(out);
+  const said = typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "stdout") : undefined;
+  const home = typeof said === "string" ? Buffer.from(said, "base64").toString() : "";
+  if (!home.startsWith("/")) throw new Error(`the core's home was not readable: ${out}`);
+  return home;
+};
+
+/** A repository under the core's home with one committed file changed since, as an agent leaves it. */
 function repo(): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "phone-files-")));
+  const dir = realpathSync(mkdtempSync(join(coreHome(), "phone-files-")));
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.email=e2e@test", "-c", "user.name=e2e", ...args], { cwd: dir });
   git("init", "-q");
@@ -74,6 +84,7 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
     const files = page.getByRole("region", { name: `Files in ${basename(dir)}` });
     await expect(files.getByRole("button", { name: "README.md" })).toBeVisible({ timeout: 15_000 });
     await expect(files.getByRole("button", { name: ".git" })).toHaveCount(0);
+    await expect(page.getByText(`studio · ~/${basename(dir)}`, { exact: false })).toBeVisible();
     expect(new URL(page.url()).searchParams.get("fd")).toBe("/");
     expect(Math.min(...(await targetsOf(page, '[data-slot="phone-files"]')))).toBeGreaterThanOrEqual(44);
     await capture(page, shot, "2-files");
@@ -82,6 +93,7 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
     const src = page.getByRole("region", { name: "Files in src" });
     const deploy = src.getByRole("button", { name: "deploy.ts, modified" });
     await expect(deploy).toBeVisible({ timeout: 15_000 });
+    await capture(page, shot, "2b-modified-row");
     await deploy.click();
 
     const viewer = page.getByRole("region", { name: "deploy.ts viewer" });
@@ -99,6 +111,11 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
     await expect(deploy).toBeVisible();
     await src.getByRole("button", { name: "Back" }).click();
     await expect(files.getByRole("button", { name: "README.md" })).toBeVisible();
+    // The file just opened is the card under the list, with its change, as mockup 09 draws it.
+    const card = page.locator('[data-slot="recent-file"]');
+    await expect(card).toContainText("src/deploy.ts");
+    await expect(card).toContainText("Modified · opened last in Files");
+    await capture(page, shot, "4-files-recent");
     await files.getByRole("button", { name: "Back" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "website", exact: true })).toBeVisible();
     expect(new URL(page.url()).searchParams.get("fd")).toBeNull();

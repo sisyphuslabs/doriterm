@@ -1,6 +1,7 @@
 import type { TerminalRunParams } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { useToastManager } from "@doriface/ui";
+import { inspectorOf, readUiDoc, withInspector } from "@doriface/protocol/panels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { useActionHandler } from "../keys/dispatcher.ts";
@@ -434,6 +435,30 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const spacesRead = fed.loaded && layout.restored;
   const listedSpace = phone.space === null ? undefined : spaces.find((each) => each.id === phone.space);
   const phoneSpace = phone.space === null ? null : (listedSpace ?? (spacesRead ? null : "loading"));
+  // The space's Files state is its inspector's (the doriterm.ui doc), shared with the desktop and every other device:
+  // a file opened here is the one the list's card shows next, there and here (mockup 09).
+  const phoneUi = listedSpace === undefined ? undefined : layout.layoutOf(listedSpace.machine ?? null);
+  const phoneFiles =
+    listedSpace === undefined || phoneUi?.ui === undefined ? undefined : inspectorOf(phoneUi.ui, listedSpace.id).files;
+  const phoneRecent =
+    listedSpace !== undefined && phoneFiles?.folder === listedSpace.dir ? (phoneFiles.selected?.[0] ?? null) : null;
+  const { showFile } = phone;
+  const editPhoneUi = phoneUi?.editUi;
+  const openOnPhone = useCallback(
+    (path: string) => {
+      showFile(path);
+      if (listedSpace === undefined || editPhoneUi === undefined) return;
+      const { id, dir } = listedSpace;
+      void editPhoneUi((doc) => {
+        const read = readUiDoc(doc);
+        const files = inspectorOf(read, id).files;
+        return withInspector(read, id, {
+          files: { ...(files?.folder === dir ? files : {}), folder: dir, selected: [path] },
+        });
+      });
+    },
+    [editPhoneUi, listedSpace, showFile],
+  );
   const { dropSpace } = phone;
   const spaceGone = phone.space !== null && listedSpace === undefined && spacesRead;
   useEffect(() => {
@@ -518,7 +543,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                         folder={phone.folder}
                         file={phone.file}
                         onFolder={phone.showFolder}
-                        onFile={phone.showFile}
+                        onFile={openOnPhone}
+                        recent={phoneRecent}
                         onPalette={onPalette}
                         onSession={onSession}
                       />

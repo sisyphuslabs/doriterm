@@ -62,6 +62,8 @@ export interface PhoneShellProps {
   readonly file: string | null;
   readonly onFolder: (folder: string) => void;
   readonly onFile: (path: string) => void;
+  /** The file last opened in the space's Files on any device; null when none is recorded. */
+  readonly recent: string | null;
 }
 
 /**
@@ -170,6 +172,7 @@ export function PhoneShell(props: PhoneShellProps) {
           onFolder={props.onFolder}
           onFile={props.onFile}
           onSearch={onPalette}
+          recent={props.recent}
         />
       ),
     };

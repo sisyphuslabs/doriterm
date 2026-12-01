@@ -24,6 +24,19 @@ export async function readFolder(connection: HcConnection, path: string, on: str
   return { phase: "failed", reason };
 }
 
+/**
+ * The machine's home folder (`on`; this core when null) as written and as it resolves (a home behind a symlink, as
+ * macOS's /tmp is), to show paths under either as `~/...`; empty when it cannot be read.
+ */
+export async function readHome(connection: HcConnection, on: string | null): Promise<readonly string[]> {
+  const reply = await exec(connection, ["sh", "-c", 'printf "%s\\n" "$HOME"; cd "$HOME" && pwd -P'], on);
+  if (reply.code !== 0) return [];
+  return new TextDecoder()
+    .decode(decode(reply.stdout))
+    .split("\n")
+    .filter((line) => line.startsWith("/"));
+}
+
 /** The git marks of the repository holding `folder`, or null when it is in none (the tree then shows no letters). */
 export async function readMarks(connection: HcConnection, folder: string, on: string | null): Promise<GitMarks | null> {
   const reply = await exec(connection, gitMarksArgv(folder), on);
