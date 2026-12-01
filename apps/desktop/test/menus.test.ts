@@ -80,6 +80,7 @@ describe("menus", () => {
     expect(roles(shell)).toEqual([
       "New Tab",
       "Open File",
+      "Open Browser",
       "Rename Tab…",
       "separator",
       "Split Right",

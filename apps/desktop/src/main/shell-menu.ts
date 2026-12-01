@@ -6,6 +6,7 @@ const ITEMS: readonly (readonly [string, string] | null | readonly [string, read
   [
     ["tab.new", "New Tab"],
     ["app.open_file", "Open File"],
+    ["app.open_browser", "Open Browser"],
     ["tab.rename", "Rename Tab…"],
     null,
     ["pane.split:right", "Split Right"],

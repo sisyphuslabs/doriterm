@@ -33,11 +33,14 @@ export function browserRoute(url: string, via: string | null): BrowserRoute {
  * is never offered for that page: it would open this computer's localhost instead.
  */
 export type PaneBody =
+  | { readonly kind: "blank" }
   | { readonly kind: "page" }
   | { readonly kind: "new-tab" }
   | { readonly kind: "needs-forward"; readonly machine: string; readonly port: number };
 
 export function paneBody(url: string, via: string | null, desktop: boolean): PaneBody {
+  // Open browser starts with no address: nothing loads until one is typed (#3201).
+  if (url === "") return { kind: "blank" };
   const route = browserRoute(url, via);
   if (route.kind === "remote-loopback") return { kind: "needs-forward", machine: route.machine, port: route.port };
   return desktop ? { kind: "page" } : { kind: "new-tab" };
