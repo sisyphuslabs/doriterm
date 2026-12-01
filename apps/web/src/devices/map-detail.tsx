@@ -73,7 +73,7 @@ function DetailBody({ subject, actions }: { readonly subject: MapSubject; readon
     <div data-slot="dmap-detail" className="flex min-w-0 items-center gap-3">
       <span
         aria-hidden
-        className="flex size-8 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-5"
+        className="flex size-8 shrink-0 items-center justify-center text-muted-foreground [&_svg:not([data-slot=spinner])]:size-5"
       >
         {parts.icon}
       </span>
