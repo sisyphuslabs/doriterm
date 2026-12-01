@@ -317,11 +317,13 @@ jobs:
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' && needs.gate.outputs.production == 'true' &&
       needs.check.outputs.passed == 'true'
-    # One production deploy at a time, every waiting one kept in order; each decides again once it holds the lock, so a
-    # commit older than what went live meanwhile is skipped and the newest commit whose Check passed wins.
+    # One production deploy at a time, and the newest waiting one wins: a newer candidate replaces an older one that waits
+    # for the lock, never one that is deploying. Nothing is lost, since production only moves forward and the newer
+    # commit contains the older one; under the lock the job decides again against what went live meanwhile (#3296). On
+    # 12-01 a queue that kept every waiting job (up to three per commit) held production for an hour behind jobs that
+    # each had to get a runner in turn.
     concurrency:
       group: deploy-web-production
-      queue: max
       cancel-in-progress: false
     runs-on: ${{ vars.DORITERM_DEPLOY_RUNNER == 'on' && github.event_name != 'pull_request' && fromJSON('["self-hosted","doriterm-deploy"]') || 'ubuntu-latest' }}
     timeout-minutes: 20

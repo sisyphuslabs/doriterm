@@ -196,7 +196,8 @@ test("production deploys only from dev, from its own build once its Check passed
   expect(deploys(ciStarted, "false")).toBe(false);
   expect(deploys(pullRequest, "true")).toBe(false);
   expect(deploys(dispatch("refs/heads/feature", true), "true")).toBe(false);
-  expect(production.concurrency).toEqual({ group: "deploy-web-production", queue: "max", "cancel-in-progress": false });
+  // #3296: one deploy at a time, the newest waiting one wins (no queue: max), never cancelling a running deploy.
+  expect(production.concurrency).toEqual({ group: "deploy-web-production", "cancel-in-progress": false });
   expect(production.steps.filter((step) => step.run?.includes("probe-web.ts")).map((step) => step.name)).toEqual([
     "Read back production (app.doriterm.com)",
     "Read back production (doriface.omo.dev)",
