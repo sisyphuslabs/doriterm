@@ -3,7 +3,7 @@ import { cn } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { GridFrame } from "./grid-frame.tsx";
+import { useHeldGrid } from "./use-held-grid.ts";
 import { handBack } from "./hand-back.ts";
 import { useScreenAwake } from "../device/keep-awake.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
@@ -68,6 +68,8 @@ export function TerminalView(props: TerminalViewProps) {
   } = props;
   const { browsing = false, below } = props;
   const [wt, setWt] = useState<WTerm | null>(null);
+  const pane = useRef<HTMLDivElement | null>(null);
+  const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
   const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
   const options = useMemo(() => rendererOptions(config), [config]);
@@ -261,9 +263,13 @@ export function TerminalView(props: TerminalViewProps) {
   }
   if (core === null) return <div className={cn("min-h-0 flex-1 bg-term-bg", className)} aria-busy="true" />;
   return (
-    // The scrollbar and the jump button overlay the terminal: neither takes room from the grid.
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" aria-busy={attachment.opening}>
-      <GridFrame wt={wt} address={address} below={below}>
+    <>
+      {/* The scrollbar and the jump button overlay the terminal: neither takes room from the grid. */}
+      <div
+        ref={pane}
+        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", answer.held && "overflow-hidden")}
+        aria-busy={attachment.opening}
+      >
         <Terminal
           ref={handle}
           core={core}
@@ -303,58 +309,63 @@ export function TerminalView(props: TerminalViewProps) {
             if (!regainingFocus(event.target)) hostSize.focus(stream.current, false);
           }}
         />
-      </GridFrame>
-      <QuietBusy
-        busy={attachment.opening}
-        label="Opening terminal"
-        text="Opening…"
-        className="absolute inset-0 z-10 bg-term-bg"
-      />
-      {wt === null ? null : (
-        <>
-          <TerminalScrollbar wt={wt} scroll={scroll} />
-          <TerminalLinks wt={wt} address={address} />
-          {finding === null ? null : (
-            <TerminalFind
+        <QuietBusy
+          busy={attachment.opening}
+          label="Opening terminal"
+          text="Opening…"
+          className="absolute inset-0 z-10 bg-term-bg"
+        />
+        {wt === null ? null : (
+          <>
+            <TerminalScrollbar wt={wt} scroll={scroll} />
+            <TerminalLinks wt={wt} address={address} />
+            {finding === null ? null : (
+              <TerminalFind
+                wt={wt}
+                address={address}
+                scroll={scroll}
+                written={written}
+                opened={finding}
+                onClose={() => {
+                  setFinding(null);
+                  if (isBrowsing(wt.element)) return;
+                  askingForKeyboard(handle, softKeyboard);
+                  wt.focus();
+                }}
+              />
+            )}
+            <JumpToBottom
               wt={wt}
-              address={address}
               scroll={scroll}
-              written={written}
-              opened={finding}
-              onClose={() => {
-                setFinding(null);
-                if (isBrowsing(wt.element)) return;
-                askingForKeyboard(handle, softKeyboard);
-                wt.focus();
-              }}
+              {...(jumpClearance === undefined ? {} : { clearance: jumpClearance })}
             />
-          )}
-          <JumpToBottom
-            wt={wt}
-            scroll={scroll}
-            {...(jumpClearance === undefined ? {} : { clearance: jumpClearance })}
-          />
-        </>
-      )}
-      <PasteDialog
-        paste={paste}
-        onCancel={() => setPaste(null)}
-        onPaste={(text) => {
-          typed(text);
-          setPaste(null);
-          // The confirmed paste is the line now being typed: the terminal takes the keyboard back, as its keys do.
-          askingForKeyboard(handle, softKeyboard);
-          handle.current?.focus();
-        }}
-      />
-      <SelectionMenu
-        at={selectAt}
-        handle={handle}
-        trimCopy={options.trimCopy}
-        pasteFiles={pasteFiles}
-        onClose={closeSelectionMenu}
-        readOnly={browsing}
-      />
-    </div>
+          </>
+        )}
+        <PasteDialog
+          paste={paste}
+          onCancel={() => setPaste(null)}
+          onPaste={(text) => {
+            typed(text);
+            setPaste(null);
+            // The confirmed paste is the line now being typed: the terminal takes the keyboard back, as its keys do.
+            askingForKeyboard(handle, softKeyboard);
+            handle.current?.focus();
+          }}
+        />
+        <SelectionMenu
+          at={selectAt}
+          handle={handle}
+          trimCopy={options.trimCopy}
+          pasteFiles={pasteFiles}
+          onClose={closeSelectionMenu}
+          readOnly={browsing}
+        />
+      </div>
+      {answer.held ? (
+        <div ref={answer.ref} className="flex max-h-[50%] min-h-0 flex-none flex-col">
+          {below}
+        </div>
+      ) : null}
+    </>
   );
 }

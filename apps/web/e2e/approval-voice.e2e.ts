@@ -44,7 +44,7 @@ test("at 390, the approval banner sits under the output and the voice strip at t
 
   const top = await box(page, `[data-approval="${asking.address}"]`);
   const bottom = await box(page, "[data-voice-strip]");
-  const screen = await box(page, `[data-terminal-frame="${asking.address}"]`);
+  const screen = await box(page, `[data-terminal="${asking.address}"] >> xpath=..`);
   const viewport = page.viewportSize();
   if (viewport === null) throw new Error("no viewport");
   // No overlap: the banner sits under the output and ends above the strip, which ends at the screen's bottom edge.

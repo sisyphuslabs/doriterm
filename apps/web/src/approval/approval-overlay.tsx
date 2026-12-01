@@ -12,7 +12,7 @@ import { WaitingKeysStrip } from "./waiting-keys-strip.tsx";
  * phone's key bar (Notion mockup P4, #3113, #3165), where the pane keeps the grid's size so neither one resizes the pty.
  */
 const OVER = "pointer-events-none absolute inset-x-2 top-2 z-10 flex max-h-[calc(100%-1rem)] flex-col items-center";
-const BELOW = "pointer-events-none relative z-10 flex max-h-[50%] min-h-0 flex-none flex-col items-center px-2 pb-2";
+const BELOW = "pointer-events-none relative z-10 flex min-h-0 flex-col items-center px-2 pb-2";
 
 /**
  * The card shown with a terminal while its agent waits on a person; the terminal stays usable. With `output` (a phone)

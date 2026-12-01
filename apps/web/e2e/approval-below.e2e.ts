@@ -24,12 +24,8 @@ const boxOf = async (locator: Locator) => {
   return found;
 };
 
-/** The output as it is shown: the frame that clips a held grid, or the terminal itself where there is none. */
-const output = (page: Page, address: string): Locator =>
-  page
-    .locator(`[data-terminal-frame="${address}"]`)
-    .or(page.locator(`[data-terminal="${address}"]`))
-    .first();
+/** The output as it is shown: the terminal's pane, which clips a held grid above the answer. */
+const output = (page: Page, address: string): Locator => page.locator(`[data-terminal="${address}"]`).locator("..");
 
 const CONNECTION = JSON.stringify({
   mode: "loopback",

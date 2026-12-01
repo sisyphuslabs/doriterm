@@ -52,7 +52,7 @@ export interface TerminalViewProps {
   readonly jumpClearance?: string;
   /**
    * Laid out under the output inside the pane (a phone's answer to a waiting agent, #3165): the grid keeps the whole
-   * pane's size while it is there, so it never resizes the pty (grid-frame.tsx).
+   * pane's size while it is there, so it never resizes the pty (use-held-grid.ts).
    */
   readonly below?: ReactNode;
 }
