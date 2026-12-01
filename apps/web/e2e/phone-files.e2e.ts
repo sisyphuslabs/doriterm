@@ -59,7 +59,8 @@ async function targetsOf(page: Page, selector: string): Promise<readonly number[
     .locator(selector)
     .locator("button")
     .evaluateAll((all) =>
-      all.map((each) => Math.min(each.getBoundingClientRect().width, each.getBoundingClientRect().height)),
+      // Rounded as touch-targets.e2e reads a box: a 44 px control lays out a float hair under 44 on some engines.
+      all.map((each) => Math.round(Math.min(each.getBoundingClientRect().width, each.getBoundingClientRect().height))),
     );
 }
 
@@ -103,7 +104,7 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
     await expect(viewer.locator('[data-slot="viewer-meta"]')).toHaveText("Read-only");
     const back = page.getByRole("button", { name: "Back to src" });
     const box = await back.boundingBox();
-    expect(box !== null && box.height >= 44 && box.width >= 44).toBe(true);
+    expect(box !== null && Math.round(box.height) >= 44 && Math.round(box.width) >= 44).toBe(true);
     await capture(page, shot, "3-file");
 
     // Back walks up the way it came: the file to its folder, the folder to the space's, that one to the space.
