@@ -54,10 +54,15 @@ export function WaitingKeysCard({
           <StatusIndicator status="blocked" decorative className="-ml-0.5" />
           Needs you
         </Badge>
-        <p className="m-0 min-w-0 flex-1 truncate text-xs text-muted-foreground">{agent} is waiting for input</p>
+        <p
+          title={`${agent} is waiting for input`}
+          className="m-0 min-w-0 flex-1 truncate text-xs text-muted-foreground"
+        >
+          {agent} is waiting for input
+        </p>
       </div>
       {prompt === undefined ? (
-        <h3 className="m-0 text-base font-semibold text-foreground">Waiting for input</h3>
+        <p className="m-0 text-base font-semibold text-foreground">Waiting for input</p>
       ) : (
         <pre data-waiting-prompt className={answerBlock}>
           {prompt}
