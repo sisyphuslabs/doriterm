@@ -28,8 +28,10 @@ export async function passkey(page: Page, locator: Uint8Array) {
           };
         }
       }
-      Object.defineProperty(window, "PublicKeyCredential", { value: Credential });
-      Object.defineProperty(navigator.credentials, "get", {
+      Object.defineProperty(window, "PublicKeyCredential", { configurable: true, writable: true, value: Credential });
+      // WebKit answers navigator.credentials from its prototype, so the stub goes there for every engine.
+      Object.defineProperty(CredentialsContainer.prototype, "get", {
+        configurable: true,
         value: async (request: CredentialRequestOptions) => {
           if (request.publicKey?.extensions?.largeBlob?.write !== undefined)
             throw new DOMException("Declined", "NotAllowedError");
@@ -41,8 +43,8 @@ export async function passkey(page: Page, locator: Uint8Array) {
   );
 }
 
-export async function restorePartition() {
-  const proc = spawn("bun", [fileURLToPath(new URL("./passkey-restore-server.ts", import.meta.url))], {
+export async function restorePartition(mode: "sole" | "approver" = "sole") {
+  const proc = spawn("bun", [fileURLToPath(new URL("./passkey-restore-server.ts", import.meta.url)), mode], {
     stdio: ["ignore", "pipe", "inherit"],
   });
   const output = createInterface({ input: proc.stdout });
@@ -69,6 +71,11 @@ export async function restorePartition() {
           if (new URL(socket.url()).pathname.endsWith(`/${hostId}`)) socket.connectToServer();
           else socket.close({ code: 4404, reason: "partitioned" });
         });
+      },
+      async approve(allow: boolean): Promise<number> {
+        const url = new URL(`/approve/${hostId}?answer=${allow ? "yes" : "no"}`, info.url);
+        const { answered } = await (await fetch(url)).json();
+        return answered;
       },
       async records(): Promise<Signed[]> {
         return await (await fetch(new URL(`/snapshot/${hostId}`, info.url))).json();

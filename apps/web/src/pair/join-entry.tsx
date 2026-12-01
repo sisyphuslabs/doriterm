@@ -15,6 +15,7 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
   const [connecting, setConnecting] = useState(false);
   const mark = useStorageMark();
   const marked = mark.kind !== "new" && connection.phase === "unconfigured";
+  const restoreFirst = marked && mark.kind === "cleared";
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-5 px-4 py-10 md:px-6">
       <h1 className="text-2xl font-semibold text-balance">Join a mesh</h1>
@@ -48,8 +49,9 @@ export function JoinEntry({ onOffer }: { readonly onOffer: (offer: PairingOffer)
           </h2>
         </>
       ) : null}
+      {restoreFirst ? <RestoreEntry primary /> : null}
       <InviteField onOffer={onOffer} />
-      <RestoreEntry />
+      {restoreFirst ? null : <RestoreEntry primary={false} />}
       {connection.phase === "open" ? null : (
         <Button size="lg" render={<a href="/settings#connect" />}>
           From a terminal

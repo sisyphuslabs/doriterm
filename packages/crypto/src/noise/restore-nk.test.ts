@@ -12,7 +12,7 @@ test("M7/S5: NK authenticates only the holder, encrypts the lookup, and decrypts
   const received = client.finish(holder.second);
   expect(received.challenge).toEqual(nonce);
   const frame = received.send.encryptWithAd(new Uint8Array(), request);
-  expect(Buffer.from(frame).includes(request)).toBe(false);
+  expect(Buffer.from(frame).includes(Buffer.from(request))).toBe(false);
   expect(holder.receive.decryptWithAd(new Uint8Array(), frame)).toEqual(request);
   const reply = holder.send.encryptWithAd(new Uint8Array(), nonce);
   expect(received.receive.decryptWithAd(new Uint8Array(), reply)).toEqual(nonce);

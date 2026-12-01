@@ -3,7 +3,7 @@ import { useState } from "react";
 import { browserPasskey } from "./passkey.ts";
 import { type PreparedRestore, prepareRestore } from "./restore.ts";
 
-export function RestoreEntry() {
+export function RestoreEntry({ primary }: { readonly primary: boolean }) {
   const [attempt, setAttempt] = useState<PreparedRestore>();
   const [state, setState] = useState<"idle" | "busy" | "waiting" | "off">("idle");
   const [message, setMessage] = useState<string>();
@@ -39,7 +39,11 @@ export function RestoreEntry() {
     );
 
   return (
-    <section className="flex flex-col gap-2" aria-label="Passkey restore">
+    <section
+      className="flex flex-col gap-2"
+      aria-label="Passkey restore"
+      data-restore={primary ? "primary" : "secondary"}
+    >
       {state === "waiting" && attempt !== undefined ? (
         <Notice title="Waiting for a mesh member">
           Compare this code with the member approving the restore: <strong>{attempt.code}</strong>.
@@ -47,7 +51,12 @@ export function RestoreEntry() {
       ) : null}
       {message === undefined ? null : <p role="status">{message}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="lg" variant="secondary" disabled={state === "busy"} onClick={() => void run()}>
+        <Button
+          size="lg"
+          variant={primary ? "primary" : "secondary"}
+          disabled={state === "busy"}
+          onClick={() => void run()}
+        >
           {attempt === undefined ? "Restore with a passkey" : "Check for approval"}
         </Button>
         {attempt === undefined || state === "busy" ? null : (
