@@ -81,7 +81,14 @@ export function SidebarLists({
       agents={
         terminalsLoaded ? (
           <div className={pad}>
-            <AgentsGroup terminals={terminals} active={active} onOpen={onOpen} rail={rail} query={query} />
+            <AgentsGroup
+              terminals={terminals}
+              active={active}
+              onOpen={onOpen}
+              rail={rail}
+              query={query}
+              compact={coarse}
+            />
           </div>
         ) : (
           <div aria-busy="true" className={pad} />

@@ -44,12 +44,24 @@ export interface DesktopStatusBarProps {
   /** Opens a terminal as the sidebar's row does. */
   readonly onOpen: (address: string) => void;
   readonly onPalette: () => void;
+  /** A touch tablet's line, as the design photo draws it (#3319): the focused tab's pane count, and the key bar's note. */
+  readonly tablet?: { readonly panes: number };
 }
 
 /** The desktop's footer: where the focused terminal is, how many there are and who needs you, and the palette. */
 export function DesktopStatusBar(props: DesktopStatusBarProps) {
-  const { connection, terminals, live, loaded, focusedAddress, focusedTerminal, focusedMachine, onOpen, onPalette } =
-    props;
+  const {
+    connection,
+    terminals,
+    live,
+    loaded,
+    focusedAddress,
+    focusedTerminal,
+    focusedMachine,
+    onOpen,
+    onPalette,
+    tablet,
+  } = props;
   const paletteKeys = useActionKeys("app.palette");
   const blocked = live.filter((terminal) => agentStatus(terminal) === "blocked").length;
   const next = nextNeedingYou(terminals, focusedAddress);
@@ -71,7 +83,10 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
       start={
         <>
           {/* A terminal on another machine shows its full hc address (build-box/t3): what hc commands take. */}
-          <span data-status-machine className="flex min-w-0">
+          {tablet === undefined || focusedTerminal === undefined ? null : (
+            <StatusBarItem>{`${terminalSpaceName(focusedTerminal)} · ${machineOf(focusedTerminal.address) ?? focusedMachine}`}</StatusBarItem>
+          )}
+          <span data-status-machine className={tablet === undefined ? "flex min-w-0" : "hidden"}>
             <span className="sr-only">Machine: </span>
             <StatusBarItem icon={<Monitor aria-hidden />}>
               {reachable !== null
@@ -81,7 +96,7 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
                   : focusedMachine}
             </StatusBarItem>
           </span>
-          {focusedTerminal === undefined ? null : (
+          {focusedTerminal === undefined || tablet !== undefined ? null : (
             // The space gives way first, so a long name never pushes the terminal count out of the bar.
             <span data-status-space className="-ml-2.5 flex max-w-48 min-w-0 items-center gap-1.5">
               {/* One breadcrumb with the machine (#1456): the bar's gap closes up and a separator a reader skips joins them. */}
@@ -94,7 +109,11 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
           )}
           {loaded ? (
             <span className="flex shrink-0 items-center gap-1">
-              <StatusBarItem>{`${live.length} ${live.length === 1 ? "terminal" : "terminals"}`}</StatusBarItem>
+              <StatusBarItem>
+                {tablet === undefined
+                  ? `${live.length} ${live.length === 1 ? "terminal" : "terminals"}`
+                  : `${tablet.panes} ${tablet.panes === 1 ? "pane" : "panes"}`}
+              </StatusBarItem>
               {/* Beside the words, not inside their ellipsis box: the button's hit area would widen it (#1448). */}
               {next === null ? null : (
                 <>
@@ -130,15 +149,19 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
         </>
       }
       end={
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onPalette}
-          className="h-5 gap-1.5 px-1 text-xs text-muted-foreground"
-        >
-          {paletteKeys === undefined ? null : <Kbd keys={paletteKeys} />}
-          Commands
-        </Button>
+        tablet !== undefined ? (
+          <span className="text-xs text-muted-foreground">Key bar hides when a keyboard is attached</span>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onPalette}
+            className="h-5 gap-1.5 px-1 text-xs text-muted-foreground"
+          >
+            {paletteKeys === undefined ? null : <Kbd keys={paletteKeys} />}
+            Commands
+          </Button>
+        )
       }
     />
   );

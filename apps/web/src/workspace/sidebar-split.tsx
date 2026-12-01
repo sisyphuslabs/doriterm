@@ -59,16 +59,13 @@ export function SidebarSplit({ spaces, agents, rail = false, agentsFirst = false
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (!active || root.current === null) return;
     const box = root.current.getBoundingClientRect();
-    // The share is the agents pane's: measured from the edge it is docked at.
-    set((agentsFirst ? event.clientY - box.top : box.bottom - event.clientY) / box.height);
+    set((box.bottom - event.clientY) / box.height);
   };
   const end = (): void => setActive(false);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const step = total > 0 ? STEP / total : 0;
-    // The arrow toward the agents' docked edge shrinks them, the other grows them.
-    const grow = agentsFirst ? "ArrowDown" : "ArrowUp";
-    if (event.key === grow) set(shown + step);
-    else if (event.key === (agentsFirst ? "ArrowUp" : "ArrowDown")) set(shown - step);
+    if (event.key === "ArrowUp") set(shown + step);
+    else if (event.key === "ArrowDown") set(shown - step);
     else if (event.key === "Home") set(bounds.min);
     else if (event.key === "End") set(bounds.max);
     else return;
@@ -82,12 +79,16 @@ export function SidebarSplit({ spaces, agents, rail = false, agentsFirst = false
       </ScrollArea>
     </div>
   );
-  const agentsPane = (
-    <div
-      data-sidebar-pane="agents"
-      className={cn("flex min-h-0 flex-col", agentsFirst ? "pb-2" : "pt-2")}
-      style={{ flex: `0 0 ${shown * 100}%` }}
-    >
+  // Docked at the bottom the agents share the height the divider sets; listed first (a touch tablet) they take the
+  // height their rows need, up to three quarters of the column, and the spaces have the rest (the design photo, #3319).
+  const agentsPane = agentsFirst ? (
+    <div data-sidebar-pane="agents" className="flex max-h-[75%] min-h-0 shrink-0 flex-col pb-4">
+      <ScrollArea slot="agents-list" className="min-h-0">
+        {agents}
+      </ScrollArea>
+    </div>
+  ) : (
+    <div data-sidebar-pane="agents" className="flex min-h-0 flex-col pt-2" style={{ flex: `0 0 ${shown * 100}%` }}>
       <ScrollArea slot="agents-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
         {agents}
       </ScrollArea>
@@ -120,7 +121,7 @@ export function SidebarSplit({ spaces, agents, rail = false, agentsFirst = false
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       {agentsFirst ? agentsPane : spacesPane}
-      {separator}
+      {agentsFirst ? null : separator}
       {agentsFirst ? spacesPane : agentsPane}
     </div>
   );

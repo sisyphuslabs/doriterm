@@ -319,7 +319,8 @@ export function DesktopShell(props: DesktopShellProps) {
   const sessionControls =
     focusedTerminal === undefined ? null : (
       <>
-        {nothingToType ? null : (
+        {/* A touch tablet's mic is at the end of its keys under the panes (the photo, #3319). */}
+        {nothingToType || coarse ? null : (
           <Titled terminal={focusedTerminal}>
             {(title) => <DictateButton voice={voice} target={title} size="sm" ref={mic} />}
           </Titled>
@@ -525,6 +526,11 @@ export function DesktopShell(props: DesktopShellProps) {
                   focused={focusedTerminal}
                   terminals={terminals}
                   onOpen={openTerminal}
+                  mic={
+                    <Titled terminal={focusedTerminal}>
+                      {(title) => <DictateButton voice={voice} target={title} ref={mic} className="text-foreground" />}
+                    </Titled>
+                  }
                 />
               ) : null}
             </main>
@@ -538,6 +544,7 @@ export function DesktopShell(props: DesktopShellProps) {
               focusedMachine={focusedMachine}
               onOpen={openTerminal}
               onPalette={onPalette}
+              {...(coarse ? { tablet: { panes: layout.active?.panes.length ?? 0 } } : {})}
             />
           </div>
         </SpaceDragProvider>
