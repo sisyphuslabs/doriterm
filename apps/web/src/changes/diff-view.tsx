@@ -29,6 +29,8 @@ export default function DiffView({ patch, mode, wrap = true, className }: DiffVi
         lineDiffType: "word-alt",
         hunkSeparators: "line-info",
         overflow: wrap ? "wrap" : "scroll",
+        // Pierre's WebAssembly diff: the same output as jsdiff, 4-80x faster on word marks and big files; jsdiff if blocked.
+        parseDiffOptions: { preferredDiffLib: "@pierre/patches" },
       }) as const,
     [mode, wrap],
   );
