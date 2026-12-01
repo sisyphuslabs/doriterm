@@ -54,26 +54,23 @@ test("the run's sweep stops a core a spec left under the run's dir, names it, an
   }
 }, 60_000);
 
-test("a run killed before its teardown: the next run stops the core it left and removes its dir, not a live run's (#3245)", async () => {
-  // Short and its own, so the sockets nested in it fit and no other run's dir is in reach.
-  const base = realpathSync(mkdtempSync("/tmp/rb-"));
+// The hc processes a dead run left are stopped as the sweep above stops them (stopLeftUnder): this covers which dirs go.
+test("a run killed before its teardown has its dir removed by the next run, and a live run's is kept (#3245)", async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rb-")));
   const make = `import { makeRunDir } from ${JSON.stringify(join(import.meta.dir, "run-dir.ts"))};
 console.log(makeRunDir("dd-run-", ${JSON.stringify(base)}));`;
   const killed = Bun.spawn([process.execPath, "-e", make], { stdout: "pipe", stderr: "inherit" });
   const dead = (await new Response(killed.stdout).text()).trim();
   await killed.exited;
-  const core = await leaveCore(dead);
   const live = makeRunDir("dd-run-", base);
   try {
     expect(await reapDeadRuns(base)).toEqual([dead]);
-    expect(alive(core)).toBe(false);
     expect(existsSync(dead)).toBe(false);
     expect(existsSync(live)).toBe(true);
   } finally {
-    if (alive(core)) process.kill(core, "SIGKILL");
     rmSync(base, { recursive: true, force: true });
   }
-}, 60_000);
+});
 
 test("a run that left nothing sweeps nothing and still removes its dir", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "dd-run-")));
