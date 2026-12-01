@@ -43,6 +43,9 @@ export interface FileTreeViewProps {
   readonly onOpen: (path: string) => void;
 }
 
+/** How many frames Open file's ask for the keyboard waits for a dialog to close before it gives up. */
+const GIVE_UP_FRAMES = 120;
+
 /** A folder as an ARIA tree: one Tab stop; arrows move, ArrowRight/Left open and close, Enter opens a file. */
 export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewProps) {
   const { rows, limited } = treeRows(tree.state);
@@ -62,17 +65,20 @@ export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewP
   const first = stop?.path;
   useEffect(() => {
     if (!asked || first === undefined) return undefined;
-    // A dialog that asked (the palette) keeps the keyboard until it closes and then hands it back to the terminal:
-    // the row takes it once no dialog is open, and the ask ends only when it holds it.
+    // A dialog that asked (the palette) keeps the keyboard until it has closed, which may move focus nowhere: the row
+    // tries each frame until it holds the focus, and gives the ask up after about two seconds of a dialog staying open.
+    let frame = 0;
+    let tries = 0;
     const take = (): void => {
-      if (document.querySelector('[role="dialog"]') !== null) return;
-      const row = list.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(first)}"]`);
-      row?.focus();
-      if (row !== undefined && row !== null && document.activeElement === row) answerTreeFocus();
+      const row = list.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(first)}"]`) ?? null;
+      if (document.querySelector('[role="dialog"]') === null) row?.focus();
+      if (row !== null && document.activeElement === row) return answerTreeFocus();
+      tries += 1;
+      if (tries > GIVE_UP_FRAMES) return answerTreeFocus();
+      frame = requestAnimationFrame(take);
     };
     take();
-    document.addEventListener("focusin", take);
-    return () => document.removeEventListener("focusin", take);
+    return () => cancelAnimationFrame(frame);
   }, [asked, first]);
 
   const onKey = (event: KeyboardEvent, row: Extract<TreeRow, { kind: "entry" }>) => {

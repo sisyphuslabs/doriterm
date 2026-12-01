@@ -423,6 +423,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   onNew={onNew}
                   onAgent={onNewAgent}
                   onFile={() => void runAction("app.open_file")}
+                  fileDisabled={inspector === null || inspector.readOnly !== null}
                 />
               }
               onRename={tabRename.open}

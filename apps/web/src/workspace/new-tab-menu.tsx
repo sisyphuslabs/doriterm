@@ -19,8 +19,10 @@ export function NewTabMenu(props: {
   readonly onNew: () => void;
   readonly onAgent: (template: string) => void;
   readonly onFile: () => void;
+  /** Files cannot open now (no saved space in view, or its layout is still loading or takes no edits). */
+  readonly fileDisabled: boolean;
 }) {
-  const { connection, newTabKeys, openFileKeys, onNew, onAgent, onFile } = props;
+  const { connection, newTabKeys, openFileKeys, onNew, onAgent, onFile, fileDisabled } = props;
   const [agents, setAgents] = useState<readonly TemplateInfo[] | "failed" | null>(null);
   useEffect(() => {
     let live = true;
@@ -60,6 +62,7 @@ export function NewTabMenu(props: {
       <MenuItem
         icon={<FileText />}
         {...(openFileKeys === undefined ? {} : { keys: openFileKeys })}
+        disabled={fileDisabled}
         onClick={after(onFile)}
       >
         File
