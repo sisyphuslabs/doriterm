@@ -1,8 +1,41 @@
+diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
+index 67c54bff1d5dac142e242fe8b673f20f24fe0042..701fd03ea7e6bf0407860f1d6b3e117cfab2f96a 100644
+--- a/dist/gpu-renderer.d.ts
++++ b/dist/gpu-renderer.d.ts
+@@ -4,6 +4,8 @@ export interface GpuMetrics {
+     rowHeight: number;
+     fontFamily: string;
+     fontSize: number;
++    /** The rows' line-height as CSS has it (a length or the calc() that gives one). */
++    lineHeight: string;
+ }
+ export interface GpuPalette {
+     fg: number;
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610486a4ef6 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..64dbefb5e1409d6feddc369af9cb4b716a33f7af 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
-@@ -53,8 +53,20 @@ void main() {
+@@ -42,19 +42,37 @@ vec4 unpack(uint c) {
+ }
+ void main() {
+   float w = float(span);
+-  vec2 origin = vec2(float(cell & 65535u), float(cell >> 16)) * cellSize;
+-  vec2 pos = origin + corner * vec2(cellSize.x * w, cellSize.y);
++  // Each cell's edges on whole device pixels, as the page snaps a row's text: a row or column that starts part way into a
++  // pixel would otherwise sample its glyph a pixel off where the DOM draws it. Shared edges snap alike, so cells tile.
++  vec2 at = vec2(float(cell & 65535u), float(cell >> 16));
++  vec2 origin = floor(at * cellSize + 0.5);
++  vec2 size = floor((at + vec2(w, 1.0)) * cellSize + 0.5) - origin;
++  vec2 pos = origin + corner * size;
+   gl_Position = vec4(pos / viewSize * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+   vec2 slotOrigin = vec2(float(slot & 65535u), float(slot >> 16)) * slotSize;
+-  vUv = (slotOrigin + corner * vec2(slotSize.x * w, slotSize.y)) / atlasSize;
++  // The cell's own device pixels out of its slot, one for one: a slot is the cell rounded up to whole pixels, and
++  // stretching the whole slot over the cell drew every glyph narrower and shorter by that rounding (up to 2.5%).
++  vUv = (slotOrigin + corner * size) / atlasSize;
+   vLocal = corner * vec2(w, 1.0);
+   vBg = unpack(bg);
+   vFg = unpack(fg);
    vMisc = misc;
    vSpan = w;
  }`;
@@ -23,7 +56,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610
  in vec2 vLocal;
  in vec2 vUv;
  flat in vec4 vBg;
-@@ -89,7 +101,12 @@ void main() {
+@@ -89,7 +107,12 @@ void main() {
    } else {
      vec4 t = texture(atlas, vUv);
      if ((deco & ${DECO_COLOR_GLYPH}u) != 0u) c = vec4(mix(vBg.rgb, t.rgb / max(t.a, 0.001), t.a), 1.0);
@@ -37,7 +70,17 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610
    }
    float py = vLocal.y * cellSize.y;
    float thick = max(1.0, floor(cellSize.y / 16.0));
-@@ -183,8 +200,8 @@ class GlyphAtlas {
+@@ -160,6 +183,9 @@ class GlyphAtlas {
+         this.dirty = true;
+         /** Bumped when the atlas is cleared; grids rebuild their slot references. */
+         this.generation = 0;
++        this.charWidth = charWidth;
++        /** Each font's baseline in a row, in CSS px, as the page lays it out; see baseline(). */
++        this.baselines = new Map();
+         this.slotW = Math.ceil(charWidth * dpr);
+         this.slotH = Math.ceil(rowHeight * dpr);
+         // Wide glyphs take two adjacent slots, so rows hold an even number.
+@@ -183,8 +209,8 @@ class GlyphAtlas {
          this.generation++;
      }
      /** Packed slot coordinate, with bit 31 set for color (emoji) glyphs. */
@@ -48,17 +91,89 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610
          const known = this.slots.get(key);
          if (known !== undefined)
              return known;
-@@ -203,7 +220,8 @@ class GlyphAtlas {
+@@ -203,14 +229,17 @@ class GlyphAtlas {
          ctx.beginPath();
          ctx.rect(x, y, this.slotW * span, this.slotH);
          ctx.clip();
 -        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr}px ${this.font.family}`;
+-        // Center the font box in the row the way CSS line-height does.
 +        // A wide glyph takes the size the host gives it so its advance fits the two cells, as the DOM path's font-size em.
-+        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr * scale}px ${this.font.family}`;
-         // Center the font box in the row the way CSS line-height does.
++        const style = `${italic ? "italic " : ""}${bold ? "bold " : ""}`;
++        const css = `${style}${this.font.size * scale}px ${this.font.family}`;
++        // A wide glyph is centred in its two cells, as the DOM row's .term-wide centres it (text-align: center), from
++        // its advance at the page's own size: the DOM rows and the preedit overlay draw it there, so this does too.
++        ctx.font = css;
++        const inset = span === 2 ? ((2 * this.charWidth - ctx.measureText(text).width) / 2) * this.dpr : 0;
++        ctx.font = `${style}${this.font.size * this.dpr * scale}px ${this.font.family}`;
          ctx.textBaseline = "alphabetic";
          ctx.fillStyle = "#fff";
-@@ -515,7 +533,8 @@ export class GpuGrid {
+-        const fm = ctx.measureText("M");
+-        const ascent = fm.fontBoundingBoxAscent;
+-        const descent = fm.fontBoundingBoxDescent;
+-        ctx.fillText(text, x, y + (this.slotH - (ascent + descent)) / 2 + ascent);
++        ctx.fillText(text, x + inset, y + this.baseline(css) * this.dpr);
+         ctx.restore();
+         const color = /\p{Extended_Pictographic}/u.test(text) &&
+             !/^[\u0000-\u024f]+$/.test(text);
+@@ -220,6 +249,31 @@ class GlyphAtlas {
+         this.dirty = true;
+         return packed;
+     }
++    /**
++     * Where the page's line layout puts the baseline of `font` (a CSS font shorthand) in a row, in CSS px. Each engine
++     * rounds the half-leading its own way (Blink floors it to a whole pixel, WebKit keeps the half), and a font box
++     * measured at the device's size rounds differently again, so a baseline worked out from the canvas's font box sat a
++     * device pixel or more off the DOM's: it is read once per font from a laid-out probe instead.
++     */
++    baseline(font) {
++        let baseline = this.baselines.get(font);
++        if (baseline === undefined) {
++            const line = document.createElement("div");
++            line.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre";
++            line.style.font = font;
++            line.style.lineHeight = this.font.lineHeight;
++            const mark = document.createElement("span");
++            mark.style.cssText = "display:inline-block;width:0;height:0";
++            line.append("M", mark);
++            document.body.appendChild(line);
++            baseline = mark.getBoundingClientRect().top - line.getBoundingClientRect().top;
++            line.remove();
++            // A web font still loading lays the probe out in a fallback: only a settled font's baseline is kept.
++            if (document.fonts.status === "loaded")
++                this.baselines.set(font, baseline);
++        }
++        return baseline;
++    }
+     bind(unit) {
+         const gl = this.gl;
+         gl.activeTexture(gl.TEXTURE0 + unit);
+@@ -355,10 +409,10 @@ class GpuContext {
+         this.probe.style.width = this.probe.style.width === "1px" ? "2px" : "1px";
+     }
+     atlas(metrics, dpr) {
+-        const key = `${metrics.fontFamily}|${metrics.fontSize}|${metrics.charWidth}|${metrics.rowHeight}|${dpr}`;
++        const key = `${metrics.fontFamily}|${metrics.fontSize}|${metrics.lineHeight}|${metrics.charWidth}|${metrics.rowHeight}|${dpr}`;
+         let atlas = this.atlases.get(key);
+         if (!atlas) {
+-            atlas = new GlyphAtlas(this.gl, { family: metrics.fontFamily, size: metrics.fontSize }, dpr, metrics.charWidth, metrics.rowHeight);
++            atlas = new GlyphAtlas(this.gl, { family: metrics.fontFamily, size: metrics.fontSize, lineHeight: metrics.lineHeight }, dpr, metrics.charWidth, metrics.rowHeight);
+             this.atlases.set(key, atlas);
+         }
+         return atlas;
+@@ -461,8 +515,10 @@ export class GpuGrid {
+             this.data = new Uint32Array(cols * rows * STRIDE);
+             const w = cols * metrics.charWidth;
+             const h = rows * metrics.rowHeight;
+-            this.canvas.style.width = `${w}px`;
+-            this.canvas.style.height = `${h}px`;
++            // The bitmap is whole device pixels (draw()); a box of the exact grid size would scale it by the rounding
++            // and move each row's glyphs by up to a pixel against the DOM's.
++            this.canvas.style.width = `${Math.round(w * dpr) / dpr}px`;
++            this.canvas.style.height = `${Math.round(h * dpr) / dpr}px`;
+             const gl = this.ctx.gl;
+             gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+             gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
+@@ -515,7 +571,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -891,7 +1006,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..b9be38a24246578ff2713e1e8798a5a8
      invalidateColors(): void;
      /** Replaces decorations only, preserving native text selection. */
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e53a0512c 100644
+index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..d05cb854933518120cc1a49430ed4455de99219c 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -1073,7 +1188,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1389,6 +1466,8 @@ export class Renderer {
+@@ -1389,11 +1466,15 @@ export class Renderer {
          if (this.colorsChanged || !this.gpuPalette)
              this.gpuPalette = this._readPalette();
          const style = getComputedStyle(this.container);
@@ -1082,7 +1197,14 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
          const reconfigured = this.gpu.configure(this.cols, this.rows, {
              charWidth: viewport.charWidth ?? 0,
              rowHeight: viewport.rowHeight,
-@@ -1417,8 +1496,20 @@ export class Renderer {
+             fontFamily: style.fontFamily,
+             fontSize: parseFloat(style.fontSize),
++            // The rows' own line-height, as CSS has it: the atlas lays its baselines out at it (GlyphAtlas.baseline).
++            lineHeight: style.getPropertyValue("--term-row-height").trim() || `${viewport.rowHeight}px`,
+         }, this.gpuPalette);
+         const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
+         for (let r = 0; r < this.rows; r++) {
+@@ -1417,8 +1498,20 @@ export class Renderer {
                  return false;
              }
          }
@@ -1104,7 +1226,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
          const cursor = core.getCursor();
          this.gpuCoreCursor = cursor;
          this._applyGpuCursor();
-@@ -1427,6 +1518,7 @@ export class Renderer {
+@@ -1427,6 +1520,7 @@ export class Renderer {
          this.colorsChanged = false;
          this.prevCursorRow = -1;
          this.gpu.draw();
@@ -1112,7 +1234,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1460,7 +1552,9 @@ export class Renderer {
+@@ -1460,7 +1554,9 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
