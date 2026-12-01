@@ -123,19 +123,19 @@ for (const pointer of ["phone", "mouse"] as const) {
   test.describe(pointer, () => {
     test.use(pointer === "phone" ? PHONE : { viewport: PHONE.viewport, hasTouch: false, isMobile: false });
 
-    test("the Add keys sheet keeps its title, groups and chips apart", async ({ page }) => {
+    test("the Packs sheet keeps its title and rows apart", async ({ page }) => {
       await fakeSoftKeyboard(page);
       await page.goto("/settings");
-      await openSettingsSection(page, "Keyboard");
-      await page.getByRole("button", { name: /^Keys/ }).click();
-      const sheet = page.getByRole("dialog", { name: "Add keys" });
+      await openSettingsSection(page, "Key bar");
+      await page.getByRole("button", { name: /^Packs/ }).click();
+      const sheet = page.getByRole("dialog", { name: "Packs" });
       await expect(sheet).toBeVisible();
       // The two pointers draw the sheet from different type tokens, so the case is measured twice, not once: a wrong
       // emulation fails here, by name, rather than as a scale step.
       const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
       expect(coarse).toBe(pointer === "phone");
       const measured = await expectScale(sheet);
-      console.log(`Add keys ${pointer}: headings ${measured.headings.join("/")} px, body ${measured.body} px`);
+      console.log(`Packs ${pointer}: headings ${measured.headings.join("/")} px, body ${measured.body} px`);
     });
   });
 }

@@ -1,4 +1,4 @@
-// Visual QA captures of Settings > Keyboard and the bar it configures, at 390 and 768, in both themes (#770).
+// Visual QA captures of Settings > Key bar and the bar it configures, at 390 and 768, in both themes (#770).
 // CAPTURE=1 bunx playwright test capture-keyboard-settings
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
@@ -42,8 +42,8 @@ for (const theme of ["day", "night"] as const) {
       try {
         await page.goto("/settings");
         await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible({ timeout: 20_000 });
-        if (width === 390) await openSettingsSection(page, "Keyboard");
-        else await page.getByRole("button", { name: "Keyboard", exact: true }).click();
+        if (width === 390) await openSettingsSection(page, "Key bar");
+        else await page.getByRole("button", { name: "Key bar", exact: true }).click();
         await expect(page.locator(HERO)).toBeVisible();
         await seedBar(page);
         await page.screenshot({ path: join(OUT, `keyboard-settings-${width}-${theme}.png`) });
@@ -57,7 +57,6 @@ for (const theme of ["day", "night"] as const) {
         await page.screenshot({ path: join(OUT, `keyboard-settings-${width}-${theme}-edit-end.png`) });
         await body.evaluate((element) => element.scrollTo(0, 0));
         await page.getByRole("button", { name: "Done", exact: true }).click();
-        await captureSheet(page, /^Keys/, "Add keys", width, theme);
         await captureSheet(page, /^Packs/, "Packs", width, theme);
         await captureSheet(page, /^Your keys/, "Your keys", width, theme);
       } finally {
@@ -137,5 +136,5 @@ for (const theme of ["day", "night"] as const) {
 }
 
 function slug(title: string): string {
-  return title === "Add keys" ? "key-picker" : title === "Packs" ? "packs-sheet" : "your-keys";
+  return title === "Packs" ? "packs-sheet" : "your-keys";
 }

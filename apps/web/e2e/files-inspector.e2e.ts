@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { getCoreDoc, updateCoreDoc } from "./core-doc.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -98,4 +99,42 @@ test("the tree is one Tab stop: arrows move, ArrowRight opens a folder, Enter op
   await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: "deploy.ts viewer" })).toBeVisible({ timeout: 15_000 });
   await expect(tree.locator('[role="treeitem"][tabindex="0"]')).toHaveCount(1);
+});
+
+/** The `doriterm.ui` document with every saved Files tree's `expanded` set to `expanded`, as an agent's dt.files call writes it. */
+const withExpanded = (doc: unknown, expanded: readonly string[]): unknown => {
+  if (typeof doc !== "object" || doc === null || !("inspector" in doc)) throw new Error("no inspector state saved");
+  const spaces = doc.inspector;
+  if (typeof spaces !== "object" || spaces === null) throw new Error("no inspector state saved");
+  const next = Object.fromEntries(
+    Object.entries(spaces).map(([space, state]) => {
+      const files: unknown = typeof state === "object" && state !== null && "files" in state ? state.files : undefined;
+      return [space, typeof files === "object" && files !== null ? { ...state, files: { ...files, expanded } } : state];
+    }),
+  );
+  return { ...doc, inspector: next };
+};
+
+test("an open Files tree follows folders another client expands and collapses (doriterm-ultimate#82)", async ({
+  page,
+}) => {
+  const dir = repo();
+  const tree = await filesFor(page, dir);
+  const src = tree.getByRole("treeitem", { name: "src" });
+  await src.click();
+  const deploy = tree.getByRole("treeitem", { name: "deploy.ts, modified" });
+  await expect(deploy).toBeVisible({ timeout: 15_000 });
+  await expect.poll(() => JSON.stringify(getCoreDoc("doriterm.ui"))).toContain('"expanded":["src"]');
+
+  updateCoreDoc("doriterm.ui", (doc) => withExpanded(doc, []));
+  await expect(deploy).toHaveCount(0, { timeout: 15_000 });
+  await expect(src).toHaveAttribute("aria-expanded", "false");
+
+  updateCoreDoc("doriterm.ui", (doc) => withExpanded(doc, ["src"]));
+  await expect(deploy).toBeVisible({ timeout: 15_000 });
+
+  await src.click();
+  await expect(deploy).toHaveCount(0);
+  await expect.poll(() => JSON.stringify(getCoreDoc("doriterm.ui"))).toContain('"expanded":[]');
+  await expect(deploy).toHaveCount(0);
 });

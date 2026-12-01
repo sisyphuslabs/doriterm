@@ -35,13 +35,13 @@ test.describe("on an iPhone", () => {
     await page.goto("/settings");
     const list = page.locator("[data-settings-list]");
     await tapAndReturn(page, "Voice input");
-    await tapAndReturn(page, "Keyboard");
+    await tapAndReturn(page, "Key bar");
     await tapAndReturn(page, "Appearance");
     // The section's Back button, a ghost button with a hover fill, rests too after its tap brought the list back.
-    await list.getByRole("button", { name: "Keyboard", exact: true }).tap();
+    await list.getByRole("button", { name: "Key bar", exact: true }).tap();
     const back = page.getByRole("button", { name: "Settings", exact: true });
     await back.tap();
-    await list.getByRole("button", { name: "Keyboard", exact: true }).tap();
+    await list.getByRole("button", { name: "Key bar", exact: true }).tap();
     await expect(back).toBeVisible();
     await expect.poll(() => back.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(RESTING);
   });
@@ -91,7 +91,7 @@ test.describe("with a mouse", () => {
     await page.goto("/settings");
     const item = page
       .getByRole("navigation", { name: "Settings" })
-      .getByRole("button", { name: "Keyboard", exact: true });
+      .getByRole("button", { name: "Key bar", exact: true });
     await expect(item).toBeVisible();
     const atRest = await item.evaluate((element) => getComputedStyle(element).backgroundColor);
     await item.hover();

@@ -79,9 +79,13 @@ function readPermission(lines: readonly string[]): Found | undefined {
   const footer = lastIndex(lines, (line) => PERMISSION_FOOTER.test(line));
   const first = lastIndex(lines, (line) => optionRow(line)?.number === "1", footer);
   if (footer === -1 || first === -1) return undefined;
-  const rows = optionRows(lines.slice(first, footer)).flatMap((row) => {
+  // Every row the dialog draws is an option: one with its key in parentheses, or one only the cursor reaches (an
+  // elicitation's "No, but continue without it"). None is left out, so the card never offers part of the dialog (#3194):
+  // a row cut short of its end fits none of the rows Codex draws (rowsFit below), and then nothing is read.
+  const rows = optionRows(lines.slice(first, footer)).map((row) => {
     const keyed = KEYED.exec(row.label);
-    return keyed?.[1] === undefined || keyed[2] === undefined ? [] : [{ ...row, label: keyed[1], key: keyed[2] }];
+    const label = keyed?.[1] === undefined || keyed[2] === undefined ? row.label : keyed[1];
+    return { number: row.number, label, cursor: row.cursor, key: keyed?.[1] === undefined ? undefined : keyed[2] };
   });
   if (rows.length === 0) return undefined;
 
@@ -119,7 +123,7 @@ function readPermission(lines: readonly string[]): Found | undefined {
   const block = [
     lines[question]?.trim() ?? "",
     ...details,
-    ...rows.map((row) => `${row.number}. ${row.label} (${row.key})`),
+    ...rows.map((row) => `${row.number}. ${row.label}${row.key === undefined ? "" : ` (${row.key})`}`),
     lines[footer]?.trim() ?? "",
   ].join("\n");
   const cursor = rows.find((row) => row.cursor)?.number;
@@ -136,7 +140,7 @@ function readPermission(lines: readonly string[]): Found | undefined {
     options: rows.map((row): PromptOption => ({
       id: row.number,
       label: row.label,
-      keys: [row.key],
+      keys: row.key === undefined ? [] : [row.key],
       open: [],
       declines: row.label.startsWith("No"),
       typed: false,
