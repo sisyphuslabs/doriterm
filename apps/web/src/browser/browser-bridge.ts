@@ -8,7 +8,8 @@ export interface PaneBox {
 
 export type BrowserCommand =
   | { readonly kind: "navigate"; readonly url: string }
-  | { readonly kind: "back" | "forward" | "reload" | "stop" };
+  | { readonly kind: "back" | "forward" | "reload" | "stop" }
+  | { readonly kind: "zoom"; readonly factor: number };
 
 export interface PageState {
   readonly id: string;

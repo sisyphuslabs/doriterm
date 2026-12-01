@@ -79,6 +79,10 @@ one of theirs, and a client can tell a Doriterm panel from someone else's by its
   pane writes the address back to `props.url` as the page navigates, so a reload or another device reopens it there.
 - One tab per target: opening a panel whose kind and target (`path` and `on`, or `url`) are already shown selects
   that tab instead of adding another (`samePanelTarget`, `apps/web/src/workspace/layout-model.ts`).
+- One viewer per kind beside: a file opened from Files or Cmd/Ctrl-clicked in a terminal's output opens beside the
+  focused pane, in the row's even share (`splitEvenly`); a viewer of the same kind already in that tab shows the new
+  file instead of a second pane being added, and one already showing it is only selected (`openPanel` with
+  `beside`, #3195).
 
 Where they are drawn: `apps/web/src/workspace/pane-slot.tsx` routes each kind; writes go through
 `apps/web/src/workspace/use-panels.ts` (`openPanel`, `closePanel`, `setPanelProps`).

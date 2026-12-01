@@ -34,6 +34,7 @@ import { InputGestures } from "./paste-invite.ts";
 import { findHc, hostChildEnv, hostCommand, type HostContext, saveHc, savedHc, usualHcDirs } from "./host-command.ts";
 import { registerIpc } from "./ipc.ts";
 import { registerVaultIpc } from "./ipc-vault.ts";
+import { registerLocalFilesIpc } from "./ipc-local-files.ts";
 import { openVaultKey } from "./vault-key.ts";
 import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
@@ -237,9 +238,10 @@ const revealWindow = () => (app.isReady() ? showWindow().webContents : undefined
 
 function ready(): void {
   const context = hostContext();
+  const hc = () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json")));
   const localHost = new LocalHost({
     command: hostCommand(context),
-    hc: () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json"))),
+    hc,
     searched: () => usualHcDirs(context),
     // A new terminal with no directory opens in the home folder, not where the app was launched from (#2047).
     cwd: context.home,
@@ -314,6 +316,7 @@ function ready(): void {
       return vaultServe;
     },
   });
+  registerLocalFilesIpc({ origin, hc, env: hostChildEnv(context) });
   registerIpc({
     origin,
     startLocalHost: () => localHost.start(),

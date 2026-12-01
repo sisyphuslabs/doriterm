@@ -80,6 +80,11 @@ const buildInfo: Plugin = {
 };
 
 export default defineConfig({
+  // Settings > This device > Build names the bundle a Home Screen app runs, the same version and commit as /build.json.
+  define: {
+    "import.meta.env.VITE_BUILD_VERSION": JSON.stringify(buildVersion),
+    "import.meta.env.VITE_BUILD_SHA": JSON.stringify(process.env["DORIFACE_BUILD_COMMIT"] || ""),
+  },
   resolve: {
     // The page and its workers must configure Zod before typevault constructs any schemas.
     alias: [{ find: /^zod$/, replacement: fileURLToPath(new URL("./src/vault/jitless.ts", import.meta.url)) }],

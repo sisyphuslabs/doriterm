@@ -3,6 +3,11 @@ import { expect, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
 
+// These specs read the hub's rows: the List view, which this device keeps once chosen (the map is the default, #3273).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("doriterm.devices.view", "list"));
+});
+
 const footerOf = (page: Page) =>
   page.getByRole("complementary", { name: "Workspace" }).locator('[data-slot="sidebar-footer"]');
 

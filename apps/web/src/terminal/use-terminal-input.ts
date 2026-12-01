@@ -8,7 +8,9 @@ import { type Dropped, type HeldEntry, HeldInput, HOLD_MS, streamSink } from "./
 import { inputOrder } from "./input-order.ts";
 import { machineLines } from "./machine-lines.ts";
 import { pasteInto } from "./terminal-port.ts";
-import { putFiles, quotePaths } from "./paste-files.ts";
+import { quotePaths } from "./paste-files.ts";
+import { sendFiles } from "./file-send.ts";
+import { desktopHolder } from "../desktop/local-files.ts";
 import { scrollTerminal } from "./terminal-scroll.tsx";
 import type { TerminalInput } from "./terminal-view-props.ts";
 import { unsentInput } from "./unsent-notice.ts";
@@ -144,16 +146,21 @@ export function useTerminalInput(sources: InputSources): TerminalInputPath {
     },
     [typedFirst, order],
   );
-  // herdr-app's send_image: files go to the terminal's machine (`terminal.put`), and where they landed is pasted there,
-  // bracketed when the program asked, so an agent on any machine reads the image by its path (#701).
+  // herdr-app's send_image: files reach the terminal's machine and where they are is pasted there, bracketed when the
+  // program asked, so an agent on any machine reads them by path (#701); a file over 8 MB another machine holds is
+  // left there and pasted as a reference (#3224).
   const pasteFiles = useCallback(
     (files: readonly File[]): void => {
-      void putFiles(latestConnection.current, address, files).then(({ paths, refused }) => {
-        for (const why of refused) toasts.add({ type: "warning", title: why });
-        const element = handle.current?.instance?.element;
-        if (paths.length > 0 && element !== undefined) pasteInto(element, quotePaths(paths));
-        return paths;
-      });
+      const holderOf = desktopHolder();
+      void sendFiles(latestConnection.current, address, files, holderOf === null ? {} : { holderOf }).then(
+        ({ texts, refused, notes }) => {
+          for (const why of refused) toasts.add({ type: "warning", title: why });
+          for (const note of notes) toasts.add({ title: note });
+          const element = handle.current?.instance?.element;
+          if (texts.length > 0 && element !== undefined) pasteInto(element, quotePaths(texts));
+          return texts;
+        },
+      );
     },
     [address, toasts, handle],
   );

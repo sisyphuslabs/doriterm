@@ -48,6 +48,7 @@ import { SelectionMenu } from "./selection-menu.tsx";
 import { useTerminalCore } from "./use-terminal-core.ts";
 import { useTerminalInput } from "./use-terminal-input.ts";
 import { usePaneVisibility } from "./use-pane-visibility.ts";
+import { useSharedScreen } from "./use-shared-screen.ts";
 import { type PaintHold, useTerminalAttach } from "./use-terminal-attach.ts";
 import { useKeyboardClaim } from "./use-keyboard-claim.ts";
 import { useSizeReclaim } from "./use-size-reclaim.ts";
@@ -210,6 +211,7 @@ export function TerminalView(props: TerminalViewProps) {
   useShiftDragSelect(wt);
   useSelectionCells(wt);
   useBrowseMode(wt, browsing);
+  useSharedScreen(address, wt, pacer);
   const closeSelectionMenu = useCallback((): void => {
     setSelectAt(null);
     if (!browsing) handle.current?.focus();
