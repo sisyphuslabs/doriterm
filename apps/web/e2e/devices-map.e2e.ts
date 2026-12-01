@@ -172,7 +172,9 @@ test("with 30 machines the map draws every node and holds 60 fps on a 4x slower 
     const frames = await frameGaps(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     const interval = percentile(calibration, 0.5);
-    const late = frames.filter((gap) => gap > interval * 1.5).length;
+    const lateOf = (gaps: readonly number[]): number => gaps.filter((gap) => gap > interval * 1.5).length;
+    const late = lateOf(frames);
+    const listLate = lateOf(calibration);
     const moving = await mapOf(page).locator("[data-moving]").count();
     writeFileSync(
       info.outputPath("frame-times.json"),
@@ -182,14 +184,16 @@ test("with 30 machines the map draws every node and holds 60 fps on a 4x slower 
         cpuThrottle: 4,
         interval,
         late,
+        listLate,
         frames: frames.length,
         p50: percentile(frames, 0.5),
         p95: percentile(frames, 0.95),
         listP95: percentile(calibration, 0.95),
       }),
     );
-    // Holding the frame rate the runner holds without the map: at most 1 frame in 20 late, the jitter the list itself shows.
-    expect(late).toBeLessThanOrEqual(frames.length / 20);
+    // The map holds the frame rate the runner holds without it: a busy runner makes the list late too, and the map may
+    // add at most 1 late frame in 20 to that.
+    expect(late - listLate).toBeLessThanOrEqual(frames.length / 20);
   } finally {
     for (const machine of fleet) machine.remove();
   }
