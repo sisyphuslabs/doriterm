@@ -27,11 +27,12 @@ test("scrolling the terminal's history measures nothing to place its input field
   await terminal.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
   const measured = await terminal.evaluate(async (el) => {
-    const seen = (window as unknown as { __terminalMeasures: { count: number; on: boolean } }).__terminalMeasures;
+    const seen = Reflect.get(window, "__terminalMeasures") as { count: number; on: boolean };
     seen.count = 0;
     seen.on = true;
     for (let step = 0; step < 30; step++) {
       el.scrollTop -= 30;
+      // oxlint-disable-next-line no-await-in-loop -- one scroll step per frame, as a finger moves it
       await new Promise((done) => requestAnimationFrame(done));
     }
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
