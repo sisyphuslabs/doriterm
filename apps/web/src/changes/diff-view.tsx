@@ -26,6 +26,8 @@ export default function DiffView({ patch, mode, className }: DiffViewProps) {
         diffIndicators: "classic",
         lineDiffType: "word-alt",
         hunkSeparators: "line-info",
+        // A diff beside a terminal is narrow: a long line wraps rather than hiding its end off the pane's edge.
+        overflow: "wrap",
       }) as const,
     [mode],
   );

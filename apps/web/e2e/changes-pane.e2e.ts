@@ -75,6 +75,8 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
   const body = pane.locator('[data-slot="diff-body"]');
   await expect(body.getByText('dt.machines.get("build-box")').first()).toBeVisible({ timeout: 15_000 });
   await expect(pane).toContainText("vs HEAD");
+  // The header counts the file's changed lines, as its row in the list does.
+  await expect(pane.locator('[data-slot="diff-counts"]')).toHaveText("\u00b7 +3 \u22121");
   await expect(body.locator('[data-line][data-line-type="change-deletion"]')).toHaveCount(1);
   await expect(body.locator('[data-line][data-line-type="change-addition"]')).toHaveCount(3);
   // Each changed line is named for a screen reader by what changed and where, not by colour or a glyph alone.
@@ -86,6 +88,9 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
 
   await pane.getByRole("button", { name: "Split" }).click();
   await expect(pane.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true");
+  // Split names its two sides in words.
+  await expect(pane.locator('[data-slot="diff-sides"]')).toHaveText(/HEAD\s*Working tree/);
+  await page.screenshot({ path: info.outputPath("changes-split-1440.png") });
   await expect(body.getByText('dt.machines.get("local")').first()).toBeVisible();
   await page.reload();
   await expect(

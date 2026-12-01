@@ -32,6 +32,17 @@ export const readChanges = async (
   on: string | null,
 ): Promise<GitRead<ChangesSummary>> => mapped(await run(connection, statusArgv(folder), on), parseChanges);
 
+/** Added and removed lines of one file's unified diff; the +++/--- file header lines are not lines of the file. */
+export function patchCounts(patch: string): { readonly added: number; readonly removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++ ")) added += 1;
+    else if (line.startsWith("-") && !line.startsWith("--- ")) removed += 1;
+  }
+  return { added, removed };
+}
+
 export const readDiff = async (
   connection: HcConnection,
   folder: string,
