@@ -1,3 +1,4 @@
+import type { HcConnection } from "@doriface/client";
 import type { PanelAddress } from "@doriface/protocol/panels";
 import type { InspectorState, InspectorTab } from "@doriface/protocol/panels";
 import type { ReactNode } from "react";
@@ -8,6 +9,8 @@ export interface InspectorContext {
   readonly address: PanelAddress;
   readonly machine: string;
   readonly space: string;
+  /** The core connection a tab reads its machine through (`machine.exec` with `on`). */
+  readonly connection: HcConnection;
   /** The focused pane's folder; null while it is unknown, which a tab shows as unknown, never as empty. */
   readonly folder: string | null;
   readonly state: InspectorState;

@@ -33,10 +33,7 @@ test("at 390, the approval banner sits under the output and the voice strip at t
   await expect(banner).toContainText("touch probe-a.txt", { timeout: 15_000 });
 
   // Dictation into the same terminal, through its own first-use question.
-  await page
-    .getByRole("banner")
-    .getByRole("button", { name: `Dictate into ${name}` })
-    .click();
+  await page.getByRole("button", { name: `Dictate into ${name}` }).click();
   const strip = page.locator("[data-voice-strip]");
   await strip.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(strip).toHaveAttribute("data-voice-strip", "listening");

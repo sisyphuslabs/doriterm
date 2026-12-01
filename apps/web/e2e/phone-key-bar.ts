@@ -231,6 +231,54 @@ export async function openTabSwitch(page: Page): Promise<void> {
   await (await tabSwitch(page)).click();
 }
 
+/**
+ * The row the bar carried before mockup P8's (#3185): every modifier, both chords, Alt and the characters. A spec about
+ * what those keys send seeds it, since a fresh phone's bar no longer carries them all.
+ */
+export const FULL_ROW = [
+  "ctrl",
+  "cmd",
+  "shift",
+  "tab",
+  "esc",
+  "arrows",
+  "shifttab",
+  "interrupt",
+  "ctrl-r",
+  "ctrl-d",
+  "ctrl-z",
+  "alt",
+  "tilde",
+  "pipe",
+  "slash",
+  "dash",
+] as const;
+
+/** Stores this device's bar as `keys` before the app next loads, as Settings > Key bar would have saved it. */
+export async function seedKeyBar(page: Page, keys: readonly string[]): Promise<void> {
+  await page.goto("/");
+  await page.evaluate(
+    (row) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("doriface", 1);
+        open.addEventListener("upgradeneeded", () => open.result.createObjectStore("device"));
+        open.addEventListener("error", () => reject(open.error ?? new Error("cannot open IndexedDB")));
+        open.addEventListener("success", () => {
+          const transaction = open.result.transaction("device", "readwrite");
+          transaction
+            .objectStore("device")
+            .put({ version: 3, keys: row, packs: [], activePack: null, favorites: [] }, "key-bar");
+          transaction.addEventListener("complete", () => {
+            open.result.close();
+            resolve();
+          });
+          transaction.addEventListener("error", () => reject(transaction.error ?? new Error("put failed")));
+        });
+      }),
+    [...keys],
+  );
+}
+
 export const keysBar = (page: Page) => page.getByRole("toolbar", { name: "Terminal keys" });
 export const key = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
