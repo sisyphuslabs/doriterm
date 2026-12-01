@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,4 +99,23 @@ test("a 12 MB file dropped from disk on a terminal of this computer is pasted as
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText(`${held.sha}  ${held.path}`, { timeout: 30_000 });
   await expect(page.getByText(/Sending drop me\.bin/)).toHaveCount(0);
+});
+
+test("a file copied as Finder copies it and pasted with the app's own paste is pasted as its path, on a Mac", async () => {
+  if (launched === undefined) throw new Error("the app did not launch");
+  test.skip(process.platform !== "darwin", "the pasteboard's file is written as Finder writes it, with osascript");
+  test.setTimeout(120_000);
+  const page = await launched.firstWindow();
+  const terminal = await localTerminal(page);
+  const held = bigFile("copied one.bin");
+  // Finder's Copy: the file itself on the pasteboard, which Chromium hands the paste event as a File on disk.
+  execFileSync("osascript", ["-e", `set the clipboard to (POSIX file "${held.path}")`]);
+  await page.keyboard.type("shasum -a 256 ");
+  // The app's Edit > Paste (Cmd+V): the window's own paste command, which reads the system pasteboard.
+  await launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.paste());
+  await expect(terminal).toContainText("copied one.bin", { timeout: 15_000 });
+  await page.keyboard.press("Enter");
+  // macOS may name the temp folder through /private; the bytes read at the pasted path are what count.
+  await expect(terminal).toContainText(held.sha, { timeout: 30_000 });
+  await expect(page.getByText(/Sending copied one\.bin/)).toHaveCount(0);
 });
