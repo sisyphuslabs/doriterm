@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -149,4 +149,10 @@ export async function pressNewTab(page: Page, options: { readonly timeout?: numb
   if ((await button.getAttribute("aria-haspopup")) === "menu") {
     await page.getByRole("menuitem", { name: /^Terminal/ }).click(options);
   }
+  // + > Terminal starts the terminal on the task after its menu closes, and the new terminal then writes the layout and
+  // takes the focus (#3206). A spec that writes the layout or opens + again before that has its own change undone or
+  // its menu closed (dev Desktop runs, open-entry:104 and agent-browser-pane:125), so this returns once it holds the keys.
+  await expect(page.locator('[data-focused="true"] [data-terminal]').getByRole("textbox")).toBeFocused(
+    options.timeout === undefined ? {} : { timeout: options.timeout },
+  );
 }
