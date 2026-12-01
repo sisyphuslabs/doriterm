@@ -246,7 +246,10 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     // (Try again after a refused reattach) holds no history, so it asks for it as a first attach does.
     const keepsHistory = paintedView.current === ready;
     const history = keepsHistory ? 0 : HISTORY_LINES;
-    // The view's history as it stands before the reattach writes anything: where it left off.
+    // The view's history as it stands before the reattach writes anything: where it left off. The old stream's output
+    // still waiting to be written is part of it: written first, so the view's place counts it and the core's history is
+    // not taken twice (#2033).
+    if (keepsHistory) pacer.writePending();
     const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? viewHistoryLines(ready) : null;
     // A reattach after a reconnect keeps its screen and has the connection's own status; only a first attach says so.
     if (!attachedBefore.current) setOpening(true);
