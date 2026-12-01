@@ -61,15 +61,15 @@ test("the desktop app on its own computer's host becomes a member of that host's
       localStorage.setItem("doriface.voice", voice);
       Object.defineProperty(window, "doriface", { value: { startLocalHost: async () => ({ url, token }) } });
     },
-    [JSON.stringify(settings), JSON.stringify({ language: "", engine: "soniox" }), own.loopbackUrl, TOKEN] as const,
+    [JSON.stringify(settings), JSON.stringify({ languages: [], engine: "soniox" }), own.loopbackUrl, TOKEN] as const,
   );
   await page.goto("/settings");
   await openSettingsSection(page, "Voice input");
 
-  const setKey = page.getByRole("button", { name: "Set key…" });
+  const setKey = page.getByRole("button", { name: /^API key/ });
   await expect(setKey).toBeVisible({ timeout: 30_000 });
   await expect(setKey).toBeEnabled({ timeout: 120_000 });
-  await expect(page.getByText("Not set. Stored encrypted in your mesh vault.")).toBeVisible();
+  await expect(setKey).toContainText("Not set. Stored encrypted in your mesh vault.");
 
   // The machines' own records hold the page beside the two machines: a admitted it, and b learned it by gossip.
   await expect

@@ -59,7 +59,9 @@ test("the app joins its own computer's mesh, reconnects to its host once, and it
   page.on("websocket", (socket) => {
     if (new URL(socket.url()).pathname === "/v1/hc") sockets.push(socket.url());
   });
-  await page.evaluate(() => localStorage.setItem("doriface.voice", JSON.stringify({ language: "", engine: "soniox" })));
+  await page.evaluate(() =>
+    localStorage.setItem("doriface.voice", JSON.stringify({ languages: [], engine: "soniox" })),
+  );
   await page.getByRole("button", { name: "Use this computer" }).click();
   const bar = page.getByRole("contentinfo").getByText("Connected", { exact: true });
   await expect(bar).toBeVisible({ timeout: 60_000 });
@@ -82,7 +84,7 @@ test("the app joins its own computer's mesh, reconnects to its host once, and it
 
   const url = new URL(page.url());
   await page.goto(`${url.protocol}//${url.host}/settings#voice`);
-  const setKey = page.getByRole("button", { name: "Set key…" });
+  const setKey = page.getByRole("button", { name: /^API key/ });
   const noKeyStore = page.getByText(/no OS key store is available to hold the vault key/);
   await expect(page.getByText("Adding this device to your mesh…")).toHaveCount(0, { timeout: 60_000 });
   // The vault opens with the main process's keyholder, which needs the OS key store: the Keychain on a Mac. A Linux
