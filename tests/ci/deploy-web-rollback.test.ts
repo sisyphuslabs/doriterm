@@ -45,7 +45,7 @@ test("after a rollback the origin is read until it names the previous commit, on
 
 const rollback: Rollback = {
   stage: "staging",
-  origin: "https://staging.example",
+  origins: ["https://staging.example", "https://staging-2.example"],
   head: HEAD,
   previous: OLD,
   rollbackOutcome: "success",
@@ -57,9 +57,12 @@ test("the issue names the commit, the run, and whether the previous build is liv
   const restored = rollbackIssue(rollback, true);
   expect(restored.title).toBe(`Deploy web: staging smoke check failed for ${HEAD.slice(0, 12)}, rolled back`);
   expect(restored.body).toContain(rollback.runUrl);
-  expect(restored.body).toContain(`(${OLD}) is live again`);
-  expect(rollbackIssue({ ...rollback, rollbackOutcome: "failure" }, false).body).toContain("may still serve");
+  expect(restored.body).toContain(`(${OLD}) is live again on https://staging.example and https://staging-2.example`);
+  const failed = rollbackIssue({ ...rollback, rollbackOutcome: "failure" }, false);
+  expect(failed.title).toEndWith(", rollback NOT confirmed");
+  expect(failed.body).toContain("may still serve");
   expect(rollbackIssue({ ...rollback, rollbackOutcome: "" }, false).body).toContain("no previous version was recorded");
+  expect(rollbackIssue({ ...rollback, previous: "" }, false).body).toContain("no previous commit was recorded");
   expect(rollbackIssue({ ...rollback, forced: true }, true).title).toEndWith("(forced by a manual run), rolled back");
 });
 
@@ -77,5 +80,6 @@ test("the issue is opened through the Issues API with the run's token", async ()
   expect(await openIssue(io, "o/r", "token", issue)).toBe("https://github.com/o/r/issues/9");
   expect(sent[0]?.url).toBe("https://api.github.com/repos/o/r/issues");
   expect(sent[0]?.init?.method).toBe("POST");
+  expect(new Headers(sent[0]?.init?.headers).get("authorization")).toBe("Bearer token");
   expect(JSON.parse(String(sent[0]?.init?.body))).toEqual(issue);
 });

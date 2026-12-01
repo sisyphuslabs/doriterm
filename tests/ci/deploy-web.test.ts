@@ -104,7 +104,7 @@ test("every run deploys and probes staging in one queue, where no run cancels a 
 });
 
 // #3103 / #3296: a push deploys staging; production follows CI's run on that push, from when the run starts.
-test("a dev push deploys staging, and CI's run on a dev push is admitted when it starts or when it completed with success or failure", () => {
+test("a dev push deploys staging, and CI's run on a dev push is admitted when it starts or once it completed, Check passed or not", () => {
   expect(Object.keys(workflow.on).toSorted()).toEqual(["pull_request", "push", "workflow_dispatch", "workflow_run"]);
   expect(workflow.on["push"]).toEqual({ branches: ["dev"] });
   expect(workflow.on["workflow_run"]).toEqual({
@@ -115,9 +115,10 @@ test("a dev push deploys staging, and CI's run on a dev push is admitted when it
   const { gate } = workflow.jobs;
   if (gate?.if === undefined) throw new Error("deploy-web.yml lacks a gate job with an if:");
   const admitted = (event: Event): Value => evaluate(gate.if ?? "", { contexts: event });
-  for (const event of [push, ciStarted, ciRun("success"), ciRun("failure")]) expect(admitted(event)).toBe(true);
+  for (const event of [push, ciStarted, ciRun("success"), ciRun("failure"), ciRun("cancelled")]) {
+    expect(admitted(event)).toBe(true);
+  }
   for (const event of [
-    ciRun("cancelled"),
     ciRun("timed_out"),
     ciRun("success", "pull_request"),
     ciRun(null, "pull_request", "sisyphuslabs/doriterm", "in_progress"),
@@ -145,7 +146,7 @@ test("the check job waits for CI's Check on the gate's commit, in the run that s
 });
 
 test("every job checks out the commit CI passed, never dev's moving tip, and the build names that commit", () => {
-  for (const [name, job] of Object.entries(workflow.jobs)) {
+  for (const [name, job] of Object.entries(workflow.jobs).filter(([id]) => id !== "staging-report")) {
     const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
     expect({ name, ref: checkout?.with?.["ref"] }).toEqual({ name, ref: "${{ github.event.workflow_run.head_sha }}" });
   }
@@ -180,7 +181,7 @@ test("production deploys only from dev, after staging was deployed and probed, f
       sha: "${{ needs.gate.outputs.sha }}",
     });
   }
-  expect(runs(staging).slice(-5, -2)).toEqual([
+  expect(runs(staging).slice(-4, -1)).toEqual([
     'bunx "$WRANGLER" deploy --env staging',
     "bun .github/scripts/probe-web.ts https://staging.app.doriterm.com",
     "bun .github/scripts/probe-web.ts https://doriface-staging.omo.dev",
@@ -231,6 +232,9 @@ test("each host is probed only after that job's deploy succeeded, and a failed p
 });
 
 // #3296: a red is handled after the fact, so a failed smoke check puts the previous version back and opens an issue.
+const rollbackReport = (job: Job | undefined): Step | undefined =>
+  job?.steps.find((step) => step.run === "bun .github/scripts/deploy-web-rollback.ts rolled-back");
+
 test("a smoke check that fails after a deploy rolls that environment back to the version recorded before it, and reports", () => {
   for (const [name, env] of [
     ["staging", "staging"],
@@ -242,31 +246,30 @@ test("a smoke check that fails after a deploy rolls that environment back to the
     const before = index((step) => step.id === "before");
     const deploy = index((step) => step.id === "deploy");
     const rollback = index((step) => step.id === "rollback");
-    const report = index((step) => step.run === "bun .github/scripts/deploy-web-rollback.ts rolled-back");
-    expect({ name, order: before < deploy && deploy < rollback && rollback < report }).toEqual({ name, order: true });
+    expect({ name, order: before < deploy && deploy < rollback }).toEqual({ name, order: true });
     expect(job.steps[before]?.run).toBe("bun ../../.github/scripts/deploy-web-rollback.ts before");
     expect(job.steps[before]?.env?.["WRANGLER_ENV"]).toBe(name === "staging" ? "staging" : "");
     expect(job.steps[rollback]?.run).toStartWith(`bunx "$WRANGLER" rollback "$VERSION" --env ${env} -y`);
-    const ranWith = (
-      step: Step | undefined,
-      status: "success" | "failure",
-      deployed: string,
-      version: string,
-    ): boolean =>
+    const ran = (status: "success" | "failure", deployed: string, version: string): boolean =>
       Boolean(
-        evaluate(withStatus(step?.if), {
+        evaluate(withStatus(job.steps[rollback]?.if), {
           contexts: { steps: { deploy: { outcome: deployed }, before: { outputs: { version } } } },
           status,
         }),
       );
-    for (const step of [job.steps[rollback], job.steps[report]]) {
-      expect(ranWith(step, "failure", "success", "v1")).toBe(true);
-      expect(ranWith(step, "success", "success", "v1")).toBe(false);
-      expect(ranWith(step, "failure", "failure", "v1")).toBe(false);
-    }
-    expect(ranWith(job.steps[rollback], "failure", "success", "")).toBe(false);
-    expect(ranWith(job.steps[report], "failure", "success", "")).toBe(true);
+    expect(ran("failure", "success", "v1")).toBe(true);
+    expect(ran("success", "success", "v1")).toBe(false);
+    expect(ran("failure", "failure", "v1")).toBe(false);
+    expect(ran("failure", "success", "")).toBe(false);
   }
+  // Every host the smoke check probes must name the previous commit again before the rollback counts.
+  expect(rollbackReport(workflow.jobs["staging-report"])?.env?.["ORIGINS"]).toBe(
+    "https://staging.app.doriterm.com https://doriface-staging.omo.dev",
+  );
+  expect(rollbackReport(workflow.jobs["production"])?.env?.["ORIGINS"]).toBe(
+    "https://app.doriterm.com https://doriface.omo.dev",
+  );
+  expect(rollbackReport(workflow.jobs["staging"])).toBeUndefined();
   const probe = workflow.jobs["staging"]?.steps.find(
     (step) => step.name === "Probe staging (staging.app.doriterm.com)",
   );
@@ -274,6 +277,26 @@ test("a smoke check that fails after a deploy rolls that environment back to the
     evaluate(probe?.env?.["EXPECTED_SHA"] ?? "", { contexts: { inputs: { smoke_fail: smokeFail } } });
   expect(forced(true)).toBe("0000000000000000000000000000000000000000");
   expect(forced(false)).toBe("");
+});
+
+// A labelled pull request's own code runs in the staging job, so only the report job, on dev's code, may open issues.
+test("the staging job runs with a read-only token, and its report job runs dev's scripts after a deployed staging failed", () => {
+  type Permissioned = Job & { permissions?: Record<string, string> };
+  const staging = workflow.jobs["staging"] as Permissioned | undefined;
+  const report = workflow.jobs["staging-report"] as Permissioned | undefined;
+  expect(staging?.permissions).toEqual({ contents: "read" });
+  expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
+  expect(report?.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"]).toBe("dev");
+  const reports = (status: "success" | "failure", deployed: string): boolean =>
+    Boolean(
+      evaluate(withStatus(report?.if), {
+        contexts: { needs: { staging: { outputs: { deployed } } } },
+        status,
+      }),
+    );
+  expect(reports("failure", "success")).toBe(true);
+  expect(reports("failure", "failure")).toBe(false);
+  expect(reports("success", "success")).toBe(false);
 });
 
 // #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell; so must

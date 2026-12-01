@@ -3,10 +3,10 @@
  * The smoke check's rollback in Deploy web (deploy-web.yml). Before a deploy, `bun deploy-web-rollback.ts before`
  * asks wrangler for the Worker version that is live and the commit its /build.json names. When the smoke check after the deploy
  * fails, the workflow redeploys that version (wrangler rollback), and `bun deploy-web-rollback.ts rolled-back` waits
- * for the origin to name the previous commit again and opens an issue either way; it fails when the previous build is
+ * for every origin in ORIGINS to name the previous commit again and opens an issue either way; it fails when the previous build is
  * not live again, so the run says so.
  *
- * Env: ORIGIN, WRANGLER and WRANGLER_ENV (for `wrangler deployments status --json`), STAGE, HEAD_SHA, PREVIOUS_SHA, ROLLBACK_OUTCOME,
+ * Env: ORIGIN (before), ORIGINS (rolled-back), WRANGLER and WRANGLER_ENV (for `wrangler deployments status --json`), STAGE, HEAD_SHA, PREVIOUS_SHA, ROLLBACK_OUTCOME,
  * SMOKE_FAIL, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_SERVER_URL, GITHUB_RUN_ID and GITHUB_OUTPUT.
  */
 import { env, field, type Io, liveCommit, output, poll, realIo, type Timing } from "./deploy-web-gate.ts";
@@ -32,7 +32,8 @@ export function activeVersion(status: unknown): string {
 
 export interface Rollback {
   readonly stage: string;
-  readonly origin: string;
+  /** Every host the smoke check probes; a rollback counts only when each names the previous commit again. */
+  readonly origins: readonly string[];
   readonly head: string;
   /** The commit served before the deploy, or "" when the origin named none. */
   readonly previous: string;
@@ -43,14 +44,17 @@ export interface Rollback {
 
 /** The issue a failed smoke check opens: what failed, and whether the previous build is live again. */
 export function rollbackIssue(rollback: Rollback, restored: boolean): { title: string; body: string } {
-  const { stage, origin, head, previous, runUrl } = rollback;
+  const { stage, head, previous, runUrl } = rollback;
+  const origins = rollback.origins.join(" and ");
   const state = restored
-    ? `The previous build${previous === "" ? "" : ` (${previous})`} is live again on ${origin}.`
+    ? `The previous build (${previous}) is live again on ${origins}.`
     : rollback.rollbackOutcome !== "success"
-      ? `No rollback took effect (${rollback.rollbackOutcome || "no previous version was recorded"}): ${origin} may still serve ${head}. Redeploy a known good commit by hand.`
-      : `The rollback ran, but ${origin} did not name ${previous === "" ? "a commit" : previous} within the wait.`;
+      ? `No rollback took effect (${rollback.rollbackOutcome || "no previous version was recorded"}): ${origins} may still serve ${head}. Redeploy a known good commit by hand.`
+      : previous === ""
+        ? `The rollback ran, but no previous commit was recorded, so nothing proves ${origins} serve the previous build. Check them by hand.`
+        : `The rollback ran, but ${origins} did not all name ${previous} within the wait.`;
   return {
-    title: `Deploy web: ${stage} smoke check failed for ${head.slice(0, 12)}${rollback.forced ? " (forced by a manual run)" : ""}, rolled back`,
+    title: `Deploy web: ${stage} smoke check failed for ${head.slice(0, 12)}${rollback.forced ? " (forced by a manual run)" : ""}, ${restored ? "rolled back" : "rollback NOT confirmed"}`,
     body: [
       `The smoke check after deploying ${head} to ${stage} failed, and the Worker version that was live before was redeployed.`,
       "",
@@ -84,21 +88,29 @@ async function before(): Promise<void> {
 async function rolledBack(): Promise<void> {
   const rollback: Rollback = {
     stage: env("STAGE"),
-    origin: env("ORIGIN"),
+    origins: env("ORIGINS")
+      .split(" ")
+      .filter((origin) => origin !== ""),
     head: env("HEAD_SHA"),
     previous: env("PREVIOUS_SHA"),
     rollbackOutcome: env("ROLLBACK_OUTCOME"),
     runUrl: `${env("GITHUB_SERVER_URL")}/${env("GITHUB_REPOSITORY")}/actions/runs/${env("GITHUB_RUN_ID")}`,
     forced: env("SMOKE_FAIL") === "true",
   };
+  const timing = { deadlineMs: 3 * 60_000, intervalMs: 10_000 };
   const restored =
     rollback.rollbackOutcome === "success" &&
-    (rollback.previous === "" ||
-      (await awaitLive(realIo, rollback.origin, rollback.previous, { deadlineMs: 3 * 60_000, intervalMs: 10_000 })));
+    rollback.previous !== "" &&
+    rollback.origins.length > 0 &&
+    (await Promise.all(rollback.origins.map((origin) => awaitLive(realIo, origin, rollback.previous, timing)))).every(
+      Boolean,
+    );
   const url = await openIssue(realIo, env("GITHUB_REPOSITORY"), env("GITHUB_TOKEN"), rollbackIssue(rollback, restored));
   console.log(`opened ${url}`);
   if (!restored) {
-    console.log(`::error title=Deploy web rollback::${rollback.origin} does not serve the previous build again`);
+    console.log(
+      `::error title=Deploy web rollback::${rollback.origins.join(" and ")} not confirmed on the previous build`,
+    );
     process.exit(1);
   }
 }

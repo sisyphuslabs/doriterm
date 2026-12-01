@@ -68,8 +68,8 @@ jobs:
   gate:
     name: Gate
     # Admitted: a dev push, a manual run, a labelled pull request from this repository that is not a draft, and CI's run
-    # on a dev push in this repository when it starts or when it completed with success or failure (its Check may have
-    # passed before another job failed). A pull request's or a merge queue's CI run deploys nothing.
+    # on a dev push in this repository when it starts or when it completed with success, failure or cancelled (its Check
+    # may have passed before another job failed or a newer push replaced the rest; the check job reads that Check). A pull request's or a merge queue's CI run deploys nothing.
     if: >-
       github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
@@ -81,7 +81,8 @@ jobs:
       github.event.workflow_run.head_branch == 'dev' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.action == 'in_progress' ||
-      github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure'))
+      github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' ||
+      github.event.workflow_run.conclusion == 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -153,9 +154,14 @@ jobs:
     if: needs.gate.outputs.staging == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # A labelled pull request's own code runs here, so this job's token stays read-only; the staging-report job below
+    # opens the issue from dev's code.
     permissions:
       contents: read
-      issues: write
+    outputs:
+      deployed: ${{ steps.deploy.outcome }}
+      previous: ${{ steps.before.outputs.sha }}
+      rollback: ${{ steps.rollback.outcome }}
     steps:
       # A CI run's own commit; any other event's commit (a push, a manual run's dev, a pull request's merge) by default.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -224,14 +230,33 @@ jobs:
           VERSION: ${{ steps.before.outputs.version }}
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
         run: bunx "$WRANGLER" rollback "$VERSION" --env staging -y -m "Smoke check failed for $HEAD_SHA (run $GITHUB_RUN_ID)"
+
+  staging-report:
+    name: Staging rollback report
+    # After a failed staging smoke check: both staging hosts must name the previous commit again, and an issue says what
+    # happened. It runs dev's own scripts, never a pull request's, because its token can open issues.
+    needs: [gate, staging]
+    if: failure() && needs.staging.outputs.deployed == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: .github/scripts
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - name: Read the previous build back and open an issue
-        if: failure() && steps.deploy.outcome == 'success'
         env:
           STAGE: staging
-          ORIGIN: https://staging.app.doriterm.com
+          ORIGINS: https://staging.app.doriterm.com https://doriface-staging.omo.dev
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
-          PREVIOUS_SHA: ${{ steps.before.outputs.sha }}
-          ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
+          PREVIOUS_SHA: ${{ needs.staging.outputs.previous }}
+          ROLLBACK_OUTCOME: ${{ needs.staging.outputs.rollback }}
           SMOKE_FAIL: ${{ inputs.smoke_fail }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun .github/scripts/deploy-web-rollback.ts rolled-back
@@ -330,7 +355,7 @@ jobs:
         if: failure() && steps.deploy.outcome == 'success'
         env:
           STAGE: production
-          ORIGIN: https://app.doriterm.com
+          ORIGINS: https://app.doriterm.com https://doriface.omo.dev
           HEAD_SHA: ${{ needs.gate.outputs.sha }}
           PREVIOUS_SHA: ${{ steps.before.outputs.sha }}
           ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
