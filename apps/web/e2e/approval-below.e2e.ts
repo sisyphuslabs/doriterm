@@ -4,7 +4,7 @@ import { type AskingAgent, startAskingAgent } from "./approval-agent.ts";
 import { atRest } from "./at-rest.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
-import { FrameDecoder, FrameKind } from "../../../packages/protocol/src/frame.ts";
+import { FrameKind } from "../../../packages/protocol/src/frame.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { keysBar, PHONE } from "./phone-key-bar.ts";
@@ -29,13 +29,8 @@ const boxOf = async (locator: Locator) => {
 /** The output as it is shown: the terminal's pane, which clips a held grid above the answer. */
 const output = (page: Page, address: string): Locator => page.locator(`[data-terminal="${address}"]`).locator("..");
 
-/** How many RESIZE frames the page has sent, read from every frame it sent. */
-const resizesIn = (sent: readonly string[]): number => {
-  const frames = new FrameDecoder();
-  return sent
-    .flatMap((message) => frames.push(Uint8Array.from(message, (char) => char.charCodeAt(0))))
-    .filter((frame) => frame.kind === FrameKind.Resize).length;
-};
+/** How many RESIZE frames the page has sent: a frame's kind is its fifth byte. */
+const resizesIn = (frames: readonly Buffer[]): number => frames.filter((frame) => frame[4] === FrameKind.Resize).length;
 
 const CONNECTION = JSON.stringify({
   mode: "loopback",
@@ -95,13 +90,13 @@ async function openThenAsk(
   if (desk === undefined) await page.getByRole("button", { name: "Show keyboard", exact: true }).click();
   await expect.poll(() => sizesAgree(asking.address, onPhone), { timeout: 15_000 }).toBe("agree");
   await atRest(page);
-  const before = resizesIn(socket.sent());
+  const before = resizesIn(socket.sentFrames());
   asking.ask();
   const shown = typeof answer === "function" ? answer(asking) : answer;
   if (deskSize !== undefined) expect(coreSize(asking.address)).toBe(deskSize);
   await expect(shown).toBeVisible({ timeout: 15_000 });
   await atRest(page);
-  return { asking, shown, resizes: () => resizesIn(socket.sent()) - before };
+  return { asking, shown, resizes: () => resizesIn(socket.sentFrames()) - before };
 }
 
 async function expectBelowOutput(page: Page, address: string, shown: Locator): Promise<void> {

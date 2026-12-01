@@ -38,6 +38,8 @@ export interface HcSocket {
   readonly refused: () => number;
   /** Every frame the page has sent, in order, as text (the RPC JSON inside a frame reads as latin1). */
   readonly sent: () => readonly string[];
+  /** The hc frames in the page's binary messages, one each, in order: a text message is none. */
+  readonly sentFrames: () => readonly Buffer[];
   /** Holds every later frame from the host `ms`, in order, as a relay round trip does. */
   readonly delay: (ms: number) => void;
   /** Hands later frames from the host over at most `bytesPerSecond`, as a slow link does; Infinity lifts the limit. */
@@ -128,6 +130,7 @@ export async function routeHcSocket(
   /** Each open connection: the page's end, and the end the route opened to the host. */
   const live = new Map<WebSocketRoute, WebSocketRoute>();
   const sent: string[] = [];
+  const sentFrames: Buffer[] = [];
   let down = false;
   let opened = 0;
   let refused = 0;
@@ -156,6 +159,7 @@ export async function routeHcSocket(
       const frame = stale && typeof message !== "string" ? Buffer.concat(hcFrames(message).map(staleWrite)) : message;
       const text = typeof frame === "string" ? frame : frame.toString("latin1");
       sent.push(text);
+      if (typeof frame !== "string") sentFrames.push(...hcFrames(frame));
       observe?.sent?.(text);
       const method = held.find((name) => text.includes(`"method":"${name}"`));
       if (method === undefined) host.send(frame);
@@ -234,6 +238,7 @@ export async function routeHcSocket(
     opened: () => opened,
     refused: () => refused,
     sent: () => sent,
+    sentFrames: () => sentFrames,
     delay: (ms) => void (delay = ms),
     throttle: (bytesPerSecond) => void (rate = bytesPerSecond),
     drop: async (stayDown) => {
