@@ -1,13 +1,17 @@
 import { MenuCaption, MenuItem, PointMenu } from "@doriface/ui";
+import type { HcConnection } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
 import { Copy, ExternalLink, FileText } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { linkKind, linkTargetStore, usableTarget } from "../links/link-targets.ts";
+import { isFile } from "../viewer/read-file.ts";
 import { machineOf } from "../workspace/model.ts";
 import { useMachinesContext } from "../workspace/use-machines.ts";
+import { LiveTerminalsContext } from "../workspace/use-shown.ts";
 import { isBrowsing } from "./browse-mode.ts";
+import { confirmed, FileChecks } from "./file-links.ts";
 import { type CellAt, type CellSource, linkAt, showsOtherTarget, type TerminalLink } from "./links.ts";
 
 /** The key that makes a click open a link, as in Ghostty: Cmd on a Mac, Ctrl elsewhere. */
@@ -70,11 +74,25 @@ interface Offer {
  * loopback. Holding Cmd (Ctrl elsewhere) underlines the link under the pointer, and a click with it opens the link in a
  * new tab (the system browser in the desktop app). A tap on a link on a touch screen offers Open and Copy. A link
  * whose text is not its target, or one whose scheme may not open, shows its real target in that menu instead of
- * opening. Plain clicks, selection and mouse reporting to the program are untouched.
+ * opening. Plain clicks, selection and mouse reporting to the program are untouched. A relative file path is a link
+ * only once the core says a file is there, from the terminal's working folder as it reports it (#3205).
  */
-export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly address: string }) {
+export function TerminalLinks({
+  wt,
+  address,
+  connection,
+}: {
+  readonly wt: WTerm;
+  readonly address: string;
+  readonly connection: HcConnection;
+}) {
   const { openFile, openUrl } = useMachinesContext();
   const machine = machineOf(address) ?? null;
+  const live = use(LiveTerminalsContext);
+  const checks = useMemo(
+    () => new FileChecks((path) => isFile(connection, path, machine)),
+    [connection, machine],
+  );
   const [hover, setHover] = useState<Hover | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
   const pointer = useRef<{ x: number; y: number; touch: boolean } | null>(null);
@@ -83,9 +101,17 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
 
   useEffect(() => {
     const element = wt.element;
+    const cwd = (): string | null => {
+      const terminal = live?.get(address);
+      return terminal === undefined ? null : (terminal.foreground?.cwd ?? terminal.cwd);
+    };
+    const linkAtPoint = (x: number, y: number) => confirmed(linkUnder(wt, x, y), cwd(), checks);
     const show = (held: boolean): void => {
       const at = pointer.current;
-      const link = held && at !== null && !at.touch ? linkUnder(wt, at.x, at.y) : null;
+      const found = held && at !== null && !at.touch ? linkAtPoint(at.x, at.y) : null;
+      // A path still being checked is drawn once it is known to be a file, if the pointer is still held over it.
+      if (found instanceof Promise) void found.then((link) => link !== null && show(held));
+      const link = found instanceof Promise ? null : found;
       element.classList.toggle("term-link-hover", link !== null);
       setHover(link === null ? null : { link, lines: underlines(wt, link) });
     };
@@ -97,7 +123,7 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
       const target =
         kind === null ? "ask" : usableTarget(kind, linkTargetStore.targets[kind], desktopBrowser() !== null);
       if (target === "pane" && link.href !== null) openUrl(link.href, machine);
-      else if (target === "open" && link.path !== undefined) openFile(link.path, machine);
+      else if (target === "open" && link.path !== undefined) openFile(link.path, machine, link.line);
       else if (target === "open" && link.href !== null) openTerminalLink(link.href);
       else if (target === "copy") void navigator.clipboard?.writeText(link.target).catch(() => undefined);
       else setOffer({ link, x, y });
@@ -113,19 +139,25 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
     };
     // A press that opens a link starts no selection and reaches neither the program nor wterm's own link handling.
     const onDown = (event: MouseEvent): void => {
-      if (event.button !== 0 || !opensLinks(event) || linkUnder(wt, event.clientX, event.clientY) === null) return;
+      if (event.button !== 0 || !opensLinks(event) || linkAtPoint(event.clientX, event.clientY) === null) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     };
     const onClick = (event: MouseEvent): void => {
       const touch = pressedByTouch.current;
       if (!touch && !opensLinks(event)) return;
-      const link = linkUnder(wt, event.clientX, event.clientY);
-      if (link === null) return;
+      const found = linkAtPoint(event.clientX, event.clientY);
+      if (found === null) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (touch) setOffer({ link, x: event.clientX, y: event.clientY });
-      else open(link, event.clientX, event.clientY);
+      const { clientX: x, clientY: y } = event;
+      const act = (link: TerminalLink | null): void => {
+        if (link === null) return;
+        if (touch) setOffer({ link, x, y });
+        else open(link, x, y);
+      };
+      if (found instanceof Promise) void found.then(act);
+      else act(found);
     };
     const onPointerDown = (event: PointerEvent): void => {
       pressedByTouch.current = event.pointerType === "touch";
@@ -157,7 +189,7 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
       window.removeEventListener("keyup", onKey);
       element.classList.remove("term-link-hover");
     };
-  }, [wt, openFile, openUrl, machine]);
+  }, [wt, openFile, openUrl, machine, address, live, checks]);
 
   const link = offer?.link;
   const close = (): void => {
@@ -198,7 +230,7 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
               <MenuItem
                 icon={<FileText aria-hidden />}
                 onClick={() => {
-                  if (link.path !== undefined) openFile(link.path, machine);
+                  if (link.path !== undefined) openFile(link.path, machine, link.line);
                   close();
                 }}
               >
