@@ -92,10 +92,11 @@ jobs:
       production: ${{ steps.decide.outputs.production }}
       sha: ${{ steps.decide.outputs.sha }}
     steps:
-      # The full history, without blobs, so the gate can tell whether the live commit is an ancestor and what changed.
+      # The workflow's own commit, so the decision runs the scripts this workflow was written for: a CI run of an older
+      # commit would otherwise run that commit's older gate. The full history, without blobs, holds the candidate commit
+      # (dev's tip descends from it), so the gate can tell whether the live commit is an ancestor and what changed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -124,9 +125,9 @@ jobs:
     outputs:
       passed: ${{ steps.check.outputs.passed }}
     steps:
+      # The workflow's own scripts, never the candidate commit's: an older commit's gate has no check mode.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           sparse-checkout: .github/scripts
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

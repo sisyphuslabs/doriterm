@@ -145,11 +145,16 @@ test("the check job waits for CI's Check on the gate's commit, in the run that s
   expect(wait?.env?.["RUN_ID"]).toBe("${{ github.event.workflow_run.id }}");
 });
 
-test("every job checks out the commit CI passed, never dev's moving tip, and the build names that commit", () => {
-  for (const [name, job] of Object.entries(workflow.jobs).filter(([id]) => id !== "staging-report")) {
-    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
-    expect({ name, ref: checkout?.with?.["ref"] }).toEqual({ name, ref: "${{ github.event.workflow_run.head_sha }}" });
+test("the deploy jobs check out the commit CI passed, the deciding jobs the workflow's own scripts, and the build names that commit", () => {
+  // The jobs that build and deploy take the candidate commit; the jobs that decide run the workflow's own scripts, so a
+  // CI run of a commit older than the gate never runs that commit's older gate (#3296).
+  const ref = (name: string): unknown =>
+    workflow.jobs[name]?.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"];
+  for (const name of ["staging", "production"]) {
+    expect({ name, ref: ref(name) }).toEqual({ name, ref: "${{ github.event.workflow_run.head_sha }}" });
   }
+  for (const name of ["gate", "check"]) expect({ name, ref: ref(name) }).toEqual({ name, ref: undefined });
+  expect(ref("staging-report")).toBe("dev");
   const build = workflow.jobs["staging"]?.steps.find((step) => step.name === "Build apps/web");
   expect(build?.env?.["DORIFACE_BUILD_COMMIT"]).toBe("${{ needs.gate.outputs.sha }}");
   expect(workflow.jobs["staging"]?.needs).toBe("gate");
