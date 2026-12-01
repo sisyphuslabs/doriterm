@@ -23,7 +23,8 @@ test("output still paced when the link drops is in the view's history before its
 
   pacer.writePending();
   const leftOff = viewHistoryLines(view);
-  // The core's history at the reattach: everything printed, the last five lines on its screen.
-  const core = Array.from({ length: 25 }, (_, index) => `line-${index + 1}`);
+  // The core's history at the reattach, at the view's size: everything printed but the screen (lines 27 to 30 and the
+  // empty row under them).
+  const core = Array.from({ length: 26 }, (_, index) => `line-${index + 1}`);
   expect(missedLines(leftOff, core)).toEqual([]);
 });
