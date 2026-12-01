@@ -65,8 +65,8 @@ export function WorkspaceRoute() {
   // A link to this computer needs no network, so a lost network is never its cause (as in reconnect-status.tsx).
   const offline = !online && !staysOnThisComputer(connectionStore.settings);
   // Approving a restore needs only this browser's membership and its relay, not a host link: the notices poll on every
-  // screen below, the host down or still connecting included. Under Settings the workspace is inert and Settings shows
-  // its own notices: one instance polls the holders.
+  // screen below, the host down or still connecting included. Under Settings the workspace is inert and the Settings
+  // root shows them on every page instead (settings-route.tsx): one instance polls the holders.
   const notices = underSettings ? null : (
     <div className="fixed right-2 bottom-[calc(var(--statusbar-height)+0.5rem)] z-40 flex max-w-[min(26rem,calc(100%-1rem))] flex-col gap-2">
       <RestoreMemberNotices />

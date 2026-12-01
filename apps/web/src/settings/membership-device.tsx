@@ -9,7 +9,6 @@ import { showMachine, useBrowserMembership, useHeldMeshes } from "../mesh/member
 import { leaveMembership } from "../mesh/roster-refresh.ts";
 import { forgetStorageMark } from "../storage/storage-mark.ts";
 import { useMesh } from "../mesh/use-mesh.ts";
-import { RestoreMemberNotices } from "../restore/member-notices.tsx";
 import { RestoreSetting } from "../restore/restore-setting.tsx";
 import { fingerprintOf } from "../pair/fragment.ts";
 import { MeshDevice, MeshMachineList, sortedMachines } from "./mesh-device.tsx";
@@ -146,7 +145,6 @@ export function MembershipMachines() {
           void navigate({ to: "/" });
         }}
       />
-      <RestoreMemberNotices />
       <RestoreSetting />
       {observer?.state.phase === "open" ? (
         <ObservedBrowserMembers
