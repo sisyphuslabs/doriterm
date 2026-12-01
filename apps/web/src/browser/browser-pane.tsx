@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Globe, RotateCw, Unplug, X } from "lucide-re
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
 import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
-import { browserRoute } from "./browser-route.ts";
+import { browserRoute, paneBody } from "./browser-route.ts";
 
 /** A dialog, menu or popover open over the page: a native view would draw over it, so the view steps aside. */
 const overlayOpen = (): boolean =>
@@ -76,7 +76,8 @@ export function BrowserPane({
   const [typed, setTyped] = useState(() => shownAddress(url));
   const current = page?.url ?? url;
   const route = browserRoute(current, via);
-  const loads = browser !== null && route.kind === "direct";
+  const body = paneBody(current, via, browser !== null);
+  const loads = browser !== null && body.kind === "page";
   const box = useViewOverBox(id, url, shown && loads);
   useEffect(() => {
     if (browser === null) return undefined;
@@ -141,7 +142,18 @@ export function BrowserPane({
         </label>
         <IconButton label="Close browser" icon={<X />} onClick={onClose} className="ml-1" />
       </form>
-      {browser === null ? (
+      {body.kind === "needs-forward" ? (
+        <EmptyState
+          icon={<Unplug aria-hidden />}
+          title="Needs a newer core"
+          description={`Showing ${body.machine}'s localhost:${body.port} here needs herdr-core with port forwarding on ${body.machine}.`}
+          actions={
+            <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
+              Copy address
+            </Button>
+          }
+        />
+      ) : body.kind === "new-tab" ? (
         <EmptyState
           icon={<Globe aria-hidden />}
           title="Pages open inside Doriterm in the desktop app"
@@ -149,17 +161,6 @@ export function BrowserPane({
           actions={
             <Button variant="primary" onClick={() => openTerminalLink(current)}>
               Open in new tab
-            </Button>
-          }
-        />
-      ) : route.kind === "remote-loopback" ? (
-        <EmptyState
-          icon={<Unplug aria-hidden />}
-          title="Needs a newer core"
-          description={`Showing ${route.machine}'s localhost:${route.port} here needs herdr-core with port forwarding on ${route.machine}.`}
-          actions={
-            <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(current)}>
-              Copy address
             </Button>
           }
         />

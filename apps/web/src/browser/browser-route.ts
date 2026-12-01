@@ -26,3 +26,19 @@ export function browserRoute(url: string, via: string | null): BrowserRoute {
   const port = page.port === "" ? (page.protocol === "https:" ? 443 : 80) : Number(page.port);
   return { kind: "remote-loopback", machine: via, port };
 }
+
+/**
+ * What the pane's body shows: the page itself (desktop app), an offer to open it in a new tab (a browser tab, which
+ * cannot show another site), or, for another machine's localhost, the state that names what would reach it. A new tab
+ * is never offered for that page: it would open this computer's localhost instead.
+ */
+export type PaneBody =
+  | { readonly kind: "page" }
+  | { readonly kind: "new-tab" }
+  | { readonly kind: "needs-forward"; readonly machine: string; readonly port: number };
+
+export function paneBody(url: string, via: string | null, desktop: boolean): PaneBody {
+  const route = browserRoute(url, via);
+  if (route.kind === "remote-loopback") return { kind: "needs-forward", machine: route.machine, port: route.port };
+  return desktop ? { kind: "page" } : { kind: "new-tab" };
+}

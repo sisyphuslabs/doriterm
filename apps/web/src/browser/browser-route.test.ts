@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { browserRoute, viaOf } from "./browser-route.ts";
+import { browserRoute, paneBody, viaOf } from "./browser-route.ts";
 
 test("a page from this machine, or a public page, loads straight from this computer", () => {
   expect(browserRoute("http://localhost:5173/", null)).toEqual({ kind: "direct" });
@@ -25,4 +25,20 @@ test("a page opened from another machine's terminal goes via that machine only w
   expect(viaOf("http://localhost:5173/", "build-box")).toBe("build-box");
   expect(viaOf("https://example.com/", "build-box")).toBeNull();
   expect(viaOf("http://localhost:5173/", null)).toBeNull();
+});
+
+test("another machine's localhost never offers a new tab, which would open this computer's page instead", () => {
+  expect(paneBody("http://localhost:5173/", "build-box", false)).toEqual({
+    kind: "needs-forward",
+    machine: "build-box",
+    port: 5173,
+  });
+  expect(paneBody("http://localhost:5173/", "build-box", true)).toEqual({
+    kind: "needs-forward",
+    machine: "build-box",
+    port: 5173,
+  });
+  expect(paneBody("http://localhost:5173/", null, false)).toEqual({ kind: "new-tab" });
+  expect(paneBody("https://example.com/", "build-box", false)).toEqual({ kind: "new-tab" });
+  expect(paneBody("https://example.com/", "build-box", true)).toEqual({ kind: "page" });
 });
