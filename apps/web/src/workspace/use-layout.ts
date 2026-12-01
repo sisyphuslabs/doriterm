@@ -147,8 +147,8 @@ export function useLayout(
   layouts: readonly MachineLayout[],
   terminals: readonly Terminal[],
   failed: (message: string) => void,
-  /** Whether the workspace's link is down now: an edit refused meanwhile is made again once it is back. */
-  linkDown: () => boolean,
+  /** Whether the workspace's link is up now: an edit the link went down under is made again once it is back. */
+  linkUp: boolean,
   told: (message: string) => void,
   /** This screen's selected tabs and focus could not be saved for the next reload; said once until a save works again. */
   unsaved: (message: string) => void,
@@ -229,27 +229,25 @@ export function useLayout(
   const focusedIn = view.focused;
   // An edit the link went down under is made again on the document as the reconnect reads it: a DocEdit is a change to
   // whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it. Such an edit
-  // may be refused, or never settle at all (its write and the re-read after it went with the link), so every edit still
-  // in flight on a document the reconnect replaced is made again too. Only an edit refused on a live link, or refused
-  // again after the reconnect, is said to have failed.
-  type Pending = { readonly machine: string | null; readonly change: DocEdit; readonly link: () => boolean };
+  // may be refused, or never settle at all (its write and the re-read after it went with the link), so an edit still in
+  // flight when the link went down is made again too. Only an edit refused on a live link, or refused again after the
+  // reconnect, is said to have failed.
+  type Pending = { readonly machine: string | null; readonly change: DocEdit; interrupted: boolean };
   const afterReconnect = useRef<Pending[]>([]);
   const inFlight = useRef(new Set<Pending>());
-  const linkDownNow = useRef(linkDown);
-  linkDownNow.current = linkDown;
+  const linkUpNow = useRef(linkUp);
+  linkUpNow.current = linkUp;
   const layoutOf = useCallback(
     (machine: string | null) => {
       const layout = layouts.find((each) => each.machine === machine);
       if (layout === undefined) return undefined;
       const edit = (change: DocEdit): Promise<boolean> => {
-        const pending: Pending = { machine, change, link: linkDownNow.current };
+        const pending: Pending = { machine, change, interrupted: !linkUpNow.current };
         inFlight.current.add(pending);
         return layout
           .edit(change)
           .catch((cause: unknown) => {
-            // Already queued when the reconnect replaced its document: its own late refusal says nothing new.
-            if (!inFlight.current.has(pending)) return false;
-            if (linkDownNow.current()) afterReconnect.current.push(pending);
+            if (pending.interrupted || !linkUpNow.current) afterReconnect.current.push(pending);
             else failed(cause instanceof Error ? cause.message : String(cause));
             return false;
           })
@@ -260,13 +258,16 @@ export function useLayout(
     [failed, layouts],
   );
   useEffect(() => {
-    // A reconnect is a new connection: its `linkDown` is another function.
+    if (!linkUp) {
+      for (const pending of inFlight.current) pending.interrupted = true;
+      return;
+    }
+    // Back up: an edit still waiting on a write the link took with it will not settle; it is made again now.
     for (const pending of inFlight.current) {
-      if (pending.link === linkDown) continue;
+      if (!pending.interrupted) continue;
       inFlight.current.delete(pending);
       afterReconnect.current.push(pending);
     }
-    if (afterReconnect.current.length === 0 || linkDownNow.current()) return;
     for (const pending of afterReconnect.current.splice(0)) {
       const { machine, change } = pending;
       const layout = layouts.find((each) => each.machine === machine);
@@ -277,7 +278,7 @@ export function useLayout(
           failed(cause instanceof Error ? cause.message : String(cause));
         });
     }
-  }, [failed, layouts, linkDown]);
+  }, [failed, layouts, linkUp]);
 
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());
