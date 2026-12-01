@@ -23,6 +23,7 @@ import { DiffPane } from "../changes/diff-pane.tsx";
 import { DevicesHub } from "../devices/devices-hub.tsx";
 import { SessionsPanel } from "../sessions/sessions-panel.tsx";
 import { fileName, viewerKindOfMod } from "../viewer/viewer-kind.ts";
+import { ViewerNamesFile } from "../viewer/viewer-header.tsx";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
 import type { PaneActions } from "./pane-slot.tsx";
 import type { PaneSends } from "./pane-sends.ts";
@@ -35,6 +36,8 @@ export interface PaneBodyContext {
   readonly mod: string;
   readonly props: JsonObject | null;
   readonly shown: boolean;
+  /** The tab holds more than one pane, so the frame's header names this one. */
+  readonly split: boolean;
   readonly actions: PaneActions;
   readonly sends: PaneSends;
   readonly grant: PaneGrant | null;
@@ -63,13 +66,15 @@ const viewer: PaneKind = {
   draws: (mod, props) => viewerKindOfMod(mod) !== null && text(props, "path") !== null,
   title: (ctx) => fileName(text(ctx.props, "path") ?? ""),
   body: (ctx) => (
-    <ViewerPane
-      connection={ctx.connection}
-      kind={viewerKindOfMod(ctx.mod) ?? "text"}
-      path={text(ctx.props, "path") ?? ""}
-      on={text(ctx.props, "on")}
-      control={{ state: readViewerState(ctx.props), onChange: setProps(ctx) }}
-    />
+    <ViewerNamesFile.Provider value={false}>
+      <ViewerPane
+        connection={ctx.connection}
+        kind={viewerKindOfMod(ctx.mod) ?? "text"}
+        path={text(ctx.props, "path") ?? ""}
+        on={text(ctx.props, "on")}
+        control={{ state: readViewerState(ctx.props), onChange: setProps(ctx) }}
+      />
+    </ViewerNamesFile.Provider>
   ),
 };
 
@@ -138,7 +143,7 @@ const devices: PaneKind = {
   icon: MonitorSmartphone,
   draws: (mod) => mod === DEVICES_MOD,
   title: () => "Devices",
-  body: () => <DevicesHub />,
+  body: (ctx) => <DevicesHub heading={!ctx.split} />,
 };
 
 const sessions: PaneKind = {
