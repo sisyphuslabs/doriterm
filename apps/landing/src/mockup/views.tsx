@@ -103,7 +103,7 @@ function ViewerPane() {
         path={VIEWER_PATH}
         where={VIEWER_PATH}
         meta={null}
-        place={{ root: VIEWER_ROOT, git: "A", on: "studio" }}
+        place={{ root: VIEWER_ROOT, git: "M", on: "studio" }}
       />
       <TextView data={VIEWER_TEXT} />
     </section>

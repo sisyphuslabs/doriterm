@@ -1,0 +1,123 @@
+/* 4.2 Feature sections: product captures in the window frame, facts under them */
+
+.shot {
+  margin: var(--space-7) 0 0;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--term-bg);
+}
+
+.shot figcaption,
+.phones figcaption {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.shot .frame + figcaption {
+  max-width: 60ch;
+}
+
+.shots-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  margin-top: var(--space-7);
+}
+
+.shots-2 .shot {
+  margin: 0;
+}
+
+.facts--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* 4.2b Phone screens */
+.phones {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  margin: var(--space-7) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phones figure {
+  margin: 0;
+}
+
+.phones img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 28px;
+  background: var(--term-bg);
+  box-shadow: var(--shadow-frame);
+}
+
+/* 4.2c Agents */
+.agents-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-7);
+  margin-top: var(--space-7);
+  align-items: start;
+}
+
+.agents-split .facts {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+
+.agents-split .code {
+  margin: 0;
+}
+
+.agents-split .code + p {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.agents-split a {
+  color: var(--ink);
+  text-underline-offset: 0.2em;
+}
+
+@media (min-width: 900px) {
+  .shots-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .agents-split {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .facts--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .phones {
+    grid-auto-columns: 72%;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    margin-inline: calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+    scrollbar-width: none;
+  }
+
+  .phones li {
+    scroll-snap-align: center;
+  }
+}

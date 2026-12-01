@@ -264,13 +264,15 @@ function setupPairing() {
 }
 
 function setupCopy() {
-  const source = document.querySelector("[data-copy-source]");
-  bindCopy(document.querySelector("[data-copy]"), () =>
-    source.textContent
-      .split("\n")
-      .map((line) => line.replace(/^\$ /, "").replace(/\s+#.*$/, ""))
-      .join("\n"),
-  );
+  for (const block of document.querySelectorAll(".code")) {
+    const source = block.querySelector("[data-copy-source]");
+    bindCopy(block.querySelector("[data-copy]"), () =>
+      source.textContent
+        .split("\n")
+        .map((line) => line.replace(/^\$ /, "").replace(/\s+#.*$/, ""))
+        .join("\n"),
+    );
+  }
 }
 
 /** One coordinate of a cubic bezier at parameter t, and its derivative. */
