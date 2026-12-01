@@ -35,6 +35,16 @@
   margin: 0;
 }
 
+.shot--detail .frame {
+  width: fit-content;
+  max-width: 100%;
+}
+
+.shot--detail img {
+  width: auto;
+  max-width: 100%;
+}
+
 .facts--3 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -94,10 +104,6 @@
 }
 
 @media (min-width: 900px) {
-  .shots-2 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .agents-split {
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   }
