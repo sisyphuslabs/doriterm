@@ -21,7 +21,7 @@
     },
     "apps/desktop": {
       "name": "@doriface/desktop",
-      "version": "0.1.32",
+      "version": "0.1.33",
       "devDependencies": {
         "@doriface/crypto": "workspace:*",
         "@doriface/host": "workspace:*",
@@ -65,6 +65,7 @@
       "name": "@doriface/landing",
       "version": "0.1.0",
       "dependencies": {
+        "@doriface/protocol": "workspace:*",
         "@doriface/ui": "workspace:*",
         "lucide-react": "1.66.0",
         "react": "19.3.1",

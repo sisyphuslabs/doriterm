@@ -151,6 +151,13 @@ export function DeviceSection() {
         </Button>
       }
     />,
+    <SettingRow
+      key="timings"
+      inline
+      title="Timings on this device"
+      description="How long taps, terminals and loads took here, by build, to copy into a report. Kept on this device only."
+      control={<Button render={<Link to="/perf" />}>Open</Button>}
+    />,
     <SettingRow key="build" title="Build" description={buildStamp()} control={null} />,
   ].filter((row) => row !== null);
   return <div className="flex flex-col">{rows}</div>;

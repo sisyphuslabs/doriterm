@@ -5,7 +5,6 @@ import { registerChangesTab } from "../changes/register.tsx";
 import { FILES_TAB } from "../files/files-tab.tsx";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
-import { askTreeFocus } from "../files/tree-focus.ts";
 import { InspectorColumn } from "../inspector/inspector-column.tsx";
 import { registerInspectorTab } from "../inspector/inspector-registry.ts";
 import { TOGGLE_INSPECTOR, useInspector } from "../inspector/use-inspector.ts";
@@ -90,6 +89,8 @@ export interface DesktopShellProps {
   readonly closeWaiting?: string | null;
   readonly onEnd: (address: string, end: TerminalEnd) => void;
   readonly onPalette: () => void;
+  /** Lists the space's files (+ File, Open file) or its changed files (+ Diff) to open one as a pane. */
+  readonly onQuickOpen: (mode: "files" | "changes") => void;
   readonly onSession: SessionVerb;
 }
 
@@ -220,10 +221,10 @@ export function DesktopShell(props: DesktopShellProps) {
     onFocusSidebar: focusSidebar,
     onFilterSidebar: filterSidebar,
     onSession,
+    // A file opens as a pane, as a terminal and a page do: picked from the space's files, beside the focused pane.
     onOpenFile: () => {
       if (inspector === null || inspector.readOnly !== null) return false;
-      inspector.show(FILES_TAB.id);
-      askTreeFocus();
+      props.onQuickOpen("files");
       return true;
     },
     onOpenBrowser: () => {
@@ -446,6 +447,9 @@ export function DesktopShell(props: DesktopShellProps) {
                   onAgent={onNewAgent}
                   onFile={() => void runAction("app.open_file")}
                   fileDisabled={inspector === null || inspector.readOnly !== null}
+                  onDiff={() => props.onQuickOpen("changes")}
+                  onDevices={() => void runAction("app.devices")}
+                  onSessions={() => void runAction("app.sessions")}
                   {...(desktopBrowser() === null
                     ? {}
                     : { onBrowser: () => void runAction("app.open_browser"), openBrowserKeys })}

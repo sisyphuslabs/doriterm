@@ -1,8 +1,41 @@
+diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
+index 67c54bff1d5dac142e242fe8b673f20f24fe0042..701fd03ea7e6bf0407860f1d6b3e117cfab2f96a 100644
+--- a/dist/gpu-renderer.d.ts
++++ b/dist/gpu-renderer.d.ts
+@@ -4,6 +4,8 @@ export interface GpuMetrics {
+     rowHeight: number;
+     fontFamily: string;
+     fontSize: number;
++    /** The rows' line-height as CSS has it (a length or the calc() that gives one). */
++    lineHeight: string;
+ }
+ export interface GpuPalette {
+     fg: number;
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610486a4ef6 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..64dbefb5e1409d6feddc369af9cb4b716a33f7af 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
-@@ -53,8 +53,20 @@ void main() {
+@@ -42,19 +42,37 @@ vec4 unpack(uint c) {
+ }
+ void main() {
+   float w = float(span);
+-  vec2 origin = vec2(float(cell & 65535u), float(cell >> 16)) * cellSize;
+-  vec2 pos = origin + corner * vec2(cellSize.x * w, cellSize.y);
++  // Each cell's edges on whole device pixels, as the page snaps a row's text: a row or column that starts part way into a
++  // pixel would otherwise sample its glyph a pixel off where the DOM draws it. Shared edges snap alike, so cells tile.
++  vec2 at = vec2(float(cell & 65535u), float(cell >> 16));
++  vec2 origin = floor(at * cellSize + 0.5);
++  vec2 size = floor((at + vec2(w, 1.0)) * cellSize + 0.5) - origin;
++  vec2 pos = origin + corner * size;
+   gl_Position = vec4(pos / viewSize * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
+   vec2 slotOrigin = vec2(float(slot & 65535u), float(slot >> 16)) * slotSize;
+-  vUv = (slotOrigin + corner * vec2(slotSize.x * w, slotSize.y)) / atlasSize;
++  // The cell's own device pixels out of its slot, one for one: a slot is the cell rounded up to whole pixels, and
++  // stretching the whole slot over the cell drew every glyph narrower and shorter by that rounding (up to 2.5%).
++  vUv = (slotOrigin + corner * size) / atlasSize;
+   vLocal = corner * vec2(w, 1.0);
+   vBg = unpack(bg);
+   vFg = unpack(fg);
    vMisc = misc;
    vSpan = w;
  }`;
@@ -23,7 +56,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610
  in vec2 vLocal;
  in vec2 vUv;
  flat in vec4 vBg;
-@@ -89,7 +101,12 @@ void main() {
+@@ -89,7 +107,12 @@ void main() {
    } else {
      vec4 t = texture(atlas, vUv);
      if ((deco & ${DECO_COLOR_GLYPH}u) != 0u) c = vec4(mix(vBg.rgb, t.rgb / max(t.a, 0.001), t.a), 1.0);
@@ -37,7 +70,17 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610
    }
    float py = vLocal.y * cellSize.y;
    float thick = max(1.0, floor(cellSize.y / 16.0));
-@@ -183,8 +200,8 @@ class GlyphAtlas {
+@@ -160,6 +183,9 @@ class GlyphAtlas {
+         this.dirty = true;
+         /** Bumped when the atlas is cleared; grids rebuild their slot references. */
+         this.generation = 0;
++        this.charWidth = charWidth;
++        /** Each font's baseline in a row, in CSS px, as the page lays it out; see baseline(). */
++        this.baselines = new Map();
+         this.slotW = Math.ceil(charWidth * dpr);
+         this.slotH = Math.ceil(rowHeight * dpr);
+         // Wide glyphs take two adjacent slots, so rows hold an even number.
+@@ -183,8 +209,8 @@ class GlyphAtlas {
          this.generation++;
      }
      /** Packed slot coordinate, with bit 31 set for color (emoji) glyphs. */
@@ -48,17 +91,89 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..b27ef193b0c8cf934e807519df968610
          const known = this.slots.get(key);
          if (known !== undefined)
              return known;
-@@ -203,7 +220,8 @@ class GlyphAtlas {
+@@ -203,14 +229,17 @@ class GlyphAtlas {
          ctx.beginPath();
          ctx.rect(x, y, this.slotW * span, this.slotH);
          ctx.clip();
 -        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr}px ${this.font.family}`;
+-        // Center the font box in the row the way CSS line-height does.
 +        // A wide glyph takes the size the host gives it so its advance fits the two cells, as the DOM path's font-size em.
-+        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr * scale}px ${this.font.family}`;
-         // Center the font box in the row the way CSS line-height does.
++        const style = `${italic ? "italic " : ""}${bold ? "bold " : ""}`;
++        const css = `${style}${this.font.size * scale}px ${this.font.family}`;
++        // A wide glyph is centred in its two cells, as the DOM row's .term-wide centres it (text-align: center), from
++        // its advance at the page's own size: the DOM rows and the preedit overlay draw it there, so this does too.
++        ctx.font = css;
++        const inset = span === 2 ? ((2 * this.charWidth - ctx.measureText(text).width) / 2) * this.dpr : 0;
++        ctx.font = `${style}${this.font.size * this.dpr * scale}px ${this.font.family}`;
          ctx.textBaseline = "alphabetic";
          ctx.fillStyle = "#fff";
-@@ -515,7 +533,8 @@ export class GpuGrid {
+-        const fm = ctx.measureText("M");
+-        const ascent = fm.fontBoundingBoxAscent;
+-        const descent = fm.fontBoundingBoxDescent;
+-        ctx.fillText(text, x, y + (this.slotH - (ascent + descent)) / 2 + ascent);
++        ctx.fillText(text, x + inset, y + this.baseline(css) * this.dpr);
+         ctx.restore();
+         const color = /\p{Extended_Pictographic}/u.test(text) &&
+             !/^[\u0000-\u024f]+$/.test(text);
+@@ -220,6 +249,31 @@ class GlyphAtlas {
+         this.dirty = true;
+         return packed;
+     }
++    /**
++     * Where the page's line layout puts the baseline of `font` (a CSS font shorthand) in a row, in CSS px. Each engine
++     * rounds the half-leading its own way (Blink floors it to a whole pixel, WebKit keeps the half), and a font box
++     * measured at the device's size rounds differently again, so a baseline worked out from the canvas's font box sat a
++     * device pixel or more off the DOM's: it is read once per font from a laid-out probe instead.
++     */
++    baseline(font) {
++        let baseline = this.baselines.get(font);
++        if (baseline === undefined) {
++            const line = document.createElement("div");
++            line.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;white-space:pre";
++            line.style.font = font;
++            line.style.lineHeight = this.font.lineHeight;
++            const mark = document.createElement("span");
++            mark.style.cssText = "display:inline-block;width:0;height:0";
++            line.append("M", mark);
++            document.body.appendChild(line);
++            baseline = mark.getBoundingClientRect().top - line.getBoundingClientRect().top;
++            line.remove();
++            // A web font still loading lays the probe out in a fallback: only a settled font's baseline is kept.
++            if (document.fonts.status === "loaded")
++                this.baselines.set(font, baseline);
++        }
++        return baseline;
++    }
+     bind(unit) {
+         const gl = this.gl;
+         gl.activeTexture(gl.TEXTURE0 + unit);
+@@ -355,10 +409,10 @@ class GpuContext {
+         this.probe.style.width = this.probe.style.width === "1px" ? "2px" : "1px";
+     }
+     atlas(metrics, dpr) {
+-        const key = `${metrics.fontFamily}|${metrics.fontSize}|${metrics.charWidth}|${metrics.rowHeight}|${dpr}`;
++        const key = `${metrics.fontFamily}|${metrics.fontSize}|${metrics.lineHeight}|${metrics.charWidth}|${metrics.rowHeight}|${dpr}`;
+         let atlas = this.atlases.get(key);
+         if (!atlas) {
+-            atlas = new GlyphAtlas(this.gl, { family: metrics.fontFamily, size: metrics.fontSize }, dpr, metrics.charWidth, metrics.rowHeight);
++            atlas = new GlyphAtlas(this.gl, { family: metrics.fontFamily, size: metrics.fontSize, lineHeight: metrics.lineHeight }, dpr, metrics.charWidth, metrics.rowHeight);
+             this.atlases.set(key, atlas);
+         }
+         return atlas;
+@@ -461,8 +515,10 @@ export class GpuGrid {
+             this.data = new Uint32Array(cols * rows * STRIDE);
+             const w = cols * metrics.charWidth;
+             const h = rows * metrics.rowHeight;
+-            this.canvas.style.width = `${w}px`;
+-            this.canvas.style.height = `${h}px`;
++            // The bitmap is whole device pixels (draw()); a box of the exact grid size would scale it by the rounding
++            // and move each row's glyphs by up to a pixel against the DOM's.
++            this.canvas.style.width = `${Math.round(w * dpr) / dpr}px`;
++            this.canvas.style.height = `${Math.round(h * dpr) / dpr}px`;
+             const gl = this.ctx.gl;
+             gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+             gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
+@@ -515,7 +571,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -891,7 +1006,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..b9be38a24246578ff2713e1e8798a5a8
      invalidateColors(): void;
      /** Replaces decorations only, preserving native text selection. */
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e53a0512c 100644
+index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..d05cb854933518120cc1a49430ed4455de99219c 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -1073,7 +1188,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1389,6 +1466,8 @@ export class Renderer {
+@@ -1389,11 +1466,15 @@ export class Renderer {
          if (this.colorsChanged || !this.gpuPalette)
              this.gpuPalette = this._readPalette();
          const style = getComputedStyle(this.container);
@@ -1082,7 +1197,14 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
          const reconfigured = this.gpu.configure(this.cols, this.rows, {
              charWidth: viewport.charWidth ?? 0,
              rowHeight: viewport.rowHeight,
-@@ -1417,8 +1496,20 @@ export class Renderer {
+             fontFamily: style.fontFamily,
+             fontSize: parseFloat(style.fontSize),
++            // The rows' own line-height, as CSS has it: the atlas lays its baselines out at it (GlyphAtlas.baseline).
++            lineHeight: style.getPropertyValue("--term-row-height").trim() || `${viewport.rowHeight}px`,
+         }, this.gpuPalette);
+         const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
+         for (let r = 0; r < this.rows; r++) {
+@@ -1417,8 +1498,20 @@ export class Renderer {
                  return false;
              }
          }
@@ -1104,7 +1226,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
          const cursor = core.getCursor();
          this.gpuCoreCursor = cursor;
          this._applyGpuCursor();
-@@ -1427,6 +1518,7 @@ export class Renderer {
+@@ -1427,6 +1520,7 @@ export class Renderer {
          this.colorsChanged = false;
          this.prevCursorRow = -1;
          this.gpu.draw();
@@ -1112,7 +1234,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1460,7 +1552,9 @@ export class Renderer {
+@@ -1460,7 +1554,9 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -1124,7 +1246,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..cc7128e040fd2db908b92b5ee31ba18e
          };
          this._syncBlink(blinking);
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index a6746f499859ba9da2d7884dfd71694205c6d819..3a01ecad025122dda73777de9027676fcd849796 100644
+index a6746f499859ba9da2d7884dfd71694205c6d819..3fdd77e656ccf3f2248e09fd385b2e7e71ec33db 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -34,6 +34,8 @@ export interface WTermOptions {
@@ -1186,8 +1308,22 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..3a01ecad025122dda73777de9027676f
      /** Enable or stop polite announcements without changing terminal focus. */
      setOutputAnnouncements(enabled: boolean): void;
      /** Expose this terminal to in-page agents through WebMCP, or withdraw it. */
+@@ -217,10 +244,12 @@ export declare class WTerm {
+     private _windowSizeResponse;
+     private _pixelSize;
+     private _lockHeight;
+-    private _setRowHeight;
+     private _measureCharSize;
+     private _setupResizeObserver;
+     private _lastContainerRect;
++    private _cellMetrics;
++    private _cellMetricsStyle;
++    private _typographyStyle;
+     /** Reserves the part of the element the keyboard covers, below the grid. */
+     private _keyboardSpacer;
+     private _keyboardInset;
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9ad041e82 100644
+index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..4ca0feb031cbe85edb746162fb9d8adfcf93cd0c 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,6 +13,8 @@ import { registerWebMCPTerminal, } from "./webmcp.js";
@@ -1199,7 +1335,19 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
  function findQueryPrefix(data, from) {
      if (typeof data === "string")
          return data.indexOf("\x1b[1", from);
-@@ -59,13 +61,18 @@ function mayQueryThemeColors(data) {
+@@ -40,6 +42,11 @@ const THEME_PROPERTIES = [
+     "--term-cursor",
+     ...Array.from({ length: 16 }, (_, index) => `--term-color-${index}`),
+ ];
++const COLOR_PROPERTIES = new Set([
++    ...THEME_PROPERTIES,
++    "--term-selection-left",
++    "--term-selection-width",
++]);
+ function assertScrollbackLines(lines) {
+     if (!Number.isInteger(lines) || lines < 0 || lines > 0xffffffff)
+         throw new RangeError(`Invalid scrollback line count: ${lines}`);
+@@ -59,13 +66,18 @@ function mayQueryThemeColors(data) {
  }
  /** Resolves the theme custom properties on `element` to 24-bit RGB values. */
  function readCssThemeColors(element) {
@@ -1223,7 +1371,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
              const rgb = parseCssColor(getComputedStyle(probe).color);
              if (rgb === null)
                  return null;
-@@ -79,7 +86,7 @@ function readCssThemeColors(element) {
+@@ -79,7 +91,7 @@ function readCssThemeColors(element) {
          };
      }
      finally {
@@ -1232,7 +1380,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
      }
  }
  /** 0xRRGGBB for a computed CSS color, or null when it cannot be read. */
-@@ -120,10 +127,13 @@ export class WTerm {
+@@ -120,10 +132,13 @@ export class WTerm {
          this._synchronizedOutputTimer = null;
          this._synchronizedOutputState = "idle";
          this._synchronizedOutputGeneration = 0;
@@ -1246,7 +1394,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          /** Selection and wheel scrolling start from current DOM text. */
          this._onTextNeeded = () => {
              this._syncText();
-@@ -131,9 +141,19 @@ export class WTerm {
+@@ -131,9 +146,19 @@ export class WTerm {
          };
          this._shouldScrollToBottom = false;
          this._pinnedToBottom = true;
@@ -1266,7 +1414,16 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          this._rowHeight = 0;
          this._charWidth = 0;
          this._windowSizeQueryState = 0;
-@@ -195,6 +215,10 @@ export class WTerm {
+@@ -173,6 +198,8 @@ export class WTerm {
+             }
+         };
+         this._lastContainerRect = null;
++        this._cellMetrics = null;
++        this._cellMetricsStyle = "";
+         /** Reserves the part of the element the keyboard covers, below the grid. */
+         this._keyboardSpacer = null;
+         this._keyboardInset = 0;
+@@ -195,6 +222,10 @@ export class WTerm {
          this._rendererOption = options.renderer ?? "dom";
          if (this._rendererOption === "webgl") {
              element.addEventListener("mousedown", this._onTextNeeded, true);
@@ -1277,7 +1434,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
              element.addEventListener("wheel", this._onTextNeeded, {
                  capture: true,
                  passive: true,
-@@ -213,10 +237,13 @@ export class WTerm {
+@@ -213,10 +244,13 @@ export class WTerm {
          this._renderingPaused = options.renderingPaused ?? false;
          this._webmcp = webmcpOptions(options.webmcp);
          this.onData = options.onData || null;
@@ -1291,7 +1448,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          this.onShellIntegration = options.onShellIntegration || null;
          this.onClipboardWrite = options.onClipboardWrite || null;
          this.onResize = options.onResize || null;
-@@ -227,6 +254,7 @@ export class WTerm {
+@@ -227,6 +261,7 @@ export class WTerm {
                  const match = this._search.matches[this.getSearchState().activeIndex];
                  if (match) {
                      this._shouldScrollToBottom = false;
@@ -1299,7 +1456,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
                      this._pendingResizeScrollTop = null;
                      this._setScrollTop((match.start.row + 0.5) * this._rowHeight -
                          this.element.clientHeight / 2);
-@@ -336,6 +364,16 @@ export class WTerm {
+@@ -336,6 +371,16 @@ export class WTerm {
          this._onScroll = () => {
              if (this._pendingResizeScrollTop !== null)
                  return;
@@ -1316,7 +1473,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
              const atBottom = this._isScrolledToBottom();
              if (this._shouldScrollToBottom && atBottom) {
                  this._programmaticScrollTop = null;
-@@ -349,6 +387,8 @@ export class WTerm {
+@@ -349,6 +394,8 @@ export class WTerm {
              }
              this._programmaticScrollTop = null;
              this._shouldScrollToBottom = false;
@@ -1325,7 +1482,16 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
              this._scheduleRender();
          };
          this.element.addEventListener("scroll", this._onScroll, { passive: true });
-@@ -418,8 +458,13 @@ export class WTerm {
+@@ -387,7 +434,7 @@ export class WTerm {
+             this.bridge.setUpdateListener?.(this._onCoreUpdate);
+             const initialCols = this.cols;
+             const initialRows = this.rows;
+-            this._setRowHeight();
++            this._measureCharSize(true);
+             if (this.autoResize) {
+                 const size = this._measureGridSize();
+                 if (size) {
+@@ -418,8 +465,13 @@ export class WTerm {
                  maxImageHeight: this.maxImageHeight,
                  renderer: this._rendererOption,
              });
@@ -1340,7 +1506,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
                  ? { charWidth: this._charWidth, rowHeight: this._rowHeight }
                  : null, () => {
                  this._rectangleDrag.cancel();
-@@ -449,11 +494,11 @@ export class WTerm {
+@@ -449,11 +501,11 @@ export class WTerm {
                      this._historySelection.clear();
                  },
              });
@@ -1353,7 +1519,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
              this._initialRender();
              this._registerWebMCP();
              if (this.cols !== initialCols || this.rows !== initialRows)
-@@ -465,12 +510,33 @@ export class WTerm {
+@@ -465,12 +517,33 @@ export class WTerm {
          }
          return this;
      }
@@ -1387,7 +1553,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          this._setScrollTop(this.element.scrollHeight);
      }
      _setScrollTop(value, frame) {
-@@ -508,6 +574,39 @@ export class WTerm {
+@@ -508,6 +581,39 @@ export class WTerm {
              throw new Error("This terminal core cannot change its scrollback");
          this.bridge.setScrollbackLines(this._scrollbackLines);
      }
@@ -1427,7 +1593,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
      /**
       * Apply host colors without writing terminal input or restarting the session.
       * Pass `null` to drop them and answer color queries from the page's CSS again.
-@@ -553,7 +652,7 @@ export class WTerm {
+@@ -553,7 +659,7 @@ export class WTerm {
          this.renderer?.beforeMutation(this.bridge);
          if (this.debug)
              this.debug.traceWrite(data);
@@ -1436,7 +1602,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          // Answer theme color queries with the colors the page shows right now.
          if (mayQueryThemeColors(data))
              this._syncCssThemeColors();
-@@ -590,7 +689,7 @@ export class WTerm {
+@@ -590,7 +696,7 @@ export class WTerm {
              listener();
          for (const query of windowSizeQueries) {
              try {
@@ -1445,7 +1611,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
              }
              catch (error) {
                  recordDeliveryError(error);
-@@ -732,9 +831,30 @@ export class WTerm {
+@@ -732,9 +838,30 @@ export class WTerm {
          this._rectangleDrag.cancel();
          this._historySelection.invalidate();
          this.renderer?.beforeMutation(this.bridge);
@@ -1478,7 +1644,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          this._outputAnnouncements.invalidate();
          this.cols = this.bridge.getCols();
          this.rows = this.bridge.getRows();
-@@ -751,6 +871,19 @@ export class WTerm {
+@@ -751,6 +878,19 @@ export class WTerm {
          if (this.onResize)
              this.onResize(this.cols, this.rows);
      }
@@ -1498,7 +1664,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
      /** Search retained history and the active screen, using plain text. */
      search(query, options = {}) {
          if (this._destroyed)
-@@ -798,6 +931,7 @@ export class WTerm {
+@@ -798,6 +938,7 @@ export class WTerm {
              return false;
          const before = this.element.scrollTop;
          this._shouldScrollToBottom = false;
@@ -1506,7 +1672,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          this._searchReveal = false;
          this._pendingResizeScrollTop = target * this._rowHeight;
          this._doRender();
-@@ -869,6 +1003,11 @@ export class WTerm {
+@@ -869,6 +1010,11 @@ export class WTerm {
              },
          };
      }
@@ -1518,7 +1684,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
      _deliverInput(data, preserveScroll = false) {
          if (!preserveScroll) {
              this._outputAnnouncements.input();
-@@ -893,6 +1032,14 @@ export class WTerm {
+@@ -893,6 +1039,14 @@ export class WTerm {
              !this._renderingPaused &&
              this.element.ownerDocument.visibilityState !== "hidden");
      }
@@ -1533,7 +1699,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
      /** Capture retained history and the active screen without changing selection. */
      readText(options = {}) {
          if (this._destroyed || !this.renderer || !this.bridge)
-@@ -1049,12 +1196,24 @@ export class WTerm {
+@@ -1049,12 +1203,24 @@ export class WTerm {
      }
      /** Brings the DOM text current once GPU-painted output goes quiet. */
      _scheduleTextSync() {
@@ -1560,7 +1726,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
      }
      _syncText() {
          if (!this.renderer?.textStale || this._destroyed)
-@@ -1127,14 +1286,20 @@ export class WTerm {
+@@ -1127,14 +1293,20 @@ export class WTerm {
              this._synchronizedOutputState = "idle";
              return false;
          }
@@ -1583,7 +1749,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          }
          if (this._synchronizedOutputState !== "idle") {
              return this._synchronizedOutputState === "held";
-@@ -1144,9 +1309,10 @@ export class WTerm {
+@@ -1144,9 +1316,10 @@ export class WTerm {
          this._armSynchronizedOutputFallback(generation);
          return true;
      }
@@ -1595,7 +1761,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          this._synchronizedOutputTimer = setTimeout(() => {
              if (this._synchronizedOutputState !== "held" ||
                  this._synchronizedOutputGeneration !== generation) {
-@@ -1157,7 +1323,7 @@ export class WTerm {
+@@ -1157,7 +1330,7 @@ export class WTerm {
              this._setupRendererIfNeeded();
              this._cancelScheduledRender();
              this._doRender();
@@ -1604,7 +1770,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1304,6 +1470,8 @@ export class WTerm {
+@@ -1304,6 +1477,8 @@ export class WTerm {
              !this._canRender() ||
              this._synchronizedOutputState === "held")
              return;
@@ -1613,7 +1779,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
          this.input?.syncInputPosition();
          if (this._searchReveal) {
              this._searchReveal = false;
-@@ -1343,8 +1511,7 @@ export class WTerm {
+@@ -1343,8 +1518,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -1623,15 +1789,110 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
              }
              catch (error) {
                  if (!hasError) {
-@@ -1514,6 +1681,7 @@ export class WTerm {
+@@ -1450,21 +1624,27 @@ export class WTerm {
+         }
+         this.element.style.height = `${gridHeight + extra}px`;
+     }
+-    _setRowHeight() {
+-        const probe = document.createElement("div");
+-        probe.className = "term-row";
+-        probe.style.visibility = "hidden";
+-        probe.style.position = "absolute";
+-        probe.textContent = "W";
+-        this._container.appendChild(probe);
+-        const h = probe.getBoundingClientRect().height;
+-        probe.remove();
+-        if (h > 0) {
+-            this._rowHeight = h;
+-            this.element.style.setProperty("--term-row-height", `${h}px`);
++    /**
++     * The cell's size, measured with probe rows. A measurement holds while nothing that sets the font changes: the
++     * element's own style (font variables, size, letter spacing are written there) and the font the size probe draws
++     * (a web font loading, an inherited font change), which drops it from the resize observer. So the fits an open makes
++     * (init, the attach's size, the font's metrics) lay the probe out once, not once each. `withRowHeight` also writes
++     * --term-row-height from a plain row, in the same layout pass (init).
++     */
++    _measureCharSize(withRowHeight = false) {
++        if (!withRowHeight &&
++            this._cellMetrics !== null &&
++            this._cellMetricsStyle === this._typographyStyle())
++            return this._cellMetrics;
++        let plain = null;
++        if (withRowHeight) {
++            plain = document.createElement("div");
++            plain.className = "term-row";
++            plain.style.visibility = "hidden";
++            plain.style.position = "absolute";
++            plain.textContent = "W";
++            this._container.appendChild(plain);
+         }
+-    }
+-    _measureCharSize() {
+         const row = document.createElement("div");
+         row.className = "term-row";
+         row.style.visibility = "hidden";
+@@ -1483,7 +1663,13 @@ export class WTerm {
+         const charWidth = probe.getBoundingClientRect().width;
+         const blockWidth = block.getBoundingClientRect().width;
+         const rowHeight = row.getBoundingClientRect().height;
++        const plainHeight = plain?.getBoundingClientRect().height ?? 0;
+         row.remove();
++        plain?.remove();
++        if (plainHeight > 0) {
++            this._rowHeight = plainHeight;
++            this.element.style.setProperty("--term-row-height", `${plainHeight}px`);
++        }
+         if (charWidth === 0 || rowHeight === 0)
+             return null;
+         const changed = this._charWidth > 0 &&
+@@ -1495,7 +1681,20 @@ export class WTerm {
+         this.element.style.setProperty("--term-block-spacing", Math.abs(drift) > 0.01 ? `${drift}px` : "0px");
+         if (changed && this.renderer)
+             this._scheduleRender();
+-        return { charWidth, rowHeight };
++        this._cellMetrics = { charWidth, rowHeight };
++        this._cellMetricsStyle = this._typographyStyle();
++        return this._cellMetrics;
++    }
++    /** The element's own style but its colors and selection band, which never change the cell. */
++    _typographyStyle() {
++        const style = this.element.style;
++        let key = "";
++        for (let index = 0; index < style.length; index++) {
++            const name = style[index];
++            if (!COLOR_PROPERTIES.has(name))
++                key += `${name}:${style.getPropertyValue(name)};`;
++        }
++        return key;
+     }
+     _setupResizeObserver() {
+         // This probe survives grid rebuilds and changes size when a web font loads
+@@ -1506,14 +1705,24 @@ export class WTerm {
+         probe.textContent = "W";
+         this.element.appendChild(probe);
+         let containerRect;
++        let probeSize = null;
+         this.resizeObserver = new ResizeObserver((entries) => {
+             if (this._destroyed)
+                 return;
+             for (const entry of entries) {
+                 if (entry.target === this.element)
                      containerRect = entry.contentRect;
++                else if (entry.target === probe) {
++                    const { width, height } = entry.contentRect;
++                    // A font that changed between the measurement and the first report shows in no difference, so the
++                    // first report measures again too; after it, only a change of the probe's size is a new font.
++                    if (probeSize === null || width !== probeSize.width || height !== probeSize.height)
++                        this._cellMetrics = null;
++                    probeSize = { width, height };
++                }
              }
              this._lastContainerRect = containerRect ?? null;
 +            this.input?.forgetPlacement();
              this._fitAutoResize();
          });
          this.resizeObserver.observe(probe);
-@@ -1576,14 +1744,16 @@ export class WTerm {
+@@ -1576,14 +1785,16 @@ export class WTerm {
          const height = this._visibleContentHeight(contentHeight);
          const newCols = Math.max(1, Math.floor(containerRect.width / charWidth));
          const newRows = Math.max(1, Math.floor(height / rowHeight));
@@ -1651,7 +1912,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..c4fb4e5c43928d3e398b06daee7618a9
      }
      destroy() {
          this._destroyed = true;
-@@ -1604,6 +1774,8 @@ export class WTerm {
+@@ -1604,6 +1815,8 @@ export class WTerm {
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
          this.element.removeEventListener("mousedown", this._onTextNeeded, true);

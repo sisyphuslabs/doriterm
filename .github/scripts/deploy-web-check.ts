@@ -91,6 +91,37 @@ export async function waitForCheck(io: Io, target: CiTarget, timing: Timing): Pr
   };
 }
 
+/** Dev's head commit, or undefined when it cannot be read as a commit SHA. */
+async function devHead(io: Io, target: CiTarget): Promise<string | undefined> {
+  try {
+    const response = await io.fetch(`https://api.github.com/repos/${target.repository}/commits/dev`, {
+      headers: { authorization: `Bearer ${target.token}`, accept: "application/vnd.github.sha" },
+    });
+    const head = response.ok ? (await response.text()).trim() : "";
+    return /^[0-9a-f]{40}$/.test(head) ? head : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A passed candidate that is no longer dev's head steps aside while the head's own Check is pending or passed:
+ * production's group keeps one waiting job and the last to arrive wins, so an older commit's run arriving late would
+ * replace the newest one's, and the head's own run deploys this commit with it. When the head's Check failed, or dev's
+ * head or its Check cannot be read, the candidate goes ahead, so the newest commit whose Check passed still deploys.
+ */
+export async function headVerdict(io: Io, target: CiTarget, passed: Verdict): Promise<Verdict> {
+  if (passed.kind !== "pass") return passed;
+  const head = await devHead(io, target);
+  if (head === undefined || head === target.sha) return passed;
+  const headCheck = await readCi(io, { ...target, runId: "", sha: head }).then(checkVerdict, () => undefined);
+  if (headCheck === undefined || headCheck.kind === "fail") return passed;
+  return {
+    kind: "fail",
+    reason: `CI's Check passed, but dev's head is now ${head} and its Check is ${headCheck.kind === "pass" ? "passed" : "pending"}; its own run deploys this commit with it`,
+  };
+}
+
 async function waitCheck(): Promise<void> {
   const target = {
     repository: env("GITHUB_REPOSITORY"),
@@ -99,7 +130,11 @@ async function waitCheck(): Promise<void> {
     sha: env("HEAD_SHA"),
   };
   // Check's p95 is under 8 min and its timeout 16 min; the rest is a runner's queue. Past this, a later run carries it.
-  const verdict = await waitForCheck(realIo, target, { deadlineMs: 30 * 60_000, intervalMs: 60_000 });
+  const verdict = await headVerdict(
+    realIo,
+    target,
+    await waitForCheck(realIo, target, { deadlineMs: 30 * 60_000, intervalMs: 60_000 }),
+  );
   output({ passed: verdict.kind === "pass" });
   summary(
     [

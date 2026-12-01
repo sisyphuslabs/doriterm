@@ -1,5 +1,5 @@
 import { Badge, Button, Sheet } from "@doriface/ui";
-import { Globe, Monitor, Server, Smartphone } from "lucide-react";
+import { Globe, Lock, Monitor, Server, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import { DEVICE_STATE_LABEL, STATE_LABEL, type DeviceRow, type MachineRow } from "./devices-model.ts";
@@ -16,6 +16,44 @@ export type MapSubject =
 export interface DetailActions {
   readonly addMachine: () => void;
   readonly revoke: (device: DesktopPairedDevice) => void;
+}
+
+/** How the selection is reached, drawn as three stops: this device, the relay or a direct line, then the node. */
+function RouteTrace({ subject }: { readonly subject: MapSubject }) {
+  if (subject.kind === "self") return null;
+  const route = subject.kind === "device" ? "relay" : subject.row.route;
+  if (route === "local") return null;
+  const relay = route === "relay";
+  const away = subject.kind === "machine" ? subject.row.state !== "connected" : subject.row.state !== "online";
+  return (
+    <ol aria-label="Route" className="dmap-route" data-relay={relay || undefined} data-away={away || undefined}>
+      <li>
+        <span aria-hidden className="dmap-route-stop" />
+        This device
+      </li>
+      <li data-hop>
+        {relay ? (
+          <>
+            <span aria-hidden className="dmap-route-lock">
+              <Lock />
+            </span>
+            <span>
+              <span className="text-foreground">Encrypted Relay</span> · end-to-end encrypted
+            </span>
+          </>
+        ) : (
+          <>
+            <span aria-hidden className="dmap-route-stop" />
+            {route === "ssh" ? "Direct · ssh" : "Direct · its own command"}
+          </>
+        )}
+      </li>
+      <li>
+        <span aria-hidden className="dmap-route-stop" data-end />
+        <span className="truncate">{subject.row.name}</span>
+      </li>
+    </ol>
+  );
 }
 
 export const machineIcon = (row: MachineRow): ReactNode => (row.local ? <Monitor /> : <Server />);
@@ -70,31 +108,34 @@ function DetailBody({ subject, actions }: { readonly subject: MapSubject; readon
             ),
           };
   return (
-    <div data-slot="dmap-detail" className="flex min-w-0 items-center gap-3">
-      <span
-        aria-hidden
-        className="flex size-8 shrink-0 items-center justify-center text-muted-foreground [&_svg:not([data-slot=spinner])]:size-5"
-      >
-        {parts.icon}
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-base font-medium text-foreground">{parts.name}</span>
-          {parts.chip}
+    <div data-slot="dmap-detail" className="dmap-detail">
+      <div className="flex min-w-0 items-center gap-3">
+        <span
+          aria-hidden
+          className="flex size-8 shrink-0 items-center justify-center text-muted-foreground [&_svg:not([data-slot=spinner])]:size-5"
+        >
+          {parts.icon}
         </span>
-        <span className="text-sm text-muted-foreground [text-wrap:pretty]">{parts.line}</span>
-      </span>
-      <span className="shrink-0">{parts.action}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-base font-medium text-foreground">{parts.name}</span>
+            {parts.chip}
+          </span>
+          <span className="text-sm text-muted-foreground [text-wrap:pretty]">{parts.line}</span>
+        </span>
+      </div>
+      <RouteTrace subject={subject} />
+      <span className="dmap-detail-action">{parts.action}</span>
     </div>
   );
 }
 
-/** Desktop: the detail row under the map, always showing the selection. */
-export function DetailRow(props: { readonly subject: MapSubject; readonly actions: DetailActions }) {
+/** Desktop: the selection's panel beside the orbit (under it on a narrower card), always showing the selection. */
+export function DetailPanel(props: { readonly subject: MapSubject; readonly actions: DetailActions }) {
   return (
-    <div className="border-t border-border px-4 py-3">
+    <aside aria-label="Selected" className="dmap-panel">
       <DetailBody {...props} />
-    </div>
+    </aside>
   );
 }
 

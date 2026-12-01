@@ -103,13 +103,35 @@ export function DiffPane(props: {
   };
   const [attempt, setAttempt] = useState(0);
   const read = useDiff(connection, folder, path, on, attempt);
+  return (
+    <DiffPaneView
+      path={path}
+      read={read}
+      mode={mode}
+      onMode={onMode}
+      wrap={wrap}
+      onWrap={onWrap}
+      onOpenFile={openFile}
+      onRetry={() => setAttempt((n) => n + 1)}
+    />
+  );
+}
+
+/** The diff pane as drawn for a read: its header (path, counts, layout, wrap, copy, open file) and the diff or its state. */
+export function DiffPaneView(props: {
+  readonly path: string;
+  readonly read: GitRead<string> | "reading";
+  readonly mode: DiffMode;
+  readonly onMode: (mode: DiffMode) => void;
+  readonly wrap: boolean;
+  readonly onWrap: (wrap: boolean) => void;
+  readonly onOpenFile: () => void;
+  readonly onRetry: () => void;
+}) {
+  const { path, read, mode, onMode, wrap, onWrap, onOpenFile, onRetry } = props;
   const counts = read !== "reading" && read.kind === "read" ? patchCounts(read.value) : null;
   return (
-    <section
-      aria-label={`${path} diff`}
-      data-slot="diff"
-      className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-border bg-card"
-    >
+    <section aria-label={`${path} diff`} data-slot="diff" className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
       <header className="flex h-(--tabbar-height) shrink-0 items-center gap-2 border-b border-border px-3 text-sm">
         <GitBranch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate font-medium text-foreground [direction:rtl] text-left">
@@ -139,7 +161,7 @@ export function DiffPane(props: {
         />
         <WrapToggle wrap={wrap} onWrap={onWrap} />
         {read !== "reading" && read.kind === "read" ? <CopyButton text={read.value} label="Copy patch" /> : null}
-        <IconButton size="sm" variant="ghost" label="Open file" icon={<FileText aria-hidden />} onClick={openFile} />
+        <IconButton size="sm" variant="ghost" label="Open file" icon={<FileText aria-hidden />} onClick={onOpenFile} />
       </header>
       {read === "reading" ? (
         <Reading className="p-4" />
@@ -148,7 +170,7 @@ export function DiffPane(props: {
           icon={<FileWarning aria-hidden />}
           title={`Can't read the diff of ${path}`}
           description={read.reason}
-          actions={<Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}
+          actions={<Button onClick={onRetry}>Retry</Button>}
         />
       ) : read.value.trim() === "" ? (
         <p className="p-4 text-sm text-muted-foreground">{path} has no text changes to show.</p>

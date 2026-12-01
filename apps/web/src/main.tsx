@@ -26,6 +26,7 @@ import { bootConnection, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
+import { watchInteractions } from "./perf/interaction-watch.ts";
 import { startEdgeProbe } from "./pwa/edge-probe.ts";
 import { removeServiceWorkers } from "./pwa/remove-service-workers.ts";
 import { isNativeShell, paintAppBars } from "./native/shell.ts";
@@ -49,6 +50,10 @@ checkBaseline();
 startAppearance();
 captureInstallPrompt();
 startEdgeProbe(location.search);
+watchInteractions(
+  String(import.meta.env["VITE_BUILD_SHA"] ?? "").slice(0, 9) ||
+    String(import.meta.env["VITE_BUILD_VERSION"] || "local"),
+);
 // The desktop shell serves the app from its own app: scheme; an offline cache there only reloads the window,
 // so earlier desktop builds' workers and caches are removed instead. The iOS and Android apps carry the build
 // themselves and push through APNs and FCM (#705), so they run no worker either.

@@ -3,6 +3,7 @@ import {
   Channel,
   DICTATION_ARG,
   isDictationEvent,
+  isDictationReach,
   isDictationStartAnswer,
   isDirectForward,
   isDirectForwardRefused,
@@ -23,7 +24,7 @@ import {
 import { isUpdateChannel, isUpdateStatus } from "../shared/update.ts";
 import { isPasteInviteAnswer } from "../shared/paste-invite.ts";
 import { VaultChannel } from "../shared/vault.ts";
-import { BrowserChannel, isBrowserState, type BrowserBridge } from "../shared/browser.ts";
+import { browser } from "./browser.ts";
 import { localFiles } from "./local-files.ts";
 
 const version = process.argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? "0.0.0";
@@ -35,11 +36,11 @@ const dictation: Pick<
 > = process.argv.includes(DICTATION_ARG)
   ? {
       async dictationAvailable(lang) {
-        const available: unknown = await ipcRenderer.invoke(Channel.dictationAvailable, lang);
-        return available === true;
+        const reach: unknown = await ipcRenderer.invoke(Channel.dictationAvailable, lang);
+        return isDictationReach(reach) ? reach : "none";
       },
-      async dictationStart(lang) {
-        const answer: unknown = await ipcRenderer.invoke(Channel.dictationStart, lang);
+      async dictationStart(lang, server) {
+        const answer: unknown = await ipcRenderer.invoke(Channel.dictationStart, lang, server === true);
         return isDictationStartAnswer(answer) ? answer : { refused: "service" };
       },
       async dictationStop(session) {
@@ -61,27 +62,6 @@ const dictation: Pick<
 /** The mesh vault keyholder in the main process: the page sends it calls and gets handles, never a key. */
 const vaultKeyholder = {
   call: (request: unknown): Promise<unknown> => ipcRenderer.invoke(VaultChannel.keyholder, request),
-};
-
-/** Browser panes (#3091): a web page in a view the main process lays over the pane's box. */
-const browser: BrowserBridge = {
-  show: async (id, url, bounds) => void (await ipcRenderer.invoke(BrowserChannel.show, id, url, bounds)),
-  hide: async (id) => void (await ipcRenderer.invoke(BrowserChannel.hide, id)),
-  close: async (id) => void (await ipcRenderer.invoke(BrowserChannel.close, id)),
-  command: async (id, command) => void (await ipcRenderer.invoke(BrowserChannel.command, id, command)),
-  grant: async (id, key) => {
-    const port: unknown = Reflect.get(Object(await ipcRenderer.invoke(BrowserChannel.grant, id, key)), "port");
-    if (typeof port !== "number") throw new Error("the app opened no port for the agent");
-    return { port };
-  },
-  revoke: async (id) => void (await ipcRenderer.invoke(BrowserChannel.revoke, id)),
-  onState(listener) {
-    const take = (_event: unknown, state: unknown): void => {
-      if (isBrowserState(state)) listener(state);
-    };
-    ipcRenderer.on(BrowserChannel.state, take);
-    return () => void ipcRenderer.removeListener(BrowserChannel.state, take);
-  },
 };
 
 const bridge: DorifaceBridge = {

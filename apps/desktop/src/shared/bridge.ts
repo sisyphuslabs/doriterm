@@ -69,9 +69,12 @@ export const Channel = {
   directForward: "doriface:direct-forward",
   /** Renderer to main: the page gave up on a capability, so its late upgrade is refused. */
   cancelDirectForward: "doriface:cancel-direct-forward",
-  /** Renderer to main: whether this Mac recognizes a language on the device (#726). */
+  /** Renderer to main: where this Mac recognizes a language: on the device, only on Apple's servers, or nowhere. */
   dictationAvailable: "doriface:dictation-available",
-  /** Renderer to main: start one dictation session in the system recognizer, after the system's own prompts. */
+  /**
+   * Renderer to main: start one dictation session in the system recognizer, after the system's own prompts; on Apple's
+   * servers only when the page passes the person's yes and the language has no on-device recognizer.
+   */
   dictationStart: "doriface:dictation-start",
   /** Renderer to main: end the session's audio; its last words still arrive. */
   dictationStop: "doriface:dictation-stop",
@@ -103,11 +106,24 @@ export type DictationRefusal = (typeof DICTATION_REFUSALS)[number];
 
 export type DictationStartAnswer = { readonly session: number } | { readonly refused: DictationRefusal };
 
-/** One event of a dictation session, as the system recognizer reports it. Never carries audio. */
+/** Where macOS can recognize a language: on this Mac, only on Apple's servers (no on-device download), or nowhere. */
+export const DICTATION_REACHES = ["device", "server", "none"] as const;
+export type DictationReach = (typeof DICTATION_REACHES)[number];
+export const isDictationReach = (value: unknown): value is DictationReach =>
+  DICTATION_REACHES.some((known) => known === value);
+
+/**
+ * One event of a dictation session, as the system recognizer reports it. Never carries audio. An error's `detail` is
+ * the system's own error domain and code (`kAFAssistantErrorDomain 1101`), shown when the code names no reason.
+ */
 export type DictationEvent =
   | { readonly session: number; readonly kind: "speechstart" | "speechend" | "end" }
   | { readonly session: number; readonly kind: "result"; readonly text: string; readonly final: boolean }
-  | { readonly session: number; readonly kind: "error"; readonly code: string };
+  | { readonly session: number; readonly kind: "error"; readonly code: string; readonly detail?: string };
+
+/** An error domain and code: letters, digits, dots, dashes and underscores, a space, then a number. */
+export const isDictationDetail = (value: unknown): value is string =>
+  typeof value === "string" && value.length < 96 && /^[A-Za-z0-9._-]+ -?\d{1,20}$/.test(value);
 
 /** A BCP 47 tag of the shape the recognizer takes (`en-US`, `ko-KR`, `zh-Hant-TW`); nothing else reaches native code. */
 export const isDictationLanguage = (value: unknown): value is string =>
@@ -131,7 +147,10 @@ export function isDictationEvent(value: unknown): value is DictationEvent {
   }
   if (kind === "error") {
     const code: unknown = Reflect.get(value, "code");
-    return typeof code === "string" && /^[a-z-]{1,32}$/.test(code);
+    const detail: unknown = Reflect.get(value, "detail");
+    return (
+      typeof code === "string" && /^[a-z-]{1,32}$/.test(code) && (detail === undefined || isDictationDetail(detail))
+    );
   }
   return false;
 }
@@ -478,8 +497,9 @@ export interface DorifaceBridge extends LocalFilesBridge {
   /** Tells the shell the page gave up on a capability, so no socket is opened for it later. */
   cancelDirectForward(url: string): Promise<boolean>;
   /** Dictation through the system recognizer: present only on a Mac build where it loaded (#726). */
-  dictationAvailable?(lang: string): Promise<boolean>;
-  dictationStart?(lang: string): Promise<DictationStartAnswer>;
+  dictationAvailable?(lang: string): Promise<DictationReach>;
+  /** `server`: the person said yes to Apple's servers for this language. */
+  dictationStart?(lang: string, server: boolean): Promise<DictationStartAnswer>;
   dictationStop?(session: number): Promise<boolean>;
   dictationAbort?(session: number): Promise<boolean>;
   /** Calls `listener` with every event of the sessions this page started. */

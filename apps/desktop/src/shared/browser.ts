@@ -11,6 +11,8 @@ export const BrowserChannel = {
   command: "doriface:browser-command",
   /** Main to renderer: a view's page changed (url, title, history, loading). */
   state: "doriface:browser-state",
+  /** Main to renderer: pane `id`'s page took the focus (a click in it), which the app's page never sees as an event. */
+  focus: "doriface:browser-focus",
   /** Renderer to main: an agent holds pane `id` (#3207); open its CDP to the secret whose SHA-256 is `key`. */
   grant: "doriface:browser-grant",
   /** Renderer to main: the person took pane `id` back, or the hold ended; its agent connections close. */
@@ -93,6 +95,7 @@ export interface BrowserBridge {
   close(id: string): Promise<void>;
   command(id: string, command: BrowserCommand): Promise<void>;
   onState(listener: (state: BrowserState) => void): () => void;
+  onFocus(listener: (id: string) => void): () => void;
   grant(id: string, key: string): Promise<BrowserGrant>;
   revoke(id: string): Promise<void>;
 }

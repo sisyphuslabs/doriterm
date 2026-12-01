@@ -108,13 +108,17 @@ export interface ThisComputerDeps {
 const ownRequests = new Set<string>();
 
 /**
- * Waits until this computer's host is in a mesh and up on its relay, as its own mesh status says. The join reaches the
- * host only through that relay, so nothing is dialled before: until then the app talks to its host over loopback alone.
+ * Waits until this computer's host can take the join on its relay. A host in a mesh says so in its mesh status: nothing
+ * is dialled until its uplink is up. A host in no mesh yet publishes no status at all; the invite it opens is what forms
+ * its mesh on its relay, so that one is asked at once (a fresh desktop app, dev CI vault-own-mesh).
  */
 const hostOnRelay = (calls: DocCalls): Promise<true> =>
   calls.until(
     [MESH_STATUS_DOC],
-    async () => (parseMeshStatus((await calls.get(MESH_STATUS_DOC)).value)?.uplink?.state === "up" ? true : undefined),
+    async () => {
+      const status = parseMeshStatus((await calls.get(MESH_STATUS_DOC)).value);
+      return status === undefined || status.uplink?.state === "up" ? true : undefined;
+    },
     APPROVE_MS,
     "This computer's host is not in a mesh on the relay yet.",
   );

@@ -30,6 +30,9 @@ type Wrangler = {
 
 const ROOT = join(import.meta.dir, "..", "..");
 const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github", "workflows", "deploy-web.yml"), "utf8")) as Workflow;
+const prWorkflow = Bun.YAML.parse(
+  readFileSync(join(ROOT, ".github", "workflows", "deploy-web-pr.yml"), "utf8"),
+) as Workflow;
 const wrangler = Bun.JSONC.parse(readFileSync(join(ROOT, "apps", "web", "wrangler.jsonc"), "utf8")) as Wrangler;
 
 const runs = (job: Job): string[] => job.steps.flatMap((step) => (step.run === undefined ? [] : [step.run]));
@@ -64,38 +67,46 @@ const ciStarted = ciRun(null, "push", "sisyphuslabs/doriterm", "in_progress");
 const push: Event = {
   github: { event_name: "push", ref: "refs/heads/dev", run_id: 104, sha: "fedc", repository: "sisyphuslabs/doriterm" },
 };
-const pullRequest: Event = {
-  github: { event_name: "pull_request", ref: "refs/pull/7/merge", run_id: 102, event: { pull_request: { number: 7 } } },
-};
 const dispatch = (ref: string, production: boolean): Event => ({
   github: { event_name: "workflow_dispatch", ref, run_id: 103 },
   inputs: { production },
 });
-const group = (event: Event): Value => evaluate(workflow.concurrency.group, { contexts: event });
+/** A group as the server fills it in: one expression, or text with expressions inside. */
+const filled = (text: string, event: Event): Value =>
+  text.trim().startsWith("${{") && text.trim().endsWith("}}") && text.indexOf("${{", 3) === -1
+    ? evaluate(text, { contexts: event })
+    : text.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) => String(evaluate(expression, { contexts: event })));
+const group = (event: Event): Value => filled(workflow.concurrency.group, event);
 const cancels = (event: Event): Value =>
   evaluate(String(workflow.concurrency["cancel-in-progress"]), { contexts: event });
 
 // #3296: runs do not wait for each other at the run level, so a run waiting for CI's Check never holds up a newer
-// commit; staging and production each queue below. A newer push to a pull request still replaces its older run.
-test("no dev run waits behind or cancels another run; a pull request's newer push replaces its older run", () => {
+// commit; staging and production each have a group of their own below.
+test("no dev run waits behind or cancels another run", () => {
   for (const event of [push, ciStarted, ciRun("success"), ciRun("failure"), dispatch("refs/heads/dev", true)]) {
     expect([group(event), cancels(event)]).toEqual([`deploy-web-run-${String(event.github["run_id"])}`, false]);
   }
-  expect([group(pullRequest), cancels(pullRequest)]).toEqual(["deploy-web-pr-7", true]);
 });
 
 // #929, #1143: probe-web.ts wants this build's index.html byte for byte, so a second staging deploy before the probe
 // ends fails it, or passes it on the other run's build: one group for every run. The newest wins (#3296): one deploy
-// runs, the newest waits and a newer one replaces it; this group never cancels the running deploy (a pull request's own
-// newer push still cancels that pull request's whole run, through the run-level group tested above). On 12-01 a queue
-// that kept every waiting deploy held 7 behind one that waited for a runner.
+// runs, the newest waits and a newer one replaces it; this group never cancels the running deploy. A labelled pull
+// request's staging job (deploy-web-pr.yml) takes the same lock. On 12-01 a queue that kept every waiting deploy held 7
+// behind one that waited for a runner.
 test("every run deploys and probes staging in one group, where the newest waiting deploy wins and the group cancels none running", () => {
   const { staging } = workflow.jobs;
   if (staging?.concurrency === undefined) throw new Error("deploy-web.yml's staging job has no concurrency group");
   const { concurrency } = staging;
-  const events = [push, pullRequest, dispatch("refs/heads/dev", true), dispatch("refs/heads/dev", false)];
+  const events = [push, dispatch("refs/heads/dev", true), dispatch("refs/heads/dev", false)];
   const groups = events.map((event) => evaluate(concurrency.group, { contexts: event }));
   expect(new Set(groups).size).toBe(1);
+  // A pull request's staging job takes the same lock, never cancels the deploy holding it, and builds outside it.
+  expect(prWorkflow.jobs["staging"]?.concurrency).toEqual({
+    group: staging.concurrency.group,
+    "cancel-in-progress": false,
+  });
+  expect(prWorkflow.jobs["staging"]?.steps.some((step) => step.run?.includes("bun install"))).toBe(false);
+  expect(prWorkflow.jobs["build"]?.concurrency).toBeUndefined();
   expect(groups).not.toContain(group(push));
   expect(concurrency.queue).toBeUndefined();
   for (const event of events) {
@@ -105,7 +116,7 @@ test("every run deploys and probes staging in one group, where the newest waitin
 
 // #3103 / #3296: a push deploys staging; production follows CI's run on that push, from when the run starts.
 test("a dev push deploys staging, and CI's run on a dev push is admitted when it starts or once it completed, Check passed or not", () => {
-  expect(Object.keys(workflow.on).toSorted()).toEqual(["pull_request", "push", "workflow_dispatch", "workflow_run"]);
+  expect(Object.keys(workflow.on).toSorted()).toEqual(["push", "workflow_dispatch", "workflow_run"]);
   expect(workflow.on["push"]).toEqual({ branches: ["dev"] });
   expect(workflow.on["workflow_run"]).toEqual({
     workflows: ["CI"],
@@ -194,9 +205,9 @@ test("production deploys only from dev, from its own build once its Check passed
   expect(deploys(ciStarted, "true")).toBe(true);
   expect(deploys(ciStarted, "true", "false")).toBe(false);
   expect(deploys(ciStarted, "false")).toBe(false);
-  expect(deploys(pullRequest, "true")).toBe(false);
   expect(deploys(dispatch("refs/heads/feature", true), "true")).toBe(false);
-  expect(production.concurrency).toEqual({ group: "deploy-web-production", queue: "max", "cancel-in-progress": false });
+  // #3296: one deploy at a time, the newest waiting one wins (no queue: max), never cancelling a running deploy.
+  expect(production.concurrency).toEqual({ group: "deploy-web-production", "cancel-in-progress": false });
   expect(production.steps.filter((step) => step.run?.includes("probe-web.ts")).map((step) => step.name)).toEqual([
     "Read back production (app.doriterm.com)",
     "Read back production (doriface.omo.dev)",
@@ -418,4 +429,79 @@ test("both sites preview with one card at a URL that changes with the card, so c
   }
   // The GitHub social preview is uploaded from this copy, so the repo and the sites show one card.
   expect(readFileSync(join(ROOT, ".github", "social-preview.png")).equals(card)).toBe(true);
+});
+
+type RunsOnJob = Job & { "runs-on"?: string };
+/** Where one job runs for one event, with the two repository variables that move jobs off hosted runners. */
+const runsOn = (id: string, event: Event, vars: Record<string, Value>): Value => {
+  const value = String((workflow.jobs[id] as RunsOnJob | undefined)?.["runs-on"] ?? "");
+  if (!value.trim().startsWith("${{")) return value;
+  return evaluate(value, { contexts: { ...event, github: { ...event.github, run_id: 9 }, vars } });
+};
+
+// #3296: hosted-runner starvation held production for hours. A dev run's deploy jobs run on the fleet's doriterm-deploy
+// runner and its gate, check and build on E2B, each behind a repository variable that sends them back to ubuntu-latest.
+// A pull request never asks for either (the runner group also admits only this workflow on refs/heads/dev).
+test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, check and build for E2B, each behind its own switch; a pull request never does", () => {
+  const on = { DORITERM_DEPLOY_RUNNER: "on", DORITERM_DEPLOY_E2B: "on" };
+  for (const event of [push, ciStarted, dispatch("refs/heads/dev", true)]) {
+    for (const id of ["staging", "production"]) {
+      // Unset, or any value but 'on', keeps the job on a hosted runner.
+      expect(runsOn(id, event, { DORITERM_DEPLOY_RUNNER: "off" })).toBe("ubuntu-latest");
+      expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, {}) }).toEqual({
+        id,
+        on: ["self-hosted", "doriterm-deploy"],
+        off: "ubuntu-latest",
+      });
+    }
+    for (const id of ["gate", "check", "build"]) {
+      // CI's own E2B switch does not move these jobs (it is on while theirs is unset); theirs set to "off" keeps them hosted.
+      expect(runsOn(id, event, { DORITERM_DEPLOY_E2B: "off", DORITERM_CI_E2B: "on" })).toBe("ubuntu-latest");
+      expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, { DORITERM_CI_E2B: "on" }) }).toEqual({
+        id,
+        on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
+        off: "ubuntu-latest",
+      });
+    }
+  }
+});
+
+// #3296: no pull_request event reaches deploy-web.yml, whose dev jobs may run on the self-hosted deploy runner. A labelled
+// pull request's staging deploy is deploy-web-pr.yml, where every job runs on a hosted runner.
+test("deploy-web.yml has no pull_request trigger, and no job of the pull request workflow can name a self-hosted label", () => {
+  expect(Object.keys(workflow.on)).not.toContain("pull_request");
+  expect(Object.keys(prWorkflow.on)).toEqual(["pull_request"]);
+  for (const [id, job] of Object.entries(prWorkflow.jobs)) {
+    expect({ id, runsOn: (job as RunsOnJob)["runs-on"] }).toEqual({ id, runsOn: "ubuntu-latest" });
+  }
+  expect(readFileSync(join(ROOT, ".github", "workflows", "deploy-web-pr.yml"), "utf8")).not.toMatch(
+    /doriterm-deploy|"e2b"/,
+  );
+  const staging = prWorkflow.jobs["staging"];
+  const stagesPr = (labels: string[], draft = false, repo = "sisyphuslabs/doriterm"): Value =>
+    evaluate(staging?.if ?? "", {
+      contexts: {
+        github: {
+          repository: "sisyphuslabs/doriterm",
+          event: {
+            pull_request: { draft, labels: labels.map((name) => ({ name })), head: { repo: { full_name: repo } } },
+          },
+        },
+      },
+    });
+  expect(stagesPr(["deploy-staging"])).toBe(true);
+  expect(stagesPr([])).toBe(false);
+  expect(stagesPr(["deploy-staging"], true)).toBe(false);
+  expect(stagesPr(["deploy-staging"], false, "someone/fork")).toBe(false);
+  expect(prWorkflow.concurrency).toEqual({
+    group: "deploy-web-pr-${{ github.event.pull_request.number }}",
+    "cancel-in-progress": true,
+  });
+  // The pull request's own wrangler.jsonc is checked to name the staging worker before anything deploys (#816).
+  const steps = staging?.steps.map((step) => step.run ?? "") ?? [];
+  const deploy = steps.indexOf('bunx "$WRANGLER" deploy --env staging');
+  expect(steps[deploy - 1]).toStartWith("bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc staging ");
+  const report = prWorkflow.jobs["staging-report"] as Job & { permissions?: Record<string, string> };
+  expect(report.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"]).toBe("dev");
+  expect((staging as Job & { permissions?: Record<string, string> }).permissions).toEqual({ contents: "read" });
 });

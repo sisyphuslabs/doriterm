@@ -24,6 +24,17 @@ export interface PhoneRoute {
   readonly file?: string;
   /** The space's Changes screen (`&ch=1`, design screen 10): over a space with no terminal or Files open. */
   readonly changes?: true;
+  /**
+   * A pane that shows no terminal (a file, a page, Devices), opened from the space's tab map (`&pt=<tab key>&pp=<pane id>`):
+   * over a space with no terminal, Files or Changes open.
+   */
+  readonly panel?: PanelPlace;
+}
+
+/** A pane of the layout by its tab's key and its own id. */
+export interface PanelPlace {
+  readonly tab: string;
+  readonly pane: string;
 }
 
 export const PHONE_LIST: PhoneRoute = { section: "agents", space: null, terminal: null, sheet: false };
@@ -39,6 +50,8 @@ export const phoneRoute = (search: {
   readonly fd?: unknown;
   readonly f?: unknown;
   readonly ch?: unknown;
+  readonly pt?: unknown;
+  readonly pp?: unknown;
 }): PhoneRoute => {
   const terminal = param(search.t);
   const space = param(search.s);
@@ -53,6 +66,9 @@ export const phoneRoute = (search: {
   const folder = param(search.fd);
   if (space !== null && terminal === null && folder === null && String(search.ch) === "1")
     return { ...route, changes: true };
+  const [tab, pane] = [param(search.pt), param(search.pp)];
+  if (space !== null && terminal === null && folder === null && tab !== null && pane !== null)
+    return { ...route, panel: { tab, pane } };
   if (space === null || terminal !== null || folder === null || !folder.startsWith("/")) return route;
   const file = param(search.f);
   return file === null ? { ...route, folder } : { ...route, folder, file };
@@ -72,6 +88,9 @@ export function phoneHref(route: PhoneRoute): string {
     ...(route.changes === true && route.space !== null && route.terminal === null && route.folder === undefined
       ? ["ch=1"]
       : []),
+    ...(route.panel === undefined || route.space === null || route.terminal !== null || route.folder !== undefined
+      ? []
+      : [`pt=${encodeURIComponent(route.panel.tab)}`, `pp=${encodeURIComponent(route.panel.pane)}`]),
     ...(route.terminal === null ? [] : [`t=${encodeURIComponent(route.terminal)}`]),
     ...(route.sheet && route.terminal !== null ? ["sheet=switch"] : []),
   ];
@@ -85,6 +104,11 @@ export function phoneHref(route: PhoneRoute): string {
  */
 export function phoneParent(route: PhoneRoute): PhoneRoute {
   if (route.sheet) return { ...route, sheet: false };
+  // A pane opened from the space closes to the space.
+  if (route.panel !== undefined) {
+    const { panel: _open, ...space } = route;
+    return space;
+  }
   // A space's Changes closes to the space.
   if (route.changes === true) {
     const { changes: _open, ...space } = route;

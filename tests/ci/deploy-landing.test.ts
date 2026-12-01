@@ -75,7 +75,16 @@ test("the page frames the mockup at its folder index, which the host serves with
     expect(assets.html_handling).toBe("auto-trailing-slash");
   const page = readFileSync(join(ROOT, "apps", "landing", "index.html"), "utf8");
   const sources = [...page.matchAll(/data-src="([^"]+)"/g)].map((match) => match[1]);
-  expect(sources).toEqual(["/mockup/?view=desktop", "/mockup/?view=phone"]);
+  expect(sources).toEqual([
+    "/mockup/?view=desktop",
+    "/mockup/?view=phone",
+    "/mockup/?view=workspace",
+    "/mockup/?view=browser",
+    "/mockup/?view=files",
+    "/mockup/?view=phone-agents",
+    "/mockup/?view=agents",
+    "/mockup/?view=devices",
+  ]);
   expect(readFileSync(join(ROOT, "apps", "landing", "mockup", "index.html"), "utf8")).toContain("/src/mockup/main.tsx");
   const probe = readFileSync(join(ROOT, ".github", "scripts", "probe-landing.ts"), "utf8");
   expect(probe).toContain('path: "/mockup/"');
@@ -87,4 +96,16 @@ test("a labelled PR deploys staging only when it touches the landing, and a manu
   const staging = workflow.jobs["staging"]?.if ?? "";
   expect(staging).toContain("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'");
   expect(staging).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+});
+
+// #3338's mockups draw code with Pierre's highlighter, which compiles WebAssembly: the page's CSP allows that and no
+// other eval, as the app's own does (deploy-web.test.ts).
+test("the landing's CSP lets the mockups compile WebAssembly and nothing else evaluate code", () => {
+  const headers = readFileSync(join(ROOT, "apps", "landing", "public", "_headers"), "utf8");
+  const csp = headers.match(/Content-Security-Policy: (.+)/)?.[1] ?? "";
+  const scripts = csp
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith("script-src"));
+  expect(scripts).toBe("script-src 'self' 'wasm-unsafe-eval'");
 });

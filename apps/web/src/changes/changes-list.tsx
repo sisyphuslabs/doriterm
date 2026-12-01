@@ -183,7 +183,7 @@ export function ChangesList(props: {
       >
         <span>
           {phone
-            ? `${where(changes).split(" \u00b7 ")[0]} \u00b7 ${filesLabel(changes.files.length)}${changes.ahead > 0 ? ` \u00b7 ${changes.ahead} ahead` : ""}`
+            ? `${changes.branch} \u00b7 ${filesLabel(changes.files.length)}${changes.ahead > 0 ? ` \u00b7 ${changes.ahead} ahead` : ""}${changes.behind > 0 ? ` \u00b7 ${changes.behind} behind` : ""}`
             : where(changes)}
         </span>
         {phone ? null : <span className="tabular-nums">{filesLabel(changes.files.length)}</span>}

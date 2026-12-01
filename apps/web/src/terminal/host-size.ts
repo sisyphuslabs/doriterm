@@ -113,6 +113,10 @@ export class HostSize {
   ): void {
     this.#background = answer.reattach === "background" && !this.#watching;
     this.#unsent = null;
+    // The attach that went may be the one sent ahead with the terminal's run, at the last size any view had (#3312): that
+    // is the size this view gave the core, not the box asks() fitted, which was never sent. Kept as the box, a fresh
+    // terminal's answer read as another viewer's and held the phone at a stale grid, blank rows over its keys.
+    this.#given = [answer.asked];
     this.ptySized(stream, view, answer.size);
     if (answer.reattach === "in use") this.focus(stream, true);
     if (view.cols !== answer.asked.cols || view.rows !== answer.asked.rows) this.resize(stream, view.cols, view.rows);

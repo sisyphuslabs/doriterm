@@ -1,7 +1,6 @@
-import { Badge, Button, SegmentedControl } from "@doriface/ui";
-import { Plus } from "lucide-react";
+import { Badge, SegmentedControl } from "@doriface/ui";
 import { use, useMemo, useState } from "react";
-import { CHIP, Row, Section } from "./hub-rows.tsx";
+import { CHIP, HubHeader, Row, Section } from "./hub-rows.tsx";
 import { PairedSection } from "./paired-section.tsx";
 import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-devices.tsx";
 import { guardedLocalStorage } from "../storage/guarded.ts";
@@ -22,7 +21,8 @@ type HubView = "map" | "list";
 
 const VIEW_KEY = "doriterm.devices.view";
 
-const VIEWS = [
+/** The hub's two ways to list devices. */
+export const HUB_VIEWS = [
   { value: "map", label: "Map" },
   { value: "list", label: "List" },
 ] as const;
@@ -74,25 +74,15 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
       className="@container/hub flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-card"
       data-slot="devices-hub"
     >
-      <div className="flex w-full flex-col gap-6 px-4 py-8 @xl/hub:px-8 @4xl/hub:px-10">
-        <header className="flex flex-col gap-4 @xl/hub:flex-row @xl/hub:items-end @xl/hub:justify-between">
-          <div className="flex min-w-0 flex-col gap-1">
-            {heading ? <h1 className="text-2xl font-semibold text-foreground">Devices</h1> : null}
-            <p className="text-prose text-muted-foreground [text-wrap:pretty]">
-              Machines whose terminals this window can show, and phones paired to it.
-            </p>
-          </div>
-          <div className="flex shrink-0 gap-2">
-            <Button onClick={() => machines.openConnect("phone")}>Pair a phone</Button>
-            <Button variant="primary" onClick={() => machines.openConnect("computer")}>
-              <Plus aria-hidden />
-              Add machine
-            </Button>
-          </div>
-        </header>
+      <div className="flex w-full flex-col gap-6 px-4 py-8 @xl/hub:px-8">
+        <HubHeader
+          heading={heading}
+          onPair={() => machines.openConnect("phone")}
+          onAdd={() => machines.openConnect("computer")}
+        />
         <SegmentedControl
           label="Show devices as"
-          options={VIEWS}
+          options={HUB_VIEWS}
           value={view}
           onValueChange={setView}
           className="self-start"

@@ -13,17 +13,13 @@ import { closesTab, type TerminalEnd } from "../terminal/terminal-end.ts";
 import { CloseTabDialog } from "./close-tab-dialog.tsx";
 import { stillClosing } from "./close-set.ts";
 import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dialog.tsx";
-import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { useShareFocusedPanel } from "./focused-panel.ts";
-import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
-import { BROWSER_MOD } from "../browser/browser-kind.ts";
-import { viaOf } from "../browser/browser-route.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
 import { AgentFocusNotice } from "./agent-focus-notice.tsx";
 import { DesktopShell } from "./desktop-shell.tsx";
-import { Palette } from "./palette.tsx";
+import { Palette, type PaletteMode } from "./palette.tsx";
 import { fileRootOf } from "./palette-files.ts";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
 import { SessionDialogs } from "./session-dialogs.tsx";
@@ -32,6 +28,7 @@ import { SpaceRename } from "./space-rename-dialog.tsx";
 import { availableActions } from "./shell-actions.ts";
 import { someoneElseNeedsYou } from "./attention.ts";
 import { PhoneShell } from "./phone-shell.tsx";
+import { usePanelActions } from "./use-pane-actions.ts";
 import { phoneSpaces } from "./phone-space-rows.ts";
 import type { SessionVerb } from "./use-app-actions.ts";
 import { useMachineRuns } from "./use-machine-runs.ts";
@@ -72,6 +69,7 @@ const TERMINAL_NOTES = [historyGaps, unsentInput];
 import { useResumeEnds } from "./resume-ends.ts";
 import { useSteady } from "./steady.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
+import { useOpenPanes } from "./use-open-panes.ts";
 import { useNoticeOpen } from "../push/notice-open.ts";
 import { usePushPresence } from "../push/use-push-presence.ts";
 import { PromptAnswerBanner } from "../push/prompt-answer-banner.tsx";
@@ -183,6 +181,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // (#2455).
   const newDisabled = (layout.active?.readOnly ?? null) !== null;
   const phone = usePhoneRoute(narrow, ids);
+  const panelActions = usePanelActions(layout);
   const { open: phoneOpen, show: showOnPhone } = phone;
   const phoneTab = phoneOpen === null ? null : findTerminal(layout.tabs, phoneOpen);
   const phonePanes = phoneTab?.tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])) ?? [];
@@ -190,7 +189,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);
   // A pane is asked about only on what hc said: a machine held connected through a redial may have no terminals listed.
   useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, machineReads, dropDead);
-  const [palette, setPalette] = useState(false);
+  const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
   const [spaceClosing, setSpaceClosing] = useState<string | null>(null);
@@ -198,7 +197,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [connectTab, setConnectTab] = useState<ConnectDeviceTab>("phone");
   useActionHandler("app", (action) => {
     if (action !== "app.palette") return false;
-    setPalette((shown) => !shown);
+    setPalette((shown) => (shown === null ? "all" : null));
     return true;
   });
   const { openTerminal: openInLayout } = layout;
@@ -347,7 +346,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // What this screen reads for attention: a finish it has looked at reads idle here, and only here (#611).
   const sessions = useAttention(terminals, layout, narrow ? phoneOpen : null);
   const spaces = useSteady(useMemo(() => layoutSpaces(layouts, sessions, gitOf), [layouts, sessions, gitOf]));
-  const onPalette = (): void => setPalette(true);
+  const onPalette = (): void => setPalette("all");
   const onSession: SessionVerb = (verb) => {
     const space = inView === null ? undefined : spaceOfAddress(spaces, inView);
     if (inView === null || (verb === "rename-space" && space === undefined)) return false;
@@ -375,24 +374,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     setConnectTab(tab);
     setAdding(true);
   }, []);
-  const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
-  const openUrl = useStableCallback((url: string, on: string | null) => {
-    const via = viaOf(url, on);
-    void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via });
-  });
-  const openFile = useStableCallback(
-    (path: string, on: string | null, line?: number) =>
-      void layout.openPanel(
-        VIEWER_MODS[viewerKind(path)],
-        fileName(path),
-        {
-          path,
-          ...(on === null ? {} : { on }),
-          ...(line === undefined ? {} : { scroll: { line } }),
-        },
-        { beside: true },
-      ),
-  );
+  const { openDevices, openUrl, openFile, openFileTab, openDiffTab } = useOpenPanes(layout);
   const terminalsLoaded = fed.loaded;
   const terminalsError = fed.loaded ? null : fed.error;
   const retryTerminals = fed.retry;
@@ -601,6 +583,10 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             onFile={openOnPhone}
                             recent={phoneRecent}
                             changes={phone.changes}
+                            panel={phone.panel}
+                            onOpenPanel={phone.showPanel}
+                            layout={layout}
+                            panelActions={panelActions}
                             onSpaceTab={phone.showSpaceTab}
                             onSplit={splitBelow}
                             changesView={phoneInspectorView({
@@ -634,6 +620,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             closeWaiting={holding}
                             onEnd={onEnd}
                             onPalette={onPalette}
+                            // Asked from the palette's own Open file row, the palette closes as that row runs: files mode follows it.
+                            onQuickOpen={(mode) => queueMicrotask(() => setPalette(mode))}
                             onSession={onSession}
                           />
                         )}
@@ -715,14 +703,17 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                     onKept={kept}
                   />
                 )}
-                {palette ? (
+                {palette !== null ? (
                   <Palette
+                    key={palette}
+                    mode={palette}
                     terminals={sessions}
                     spaces={spaces}
                     host={connection.hello.core.name}
                     connection={connection}
                     fileRoot={fileRootOf(spaces, layout.active?.spaceKey)}
-                    onOpenFile={openFile}
+                    onOpenFile={openFileTab}
+                    onOpenDiff={openDiffTab}
                     route={connectionStore.settings.mode === "relay" ? "relay" : "loopback"}
                     actions={availableActions(
                       narrow ? "phone" : "desktop",
@@ -736,7 +727,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                       desktopBrowser() !== null,
                     )}
                     onOpenTerminal={opened}
-                    onClose={() => setPalette(false)}
+                    onClose={() => setPalette(null)}
                   />
                 ) : null}
                 <ShortcutsHelp />

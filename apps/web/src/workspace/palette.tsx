@@ -11,6 +11,7 @@ import { useOverlayActive } from "../keys/use-overlay-active.ts";
 import { choiceOf, paletteCommands, spaceNameOf } from "./palette-commands.ts";
 import { type FileRoot, fileOfRow, filesGroup } from "./palette-files.ts";
 import { useSpaceFiles } from "./use-space-files.ts";
+import { changeOfRow, changesGroup, useSpaceChanges } from "./palette-changes.ts";
 import type { ListedSpace } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import type { ShellAction } from "./shell-actions.ts";
@@ -18,13 +19,19 @@ import { jumpCommands } from "./palette-jumps.ts";
 import { useSpaceSelection } from "./space-selection.ts";
 import { useOverlayFocus } from "./use-overlay-focus.ts";
 
+/** What the palette lists: everything, or only the space's files (+ File, Open file), or its changed files (+ Diff). */
+export type PaletteMode = "all" | "files" | "changes";
+
 export interface PaletteProps {
+  readonly mode?: PaletteMode;
   readonly terminals: readonly Terminal[];
   readonly host: string;
   readonly connection: HcConnection;
   /** The active space's folder and machine, whose files the Files group lists; null when no space is in view. */
   readonly fileRoot: FileRoot | null;
   readonly onOpenFile: (path: string, on: string | null) => void;
+  /** Opens one changed file's diff, by its path from the space's folder. */
+  readonly onOpenDiff: (folder: string, path: string, on: string | null) => void;
   readonly route: string;
   readonly actions: readonly ShellAction[];
   /** The spaces as the sidebar lists them, to name an agent's space the same way. */
@@ -38,11 +45,13 @@ export interface PaletteProps {
 const QUIET_GROUPS: readonly string[] = ["Files"];
 
 export function Palette({
+  mode = "all",
   terminals: listed,
   host,
   connection,
   fileRoot,
   onOpenFile,
+  onOpenDiff,
   route,
   actions,
   spaces,
@@ -56,7 +65,11 @@ export function Palette({
   const overrides = useOverrides();
   const files = useSpaceFiles(connection, fileRoot);
   const fileRows = useMemo(() => filesGroup(fileRoot, files), [fileRoot, files]);
+  const changes = useSpaceChanges(connection, fileRoot, mode === "changes");
+  const changeRows = useMemo(() => changesGroup(changes), [changes]);
   const commands = useMemo(() => {
+    if (mode === "files") return fileRows;
+    if (mode === "changes") return changeRows;
     const platform = currentPlatform();
     return paletteCommands({
       terminals,
@@ -69,10 +82,16 @@ export function Palette({
       spaceOf: spaceNameOf(spaces),
       jumps: jumpCommands(spaces),
     });
-  }, [terminals, host, fileRows, route, actions, spaces, overrides]);
+  }, [mode, terminals, host, fileRows, changeRows, route, actions, spaces, overrides]);
   const frame = useRef<HTMLDivElement>(null);
   useOverlayFocus(frame, '[role="combobox"]');
   const run = (id: string): void => {
+    const changed = changeOfRow(id);
+    if (changed !== null && fileRoot !== null) {
+      onClose();
+      onOpenDiff(fileRoot.dir, changed, fileRoot.machine ?? null);
+      return;
+    }
     const file = fileOfRow(id);
     if (file !== null && fileRoot !== null) {
       onClose();
@@ -102,7 +121,13 @@ export function Palette({
         }}
         className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[calc(var(--safe-top)+0.75rem)] md:pt-[12vh] [&>*]:pointer-events-auto"
       >
-        <CommandPalette commands={commands} quietGroups={QUIET_GROUPS} onRun={run} onCancel={onClose} />
+        <CommandPalette
+          commands={commands}
+          quietGroups={mode === "all" ? QUIET_GROUPS : []}
+          {...(mode === "all" ? {} : { placeholder: mode === "files" ? "Open a file" : "Open a changed file's diff" })}
+          onRun={run}
+          onCancel={onClose}
+        />
       </div>
     </>
   ) : null;

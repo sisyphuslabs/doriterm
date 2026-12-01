@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { type Axis, docSpaces, type Node, nodeAt, pathTo, resizeAt } from "@doriface/protocol/layout";
+import { type Axis, type Node, nodeAt, pathTo, resizeAt } from "@doriface/protocol/layout";
 import { dropPreview } from "../layout/drop-zone.ts";
 import { arrangeOnHinge, hingeIn, useViewportSegments } from "../layout/hinge.ts";
 import { stackRows } from "../layout/portrait.ts";
@@ -13,14 +13,14 @@ import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
 import type { Session } from "./model.ts";
 import type { PaneSends } from "./pane-sends.ts";
-import { placeWords } from "../sessions/place-words.ts";
-import { type PaneActions, PlacedPane } from "./pane-slot.tsx";
+import { PlacedPane } from "./pane-slot.tsx";
+import { usePaneActions } from "./use-pane-actions.ts";
 import { PaneDivider } from "./pane-divider.tsx";
 import { linePosition } from "./line-position.ts";
 import { arriveFrom } from "./tab-arrive-from.ts";
 import { landsAfter } from "./terminal-drop.ts";
 import { targetIn, usePaneDrag } from "./use-pane-drag.ts";
-import { useTabStripDrop, useTerminalDrag, useTerminalDropSurface } from "./terminal-drag.tsx";
+import { draggedTab, useTabStripDrop, useTerminalDrag, useTerminalDropSurface } from "./terminal-drag.tsx";
 import type { Layout, PaneTarget } from "./use-layout.ts";
 
 /** Space between panes, px: the gap shows the canvas, so panes read as separate cards. */
@@ -111,46 +111,11 @@ function grantIn(layout: Layout, tab: LayoutTab, pane: LayoutPane): PaneGrant | 
   return grant === null ? null : { driver: grant.terminal, key: grant.key, answeredBy: grant.endpoint?.app ?? null };
 }
 
-/** One set of pane callbacks for the life of the panes, each calling the latest props: a new one would render every pane. */
-function usePaneActions(props: SplitPanesProps): PaneActions {
-  const latest = useRef(props);
-  latest.current = props;
-  const [actions] = useState<PaneActions>(() => ({
-    focus: (tab, pane) => latest.current.layout.focusPane(tab, pane),
-    split: (axis, tab, pane) => latest.current.onSplit(axis, { tab, pane }),
-    zoom: (tab, pane) => {
-      latest.current.layout.focusPane(tab, pane);
-      latest.current.layout.toggleZoom();
-    },
-    close: (address) => latest.current.onClose(address),
-    closePanel: (tab, pane) => void latest.current.layout.closePanel(tab, pane),
-    setPanelProps: (tab, pane, panel) => void latest.current.layout.setPanelProps(tab, pane, panel),
-    show: (address) => void latest.current.layout.openTerminal(address),
-    spaceOf: (address) => {
-      const { layout } = latest.current;
-      const tab = layout.tabs.find((each) => each.panes.some((pane) => pane.address === address));
-      const doc = tab === undefined ? null : (layout.layoutOf(tab.machine)?.doc ?? null);
-      return doc === null || tab === undefined
-        ? undefined
-        : docSpaces(doc).find((space) => space.id === tab.space)?.name;
-    },
-    placeOf: (address) => {
-      const machine = address.includes("/") ? address.slice(0, address.indexOf("/")) : null;
-      const doc = latest.current.layout.layoutOf(machine)?.doc ?? null;
-      return doc === null ? undefined : placeWords(doc, address.slice(address.indexOf("/") + 1));
-    },
-    editLayout: (machine, edit) => {
-      const layout = latest.current.layout.layoutOf(machine ?? null);
-      if (layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
-      return layout.edit((doc) => (doc === null ? null : edit(doc)));
-    },
-    openPanel: (mod, name, panel, options) => latest.current.layout.openPanel(mod, name, panel, options),
-    answerGrant: (tab, pane, key, endpoint) => void latest.current.layout.answerGrant(tab, pane, key, endpoint),
-    takeBack: (tab, pane) => void latest.current.layout.takeBack(tab, pane),
-    end: (address, end) => latest.current.onEnd(address, end),
-    ended: (address, pid) => latest.current.onEnded(address, pid),
-  }));
-  return actions;
+/** The agent driving a pane, as its machine's `doriterm.ui` holds it (dt.panels.hold, a browser grant); null for none. */
+function driverIn(layout: Layout, tab: LayoutTab, pane: LayoutPane): string | null {
+  if (tab.transient) return null;
+  const holder = layout.layoutOf(tab.machine)?.ui?.holds[paneAddress("local", tab.id, pane.id)];
+  return holder?.kind === "agent" ? holder.terminal : null;
 }
 
 export function SplitPanes(props: SplitPanesProps) {
@@ -201,8 +166,11 @@ export function SplitPanes(props: SplitPanesProps) {
   useTerminalDropSurface({
     targetAt: (address, x, y) => {
       const tab = layout.active;
-      if (tab === null || layout.zoomed !== null || !layout.takesTerminal(address, tab.key)) return null;
-      const own = tab.panes.find((pane) => pane.address === address)?.id ?? "";
+      const whole = draggedTab(address);
+      const takes =
+        whole === null ? layout.takesTerminal(address, tab?.key ?? "") : layout.takesTab(whole, tab?.key ?? "");
+      if (tab === null || layout.zoomed !== null || !takes) return null;
+      const own = whole === null ? (tab.panes.find((pane) => pane.address === address)?.id ?? "") : "";
       const target = targetIn(ref.current, laidOut.current.get(tab.key), own, x, y);
       return target === null ? null : { tab: tab.key, ...target };
     },
@@ -266,6 +234,7 @@ export function SplitPanes(props: SplitPanesProps) {
                     dock={selected && layout.focused?.id === pane.id ? dock : null}
                     onGrab={movable ? grab(tab.key, pane.id) : undefined}
                     grant={grantIn(layout, tab, pane)}
+                    driver={driverIn(layout, tab, pane)}
                   />
                 );
               })}
@@ -297,7 +266,7 @@ export function SplitPanes(props: SplitPanesProps) {
                   ))
                 : null}
               {drag?.tab === tab.key || (selected && fromList !== null) ? (
-                <div aria-hidden className="absolute inset-0 z-10 cursor-grabbing" />
+                <div aria-hidden data-pane-dragging className="absolute inset-0 z-10 cursor-grabbing" />
               ) : null}
               {dropping !== null && dropOn !== undefined ? (
                 <div

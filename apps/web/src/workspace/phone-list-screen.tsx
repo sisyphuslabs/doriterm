@@ -2,7 +2,6 @@ import type { HcConnection } from "@doriface/client";
 import { Button, IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
 import { History, Monitor, Plus } from "lucide-react";
 import { connectionStore } from "../connection/store.ts";
-import { DevicesHub } from "../devices/devices-hub.tsx";
 import { NEW_TAB } from "../keys/actions.ts";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { AgentLists, PhoneSpaceLists } from "./agent-lists.tsx";
@@ -19,16 +18,10 @@ import { RovingLists } from "./roving-lists.tsx";
 import type { MachineIds } from "./tab-keys.ts";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { restorable } from "../sessions/restorable.ts";
-import { SessionsPanel, type SessionsHost } from "../sessions/sessions-panel.tsx";
-import { holdTyping } from "./pending-typing.ts";
 import { useMachinesContext } from "./use-machines.ts";
 
-const PHONE_TITLE: Readonly<Record<PhoneSection, string>> = {
-  agents: "Agents",
-  spaces: "Spaces",
-  devices: "Devices",
-  sessions: "Sessions",
-};
+/** The lists this screen draws; Devices and Sessions are panes, drawn in the phone's pane frame (phone-pane-screen.tsx). */
+const PHONE_TITLE: Readonly<Partial<Record<PhoneSection, string>>> = { agents: "Agents", spaces: "Spaces" };
 
 export interface PhoneListScreenProps {
   readonly connection: HcConnection;
@@ -45,7 +38,7 @@ export interface PhoneListScreenProps {
   readonly onQuery: (query: string) => void;
 }
 
-/** The phone's first screen: the list its bottom tab bar picks (Agents, Spaces or Devices), under its header. */
+/** The phone's first screen: the list its bottom tab bar picks (Agents or Spaces), under its header. */
 export function PhoneListScreen(props: PhoneListScreenProps) {
   const { connection, terminals, ids, section, onSection, onOpen, onNew, onPalette, query, onQuery } = props;
   const machines = useMachinesContext();
@@ -59,14 +52,6 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
   const listViewport = useKeptScroll(section, machines.terminalsLoaded);
   // The restart badge in the header leads to Sessions; it shows only when a restart left something to restore.
   const restorableCount = restorable(terminals).length;
-  const phoneHost: SessionsHost = {
-    show: onOpen,
-    spaceOf: () => undefined,
-    placeOf: () => undefined,
-    // The phone keeps no panes of its own: a restored terminal opens as the phone opens any terminal.
-    editLayout: () => Promise.resolve(false),
-    typeWhenShown: holdTyping,
-  };
   return (
     <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
       <header
@@ -94,43 +79,31 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
       <ConnectionLine />
       {/* The page's one main landmark: the list, under the header (#1378). */}
       <main className="flex min-h-0 flex-1 flex-col">
-        {section === "devices" ? (
-          <DevicesHub heading={false} />
-        ) : section === "sessions" ? (
-          <ScrollArea slot="sessions-list" className="flex-1">
-            <SessionsPanel connection={connection} host={phoneHost} heading={false} />
-          </ScrollArea>
-        ) : (
-          <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
-            <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
-            {section === "spaces" ? (
-              <RovingLists>
-                <PhoneSpaceLists onOpen={onOpen} />
-              </RovingLists>
-            ) : machines.terminalsLoaded ? (
-              <>
-                {/* The jump field is always at the top (P1) and searches the list in place; the palette is at its end. */}
-                <PhoneJumpField query={query} onQuery={onQuery} onPalette={onPalette} />
-                {empty ? (
-                  <PhoneEmpty
-                    host={connection.hello.core.name}
-                    onNew={onNew}
-                    onConnect={() => machines.openConnect()}
-                  />
-                ) : null}
-                {empty && onlyThisMachine(machines.entries) ? null : (
-                  <RovingLists>
-                    <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} query={query} />
-                  </RovingLists>
-                )}
-              </>
-            ) : machines.terminalsError !== null ? (
-              <TerminalsLoadError cause={machines.terminalsError} onRetry={machines.retryTerminals} />
-            ) : (
-              <PhoneListLoading />
-            )}
-          </ScrollArea>
-        )}
+        <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
+          <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
+          {section === "spaces" ? (
+            <RovingLists>
+              <PhoneSpaceLists onOpen={onOpen} />
+            </RovingLists>
+          ) : machines.terminalsLoaded ? (
+            <>
+              {/* The jump field is always at the top (P1) and searches the list in place; the palette is at its end. */}
+              <PhoneJumpField query={query} onQuery={onQuery} onPalette={onPalette} />
+              {empty ? (
+                <PhoneEmpty host={connection.hello.core.name} onNew={onNew} onConnect={() => machines.openConnect()} />
+              ) : null}
+              {empty && onlyThisMachine(machines.entries) ? null : (
+                <RovingLists>
+                  <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} query={query} />
+                </RovingLists>
+              )}
+            </>
+          ) : machines.terminalsError !== null ? (
+            <TerminalsLoadError cause={machines.terminalsError} onRetry={machines.retryTerminals} />
+          ) : (
+            <PhoneListLoading />
+          )}
+        </ScrollArea>
       </main>
       {/*
         The machines' list carries how this device reaches them: the core, the path (Relay or Direct) and a reconnect in

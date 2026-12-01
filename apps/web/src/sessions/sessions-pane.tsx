@@ -11,6 +11,7 @@ export interface SessionsPaneProps {
   readonly now: number;
   readonly onRestore: (addresses: readonly string[]) => void;
   readonly onDismiss: (addresses: readonly string[]) => void;
+  /** Opens a running terminal as a pane to look at; a stopped one has nothing running to open. */
   readonly onPeek?: (address: string) => void;
   readonly running?: readonly Running[];
   readonly onShow?: (address: string) => void;
@@ -22,8 +23,7 @@ function RestorableRow({
   row,
   now,
   onRestore,
-  onPeek,
-}: { readonly row: Restorable } & Omit<SessionsPaneProps, "rows" | "onDismiss">) {
+}: { readonly row: Restorable } & Pick<SessionsPaneProps, "now" | "onRestore">) {
   const full = stripControls(row.command.join(" "));
   return (
     <li className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2 last:border-b-0 md:flex-nowrap">
@@ -44,11 +44,6 @@ function RestorableRow({
         {row.endedMs === null ? "" : restartedAgo(row.endedMs, now)}
       </span>
       <div className="ml-auto flex items-center gap-2">
-        {onPeek === undefined ? null : (
-          <Button variant="ghost" size="sm" className="coarse:h-11" onClick={() => onPeek(row.address)}>
-            Peek
-          </Button>
-        )}
         <Button
           variant="secondary"
           size="sm"
@@ -154,13 +149,7 @@ export function SessionsPane({
         </p>
         <ul className="rounded-lg border border-border bg-card">
           {rows.map((row) => (
-            <RestorableRow
-              key={row.address}
-              row={row}
-              now={now}
-              onRestore={onRestore}
-              {...(onPeek === undefined ? {} : { onPeek })}
-            />
+            <RestorableRow key={row.address} row={row} now={now} onRestore={onRestore} />
           ))}
         </ul>
         <div className="flex gap-2 pt-2">

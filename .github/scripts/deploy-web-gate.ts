@@ -3,7 +3,7 @@
  * What one Deploy web run (deploy-web.yml) deploys.
  *
  * `bun deploy-web-gate.ts` (the gate job, and again in the production job under the production lock) decides what the
- * run deploys: staging, production, or nothing. Every dev push and every labelled pull request deploys staging. A CI
+ * run deploys: staging, production, or nothing. Every dev push deploys staging (a labelled pull request's staging is deploy-web-pr.yml). A CI
  * run on a dev push (workflow_run, when it starts and when it completes) and a manual production run are production
  * candidates; a CI run deploys no staging, so production never waits behind other commits' staging deploys (#3296). Production never moves backwards: /build.json names the commit production serves (its sha, emitted by
  * apps/web/vite.config.ts), and a commit that does not descend from it is skipped, so CI runs that start or finish out
@@ -20,7 +20,7 @@
  * deploy jobs are skipped, so a commit that is not ready never shows as a red run. A failed deploy, probe or readback
  * stays red, and so does a manual run started on another branch.
  *
- * Env: EVENT (push, workflow_run, workflow_dispatch or pull_request), REF, HEAD_SHA, PRODUCTION and SMOKE_FAIL (the
+ * Env: EVENT (push, workflow_run or workflow_dispatch), REF, HEAD_SHA, PRODUCTION and SMOKE_FAIL (the
  * manual inputs), GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
  */
 import { appendFileSync } from "node:fs";
@@ -38,7 +38,7 @@ export const WEB_INPUTS = [
 
 const PRODUCTION_ORIGIN = "https://app.doriterm.com";
 
-export type Event = "push" | "workflow_run" | "workflow_dispatch" | "pull_request";
+export type Event = "push" | "workflow_run" | "workflow_dispatch";
 
 export interface Facts {
   readonly event: Event;
@@ -57,7 +57,7 @@ export interface Facts {
 }
 
 /**
- * staging: this run deploys staging (a dev push, a labelled pull request, a manual run). production: a production
+ * staging: this run deploys staging (a dev push, a manual run). production: a production
  * candidate, which deploys once CI's Check job passed on head (the check job), never waiting for staging (#3296).
  */
 export type Decision =
@@ -91,13 +91,6 @@ const withStaging = (decision: Decision): Decision =>
 
 export function decide(facts: Facts): Decision {
   switch (facts.event) {
-    case "pull_request":
-      return {
-        kind: "deploy",
-        staging: true,
-        production: false,
-        reason: "a labelled pull request deploys staging only",
-      };
     case "push":
       return { kind: "deploy", staging: true, production: false, reason: "every dev push deploys staging" };
     case "workflow_dispatch":
@@ -123,10 +116,10 @@ export function decide(facts: Facts): Decision {
 
 /**
  * Whether a staging deploy of head goes ahead under the staging lock: a dev run never puts a commit on staging that is
- * older than what staging serves (runs reach the lock out of order). A labelled pull request always does.
+ * older than what staging serves (runs reach the lock out of order).
  */
-export function stagingFresh(event: Event, head: string, live: string | null, headIsOlder: boolean): boolean {
-  return event === "pull_request" || live === null || live === head || !headIsOlder;
+export function stagingFresh(head: string, live: string | null, headIsOlder: boolean): boolean {
+  return live === null || live === head || !headIsOlder;
 }
 
 const parseEvent = (value: string): Event => {
@@ -134,7 +127,6 @@ const parseEvent = (value: string): Event => {
     case "push":
     case "workflow_run":
     case "workflow_dispatch":
-    case "pull_request":
       return value;
     default:
       throw new Error(`deploy-web-gate.ts: unexpected EVENT ${JSON.stringify(value)}`);
@@ -224,13 +216,12 @@ export const summary = (rows: readonly (readonly [string, string])[], title: str
   );
 
 async function fresh(): Promise<void> {
-  const event = parseEvent(env("EVENT"));
   const head = env("HEAD_SHA");
-  const live = event === "pull_request" ? null : await liveCommit(realIo, env("ORIGIN"));
+  const live = await liveCommit(realIo, env("ORIGIN"));
   // Staging may serve a labelled pull request's merge commit, which dev's history does not hold: a dev commit replaces it.
   const known = live !== null && (await Bun.$`git cat-file -e ${live}^{commit}`.nothrow().quiet()).exitCode === 0;
   const older = known && live !== head && (await isAncestor(head, live));
-  const deploy = stagingFresh(event, head, live, older);
+  const deploy = stagingFresh(head, live, older);
   output({ deploy });
   if (!deploy) console.log(`::notice title=Deploy web staging::staging already serves ${live}, newer than ${head}`);
 }
