@@ -226,6 +226,10 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         await window.reload();
         await window.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 60_000 });
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a", "/b"]);
+        // A reload closes the page views (main.ts); each comes back and names its pane by its page's title once its page
+        // has loaded, which a slow runner takes seconds for: the order is read once both panes are named again.
+        await expect(frameOf(window, "Page A")).toBeVisible({ timeout: 30_000 });
+        await expect(frameOf(window, "Page B")).toBeVisible({ timeout: 30_000 });
         await expect.poll(async () => (await boxOf(window, "Page A")).x > (await boxOf(window, "Page B")).x).toBe(true);
       });
 
