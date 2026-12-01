@@ -23,13 +23,17 @@ async function homeInset(page: Page, px: number): Promise<void> {
   }, px);
 }
 
+/** DESIGN.md's pane gutter, between the phone terminal and its header and the screen's edges. */
+const GUTTER = 8;
+
 const rows = async (page: Page): Promise<number> =>
   Number((await gridSize(page.locator("[data-terminal]"))).split(" ")[0]);
 
 /**
  * With the keyboard down, a phone terminal's bottom is its keys row on the home inset, as in the Herdr app: no tabs strip
  * under it and no row of its own for a round button (#2879). The terminal takes everything from the header down to the
- * keys, and its grid fills it; how many rows that is follows the platform's font (on a Mac 390x844 went from 37 to 41
+ * keys, inside the 8 px pane gutter under the header and at its edges (Q's photo: text sat on the header and the
+ * screen's edge), and its grid fills it; how many rows that is follows the platform's font (on a Mac 390x844 went from 37 to 41
  * rows and 844x390 from 11 to 15).
  */
 for (const { name, width, height, inset } of [
@@ -54,7 +58,9 @@ for (const { name, width, height, inset } of [
         laidOutBox(keysBar(page)),
       ]);
       expect(Math.abs(bar.y + bar.height - (height - inset))).toBeLessThanOrEqual(1);
-      expect(Math.abs(screen.y - (header.y + header.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs(screen.y - (header.y + header.height) - GUTTER)).toBeLessThanOrEqual(1);
+      expect(Math.abs(screen.x - GUTTER)).toBeLessThanOrEqual(1);
+      expect(Math.abs(screen.x + screen.width - (width - GUTTER))).toBeLessThanOrEqual(1);
       expect(Math.abs(screen.y + screen.height - bar.y)).toBeLessThanOrEqual(1);
       const row = await laidOutBox(terminal.locator(".term-row:not(.term-scrollback-row)").first());
       expect(screen.height - (await rows(page)) * row.height).toBeLessThan(row.height + 8);
