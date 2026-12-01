@@ -28,9 +28,19 @@ export type InspectorState = {
 
 export const DEFAULT_INSPECTOR: InspectorState = { open: false, tab: "files" };
 
+/** An agent's request that every device showing this machine's window move to a pane (dt.workspace.focus). */
+export type FocusRequest = {
+  /** A pane address, `<machine>/<tab>/<pane>`; its machine is this document's own. */
+  readonly pane: string;
+  /** When it was asked, in ms: a device moves only for a request newer than the last it saw. */
+  readonly at: number;
+  readonly by?: Actor;
+};
+
 export type UiDoc = {
   /** The document as read, every field kept, so a write changes only what it names. */
   readonly raw: JsonObject;
+  readonly focus?: FocusRequest;
   readonly inspector: Readonly<Record<string, InspectorState>>;
   /** Which actor drives a panel, by panel address (the pane header's agent chip). */
   readonly holds: Readonly<Record<string, Actor>>;
@@ -73,7 +83,18 @@ export function readUiDoc(value: JsonValue): UiDoc {
       return actor === null || parsePanelAddress(address) === null ? [] : [[address, actor]];
     }),
   );
-  return { raw, inspector, holds };
+  const focus = readFocus(raw["focus"]);
+  return { raw, inspector, holds, ...(focus === null ? {} : { focus }) };
+}
+
+function readFocus(value: JsonValue | undefined): FocusRequest | null {
+  if (!isJsonObject(value)) return null;
+  const pane = value["pane"];
+  const at = value["at"];
+  const parsed = typeof pane === "string" ? parsePanelAddress(pane) : null;
+  if (parsed?.at !== "pane" || typeof pane !== "string" || typeof at !== "number" || !Number.isFinite(at)) return null;
+  const by = readActor(value["by"]);
+  return by === null ? { pane, at } : { pane, at, by };
 }
 
 /** The `doriterm.ui` document for the layout sync (`LayoutDoc`): a document that is no object cannot be edited. */
