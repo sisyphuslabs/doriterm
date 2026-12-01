@@ -89,7 +89,7 @@ export function PhoneHeader({
     <header
       data-titlebar
       data-phone-top
-      className="group/header flex min-h-11 shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[env(safe-area-inset-top)] pr-1.5 pl-[var(--titlebar-inset-start,0.375rem)]"
+      className="group/header flex min-h-14 shrink-0 items-center gap-1 border-b border-border bg-chrome pt-[env(safe-area-inset-top)] pr-1.5 pl-[var(--titlebar-inset-start,0.375rem)]"
     >
       <Button
         variant="ghost"

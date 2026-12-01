@@ -45,6 +45,6 @@ test.describe("two terminals named alike on two machines", () => {
     const header = page.locator("header").filter({ has: page.getByRole("button", { name: "Back to agents" }) });
     // Loaded with no tab of its own, the terminal was adopted into the space its `space` label names (#404): startAgent's
     // "api", on its own machine.
-    await expect(header).toContainText(`${MACHINE_NAME} · api`, { timeout: 15_000 });
+    await expect(header).toContainText(`api · ${MACHINE_NAME}`, { timeout: 15_000 });
   });
 });

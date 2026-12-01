@@ -10,6 +10,7 @@ import {
 } from "@doriface/protocol/panels";
 import type { ReactNode } from "react";
 import { registerChangesTab } from "../changes/register.tsx";
+import { spaceIdOfKey } from "../layout/view.ts";
 import type { ListedSpace } from "../workspace/model.ts";
 import type { Layout } from "../workspace/use-layout.ts";
 import { inspectorTabs, type InspectorContext } from "./inspector-registry.ts";
@@ -45,7 +46,9 @@ export function phoneInspectorView({
   const spec = inspectorTabs([tab])[0];
   if (spec?.phone === undefined || space === undefined || machine?.ui === undefined) return null;
   const { editUi } = machine;
-  const id = space.id;
+  // The listed space's id is its key across machines; the inspector files its state under the document's own id, as the
+  // desktop column does, so the two share it.
+  const id = spaceIdOfKey(space.id);
   const context: InspectorContext = {
     address: inspectorAddress(space.machine ?? LOCAL_MACHINE, id),
     machine: space.machine ?? LOCAL_MACHINE,
