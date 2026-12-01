@@ -112,12 +112,18 @@ const prEvent = (draft: boolean): Event => ({
 
 /**
  * The jobs that run for one event, by id, with the name each reports under. A job runs when its if: holds and every job
- * it needs ran, unless its if: calls always(); a skipped job still reports, under its evaluated name, as a success.
+ * it needs ran, unless its if: calls always(); a skipped job still reports, as a success.
  */
-/** A name that is one expression is evaluated; one with a matrix value inside ("Web e2e (${{ matrix.shard }}/4)") is not. */
-const nameOf = (id: string, job: Job, event: Event): string => {
+/**
+ * The name a job reports under. A running job's name that is one expression is evaluated; a skipped job's is not:
+ * GitHub reports it as the expression's text (seen on #3241's draft run). A name with a matrix value inside ("Web e2e
+ * (${{ matrix.shard }}/4)") is never a merge check, so it is kept as written.
+ */
+const nameOf = (id: string, job: Job, event: Event, runs: boolean): string => {
   const name = job.name?.trim() ?? id;
-  return /^\$\{\{[\s\S]*\}\}$/.test(name) ? String(evaluate(name, { contexts: event })) : name;
+  const expression = /^\$\{\{([\s\S]*)\}\}$/.exec(name);
+  if (expression === null) return name;
+  return runs ? String(evaluate(name, { contexts: event })) : (expression[1] ?? "").trim();
 };
 
 const plan = (jobs: Record<string, Job>, event: Event): Record<string, { runs: boolean; name: string }> => {
@@ -134,7 +140,7 @@ const plan = (jobs: Record<string, Job>, event: Event): Record<string, { runs: b
     return result;
   };
   return Object.fromEntries(
-    Object.entries(jobs).map(([id, job]) => [id, { runs: runs(id), name: nameOf(id, job, event) }]),
+    Object.entries(jobs).map(([id, job]) => [id, { runs: runs(id), name: nameOf(id, job, event, runs(id)) }]),
   );
 };
 
