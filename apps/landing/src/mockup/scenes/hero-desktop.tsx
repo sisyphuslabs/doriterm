@@ -4,6 +4,7 @@ import { TextView } from "../../../../web/src/viewer/text-view.tsx";
 import { ViewerHeader } from "../../../../web/src/viewer/viewer-header.tsx";
 import { linesUntil, useSceneClock } from "../clock.ts";
 import { BOX_SPACES, OMO_LINES, SPACES, VIEWER_PATH, VIEWER_ROOT, VIEWER_TEXT } from "../fixtures.ts";
+import { noImage, STILL_VIEWER } from "./viewer-props.ts";
 import { Sidebar } from "./sidebar.tsx";
 
 const LOOP_MS = 14_000;
@@ -63,14 +64,24 @@ export function HeroDesktop() {
             aria-label="File viewer"
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card"
           >
-            <ViewerHeader
-              kind="text"
+            <TextView
               path={VIEWER_PATH}
-              where={VIEWER_PATH}
-              meta={null}
-              place={{ root: VIEWER_ROOT, git: "M", on: "studio" }}
+              data={VIEWER_TEXT}
+              size={VIEWER_TEXT.byteLength}
+              control={STILL_VIEWER}
+              readImage={noImage}
+              header={(controls) => (
+                <ViewerHeader
+                  kind="text"
+                  path={VIEWER_PATH}
+                  where={VIEWER_PATH}
+                  meta={null}
+                  place={{ root: VIEWER_ROOT, git: "M", on: "studio" }}
+                >
+                  {controls}
+                </ViewerHeader>
+              )}
             />
-            <TextView data={VIEWER_TEXT} />
           </section>
         </div>
         <StatusBar

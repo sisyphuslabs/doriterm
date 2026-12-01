@@ -1,8 +1,9 @@
 import type { BrowserEndpoint } from "@doriface/protocol/panels";
-import { Badge, Button, EmptyState, IconButton, cn, inputClass } from "@doriface/ui";
-import { ChevronLeft, ChevronRight, Globe, RotateCw, Unplug, X } from "lucide-react";
+import { Badge, Button, EmptyState } from "@doriface/ui";
+import { Globe, Unplug } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
+import { BrowserBar } from "./browser-bar.tsx";
 import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
 import { browserRoute, paneBody } from "./browser-route.ts";
 import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
@@ -132,48 +133,19 @@ export function BrowserPane({
       data-agent={grant === null ? undefined : "driving"}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-card data-agent:border-2 data-agent:border-status-working"
     >
-      <form onSubmit={go} className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
-        <IconButton
-          label="Back"
-          icon={<ChevronLeft />}
-          disabled={!loads || page?.canGoBack !== true}
-          onClick={() => void browser?.command(id, { kind: "back" })}
-        />
-        <IconButton
-          label="Forward"
-          icon={<ChevronRight />}
-          disabled={!loads || page?.canGoForward !== true}
-          onClick={() => void browser?.command(id, { kind: "forward" })}
-        />
-        <IconButton
-          label={loading ? "Stop" : "Reload"}
-          icon={loading ? <X /> : <RotateCw />}
-          disabled={!loads}
-          onClick={() => void browser?.command(id, { kind: loading ? "stop" : "reload" })}
-        />
-        <label
-          data-slot="browser-address"
-          className={cn(
-            inputClass,
-            "ml-1 flex h-(--control-sm) flex-1 cursor-text items-center gap-2 px-2.5 text-sm has-focus-visible:border-ring",
-          )}
-        >
-          <input
-            aria-label="Address"
-            placeholder="Enter an address"
-            // Open browser makes a pane with no address: the keyboard goes straight to it.
-            autoFocus={url === ""}
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
-          />
-          {route.kind === "remote-loopback" ? (
-            <span className="shrink-0 text-xs text-muted-foreground">via {route.machine}</span>
-          ) : null}
-        </label>
-        <IconButton label="Close browser" icon={<X />} onClick={onClose} className="ml-1" />
-      </form>
+      <BrowserBar
+        address={typed}
+        via={route.kind === "remote-loopback" ? route.machine : null}
+        live={loads}
+        loading={loading}
+        canGoBack={page?.canGoBack === true}
+        canGoForward={page?.canGoForward === true}
+        focusAddress={url === ""}
+        onAddress={setTyped}
+        onSubmit={go}
+        onCommand={(kind) => void browser?.command(id, { kind })}
+        onClose={onClose}
+      />
       {grant === null ? null : (
         <div
           role="status"

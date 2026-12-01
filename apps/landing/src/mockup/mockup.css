@@ -1,13 +1,17 @@
 @import "tailwindcss";
 @import "@doriface/ui/styles/tokens.css";
 @import "@doriface/ui/styles/base.css";
+@import "../../../web/src/code/code-theme.css";
+@import "../../../web/src/devices/devices-map.css";
 
 @source "../../../../packages/ui/src";
 @source "./";
 @source "../../../web/src/viewer";
+@source "../../../web/src/code";
+@source "../../../web/src/changes";
+@source "../../../web/src/browser";
+@source "../../../web/src/devices";
 @source "../../../web/src/files/file-tree-view.tsx";
-@source "../../../web/src/browser/browser-bar.tsx";
-@source "../../../web/src/devices/hub-rows.tsx";
 @source "../../../web/src/settings/mcp-section.tsx";
 @source "../../../web/src/settings/settings-layout.tsx";
 @source "../../../web/src/workspace/phone-agent-sections.tsx";

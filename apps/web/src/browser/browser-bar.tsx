@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, RotateCw, X } from "lucide-react";
 import type { FormEvent } from "react";
 import type { BrowserCommand } from "./browser-bridge.ts";
 
-type PageCommand = Exclude<BrowserCommand, { readonly kind: "navigate" }>["kind"];
+type PageCommand = Extract<BrowserCommand["kind"], "back" | "forward" | "reload" | "stop">;
 
 /**
  * A browser pane's toolbar (design screen 3): Back, Forward, Reload or Stop, the address field, and Close. `via` names
@@ -16,6 +16,7 @@ export function BrowserBar({
   loading,
   canGoBack,
   canGoForward,
+  focusAddress = false,
   onAddress,
   onSubmit,
   onCommand,
@@ -27,6 +28,8 @@ export function BrowserBar({
   readonly loading: boolean;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
+  /** A pane opened with no address takes the keyboard in its address field. */
+  readonly focusAddress?: boolean;
   readonly onAddress: (typed: string) => void;
   readonly onSubmit: (event: FormEvent) => void;
   readonly onCommand: (kind: PageCommand) => void;
@@ -61,6 +64,8 @@ export function BrowserBar({
       >
         <input
           aria-label="Address"
+          placeholder="Enter an address"
+          autoFocus={focusAddress}
           value={address}
           onChange={(event) => onAddress(event.target.value)}
           spellCheck={false}

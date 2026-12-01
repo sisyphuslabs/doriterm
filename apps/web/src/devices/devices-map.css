@@ -1,0 +1,234 @@
+/* Devices map (#3273). Nodes are HTML cards placed by transform; links are SVG paths drawn by tone. The only endless
+   motion is a moving link's dash offset, stepped so it restyles 20 times a second rather than every frame; it is held
+   while the map is scrolled away or its tab is hidden ([data-paused], map-motion.ts) and dropped under reduced motion. */
+.dmap {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  contain: layout paint;
+  background-image: radial-gradient(color-mix(in oklab, var(--foreground) 9%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.dmap[data-mode="wide"] {
+  max-height: max(320px, min(56vh, 640px));
+}
+.dmap-layer {
+  position: relative;
+  transform-origin: 0 0;
+}
+.dmap-links {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.dmap-rail {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+.dmap-link {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  transition: opacity var(--duration-standard) var(--ease-out);
+}
+.dmap-link[data-tone="in-use"] {
+  stroke: var(--status-done);
+  stroke-width: 2;
+}
+.dmap-link[data-tone="standby"] {
+  stroke: var(--muted-foreground);
+  stroke-opacity: 0.55;
+}
+.dmap-link[data-tone="connecting"] {
+  stroke: var(--status-working);
+  stroke-dasharray: 4 4;
+}
+.dmap-link[data-tone="login"] {
+  stroke: var(--status-blocked);
+  stroke-dasharray: 6 4;
+}
+.dmap-link[data-tone="unreachable"] {
+  stroke: var(--muted-foreground);
+  stroke-opacity: 0.45;
+  stroke-dasharray: 1 5;
+}
+.dmap-legend-line {
+  overflow: visible;
+}
+.dmap-flow {
+  fill: none;
+  stroke: var(--status-done);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 15.9;
+  pointer-events: none;
+}
+.dmap-link[data-moving],
+.dmap-flow {
+  animation: dmap-flow 0.8s steps(16) infinite;
+}
+.dmap-link[data-changed] {
+  animation: dmap-arrive 600ms var(--ease-out);
+}
+.dmap-link[data-changed][data-moving] {
+  animation:
+    dmap-arrive 600ms var(--ease-out),
+    dmap-flow 0.8s steps(16) infinite;
+}
+.dmap-link-group[data-dim],
+.dmap-dim {
+  opacity: 0.3;
+}
+.dmap-heading {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: var(--text-xs, 0.75rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.dmap-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--card);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  transition: opacity var(--duration-standard) var(--ease-out);
+}
+.dmap-node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  text-align: left;
+  outline: none;
+  transition:
+    border-color var(--duration-color),
+    box-shadow var(--duration-color),
+    opacity var(--duration-standard) var(--ease-out);
+}
+.dmap-node:hover {
+  border-color: color-mix(in oklab, var(--foreground) 30%, var(--border));
+}
+.dmap-node:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.dmap-node[aria-pressed="true"] {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.dmap-node[data-tone="unreachable"] .dmap-icon > svg:first-child {
+  opacity: 0.55;
+}
+.dmap-self {
+  border-radius: 9999px;
+  padding: 0 18px;
+  background: var(--raised);
+}
+.dmap-icon {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.dmap-icon > svg:first-child {
+  width: 18px;
+  height: 18px;
+}
+.dmap-glyph {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 11px;
+  height: 11px;
+  border-radius: 9999px;
+  background: var(--card);
+  overflow: visible;
+}
+.dmap-glyph[data-tone="in-use"],
+.dmap-glyph[data-tone="standby"] {
+  fill: var(--status-done);
+  stroke: var(--status-done);
+}
+.dmap-glyph[data-tone="connecting"] {
+  fill: var(--status-working);
+  stroke: var(--status-working);
+}
+.dmap-glyph[data-tone="login"] {
+  fill: var(--status-blocked);
+  stroke: var(--status-blocked);
+}
+.dmap-glyph[data-tone="unreachable"] {
+  fill: var(--status-idle);
+  stroke: var(--status-idle);
+}
+.dmap-load {
+  flex-shrink: 0;
+  width: 28px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--selected);
+}
+.dmap-load > span {
+  display: block;
+  height: 100%;
+  background: var(--status-working);
+  transform-origin: 0 50%;
+}
+.dmap-pulse {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 2px solid var(--ring);
+  pointer-events: none;
+  opacity: 0;
+  animation: dmap-pulse 700ms var(--ease-out);
+}
+.dmap[data-paused] * {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dmap *,
+  .dmap-links * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@keyframes dmap-flow {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+@keyframes dmap-arrive {
+  from {
+    opacity: 0.15;
+  }
+}
+@keyframes dmap-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.06, 1.25);
+  }
+}
