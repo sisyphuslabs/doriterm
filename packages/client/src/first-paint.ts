@@ -1,11 +1,15 @@
 /**
  * The core's first paint of a terminal on an attach (herdr-core 0.1.22+): it opens with CAN and a soft reset
- * (`CAN ESC [ ! p`) and closes with the win32-input-mode reset (`ESC [ ? 9001 l`) after the screen, its cursor, its
- * colors and its title; live output follows it on the same stream. hc sends no frame of its own at the paint's end, so
- * these are the only marks of where it ends. hc.integration.test.ts pins both on the real core.
+ * (`CAN ESC [ ! p`) and closes with win32-input-mode as the terminal has it (`ESC [ ? 9001 l`, or `ESC [ ? 9001 h` on
+ * Windows, where ConPTY turns the mode on, #3192) after the screen, its cursor, its colors and its title; live output
+ * follows it on the same stream. hc sends no frame of its own at the paint's end, so these are the only marks of where
+ * it ends. hc.integration.test.ts pins both on the real core.
  */
 export const FIRST_PAINT_START = Uint8Array.of(0x18, 0x1b, 0x5b, 0x21, 0x70);
+/** The end mark with the mode reset, as a Linux or macOS core writes it. */
 export const FIRST_PAINT_END = Uint8Array.of(0x1b, 0x5b, 0x3f, 0x39, 0x30, 0x30, 0x31, 0x6c);
+/** The end mark with the mode set, as a Windows core writes it. */
+export const FIRST_PAINT_END_SET = Uint8Array.of(0x1b, 0x5b, 0x3f, 0x39, 0x30, 0x30, 0x31, 0x68);
 
 /** Where a stream read from its start is: before knowing, not a core paint, inside the paint, or past its end. */
 export type FirstPaintState = "unknown" | "none" | "painting" | "painted";
@@ -33,7 +37,9 @@ export class FirstPaint {
       }
       this.#state = "painting";
     }
-    if (indexOf(bytes, FIRST_PAINT_END) >= 0) return this.#settle("painted");
+    if (indexOf(bytes, FIRST_PAINT_END) >= 0 || indexOf(bytes, FIRST_PAINT_END_SET) >= 0) {
+      return this.#settle("painted");
+    }
     this.#carry = bytes.slice(Math.max(0, bytes.length - (FIRST_PAINT_END.length - 1)));
     return this.#state;
   }

@@ -13,6 +13,7 @@ import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dia
 import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
+import { viaOf } from "../browser/browser-route.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
 import { DesktopShell } from "./desktop-shell.tsx";
@@ -354,7 +355,10 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     setAdding(true);
   }, []);
   const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
-  const openUrl = useStableCallback((url: string) => void layout.openPanel(BROWSER_MOD, new URL(url).host, { url }));
+  const openUrl = useStableCallback((url: string, on: string | null) => {
+    const via = viaOf(url, on);
+    void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via });
+  });
   const openFile = useStableCallback(
     (path: string, on: string | null) =>
       void layout.openPanel(VIEWER_MODS[viewerKind(path)], fileName(path), on === null ? { path } : { path, on }),
