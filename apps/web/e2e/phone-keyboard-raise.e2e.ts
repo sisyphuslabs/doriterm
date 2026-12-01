@@ -2,10 +2,7 @@ import type { Page } from "@playwright/test";
 import { endAgent, startShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
-import { CARD_ROW, fakeSoftKeyboard, key, keysBar, PHONE, seedKeyBar } from "./phone-key-bar.ts";
-
-// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
-test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
+import { fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
 
 // A phone raises its soft keyboard only for a focus made inside the tap itself: a focus a frame later, or one that
 // lands after the tap's task has ended, leaves the keyboard down. So each check reads the focus in the same task as the

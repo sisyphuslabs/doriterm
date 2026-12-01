@@ -1,13 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  COMPOSE_KEY_ID,
-  DEFAULT_KEY_IDS,
-  PAD_KEY_ID,
-  PASTE_KEY_ID,
-  SPECIAL_KEYS,
-  specialKey,
-  specialKeysOn,
-} from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, PASTE_KEY_ID, SPECIAL_KEYS, specialKey, specialKeysOn } from "./catalog.ts";
 import { keySequence } from "../terminal/keys.ts";
 
 const BYTES: Readonly<Record<string, string>> = {
@@ -48,7 +40,7 @@ test.each(MODIFIER_IDS)("the %p key is a modifier: it sends nothing and latches 
 });
 
 test("every special key sends bytes, is one of the four modifiers, or is the arrow pad's or Paste's key", () => {
-  const acts = new Set([PAD_KEY_ID, PASTE_KEY_ID, COMPOSE_KEY_ID]);
+  const acts = new Set([PAD_KEY_ID, PASTE_KEY_ID]);
   for (const entry of SPECIAL_KEYS) {
     const sends = keySequence(entry.id) !== undefined;
     expect([entry.id, sends || MODIFIER_IDS.includes(entry.id) || acts.has(entry.id)]).toEqual([entry.id, true]);

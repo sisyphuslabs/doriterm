@@ -1,20 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { atRest } from "./at-rest.ts";
-import {
-  CARD_ROW,
-  expectTouchTargets,
-  key,
-  keysBar,
-  openPhoneTerminal,
-  PHONE,
-  seedKeyBar,
-  showKeyboard,
-} from "./phone-key-bar.ts";
+import { expectTouchTargets, key, keysBar, openPhoneTerminal, PHONE, showKeyboard } from "./phone-key-bar.ts";
 import { stubSpeech } from "./speech-stub.ts";
-
-// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
-test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
@@ -50,7 +38,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const names = await actionsPill(page)
       .getByRole("button")
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
-    expect(names).toEqual([expect.stringMatching(/^Dictate into /), "Hide keyboard"]);
+    expect(names).toEqual(["Type in a field", expect.stringMatching(/^Dictate into /), "Hide keyboard"]);
     await expectTouchTargets(keysBar(page));
 
     // The field is not part of the row: it waits for the card toggle.
@@ -74,7 +62,7 @@ test("the card toggle opens the input card above the row, and Send keeps the #27
   page,
 }, testInfo) => {
   const terminal = await openPhoneTerminal(page, 390);
-  const toggle = keysPill(page).getByRole("button", { name: "Type in a field", exact: true });
+  const toggle = actionsPill(page).getByRole("button", { name: "Type in a field", exact: true });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(card(page)).toBeVisible();
@@ -122,7 +110,7 @@ test("the open card holds the mic just before Enter, and Enter with an empty fie
   await expect(mic(header)).toHaveCount(0);
   await page.keyboard.type("echo empty-$((3*3))");
 
-  await keysPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
+  await actionsPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
   // One mic on the screen: the card's, in the place the Herdr app draws it.
   await expect(mic(actionsPill(page))).toHaveCount(0);
   await expect(mic(header)).toHaveCount(0);
@@ -142,7 +130,7 @@ test("the open card holds the mic just before Enter, and Enter with an empty fie
 
   await enter.click();
   await expect(terminal).toContainText("empty-9");
-  await keysPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
+  await actionsPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
   await expect(mic(actionsPill(page))).toHaveCount(1);
 });
 
@@ -151,7 +139,7 @@ test("a line of only spaces reaches the program as written", async ({ page }) =>
   const terminal = await openPhoneTerminal(page, 390);
   await page.keyboard.type('IFS= read -r v; echo "len-${#v}"');
   await page.keyboard.press("Enter");
-  await keysPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
+  await actionsPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
   await field(page).fill("   ");
   await card(page).getByRole("button", { name: "Send", exact: true }).click();
   await expect(terminal).toContainText("len-3");
@@ -165,7 +153,7 @@ test("dictation from the card's mic keeps one mic in reach, and Cancel returns t
   await stubSpeech(page);
   await openPhoneTerminal(page, 390);
   const header = page.locator("header[data-titlebar]");
-  await keysPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
+  await actionsPill(page).getByRole("button", { name: "Type in a field", exact: true }).click();
   await mic(card(page)).click();
   await page.getByRole("button", { name: "Allow" }).click();
   const cancel = page.getByRole("button", { name: "Cancel dictation" });

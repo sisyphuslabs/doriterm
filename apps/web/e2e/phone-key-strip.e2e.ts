@@ -1,10 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
-import { CARD_ROW, key, keysBar, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
-
-// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
-test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
+import { key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
@@ -37,15 +34,15 @@ for (const width of [390, 430]) {
   test(`at ${width} the pinned group keeps its place while the strip scrolls to its end`, async ({ page }) => {
     await openPhoneTerminal(page, width);
     const buttons = pinned(page).getByRole("button");
-    // The mic and the keyboard's button, as the photo draws the bar's end (#3292).
-    await expect(buttons).toHaveCount(2);
-    const before = await Promise.all([boxOf(buttons.nth(0)), boxOf(buttons.nth(1))]);
+    // The input card's toggle, the mic and the keyboard's button (mockup P8).
+    await expect(buttons).toHaveCount(3);
+    const before = await Promise.all([boxOf(buttons.nth(0)), boxOf(buttons.nth(1)), boxOf(buttons.nth(2))]);
     await strip(page).evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
     await expect
       .poll(() => strip(page).evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 1))
       .toBe(true);
     await atRest(page);
-    const after = await Promise.all([boxOf(buttons.nth(0)), boxOf(buttons.nth(1))]);
+    const after = await Promise.all([boxOf(buttons.nth(0)), boxOf(buttons.nth(1)), boxOf(buttons.nth(2))]);
     expect(after).toEqual(before);
     // The strip ends before the pinned pair: no scrolled key passes under it.
     const [scroller, first] = await Promise.all([boxOf(strip(page)), boxOf(buttons.nth(0))]);

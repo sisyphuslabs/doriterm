@@ -22,8 +22,11 @@ const SCROLLED = [
   "Switch session",
   "Paste",
 ] as const;
-// With the card open its mic is the card's, so the bar's pinned end is the keyboard's button alone (#3292).
-const fixedSlots = (page: Page) => [page.getByLabel("Type into the terminal"), key(page, "Hide keyboard")];
+const fixedSlots = (page: Page) => [
+  page.getByLabel("Type into the terminal"),
+  key(page, "Type in a field"),
+  key(page, "Hide keyboard"),
+];
 
 for (const width of [320, 390]) {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -41,8 +44,7 @@ for (const width of [320, 390]) {
       );
       await expect(scroller(page).getByRole("textbox")).toHaveCount(0);
       await expect(scroller(page).getByRole("button", { name: "Hide keyboard", exact: true })).toHaveCount(0);
-      // The card's toggle is a key of the row now (#3292), so it scrolls with the strip.
-      await expect(scroller(page).getByRole("button", { name: "Type in a field", exact: true })).toHaveCount(1);
+      await expect(scroller(page).getByRole("button", { name: "Type in a field", exact: true })).toHaveCount(0);
       await expectTouchTargets(keysBar(page));
 
       const row = scroller(page);
@@ -60,10 +62,11 @@ for (const width of [320, 390]) {
         expect(slot?.x ?? -1).toBeGreaterThanOrEqual(0);
         expect((slot?.x ?? 0) + (slot?.width ?? Infinity)).toBeLessThanOrEqual(width);
       }
-      const [field, keyboard] = after;
+      const [field, card, keyboard] = after;
       const rowBox = await box(row);
       expect((field?.y ?? 0) + (field?.height ?? 0)).toBeLessThanOrEqual((keyboard?.y ?? 0) + 1);
-      expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual(keyboard?.x ?? 0);
+      expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual(card?.x ?? 0);
+      expect((card?.x ?? 0) + (card?.width ?? 0)).toBeLessThanOrEqual((keyboard?.x ?? 0) + 1);
       expect(keyboard?.x ?? 0).toBeGreaterThan(width - 60);
       await page.screenshot({ path: testInfo.outputPath("phone-keys-scrolled.png") });
     });

@@ -3,18 +3,7 @@ import { endAgent, startShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
-import {
-  CARD_ROW,
-  fakeSoftKeyboard,
-  key,
-  keysBar,
-  openShortcutPacks,
-  seedKeyBar,
-  showKeyboard,
-} from "./phone-key-bar.ts";
-
-// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
-test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
+import { fakeSoftKeyboard, key, keysBar, openShortcutPacks, showKeyboard } from "./phone-key-bar.ts";
 
 // A touch phone: the keyboard toggle has to follow the keyboard itself, not the terminal's focus (#274), and opening a
 // terminal raises no keyboard of its own — only the keyboard button does (#1375). A mouse-only window of this width

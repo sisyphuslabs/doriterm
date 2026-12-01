@@ -126,6 +126,10 @@ test("a version-2 bar equal to any default a release shipped takes today's; one 
   expect(reviveSettings({ version: 3, keys: kept, packs: [] }).keys).toEqual(kept);
 });
 
+test("a bar saved with the retired compose key loads without it; the input card's toggle is pinned instead", () => {
+  expect(reviveSettings({ version: 3, keys: ["ctrl", "compose", "esc"], packs: [] }).keys).toEqual(["ctrl", "esc"]);
+});
+
 test("an unreadable entry is dropped rather than trusted", () => {
   const revived = reviveSettings({
     version: 2,
