@@ -1,9 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { atRest } from "./at-rest.ts";
-import { expectTouchTargets, key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { expectTouchTargets, FULL_ROW, key, keysBar, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
+
+// The keys these tests press are not all on a fresh phone's bar (mockup P8, #3185): seed the row they test.
+test.beforeEach(async ({ page }) => seedKeyBar(page, FULL_ROW));
 
 const scroller = (page: Page) => page.locator('[data-slot="terminal-keys-scroll"]');
 const box = async (item: Locator) => await item.boundingBox();

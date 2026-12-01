@@ -26,8 +26,8 @@ test("font-size and cursor-style apply to an open terminal", async ({ page }) =>
     .click();
   await page.getByRole("button", { name: "Increase font-size" }).click();
   await page
-    .getByRole("radio", { name: "bar" })
-    .or(page.getByRole("button", { name: "bar" }))
+    .getByRole("radio", { name: "bar", exact: true })
+    .or(page.getByRole("button", { name: "bar", exact: true }))
     .first()
     .click();
 

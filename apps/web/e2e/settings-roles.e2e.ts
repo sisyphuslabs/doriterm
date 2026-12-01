@@ -66,20 +66,20 @@ for (const width of [390, 1440] as const) {
     const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
     test.use(width === 390 ? phone : { viewport: { width: 1440, height: 900 } });
 
-    test("Settings > Keyboard link rows and their values keep the roles", async ({ page }) => {
-      const settings = await openSection(page, "Keyboard");
+    test("Settings > Key bar link rows and their values keep the roles", async ({ page }) => {
+      const settings = await openSection(page, "Key bar");
       await expectRoles(settings, "[data-list-row]", "[data-row-value]");
     });
 
-    test("Settings > Keyboard's edited lists keep the row role", async ({ page }) => {
-      const settings = await openSection(page, "Keyboard");
+    test("Settings > Key bar's edited lists keep the row role", async ({ page }) => {
+      const settings = await openSection(page, "Key bar");
       await settings.getByRole("button", { name: "Edit", exact: true }).click();
       await expect(settings.locator("[data-edit-key]").first()).toBeVisible();
-      await expectRoles(settings, "[data-edit-key], [data-restore-key]", null);
+      await expectRoles(settings, "[data-edit-key]", null);
     });
 
     test("the Packs sheet keeps the row and value roles", async ({ page }) => {
-      const settings = await openSection(page, "Keyboard");
+      const settings = await openSection(page, "Key bar");
       await settings.getByRole("button", { name: /^Packs/ }).click();
       const sheet = page.getByRole("dialog", { name: "Packs" });
       await expect(sheet.locator("[data-pack-row]").first()).toBeVisible();
@@ -165,8 +165,8 @@ test.describe("390 phone rows reach their card's edge", () => {
   const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
   test.use(phone);
 
-  test("Settings > Keyboard in Edit, its empty-state rows included", async ({ page }) => {
-    const settings = await openSection(page, "Keyboard");
+  test("Settings > Key bar in Edit, its empty-state rows included", async ({ page }) => {
+    const settings = await openSection(page, "Key bar");
     await settings.getByRole("button", { name: "Edit", exact: true }).click();
     await expect(settings.locator("[data-edit-key]").first()).toBeVisible();
     const found = await rowsShortOfEdge(settings);

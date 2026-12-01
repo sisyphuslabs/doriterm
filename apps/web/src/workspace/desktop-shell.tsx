@@ -1,6 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useToastManager, type WorkspaceTab } from "@doriface/ui";
 import { Columns2, PanelLeft, PanelRight, Rows2 } from "lucide-react";
+import { registerChangesTab } from "../changes/register.tsx";
 import { FILES_TAB } from "../files/files-tab.tsx";
 import { InspectorColumn } from "../inspector/inspector-column.tsx";
 import { registerInspectorTab } from "../inspector/inspector-registry.ts";
@@ -54,6 +55,8 @@ const focusedTab = (): string | null =>
   document.activeElement?.closest("[data-tab-id]")?.getAttribute("data-tab-id") ?? null;
 
 const FOCUSED_TERMINAL_INPUT = '[data-focused="true"] [data-terminal] textarea';
+
+registerChangesTab();
 
 export interface DesktopShellProps {
   readonly connection: HcConnection;
@@ -213,6 +216,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const focusedTerminal = focusedAddress === null ? undefined : byAddress.get(focusedAddress);
   const inspector = useInspector({
     layout,
+    connection,
     folder: focusedTerminal === undefined ? null : (focusedTerminal.foreground?.cwd ?? focusedTerminal.cwd),
   });
   const inspectorKeys = useActionKeys(TOGGLE_INSPECTOR);

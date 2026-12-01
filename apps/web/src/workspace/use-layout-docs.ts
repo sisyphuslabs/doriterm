@@ -25,6 +25,8 @@ export interface MachineLayout {
   readonly editPins?: (change: DocEdit) => Promise<boolean>;
   /** The machine's `doriterm.ui` document (inspector column per space, panel holds, #3130). */
   readonly ui?: UiDoc;
+  /** The `doriterm.ui` document has been read (ui before then is the empty document, not what the machine holds). */
+  readonly uiLoaded?: boolean;
   readonly editUi?: (change: DocEdit) => Promise<boolean>;
 }
 
@@ -112,6 +114,7 @@ export function useLayoutDocs(
       pins: storedPins(roster.pins.kept(machineId) ?? null),
       editPins: docEdit(livePins, why),
       ui: readUiDoc(roster.ui.kept(machineId) ?? null),
+      uiLoaded: roster.ui.kept(machineId) !== undefined,
       editUi: docEdit(liveUi, why),
     };
   });

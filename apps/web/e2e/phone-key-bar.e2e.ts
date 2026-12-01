@@ -13,20 +13,19 @@ import {
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
+/** A fresh phone's bar, mockup P8's row (#3185), then the strip's own keys and the pinned pair. */
 const BAR_KEYS = [
-  "Control",
-  "Shift",
-  "Tab",
   "Escape",
-  "Arrow keys",
-  "Shift Tab",
+  "Control",
+  "Tab",
   "Control C",
-  "Control R",
   "Control D",
-  "Control Z",
+  "Arrow keys",
   "Paste",
-  "Switch session",
+  "Vertical bar",
+  "Tilde",
   "Return",
+  "Switch session",
   "Hide keyboard",
   "Type in a field",
 ];
@@ -60,7 +59,8 @@ for (const width of [390, 320]) {
     if (keysBox === null || actionsBox === null) throw new Error("pill not laid out");
     expect(Math.abs(keysBox.y - actionsBox.y)).toBeLessThanOrEqual(1);
     expect(keysBox.x + keysBox.width).toBeLessThan(actionsBox.x);
-    expect(await names(actionsPill)).toEqual(FIXED_KEYS);
+    // The mic sits between them, before the keyboard's button (mockup P8).
+    expect(await names(actionsPill)).toEqual([FIXED_KEYS[0], expect.stringMatching(/^Dictate into /), FIXED_KEYS[1]]);
     const shown = await page.locator('[data-slot="terminal-keys-scroll"]').evaluate((el) => {
       const edge = el.getBoundingClientRect();
       return [...el.querySelectorAll("button")]
@@ -73,9 +73,7 @@ for (const width of [390, 320]) {
     // The strip shows what fits; the rest are reached by scrolling it sideways.
     if (width === 390) {
       // The keys in the row's own order, of which the first few fit: the strip scrolls for the rest (#195).
-      expect(shown.slice(0, 3)).toEqual(
-        process.platform === "darwin" ? ["Control", "Command", "Shift"] : ["Control", "Shift", "Tab"],
-      );
+      expect(shown.slice(0, 3)).toEqual(["Escape", "Control", "Tab"]);
       expect(shown.length).toBeLessThan(SCROLL_KEYS);
     }
     const box = await bar.boundingBox();
@@ -235,7 +233,9 @@ test("a press on an empty cell or the padding of the pad's bubble keeps the term
   await expect(pad).toBeVisible();
 });
 
-test("the strip scrolls freely, with no pages or dots, and reveals ~ | / - at its end", async ({ page }) => {
+test("the strip scrolls freely, with no pages or dots, and reveals | ~ and its own keys at its end", async ({
+  page,
+}) => {
   await openPhoneTerminal(page);
   const keysPill = keysBar(page).getByRole("group", { name: "Keys", exact: true });
   const scroller = keysPill.locator('[data-slot="terminal-keys-scroll"]');
@@ -244,10 +244,9 @@ test("the strip scrolls freely, with no pages or dots, and reveals ~ | / - at it
   await expect(scroller).not.toHaveAttribute("data-overflow-start", "");
   expect(await scroller.evaluate((el) => getComputedStyle(el).scrollSnapType)).toBe("none");
 
-  await expectScrolledKey(page, scroller, "Tilde");
   await expectScrolledKey(page, scroller, "Vertical bar");
-  await expectScrolledKey(page, scroller, "Slash");
-  await expectScrolledKey(page, scroller, "Hyphen");
+  await expectScrolledKey(page, scroller, "Tilde");
+  await expectScrolledKey(page, scroller, "Switch session");
   await scroller.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
   await expect(scroller).toHaveAttribute("data-overflow-start", "");
   await expect(scroller).not.toHaveAttribute("data-overflow-end", "");

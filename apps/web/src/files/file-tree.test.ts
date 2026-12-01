@@ -1,6 +1,6 @@
 import { TREE_LIMIT } from "@doriface/protocol";
 import { expect, test } from "bun:test";
-import { emptyTree, toggled, treeRows, withFolder } from "./file-tree.ts";
+import { emptyTree, followExpanded, toggled, treeRows, withFolder } from "./file-tree.ts";
 
 const read = (names: readonly string[], dirs: readonly string[] = [], limited = false) => ({
   phase: "read" as const,
@@ -54,4 +54,20 @@ test("a cut folder ends with a notice, and the tree stops at TREE_LIMIT entries"
 
 test("git's own folder is not shown", () => {
   expect(shape(withFolder(emptyTree(), "", read(["a.ts"], [".git", "src"])))).toEqual(["src", "a.ts"]);
+});
+
+test("a folder another device or an agent expands opens and is read; one it collapses closes", () => {
+  const tree = withFolder(emptyTree(), "", read(["README.md"], ["src", "docs"]));
+  const opened = followExpanded(tree, [], ["src"]);
+  expect(opened?.unread).toEqual(["src"]);
+  expect(shape(opened?.state ?? tree)).toEqual(["src", "  reading", "docs", "README.md"]);
+  const closed = followExpanded(withFolder(opened?.state ?? tree, "src", read(["a.ts"])), ["src"], []);
+  expect(closed?.unread).toEqual([]);
+  expect(shape(closed?.state ?? tree)).toEqual(["src", "docs", "README.md"]);
+});
+
+test("the person's own toggle coming back through the document changes nothing", () => {
+  const tree = toggled(withFolder(emptyTree(), "", read([], ["src"])), "src");
+  expect(followExpanded(tree, [], ["src"])).toBeNull();
+  expect(followExpanded(toggled(tree, "src"), ["src"], [])).toBeNull();
 });
