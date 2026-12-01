@@ -31,17 +31,18 @@ async function centrePadKey(page: Page): Promise<void> {
 }
 
 for (const width of [390, 430]) {
-  test(`at ${width} the pinned pair keeps its place while the strip scrolls to its end`, async ({ page }) => {
+  test(`at ${width} the pinned group keeps its place while the strip scrolls to its end`, async ({ page }) => {
     await openPhoneTerminal(page, width);
     const buttons = pinned(page).getByRole("button");
-    await expect(buttons).toHaveCount(2);
-    const before = await Promise.all([boxOf(buttons.nth(0)), boxOf(buttons.nth(1))]);
+    // The input card's toggle, the mic and the keyboard's button (mockup P8).
+    await expect(buttons).toHaveCount(3);
+    const before = await Promise.all([boxOf(buttons.nth(0)), boxOf(buttons.nth(1)), boxOf(buttons.nth(2))]);
     await strip(page).evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
     await expect
       .poll(() => strip(page).evaluate((el) => el.scrollLeft + el.clientWidth >= el.scrollWidth - 1))
       .toBe(true);
     await atRest(page);
-    const after = await Promise.all([boxOf(buttons.nth(0)), boxOf(buttons.nth(1))]);
+    const after = await Promise.all([boxOf(buttons.nth(0)), boxOf(buttons.nth(1)), boxOf(buttons.nth(2))]);
     expect(after).toEqual(before);
     // The strip ends before the pinned pair: no scrolled key passes under it.
     const [scroller, first] = await Promise.all([boxOf(strip(page)), boxOf(buttons.nth(0))]);

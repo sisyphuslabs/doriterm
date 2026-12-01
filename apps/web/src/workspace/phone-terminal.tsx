@@ -352,7 +352,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
               ? {}
               : {
                   mic: <DictateButton voice={voice} target={title} ref={mic} />,
-                  barMic: <DictateButton voice={voice} target={title} ref={mic} />,
+                  barMic: <DictateButton voice={voice} target={title} ref={mic} className="text-foreground" />,
                 })}
             {...(mouseOnly ? { onKeys: setKeysShown } : { onBrowse: setBrowsing })}
           />

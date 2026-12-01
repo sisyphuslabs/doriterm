@@ -114,9 +114,15 @@ test("at 390 the keys are one panel with the keyboard down and up: the same stru
   expect(up.styles).toEqual(down.styles);
   expect(up.size).toEqual(down.size);
   // One bar: the scrolling strip (Paste in the person's row, Return and Switch session at its end), then the pinned
-  // pair; the input card stays closed until toggled.
-  expect(up.actions).toEqual(["Type in a field", "keyboard toggle"]);
-  expect(up.order.slice(-4)).toEqual(["Return", "Switch session", "Type in a field", "keyboard toggle"]);
+  // group with the mic before the keyboard's button (mockup P8); the input card stays closed until toggled.
+  expect(up.actions).toEqual(["Type in a field", expect.stringMatching(/^Dictate into /), "keyboard toggle"]);
+  expect(up.order.slice(-5)).toEqual([
+    "Return",
+    "Switch session",
+    "Type in a field",
+    expect.stringMatching(/^Dictate into /),
+    "keyboard toggle",
+  ]);
   expect(up.order.filter((name) => name === "Paste")).toHaveLength(1);
   await expect(keysBar(page).getByRole("textbox")).toHaveCount(0);
 
