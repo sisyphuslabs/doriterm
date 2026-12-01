@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, Spinner } from "@doriface/ui";
 import { FileWarning } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ImageView } from "./image-view.tsx";
 import { PdfView } from "./pdf-view.tsx";
 import { readFile, tooLargeMessage, type FileRead } from "./read-file.ts";
@@ -52,6 +52,8 @@ function placeOf(kind: ViewerKind, control: ViewerControl): ViewerPlace | null {
 }
 
 type BodyProps = {
+  readonly connection: HcConnection;
+  readonly on: string | null;
   readonly kind: ViewerKind;
   readonly path: string;
   readonly where: string;
@@ -60,28 +62,34 @@ type BodyProps = {
   readonly control: ViewerControl;
 };
 
-function Body({ kind, path, where, size, data, control }: BodyProps) {
+function Body({ connection, on, kind, path, where, size, data, control }: BodyProps) {
   const blob = useBlobUrl(kind === "image" ? data : null, imageType(path));
+  const readImage = useCallback(
+    async (image: string): Promise<string | null> => {
+      const read = await readFile(connection, image, on);
+      return read.kind === "read"
+        ? URL.createObjectURL(new Blob([new Uint8Array(read.data)], { type: imageType(image) }))
+        : null;
+    },
+    [connection, on],
+  );
   if (kind === "image")
     return blob === null ? null : <ImageView path={path} where={where} url={blob} size={size} control={control} />;
   if (kind === "pdf") return <PdfView path={path} where={where} data={data} size={size} control={control} />;
-  const header = (
-    <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} place={placeOf(kind, control)} />
+  const header = (controls?: ReactNode) => (
+    <ViewerHeader kind={kind} path={path} where={where} meta={formatSize(size)} place={placeOf(kind, control)}>
+      {controls}
+    </ViewerHeader>
   );
   if (kind === "text") {
     if (looksBinary(data))
       return (
         <>
-          {header}
+          {header()}
           <p className="p-4 text-sm text-muted-foreground">This file is binary and is not shown as text.</p>
         </>
       );
-    return (
-      <>
-        {header}
-        <TextView data={data} />
-      </>
-    );
+    return <TextView path={path} data={data} readImage={readImage} header={header} />;
   }
   return null;
 }
@@ -147,7 +155,16 @@ export function ViewerPane({
           }
         />
       ) : (
-        <Body kind={kind} path={path} where={where} size={shown.size} data={shown.data} control={control} />
+        <Body
+          connection={connection}
+          on={on}
+          kind={kind}
+          path={path}
+          where={where}
+          size={shown.size}
+          data={shown.data}
+          control={control}
+        />
       )}
     </section>
   );

@@ -3,6 +3,8 @@
 @import "@doriface/ui/styles/base.css";
 @import "@wterm/react/css";
 @import "./viewer/pdf-text-layer.css";
+@import "./viewer/markdown.css";
+@import "./code/code-theme.css";
 @source "../../../packages/ui/src";
 
 :root {

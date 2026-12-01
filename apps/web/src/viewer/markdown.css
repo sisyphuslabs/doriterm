@@ -1,0 +1,93 @@
+.dt-markdown {
+  max-width: var(--container-measure);
+  padding: 1rem 1.25rem 2rem;
+  font-size: var(--type-prose);
+  line-height: 1.5;
+  color: var(--card-foreground);
+  overflow-wrap: anywhere;
+}
+.dt-markdown > :first-child {
+  margin-top: 0;
+}
+.dt-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.dt-markdown h1 {
+  font-size: var(--type-2xl);
+}
+.dt-markdown h2 {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--type-xl);
+}
+.dt-markdown h3 {
+  font-size: var(--type-lg);
+}
+.dt-markdown :is(h4, h5, h6) {
+  font-size: var(--type-base);
+}
+.dt-markdown :is(p, ul, ol, table, blockquote, .dt-markdown-code) {
+  margin: 0 0 1em;
+}
+.dt-markdown :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.dt-markdown ul {
+  list-style: disc;
+}
+.dt-markdown ol {
+  list-style: decimal;
+}
+.dt-markdown li + li {
+  margin-top: 0.25em;
+}
+.dt-markdown li:has(> input[type="checkbox"]) {
+  list-style: none;
+}
+.dt-markdown a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.dt-markdown blockquote {
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+.dt-markdown :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-xs);
+  background: var(--muted);
+  font-family: var(--font-term);
+  font-size: 0.9em;
+}
+.dt-markdown .dt-markdown-code {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.dt-markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.dt-markdown :is(th, td) {
+  padding: 0.35em 0.75em;
+  border: 1px solid var(--border);
+}
+.dt-markdown th {
+  background: var(--muted);
+  font-weight: 600;
+}
+.dt-markdown img {
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+}
+.dt-markdown hr {
+  margin: 1.5em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}

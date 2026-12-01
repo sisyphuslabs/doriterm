@@ -1,0 +1,37 @@
+/* Pierre's CSS-variable theme (code-theme.ts) in the terminal's own colours: each built-in theme sets --term-*. */
+.dt-code {
+  --dt-code-foreground: var(--card-foreground);
+  --dt-code-background: var(--card);
+  --dt-code-token-comment: var(--term-faint);
+  --dt-code-token-keyword: var(--term-color-4);
+  --dt-code-token-string: var(--term-color-3);
+  --dt-code-token-string-expression: var(--term-color-3);
+  --dt-code-token-constant: var(--term-color-6);
+  --dt-code-token-function: var(--term-color-5);
+  --dt-code-token-parameter: var(--card-foreground);
+  --dt-code-token-punctuation: var(--muted-foreground);
+  --dt-code-token-link: var(--term-color-4);
+  --dt-code-token-inserted: var(--term-color-2);
+  --dt-code-token-deleted: var(--term-color-1);
+  --dt-code-ansi-black: var(--term-color-0);
+  --dt-code-ansi-red: var(--term-color-1);
+  --dt-code-ansi-green: var(--term-color-2);
+  --dt-code-ansi-yellow: var(--term-color-3);
+  --dt-code-ansi-blue: var(--term-color-4);
+  --dt-code-ansi-magenta: var(--term-color-5);
+  --dt-code-ansi-cyan: var(--term-color-6);
+  --dt-code-ansi-white: var(--term-color-7);
+  --dt-code-ansi-bright-black: var(--term-color-8);
+  --dt-code-ansi-bright-red: var(--term-color-9);
+  --dt-code-ansi-bright-green: var(--term-color-10);
+  --dt-code-ansi-bright-yellow: var(--term-color-11);
+  --dt-code-ansi-bright-blue: var(--term-color-12);
+  --dt-code-ansi-bright-magenta: var(--term-color-13);
+  --dt-code-ansi-bright-cyan: var(--term-color-14);
+  --dt-code-ansi-bright-white: var(--term-color-15);
+  --diffs-font-family: var(--font-term);
+  --diffs-header-font-family: var(--font-ui);
+  --diffs-font-size: var(--type-sm);
+  --diffs-line-height: 1.25rem;
+  --diffs-fg-number: var(--dim);
+}
