@@ -149,9 +149,20 @@ jobs:
       install: ${{ steps.scope.outputs.install }}
       current: ${{ steps.head.outputs.current }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - name: Decide the macOS targets
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: bun .github/scripts/macos-scope.ts
       # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
       # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
-      # When the API does not answer, the run carries on as if current.
+      # When the API does not answer, the run carries on as if current. It is this job's last step, so the read is as
+      # close as possible to the moment the jobs that need it are created and enter their groups.
       - name: This commit is still dev's head
         id: head
         env:
@@ -166,16 +177,6 @@ jobs:
             echo "dev's head: ${tip:-unknown}; this commit: $GITHUB_SHA"
           fi
           echo "current=$current" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-      - name: Decide the macOS targets
-        id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
-        run: bun .github/scripts/macos-scope.ts
 
   install-macos:
     # The same on a Mac, with a LaunchAgent. Like the other macOS job it runs after the merge, on the push to dev.
@@ -218,23 +219,6 @@ jobs:
     outputs:
       current: ${{ steps.head.outputs.current }}
     steps:
-      # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
-      # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
-      # When the API does not answer, the run carries on as if current.
-      - name: This commit is still dev's head
-        id: head
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          current=true
-          if [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
-            tip=$(curl -fsS -H "authorization: Bearer $GH_TOKEN" -H "accept: application/vnd.github.sha" \
-              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/dev" || true)
-            if [ -n "$tip" ] && [ "$tip" != "$GITHUB_SHA" ]; then current=false; fi
-            echo "dev's head: ${tip:-unknown}; this commit: $GITHUB_SHA"
-          fi
-          echo "current=$current" >> "$GITHUB_OUTPUT"
       - name: Restore the e2e file times
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -259,6 +243,24 @@ jobs:
         with:
           name: shard-plan
           path: ${{ runner.temp }}/plan
+      # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
+      # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
+      # When the API does not answer, the run carries on as if current. It is this job's last step, so the read is as
+      # close as possible to the moment the jobs that need it are created and enter their groups.
+      - name: This commit is still dev's head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          current=true
+          if [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
+            tip=$(curl -fsS -H "authorization: Bearer $GH_TOKEN" -H "accept: application/vnd.github.sha" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/dev" || true)
+            if [ -n "$tip" ] && [ "$tip" != "$GITHUB_SHA" ]; then current=false; fi
+            echo "dev's head: ${tip:-unknown}; this commit: $GITHUB_SHA"
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
 
   relay-e2e-part:
     # The relay and mesh suites (tests/relay) and the browser specs that need the relay checkout: real hosts, hc cores and
@@ -465,8 +467,8 @@ jobs:
     # job reports under its name expression's text, never 'Relay e2e', so neither a draft nor a cancelled run reports
     # the required context.
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Relay e2e (fork: not run)' || github.event_name == 'pull_request' && github.event.pull_request.draft && 'Relay e2e (draft: not run)' || 'Relay e2e' }}"
-    needs: relay-e2e-part
-    if: ${{ !cancelled() && needs.relay-e2e-part.result != 'cancelled' && !(github.event_name == 'push' && needs.relay-e2e-part.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: [relay-e2e-part, shard-plan]
+    if: ${{ !cancelled() && needs.relay-e2e-part.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
@@ -677,8 +679,8 @@ jobs:
     # job reports under its name expression's
     # text, never 'Web e2e', so neither a draft nor a cancelled run reports the required context.
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Web e2e (draft: not run)' || 'Web e2e' }}"
-    needs: web-e2e-shard
-    if: ${{ !cancelled() && needs.web-e2e-shard.result != 'cancelled' && !(github.event_name == 'push' && needs.web-e2e-shard.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    needs: [web-e2e-shard, shard-plan]
+    if: ${{ !cancelled() && needs.web-e2e-shard.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:

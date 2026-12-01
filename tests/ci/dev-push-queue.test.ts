@@ -282,8 +282,13 @@ test("a cancelled run skips the e2e reporters and reports no required check; a f
     if (job?.if === undefined) throw new Error(`ci.yml's ${id} has no if:`);
     for (const event of [prEvent(false), push]) {
       const need = id === "relay-e2e" ? "relay-e2e-part" : "web-e2e-shard";
-      const ran = (status: "success" | "failure" | "cancelled", parts: string = status): boolean =>
-        Boolean(evaluate(job.if ?? "", { contexts: { ...event, needs: { [need]: { result: parts } } }, status }));
+      const ran = (status: "success" | "failure" | "cancelled", parts: string = status, current = "true"): boolean =>
+        Boolean(
+          evaluate(job.if ?? "", {
+            contexts: { ...event, needs: { [need]: { result: parts }, "shard-plan": { outputs: { current } } } },
+            status,
+          }),
+        );
       expect({ id, success: ran("success"), failure: ran("failure"), cancelled: ran("cancelled") }).toEqual({
         id,
         success: true,
@@ -292,13 +297,15 @@ test("a cancelled run skips the e2e reporters and reports no required check; a f
       });
       // #3296: a part that a newer dev push replaced in its job group is cancelled while the run is not.
       expect({ id, superseded: ran("success", "cancelled") }).toEqual({ id, superseded: false });
-      // #3296: a dev push no longer dev's head skips its parts; its reporter skips too, so the run is not red.
-      const skipped = ran("success", "skipped");
-      expect({ id, event: event.github["event_name"], skipped }).toEqual({
-        id,
-        event: event.github["event_name"],
-        skipped: event.github["event_name"] !== "push",
-      });
+      // #3296: a run no longer at dev's head skips its parts and its reporter, so it is not red; parts skipped because
+      // the shard plan failed still reach the reporter, which reports them red.
+      expect({ id, superseded: ran("success", "skipped", "false"), planFailed: ran("failure", "skipped", "") }).toEqual(
+        {
+          id,
+          superseded: false,
+          planFailed: true,
+        },
+      );
       expect({ id, merge: MERGE_CHECKS.includes(nameOf(id, job, event, false)) }).toEqual({ id, merge: false });
     }
   }
@@ -307,7 +314,7 @@ test("a cancelled run skips the e2e reporters and reports no required check; a f
 // #3296: a job group lets the LAST job to arrive win, so an older run whose jobs reach a group late (its shard plan or
 // macOS scope waited for a runner) would replace the newest head's waiting jobs. Those jobs skip on a dev push whose
 // commit is no longer dev's head, read just before they would enter the group.
-test("a dev push no longer at dev's head never sends its late jobs into a shared group; other events are unaffected", () => {
+test("a dev push no longer at dev's head never sends its late jobs into a shared group; other events are unaffected", async () => {
   const late = {
     "relay-e2e-part": "shard-plan",
     "web-e2e-shard": "shard-plan",
@@ -327,6 +334,16 @@ test("a dev push no longer at dev's head never sends its late jobs into a shared
       superseded: false,
       unknown: true,
     });
+    // The head step reports current=true on every other event, so pull requests and the nightly run as before.
+    const nightly: Event = {
+      github: { event_name: "schedule", ref: "refs/heads/dev", repository: "sisyphuslabs/doriterm" },
+    };
+    const macos = dep === "macos-scope";
+    expect({ id, nightly: runs("true", nightly), pr: runs("true", prEvent(false)) }).toEqual({
+      id,
+      nightly: true,
+      pr: !macos,
+    });
   }
   const ci = Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as {
     jobs: Record<string, { outputs?: Record<string, string>; steps: { id?: string; run?: string }[] }>;
@@ -335,4 +352,33 @@ test("a dev push no longer at dev's head never sends its late jobs into a shared
     expect(ci.jobs[dep]?.outputs?.["current"]).toBe("${{ steps.head.outputs.current }}");
     expect(ci.jobs[dep]?.steps.find((step) => step.id === "head")?.run).toContain("commits/dev");
   }
+  // The head step itself, run with a stand-in curl: the same commit is current, another is not, an API failure is current.
+  const step = ci.jobs["shard-plan"]?.steps.find((s) => s.id === "head")?.run ?? "";
+  const current = async (event: string, answer: string | null): Promise<string> => {
+    const dir = (await Bun.$`mktemp -d`.text()).trim();
+    try {
+      await Bun.write(`${dir}/curl`, answer === null ? "#!/bin/sh\nexit 22\n" : `#!/bin/sh\nprintf '%s' '${answer}'\n`);
+      await Bun.$`chmod +x ${dir}/curl`;
+      const out = `${dir}/out`;
+      await Bun.$`bash -e -c ${step}`
+        .env({
+          PATH: `${dir}:${process.env["PATH"] ?? ""}`,
+          EVENT: event,
+          GITHUB_REF: "refs/heads/dev",
+          GITHUB_SHA: "aaa",
+          GITHUB_API_URL: "https://api.invalid",
+          GITHUB_REPOSITORY: "o/r",
+          GH_TOKEN: "t",
+          GITHUB_OUTPUT: out,
+        })
+        .quiet();
+      return (await Bun.file(out).text()).trim();
+    } finally {
+      await Bun.$`rm -rf ${dir}`.quiet();
+    }
+  };
+  expect(await current("push", "aaa")).toBe("current=true");
+  expect(await current("push", "bbb")).toBe("current=false");
+  expect(await current("push", null)).toBe("current=true");
+  expect(await current("schedule", "bbb")).toBe("current=true");
 });
