@@ -21,6 +21,8 @@ const text = (base64: string): string =>
 async function run(connection: HcConnection, argv: readonly string[], on: string | null): Promise<GitRead<string>> {
   const reply = await connection.call("machine.exec", { argv: [...argv], ...(on === null ? {} : { on }), timeout: 60 });
   const code = reply.code ?? null;
+  if (reply.truncated === true) return { kind: "refused", reason: "git printed more than one reply holds" };
+  if (reply.timed_out === true) return { kind: "refused", reason: "git did not finish in time" };
   if (code === 0) return { kind: "read", value: text(reply.stdout) };
   const said = text(reply.stderr).trim().split("\n").at(-1) ?? "";
   return {

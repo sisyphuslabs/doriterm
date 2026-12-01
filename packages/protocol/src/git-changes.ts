@@ -8,22 +8,30 @@ import { statusOf, type ChangesFile, type ChangesSummary } from "./panels/state.
 const NUL = "\u0000";
 const PART = `${NUL}--${NUL}`;
 
-/** Exit 3: the folder is missing. Prints the work tree's top folder, status, then numstat against HEAD, then "lines<TAB>path" for each new file. */
-const STATUS_SCRIPT = `cd "$1" || exit 3
+/** Enters the folder (a leading ~/ is the machine's home); exit 3: missing, 128: not a repository. BASE is HEAD, or the
+ * empty tree in a repository with no commit yet, so every diff below works before the first commit. */
+const ENTER = `f=$1; case "$f" in "~/"*) f="$HOME/\${f#"~/"}";; esac
+cd "$f" 2>/dev/null || exit 3
+git rev-parse --git-dir >/dev/null 2>&1 || exit 128
+BASE=$(git rev-parse -q --verify HEAD 2>/dev/null || echo 4b825dc642cb6eb9a060e54bf8d69288fbee4904)`;
+
+/** Prints the work tree's top folder, status, numstat against BASE, then "lines<TAB>path" for each new file. */
+const STATUS_SCRIPT = `${ENTER}
 git rev-parse --show-toplevel || exit $?
 git status --porcelain=v1 -b -uall -z || exit $?
 printf '\\000--\\000'
-git diff HEAD --numstat -z 2>/dev/null
+git diff "$BASE" --numstat -z 2>/dev/null
 printf '\\000--\\000'
 git ls-files -o --exclude-standard -z | xargs -0 -n1 sh -c 'printf "%s\\t%s\\000" "$(wc -l < "$1" | tr -d " ")" "$1"' sh`;
 
-const DIFF_SCRIPT = `cd "$1" || exit 3
-git rev-parse --git-dir >/dev/null 2>&1 || exit 128
-[ -e "$2" ] || git ls-files --error-unmatch -- "$2" >/dev/null 2>&1 || git cat-file -e HEAD:"$2" 2>/dev/null || exit 4
-if git ls-files --error-unmatch -- "$2" >/dev/null 2>&1; then git diff HEAD --no-color -- "$2"
-else git diff --no-index --no-color -- /dev/null "$2"; [ $? -le 1 ]; fi`;
+/** Only a repository-relative path git tracks, or an untracked file git lists, is read; exit 4 for anything else. */
+const DIFF_SCRIPT = `${ENTER}
+case "$2" in /*|../*|*/../*|..) exit 4;; esac
+if git ls-files --error-unmatch -- "$2" >/dev/null 2>&1 || git cat-file -e "$BASE:$2" 2>/dev/null; then git --no-pager diff "$BASE" --no-color -- "$2"
+elif [ -n "$(git ls-files -o --exclude-standard -- "$2")" ]; then git --no-pager diff --no-index --no-color -- /dev/null "$2"; [ $? -le 1 ]
+else exit 4; fi`;
 
-const COMMIT_SCRIPT = `cd "$1" || exit 3
+const COMMIT_SCRIPT = `${ENTER}
 git add -A && git commit -q -m "$2"`;
 
 export const statusArgv = (folder: string): readonly string[] => ["sh", "-c", STATUS_SCRIPT, "sh", folder];
@@ -61,12 +69,23 @@ function branchLine(line: string): Pick<ChangesSummary, "branch" | "ahead" | "be
   };
 }
 
-/** Counts per path: numstat's "added<TAB>removed<TAB>path" (binary counts are "-"), or "lines<TAB>path" for a new file. */
+/** Counts per path. numstat -z rows are "added<TAB>removed<TAB>path" NUL, or for a rename "added<TAB>removed<TAB>" NUL
+ * old NUL new; binary counts are "-". A new file is "lines<TAB>path". Paths may hold tabs, so only two are split. */
 function counts(numstat: string, fresh: string): Map<string, readonly [number, number]> {
   const out = new Map<string, readonly [number, number]>();
-  for (const row of numstat.split(NUL).filter(Boolean)) {
-    const [added = "0", removed = "0", path = ""] = row.split("\t");
-    out.set(path, [Number(added) || 0, Number(removed) || 0]);
+  const fields = numstat.split(NUL);
+  for (let at = 0; at < fields.length; at += 1) {
+    const row = fields[at] ?? "";
+    if (row === "") continue;
+    const first = row.indexOf("\t");
+    const second = row.indexOf("\t", first + 1);
+    const pair = [Number(row.slice(0, first)) || 0, Number(row.slice(first + 1, second)) || 0] as const;
+    const path = row.slice(second + 1);
+    if (path !== "") out.set(path, pair);
+    else {
+      out.set(fields[at + 2] ?? "", pair);
+      at += 2;
+    }
   }
   for (const row of fresh.split(NUL).filter(Boolean)) {
     const tab = row.indexOf("\t");

@@ -3,6 +3,7 @@ import type { ChangesFile, ChangesSummary } from "@doriface/protocol/panels";
 import { Button, cn, EmptyState, Input, Spinner } from "@doriface/ui";
 import { FileText, FileWarning } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { CHANGES_COMMITTED } from "./changes-kind.ts";
 import { commitAll, readChanges, type GitRead } from "./read-changes.ts";
 
 type Shown = GitRead<ChangesSummary> | "reading";
@@ -12,6 +13,7 @@ export function useChanges(connection: HcConnection, folder: string, on: string 
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let current = true;
+    setShown("reading");
     readChanges(connection, folder, on).then(
       (read) => current && setShown(read),
       (error: unknown) =>
@@ -217,7 +219,10 @@ export function ChangesList(props: {
         onDraft={onDraft}
         onCommit={async (message) => {
           const done = await commitAll(connection, folder, message, on);
-          if (done.kind === "read") reread();
+          if (done.kind === "read") {
+            reread();
+            window.dispatchEvent(new Event(CHANGES_COMMITTED));
+          }
           return done;
         }}
       />

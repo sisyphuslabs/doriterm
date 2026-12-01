@@ -3,6 +3,7 @@ import type { DiffLine } from "@doriface/protocol";
 import { Button, cn, EmptyState, SegmentedControl, Spinner } from "@doriface/ui";
 import { FileWarning, GitBranch } from "lucide-react";
 import { useEffect, useState } from "react";
+import { CHANGES_COMMITTED } from "./changes-kind.ts";
 import { readDiff, type GitRead } from "./read-changes.ts";
 
 export type DiffMode = "inline" | "split";
@@ -68,6 +69,12 @@ function Split({ lines }: { readonly lines: readonly DiffLine[] }) {
 }
 
 function useDiff(connection: HcConnection, folder: string, path: string, on: string | null, attempt: number) {
+  const [committed, setCommitted] = useState(0);
+  useEffect(() => {
+    const bump = () => setCommitted((n) => n + 1);
+    window.addEventListener(CHANGES_COMMITTED, bump);
+    return () => window.removeEventListener(CHANGES_COMMITTED, bump);
+  }, []);
   const [read, setRead] = useState<GitRead<readonly DiffLine[]> | "reading">("reading");
   useEffect(() => {
     let current = true;
@@ -80,7 +87,7 @@ function useDiff(connection: HcConnection, folder: string, path: string, on: str
     return () => {
       current = false;
     };
-  }, [connection, folder, path, on, attempt]);
+  }, [connection, folder, path, on, attempt, committed]);
   return read;
 }
 
@@ -98,7 +105,8 @@ export function DiffCard(props: {
       aria-label={`${path} diff`}
       role="region"
       data-slot="diff-card"
-      className="overflow-x-auto rounded-lg border border-border bg-card px-2 py-2 font-mono text-xs leading-5"
+      tabIndex={0}
+      className="outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring overflow-x-auto rounded-lg border border-border bg-card px-2 py-2 font-mono text-xs leading-5"
     >
       {read === "reading" ? (
         <p role="status" className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
@@ -165,9 +173,13 @@ export function DiffPane(props: {
           actions={<Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}
         />
       ) : read.value.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">{path} matches HEAD.</p>
+        <p className="p-4 text-sm text-muted-foreground">{path} has no text changes to show.</p>
       ) : (
-        <div data-slot="diff-body" className="min-h-0 flex-1 overflow-auto px-3 py-3 font-mono text-sm leading-5">
+        <div
+          data-slot="diff-body"
+          tabIndex={0}
+          className="outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring min-h-0 flex-1 overflow-auto px-3 py-3 font-mono text-sm leading-5"
+        >
           {mode === "inline" ? <Inline lines={read.value} /> : <Split lines={read.value} />}
         </div>
       )}

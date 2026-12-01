@@ -11,7 +11,7 @@ const IN = (script: string) => `cd "$1" || exit 3\n${script}`;
 export const worktreesArgv = (folder: string): readonly string[] => [
   "sh",
   "-c",
-  IN("git worktree list --porcelain"),
+  IN("git worktree list --porcelain -z"),
   "sh",
   folder,
 ];
@@ -35,14 +35,24 @@ export const worktreeRemoveArgv = (folder: string, path: string): readonly strin
   path,
 ];
 
+/** `--porcelain -z`: NUL after each field and an empty field after each worktree, so a path may hold a newline. */
 export function parseWorktrees(out: string): readonly Worktree[] {
-  return out
-    .split("\n\n")
-    .filter((block) => block.startsWith("worktree "))
-    .map((block, at) => {
-      const lines = block.split("\n");
-      const folder = lines[0]?.slice("worktree ".length) ?? "";
-      const ref = lines.find((line) => line.startsWith("branch "))?.slice("branch ".length);
-      return { folder, branch: ref === undefined ? null : ref.replace(/^refs\/heads\//, ""), main: at === 0 };
-    });
+  const trees: Worktree[] = [];
+  let fields: string[] = [];
+  for (const field of out.split("\u0000")) {
+    if (field !== "") {
+      fields.push(field);
+      continue;
+    }
+    const folder = fields.find((line) => line.startsWith("worktree "))?.slice("worktree ".length);
+    const ref = fields.find((line) => line.startsWith("branch "))?.slice("branch ".length);
+    if (folder !== undefined)
+      trees.push({
+        folder,
+        branch: ref === undefined ? null : ref.replace(/^refs\/heads\//, ""),
+        main: trees.length === 0,
+      });
+    fields = [];
+  }
+  return trees;
 }

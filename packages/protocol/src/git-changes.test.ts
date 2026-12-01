@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitArgv, diffArgv, parseChanges, parseDiff, statusArgv } from "./git-changes.ts";
@@ -67,11 +67,66 @@ test("outside a repository, or for a path git does not know, the diff refuses in
   expect(sh(dir, ...diffArgv(dir, "missing.ts")).code).toBe(4);
 });
 
-test("commit stages every change and commits it with the message as an argument, never a shell line", () => {
+test("commit stages edits, deletions and new files, and a message shaped like a command stays text", () => {
   const dir = repo();
+  writeFileSync(join(dir, "extra.ts"), "e\n");
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-q", "-m", "two");
+  writeFileSync(join(dir, "deploy.ts"), "changed\n");
+  rmSync(join(dir, "extra.ts"));
   writeFileSync(join(dir, "notes.md"), "x\n");
   const message = 'ship "it" $(touch pwned)';
   expect(sh(dir, ...commitArgv(dir, message)).code).toBe(0);
   expect(sh(dir, "git", "log", "-1", "--format=%s").out.trim()).toBe(message);
+  expect(sh(dir, "git", "show", "--name-status", "--format=", "HEAD").out.trim().split("\n").toSorted()).toEqual([
+    "A\tnotes.md",
+    "D\textra.ts",
+    "M\tdeploy.ts",
+  ]);
+  expect(existsSync(join(dir, "pwned"))).toBe(false);
   expect(parseChanges(sh(dir, ...statusArgv(dir)).out).files).toEqual([]);
+});
+
+test("the diff reads only paths of the repository: an absolute path or one leaving it is refused", () => {
+  const dir = repo();
+  expect(sh(dir, ...diffArgv(dir, "/etc/passwd")).code).toBe(4);
+  expect(sh(dir, ...diffArgv(dir, "../outside")).code).toBe(4);
+  expect(sh(dir, ...diffArgv(dir, "a/../../x")).code).toBe(4);
+});
+
+test("a folder given from ~/ is the machine's home", () => {
+  const dir = realpathSync(repo());
+  const home = realpathSync(join(dir, ".."));
+  const name = dir.slice(home.length + 1);
+  const done = Bun.spawnSync([...statusArgv(`~/${name}`)], {
+    env: { ...process.env, HOME: home, GIT_CONFIG_GLOBAL: "/dev/null" },
+  });
+  expect(done.exitCode).toBe(0);
+});
+
+test("before the first commit a staged file has its line counts and its diff", () => {
+  const dir = mkdtempSync(join(tmpdir(), "git-changes-unborn-"));
+  sh(dir, "git", "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "a.ts"), "1\n2\n");
+  sh(dir, "git", "add", "a.ts");
+  expect(parseChanges(sh(dir, ...statusArgv(dir)).out).files).toEqual([
+    { path: "a.ts", status: "A", added: 2, removed: 0 },
+  ]);
+  const diff = sh(dir, ...diffArgv(dir, "a.ts"));
+  expect(diff.code).toBe(0);
+  expect(parseDiff(diff.out).map((line) => line.kind)).toEqual(["added", "added"]);
+});
+
+test("a renamed and edited file, and a path holding a tab, keep their counts", () => {
+  const dir = repo();
+  writeFileSync(join(dir, "tab\tname.ts"), "t\n");
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-q", "-m", "tab");
+  renameSync(join(dir, "deploy.ts"), join(dir, "ship.ts"));
+  writeFileSync(join(dir, "ship.ts"), "a\nb\nc\nd\n");
+  writeFileSync(join(dir, "tab\tname.ts"), "t\nu\n");
+  sh(dir, "git", "add", "-A");
+  const files = parseChanges(sh(dir, ...statusArgv(dir)).out).files;
+  expect(files.find((file) => file.path === "ship.ts")).toMatchObject({ status: "R", added: 1, removed: 0 });
+  expect(files.find((file) => file.path === "tab\tname.ts")).toMatchObject({ added: 1, removed: 0 });
 });

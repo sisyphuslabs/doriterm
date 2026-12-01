@@ -124,6 +124,16 @@ function PaneSlot(props: PaneSlotProps) {
       />
     );
   }
+  if (mod === CHANGES_MOD && typeof folder === "string") {
+    return (
+      <section
+        aria-label="Changes panel"
+        className="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground"
+      >
+        <p>Pick a file in Changes to see its diff.</p>
+      </section>
+    );
+  }
   const viewer = mod === null ? null : viewerKindOfMod(mod);
   const path = panel?.["path"];
   if (viewer !== null && typeof path === "string") {

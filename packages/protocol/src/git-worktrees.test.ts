@@ -28,3 +28,11 @@ test("the list names each worktree's folder and branch, the main one first", () 
   expect(sh(dir, worktreeRemoveArgv(dir, extra)).code).toBe(0);
   expect(parseWorktrees(sh(dir, worktreesArgv(dir)).out)).toHaveLength(1);
 });
+
+test("a worktree folder holding a newline keeps its whole path", () => {
+  const dir = repo();
+  const extra = join(realpathSync(tmpdir()), `wt-${crypto.randomUUID()}\nsecond`);
+  expect(sh(dir, worktreeAddArgv(dir, extra, "nl")).code).toBe(0);
+  expect(parseWorktrees(sh(dir, worktreesArgv(dir)).out)[1]?.folder).toBe(extra);
+  sh(dir, worktreeRemoveArgv(dir, extra));
+});

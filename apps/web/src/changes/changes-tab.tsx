@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
 import { IconButton } from "@doriface/ui";
-import { ChevronLeft, Search } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { CHANGES_MOD } from "./changes-kind.ts";
 import { ChangesList } from "./changes-list.tsx";
@@ -23,6 +23,8 @@ const DRAFT_WRITE_MS = 400;
 /** The draft goes to the ui doc after typing pauses, so another device and an agent see it without a write per key. */
 function useDraftWriter(setChanges: ChangesTabContext["setChanges"]): (draft: string) => void {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(setChanges);
+  latest.current = setChanges;
   useEffect(
     () => () => {
       if (timer.current !== null) clearTimeout(timer.current);
@@ -31,7 +33,7 @@ function useDraftWriter(setChanges: ChangesTabContext["setChanges"]): (draft: st
   );
   return (draft) => {
     if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = setTimeout(() => void setChanges({ draft }), DRAFT_WRITE_MS);
+    timer.current = setTimeout(() => void latest.current({ draft }), DRAFT_WRITE_MS);
   };
 }
 
@@ -68,7 +70,7 @@ export function ChangesInspector(ctx: ChangesTabContext) {
 }
 
 /** Design screen 10: the phone's Changes destination, with the selected file's diff under its row. */
-export function ChangesPhone(ctx: ChangesTabContext & { readonly onBack: () => void; readonly onSearch: () => void }) {
+export function ChangesPhone(ctx: ChangesTabContext & { readonly onBack: () => void }) {
   const onDraft = useDraftWriter(ctx.setChanges);
   const { folder } = ctx;
   return (
@@ -76,7 +78,7 @@ export function ChangesPhone(ctx: ChangesTabContext & { readonly onBack: () => v
       <header className="grid h-11 shrink-0 grid-cols-[44px_1fr_44px] items-center px-1">
         <IconButton label="Back" size="md" onClick={ctx.onBack} icon={<ChevronLeft aria-hidden />} />
         <h1 className="text-center text-lg font-semibold text-foreground">Changes</h1>
-        <IconButton label="Search changes" size="md" onClick={ctx.onSearch} icon={<Search aria-hidden />} />
+        <span aria-hidden />
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4" data-slot="changes-phone-body">
         {folder === null ? (
