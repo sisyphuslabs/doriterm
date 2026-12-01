@@ -1,4 +1,5 @@
 import type { HcConnection } from "@doriface/client";
+import { markAt } from "@doriface/protocol";
 import { LOCAL_MACHINE } from "@doriface/protocol/panels";
 import { EmptyState } from "@doriface/ui";
 import { FolderX, Unplug } from "lucide-react";
@@ -33,11 +34,9 @@ function FilesTab({ context, folder, connection }: FilesTabProps) {
   const open = (path: string) => {
     const full = under(folder, path);
     save({ selected: [path] });
-    void context.openPanel(
-      VIEWER_MODS[viewerKind(full)],
-      fileName(full),
-      on === null ? { path: full } : { path: full, on },
-    );
+    const git = tree.marks === null ? undefined : markAt(tree.marks, tree.base === "" ? path : `${tree.base}/${path}`);
+    const props = { path: full, root: folder, ...(on === null ? {} : { on }), ...(git === undefined ? {} : { git }) };
+    void context.openPanel(VIEWER_MODS[viewerKind(full)], fileName(full), props, { beside: true });
   };
   const toggle = (path: string) => {
     tree.toggle(path);

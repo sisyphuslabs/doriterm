@@ -7,6 +7,8 @@ export type Target = {
 
 export type ChangeStatus = "M" | "A" | "D" | "R" | "U" | "?";
 
+const STATUSES: readonly ChangeStatus[] = ["M", "A", "D", "R", "U", "?"];
+
 /** A path's status from its two-letter `git status --porcelain` code, as the Changes panel and the file tree mark it. */
 export function statusOf(code: string): ChangeStatus {
   if (code === "??") return "?";
@@ -75,6 +77,10 @@ export type ViewerState = Target & {
   readonly page?: number;
   readonly wrap?: boolean;
   readonly rotate?: 0 | 90 | 180 | 270;
+  /** The space folder `path` is shown relative to in the viewer's header (#3124, contract decision 2026-12-01). */
+  readonly root?: string;
+  /** The file's change mark when it was opened from Files, for the header's Modified chip. */
+  readonly git?: ChangeStatus;
 };
 
 export type BrowserState = {
@@ -199,6 +205,8 @@ export function readViewerState(props: JsonValue | null | undefined): ViewerStat
       page: count(props, "page", 1),
       wrap: flag(props, "wrap"),
       rotate: rotateOf(props),
+      root: text(props, "root"),
+      git: STATUSES.find((each) => each === props["git"]),
     }),
   };
 }

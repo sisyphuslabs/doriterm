@@ -75,3 +75,13 @@ describe("panel state readers", () => {
     });
   });
 });
+
+test("a viewer keeps the root and change mark Files opened it with, and drops a bad mark", () => {
+  expect(readViewerState({ path: "/w/src/a.ts", root: "/w", git: "M", on: "build-box" })).toEqual({
+    path: "/w/src/a.ts",
+    root: "/w",
+    git: "M",
+    on: "build-box",
+  });
+  expect(readViewerState({ path: "/w/a.ts", git: "X" })).toEqual({ path: "/w/a.ts" });
+});

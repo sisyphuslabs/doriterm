@@ -16,7 +16,8 @@ import {
 import { isJsonObject } from "@doriface/protocol";
 import { useCallback } from "react";
 import { tabKey } from "../layout/view.ts";
-import { samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
+import { localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
+import { transientSplitWrite, written } from "./pane-writes.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
 export interface PanelDeps {
@@ -49,9 +50,26 @@ export interface Panels {
 export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps): Panels {
   const openBeside = useCallback(
     (mod: string, props: JsonObject | undefined, reuse: (pane: LayoutPane) => boolean): Promise<unknown> | null => {
-      if (active === null || active.transient || focused === null) return null;
+      if (active === null || focused === null) return null;
       const layout = layoutOf(active.machine);
       if (layout === undefined || layout.readOnly !== null) return null;
+      if (active.transient) {
+        const paneId = freshId("p");
+        const copy = written(active);
+        const split = { axis: "row" as const, block: modBlock(paneId, mod, props), container: freshId("s") };
+        const space = { id: freshId("spc"), folder: "" };
+        const source = localOf(active.panes[0]?.address ?? "");
+        let there: string | null = null;
+        const saving = layout.edit((doc) => {
+          const write = transientSplitWrite(doc, source, "", copy, split, space);
+          there = write.instead?.tab ?? null;
+          return write.doc;
+        });
+        return saving.then((placed) => {
+          show(tabKey(layout.machineId, there ?? copy.id), paneId);
+          return placed;
+        });
+      }
       const kept = active.panes.find(reuse);
       const paneId = kept?.id ?? freshId("p");
       const block = modBlock(paneId, mod, props);
