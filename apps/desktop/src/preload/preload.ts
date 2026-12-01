@@ -24,6 +24,7 @@ import { isUpdateChannel, isUpdateStatus } from "../shared/update.ts";
 import { isPasteInviteAnswer } from "../shared/paste-invite.ts";
 import { VaultChannel } from "../shared/vault.ts";
 import { BrowserChannel, isBrowserState, type BrowserBridge } from "../shared/browser.ts";
+import { localFiles } from "./local-files.ts";
 
 const version = process.argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? "0.0.0";
 
@@ -79,6 +80,7 @@ const browser: BrowserBridge = {
 
 const bridge: DorifaceBridge = {
   ...dictation,
+  ...localFiles,
   browser,
   vaultKeyholder,
   version,
