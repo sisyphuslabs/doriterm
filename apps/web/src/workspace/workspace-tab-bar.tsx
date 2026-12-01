@@ -66,7 +66,10 @@ export function WorkspaceTabBar({ layout, tabs, ...props }: WorkspaceTabBarProps
         }
         const item = itemOf(id);
         if (item === null) latest.current.session?.cancel();
-        else latest.current.session?.drop(item.address, x, y);
+        else
+          latest.current.session?.drop(item.address, x, y, (target) => {
+            void latest.current.layout.dropTab(id, item.address, target);
+          });
       },
       cancel: () => {
         latest.current.spaceDrag(null);

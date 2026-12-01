@@ -40,9 +40,10 @@ export interface PeekBack {
   readonly hide: () => void;
 }
 
-const PeekContext = createContext<PeekBack | null>(null);
+/** The peek of the screens under a swipe: the screen stack's, and the workspace's under the phone's Settings sheet. */
+export const PeekContext = createContext<PeekBack | null>(null);
 
-/** The screen stack's peek, for a swipe from a screen inside it; null outside one (Settings' own sheet). */
+/** The peek for a swipe from a screen inside a stack or a sheet; null outside both. */
 export const usePeekBack = (): PeekBack | null => useContext(PeekContext);
 
 /** Back's motion: it plays on touch screens only, as the push's own cover does on every screen. */
@@ -73,6 +74,35 @@ const settled = (layer: HTMLElement): Promise<unknown> =>
       .map((motion) => motion.finished),
   );
 
+/**
+ * Where a covered screen is drawn by the push still covering it, its slide and its shade; null when no push moves it.
+ * A Back during that push returns the screen from there instead of from a third of the way off.
+ */
+function coveredAt(layer: HTMLElement): { readonly transform: string; readonly shade: number } | null {
+  if (layer.dataset["moving"] === undefined) return null;
+  const over = layer.querySelector(":scope > [data-shade]");
+  return {
+    transform: getComputedStyle(layer).transform,
+    shade: over === null ? COVERED_SHADE : Number(getComputedStyle(over).opacity),
+  };
+}
+
+/**
+ * Ends the slide a pushed screen in `layer` is still arriving on and returns how far it still had to go, in px: a Back
+ * during the push takes the screen off from where it is drawn, not from where its arrival would have put it.
+ */
+function endArrival(layer: HTMLElement): number {
+  let left = 0;
+  for (const motion of layer.getAnimations({ subtree: true })) {
+    if (!(motion instanceof CSSTransition) || motion.transitionProperty !== "transform") continue;
+    const screen = motion.effect instanceof KeyframeEffect ? motion.effect.target : null;
+    if (!(screen instanceof HTMLElement) || !screen.classList.contains("motion-push")) continue;
+    left += new DOMMatrixReadOnly(getComputedStyle(screen).transform).m41;
+    motion.finish();
+  }
+  return left;
+}
+
 type Move = "push" | "pop" | "swipe" | "replace";
 
 let mounts = 0;
@@ -86,9 +116,12 @@ function moveOf(screen: PhoneScreen, was: PhoneScreen, peeking: boolean): Move {
 
 /** The layers after a move from `was` to `screen`: no layer moves in the page, so no scrolled list loses its place. */
 function moved(layers: readonly Layer[], screen: PhoneScreen, move: Move, peek: string | null): Layer[] {
-  // A swipe's screen is the very one it showed under the finger; any other arrival is a mount of its own, even of a
-  // screen still sliding away (it went on without it: a terminal kept while its line was down missed what it printed).
-  const id = move === "swipe" && peek !== null ? peek : mountOf(screen.key);
+  // A swipe's screen is the very one it showed under the finger, and a Back during a push returns to the very screen that
+  // push is still covering; any other arrival is a mount of its own, even of a screen still sliding away (it went on
+  // without it: a terminal kept while its line was down missed what it printed).
+  const covered =
+    move === "pop" ? layers.find((layer) => layer.role === "under" && layer.key === screen.key) : undefined;
+  const id = move === "swipe" && peek !== null ? peek : (covered?.id ?? mountOf(screen.key));
   const current: Layer = { id, key: screen.key, node: screen.node, role: "current" };
   const kept = layers.filter((layer) => layer.role === "current");
   switch (move) {
@@ -147,6 +180,10 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
     setState((now) => ({ ...now, layers: now.layers.filter((layer) => layer.id !== id || layer.role === "current") }));
   useLayoutEffect(() => {
     const { move } = state;
+    const returning = state.layers.find((each) => each.role === "current");
+    const current = returning === undefined ? undefined : elements.current.get(returning.id);
+    // Read before the screen in view drops what its push left on it, below.
+    const from = move === "pop" && current !== undefined ? coveredAt(current) : null;
     for (const layer of state.layers) {
       const element = elements.current.get(layer.id);
       if (element === undefined) continue;
@@ -171,15 +208,16 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
         });
         shade(element, [0, COVERED_SHADE], MOTION.push);
       } else if (layer.role === "leaving" && move === "pop") {
-        element.animate([{ transform: "translateX(0)" }, { transform: "translateX(100%)" }], {
+        element.animate([{ transform: `translateX(${endArrival(element)}px)` }, { transform: "translateX(100%)" }], {
           ...MOTION.back,
           fill: "forwards",
         });
-        const returning = state.layers.find((each) => each.role === "current");
-        const current = returning === undefined ? undefined : elements.current.get(returning.id);
         if (current !== undefined) {
-          current.animate([{ transform: `translateX(${-PARALLAX * 100}%)` }, { transform: "none" }], MOTION.back);
-          shade(current, [COVERED_SHADE, 0], MOTION.back);
+          current.animate(
+            [{ transform: from?.transform ?? `translateX(${-PARALLAX * 100}%)` }, { transform: "none" }],
+            MOTION.back,
+          );
+          shade(current, [from?.shade ?? COVERED_SHADE, 0], MOTION.back);
         }
       }
       const id = layer.id;

@@ -66,3 +66,37 @@ describe("the phone's open terminal, read from the route", () => {
     expect(rememberOpenKey("/settings", "machine-e", "machine-c")).toBe("machine-e");
   });
 });
+
+describe("the space's Files and the file over it, in the address", () => {
+  const space = { section: "spaces", space: "s1", terminal: null, sheet: false } as const;
+
+  test("Files at a folder and a file over it round-trip, between the space and any terminal key", () => {
+    const file = { ...space, folder: "/src", file: "src/deploy ts.ts" } as const;
+    const href = phoneHref(file);
+    expect(href).toBe("/?v=spaces&s=s1&fd=%2Fsrc&f=src%2Fdeploy%20ts.ts");
+    expect(phoneRoute(Object.fromEntries(new URL(href, "http://phone").searchParams))).toEqual(file);
+    expect(phoneRoute({ v: "spaces", s: "s1", fd: "/" })).toEqual({ ...space, folder: "/" });
+  });
+
+  test("Files needs a space, no terminal over it and a folder from /; a file needs Files", () => {
+    expect(phoneRoute({ fd: "/" })).toEqual(PHONE_LIST);
+    expect(phoneRoute({ s: "s1", t: "local/tb-1", fd: "/" })).toEqual({
+      ...PHONE_LIST,
+      space: "s1",
+      terminal: "local/tb-1",
+    });
+    expect(phoneRoute({ s: "s1", fd: "src" })).toEqual({ ...PHONE_LIST, space: "s1" });
+    expect(phoneRoute({ s: "s1", f: "a.ts" })).toEqual({ ...PHONE_LIST, space: "s1" });
+    expect(phoneHref({ ...PHONE_LIST, folder: "/", file: "a.ts" })).toBe("/");
+  });
+
+  test("Back closes a file to its folder, a folder to the one it is in, and the space's folder to the space", () => {
+    expect(phoneParent({ ...space, folder: "/src/lib", file: "src/lib/a.ts" })).toEqual({
+      ...space,
+      folder: "/src/lib",
+    });
+    expect(phoneParent({ ...space, folder: "/src/lib" })).toEqual({ ...space, folder: "/src" });
+    expect(phoneParent({ ...space, folder: "/src" })).toEqual({ ...space, folder: "/" });
+    expect(phoneParent({ ...space, folder: "/" })).toEqual(space);
+  });
+});

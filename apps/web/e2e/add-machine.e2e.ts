@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures.ts";
+import { switchConnectTab } from "./connect-tabs.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -8,7 +9,7 @@ test("Connect a device in the sidebar footer shows the pairing steps in the app"
   await footer.getByRole("button", { name: "Connect a device" }).click();
   const dialog = page.getByRole("dialog", { name: "Connect a device" });
   // A computer joins from the Computer tab; the sheet opens on a phone or browser.
-  await dialog.getByRole("button", { name: "Computer", exact: true }).click();
+  await switchConnectTab(dialog, "Computer");
   await expect(dialog).toContainText("doriface-host pair");
   await expect(dialog).toContainText("doriface-host connect");
   await expect(dialog).toContainText("hc machine add --via 'doriface-host connect");

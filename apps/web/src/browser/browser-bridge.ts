@@ -8,7 +8,8 @@ export interface PaneBox {
 
 export type BrowserCommand =
   | { readonly kind: "navigate"; readonly url: string }
-  | { readonly kind: "back" | "forward" | "reload" | "stop" };
+  | { readonly kind: "back" | "forward" | "reload" | "stop" }
+  | { readonly kind: "zoom"; readonly factor: number };
 
 export interface PageState {
   readonly id: string;
@@ -25,6 +26,9 @@ export interface DesktopBrowser {
   close(id: string): Promise<void>;
   command(id: string, command: BrowserCommand): Promise<void>;
   onState(listener: (state: PageState) => void): () => void;
+  /** Lets the agent holding the secret whose SHA-256 is `key` drive pane `id` (#3207); absent in an older desktop app. */
+  grant?(id: string, key: string): Promise<{ readonly port: number }>;
+  revoke?(id: string): Promise<void>;
 }
 
 const METHODS = ["show", "hide", "close", "command", "onState"] as const;
@@ -46,6 +50,19 @@ export function desktopBrowser(scope: object = globalThis): DesktopBrowser | nul
       const stop = call("onState", [listener]);
       return typeof stop === "function" ? () => void Reflect.apply(stop, undefined, []) : () => {};
     },
+    ...(typeof Reflect.get(browser, "grant") === "function" && typeof Reflect.get(browser, "revoke") === "function"
+      ? {
+          grant: async (id: string, key: string) => {
+            const port: unknown = Reflect.get(
+              Object(await Reflect.apply(Reflect.get(browser, "grant"), browser, [id, key])),
+              "port",
+            );
+            if (typeof port !== "number") throw new Error("the desktop app opened no port for the agent");
+            return { port };
+          },
+          revoke: async (id: string) => void (await Reflect.apply(Reflect.get(browser, "revoke"), browser, [id])),
+        }
+      : {}),
   };
 }
 

@@ -92,7 +92,7 @@ export const BROWSER_TAB_FALLBACK: Readonly<Record<Platform, Readonly<Record<str
     "cmd-t": "the tab bar's + button",
     "cmd-w": "Close tab on the tab, or Cmd+Alt+W",
     "cmd-shift-w": "the pane header's close button",
-    "cmd-n": "New space in the tab bar's new menu",
+    "cmd-n": "the sidebar's New space button",
     "cmd-shift-]": "click the tab",
     "cmd-shift-[": "click the tab",
     "ctrl-tab": "click the tab",
@@ -102,7 +102,7 @@ export const BROWSER_TAB_FALLBACK: Readonly<Record<Platform, Readonly<Record<str
   other: {
     "ctrl-shift-t": "the tab bar's + button",
     "ctrl-shift-w": "Close tab on the tab",
-    "ctrl-shift-n": "New space in the tab bar's new menu",
+    "ctrl-shift-n": "the sidebar's New space button",
     "ctrl-tab": "Alt+] or click the tab",
     "ctrl-shift-tab": "Alt+[ or click the tab",
     "ctrl-pagedown": "Alt+] or click the tab",

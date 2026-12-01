@@ -11,9 +11,17 @@ import {
   removePane,
   removeTab,
   replaceAt,
-  splitPane,
+  splitEvenly,
 } from "@doriface/protocol/layout";
 import { isJsonObject } from "@doriface/protocol";
+import {
+  paneAddress,
+  readUiDoc,
+  withEndpoint,
+  withHold,
+  type BrowserEndpoint,
+  type UiDoc,
+} from "@doriface/protocol/panels";
 import { useCallback } from "react";
 import { tabKey } from "../layout/view.ts";
 import { localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
@@ -29,7 +37,11 @@ export interface PanelDeps {
   readonly focused: LayoutPane | null;
 }
 
-/** Where a panel opens: its own tab (the default), or split beside the focused pane of the active tab (design, flow 2). */
+/**
+ * Where a panel opens: its own tab (the default), or beside the focused pane of the active tab (design, flow 2). Beside,
+ * a pane of the same kind in that tab is reused (it shows the new target, or is only selected when it shows it already),
+ * so a file from Files and a Cmd/Ctrl-clicked path in a terminal land in one viewer per kind (#3195).
+ */
 export interface OpenPanelOptions {
   readonly beside?: boolean;
 }
@@ -45,6 +57,10 @@ export interface Panels {
   readonly closePanel: (key: string, pane: string) => Promise<unknown>;
   /** Merges `props` into a panel's `content.props`, keeping every other key of the block as another client wrote it. */
   readonly setPanelProps: (key: string, pane: string, props: JsonObject) => Promise<unknown>;
+  /** Writes where this app listens into an agent's grant on a browser pane, while the grant still has `grantKey` (#3207). */
+  readonly answerGrant: (key: string, pane: string, grantKey: string, endpoint: BrowserEndpoint) => Promise<unknown>;
+  /** Removes the agent's hold on a pane: the person took it back. */
+  readonly takeBack: (key: string, pane: string) => Promise<unknown>;
 }
 
 export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps): Panels {
@@ -71,13 +87,21 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
         });
       }
       const kept = active.panes.find(reuse);
+      // Already showing it, as asked (a line to scroll to included): only select it.
+      const shown = Object.entries(props ?? {}).every(
+        ([key, value]) => JSON.stringify(kept?.props?.[key]) === JSON.stringify(value),
+      );
+      if (kept !== undefined && samePanelTarget(kept.props, props) && shown) {
+        show(active.key, kept.id);
+        return Promise.resolve();
+      }
       const paneId = kept?.id ?? freshId("p");
       const block = modBlock(paneId, mod, props);
       const saving = layout.edit((doc) =>
         doc === null
           ? null
           : editTab(doc, active.id, (root) => {
-              if (kept === undefined) return splitPane(root, focused.id, "row", block, freshId("s"));
+              if (kept === undefined) return splitEvenly(root, focused.id, "row", block, freshId("s"));
               const path = pathTo(root, kept.id);
               return path === null ? null : replaceAt(root, path, () => block);
             }),
@@ -154,5 +178,24 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
     [editPanelTab],
   );
 
-  return { openPanel, closePanel, setPanelProps };
+  const editHold = useCallback(
+    (key: string, pane: string, edit: (ui: UiDoc, address: string) => JsonObject | null): Promise<unknown> => {
+      const tab = tabs.find((each) => each.key === key);
+      const editUi = tab === undefined ? undefined : layoutOf(tab.machine)?.editUi;
+      if (tab === undefined || editUi === undefined) return Promise.resolve(false);
+      return editUi((doc) => edit(readUiDoc(doc), paneAddress("local", tab.id, pane)));
+    },
+    [layoutOf, tabs],
+  );
+  const answerGrant = useCallback(
+    (key: string, pane: string, grantKey: string, endpoint: BrowserEndpoint): Promise<unknown> =>
+      editHold(key, pane, (ui, address) => withEndpoint(ui, address, grantKey, endpoint)),
+    [editHold],
+  );
+  const takeBack = useCallback(
+    (key: string, pane: string): Promise<unknown> => editHold(key, pane, (ui, address) => withHold(ui, address, null)),
+    [editHold],
+  );
+
+  return { openPanel, closePanel, setPanelProps, answerGrant, takeBack };
 }

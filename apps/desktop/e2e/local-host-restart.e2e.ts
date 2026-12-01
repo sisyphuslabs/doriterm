@@ -131,18 +131,17 @@ test("when the app's own host dies, a new one starts and the terminal answers ag
   process.kill(host, "SIGKILL");
 
   // A new host, not the dead one, and the page connected to it again. The app restarts its host and reconnects in about
-  // a second, inside the 1.5 s a lost link goes unsaid (#2904), so no Reconnecting needs to show; that the link did drop
-  // and come back is the note the reattach leaves, that output from the gap may be missing.
+  // a second, inside the time a lost link goes unsaid (#2904), so no Reconnecting needs to show.
   await expect.poll(() => localHostPids(main).filter((pid) => pid !== host).length, { timeout: 30_000 }).toBe(1);
-  await expect(
-    page.getByRole("status").filter({ hasText: /Output from while disconnected may be missing/ }),
-  ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("status").filter({ hasText: /Reconnecting/ })).toHaveCount(0, { timeout: 30_000 });
   await expect(connected(page)).toBeVisible({ timeout: 30_000 });
   await terminal.getByRole("textbox").focus();
   await page.keyboard.type("echo host-came-back");
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText(/host-came-back[\s\S]*host-came-back/, { timeout: 15_000 });
+  // The core kept the terminal through the host's restart and printed nothing meanwhile: the reattach read back its
+  // history, found nothing missing, and says nothing (#2033).
+  await expect(page.locator("[data-history-gap-status]")).toHaveCount(0);
 });
 
 test("when the app's own host stays down past 1.5 s, the status bar says Reconnecting until it is back", async () => {
