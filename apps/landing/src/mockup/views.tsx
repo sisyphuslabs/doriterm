@@ -128,7 +128,11 @@ export function DesktopView() {
           <AgentLists />
         </ScrollArea>
         <SidebarFooter>
-          <SidebarFooterItem icon={<MonitorSmartphone aria-hidden />} label="Devices" count={{ value: 2, spoken: "2 machines" }} />
+          <SidebarFooterItem
+            icon={<MonitorSmartphone aria-hidden />}
+            label="Devices"
+            count={{ value: 2, spoken: "2 machines" }}
+          />
           <SidebarFooterItem icon={<Settings aria-hidden />} label="Settings" />
           <SidebarFooterItem icon={<Plus aria-hidden />} label="Connect a device" />
         </SidebarFooter>
