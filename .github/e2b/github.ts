@@ -1,6 +1,7 @@
 // The GitHub REST calls the E2B dispatcher and its sweep make, with the doriterm-ci-e2b App's installation token: the
 // run's jobs (actions: read), JIT runner configs and runner cleanup in the org's doriterm-e2b runner group
 // (organization self-hosted runners: write), and cancelling a run the dispatcher cannot serve (actions: write).
+import type { TokenSource } from "./app-token.ts";
 import { REPO } from "./naming.ts";
 
 const ORG = REPO.split("/")[0];
@@ -12,12 +13,12 @@ export type Runner = { id: number; name: string; status: "online" | "offline"; b
 
 export type GitHub = ReturnType<typeof github>;
 
-export function github(token: string) {
+export function github(token: TokenSource) {
   async function call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
     const response = await fetch(`https://api.github.com${path}`, {
       method: init.method ?? "GET",
       headers: {
-        authorization: `Bearer ${token}`,
+        authorization: `Bearer ${await token()}`,
         accept: "application/vnd.github+json",
         "x-github-api-version": "2022-11-28",
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),

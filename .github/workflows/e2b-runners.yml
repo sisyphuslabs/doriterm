@@ -14,27 +14,34 @@ on:
     branches: [dev]
   schedule:
     - cron: "23 * * * *"
+  # Serves one CI run by hand: a run the automatic trigger missed, such as one created before DORITERM_CI_E2B was on.
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: CI run id to serve
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: e2b-runners-${{ github.event_name == 'schedule' && 'sweep' || github.event.workflow_run.id }}
+  group: e2b-runners-${{ github.event_name == 'schedule' && 'sweep' || github.event.workflow_run.id || inputs.run_id }}
   cancel-in-progress: false
 
 jobs:
   dispatch:
     name: Serve CI jobs on E2B
     if: >-
-      github.event_name == 'workflow_run' &&
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
       vars.DORITERM_CI_E2B == 'on' &&
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule') &&
       github.event.workflow_run.head_branch == 'dev' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     environment: e2b-ci
-    # The longest routed job's limit is 24 minutes; a run whose jobs wait on each other takes a few of those.
-    timeout-minutes: 120
+    # A run can sit pending behind the dev run before it, then wait on its macOS jobs; the dispatcher stays for all of it.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,20 +50,11 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile --filter doriterm-ci-e2b
-      - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ vars.DORITERM_CI_APP_ID }}
-          private-key: ${{ secrets.DORITERM_CI_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: write
-          permission-organization-self-hosted-runners: write
       - name: One runner per routed job, each in its own sandbox
         env:
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          APP_ID: ${{ vars.DORITERM_CI_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.DORITERM_CI_APP_PRIVATE_KEY }}
           RUNNER_GROUP_ID: ${{ vars.DORITERM_CI_RUNNER_GROUP_ID }}
           E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
         run: bun .github/e2b/dispatch.ts
@@ -75,18 +73,10 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile --filter doriterm-ci-e2b
-      - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ vars.DORITERM_CI_APP_ID }}
-          private-key: ${{ secrets.DORITERM_CI_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: write
-          permission-organization-self-hosted-runners: write
       - name: Sweep
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_ID: ${{ vars.DORITERM_CI_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.DORITERM_CI_APP_PRIVATE_KEY }}
           RUNNER_GROUP_ID: ${{ vars.DORITERM_CI_RUNNER_GROUP_ID }}
           E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
         run: bun .github/e2b/sweep.ts

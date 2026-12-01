@@ -5,9 +5,11 @@
 // one job, and its sandbox is killed when that job completes. When E2B cannot start a sandbox the run is cancelled,
 // so it fails where everyone sees it instead of waiting a day for a runner. Whatever happens, the run's sandboxes and
 // runners are swept at the end, and the run's sandbox-seconds and their price go to the step summary.
-// Env: RUN_ID, RUN_SHA, GH_TOKEN (the doriterm-ci-e2b App), RUNNER_GROUP_ID, E2B_API_KEY, GITHUB_STEP_SUMMARY.
+// Env: RUN_ID, APP_ID and APP_PRIVATE_KEY (the doriterm-ci-e2b App), RUNNER_GROUP_ID, E2B_API_KEY,
+// GITHUB_STEP_SUMMARY.
 import { appendFileSync } from "node:fs";
 import { Sandbox } from "e2b";
+import { appTokens } from "./app-token.ts";
 import { github, type Job } from "./github.ts";
 import {
   idempotencyKey,
@@ -63,9 +65,9 @@ async function serve(job: Job, routed: RoutedJob, sha: string, groupId: number, 
 
 async function main(): Promise<void> {
   const runId = required("RUN_ID");
-  const sha = required("RUN_SHA");
   const groupId = Number(required("RUNNER_GROUP_ID"));
-  const gh = github(required("GH_TOKEN"));
+  const gh = github(appTokens(required("APP_ID"), required("APP_PRIVATE_KEY")));
+  const { head_sha: sha } = await gh.run(runId);
   const served = new Map<number, Served>();
   // One poll: every newly queued routed job gets its runner and every finished one loses its sandbox, all at once.
   const tick = async (): Promise<boolean> => {
