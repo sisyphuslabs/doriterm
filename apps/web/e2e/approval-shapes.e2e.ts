@@ -39,8 +39,9 @@ test("a question: every row in the agent's words, its words in the output above 
   await expect(row(page, it, "1")).toContainText("The production database");
   await expect(row(page, it, "5")).toContainText("Chat about this");
   await row(page, it, "2").click();
-  await expect(card(page, it)).toContainText("SQLite", { timeout: 10_000 });
-  await expect(card(page, it)).toContainText("from this device");
+  // This device's own answer leaves no receipt: the card goes as the agent moves on (#3269).
+  await expect(page.locator(`[data-terminal="${it.address}"]`)).toContainText("→ SQLite", { timeout: 10_000 });
+  await expect(card(page, it)).toHaveCount(0, { timeout: 10_000 });
   await expect.poll(it.keys, { timeout: 10_000 }).toEqual(["2"]);
   await expect
     .poll(it.records, { timeout: 10_000 })
@@ -53,7 +54,7 @@ test("a typed answer: the row's key, then the text once the screen shows the row
   const box = card(page, it).getByRole("textbox", { name: "Type something." });
   await box.fill("MySQL 8");
   await card(page, it).getByRole("button", { name: "Send" }).click();
-  await expect(card(page, it)).toContainText("from this device", { timeout: 10_000 });
+  await expect(card(page, it)).toHaveCount(0, { timeout: 10_000 });
   await expect.poll(() => it.keys().join(""), { timeout: 10_000 }).toContain("MySQL 8");
   expect(it.keys()[0]).toBe("4");
   await expect(page.locator(`[data-terminal="${it.address}"]`)).toContainText("→ MySQL 8", { timeout: 10_000 });

@@ -2,14 +2,13 @@ import {
   type ApprovalCore,
   type ApprovalMark,
   hasPromptReader,
+  markApproval,
   readApproval,
   type Terminal,
   waitsOnApproval,
 } from "@doriface/protocol";
+import type { MirroredScreen } from "../terminal/mirrored-screens.ts";
 import type { CardState } from "./waiting-keys.ts";
-
-/** The status event can land before the agent has drawn its dialog: read again a few times, backing off. */
-export const DRAW_WAITS_MS = [0, 150, 300, 600, 1200];
 
 /** Waits `ms`, or less if the signal aborts first. */
 export type Pause = (ms: number, signal: AbortSignal) => Promise<void>;
@@ -20,20 +19,6 @@ export const pause: Pause = (ms, signal) =>
     const timer = setTimeout(resolve, ms);
     signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
   });
-
-async function readWhenDrawn(
-  core: ApprovalCore,
-  address: string,
-  signal: AbortSignal,
-  wait: Pause,
-  waits: readonly number[] = DRAW_WAITS_MS,
-): Promise<ApprovalMark | undefined> {
-  const [ms, ...later] = waits;
-  if (ms === undefined) return undefined;
-  await wait(ms, signal);
-  if (signal.aborted) return undefined;
-  return (await readApproval(core, address)) ?? readWhenDrawn(core, address, signal, wait, later);
-}
 
 /** The screen read one wait is keyed by: a new turn on the same terminal is a new read. */
 export const readKeyOf = (terminal: Terminal): string => `${terminal.address}\n${terminal.turn ?? 0}`;
@@ -48,22 +33,66 @@ export function cardState(terminal: Terminal, shown: boolean, read: string | und
   return reads && read !== readKeyOf(terminal) ? "reading" : "none";
 }
 
+export interface CardWatch {
+  /**
+   * The dialog, as soon as it is on the page's screen. The page's terminal carries no `status_ms` (hc's status event
+   * has none), so `confirmed` is the mark one read of the core makes, the one an answer checks before pressing a key;
+   * nothing when that read finds no dialog or fails.
+   */
+  readonly drawn: (mark: ApprovalMark, confirmed: Promise<ApprovalMark | undefined>) => void;
+  /** This wait's screen is decided: the card is up or the strip can show. */
+  readonly finished: () => void;
+}
+
+const confirm = (core: ApprovalCore, address: string): Promise<ApprovalMark | undefined> =>
+  readApproval(core, address).catch(() => undefined);
+
+/** No copy of the screen on this page: one read of the core decides (a failed one shows the strip). */
+async function readOnce(core: ApprovalCore, address: string, signal: AbortSignal, on: CardWatch): Promise<void> {
+  const mark = await confirm(core, address);
+  if (signal.aborted) return;
+  if (mark !== undefined) on.drawn(mark, Promise.resolve(mark));
+  on.finished();
+}
+
 /**
- * Reads a terminal's screen for its dialog until one is drawn or the draw waits run out: `drawn` gets the dialog when one
- * comes, then `finished` says the read is over, found or not, unless it was aborted first.
+ * Watches a waiting terminal's screen for its dialog (#3269): from the page's own copy of the screen once the output
+ * already received is written, then again on every batch that lands, with no timer and no round trip before the card
+ * or the strip. Status and output come over one stream, so a dialog drawn before the agent said it waits is on that
+ * screen; one drawn later fills the card in on the write that draws it. Stops on `signal`.
  */
-export async function readCard(
+export function watchCard(
   core: ApprovalCore,
-  address: string,
+  terminal: Terminal,
+  screen: MirroredScreen | undefined,
   signal: AbortSignal,
-  on: { readonly drawn: (mark: ApprovalMark) => void; readonly finished: () => void },
-  wait: Pause = pause,
+  on: CardWatch,
+): void {
+  if (screen === undefined) return void readOnce(core, terminal.address, signal, on);
+  void watchScreen(core, terminal, screen, signal, on);
+}
+
+async function watchScreen(
+  core: ApprovalCore,
+  terminal: Terminal,
+  screen: MirroredScreen,
+  signal: AbortSignal,
+  on: CardWatch,
 ): Promise<void> {
-  try {
-    const mark = await readWhenDrawn(core, address, signal, wait);
-    if (mark !== undefined && !signal.aborted) on.drawn(mark);
-  } catch {
-    // The read failed (a dropped connection): no banner; the pane keeps "Needs you" and the terminal stays answerable.
-  }
-  if (!signal.aborted) on.finished();
+  let found = false;
+  let stop: (() => void) | undefined;
+  const look = () => {
+    const mark = found || signal.aborted ? undefined : markApproval(terminal, screen.text());
+    if (mark === undefined) return;
+    found = true;
+    stop?.();
+    on.drawn(mark, confirm(core, terminal.address));
+  };
+  await screen.idle(signal);
+  if (signal.aborted) return;
+  look();
+  on.finished();
+  if (found) return;
+  stop = screen.onWritten(look);
+  signal.addEventListener("abort", stop, { once: true });
 }

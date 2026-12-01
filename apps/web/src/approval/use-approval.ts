@@ -11,12 +11,13 @@ import {
   waitsOnApproval,
 } from "@doriface/protocol";
 import type { ApprovalBannerState } from "@doriface/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { mirroredScreen, onMirroredScreen } from "../terminal/mirrored-screens.ts";
 import type { Session } from "../workspace/model.ts";
 import { approvalCore } from "./approval-core.ts";
 import { showsPrompt, stateAfterAnswer, stateAfterPrompt } from "./approval-view.ts";
 import { thisAnswerer } from "./answerer.ts";
-import { cardState, pause, readCard, readKeyOf } from "./card-read.ts";
+import { cardState, pause, readKeyOf, watchCard } from "./card-read.ts";
 import type { CardState } from "./waiting-keys.ts";
 
 export interface ApprovalView {
@@ -26,6 +27,10 @@ export interface ApprovalView {
   readonly retryAtMs?: number;
   /** After this client's own answer failed: its claim's attempt id, so Try again may take over exactly that claim. */
   readonly retake?: string;
+  /** While the card shows a dialog read from the page's screen: the mark one read of the core makes for it. */
+  readonly confirmed?: Promise<ApprovalMark | undefined>;
+  /** This device answered: the card goes as the agent moves on, with no receipt (#3269). */
+  readonly own?: true;
 }
 
 export interface Approval extends ApprovalView {
@@ -71,26 +76,40 @@ export function useApproval(
   const [view, setView] = useState<ApprovalView | undefined>(undefined);
   const current = useRef(view);
   current.current = view;
+  const latest = useRef(terminal);
+  latest.current = terminal;
   const waiting = waitsOnApproval(terminal);
   // The screen read for this wait (its address and turn) that has finished, found a dialog or not.
   const readKey = readKeyOf(terminal);
   const [read, setRead] = useState<string | undefined>(undefined);
+  const screen = useSyncExternalStore(
+    (changed) => onMirroredScreen(terminal.address, changed),
+    () => mirroredScreen(terminal.address),
+  );
 
   useEffect(() => {
     const shown = current.current;
     if (!waiting || (shown !== undefined && showsPrompt(shown.mark, terminal))) return;
     const abort = new AbortController();
-    void readCard(core, terminal.address, abort.signal, {
-      drawn: (mark) => setView({ mark, state: { kind: "waiting" } }),
+    watchCard(core, terminal, screen, abort.signal, {
+      drawn: (mark, confirmed) => {
+        setView({ mark, state: { kind: "waiting" }, confirmed });
+        void confirmed.then((sure) =>
+          setView((now) => (now?.mark === mark && sure !== undefined ? { ...now, mark: sure } : now)),
+        );
+      },
       finished: () => setRead(readKey),
     });
     return () => abort.abort();
-  }, [core, terminal.address, waiting, terminal.turn, readKey]);
+  }, [core, terminal.address, waiting, terminal.turn, readKey, screen]);
 
   useEffect(() => {
     const shown = current.current;
-    const open = shown !== undefined && ["waiting", "failed", "elsewhere", "unknown"].includes(shown.state.kind);
-    if (shown === undefined || !open || showsPrompt(shown.mark, terminal)) return;
+    if (shown === undefined || showsPrompt(shown.mark, terminal)) return;
+    // This device's own answer needs no receipt: the agent moving on is the answer landing.
+    if (shown.own === true) return setView(undefined);
+    const open = ["waiting", "failed", "elsewhere", "unknown"].includes(shown.state.kind);
+    if (!open) return;
     let live = true;
     const resolve = async () => {
       // A failed read means no attribution to show: the banner goes, as if it had been answered in the terminal.
@@ -126,10 +145,16 @@ export function useApproval(
     ...view,
     answer: (choice) => {
       if (view.state.kind !== "waiting" && view.state.kind !== "failed") return;
-      const { mark, retake } = view;
-      setView({ mark, state: { kind: "sending", choice } });
+      const { retake, confirmed } = view;
+      setView({ mark: view.mark, state: { kind: "sending", choice } });
       const self = thisAnswerer();
+      // Set only while this answer's card is still the one up: the agent moving on takes it away for good.
+      const turn = view.mark.turn;
+      const still = (next: ApprovalView | undefined) =>
+        setView((now) => (now?.mark.turn === turn && now.state.kind === "sending" ? next : now));
       const send = async () => {
+        // The key goes against the mark the core read, never one only this page's screen showed.
+        const mark = (await confirmed) ?? view.mark;
         try {
           const result = await answerApproval(
             core,
@@ -143,15 +168,18 @@ export function useApproval(
           // Another answer's claim lapses after CLAIM_TTL_MS of this client's own watch, which starts now; the claimer's
           // own clock (its `atMs`) is never compared with this one.
           const retryAtMs = state.kind === "elsewhere" ? Date.now() + CLAIM_TTL_MS : undefined;
-          if (result.kind === "failed") setView({ mark, state, retake: result.attempt });
-          else setView(retryAtMs === undefined ? { mark, state } : { mark, state, retryAtMs });
+          if (result.kind === "failed") still({ mark, state, retake: result.attempt });
+          // Delivered after the agent already moved on (the record lands a round trip after the key): nothing to show.
+          else if (result.kind === "sent")
+            still(showsPrompt(mark, latest.current) ? { mark, state, own: true } : undefined);
+          else still(retryAtMs === undefined ? { mark, state } : { mark, state, retryAtMs });
           if (result.kind !== "sent") return;
           const next = await readNextStep(core, mark, new AbortController().signal).catch(() => undefined);
           if (next !== undefined)
             setView((now) => (now?.mark === mark ? { mark: next, state: { kind: "waiting" } } : now));
         } catch {
           // The claim itself did not get through (a dropped connection): nothing was sent; offer it again.
-          setView({ mark, state: { kind: "failed", choice } });
+          still({ mark, state: { kind: "failed", choice } });
         }
       };
       void send();
