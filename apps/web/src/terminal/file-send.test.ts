@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HcRpcError } from "@doriface/protocol";
-import { decide, fileRefToken, type Holder, MAX_PARTS_BYTES, MAX_PUT_BYTES, type Reach } from "./file-plan.ts";
+import { decide, fileRefToken, type Holder, MAX_PUT_BYTES, type Reach } from "./file-plan.ts";
 import { sendFiles } from "./file-send.ts";
 import { base64Of, type ToPng } from "./paste-files.ts";
 
@@ -13,8 +13,6 @@ const sized = (name: string, size: number): File => Object.defineProperty(bin(na
 
 const SHA = "ab".repeat(32);
 const heldHere = (path: string) => async (): Promise<Holder> => ({ path, core: "core-here" });
-const clipOnly = async (file: File): Promise<Holder | null> =>
-  file.name === "clip.mov" ? { path: "/c/clip.mov", core: "core-here" } : null;
 const here = { id: "core-here", name: "here" };
 const box = { id: "core-box", name: "box", state: "connected" };
 
@@ -53,15 +51,7 @@ function core(options: { readonly put?: (name: string) => HcRpcError | undefined
   };
 }
 
-/** The join script's answer: where the joined file is and its size, as `wc -c` prints it. */
-const joined =
-  (path: string, size: number): Exec =>
-  (argv) =>
-    argv.includes("-c") && argv.some((arg) => arg.includes("cat"))
-      ? { code: 0, stdout: `${path}\n${size}\n` }
-      : { code: 0, stdout: "" };
-
-describe("decide: how a file reaches the terminal (#3224)", () => {
+describe("decide: a file a host holds is never uploaded (#3287)", () => {
   const reach: Reach = {
     target: "core-box",
     cores: new Map([
@@ -71,30 +61,31 @@ describe("decide: how a file reaches the terminal (#3224)", () => {
   };
   const onHere: Holder = { path: "/Users/q/clip.mov", core: "core-here" };
   const onBox: Holder = { path: "/srv/clip.mov", core: "core-box" };
-  const big = MAX_PUT_BYTES + 1;
 
   test("a file already on the terminal's machine is its path, at any size", () => {
-    expect([decide(4, onBox, reach), decide(MAX_PARTS_BYTES * 2, onBox, reach)]).toEqual([
+    expect([decide(4, onBox, reach), decide(2 << 30, onBox, reach)]).toEqual([
       { kind: "path", path: "/srv/clip.mov" },
       { kind: "path", path: "/srv/clip.mov" },
     ]);
   });
 
-  test("up to 8 MB anything else is one put; past it, a file another reachable machine holds stays there", () => {
-    expect([decide(MAX_PUT_BYTES, onHere, reach), decide(big, onHere, reach)]).toEqual([
-      { kind: "put" },
+  test("a file another machine's host holds is a reference at any size, never a put", () => {
+    expect([decide(4096, onHere, reach), decide(MAX_PUT_BYTES + 1, onHere, reach)]).toEqual([
+      { kind: "reference", path: "/Users/q/clip.mov", on: null },
       { kind: "reference", path: "/Users/q/clip.mov", on: null },
     ]);
   });
 
-  test("past 8 MB with no reachable holder it goes in parts up to 1 GB, and past that not at all", () => {
+  test("a file no reachable host holds is one put up to 8 MB, and past that too large", () => {
     const stranger: Holder = { path: "/x", core: "core-far" };
-    expect([decide(big, null, reach), decide(big, stranger, reach), decide(MAX_PARTS_BYTES, null, reach)]).toEqual([
-      { kind: "parts" },
-      { kind: "parts" },
-      { kind: "parts" },
+    expect([decide(MAX_PUT_BYTES, null, reach), decide(MAX_PUT_BYTES, stranger, reach)]).toEqual([
+      { kind: "put" },
+      { kind: "put" },
     ]);
-    expect(decide(MAX_PARTS_BYTES + 1, null, reach)).toEqual({ kind: "too-large" });
+    expect([decide(MAX_PUT_BYTES + 1, null, reach), decide(MAX_PUT_BYTES + 1, stranger, reach)]).toEqual([
+      { kind: "too-large" },
+      { kind: "too-large" },
+    ]);
   });
 });
 
@@ -153,59 +144,38 @@ describe("sendFiles", () => {
     expect(puts()).toEqual([]);
   });
 
-  test("a file over 8 MB only this device holds goes in 8 MB parts, joined on the terminal's machine", async () => {
-    const size = MAX_PUT_BYTES * 2 + 5;
-    const execs: (readonly string[])[] = [];
-    const progress: number[] = [];
-    const { connection, puts } = core({
-      exec: (argv, on) => {
-        execs.push([String(on), ...argv.slice(4)]);
-        return joined("/there/big.bin", size)(argv, on);
-      },
-    });
-    const sent = await sendFiles(connection, "box/t1", [bin("big.bin", size)], {
-      progress: (_name, done) => progress.push(done),
-    });
-    expect(sent).toEqual({ texts: ["/there/big.bin"], refused: [], notes: [] });
-    expect(puts()).toEqual(["big.bin.part0", "big.bin.part1", "big.bin.part2"]);
-    expect(execs).toEqual([["box", "big.bin", "/there/big.bin.part0", "/there/big.bin.part1", "/there/big.bin.part2"]]);
-    expect(progress.at(-1)).toBe(size);
-  });
-
-  test("a part that fails removes the parts that landed and is told; the other files still go", async () => {
-    const removed: (readonly string[])[] = [];
-    const lost = new HcRpcError({ code: -32000, message: "t1 has finished", data: { kind: "finished", hint: "gone" } });
-    const { connection } = core({
-      put: (name) => (name.endsWith(".part1") ? lost : undefined),
-      exec: (argv) => {
-        if (argv[0] === "rm") removed.push(argv.slice(3));
-        return { code: 0, stdout: "" };
-      },
-    });
-    const sent = await sendFiles(connection, "t1", [bin("big.bin", MAX_PUT_BYTES + 1), png("ok.png")], {
+  test("a small file this computer holds, for a terminal on box, is a reference too: nothing is put", async () => {
+    const { connection, puts } = core({ exec: () => ({ code: 0, stdout: `4096\n${SHA}\n1796099000\n` }) });
+    const sent = await sendFiles(connection, "box/t1", [bin("shot.png", 4096)], {
       toPng: noPng,
+      holderOf: heldHere("/Users/q/shot.png"),
     });
-    expect(sent.texts).toEqual(["/there/ok.png"]);
-    expect(sent.refused).toEqual(["big.bin was not sent (finished: gone)"]);
-    expect(removed).toEqual([["/there/big.bin.part0"]]);
+    expect(sent.texts).toEqual([
+      `doriterm://file/here/Users/q/shot.png?core=core-here&size=4096&sha256=${SHA}&mtime=1796099000000`,
+    ]);
+    expect(puts()).toEqual([]);
   });
 
-  test("a reference whose facts cannot be read falls back to parts; past 1 GB a device-only file is refused", async () => {
-    const { connection, puts } = core({
-      exec: (argv, on) =>
-        argv.at(-1) === "/c/clip.mov"
-          ? { code: 1, stdout: "" }
-          : joined("/there/clip.mov", MAX_PUT_BYTES + 1)(argv, on),
+  test("a file over 8 MB that no host holds is refused plainly and nothing is sent", async () => {
+    const { connection, calls } = core();
+    const sent = await sendFiles(connection, "box/t1", [sized("big.bin", 12 << 20), png("ok.png")], { toPng: noPng });
+    expect(sent.texts).toEqual(["/there/ok.png"]);
+    expect(sent.refused).toEqual([
+      "big.bin is 12.0 MB; a browser can send at most 8 MB. Drop it from the Doriterm app on the computer that has it instead.",
+    ]);
+    expect(calls.filter((call) => call.method === "terminal.put").map((call) => call.params["name"])).toEqual([
+      "ok.png",
+    ]);
+    expect(calls.some((call) => call.method === "machine.exec")).toBe(false);
+  });
+
+  test("a held file whose size and sha256 cannot be read is refused with the reason, never uploaded", async () => {
+    const { connection, puts } = core({ exec: () => ({ code: 3, stdout: "" }) });
+    const sent = await sendFiles(connection, "box/t1", [bin("gone.bin", 4)], {
+      holderOf: heldHere("/Users/q/gone.bin"),
     });
-    const sent = await sendFiles(
-      connection,
-      "box/t1",
-      [bin("clip.mov", MAX_PUT_BYTES + 1), sized("huge.iso", MAX_PARTS_BYTES + 1)],
-      { holderOf: clipOnly },
-    );
-    expect(sent.texts).toEqual(["/there/clip.mov"]);
-    expect(puts()).toEqual(["clip.mov.part0", "clip.mov.part1"]);
-    expect(sent.refused).toEqual(["huge.iso is 1024.1 MB; at most 1 GB can be sent from here"]);
+    expect(sent.refused).toEqual(["gone.bin was not sent (refused)"]);
+    expect(puts()).toEqual([]);
   });
 
   test("a failed put names herdr's error kind, and an image the browser cannot decode sends nothing", async () => {
