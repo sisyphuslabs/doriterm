@@ -205,7 +205,7 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
   // pointer, focus that lands in it is dropped, and assistive tech skips it (aria-hidden).
   return (
     <PeekContext value={peek}>
-      <div className="grid overflow-clip">
+      <div data-push-stack className="grid overflow-clip">
         {shown.map((layer) => (
           <div
             key={layer.id}
