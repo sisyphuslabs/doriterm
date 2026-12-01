@@ -29,13 +29,15 @@ const UNREAD = new Set(["blocked", "done"]);
 
 /**
  * One agent on the phone's Agents screen, a row of its state's card (phone redesign P1): an unread dot for news, the
- * agent's mark on a tile with its state glyph at the tile's corner, then two lines: the name with its space and machine
- * and its age, and under them what it said last, up to two lines. Idle and an unreachable machine's agent read in the
- * muted ink. Sub-agents keep the tree's gutter left of the row, where the fold control is laid over it.
+ * agent's mark on a tile with its state glyph at the tile's corner, then the name on a line of its own, under it the
+ * space and machine with the marks and the age, and under them what it said last, up to two lines. The name is what a
+ * person looks for, so it takes the whole width and ends in an ellipsis only when it is longer than that (Q's photo,
+ * IMG_2295). Idle and an unreachable machine's agent read in the muted ink. Sub-agents keep the tree's gutter left of the
+ * row, where the fold control is laid over it.
  *
- * The name, the space and the machine are each their own part with its own tooltip, and each keeps a few characters
- * before its ellipsis (row-floors.ts), as on the desktop row. The glyph names the state for assistive tech, except Needs
- * you, which the group header (or the row's chip) already says once.
+ * The space and the machine are each their own part with its own tooltip, and each keeps a few characters before its
+ * ellipsis (row-floors.ts), as on the desktop row. The glyph names the state for assistive tech, except Needs you, which
+ * the group header (or the row's chip) already says once.
  */
 export function AgentCard({
   agent,
@@ -60,7 +62,7 @@ export function AgentCard({
     { text: agent.machine, floor: "machine", shrink: "shrink-3" },
   ].flatMap(({ text, ...part }) => (text === undefined || text === "" ? [] : [{ text, ...part }]));
   const line = useRef<HTMLSpanElement>(null);
-  useRowFloors(line, [agent.name, ...where.map((part) => part.text)].join("\n"));
+  useRowFloors(line, where.map((part) => part.text).join("\n"));
   return (
     <button
       {...props}
@@ -108,15 +110,12 @@ export function AgentCard({
           </span>
         </span>
         <span data-card-lines className={cn("flex min-w-0 flex-1 flex-col gap-0.5", footRoom && "pb-6")}>
-          <span ref={line} className="flex min-w-0 items-baseline gap-2">
+          <span className="flex min-w-0 items-baseline gap-2">
             <span
               title={agent.name}
               data-card-name
-              data-floor="name"
               className={cn(
-                // The name gives way last (P1 item 3): its near-zero weight leaves the shrinking to the space and the machine until
-                // their floors stop them; flex then hands whatever is still short to the name.
-                "max-w-[60%] min-w-0 shrink-[0.001] truncate text-base leading-snug font-semibold",
+                "min-w-0 flex-1 truncate text-base leading-snug font-semibold",
                 quiet ? "text-muted-foreground" : "text-foreground",
               )}
             >
@@ -124,6 +123,8 @@ export function AgentCard({
             </span>
             {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
             {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
+          </span>
+          <span ref={line} data-card-meta className="flex min-w-0 items-baseline gap-2">
             {where.map((part, index) => (
               <Fragment key={part.floor}>
                 {index === 0 ? null : (

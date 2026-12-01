@@ -296,21 +296,25 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
               : undefined
           }
         >
-          {pair === null ? (
-            view(terminal, true)
-          ) : (
-            <SplitFocusView
-              pair={pair}
-              focused={terminal.address}
-              ratioKey={panes.join(" ")}
-              terminal={view}
-              onFocus={onOpen}
-              onExpand={(address) => {
-                setFull(true);
-                if (address !== terminal.address) onOpen(address);
-              }}
-            />
-          )}
+          {/* The pane gutter (DESIGN.md: 8 px) between the header and the first row and at both edges, in the terminal's
+              own colour, so the text never sits on the header or the screen's edge (Q's photo, IMG_2292). */}
+          <div data-terminal-gutter className="flex min-h-0 flex-1 flex-col bg-term-bg px-2 pt-2">
+            {pair === null ? (
+              view(terminal, true)
+            ) : (
+              <SplitFocusView
+                pair={pair}
+                focused={terminal.address}
+                ratioKey={panes.join(" ")}
+                terminal={view}
+                onFocus={onOpen}
+                onExpand={(address) => {
+                  setFull(true);
+                  if (address !== terminal.address) onOpen(address);
+                }}
+              />
+            )}
+          </div>
           {browsing ? (
             <p
               role="status"
