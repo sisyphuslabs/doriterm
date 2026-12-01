@@ -27,8 +27,7 @@ export function WrapToggle({ wrap, onWrap }: { readonly wrap: boolean; readonly 
       variant="ghost"
       label="Wrap lines"
       icon={<WrapText aria-hidden />}
-      aria-pressed={wrap}
-      className={PRESSED}
+      pressed={wrap}
       onClick={() => onWrap(!wrap)}
     />
   );
