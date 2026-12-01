@@ -9,8 +9,9 @@ name: Deploy web
 # variable set to anything else sends its jobs back to ubuntu-latest, but only jobs queued after the change: a job already
 # queued for the self-hosted runner keeps its labels, and a Production job among them holds deploy-web-production for
 # every later run until a runner takes it. Turning DORITERM_DEPLOY_RUNNER off therefore ends with the drain step: cancel
-# each Deploy web run that still has a job queued with the doriterm-deploy label (a newer run carries its commit). On
-# 12-01 one such job held production for 14 minutes (#3296). No pull_request event reaches this workflow: a labelled
+# each Deploy web run that still has a job queued with the doriterm-deploy label, then check that the newest dev commit
+# whose Check passed has a production run on ubuntu-latest; a cancelled run is not replaced, so when none does, start
+# this workflow by hand on dev (production true). On 12-01 one such job held production for 14 minutes (#3296). No pull_request event reaches this workflow: a labelled
 # pull request's staging deploy is deploy-web-pr.yml, which runs only on hosted runners.
 # The repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are
 # the Cloudflare account that serves relay-doriface.omo.dev.

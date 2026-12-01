@@ -100,7 +100,13 @@ test("every run deploys and probes staging in one group, where the newest waitin
   const events = [push, dispatch("refs/heads/dev", true), dispatch("refs/heads/dev", false)];
   const groups = events.map((event) => evaluate(concurrency.group, { contexts: event }));
   expect(new Set(groups).size).toBe(1);
-  expect(prWorkflow.jobs["staging"]?.concurrency?.group).toBe(staging.concurrency.group);
+  // A pull request's staging job takes the same lock, never cancels the deploy holding it, and builds outside it.
+  expect(prWorkflow.jobs["staging"]?.concurrency).toEqual({
+    group: staging.concurrency.group,
+    "cancel-in-progress": false,
+  });
+  expect(prWorkflow.jobs["staging"]?.steps.some((step) => step.run?.includes("bun install"))).toBe(false);
+  expect(prWorkflow.jobs["build"]?.concurrency).toBeUndefined();
   expect(groups).not.toContain(group(push));
   expect(concurrency.queue).toBeUndefined();
   for (const event of events) {
