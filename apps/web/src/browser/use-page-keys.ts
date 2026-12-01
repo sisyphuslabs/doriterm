@@ -9,11 +9,14 @@ import type { DesktopBrowser } from "./browser-bridge.ts";
 /** Keys a page keeps: they select text in its fields (tab moves) or zoom the page, as in any browser. */
 const PAGE_KEEPS: ReadonlySet<string> = new Set([...TEXT_FIELD_KEEPS, "app.zoom_in", "app.zoom_out", "app.zoom_reset"]);
 
-/** The chords of every key the keymap binds to an app action a page does not keep: what a page hands to the app. */
+/**
+ * The chords of every key the keymap binds to an app action a page does not keep, each with Ctrl, Alt or Cmd held (a key
+ * typed with no modifier or with Shift alone is the page's text): what a page hands to the app.
+ */
 export function appChords(keymap: ReadonlyMap<string, string>): readonly CodeChord[] {
   return [...keymap].flatMap(([trigger, id]) => {
     const chord = actionFor(id)?.scope === "app" && !PAGE_KEEPS.has(id) ? chordOfTrigger(trigger) : null;
-    return chord === null ? [] : [chord];
+    return chord === null || !(chord.control || chord.alt || chord.meta) ? [] : [chord];
   });
 }
 

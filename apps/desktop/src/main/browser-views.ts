@@ -51,6 +51,7 @@ export class BrowserViews {
   readonly #closed: (id: string) => void;
   readonly #focused: (id: string) => void;
   readonly #keyed: (id: string, chord: KeyChord) => void;
+  readonly #driven: (id: string) => boolean;
   /** The keys the app binds to its own actions (`chordKey`): a page holding the keyboard hands them to the app. */
   #keys: ReadonlySet<string> = new Set();
   /** Each pane's page zoom (#3272), kept here so a page that navigates, or a view made after it, still takes it. */
@@ -67,12 +68,14 @@ export class BrowserViews {
     closed: (id: string) => void = () => {},
     focused: (id: string) => void = () => {},
     keyed: (id: string, chord: KeyChord) => void = () => {},
+    driven: (id: string) => boolean = () => false,
   ) {
     this.#window = window;
     this.#report = report;
     this.#closed = closed;
     this.#focused = focused;
     this.#keyed = keyed;
+    this.#driven = driven;
   }
 
   /** The keys the app's page binds to its own actions, as it last sent them. */
@@ -177,8 +180,9 @@ export class BrowserViews {
       if (input.type === "mouseDown") this.#focused(id);
     });
     // A key the app binds (a pane key, the palette) goes to the app before the page sees it, as from any other pane.
+    // While an agent drives the page (#3207) nothing is handed over: a key the agent sends never drives the app.
     contents.on("before-input-event", (event, input) => {
-      if (input.type !== "keyDown") return;
+      if (input.type !== "keyDown" || this.#driven(id)) return;
       const chord = { code: input.code, control: input.control, alt: input.alt, shift: input.shift, meta: input.meta };
       if (!this.#keys.has(chordKey(chord))) return;
       event.preventDefault();

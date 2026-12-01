@@ -50,4 +50,10 @@ describe("a page hands the app's keys to the app (#3356)", () => {
         for (const trigger of bound(action)) expect(handed.has(trigger)).toBe(false);
     }
   });
+
+  test("only chords with Ctrl, Alt or Cmd are handed over: typing never is", () => {
+    for (const platform of ["mac", "other"] as const)
+      for (const chord of appChords(resolveKeymap(platform, new Map())))
+        expect(chord.control || chord.alt || chord.meta).toBe(true);
+  });
 });

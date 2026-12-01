@@ -73,9 +73,13 @@ function isKeyChord(value: unknown): value is KeyChord {
   );
 }
 
-/** The chords the app sends (`keys`), or null when that is not a short list of chords. */
+/** A chord with Ctrl, Alt or Cmd held: typing (shift included) is never one, so a page's text input is never taken. */
+export const withCommandModifier = (chord: KeyChord): boolean => chord.control || chord.alt || chord.meta;
+
+/** The chords the app sends (`keys`), or null when that is not a short list of chords that each hold a command modifier. */
 export function parseKeyChords(value: unknown): readonly KeyChord[] | null {
-  if (!Array.isArray(value) || value.length > 400 || !value.every(isKeyChord)) return null;
+  if (!Array.isArray(value) || value.length > 400 || !value.every(isKeyChord) || !value.every(withCommandModifier))
+    return null;
   return value.map(({ code, control, alt, shift, meta }) => ({ code, control, alt, shift, meta }));
 }
 
