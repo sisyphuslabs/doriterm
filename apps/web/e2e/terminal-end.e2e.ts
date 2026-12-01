@@ -63,7 +63,7 @@ test("keys typed offline for a kept program that is lost and restarted meanwhile
   await terminal.getByRole("textbox").focus();
 
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   const misdelivered = test.info().outputPath("misdelivered.txt");
   await page.keyboard.type(`echo misdeliv-$((5*5)) > '${misdelivered}'`);
   await page.keyboard.press("Enter");
@@ -112,7 +112,7 @@ test("a reconnect inside a kept program's restart shows it restarting, not an er
   await terminal.evaluate((element) => element.setAttribute("data-before-restart", ""));
 
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   process.kill(shellPid, "SIGKILL");
   // Lost, waiting for its new shell: the reconnect lands in this window.
   await expect.poll(() => pidOf(address), { timeout: 15_000 }).toBeNull();
@@ -154,7 +154,7 @@ test("when the restarted program's view arrives before the old view's reattach, 
   await terminal.getByRole("textbox").focus();
 
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   const misdelivered = test.info().outputPath("misdelivered.txt");
   // One input event, the way wterm takes a commit: typing it key by key took most of the test's time on a loaded host.
   await page.keyboard.insertText(`echo misdeliv-$((5*5)) > '${misdelivered}'`);

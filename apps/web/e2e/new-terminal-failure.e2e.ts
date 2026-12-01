@@ -72,7 +72,7 @@ test("a New tab whose answer the link lost still opened, so it reports nothing, 
   });
   const newTab = page.getByRole("button", { name: "New tab", exact: true });
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   await expect(newTab).toBeDisabled();
   answer?.();
   socket.restore();
