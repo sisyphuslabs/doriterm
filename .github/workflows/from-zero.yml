@@ -22,7 +22,9 @@ on:
   schedule:
     - cron: "23 4 * * *"
   workflow_dispatch:
+  # A draft pull request runs neither job; leaving draft runs them.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - CONTRIBUTING.md
       - .github/workflows/from-zero.yml
@@ -45,6 +47,7 @@ permissions:
 jobs:
   contributor:
     name: From zero (contributor guide, no secrets)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -76,6 +79,7 @@ jobs:
 
   user-guide:
     name: From zero (user guide, hosted relay)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
