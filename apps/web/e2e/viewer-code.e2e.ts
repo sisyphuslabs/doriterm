@@ -205,7 +205,7 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
   await expect
     .poll(() => preview.getByRole("img", { name: "pixels" }).evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBe(2);
-  const fence = preview.locator('[data-markdown="code-block"]');
+  const fence = preview.locator('[data-markdown="code-block"]').filter({ hasText: "export const answer" });
   await expect(fence).toContainText("export const answer = 42;");
   await expect(fence.locator('[data-markdown="code-header"]')).toContainText("ts");
   await expect(fence.locator('[data-column-number="1"]')).toBeVisible();
