@@ -25,3 +25,18 @@ test("a row named exactly what was typed takes the highlight over earlier partia
   const html = renderToStaticMarkup(<CommandPalette commands={commands} defaultQuery="settings" />);
   expect(html).toMatch(/aria-activedescendant="[^"]*-settings"/);
 });
+
+test("a quiet group's row does not take the first highlight while a command matches too", () => {
+  const commands: readonly Command[] = [
+    { id: "file", label: "src/settings.ts", group: "Files" },
+    { id: "open", label: "Open settings", group: "General" },
+  ];
+  const html = renderToStaticMarkup(<CommandPalette commands={commands} defaultQuery="settings" quietGroups={["Files"]} />);
+  expect(html).toMatch(/aria-activedescendant="[^"]*-open"/);
+});
+
+test("with only quiet-group rows listed, the first of them is highlighted", () => {
+  const commands: readonly Command[] = [{ id: "file", label: "src/settings.ts", group: "Files" }];
+  const html = renderToStaticMarkup(<CommandPalette commands={commands} defaultQuery="settings" quietGroups={["Files"]} />);
+  expect(html).toMatch(/aria-activedescendant="[^"]*-file"/);
+});

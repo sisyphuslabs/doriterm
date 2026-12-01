@@ -38,6 +38,11 @@ export interface CommandPaletteProps {
   /** Closes the palette; touch layouts show it as a Cancel button instead of the esc hint. */
   readonly onCancel?: () => void;
   readonly className?: string;
+  /**
+   * Groups whose rows never take the first highlight while another runnable row is listed: Enter after typing a
+   * command's name runs that command, not a file whose path happens to contain the same word. They stay one arrow away.
+   */
+  readonly quietGroups?: readonly string[];
 }
 
 function matches(command: Command, query: string): boolean {
@@ -53,6 +58,7 @@ export function CommandPalette({
   commands,
   placeholder = "Type a command or agent",
   defaultQuery = "",
+  quietGroups = [],
   onRun,
   onCancel,
   className,
@@ -73,18 +79,14 @@ export function CommandPalette({
     [commands, query, status],
   );
   const groups = useMemo(() => [...new Set(visible.map((command) => command.group))], [visible]);
-  // Until the person moves, the highlight sits on the row Enter should run: one whose name is exactly what was typed
-  // (typing "Settings" runs Settings, not a settings file listed above it), else the first runnable row; a
-  // listed-but-unavailable row leads only when nothing else is there.
+  // Until the person moves, the highlight sits on the row Enter should run: one named exactly what was typed, else the
+  // first runnable row outside the quiet groups, else the first runnable row; a listed-but-unavailable row leads only
+  // when nothing else is there.
   const typed = query.trim().toLowerCase();
-  const exact = visible.findIndex((command) => command.disabled !== true && command.label.toLowerCase() === typed);
-  const firstRunnable =
-    exact >= 0
-      ? exact
-      : Math.max(
-          visible.findIndex((command) => command.disabled !== true),
-          0,
-        );
+  const runnable = (command: Command): boolean => command.disabled !== true;
+  const exact = visible.findIndex((command) => runnable(command) && command.label.toLowerCase() === typed);
+  const loud = visible.findIndex((command) => runnable(command) && !quietGroups.includes(command.group));
+  const firstRunnable = exact >= 0 ? exact : loud >= 0 ? loud : Math.max(visible.findIndex(runnable), 0);
   const at = active < 0 ? firstRunnable : Math.min(active, visible.length - 1);
   const current = visible[at];
 

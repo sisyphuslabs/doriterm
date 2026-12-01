@@ -32,6 +32,9 @@ export interface PaletteProps {
 }
 
 /** The palette over the dimmed workspace, near the top; Escape or the backdrop closes it. */
+/** A file matching what was typed is listed first but never runs on a bare Enter ahead of a command. */
+const QUIET_GROUPS: readonly string[] = ["Files"];
+
 export function Palette({
   terminals: listed,
   host,
@@ -94,7 +97,7 @@ export function Palette({
         }}
         className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[calc(var(--safe-top)+0.75rem)] md:pt-[12vh] [&>*]:pointer-events-auto"
       >
-        <CommandPalette commands={commands} onRun={run} onCancel={onClose} />
+        <CommandPalette commands={commands} quietGroups={QUIET_GROUPS} onRun={run} onCancel={onClose} />
       </div>
     </>
   ) : null;
