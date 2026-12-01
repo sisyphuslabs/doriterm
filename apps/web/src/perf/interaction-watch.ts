@@ -10,39 +10,69 @@ function afterPaint(done: (at: number) => void): void {
   });
 }
 
-/** Watches for a selector each frame, up to `limitMs`, and reports the paint that first shows it. */
-function whenShown(selector: string, since: number, limitMs: number, done: (at: number) => void): void {
-  const look = (): void => {
-    if (document.querySelector(selector) !== null) afterPaint(done);
-    else if (performance.now() - since < limitMs) requestAnimationFrame(look);
-  };
-  requestAnimationFrame(look);
+/** An event's time on the performance clock: an engine that stamps events with epoch time is moved onto it. */
+const eventTime = (stamp: number): number =>
+  stamp > performance.now() + 60_000 ? stamp - performance.timeOrigin : stamp;
+
+/** Not on screen for a person: in a hidden tab, under a covering layer, or in the background of a push. */
+const shown = (element: Element): boolean => element.closest("[hidden], [inert], [aria-hidden='true']") === null;
+
+/** The drawn terminal a person sees now, if any. */
+function shownTerminal(): Element | null {
+  for (const terminal of document.querySelectorAll("[data-terminal]"))
+    if (terminal.querySelector(".term-row") !== null && shown(terminal)) return terminal;
+  return null;
 }
 
-const FIRST_SCREEN = "[data-agent-group-card], [data-terminal] .term-row";
-const drawnTerminals = (): Element[] =>
-  [...document.querySelectorAll("[data-terminal]")].filter((terminal) => terminal.querySelector(".term-row") !== null);
+const firstScreenShown = (): boolean =>
+  shownTerminal() !== null || [...document.querySelectorAll("[data-agent-group-card]")].some(shown);
+
+const WATCH_MS = 3000;
+/** Marks the /perf page's own controls, whose clicks are not timed (Reset would be undone by its own sample). */
+const UNTIMED = "data-untimed";
 
 /**
  * Times what a person waits for on this device (interaction-timings.ts): the first screen after a load (the agents list
- * or a drawn terminal), each tap until the next paint, and a tap that opens a terminal until its rows are drawn. Reads
- * the page only, so the screens it times carry no hooks of their own.
+ * or a terminal, drawn and shown), each tap until the next paint, and a tap that brings a different terminal on screen
+ * until its rows are drawn. One frame watcher serves all of it; a new tap replaces the one before. Reads the page only,
+ * so the screens it times carry no hooks of their own.
  */
 export function watchInteractions(build: string): void {
   const record = (kind: TimingKind, ms: number): void => recordTiming(build, kind, ms);
-  whenShown(FIRST_SCREEN, 0, 30_000, (at) => record("firstScreen", at));
+  let firstScreen = true;
+  let tap: { readonly at: number; readonly before: Element | null } | null = null;
+  let watching = false;
+  const look = (): void => {
+    if (firstScreen && firstScreenShown()) {
+      firstScreen = false;
+      afterPaint((at) => record("firstScreen", at));
+    }
+    if (tap !== null) {
+      const { at, before } = tap;
+      const terminal = shownTerminal();
+      if (terminal !== null && terminal !== before) {
+        tap = null;
+        afterPaint((painted) => record("terminalOpen", painted - at));
+      } else if (performance.now() - at > WATCH_MS) tap = null;
+    }
+    if (firstScreen && performance.now() > 30_000) firstScreen = false;
+    watching = firstScreen || tap !== null;
+    if (watching) requestAnimationFrame(look);
+  };
+  const watch = (): void => {
+    if (watching) return;
+    watching = true;
+    requestAnimationFrame(look);
+  };
+  watch();
   window.addEventListener(
-    "pointerup",
+    "click",
     (event) => {
-      const tapped = event.timeStamp;
-      afterPaint((at) => record("tap", at - tapped));
-      const drawnBefore = new Set(drawnTerminals());
-      const opened = (): boolean => drawnTerminals().some((terminal) => !drawnBefore.has(terminal));
-      const look = (): void => {
-        if (opened()) afterPaint((at) => record("terminalOpen", at - tapped));
-        else if (performance.now() - tapped < 3000) requestAnimationFrame(look);
-      };
-      requestAnimationFrame(look);
+      if (event.target instanceof Element && event.target.closest(`[${UNTIMED}]`) !== null) return;
+      const at = eventTime(event.timeStamp);
+      afterPaint((painted) => record("tap", painted - at));
+      tap = { at, before: shownTerminal() };
+      watch();
     },
     { capture: true, passive: true },
   );

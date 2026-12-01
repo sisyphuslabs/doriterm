@@ -40,21 +40,23 @@ export function readTimings(storage: StorageLike = guardedLocalStorage()): Timin
   const builds = Reflect.get(Object(saved), "builds");
   if (!Array.isArray(builds)) return EMPTY;
   return {
-    builds: builds.slice(0, KEEP_BUILDS).flatMap((entry: unknown) => {
-      const build = Reflect.get(Object(entry), "build");
-      const samples = Object(Reflect.get(Object(entry), "samples"));
-      if (typeof build !== "string") return [];
-      return [
-        {
-          build,
-          samples: {
-            firstScreen: numbers(samples.firstScreen),
-            tap: numbers(samples.tap),
-            terminalOpen: numbers(samples.terminalOpen),
+    builds: builds
+      .flatMap((entry: unknown) => {
+        const build = Reflect.get(Object(entry), "build");
+        const samples = Object(Reflect.get(Object(entry), "samples"));
+        if (typeof build !== "string") return [];
+        return [
+          {
+            build,
+            samples: {
+              firstScreen: numbers(samples.firstScreen),
+              tap: numbers(samples.tap),
+              terminalOpen: numbers(samples.terminalOpen),
+            },
           },
-        },
-      ];
-    }),
+        ];
+      })
+      .slice(0, KEEP_BUILDS),
   };
 }
 
@@ -81,6 +83,7 @@ export function resetTimings(storage: StorageLike = guardedLocalStorage()): void
 
 export function summarize(samples: readonly number[]): TimingSummary {
   const sorted = samples.toSorted((a, b) => a - b);
-  const at = (q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
+  // Nearest rank: the smallest sample with at least q of all samples at or below it.
+  const at = (q: number): number => sorted[Math.max(0, Math.ceil(q * sorted.length) - 1)] ?? 0;
   return { n: sorted.length, p50: at(0.5), p90: at(0.9), max: sorted.at(-1) ?? 0 };
 }

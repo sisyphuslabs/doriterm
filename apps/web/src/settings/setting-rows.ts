@@ -35,6 +35,12 @@ const ROWS: readonly SettingHit[] = [
   row("device", "Install Doriterm", "As an app on this device", ["install", "app"]),
   row("device", "Add to Home Screen", "As an app on this phone", ["install", "home screen", "app"]),
   row("device", "Getting started", "The first-run guide", ["guide", "tour"]),
+  row("device", "Timings on this device", "How long taps, terminals and loads took here", [
+    "timings",
+    "performance",
+    "speed",
+    "perf",
+  ]),
   row("device", "Relay", "The relay this app connects through", ["relay", "self-hosted"]),
   row("device", "Connect through", "Relay or loopback", ["loopback", "route"]),
   row("machines", "Open an invite on your host", "One command on the host", ["invite", "pair", "join"]),

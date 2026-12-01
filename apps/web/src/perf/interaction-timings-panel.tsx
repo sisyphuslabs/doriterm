@@ -9,6 +9,9 @@ import {
   type TimingLog,
 } from "./interaction-timings.ts";
 
+/** The clipboard write, refused as a rejection where the page has no clipboard (an insecure origin). */
+const copyReport = async (text: string): Promise<void> => navigator.clipboard.writeText(text);
+
 const LABEL: Readonly<Record<TimingKind, string>> = {
   firstScreen: "First screen after a load",
   tap: "Tap to next paint",
@@ -34,7 +37,7 @@ export function InteractionTimingsPanel({ className }: { readonly className: str
   const [log, setLog] = useState(() => readTimings());
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   return (
-    <section role="group" aria-label="Timings on this device" className={className}>
+    <section role="group" aria-label="Timings on this device" className={className} data-untimed>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-medium">Timings on this device</h2>
         <div className="flex gap-2">
@@ -42,7 +45,7 @@ export function InteractionTimingsPanel({ className }: { readonly className: str
             variant="secondary"
             size="sm"
             onClick={() =>
-              void navigator.clipboard.writeText(timingsReport(log)).then(
+              void copyReport(timingsReport(log)).then(
                 () => setCopied("copied"),
                 () => setCopied("failed"),
               )
