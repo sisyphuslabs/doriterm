@@ -1,11 +1,11 @@
 import type { HcConnection } from "@doriface/client";
-import type { JsonObject } from "@doriface/protocol";
 import { IconButton } from "@doriface/ui";
 import { ChevronLeft, Search } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { CHANGES_MOD } from "./changes-kind.ts";
 import { ChangesList } from "./changes-list.tsx";
 import { DiffCard } from "./diff-pane.tsx";
+import type { Panels } from "../workspace/use-panels.ts";
 
 /** What the Changes tab needs from the inspector (CONTRACT.md InspectorContext, narrowed to this tab). */
 export interface ChangesTabContext {
@@ -15,7 +15,7 @@ export interface ChangesTabContext {
   readonly draft: string;
   readonly selected: string | null;
   readonly setChanges: (next: { readonly draft?: string; readonly path?: string }) => Promise<unknown>;
-  readonly openPanel: (mod: string, name: string, props?: JsonObject) => Promise<unknown>;
+  readonly openPanel: Panels["openPanel"];
 }
 
 const DRAFT_WRITE_MS = 400;
@@ -57,11 +57,13 @@ export function ChangesInspector(ctx: ChangesTabContext) {
       onDraft={onDraft}
       onSelect={(path) => {
         void ctx.setChanges({ path });
-        void ctx.openPanel(CHANGES_MOD, path.split("/").at(-1) ?? path, {
-          folder,
-          path,
-          ...(ctx.on === null ? {} : { on: ctx.on }),
-        });
+        // Beside the focused terminal, as in screen 2; a diff already there shows the newly picked file instead.
+        void ctx.openPanel(
+          CHANGES_MOD,
+          path.split("/").at(-1) ?? path,
+          { folder, path, ...(ctx.on === null ? {} : { on: ctx.on }) },
+          { beside: true },
+        );
       }}
     />
   );
