@@ -6,6 +6,7 @@ import {
   hashOf,
   parseRecord,
   type RecordBody,
+  recordsHead,
   type Signed,
   verifyCard,
   type View,
@@ -182,7 +183,8 @@ export function storedMeshStatus(store: MeshStore, identity: HostIdentity, hooks
   if (file === undefined) return undefined;
   const self = base64urlEncode(identity.sign.publicKey);
   const cache = new ViewCache();
-  return meshStatus(meshSourcesOf(file, viewOf(file.records, cache), self, hooks.live(), cache), new Date());
+  const status = meshStatus(meshSourcesOf(file, viewOf(file.records, cache), self, hooks.live(), cache), new Date());
+  return { ...status, records: recordsHead(file.records) };
 }
 
 /** The joins this host publishes while it is in no mesh, or undefined in a mesh (its status carries them): `soloJoins`. */
