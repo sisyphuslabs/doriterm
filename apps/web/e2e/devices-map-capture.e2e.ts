@@ -97,6 +97,8 @@ for (const shot of SHOTS) {
     const { page, close } = await openPage(browser, shot);
     try {
       await openMap(page, shot.width === "390");
+      // A phone's map starts below the hub's header: the shot shows the map, as a person scrolls to it.
+      if (shot.width === "390") await page.locator('[data-slot="devices-map"]').evaluate((map) => map.scrollIntoView());
       await page.screenshot({ path: join(OUT, `devices-map-${shot.width}-${shot.theme}.png`), animations: "disabled" });
     } finally {
       await close();
@@ -104,33 +106,58 @@ for (const shot of SHOTS) {
   });
 }
 
+/** A viewer's pause in the recording: footage time is what this test makes, so it waits on the clock on purpose. */
+const HOLD_MS = 3500;
+
 test("devices-map recording: a machine asks for a login, comes back, drops and comes back", async ({ browser }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS * 2);
   const { page, close } = await openPage(browser, { width: "1440", theme: "day" }, join(OUT, "video"));
+  const hold = () => page.waitForTimeout(HOLD_MS);
+  const nodeNamed = (name: string) => page.locator('[data-slot="dmap-node"]').filter({ hasText: name });
   try {
     await openMap(page, false);
-    const node = page.locator('[data-slot="dmap-node"]').filter({ hasText: MACHINE_NAME });
+    await hold();
+    await nodeNamed("studio").click();
+    await hold();
+    const find = page.getByRole("searchbox", { name: "Find a machine" });
+    await find.pressSequentially("ci", { delay: 250 });
+    await hold();
+    await find.press("Enter");
+    await hold();
+    await find.fill("");
+    const node = nodeNamed(MACHINE_NAME);
     await node.click();
+    await hold();
     try {
       switchTo("login");
       await expect(node).toHaveAttribute("data-tone", "login", { timeout: OFFLINE_TEST_TIMEOUT_MS });
-      await page.getByRole("searchbox", { name: "Find a machine" }).fill("ci");
-      await page.getByRole("searchbox", { name: "Find a machine" }).fill("");
+      await hold();
     } finally {
       reconnect();
     }
     await expect.poll(machineState, { timeout: STATE_BOUND_MS * 2 }).toBe("connected");
     await expect(node).toHaveAttribute("data-tone", /^(in-use|standby)$/, { timeout: STATE_BOUND_MS });
+    await hold();
     try {
       switchTo("drop");
       await expect(node).not.toHaveAttribute("data-tone", /^(in-use|standby)$/, { timeout: OFFLINE_TEST_TIMEOUT_MS });
+      await hold();
     } finally {
       reconnect();
     }
     await expect.poll(machineState, { timeout: STATE_BOUND_MS * 2 }).toBe("connected");
     await expect(node).toHaveAttribute("data-tone", /^(in-use|standby)$/, { timeout: STATE_BOUND_MS });
+    await hold();
     await page.getByRole("button", { name: "Zoom out" }).click();
+    await hold();
     await page.getByRole("button", { name: "Fit the map" }).click();
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await hold();
+    const choice = page.getByRole("group", { name: "Show devices as" });
+    await choice.getByRole("button", { name: "List", exact: true }).click();
+    await hold();
+    await choice.getByRole("button", { name: "Map", exact: true }).click();
+    await hold();
   } finally {
     await close();
   }

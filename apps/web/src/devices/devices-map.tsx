@@ -112,7 +112,7 @@ export function DevicesMap({
     const device = deviceOf.get(id);
     const line =
       machine !== undefined
-        ? [STATE_LABEL[machine.state], mode === "tall" ? ROUTE_LABEL[machine.route] : "", machine.detail]
+        ? [STATE_LABEL[machine.state], machine.detail]
         : device !== undefined
           ? [DEVICE_STATE_LABEL[device.state], device.subline]
           : [];
