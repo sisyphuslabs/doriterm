@@ -49,6 +49,22 @@ async function recoverCard(
   });
 }
 
+/**
+ * Asks the holders in order for the readmit. `invite` (M12) is one holder's view, from its own format readiness and
+ * what it knows of the clients, so another responding holder may still approve: the walk moves on from it and ends on
+ * the first other answer, or on the last holder's invite. `holders` starts at the one that answered, for later polls.
+ */
+export async function readmitAcross(
+  holders: readonly RestoreHolder[],
+  ask: (holder: RestoreHolder) => Promise<unknown>,
+): Promise<{ readonly holder: RestoreHolder; readonly json: unknown; readonly holders: readonly RestoreHolder[] }> {
+  const [holder, ...rest] = holders;
+  if (holder === undefined) throw new Error("No saved holder is still a member. Ask for an invite.");
+  const json = await ask(holder);
+  if (rest.length !== 0 && object(json) && json["t"] === "invite") return readmitAcross(rest, ask);
+  return { holder, json, holders };
+}
+
 export async function prepareRestore(passkey: Passkey, name: string): Promise<PreparedRestore> {
   const { credential, p0, bytes } = await passkey.read();
   let locator: RestoreLocator | undefined;
@@ -59,8 +75,8 @@ export async function prepareRestore(passkey: Passkey, name: string): Promise<Pr
       const old = base64urlEncode(ed25519.getPublicKey(seed));
       const { records, responding } = await verifiedRoster(p0, locator, mesh, old, seed);
       const holders = currentHolders(records, locator.holders);
-      const holder = holders.find((candidate) => responding.includes(candidate));
-      if (holder === undefined) throw new Error("No saved holder is still a member. Ask for an invite.");
+      const candidates = holders.filter((candidate) => responding.includes(candidate));
+      if (candidates.length === 0) throw new Error("No saved holder is still a member. Ask for an invite.");
       const fresh = generateHostIdentity();
       const fields = {
         old,
@@ -75,7 +91,7 @@ export async function prepareRestore(passkey: Passkey, name: string): Promise<Pr
         newSig: signReadmit(mesh, fields, fresh.sign.secretKey),
         oldSig: signReadmit(mesh, fields, seed),
       };
-      return ready(passkey, credential, p0, locator, holder, holders, records, mesh, fresh, proof);
+      return ready(passkey, credential, p0, locator, candidates, holders, records, mesh, fresh, proof);
     } finally {
       seed.fill(0);
     }
@@ -91,7 +107,7 @@ function ready(
   credential: Parameters<Passkey["write"]>[0],
   p0: Uint8Array,
   locator: RestoreLocator,
-  holder: RestoreHolder,
+  responding: readonly RestoreHolder[],
   holders: readonly RestoreHolder[],
   records: readonly Signed[],
   mesh: string,
@@ -105,12 +121,18 @@ function ready(
     p0.fill(0);
     locator.r_e.fill(0);
   };
+  // The holders still to ask, from the one the last attempt reached: a holder that answered invite is not asked again.
+  let candidates = responding;
   return {
     code: readmitCode(mesh, proof),
     discard,
     async attempt() {
-      const lookup = await lookupFor(p0, locator, holder.hostId);
-      const { json } = await anonymousRestore(relayUrl, holder, () => ({ t: "readmit", lookup, proof }));
+      const reached = await readmitAcross(candidates, async (holder) => {
+        const lookup = await lookupFor(p0, locator, holder.hostId);
+        return (await anonymousRestore(relayUrl, holder, () => ({ t: "readmit", lookup, proof }))).json;
+      });
+      candidates = reached.holders;
+      const { holder, json } = reached;
       if (object(json) && json["t"] === "waiting") return "waiting";
       const ended = object(json) ? json["t"] : undefined;
       if (ended === "invite" || ended === "denied") {
