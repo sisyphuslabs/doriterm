@@ -104,7 +104,7 @@ export function backfillOf(view: readonly string[], core: CoreHistory): Backfill
  */
 export function backfillBytes(lines: readonly string[], rows: number): string {
   if (lines.length === 0) return "";
-  return `\u001b[0m\u001b[?7h${lines.join("\r\n")}\r\n${"\n".repeat(rows)}\u001b[H\u001b[J`;
+  return `\u001b[0m\u001b[?7h${lines.join("\r\n")}${"\n".repeat(rows)}\r\u001b[H\u001b[J`;
 }
 
 interface Read {

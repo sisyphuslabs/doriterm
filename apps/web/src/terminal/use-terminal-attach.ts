@@ -241,26 +241,17 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     // A reattach to a view the core has painted keeps the history it holds and asks for the screen alone, as hc does
     // when it reattaches a viewer on another core: 2,000 lines again played the history back, over a MiB that a slow
     // link hands over for longer than the replay's paint hold, so the view climbed through all of it (#1997). What
-    // scrolled off the core's screen meanwhile is read from the core's history first and added to the view's, so none
-    // of it is missing (history-backfill.ts, #2033). A view on its alternate screen scrolls nothing into history. A new
-    // view (Try again after a refused reattach) holds no history, so it asks for it as a first attach does.
+    // scrolled off the core's screen meanwhile is read from the core's history and added to the view's, so none of it
+    // is missing (history-backfill.ts, #2033). A view on its alternate screen scrolls nothing into history. A new view
+    // (Try again after a refused reattach) holds no history, so it asks for it as a first attach does.
     const keepsHistory = paintedView.current === ready;
     const history = keepsHistory ? 0 : HISTORY_LINES;
-    let backfill: Backfill = { kind: "none" };
-    const caughtUp =
-      keepsHistory && ready.bridge?.usingAltScreen() !== true
-        ? catchUp(connection, address, viewHistoryLines(ready))
-        : Promise.resolve(backfill);
+    // The view's history as it stands before the reattach writes anything: where it left off.
+    const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? viewHistoryLines(ready) : null;
     // A reattach after a reconnect keeps its screen and has the connection's own status; only a first attach says so.
     if (!attachedBefore.current) setOpening(true);
     const attachOwn = () =>
-      caughtUp.then((found) => {
-        backfill = found;
-        return connection.attach(
-          { terminal: address, cols, rows, history, display, ...resumed },
-          { autoCredit: false },
-        );
-      });
+      connection.attach({ terminal: address, cols, rows, history, display, ...resumed }, { autoCredit: false });
     // A view gone while it waited sends no attach of its own, which would only resize the pty to its size (#2496
     // review). An attach sent ahead with the terminal's run is still taken and closed: left open, it holds the core's
     // viewer at the gone view's size, the very bug above.
@@ -288,6 +279,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           return undefined;
         }
         stream.current = attached;
+        let catchingUp: Promise<void> | null = null;
         // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the core's size
         // events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach
         // causes ahead of its answer, and one heard since, as another viewer leaving, is newer than the answer (#2390).
@@ -311,13 +303,19 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           pacer.drop();
           output.reset();
           // What scrolled off the core's screen meanwhile goes into the kept history before the repaint (#2033); only a
-          // range the core no longer holds is said to be missing.
-          if (keepsHistory) {
-            const lines = "lines" in backfill ? backfill.lines : [];
+          // range the core no longer holds is said to be missing. The core's history is read once the attach is
+          // answered: by then the core has taken this view's size (a core with no viewer runs at its own, taller one),
+          // so what its history holds is exactly what the repaint leaves out. The repaint and anything after it wait,
+          // with the old screen still drawn, until the history is written.
+          const writeBack = (found: Backfill): void => {
+            if (unmounted.current) return;
+            const lines = "lines" in found ? found.lines : [];
             ready.write(reattachClear(repaintingCore.current) + backfillBytes(lines, ready.bridge?.getRows() ?? rows));
-            if (backfill.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
-            countReattach(backfill);
-          }
+            if (found.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
+            countReattach(found);
+          };
+          if (keepsHistory && leftOff === null) ready.write(reattachClear(repaintingCore.current));
+          else if (keepsHistory && leftOff !== null) catchingUp = catchUp(connection, address, leftOff).then(writeBack);
           // The repaint lands where the reader was: at the end for one who was following, in history for one who was not.
           endHold.current?.stop();
           // Only the reader's own input lets go early: on the terminal or what overlays it, its scrollbar included.
@@ -347,7 +345,8 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         const credit = (count: number): void => {
           if (stream.current === attached) attached.consumed(count);
         };
-        attached.onData((bytes) => {
+        const waiting: Uint8Array[] = [];
+        const deliver = (bytes: Uint8Array): void => {
           // A cursor reset (the attach replay starts with one) means the default shape: the configured cursor-style,
           // put in right after the reset, never where the chunk ends, which may be inside an image still arriving.
           const shape = encoder.encode(rendererOptions(terminalConfigStore.config).cursorSequence);
@@ -359,6 +358,14 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
             owed -= due;
             credit(due);
           });
+        };
+        attached.onData((bytes) => {
+          if (catchingUp === null) deliver(bytes);
+          else waiting.push(bytes);
+        });
+        void catchingUp?.finally(() => {
+          catchingUp = null;
+          for (const bytes of waiting.splice(0)) deliver(bytes);
         });
         attached.onClose((close) => {
           if (stream.current === attached) {

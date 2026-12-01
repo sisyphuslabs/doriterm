@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { backfillBytes, backfillOf, catchUp, missedLines, READ_STEPS } from "./history-backfill.ts";
+import { ghosttyWasmUrl } from "@doriface/ghostty-wasm";
+import { GhosttyCore } from "@wterm/ghostty";
+import { backfillBytes, backfillOf, catchUp, missedLines, READ_STEPS, viewHistoryLines } from "./history-backfill.ts";
+import { screenText } from "./screen-text.ts";
 
 const numbered = (prefix: string, from: number, to: number): string[] =>
   Array.from({ length: to - from + 1 }, (_, index) => `${prefix}-${from + index}`);
@@ -41,9 +44,16 @@ describe("backfillOf", () => {
   });
 });
 
-test("backfillBytes writes the lines from the top and carries them above a blank screen", () => {
+test("backfillBytes adds exactly its lines to a terminal's history, after what it held, and leaves the screen blank", async () => {
   expect(backfillBytes([], 24)).toBe("");
-  expect(backfillBytes(["a", "b"], 3)).toBe("\u001b[0m\u001b[?7ha\r\nb\r\n\n\n\n\u001b[H\u001b[J");
+  const grid = await GhosttyCore.load({ wasmPath: ghosttyWasmUrl });
+  grid.init(40, 5);
+  const view = { bridge: grid } as never;
+  grid.writeString("old-1\r\nold-2\r\nold-3\r\nold-4\r\nold-5\r\nold-6\r\n");
+  const held = viewHistoryLines(view);
+  grid.writeString("\u001b[H\u001b[J" + backfillBytes(["new-1", "new-2", "new-3"], grid.getRows()));
+  expect(viewHistoryLines(view)).toEqual([...held, "new-1", "new-2", "new-3"]);
+  expect(screenText(view as never).trim()).toBe("");
 });
 
 /** A core whose history is `history` above `screen`, read as hc does: at most the rows asked for. */
