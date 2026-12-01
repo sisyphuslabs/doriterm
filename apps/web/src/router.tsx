@@ -7,7 +7,7 @@ import {
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { connectionStore } from "./connection/store.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
@@ -68,10 +68,15 @@ function SettingsSlot({
  * The phone's Settings sheet is pushed over the workspace (DESIGN.md 6, Push): the real screen it covers moves a third of
  * the way off and dims under it for the length of the push, so the sheet never slides over an emptied page, and is
  * hidden once the push lands (#879). It is the screen itself, not a copy of it (#3090). Returns whether it is still
- * showing under the push. The sheet comes first in the page, so the screen sinks below it for that time.
+ * showing under the push, and how to end the push's cover at once (an edge swipe that starts while it still plays). The
+ * sheet comes first in the page, so the screen sinks below it for that time.
  */
-function useCoveredBySheet(sheet: boolean, workspace: RefObject<HTMLDivElement | null>): boolean {
+function useCoveredBySheet(
+  sheet: boolean,
+  workspace: RefObject<HTMLDivElement | null>,
+): { readonly covering: boolean; readonly endCover: () => void } {
   const [covering, setCovering] = useState(false);
+  const cover = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const screen = workspace.current?.firstElementChild;
     if (!sheet || !(screen instanceof HTMLElement) || reducedMotion()) return undefined;
@@ -87,16 +92,21 @@ function useCoveredBySheet(sheet: boolean, workspace: RefObject<HTMLDivElement |
     });
     over.animate([{ opacity: 0 }, { opacity: COVERED_SHADE }], { ...MOTION.push, fill: "forwards" });
     const end = (): void => {
+      // Once only: the cancel below settles `finished` a microtask on, after a swipe may have sunk the screen again.
+      if (cover.current !== end) return;
+      cover.current = null;
       slide.cancel();
       over.remove();
       screen.style.removeProperty("position");
       screen.style.removeProperty("z-index");
       setCovering(false);
     };
+    cover.current = end;
     slide.finished.then(end, end);
     return end;
   }, [sheet, workspace]);
-  return covering;
+  const endCover = useCallback(() => cover.current?.(), []);
+  return { covering, endCover };
 }
 
 const workspaceScreen = (workspace: RefObject<HTMLDivElement | null>): HTMLElement | null => {
@@ -117,6 +127,7 @@ const unsink = (screen: HTMLElement): void => {
 function useSheetPeek(
   sheet: boolean,
   workspace: RefObject<HTMLDivElement | null>,
+  endCover: () => void,
 ): { readonly peeking: boolean; readonly peek: PeekBack } {
   const [peeking, setPeeking] = useState(false);
   const peek = useMemo<PeekBack>(
@@ -124,6 +135,8 @@ function useSheetPeek(
       show: () => {
         const screen = workspaceScreen(workspace);
         if (screen === null) return null;
+        // A swipe that starts while the sheet still arrives: the push's slide would hold the screen off the finger.
+        endCover();
         flushSync(() => setPeeking(true));
         screen.style.cssText += ";position:relative;z-index:-1;";
         return screen;
@@ -137,7 +150,7 @@ function useSheetPeek(
         setPeeking(false);
       },
     }),
-    [workspace],
+    [workspace, endCover],
   );
   // Settings left by the swipe: the workspace is in view again, and the swipe's slide of it plays on to its end.
   useLayoutEffect(
@@ -170,8 +183,8 @@ function Root() {
   const asSheet = useSettingsSheet();
   const sheet = settings && asSheet;
   const workspace = useRef<HTMLDivElement>(null);
-  const covering = useCoveredBySheet(sheet, workspace);
-  const { peeking, peek } = useSheetPeek(sheet, workspace);
+  const { covering, endCover } = useCoveredBySheet(sheet, workspace);
+  const { peeking, peek } = useSheetPeek(sheet, workspace, endCover);
   const [frame] = useState(() => Object.assign(document.createElement("div"), { className: "h-full" }));
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);

@@ -114,6 +114,59 @@ test("Settings on a phone goes back by the same swipe, sliding off over the work
   expect(frames.hidden).toBe(0);
 });
 
+// A swipe that started while the sheet still arrived could not move the workspace: the push's slide held it a third of the
+// way off under the finger, still dimmed.
+test("Settings swiped while it still arrives moves the workspace with the finger, undimmed", async ({ page }) => {
+  await page.goto("/");
+  await expect(agents(page)).toBeVisible({ timeout: 20_000 });
+  // Slowed, so the swipe starts on a sheet that is in place while its push still plays.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.2 });
+  await page.getByRole("link", { name: "Settings" }).first().click();
+  const arrivedWhileCovering = await page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const check = (): void => {
+          const sheet = document.querySelector("[data-settings-sheet]");
+          if (sheet === null || sheet.getBoundingClientRect().left >= 2) return void requestAnimationFrame(check);
+          const screen = document.querySelector("[data-workspace]")?.firstElementChild;
+          resolve((screen?.getAnimations() ?? []).some((motion) => motion.playState === "running"));
+        };
+        requestAnimationFrame(check);
+      }),
+  );
+  expect(arrivedWhileCovering, "the push still plays as the swipe starts").toBe(true);
+  await page.evaluate(() => {
+    const frames: { sheet: number; workspace: number; dimmed: boolean }[] = [];
+    Reflect.set(window, "coverFrames", frames);
+    const sample = (): void => {
+      const sheet = document.querySelector("[data-settings-sheet]");
+      const screen = document.querySelector("[data-workspace]")?.firstElementChild;
+      if (sheet !== null && screen instanceof HTMLElement) {
+        frames.push({
+          sheet: sheet.getBoundingClientRect().left,
+          workspace: screen.getBoundingClientRect().left,
+          dimmed: screen.querySelector(":scope > div[inert]") !== null,
+        });
+        requestAnimationFrame(sample);
+      }
+    };
+    requestAnimationFrame(sample);
+  });
+  await swipe(page, 4, 300, 600);
+  await expect(page.locator("[data-settings-sheet]")).toHaveCount(0, { timeout: 20_000 });
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+  const frames = await page.evaluate(
+    () => Reflect.get(window, "coverFrames") as { sheet: number; workspace: number; dimmed: boolean }[],
+  );
+  // Under a finger 200 px or more in, the workspace trails it by a third of the rest (-57 px at most); the push held it
+  // at -117.
+  const dragged = frames.filter((frame) => frame.sheet >= 200);
+  expect(dragged.length).toBeGreaterThan(0);
+  expect(dragged.filter((frame) => frame.workspace < -80 || frame.dimmed)).toEqual([]);
+});
+
 test.describe("under reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 

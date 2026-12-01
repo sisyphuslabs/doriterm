@@ -89,6 +89,8 @@ test("Back during a push takes both screens on from where the push has them, nev
       const frames: { list: number; space: number; back: boolean }[] = [];
       Reflect.set(window, "backFrames", frames);
       let tapped = false;
+      // The list in view before the push: Back returns to this very element, not a new mount of it.
+      Reflect.set(window, "listBeforePush", document.querySelector('[data-slot="agents-list"]'));
       const sample = (): void => {
         const list = document.querySelector('[data-push-layer]:has([data-slot="agents-list"])');
         const space = document.querySelector('[data-push-layer]:not(:has([data-slot="agents-list"])) .motion-push');
@@ -125,6 +127,12 @@ test("Back during a push takes both screens on from where the push has them, nev
       expect(leftward(lefts.slice(start)), `${screen} under Back`).toEqual([]);
     }
     expect(frames.at(-1)?.list).toBe(0);
+    expect(
+      await page.evaluate(
+        () => Reflect.get(window, "listBeforePush") === document.querySelector('[data-slot="agents-list"]'),
+      ),
+      "Back returns to the list the push covered, not a new mount of it",
+    ).toBe(true);
   } finally {
     for (const terminal of tabs) endAgent("host", terminal);
   }

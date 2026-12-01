@@ -23,13 +23,16 @@ export async function countDeepCopies(page: Page): Promise<void> {
 
 /**
  * The frames of `lefts` (a screen's left edge on each animation frame, in order) where a screen sliding to the right is
- * drawn further left than the frame before, as `from -> to`: a jump back that no motion of it plays.
+ * drawn further left than the last frame it was measured on, as `from -> to`: a jump back that no motion of it plays.
+ * A frame where it is not on the page (NaN) is skipped, so a jump across it is still reported.
  */
-export const leftward = (lefts: readonly number[]): string[] =>
-  lefts.flatMap((left, at) => {
-    const before = lefts[at - 1];
+export const leftward = (lefts: readonly number[]): string[] => {
+  const measured = lefts.filter((left) => !Number.isNaN(left));
+  return measured.flatMap((left, at) => {
+    const before = measured[at - 1];
     return before !== undefined && left < before - 0.5 ? [`${before} -> ${left}`] : [];
   });
+};
 
 export const deepCopies = (page: Page): Promise<number> =>
   page.evaluate(() => Number(Reflect.get(window, "__deepCopies")));
