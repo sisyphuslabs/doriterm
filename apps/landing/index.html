@@ -234,7 +234,7 @@
             <li>
               <a href="#files"
                 ><span class="n">04</span><span class="t">Files on any machine</span
-                ><span class="d">read-only viewers for text, images and PDFs</span></a
+                ><span class="d">read-only viewers for code, Markdown, images and PDFs</span></a
               >
             </li>
             <li>
@@ -252,7 +252,7 @@
             <li>
               <a href="#devices"
                 ><span class="n">07</span><span class="t">Devices in one view</span
-                ><span class="d">machines, phones and browsers, each with its state</span></a
+                ><span class="d">a map of your machines, phones and browsers</span></a
               >
             </li>
             <li>
@@ -442,9 +442,8 @@
             Click a link in a terminal.<br /><span class="soft">The page opens beside it.</span>
           </h2>
           <p class="section__lede reveal">
-            Set Web links to Browser pane in the desktop app's Settings &gt; Links, and a link you Ctrl or Cmd+click in
-            a terminal opens beside it, with an address field, Back, Forward and Reload. In the web app the link opens
-            in a new tab.
+            In the desktop app, a web link you Ctrl or Cmd+click in a terminal opens in a browser pane beside it by
+            default. Add Shift to open it in the system browser. In the web app the link opens in a new tab.
           </p>
           <figure class="frame demo reveal">
             <div class="frame__bar">
@@ -462,6 +461,20 @@
               ></iframe>
             </div>
           </figure>
+          <ul class="facts facts--3 reveal">
+            <li>
+              <strong>An address bar</strong> Back, Forward and Reload sit beside the page's address, which is shown
+              without its scheme.
+            </li>
+            <li>
+              <strong>Another machine's localhost</strong> A localhost link from another machine's terminal is never
+              loaded from this computer; the address bar names that machine.
+            </li>
+            <li>
+              <strong>Start from a blank pane</strong> In the desktop app, Browser under the tab strip's + opens a pane
+              with no page, ready for an address.
+            </li>
+          </ul>
         </div>
       </section>
 
@@ -485,7 +498,7 @@
             <div class="live" data-narrow style="--w: 1280; --h: 640; --nw: 400; --nh: 640">
               <iframe
                 data-src="/mockup/?view=files"
-                title="Files beside a terminal: deploy.ts open read-only, then hero.png in the image viewer, drawn by the app's components"
+                title="Files beside a terminal: deploy.ts open read-only, then hero.png in the image viewer, then the diff of deploy.ts, drawn by the app's components"
                 tabindex="-1"
                 width="1280"
                 height="640"
@@ -495,8 +508,12 @@
 
           <ul class="facts facts--3 reveal">
             <li>
-              <strong>Code and text</strong> The header shows the path from the space folder, a Modified chip and
-              Read-only with its machine; lines are numbered.
+              <strong>Code and text</strong> Code opens with syntax colours and line numbers, a find bar, wrap and Copy;
+              the header says Read-only and the machine.
+            </li>
+            <li>
+              <strong>Markdown</strong> A Markdown file opens rendered, with tables, math and Mermaid diagrams, as
+              Source, Split or Preview.
             </li>
             <li>
               <strong>Images</strong> An image opens with Fit and a zoom percent in the pane header; pinch or Ctrl and
@@ -505,6 +522,14 @@
             <li>
               <strong>PDFs</strong> A PDF opens as pages, read from the machine that the terminal runs on, up to about 8
               MB.
+            </li>
+            <li>
+              <strong>Review a diff</strong> The Changes tab lists a folder's changed files; click one and its diff
+              against HEAD opens as a pane, inline or split.
+            </li>
+            <li>
+              <strong>File from the tab strip</strong> The tab strip's + opens Terminal or File, and Open file in the
+              command palette puts the keyboard in the Files tree.
             </li>
           </ul>
         </div>
@@ -547,8 +572,8 @@
               side in landscape; one tap moves the focus.
             </li>
             <li>
-              <strong>Keys you choose</strong> Ctrl, Shift, Tab, Esc and an arrow pad sit above the keyboard; Settings
-              &gt; Keyboard changes the set, and voice input takes dictation.
+              <strong>Keys you choose</strong> Esc, Ctrl, Tab and an arrow pad sit above the keyboard; Settings &gt; Key
+              bar changes them, and voice input takes dictation.
             </li>
           </ul>
         </div>
@@ -595,6 +620,10 @@
                 <strong>Files and host status</strong> The same tool lists folders, searches and reads files, and
                 reports the host's version, relay and paired devices.
               </li>
+              <li>
+                <strong>Agents drive a browser pane</strong> An agent drives a browser pane it asked for in the desktop
+                app, limited to that page until you press Take back.
+              </li>
             </ul>
             <div class="reveal">
               <div class="code">
@@ -640,8 +669,9 @@
             All your devices in one view.<br /><span class="soft">Each with its state and one action.</span>
           </h2>
           <p class="section__lede reveal">
-            The Devices hub lists every machine this window reaches and every phone or browser paired to this computer.
-            Open it from the sidebar, the command palette or the phone's Devices tab.
+            The Devices hub opens on a map: this device in the middle, paired phones and browsers on one side and every
+            machine on the other. List shows them as rows. Open it from the sidebar, the command palette or the phone's
+            Devices tab.
           </p>
           <figure class="frame demo reveal">
             <div class="frame__bar">
@@ -649,10 +679,10 @@
               <span class="frame__title">Doriterm</span>
               <span class="frame__meta">Devices</span>
             </div>
-            <div class="live" data-narrow style="--w: 1100; --h: 700; --nw: 400; --nh: 1000">
+            <div class="live" data-narrow style="--w: 1100; --h: 700; --nw: 400; --nh: 880">
               <iframe
                 data-src="/mockup/?view=devices"
-                title="The Devices hub with three machines and two paired devices, drawn by the app's components with sample data"
+                title="The Devices hub's map: build-box reconnects over the relay and a phone comes online, drawn by the app's components with sample data"
                 tabindex="-1"
                 width="1100"
                 height="700"
