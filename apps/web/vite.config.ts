@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { VitePWA, type ManifestOptions } from "vite-plugin-pwa";
 import { BUILTIN_PALETTES, resolveTheme } from "../../packages/ui/src/theme/index.ts";
+import { CODE_CHUNKS, isCodeChunk } from "./src/pwa/code-chunks.ts";
 
 /** The theme a fresh install opens in (DEFAULT_APPEARANCE: dark mode, the Nord pick, #3121). */
 const launchTheme = resolveTheme(BUILTIN_PALETTES.nord);
@@ -100,11 +101,22 @@ export default defineConfig({
       manifest,
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png,wasm,woff2}"],
+        // Shiki's grammars and themes (hundreds of chunks, one per language) are not precached: sw.ts keeps each the
+        // first time a file in that language opens (src/pwa/code-chunks.ts).
+        globIgnores: [`**/${CODE_CHUNKS}/**`],
         // The Nerd Font icons (1.2 MB) are listed but not precached: sw.ts fetches them the first time a page draws one,
         // keeps them, and drops the copies of earlier builds (#967).
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },
     }),
   ],
-  build: { target: "es2023" },
+  build: {
+    target: "es2023",
+    rolldownOptions: {
+      output: {
+        chunkFileNames: (chunk) =>
+          isCodeChunk(chunk.facadeModuleId) ? `${CODE_CHUNKS}/[name]-[hash].js` : "assets/[name]-[hash].js",
+      },
+    },
+  },
 });
