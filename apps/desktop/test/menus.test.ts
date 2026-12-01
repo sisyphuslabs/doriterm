@@ -79,6 +79,7 @@ describe("menus", () => {
     const shell = submenuOf(menuTemplate(options("darwin", { keys, runAction: (id) => ran.push(id) }))[3]);
     expect(roles(shell)).toEqual([
       "New Tab",
+      "Open File",
       "Rename Tab…",
       "separator",
       "Split Right",
@@ -98,11 +99,12 @@ describe("menus", () => {
       "Next Space",
       "New Space",
     ]);
-    expect(shell[3]).toMatchObject({ accelerator: "Command+D", registerAccelerator: false });
-    expect(shell[4]).toMatchObject({ accelerator: "Command+Shift+D", registerAccelerator: false });
-    expect(submenuOf(shell[6])[0]).toMatchObject({ label: "Left", accelerator: "Command+Option+Left" });
+    const labelled = (label: string) => shell.find((item) => item.label === label);
+    expect(labelled("Split Right")).toMatchObject({ accelerator: "Command+D", registerAccelerator: false });
+    expect(labelled("Split Down")).toMatchObject({ accelerator: "Command+Shift+D", registerAccelerator: false });
+    expect(submenuOf(labelled("Select Pane"))[0]).toMatchObject({ label: "Left", accelerator: "Command+Option+Left" });
     expect(shell[0]?.accelerator).toBeUndefined();
-    shell[4]?.click?.(Object.create(null), undefined, Object.create(null));
+    labelled("Split Down")?.click?.(Object.create(null), undefined, Object.create(null));
     expect(ran).toEqual(["pane.split:down"]);
   });
 
@@ -150,6 +152,8 @@ describe("menus", () => {
       const menu = menuTemplate(options(platform, { runAction: (action) => steps.push(action) }));
       const view = submenuOf(menu.find((item) => item.label === "View"));
       expect(roles(view)).toEqual([
+        "Command Palette…",
+        "separator",
         "reload",
         "Force Reload",
         "toggleDevTools",
@@ -171,6 +175,23 @@ describe("menus", () => {
       for (const item of zoomItems) item.click?.(Object.create(null), undefined, Object.create(null));
       expect(steps).toEqual(["app.zoom_reset", "app.zoom_in", "app.zoom_out"]);
     }
+  });
+
+  test("View's Command Palette opens the page's palette and shows the page's palette shortcut without taking it", () => {
+    for (const [platform, trigger, accelerator] of [
+      ["darwin", "super+shift+p", "Command+Shift+P"],
+      ["linux", "ctrl+shift+p", "Ctrl+Shift+P"],
+    ] as const) {
+      const ran: string[] = [];
+      const keys = new Map([["app.palette", trigger]]);
+      const menu = menuTemplate(options(platform, { keys, runAction: (action) => ran.push(action) }));
+      const palette = submenuOf(menu.find((item) => item.label === "View"))[0];
+      expect(palette).toMatchObject({ label: "Command Palette…", accelerator, registerAccelerator: false });
+      palette?.click?.(Object.create(null), undefined, Object.create(null));
+      expect(ran).toEqual(["app.palette"]);
+    }
+    // Before the page reports its keys, the item shows no shortcut rather than a guess.
+    expect(submenuOf(menuTemplate(options("darwin"))[4])[0]?.accelerator).toBeUndefined();
   });
 });
 

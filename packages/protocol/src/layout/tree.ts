@@ -154,6 +154,18 @@ export function resizeAt(root: Node, container: string, index: number, delta: nu
   return replaceAt(root, path, (each) => ({ ...each, children: next }));
 }
 
+/**
+ * The tree with the line between children `index` and `index + 1` of a row or column moved to halfway between their
+ * outer edges, so the two share their length evenly and the rest stay; resizeAt's nulls, and null when already even.
+ */
+export function equalizeAt(root: Node, container: string, index: number): Node | null {
+  const path = pathTo(root, container);
+  const weights = childrenOf((path === null ? null : nodeAt(root, path)) ?? {}).map(weightOf);
+  const [a, b] = [weights[index], weights[index + 1]];
+  const total = weights.reduce<number>((sum, weight) => sum + (weight ?? 0), 0);
+  return a == null || b == null ? null : resizeAt(root, container, index, (b - a) / 2 / total);
+}
+
 /** Every row and column of the tree shares its length evenly (Ghostty's `equalize_splits`); pixel sizes stay. */
 export function equalize(root: Node): Node {
   const children = childrenOf(root);
@@ -190,6 +202,23 @@ export function swapPanes(root: Node, a: string, b: string): Node | null {
   return replaceAt(once, pathB, () => inSlotOf(nodeA, nodeB));
 }
 
+/**
+ * `splitPane`, then every child of the row or column the new block joined shares its length evenly: how a panel opened
+ * beside a pane is placed (#3195), so terminal | hero.png | spec.pdf are a third each, not a half and two quarters.
+ * Closing keeps herdr-app's rule (`removePane`); the tree format is unchanged. Pixel sizes stay.
+ */
+export function splitEvenly(root: Node, target: string, axis: Axis, block: Node, containerId: string): Node | null {
+  const split = splitPane(root, target, axis, block, containerId);
+  const path = split === null ? null : pathTo(split, idOf(block));
+  if (split === null || path === null) return null;
+  return replaceAt(split, path.slice(0, -1), (row) => ({
+    ...row,
+    children: childrenOf(row).map((child) =>
+      weightOf(child) === null ? child : withField(child, "size", { weight: 1 }),
+    ),
+  }));
+}
+
 /** The pane `id` of the tree (a block, never a container), or null when the tree has no such pane. */
 export function paneNode(root: Node, id: string): Node | null {
   const path = pathTo(root, id);
@@ -212,14 +241,13 @@ export function replacePane(root: Node, id: string, node: Node): Node | null {
 export type Edge = "left" | "right" | "top" | "bottom";
 
 /**
- * The tree with `block` beside pane `target` on `edge` of it: it splits the target's place along the edge's axis, before
- * the target for left and top, as herdr-app's `move_pane` puts a dropped pane. Null when the target is not a pane here.
+ * The tree with `block` (a pane, or a whole tab's tree of them) beside pane `target` on `edge` of it: it splits the
+ * target's place along the edge's axis, before the target for left and top, as herdr-app's `move_pane` puts a dropped
+ * pane. Null when the target is not a pane here.
  */
 export function placeBeside(root: Node, target: string, edge: Edge, block: Node, containerId: string): Node | null {
   const axis: Axis = edge === "left" || edge === "right" ? "row" : "column";
-  const split = splitPane(root, target, axis, withoutField(block, "size"), containerId);
-  if (split === null) return null;
-  return edge === "left" || edge === "top" ? swapPanes(split, idOf(block), target) : split;
+  return splitPane(root, target, axis, withoutField(block, "size"), containerId, edge === "left" || edge === "top");
 }
 
 /**
@@ -243,11 +271,18 @@ const halved = (node: Node, share: number): Node =>
   weightOf(node) === null ? node : withField(node, "size", { weight: share / 2 });
 
 /**
- * Puts `block` after `target` along `axis`, herdr-app's `Node::split`: a parent that already runs along `axis` takes
- * it as a sibling and the two halve the target's share; otherwise the target is wrapped in a new container that keeps
- * the target's slot size. Null when the target is not a pane of this tree.
+ * Puts `block` after `target` (or `before` it) along `axis`, herdr-app's `Node::split`: a parent that already runs along
+ * `axis` takes it as a sibling and the two halve the target's share; otherwise the target is wrapped in a new container
+ * that keeps the target's slot size. Null when the target is not a pane of this tree.
  */
-export function splitPane(root: Node, target: string, axis: Axis, block: Node, containerId: string): Node | null {
+export function splitPane(
+  root: Node,
+  target: string,
+  axis: Axis,
+  block: Node,
+  containerId: string,
+  before = false,
+): Node | null {
   const path = pathTo(root, target);
   const at = path?.at(-1);
   if (path === null || at === undefined) return null;
@@ -259,13 +294,14 @@ export function splitPane(root: Node, target: string, axis: Axis, block: Node, c
     const share = weightOf(old) ?? 1;
     return replaceAt(root, parentPath, (node) => {
       const children = childrenOf(node);
-      const next = [...children.slice(0, at), halved(old, share), halved(block, share), ...children.slice(at + 1)];
+      const pair = [halved(old, share), halved(block, share)];
+      const next = [...children.slice(0, at), ...(before ? pair.toReversed() : pair), ...children.slice(at + 1)];
       return { ...node, children: next };
     });
   }
   const slot = old["size"];
   const wrapper: Node = {
-    children: [withoutField(old, "size"), block],
+    children: before ? [block, withoutField(old, "size")] : [withoutField(old, "size"), block],
     id: containerId,
     ...(slot === undefined ? {} : { size: slot }),
     type: axis,

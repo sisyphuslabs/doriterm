@@ -2,6 +2,7 @@ import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { reconnect, STATE_BOUND_MS, switchTo, OFFLINE_BOUND_MS, OFFLINE_TEST_TIMEOUT_MS } from "./machine-switch.ts";
 import { settingsBack, settingsSection } from "./settings-sections.ts";
+import { switchConnectTab } from "./connect-tabs.ts";
 
 test.describe("Settings, Machines", () => {
   test("lists this machine and the added one with their state, and says when and why one went offline", async ({
@@ -20,7 +21,7 @@ test.describe("Settings, Machines", () => {
     await page.getByRole("button", { name: "Connect a device" }).click();
     const dialog = page.getByRole("dialog", { name: "Connect a device" });
     // A computer joins from the Computer tab; the sheet opens on a phone or browser.
-    await dialog.getByRole("button", { name: "Computer", exact: true }).click();
+    await switchConnectTab(dialog, "Computer");
     await expect(dialog).toContainText("doriface-host pair");
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeHidden();

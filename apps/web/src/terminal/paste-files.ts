@@ -1,9 +1,4 @@
-import type { HcConnection } from "@doriface/client";
-import { HcRpcError } from "@doriface/protocol";
 import type { TerminalInput } from "./terminal-view-props.ts";
-
-/** The most raw bytes one `terminal.put` takes (herdr-core's `put::MAX_BYTES`, 8 MiB). */
-export const MAX_PUT_BYTES = 8 << 20;
 
 /** Image types a program reads as they are; any other image is sent as PNG, as herdr-app converts TIFF and BMP. */
 const KEPT_IMAGES: Readonly<Record<string, string>> = {
@@ -85,7 +80,7 @@ const GENERIC_NAME = /^(image\.[a-z0-9]+)?$/i;
 
 export interface Sendable {
   readonly name: string;
-  readonly bytes: Uint8Array;
+  readonly blob: Blob;
 }
 
 /**
@@ -103,64 +98,7 @@ export async function sendable(file: File, toPng: ToPng, now: () => number = Dat
   let name = file.name;
   if (image && GENERIC_NAME.test(name)) name = `doriface-paste-${now()}.${ext ?? "png"}`;
   else if (converted) name = `${name.replace(/\.[^./\\]*$/, "")}.png`;
-  return { name, bytes: new Uint8Array(await blob.arrayBuffer()) };
-}
-
-export interface PutOutcome {
-  /** Where each sent file landed, as the terminal's machine sees it, in the order given. */
-  readonly paths: readonly string[];
-  /** One line per file that was not sent, for a notice. */
-  readonly refused: readonly string[];
-}
-
-/** A refused size, rounded up to a tenth so a file just past the limit never reads as the limit itself (#827). */
-const megabytesUp = (bytes: number): string => `${(Math.ceil((bytes / (1 << 20)) * 10) / 10).toFixed(1)} MB`;
-
-/** Why a put failed, by herdr's error kind, as herdr-app's notices name it. */
-function failure(cause: unknown): string {
-  if (cause instanceof HcRpcError) return cause.hint === undefined ? cause.kind : `${cause.kind}: ${cause.hint}`;
-  return cause instanceof Error ? cause.message : String(cause);
-}
-
-/** Sends one file; a string says why it was not sent. */
-async function putOne(
-  connection: Pick<HcConnection, "call">,
-  terminal: string,
-  file: File,
-  toPng: ToPng,
-): Promise<{ readonly path: string } | string> {
-  let ready: Sendable;
-  try {
-    ready = await sendable(file, toPng);
-  } catch {
-    return `${file.name || "The image"} could not be read as an image`;
-  }
-  if (ready.bytes.length > MAX_PUT_BYTES) {
-    return `${ready.name} is ${megabytesUp(ready.bytes.length)}; at most 8 MB can be sent`;
-  }
-  try {
-    const put = await connection.call("terminal.put", { terminal, name: ready.name, data: base64Of(ready.bytes) });
-    return { path: put.path };
-  } catch (cause) {
-    return `${ready.name} was not sent (${failure(cause)})`;
-  }
-}
-
-/**
- * Puts each file beside the terminal, on the terminal's machine (`terminal.put`, this machine's or an added one's
- * alike). A file past the core's 8 MB is refused here and sends nothing; the others still go.
- */
-export async function putFiles(
-  connection: Pick<HcConnection, "call">,
-  terminal: string,
-  files: readonly File[],
-  toPng: ToPng = browserToPng,
-): Promise<PutOutcome> {
-  const sent = await Promise.all(files.map((file) => putOne(connection, terminal, file, toPng)));
-  return {
-    paths: sent.flatMap((one) => (typeof one === "string" ? [] : [one.path])),
-    refused: sent.filter((one) => typeof one === "string"),
-  };
+  return { name, blob };
 }
 
 const imageType = (item: ClipboardItem): string | undefined => item.types.find((kind) => kind.startsWith("image/"));

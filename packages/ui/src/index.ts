@@ -95,6 +95,8 @@ export {
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MenuSubmenu,
+  type MenuSubmenuProps,
   type ContextMenuProps,
   type MenuRadioGroupProps,
   type MenuItemProps,

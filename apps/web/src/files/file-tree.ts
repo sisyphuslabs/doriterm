@@ -31,27 +31,60 @@ const visible = (entry: DirEntry): boolean => !(entry.kind === "dir" && entry.na
 const child = (folder: string, name: string): string => (folder === "" ? name : `${folder}/${name}`);
 
 /**
- * The rows the tree draws, in order: each open folder's entries under it, a reading or failed row where a folder has no
- * entries yet, and a notice where a folder or the whole tree was cut. The tree stops at `TREE_LIMIT` entries.
+ * With a filter, the paths a filtered tree shows: every entry read so far whose name holds the query (ignoring case),
+ * and each folder on the way to one. Only folders already read are searched; null without a filter.
  */
-export function treeRows(state: TreeState): { readonly rows: readonly TreeRow[]; readonly limited: boolean } {
+function filterHits(state: TreeState, filter: string): ReadonlySet<string> | null {
+  const query = filter.trim().toLowerCase();
+  if (query === "") return null;
+  const hits = new Set<string>();
+  const search = (folder: string): boolean => {
+    const read = state.folders.get(folder);
+    if (read?.phase !== "read") return false;
+    let found = false;
+    for (const entry of read.entries.filter(visible)) {
+      const path = child(folder, entry.name);
+      const below = entry.kind === "dir" && search(path);
+      if (below || entry.name.toLowerCase().includes(query)) {
+        hits.add(path);
+        found = true;
+      }
+    }
+    return found;
+  };
+  search("");
+  return hits;
+}
+
+/**
+ * The rows the tree draws, in order: each open folder's entries under it, a reading or failed row where a folder has no
+ * entries yet, and a notice where a folder or the whole tree was cut. The tree stops at `TREE_LIMIT` entries. With a
+ * `filter`, only the entries it matches and the folders above them are drawn, those folders open.
+ */
+export function treeRows(
+  state: TreeState,
+  filter = "",
+): { readonly rows: readonly TreeRow[]; readonly limited: boolean } {
+  const hits = filterHits(state, filter);
   const rows: TreeRow[] = [];
   let shown = 0;
   let limited = false;
   const walk = (folder: string, depth: number): void => {
     const read = state.folders.get(folder) ?? { phase: "reading" };
     if (read.phase !== "read") {
-      rows.push({ kind: "status", path: folder, depth, read });
+      if (hits === null) rows.push({ kind: "status", path: folder, depth, read });
       return;
     }
     for (const entry of read.entries.filter(visible)) {
+      const path = child(folder, entry.name);
+      if (hits !== null && !hits.has(path)) continue;
       if (shown >= TREE_LIMIT) {
         limited = true;
         return;
       }
       shown += 1;
-      const path = child(folder, entry.name);
-      const open = entry.kind === "dir" && state.open.has(path);
+      const open =
+        entry.kind === "dir" && (hits === null ? state.open.has(path) : state.folders.get(path)?.phase === "read");
       rows.push({ kind: "entry", path, depth, entry, open });
       if (open) walk(path, depth + 1);
     }

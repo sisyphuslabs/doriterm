@@ -4,9 +4,11 @@ import { ACTION_BY_ID } from "../keys/actions.ts";
 import type { Keymap } from "../keys/defaults.ts";
 import { triggersFor } from "../keys/keymap.ts";
 import { triggerKeys, type Platform } from "../keys/trigger.ts";
+import type { SectionId } from "../settings/settings-sections.tsx";
 import { statusRank } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type ListedSpace, machineOf, spaceOfAddress, terminalTitle } from "./model.ts";
+import { jumpOf } from "./palette-jumps.ts";
 import { agentWhere } from "./palette-where.ts";
 import type { ShellAction } from "./shell-actions.ts";
 
@@ -23,6 +25,8 @@ export interface PaletteSource {
   readonly platform: Platform;
   /** The app actions this shell handles now, from availableActions. */
   readonly actions: readonly ShellAction[];
+  /** The spaces and Settings sections the palette jumps to, after everything else (palette-jumps). */
+  readonly jumps?: readonly Command[];
   /** The name the sidebar lists a terminal's space under, by address; the palette names the same space. */
   readonly spaceOf?: (address: string) => string | undefined;
 }
@@ -30,7 +34,8 @@ export interface PaletteSource {
 export type PaletteChoice =
   | { readonly kind: "agent"; readonly address: string }
   | { readonly kind: "action"; readonly id: string }
-  | { readonly kind: "settings" };
+  | { readonly kind: "settings"; readonly section?: SectionId }
+  | { readonly kind: "space"; readonly key: string };
 
 function command(source: PaletteSource, { id, unavailable }: ShellAction, group: string): Command {
   const label = ACTION_BY_ID.get(id)?.label ?? id;
@@ -63,6 +68,7 @@ export function paletteCommands(source: PaletteSource): Command[] {
     ...source.actions.filter((action) => !GENERAL.has(action.id)).map((action) => command(source, action, "Actions")),
     { id: `${HOST}${source.host}`, label: source.host, group: "Hosts", hint: source.route },
     ...source.actions.filter((action) => GENERAL.has(action.id)).map((action) => command(source, action, "General")),
+    ...(source.jumps ?? []),
   ];
 }
 
@@ -73,6 +79,8 @@ export function spaceNameOf(spaces: readonly ListedSpace[]): (address: string) =
 
 /** What running a palette row does. */
 export function choiceOf(id: string): PaletteChoice {
+  const jump = jumpOf(id);
+  if (jump !== null) return jump;
   if (id.startsWith(AGENT)) return { kind: "agent", address: id.slice(AGENT.length) };
   if (id.startsWith(HOST)) return { kind: "settings" };
   return { kind: "action", id };

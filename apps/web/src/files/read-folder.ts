@@ -6,6 +6,8 @@ import {
   gitMarksArgv,
   parseDirList,
   parseGitMarks,
+  STAT_FN,
+  statLine,
 } from "@doriface/protocol";
 import type { FolderRead } from "./file-tree.ts";
 
@@ -22,6 +24,27 @@ export async function readFolder(connection: HcConnection, path: string, on: str
   const said = new TextDecoder().decode(decode(reply.stderr)).trim();
   const reason = (code === null ? undefined : DIR_REFUSALS[code]) ?? (said || `exit ${code ?? "by signal"}`);
   return { phase: "failed", reason };
+}
+
+/**
+ * The machine's home folder (`on`; this core when null) as written and as it resolves (a home behind a symlink, as
+ * macOS's /tmp is), to show paths under either as `~/...`; empty when it cannot be read.
+ */
+export async function readHome(connection: HcConnection, on: string | null): Promise<readonly string[]> {
+  const reply = await exec(connection, ["sh", "-c", 'printf "%s\\n" "$HOME"; cd "$HOME" && pwd -P'], on);
+  if (reply.code !== 0) return [];
+  return new TextDecoder()
+    .decode(decode(reply.stdout))
+    .split("\n")
+    .filter((line) => line.startsWith("/"));
+}
+
+/** When the file at `path` was last written (ms since the epoch), or null when it cannot be read (gone, refused). */
+export async function readModified(connection: HcConnection, path: string, on: string | null): Promise<number | null> {
+  const reply = await exec(connection, ["sh", "-c", `${STAT_FN}; st -L "$1"`, "sh", path], on);
+  if (reply.code !== 0) return null;
+  const { type, mtime } = statLine(new TextDecoder().decode(decode(reply.stdout)).trim());
+  return type === "file" && mtime > 0 ? mtime * 1000 : null;
 }
 
 /** The git marks of the repository holding `folder`, or null when it is in none (the tree then shows no letters). */

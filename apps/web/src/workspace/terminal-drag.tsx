@@ -40,7 +40,8 @@ export interface TerminalGrab {
 /** Imperative drive of the shared terminal drag from another gesture (e.g. a tab dragged past the top strip). */
 export interface TerminalDragSession {
   readonly move: (address: string, name: string, x: number, y: number) => TerminalDropTarget | null;
-  readonly drop: (address: string, x: number, y: number) => boolean;
+  /** Drops on the pane under (x, y); `place`, when given, makes the drop instead of the panes (a whole tab, say). */
+  readonly drop: (address: string, x: number, y: number, place?: (target: TerminalDropTarget) => void) => boolean;
   readonly cancel: () => void;
 }
 
@@ -166,11 +167,12 @@ export function TerminalDragProvider({ children }: { readonly children: ReactNod
         setDrag({ address, name, x, y, target });
         return target;
       },
-      drop: (address, x, y) => {
+      drop: (address, x, y, place) => {
         const target = surface.current?.targetAt(address, x, y) ?? null;
         setDrag(null);
         if (target === null) return false;
-        surface.current?.drop(address, target);
+        if (place === undefined) surface.current?.drop(address, target);
+        else place(target);
         return true;
       },
       cancel: () => setDrag(null),

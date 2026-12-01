@@ -400,11 +400,14 @@ jobs:
     # can run the suites. A pull request from a fork gets no secrets: no part above runs for it and this job reports under
     # another name, so the required context is never reported for it and it cannot merge until a run inside this
     # repository does that work (CONTRIBUTING.md, "Pull requests from forks"). A skipped job would not close this: a
-    # skipped check is reported as a success, which is why this job runs always() and reads its parts' results itself.
-    # On a draft it is skipped like every job, under the draft name, so the required context stays unreported.
+    # skipped check is reported as a success, which is why this job runs after a failed part (!cancelled(), which like
+    # always() drops the implicit success()) and reads its parts' results itself. A cancelled run skips it rather than
+    # leave it queued for a runner after the cancel, holding the pull request's next run in the group (#3267). A skipped
+    # job reports under its name expression's text, never 'Relay e2e', so neither a draft nor a cancelled run reports
+    # the required context.
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Relay e2e (fork: not run)' || github.event_name == 'pull_request' && github.event.pull_request.draft && 'Relay e2e (draft: not run)' || 'Relay e2e' }}"
     needs: relay-e2e-part
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
@@ -606,12 +609,13 @@ jobs:
           retention-days: 2
 
   web-e2e:
-    # The only reporter of the required "Web e2e" context. It runs always() and reads the shards' result itself: a job
-    # skipped because a shard it needs failed would be reported as a success. On a draft it is skipped like every job,
-    # under the draft name, so the required context stays unreported.
+    # The only reporter of the required "Web e2e" context. It runs after a failed shard (!cancelled()) and reads the
+    # shards' result itself: a job skipped because a shard it needs failed would be reported as a success. A cancelled
+    # run skips it, so it does not sit queued after the cancel (#3267). A skipped job reports under its name expression's
+    # text, never 'Web e2e', so neither a draft nor a cancelled run reports the required context.
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Web e2e (draft: not run)' || 'Web e2e' }}"
     needs: web-e2e-shard
-    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
