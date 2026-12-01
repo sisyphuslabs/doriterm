@@ -2,6 +2,193 @@
 
 ## Unreleased
 
+## v0.1.33 - 2026-12-01
+
+### Terminal
+
+- A new phone's key bar is esc, ctrl, tab, ^C, ^D, the arrow pad, Paste, | and ~, and Paste can be moved like any key.
+  A bar you never changed takes the new row; one you changed stays as it was. (#3189)
+- The phone's mic moves to the end of the key bar, before the keyboard's button. (#3189)
+- A terminal opens with less work: it reads its theme colors once, in one pass. (#3190)
+- Scrolling back through a terminal's history does less work per frame on a phone. (#3200)
+- A relative file path a terminal prints (`src/deploy.ts`, `./a/b.ts`, `a/b.ts:12:3`) is a link when a file is there,
+  from the terminal's working folder; Cmd/Ctrl-click opens it in its viewer like an absolute path. A word that names no
+  file is never underlined. (#3205)
+- A file over 8 MB pasted or dropped into a terminal is no longer refused. A file already on the terminal's machine is
+  pasted as its path, with nothing sent. One that another machine of your mesh holds stays there at any size, and the terminal gets
+  a `doriterm://file/` reference that an agent fetches with the Doriterm skill. Only a file no Doriterm host holds
+  (a browser's) is sent, up to 8 MB. (#3224, #3287)
+- After a reconnect, output printed while the connection was down is read back into the terminal's history, so
+  nothing scrolls away unseen. "Output may be missing" now shows only when it really could not be recovered. (#3228)
+- When an agent clears its history and draws a shorter transcript (omo compacting its context), the terminal ends at its
+  last line again: scrolling no longer goes on past it into blank space, and new output is followed. (#3236)
+
+### Workspace
+
+- Sessions lists the terminals a machine restart stopped, with their folder and command, and restores one or all of
+  them; only a shell or an agent session re-runs, and any other command is typed at the prompt for you to run. (#3162)
+- The command palette has a Files group: typing part of a file name finds it in the space, on whichever machine the
+  space is, and opens it in a viewer. When the files cannot be listed, the group says a newer core finds them. (#3179)
+- A text file opens with line numbers and syntax colours in the theme's own colours, drawn by Pierre's open-source code
+  renderer and its fast Highlights engine, with its find bar (Cmd/Ctrl+F), wrap, Copy, and a footer naming the language,
+  encoding, line ending and line count; a Markdown file opens rendered by Pierre's Words (headings, lists, tables,
+  math, Mermaid diagrams, links, its images, highlighted code with Copy), as Source, Split or Preview. (#3202)
+- An agent or a `path:line` link can steer an open text viewer: the pane's `scroll.line` brings that line into view and
+  marks it, `wrap` wraps long lines, and the new `find` marks matches. (#3202)
+- The hosted app's security policy lets the image viewer show the picture it read (`img-src` allows `blob:`, as the
+  desktop app already did). (#3202)
+- The tab strip's + opens Terminal and File; the agents you can start sit under Terminal. File, also Open file in the
+  command palette and the Shell menu, opens Files with the keyboard in its tree, and the file you pick opens beside the
+  pane you were in. (#3206)
+- In the desktop app a web link from a terminal opens in a browser pane by default; add Shift to the click to open it in
+  the system browser. A choice already made in Settings, Links stays. (#3206)
+- Image, PDF and text viewers are framed as cards like terminals, open beside the focused pane with the row shared
+  evenly, and a Cmd/Ctrl-clicked path opens beside like a file from Files, reusing that tab's viewer of the same kind.
+  (#3210)
+- An unreachable machine's pane says so and offers Reconnect and Open Devices; Remove stays in the machine's menu and in
+  Settings, and the sidebar no longer repeats the warning while that machine's space is on screen. With the Devices panel
+  focused, the status bar says how many machines are reachable. (#3214)
+- In the desktop app the tab strip's + also opens Browser, and the command palette has Open browser: a browser pane with
+  no page yet, ready for you to type an address. (#3217)
+- A file's diff in the Changes view is drawn by Pierre's diff renderer: syntax colours, word-level changes, line numbers that a screen reader reads as "Added line N" or "Removed line N", coloured +/- counts in its header, wrap and Copy patch as in the file viewer, and Open file to show the working-tree file beside the diff. (#3222)
+- The Devices hub no longer says a connected machine has 0 spaces while its layout is still being read: it shows the
+  count this device saw last, or "Counting…" until one is known, and 0 only when the machine has no spaces. (#3227)
+- The Devices hub opens on a map: this device in the middle, paired phones and browsers on one side and every machine
+  on the other, grouped by how it is reached, each with a link whose style says whether it is in use, standing by,
+  connecting, asking for a login or unreachable. A state change restyles its link in place and pulses once. Select a
+  node for its one action (Open, Sign in, Reconnect); on a phone the map stands up and a tap opens it in a sheet. Find a
+  machine, zoom, and Map | List (the rows as before), which the hub remembers. Motion pauses when the map is out of view
+  and stops under reduced motion. (#3273)
+- A tab dragged past the end of the tab strip no longer scrolls it on into empty space, a tab with several panes
+  dropped onto a pane moves all of its panes, and a double-click on the line between two panes evens them out. Thanks
+  to @StableFluffy. (#3277)
+- The command palette finds a command from several words in any order, and lists your spaces and the Settings sections
+  to jump straight to. Thanks to @StableFluffy. (#3279)
+- A file opened in a viewer pane closes like a terminal pane: the × at the end of its header, or the close-pane key
+  while it is focused, which no longer closes the terminal beside it. (#3311)
+- The inspector has a Changes tab: the focused folder's changed files (edited ones with their added and removed lines,
+  new ones marked New), its branch and how far ahead or behind it is, and a box to commit them all. Clicking a file opens its diff against HEAD as a pane, inline
+  or split. Git runs on the machine that owns the folder. (#3128)
+- The inspector has a Worktrees tab: every checkout of the focused folder's repository with its branch, its folder, and
+  whether it is clean or changed and how far ahead or behind its upstream. A checkout opens as a new space, or switches to
+  the space already showing it; a branch name makes a new worktree beside herdr-app's, and a clean one can be removed
+  after a confirmation. Git runs on the machine that owns the folder. (#3209)
+- Every pane is one kind of pane: files, images, PDFs, diffs, web pages, Devices and Sessions are drawn in the same
+  frame as a terminal, with the same header in a split (Split right, Split down, Zoom, Close, drag to move), take the
+  focus when clicked, and the pane keys act on them. The close-pane key in a page, a diff or Devices no longer closes
+  the terminal beside it, and a tab showing a file or a page drags into another tab's panes like a terminal's tab. (#3330)
+- Typing straight after choosing Terminal from the tab strip's + reaches the new terminal in full again, however busy the
+  computer is; the first key was sometimes lost. (#3281)
+
+### Machine mesh
+
+- A device added to the mesh appears on every other device within about a second, on the connection it already has:
+  phones and browsers follow their machines' membership instead of reading it once per connection, and a device that
+  was offline catches up when it reconnects. Settings > Machines, Settings > Devices and Settings > Mesh now agree.
+  (#3282)
+
+### Joining a mesh
+
+- Pasting an invite that traveled through a chat app now works: the escaped `&`, `<link|label>` wrapping, zero-width
+  characters and stray `mailto:` a chat adds are taken back out before the link is read, and an invite a chat still
+  damaged says to copy it from a code block or scan its QR code. (#3253)
+
+### Phone
+
+- Opening a terminal or a space answers the tap sooner: the list underneath is no longer
+  restyled while the new screen slides in. (#3188)
+- Swiping the key bar no longer makes the page lay itself out on every step. (#3191)
+- Back tapped while a screen is still sliding in takes it off from where it is, and the screen underneath slides back
+  from where it was, instead of both jumping first. (#3234)
+- Swiping Settings away slides it off from where your finger let go, over the screen it returns to, instead of making
+  it vanish over an empty page. (#3234)
+- Inside a space the phone has its own bottom bar: Terminals, Files, Changes and Devices. Changes reviews the space's changed files, each diff under its row, and commits them with one button. A terminal's header shows the agent's name chip, its title over space and machine, and a split button, as in the design photo. (#3288)
+- A terminal opened on the phone fills down to the keys at once: its grid no longer stays at the size its first attach
+  was sent at, leaving blank rows over the keys until the first key, the input card or the keyboard. A stored key row
+  equal to any default an earlier release shipped takes today's default; a row you changed stays as you set it. (#3312)
+- With the keys docked over the home indicator, raising the keyboard no longer leaves a band of page between the
+  terminal and the keys: the terminal ends at the keys at once, not only after the input card opens and closes. (#3139)
+- Settings > This device shows which build the app runs (version and commit), and the top-edge readout adds a keys
+  line with the terminal's bottom, the key bar's top and the page height, for checking the key bar's spacing on an
+  iPhone. (#3139)
+- A key bar still holding the default keys from before the scrolling strip now shows the current default (ctrl, cmd,
+  shift, tab, esc, arrow pad, shift-tab, ...); a key row you arranged yourself stays as you left it. (#3139)
+- A space lists every tab, also one that shows a file, a page, Devices or Sessions, and draws those panes in its tab map
+  with their icon and title. A tap opens the pane as a screen of its own, the same way for every kind: Back to the space,
+  its icon and title, Close pane. A file opened from Files uses the same screen. (#3171)
+
+### Desktop window
+
+- The Devices hub lists a phone or browser taken into the mesh while it is open, without reopening it. (#3282)
+
+### Settings
+
+- Settings > Keyboard is now Key bar: the bar as the terminal draws it, the keys in the bar's order with a grip on every
+  row to drag them, Edit to remove one, and Add keys to put one in. (#3189)
+- Searching Settings for skill, Claude, Codex or opencode finds the agent skill, and the desktop app's View menu opens
+  the command palette. Thanks to @StableFluffy. (#3280)
+
+### Connection and offline wording
+
+- A short drop shows nothing at all: the page reconnects by itself. Only an outage past 10 s shows one small
+  indicator beside the terminal, never over it, with no Try again buttons for what the page retries on its own. (#3230)
+- A terminal whose machine goes offline keeps its last screen instead of being replaced by a notice, unless you need to
+  act (sign in, pair again). (#3230)
+- Typing that could not be sent is now a small note on that terminal, and layout changes made while disconnected are
+  saved once the connection is back. (#3230)
+
+### Files
+
+- On a phone, a space's screen opens its Files: folders open one screen each, a file opens as its own screen with its path from the space and its change mark, and Back walks up the same way. The file opened last in the space's Files shows under the list with its change and when it was written. (#3182)
+
+### Web
+
+- The "Waiting for input" keys and the answer card show as soon as the agent's prompt is on screen: they are read from
+  the page's own copy of the screen as output lands, where a Claude Code or Codex prompt the card could not read used
+  to keep the keys hidden for about 2.5 s (3 s or more over the relay). (#3269)
+- After you answer a card from this device, it goes as soon as the agent moves on instead of staying 4 s; an answer
+  from another device still says who answered. (#3269)
+- The "Waiting for input" keys are now an answer card like the approval card: a Needs you badge, the agent's own prompt
+  line, Enter, Esc and the arrows as buttons that show the key you pressed, under the output on every layout and in one
+  row on a phone. (#3269)
+- An agent can show you a pane (the doriterm-ultimate skill's `dt.workspace.focus`): every device showing that window
+  moves to it, except one where you typed or clicked in the last few seconds, which says "<agent> opened <name>" with
+  Go instead, so an agent never takes the keyboard from you. A reload never replays an old request.
+- Files: a filter field above the tree shows only the files whose name matches, and the folders above them. The filter
+  is the space's, so another device or an agent (the doriterm-ultimate skill's `dt.files.filter`) sets it too; Escape
+  clears it.
+- Files: an open tree follows folders another device or an agent opens or closes (the space's inspector state, written
+  by the doriterm-ultimate skill's `dt.files.expand` and `collapse`); a person's own toggle is never undone by its echo.
+- A Codex approval card offers every option of the dialog: a row only the cursor reaches (an MCP request's "No, but
+  continue without it") is kept and answered with the arrow keys, and a dialog with a row the screen cuts short shows
+  the "Waiting for input" keys instead of a card missing that option. (#3194)
+
+### Desktop
+
+- macOS dictation keeps listening when the microphone changes before you speak, for example AirPods connecting just
+  after you press the mic, instead of stopping with "microphone unavailable". A change after you have spoken still
+  ends the dictation and keeps your words. (#869)
+- Browser panes: the address bar matches the design, with back, forward and reload, the page's address without its
+  scheme, and "via" the machine whose terminal opened it. A link to another machine's localhost no longer opens this
+  computer's page under that machine's name; the pane says the port is only open there. (#3127)
+- macOS dictation works in a language this Mac has no on-device recognizer for, such as Korean before its Dictation
+  download is installed. Settings > Voice input says that language's audio goes to Apple's servers, and the first
+  dictation asks once: Use Apple's servers, Choose Soniox, or Cancel. Once macOS has the language on the Mac, dictation
+  goes back on the device by itself. A failed dictation now says why, with macOS's own error code where it has no
+  named reason, and "Dictation is off in macOS" gets its own message. (#3262)
+
+### Tablet
+
+- On a touch tablet the terminal keys from the phone sit under the panes and type into the focused pane, and the sidebar lists the agents (Needs you, Done, Working) above the spaces, as in the design photo. (#3319)
+- On a touch tablet in landscape the sidebar holds only its lists: the sidebar toggle leads the tab bar, search and a menu with Devices, Settings and Connect a device end it, as in the design photo. (#3319)
+
+### Browser pane
+
+- An agent can drive a browser pane in the desktop app when it asks for it: the pane shows which agent is
+  driving, the agent reaches only that pane's page, and Take back ends its access at once.
+- A browser pane keeps a page zoom of its own, set by an agent or on another device, and the page keeps it as it
+  navigates.
+
 ## v0.1.32 - 2026-12-01
 
 ### Terminal
