@@ -26,9 +26,12 @@ const TABS: readonly { readonly tab: SpaceTab; readonly label: string; readonly 
 export function SpaceTabBar({
   current,
   onTab,
+  needsYou,
 }: {
   readonly current: SpaceTab;
   readonly onTab: (tab: SpaceTab) => void;
+  /** How many agents need the person: a dot on Terminals, and its name says how many. */
+  readonly needsYou: number;
 }) {
   return (
     <nav
@@ -41,10 +44,16 @@ export function SpaceTabBar({
           type="button"
           className={ITEM}
           aria-current={tab === current ? "page" : undefined}
+          aria-label={
+            tab === "terminals" && needsYou > 0 ? `Terminals, ${needsYou} need${needsYou === 1 ? "s" : ""} you` : label
+          }
           onClick={() => onTab(tab)}
         >
-          <span aria-hidden className="flex h-6 w-10 items-end justify-center">
+          <span aria-hidden className="relative flex h-6 w-10 items-end justify-center">
             {icon}
+            {tab === "terminals" && needsYou > 0 ? (
+              <span data-tab-needs-you className="absolute top-0 right-1.5 size-2 rounded-full bg-status-blocked" />
+            ) : null}
           </span>
           {label}
         </button>

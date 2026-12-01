@@ -252,6 +252,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
             onBack={back}
             onOpen={onOpen}
             connection={offline ? undefined : connection}
+            panes={panes.length}
             split={
               <SplitButton
                 split={panes.length > 1}

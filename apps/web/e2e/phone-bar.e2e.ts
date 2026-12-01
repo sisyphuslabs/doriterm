@@ -79,6 +79,14 @@ test("inside a space its bar holds Terminals, Files, Changes and Devices; the li
     await expect(bars(page)).toHaveCount(1);
     expect(Math.min(...(await sidesOf(bar(page))))).toBeGreaterThanOrEqual(44);
     await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
+    // An agent elsewhere needs the person: a dot on Terminals, and its name says so.
+    const waiting = startAgent("host", "bar-waits", "blocked", "elsewhere");
+    try {
+      await expect(bar(page).getByRole("button", { name: "Terminals, 1 needs you" })).toBeVisible({ timeout: 20_000 });
+      await expect(bar(page).locator("[data-tab-needs-you]")).toBeVisible();
+    } finally {
+      endAgent("host", waiting);
+    }
 
     // Devices leaves the space for the lists' Devices, under the lists' bar; Back is the space again.
     await bar(page).getByRole("button", { name: "Devices" }).click();
@@ -150,7 +158,26 @@ test("a terminal's header follows Q's photo: the agent's badge, its name over sp
   page,
 }) => {
   const dir = repo();
-  const agent = startAgent("host", "deploy-photo", "idle", "website");
+  // An agent that names itself (OSC 7501 app=omo), as the photo's "omo" badge shows.
+  const agent = String(
+    Reflect.get(
+      JSON.parse(
+        hcOn("host", [
+          "run",
+          "--bg",
+          "--name",
+          "deploy-photo",
+          "--label",
+          "space=website",
+          "--",
+          "sh",
+          "-c",
+          "printf '\\033]7501;state=idle:app=omo\\033\\\\'; sleep 600; :",
+        ]),
+      ) as object,
+      "address",
+    ),
+  );
   seedSpaces([{ id: "spc-web", name: "website", folder: dir, tabs: [{ id: "tb-web", name: "", terminal: agent }] }]);
   try {
     await openSpace(page);
@@ -163,7 +190,7 @@ test("a terminal's header follows Q's photo: the agent's badge, its name over sp
       .locator("header[data-titlebar]")
       .filter({ has: page.getByRole("heading", { name: "deploy-photo" }) });
     await expect(header.getByRole("heading", { name: "deploy-photo" })).toBeVisible({ timeout: 20_000 });
-    await expect(header.locator("[data-agent-badge]")).toBeVisible();
+    await expect(header.locator("[data-agent-badge]")).toHaveText("omo", { timeout: 20_000 });
     await expect(header).toContainText("website · studio");
     // Under the title, not beside it.
     const [title, place] = [
@@ -178,6 +205,7 @@ test("a terminal's header follows Q's photo: the agent's badge, its name over sp
     // Splitting puts a second pane in the tab: the button then switches the two panes and one filling the screen.
     await split.click();
     await expect(header.getByRole("button", { name: "Fill the screen" })).toBeVisible({ timeout: 20_000 });
+    await expect(header).toContainText("website · studio · 2 panes");
   } finally {
     endAgent("host", agent);
   }
@@ -187,8 +215,29 @@ for (const scheme of ["night", "day"] as const) {
   test(`capture: a space's Changes and Files at 390 ${scheme} (#3197)`, async ({ page }, info) => {
     test.skip(process.env["CAPTURE"] !== "1", "captures run only with CAPTURE=1");
     const dir = repo();
-    const agent = startAgent("host", `bar${scheme}`, "idle", "website");
-    seedSpaces([{ id: "spc-web", name: "website", folder: dir, tabs: [{ id: "tb-web", name: "", terminal: agent }] }]);
+    const agent = String(
+      Reflect.get(
+        JSON.parse(
+          hcOn("host", [
+            "run",
+            "--bg",
+            "--name",
+            `deploy-${scheme}`,
+            "--label",
+            "space=website",
+            "--",
+            "sh",
+            "-c",
+            "printf '\\033]7501;state=blocked:app=omo\\033\\\\'; sleep 600; :",
+          ]),
+        ) as object,
+        "address",
+      ),
+    );
+    // The tab is named as in the photo; CAPTURE's own demo already runs a terminal named "deploy".
+    seedSpaces([
+      { id: "spc-web", name: "website", folder: dir, tabs: [{ id: "tb-web", name: "deploy", terminal: agent }] },
+    ]);
     // The theme as Settings stores a pick: the mockups are Night (09) and Day (10).
     const appearance = { mode: scheme === "night" ? "dark" : "light", dark: "night", light: "day", custom: [] };
     await page.addInitScript((value) => localStorage.setItem("doriface.appearance", value), JSON.stringify(appearance));
@@ -225,10 +274,10 @@ for (const scheme of ["night", "day"] as const) {
       // The terminal's header beside Q's photo (P3, P4).
       await page
         .getByRole("region", { name: "Tabs" })
-        .getByRole("button", { name: new RegExp(`bar${scheme}`) })
+        .getByRole("button", { name: /deploy/ })
         .first()
         .click();
-      await expect(page.locator("header [data-agent-badge]")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByRole("button", { name: "Split pane" })).toBeVisible({ timeout: 20_000 });
       await settle();
       await page.screenshot({ path: info.outputPath(`phone-terminal-390-${scheme}.png`) });
     } finally {

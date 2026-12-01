@@ -1,6 +1,6 @@
 // The phone terminal header and the other agents that need you. Q's photo (P3, P4, #3197) keeps a phone's header to Back,
 // the agent's badge, the title over its place, the split and the menu, so below 430 px #2863's compact pill gives way: a
-// dot on Back says another agent needs you (its name says how many), and the session menu opens the next of them. A
+// dot on the space bar's Terminals tab says another agent needs you, and the session menu opens the next of them. A
 // wider screen still shows the pill.
 import type { Locator, Page } from "@playwright/test";
 import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
@@ -66,16 +66,13 @@ async function expectOneTitleLine(bar: Locator): Promise<void> {
   expect(lines).toHaveLength(1);
 }
 
-test("at 390 px Back carries a dot for the others that need you, and the session menu opens the next of them", async ({
+test("at 390 px the pill gives way, as in Q's photo, and the session menu opens the next agent that needs you", async ({
   page,
 }) => {
-  const totalBlocked = await openShellBesideBlocked(page, "390-longtitle");
+  await openShellBesideBlocked(page, "390-longtitle");
 
   const bar = header(page);
   await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toBeHidden();
-  const others = `${totalBlocked} other${totalBlocked === 1 ? "" : "s"} need${totalBlocked === 1 ? "s" : ""} you`;
-  await expect(bar.getByRole("button", { name: new RegExp(`^Back.*, ${others}$`) })).toBeVisible();
-  await expect(bar.locator("[data-back-needs-you]")).toBeVisible();
   await expectOneTitleLine(bar);
   // The 32-character title is wider than its column: it ends in an ellipsis instead of taking a second line.
   await expect(bar.locator("[data-title-lines]")).toHaveText(/\u2026$/);
@@ -98,7 +95,6 @@ test("on a screen 480 px wide the header keeps the compact needs-you pill, a ful
   const bar = header(page);
   const pill = bar.getByRole("button", { name: `${totalBlocked} needs you, open the next`, exact: true });
   await expect(pill).toBeVisible();
-  await expect(bar.locator("[data-back-needs-you]")).toBeHidden();
   const hitBox = await pill.evaluate((el) => {
     const after = getComputedStyle(el, "::after");
     return { width: Number.parseFloat(after.width), height: Number.parseFloat(after.height) };

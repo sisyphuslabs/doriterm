@@ -6,6 +6,7 @@ import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
 import { PhoneViewerScreen } from "../viewer/phone-viewer-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
 import { PhoneListScreen } from "./phone-list-screen.tsx";
+import { needsYouCount } from "./phone-tab-bar.tsx";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { type SpaceTab, SpaceTabBar } from "./space-tab-bar.tsx";
 import type { PhoneSection } from "./phone-route.ts";
@@ -164,7 +165,9 @@ export function PhoneShell(props: PhoneShellProps) {
   // Files and the file over it are a space's screens: pushed over it, each with Back to the one under it (mockup 09).
   // Inside a space the space bar is at the foot of each of its own screens (design screens 9 and 10): the space, its Files
   // folder and its Changes; never with the lists' bar, which only the lists show.
-  const spaceBar = (current: SpaceTab): ReactNode => <SpaceTabBar current={current} onTab={props.onSpaceTab} />;
+  const spaceBar = (current: SpaceTab): ReactNode => (
+    <SpaceTabBar current={current} onTab={props.onSpaceTab} needsYou={needsYouCount(terminals)} />
+  );
   const changesScreen = (): PhoneScreen | null => {
     const under = spaceScreen(false);
     if (under === null || space === null || space === "loading" || props.changesView === null) return under;

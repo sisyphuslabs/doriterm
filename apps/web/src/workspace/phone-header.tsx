@@ -12,7 +12,7 @@ import { PhoneSessionSheet } from "./phone-session-sheet.tsx";
 import { readoutText, usePinchReadout } from "../terminal/pinch-readout.ts";
 import { PhoneTerminalLine } from "./phone-terminal-line.tsx";
 import { RouteChip } from "./route-chip.tsx";
-import { frontIcon } from "./tab-live.tsx";
+import { agentKind, agentShort } from "./agent-kind.ts";
 
 /** What the route chip takes beside the title: its own width and the row's gap. */
 const ROUTE_CHIP_ROOM_PX = 48;
@@ -42,6 +42,8 @@ export interface PhoneHeaderProps {
   readonly connection?: HcConnection | undefined;
   /** The round split button before the session menu (Q's photo P3/P4). */
   readonly split?: ReactNode;
+  /** How many panes the terminal's tab has: more than one is said under the title ("2 panes", Q's photo P3). */
+  readonly panes?: number;
 }
 
 /**
@@ -61,7 +63,9 @@ export function PhoneHeader({
   action,
   connection,
   split,
+  panes = 1,
 }: PhoneHeaderProps) {
+  const kind = agentKind(terminal);
   // The tab's own name, else the terminal's title: an agent's or a program's name, never the tab's place among its space's.
   const [now = terminal] = useShown([terminal]);
   const title = tabTitle ?? terminalTitle(now);
@@ -79,7 +83,8 @@ export function PhoneHeader({
   // While a pinch moves, the line under the title reads the size and grid instead; nothing is drawn over the terminal.
   const pinch = usePinchReadout(terminal.address);
   // Under the title: its space, then the machine it runs on (Q's photo P3/P4: "website · studio").
-  const where = pinch === null ? `${space} · ${machine ?? host}` : readoutText(pinch);
+  const where =
+    pinch === null ? `${space} · ${machine ?? host}${panes > 1 ? ` · ${panes} panes` : ""}` : readoutText(pinch);
   return (
     <header
       data-titlebar
@@ -88,41 +93,31 @@ export function PhoneHeader({
     >
       <Button
         variant="ghost"
-        aria-label={`${backTo === null ? "Back to agents" : backTo === "" ? "Back" : `Back to ${backTo}`}${
-          waiting === 0 ? "" : `, ${waiting} other${waiting === 1 ? "" : "s"} need${waiting === 1 ? "s" : ""} you`
-        }`}
-        className="relative min-w-11 shrink-0 px-1.5 text-foreground"
+        aria-label={backTo === null ? "Back to agents" : backTo === "" ? "Back" : `Back to ${backTo}`}
+        className="min-w-11 shrink-0 px-1.5 text-foreground"
         onClick={onBack}
       >
         <ChevronLeft aria-hidden />
-        {/* Where the pill gives way (below 430 px), a dot on Back says another agent needs you. */}
-        {waiting === 0 ? null : (
-          <span
-            aria-hidden
-            data-back-needs-you
-            className="absolute top-2 right-1.5 hidden size-2 rounded-full bg-status-blocked max-[430px]:block"
-          />
-        )}
         {/* The chevron alone: the title keeps the row (its accessible name still says where Back goes). */}
       </Button>
-      {/* What runs there, as the agents list marks its rows: the agent's own mark in a chip. */}
-      <span
-        data-agent-badge
-        className="relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-selected [&>svg]:size-4"
-      >
-        <span aria-hidden className="contents">
-          {frontIcon(terminal)}
+      {/* The agent's short name in a chip (Q's photo P4: "omo"); a plain terminal has none (P3). Its state is told to a
+          screen reader only: the photo draws none in the header. */}
+      {kind === null ? null : (
+        <span
+          data-agent-badge
+          className="flex h-9 min-w-9 shrink-0 items-center justify-center rounded-lg bg-selected px-1.5 font-mono text-xs text-muted-foreground"
+        >
+          {agentShort(kind)}
         </span>
-        {/* Its state at the badge's corner, as the agents list marks a row's badge (Q's photo P1). */}
-        <StatusIndicator status={agentStatus(terminal)} className="absolute -right-0.5 -bottom-0.5 size-2.5" />
-      </span>
+      )}
+      <StatusIndicator status={agentStatus(terminal)} className="sr-only" />
       <div className="flex min-w-0 flex-1 flex-col justify-center py-1">
         {/* The title names the screen in one line, ending in an ellipsis; whole in its tooltip and accessible name. */}
         <h1
           ref={heading}
           title={title}
           aria-label={title}
-          className="min-w-0 overflow-hidden text-sm leading-5 font-semibold whitespace-pre text-foreground"
+          className="min-w-0 overflow-hidden text-[17px] leading-6 font-semibold whitespace-pre text-foreground"
         >
           <span data-title-lines>{titleLines.join("\n")}</span>
           {/* The whole title, unseen and flat, sets the heading's basis: the place beside it gives way before the title does. */}
