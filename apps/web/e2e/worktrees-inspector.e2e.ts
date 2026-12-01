@@ -39,6 +39,10 @@ function seeded(): Seeded {
   return { name, dir, feat, fix };
 }
 
+/** A folder as the tab shows it: from the core's home (the e2e core runs with this process's HOME, #3220) as `~/`. */
+const shown = (folder: string): string =>
+  folder.startsWith(`${homedir()}/`) ? `~${folder.slice(homedir().length)}` : folder;
+
 /** Takes back what Create made under the real home: this run's folder, then each parent it left empty. */
 function dropMade(name: string): void {
   const made = join(homedir(), ".herdr", "worktrees", name);
@@ -95,8 +99,8 @@ test("Worktrees lists every checkout with its state, opens one as a new space an
       timeout: 15_000,
     },
   );
-  await expect(feature).toContainText(feat);
-  await expect(list.getByRole("button", { name: /^fix,/ })).toContainText(fix);
+  await expect(feature).toContainText(shown(feat));
+  await expect(list.getByRole("button", { name: /^fix,/ })).toContainText(shown(fix));
   await expect(list.getByRole("button", { name: "Remove feat" })).toBeVisible();
   await expect(list.getByRole("button", { name: "Remove fix" })).toHaveCount(0);
   await expect(list.getByRole("button", { name: "Remove main" })).toHaveCount(0);
@@ -127,7 +131,7 @@ test("a new worktree is made from a branch name and opens as a space; a clean on
 
     await list.getByRole("button", { name: "Remove feat" }).click();
     const dialog = page.getByRole("dialog", { name: "Remove worktree feat?" });
-    await expect(dialog).toContainText(`Deletes ${feat}. The branch and its commits stay.`);
+    await expect(dialog).toContainText(`Deletes ${shown(feat)}. The branch and its commits stay.`);
     await dialog.getByRole("button", { name: "Remove" }).click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
     await expect(list.getByRole("button", { name: /^feat,/ })).toHaveCount(0, { timeout: 15_000 });
