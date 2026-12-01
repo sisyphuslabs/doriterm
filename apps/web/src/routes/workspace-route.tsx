@@ -64,6 +64,14 @@ export function WorkspaceRoute() {
   if (mesh.phase === "removed" && state.phase !== "open") return <RemovedMembership />;
   // A link to this computer needs no network, so a lost network is never its cause (as in reconnect-status.tsx).
   const offline = !online && !staysOnThisComputer(connectionStore.settings);
+  // Approving a restore needs only this browser's membership and its relay, not a host link: the notices poll on every
+  // screen below, the host down or still connecting included. Under Settings the workspace is inert and Settings shows
+  // its own notices: one instance polls the holders.
+  const notices = underSettings ? null : (
+    <div className="fixed right-2 bottom-[calc(var(--statusbar-height)+0.5rem)] z-40 flex max-w-[min(26rem,calc(100%-1rem))] flex-col gap-2">
+      <RestoreMemberNotices />
+    </div>
+  );
   const shown =
     state.phase === "open"
       ? state.connection
@@ -79,58 +87,68 @@ export function WorkspaceRoute() {
       >
         <Workspace connection={shown} />
         {state.phase === "open" ? <JoinRequestCard connection={state.connection} /> : null}
-        {/* Under Settings the workspace is inert and Settings shows its own notices: one instance polls the holders. */}
-        {underSettings ? null : (
-          <div className="fixed right-2 bottom-[calc(var(--statusbar-height)+0.5rem)] z-40 flex max-w-[min(26rem,calc(100%-1rem))] flex-col gap-2">
-            <RestoreMemberNotices />
-          </div>
-        )}
+        {notices}
       </Suspense>
     );
   }
 
-  if (state.phase === "host-failed") return <HostStartFailed failure={state.failure} />;
+  if (state.phase === "host-failed")
+    return (
+      <>
+        <HostStartFailed failure={state.failure} />
+        {notices}
+      </>
+    );
   // Nothing chosen yet: always the first-run steps, so being offline is never a dead end (#216).
-  if (state.phase === "unconfigured") return <FirstRun offline={!online} />;
+  if (state.phase === "unconfigured")
+    return (
+      <>
+        <FirstRun offline={!online} />
+        {notices}
+      </>
+    );
   const settings = (
     <Button render={<Link to="/settings" />} variant="secondary">
       Open settings
     </Button>
   );
   return (
-    <main className="grid min-h-dvh place-items-center p-6">
-      <div className="flex w-full max-w-md flex-col gap-4">
-        {offline ? (
-          <Notice tone="warning" title="You are offline">
-            The app works offline, but reaching your host needs a network.
-          </Notice>
-        ) : null}
-        {state.phase === "connecting" ? (
-          <ConnectingState />
-        ) : state.phase === "failed" ? (
-          <EmptyState
-            icon={<PlugZap aria-hidden className="size-5" />}
-            title="Cannot reach your host"
-            description={
-              state.retryInMs === null
-                ? hostFailure(state.error)
-                : `${hostFailure(state.error)} Trying again in ${Math.round(state.retryInMs / 1000)} s.`
-            }
-            actions={
-              state.retryInMs === null ? (
-                settings
-              ) : (
-                <>
-                  <Button variant="primary" onClick={() => connectionStore.start()}>
-                    Try now
-                  </Button>
-                  {settings}
-                </>
-              )
-            }
-          />
-        ) : null}
-      </div>
-    </main>
+    <>
+      <main className="grid min-h-dvh place-items-center p-6">
+        <div className="flex w-full max-w-md flex-col gap-4">
+          {offline ? (
+            <Notice tone="warning" title="You are offline">
+              The app works offline, but reaching your host needs a network.
+            </Notice>
+          ) : null}
+          {state.phase === "connecting" ? (
+            <ConnectingState />
+          ) : state.phase === "failed" ? (
+            <EmptyState
+              icon={<PlugZap aria-hidden className="size-5" />}
+              title="Cannot reach your host"
+              description={
+                state.retryInMs === null
+                  ? hostFailure(state.error)
+                  : `${hostFailure(state.error)} Trying again in ${Math.round(state.retryInMs / 1000)} s.`
+              }
+              actions={
+                state.retryInMs === null ? (
+                  settings
+                ) : (
+                  <>
+                    <Button variant="primary" onClick={() => connectionStore.start()}>
+                      Try now
+                    </Button>
+                    {settings}
+                  </>
+                )
+              }
+            />
+          ) : null}
+        </div>
+      </main>
+      {notices}
+    </>
   );
 }
