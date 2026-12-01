@@ -28,6 +28,7 @@ import { afterGrace } from "./use-dead-panes.ts";
 import { useQuietKeyboard } from "./use-quiet-keyboard.ts";
 import { useStickyKeys } from "./use-sticky-keys.ts";
 import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
+import { takeTyping } from "./pending-typing.ts";
 
 export interface PhoneTerminalProps {
   readonly connection: HcConnection;
@@ -94,6 +95,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   const onPort = useCallback((next: TerminalPort | null) => {
     port.current = next;
   }, []);
+
   const [scope, setScope] = useState<HTMLDivElement | null>(null);
   useEdgeSwipeBack(scope, back);
   const keyboard = useSoftKeyboard(scope);
@@ -201,7 +203,12 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
                         transformInput: sticky.transform,
                         typesComposition: sticky.latched.size > 0,
                         browsing,
-                        onPort,
+                        onPort: (next: TerminalPort | null) => {
+                          onPort(next);
+                          // A restored command waits for this terminal's view: typed once, without Return.
+                          const restored = next === null ? undefined : takeTyping(session.address);
+                          if (restored !== undefined) next?.send(restored);
+                        },
                         onEnded: () => setEndedView(sessionKey),
                         ...(keysControls === null ? {} : { jumpClearance: keysControls }),
                       }

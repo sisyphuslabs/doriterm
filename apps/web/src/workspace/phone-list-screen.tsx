@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
-import { IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
-import { Monitor, Plus } from "lucide-react";
+import { Button, IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
+import { History, Monitor, Plus } from "lucide-react";
 import { connectionStore } from "../connection/store.ts";
 import { DevicesHub } from "../devices/devices-hub.tsx";
 import { NEW_TAB } from "../keys/actions.ts";
@@ -18,9 +18,17 @@ import { ConnectionLine, ConnectionPathItem, ReconnectStatus } from "./reconnect
 import { RovingLists } from "./roving-lists.tsx";
 import type { MachineIds } from "./tab-keys.ts";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
+import { restorable } from "../sessions/restorable.ts";
+import { SessionsPanel, type SessionsHost } from "../sessions/sessions-panel.tsx";
+import { holdTyping } from "./pending-typing.ts";
 import { useMachinesContext } from "./use-machines.ts";
 
-const PHONE_TITLE: Readonly<Record<PhoneSection, string>> = { agents: "Agents", spaces: "Spaces", devices: "Devices" };
+const PHONE_TITLE: Readonly<Record<PhoneSection, string>> = {
+  agents: "Agents",
+  spaces: "Spaces",
+  devices: "Devices",
+  sessions: "Sessions",
+};
 
 export interface PhoneListScreenProps {
   readonly connection: HcConnection;
@@ -49,6 +57,16 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
   // Back brings the list back where it was, not at the top (#1553). Agents and Spaces scroll in the same frame: each
   // keeps its own place, by its section (#1553).
   const listViewport = useKeptScroll(section, machines.terminalsLoaded);
+  // The restart badge in the header leads to Sessions; it shows only when a restart left something to restore.
+  const restorableCount = restorable(terminals).length;
+  const phoneHost: SessionsHost = {
+    show: onOpen,
+    spaceOf: () => undefined,
+    placeOf: () => undefined,
+    // The phone keeps no panes of its own: a restored terminal opens as the phone opens any terminal.
+    editLayout: () => Promise.resolve(false),
+    typeWhenShown: holdTyping,
+  };
   return (
     <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
       <header
@@ -57,6 +75,12 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
         className="flex h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-2 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
       >
         <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">{PHONE_TITLE[section]}</h1>
+        {section === "agents" && restorableCount > 0 ? (
+          <Button variant="secondary" className="h-11 rounded-full" onClick={() => onSection("sessions")}>
+            <History aria-hidden className="size-4" />
+            {`${restorableCount} to restore`}
+          </Button>
+        ) : null}
         <IconButton
           label={NEW_TAB.label}
           icon={<Plus />}
@@ -72,6 +96,10 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
       <main className="flex min-h-0 flex-1 flex-col">
         {section === "devices" ? (
           <DevicesHub heading={false} />
+        ) : section === "sessions" ? (
+          <ScrollArea slot="sessions-list" className="flex-1">
+            <SessionsPanel connection={connection} host={phoneHost} heading={false} />
+          </ScrollArea>
         ) : (
           <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
             <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />

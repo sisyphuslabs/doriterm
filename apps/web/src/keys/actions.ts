@@ -74,6 +74,8 @@ export const ACTIONS: readonly ActionDef[] = [
   app("app.help", "Keyboard shortcuts"),
   // No default chord: herdr-app has no Devices hub, and every free chord is a terminal program's (#3091).
   app("app.devices", "Open Devices"),
+  // No default chord, as Devices: terminals a machine restart stopped, restored from one list (design screen 7).
+  app("app.sessions", "Open Sessions"),
   app("app.zoom_in", "Larger terminal text", "increase_font_size:1"),
   app("app.zoom_out", "Smaller terminal text", "decrease_font_size:1"),
   app("app.zoom_reset", "Reset terminal text size", "reset_font_size"),

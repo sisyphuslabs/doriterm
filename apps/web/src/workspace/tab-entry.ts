@@ -3,6 +3,7 @@ import { agentStatus } from "./attention.ts";
 import type { LayoutTab } from "./layout-model.ts";
 import { programKind, type Session, tabName, tabTitle } from "./model.ts";
 import { panelId } from "./split-panes.tsx";
+import { panelIcon } from "./panel-icon.tsx";
 import { frontIcon } from "./tab-live.tsx";
 
 /**
@@ -24,7 +25,7 @@ export function tabEntry(
   const agent = shown.find((terminal) => programKind(terminal) === "agent");
   const first = shown[0];
   const lead = agent ?? first;
-  const icon = lead === undefined ? undefined : frontIcon(lead);
+  const icon = lead === undefined ? panelIcon(tab.panes[0]?.mod ?? null) : frontIcon(lead);
   const statuses = new Set(shown.map(agentStatus));
   // The state that most needs the person among its panes, as the sidebar sections rank them.
   const status = STATUS_ORDER.find((each) => statuses.has(each));
