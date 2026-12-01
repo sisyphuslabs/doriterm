@@ -73,12 +73,13 @@ export function CommandPalette({
     [commands, query, status],
   );
   const groups = useMemo(() => [...new Set(visible.map((command) => command.group))], [visible]);
-  // Until the person moves, the highlight sits on the first row Enter can run: a listed-but-unavailable row leads only
-  // when nothing else is there.
-  const firstRunnable = Math.max(
-    visible.findIndex((command) => command.disabled !== true),
-    0,
-  );
+  // Until the person moves, the highlight sits on the row Enter should run: one whose name is exactly what was typed
+  // (typing "Settings" runs Settings, not a settings file listed above it), else the first runnable row; a
+  // listed-but-unavailable row leads only when nothing else is there.
+  const typed = query.trim().toLowerCase();
+  const exact = visible.findIndex((command) => command.disabled !== true && command.label.toLowerCase() === typed);
+  const firstRunnable =
+    exact >= 0 ? exact : Math.max(visible.findIndex((command) => command.disabled !== true), 0);
   const at = active < 0 ? firstRunnable : Math.min(active, visible.length - 1);
   const current = visible[at];
 

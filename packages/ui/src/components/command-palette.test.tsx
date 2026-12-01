@@ -16,3 +16,12 @@ test("with only unavailable rows, the first one is highlighted", () => {
   const html = renderToStaticMarkup(<CommandPalette commands={rows.slice(0, 1)} />);
   expect(html).toMatch(/aria-activedescendant="[^"]*-files"/);
 });
+
+test("a row named exactly what was typed takes the highlight over earlier partial matches", () => {
+  const commands: readonly Command[] = [
+    { id: "file", label: "src/settings.ts", group: "Files" },
+    { id: "settings", label: "Settings", group: "Actions" },
+  ];
+  const html = renderToStaticMarkup(<CommandPalette commands={commands} defaultQuery="settings" />);
+  expect(html).toMatch(/aria-activedescendant="[^"]*-settings"/);
+});
