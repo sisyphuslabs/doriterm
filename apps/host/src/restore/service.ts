@@ -202,9 +202,13 @@ export class RestoreService {
         return this.#blobs.put(owner, { lookup, version, epoch, blob: base64urlDecode(blob) }, now);
       }
       case "remove": {
-        const { version } = request;
-        if (version !== undefined && (typeof version !== "number" || !Number.isSafeInteger(version))) return undefined;
-        this.#blobs.remove(owner, now, version);
+        const { version, lookup } = request;
+        if (version === undefined && lookup === undefined) {
+          this.#blobs.remove(owner, now);
+          return true;
+        }
+        if (typeof version !== "number" || !Number.isSafeInteger(version) || !isKey(lookup)) return undefined;
+        this.#blobs.remove(owner, now, { version, lookup });
         return true;
       }
       case "pending":

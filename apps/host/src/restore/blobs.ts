@@ -102,11 +102,19 @@ export class RestoreBlobs {
     this.#replace(this.#rows.map((row) => (sameOwner(row, owner) ? { ...row, updatedAt: now } : row)));
   }
 
-  /** With `version`, only that exact envelope: an attempt's cleanup never removes a newer one another tab wrote. */
-  remove(owner: BlobOwner, now: number, version?: number): boolean {
+  /**
+   * With `exact`, only that attempt's envelope. Two tabs can stamp the same version in one millisecond, so the version
+   * alone does not name an attempt; its lookup does, derived from the attempt's own random locator secret. A failed
+   * attempt's cleanup therefore never removes an envelope another attempt wrote.
+   */
+  remove(owner: BlobOwner, now: number, exact?: Pick<RestoreEnvelope, "version" | "lookup">): boolean {
     this.prune(() => true, now);
     return this.#replace(
-      this.#rows.filter((row) => !sameOwner(row, owner) || (version !== undefined && row.version !== version)),
+      this.#rows.filter(
+        (row) =>
+          !sameOwner(row, owner) ||
+          (exact !== undefined && (row.version !== exact.version || row.lookup !== exact.lookup)),
+      ),
     );
   }
 

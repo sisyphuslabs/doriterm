@@ -3,6 +3,7 @@ import { createMemoryLinkPair } from "@doriface/client";
 import {
   base64urlEncode,
   decodeRestoreFrame,
+  type SecureLink,
   encodeRestoreFrame,
   openRestoreNoise,
   RESTORE_RESPONSE_BYTES,
@@ -208,4 +209,72 @@ test("M12: a client member that never advertised readmit support makes the resto
   const { reply, records } = await restoreWith({ formatReady: true, olderClient: true });
   expect(reply).toEqual({ t: "invite" });
   expect(records).toBe(3);
+});
+
+/** The request a failed enrollment attempt sends to clean up: exactly the envelope it wrote. */
+const cleanupRequest = (version: number, lookup: string) => ({ t: "remove", version, lookup });
+
+function ownerChannel(service: RestoreService, device: Uint8Array): (request: unknown) => unknown {
+  let deliver: ((bytes: Uint8Array) => void) | undefined;
+  const replies: unknown[] = [];
+  const secure = {
+    remoteStatic: device,
+    onData: (handler: (bytes: Uint8Array) => void) => {
+      deliver = handler;
+    },
+    send: (bytes: Uint8Array) => {
+      replies.push(JSON.parse(new TextDecoder().decode(bytes)));
+    },
+    close: () => {
+      throw new Error("the owner channel closed");
+    },
+  } as unknown as SecureLink;
+  service.owner(secure);
+  return (request) => {
+    deliver?.(new TextEncoder().encode(JSON.stringify(request)));
+    return replies.at(-1);
+  };
+}
+
+test("two same-millisecond enrollment attempts: the rejected one's cleanup never removes the first one's envelope", () => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-attempts-"));
+  try {
+    const holder = machine("studio");
+    const old = machine("phone");
+    const mesh = new MeshFixture(dir, holder);
+    const card = signCard(
+      cardBodyFor(
+        { ...old.identity, noisePub: old.identity.noise.publicKey },
+        { name: old.name, hcId: "", devicePub: noiseOf(old) },
+        { mesh: mesh.meshId, inviter: signPubOf(holder), kind: "client" },
+      ),
+      old.identity.sign.secretKey,
+    );
+    const admit = mesh.next(holder, "admit", { card });
+    mesh.store.sign(holder.identity, (n, prev) => ({ ...admit, n, prev }));
+    const service = new RestoreService({
+      identity: holder.identity,
+      stateDir: dir,
+      mesh: mesh.store,
+      sessions: { has: () => false },
+      sync: { changed: () => {}, formatReady: () => READY },
+    });
+    const tab = ownerChannel(service, old.identity.noise.publicKey);
+    // Both tabs stamped the same millisecond; each attempt's lookup comes from its own random locator secret.
+    const version = 1_795_747_200_000;
+    const first = { lookup: base64urlEncode(new Uint8Array(32).fill(11)), blob: new Uint8Array(4096).fill(1) };
+    const second = { lookup: base64urlEncode(new Uint8Array(32).fill(12)), blob: new Uint8Array(4096).fill(2) };
+    const put = (attempt: typeof first) =>
+      tab({ t: "put", lookup: attempt.lookup, version, epoch: 1, blob: base64urlEncode(attempt.blob) });
+    expect(put(first)).toBe(true);
+    expect(put(second)).toBe(false);
+    // The second attempt failed, so it cleans up exactly what it wrote.
+    expect(tab(cleanupRequest(version, second.lookup))).toBe(true);
+    expect(new RestoreBlobs(dir).get(first.lookup, Date.now())?.blob).toEqual(first.blob);
+    // The first attempt's own cleanup still removes its envelope.
+    expect(tab(cleanupRequest(version, first.lookup))).toBe(true);
+    expect(new RestoreBlobs(dir).get(first.lookup, Date.now())).toBeUndefined();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -35,7 +35,7 @@ test("H2/M5: latest-version owner-bound writes and removals survive a holder res
   }
 });
 
-test("an attempt's cleanup removes only its own version, never a newer envelope another tab wrote", async () => {
+test("an attempt's cleanup removes only its own envelope, never a newer or same-version one another tab wrote", async () => {
   const { RestoreBlobs } = await import("./blobs.ts");
   const root = mkdtempSync(join(tmpdir(), "restore-blob-"));
   try {
@@ -43,9 +43,12 @@ test("an attempt's cleanup removes only its own version, never a newer envelope 
     expect(store.put(owner, envelope, 100)).toBe(true);
     const newer = { ...envelope, version: 8, lookup: key(6) };
     expect(store.put(owner, newer, 101)).toBe(true);
-    store.remove(owner, 102, envelope.version);
+    store.remove(owner, 102, envelope);
     expect(new RestoreBlobs(root).get(newer.lookup, 103)).toMatchObject(newer);
-    store.remove(owner, 104, newer.version);
+    // Same version, another attempt's lookup: not this envelope.
+    store.remove(owner, 103, { version: newer.version, lookup: envelope.lookup });
+    expect(new RestoreBlobs(root).get(newer.lookup, 103)).toMatchObject(newer);
+    store.remove(owner, 104, newer);
     expect(new RestoreBlobs(root).get(newer.lookup, 105)).toBeUndefined();
   } finally {
     rmSync(root, { recursive: true, force: true });
