@@ -89,10 +89,7 @@ export function TerminalLinks({
   const { openFile, openUrl } = useMachinesContext();
   const machine = machineOf(address) ?? null;
   const live = use(LiveTerminalsContext);
-  const checks = useMemo(
-    () => new FileChecks((path) => isFile(connection, path, machine)),
-    [connection, machine],
-  );
+  const checks = useMemo(() => new FileChecks((path) => isFile(connection, path, machine)), [connection, machine]);
   const [hover, setHover] = useState<Hover | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
   const pointer = useRef<{ x: number; y: number; touch: boolean } | null>(null);

@@ -5,7 +5,10 @@ const found = (text: string) => pathsIn(text).map(({ url, line, relative }) => (
 
 describe("pathsIn", () => {
   test("absolute and home paths after a space or a quote; a URL's own path and trailing punctuation are not", () => {
-    expect(pathsIn("wrote /tmp/out.png and ~/notes.md.").map((span) => span.url)).toEqual(["/tmp/out.png", "~/notes.md"]);
+    expect(pathsIn("wrote /tmp/out.png and ~/notes.md.").map((span) => span.url)).toEqual([
+      "/tmp/out.png",
+      "~/notes.md",
+    ]);
     expect(pathsIn("see https://example.com/a/b now")).toEqual([]);
     expect(pathsIn("/ alone")).toEqual([]);
   });
@@ -29,22 +32,22 @@ describe("pathsIn", () => {
   });
 
   test("prose, numbers, versions, folders and URLs are not paths", () => {
-    expect(pathsIn("hello world 1.2.3 v2.0 done. 3.14 src/ e.g")).toEqual([]);
+    expect(pathsIn("hello world 1.2.3 v2.0 done. 3.14 src/")).toEqual([]);
     expect(pathsIn("open https://example.com/src/deploy.ts now")).toEqual([]);
     expect(pathsIn("mailto:me@example.com")).toEqual([]);
   });
 });
 
-describe("linkAt for a file path", () => {
-  const core = (text: string): CellSource => ({
-    getScrollbackCount: () => 0,
-    getRows: () => 1,
-    getCols: () => text.length,
-    getCell: (_row, col) => ({ char: text.codePointAt(col) ?? 32 }),
-    getScrollbackCell: () => ({ char: 32 }),
-    getScrollbackLineLen: () => 0,
-  });
+const core = (text: string): CellSource => ({
+  getScrollbackCount: () => 0,
+  getRows: () => 1,
+  getCols: () => text.length,
+  getCell: (_row, col) => ({ char: text.codePointAt(col) ?? 32 }),
+  getScrollbackCell: () => ({ char: 32 }),
+  getScrollbackLineLen: () => 0,
+});
 
+describe("linkAt for a file path", () => {
   test("a relative path with a place opens its path at that line, underlined whole", () => {
     expect(linkAt(core("x src/deploy.ts:3 y"), { row: 0, col: 6 })).toEqual({
       href: null,

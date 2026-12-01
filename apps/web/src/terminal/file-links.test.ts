@@ -21,7 +21,12 @@ function manualCheck() {
       answers.set(path, resolve);
       fails.set(path, reject);
     });
-  return { asked, check, answer: (path: string, file: boolean) => answers.get(path)?.(file), fail: (path: string) => fails.get(path)?.(new Error("away")) };
+  return {
+    asked,
+    check,
+    answer: (path: string, file: boolean) => answers.get(path)?.(file),
+    fail: (path: string) => fails.get(path)?.(new Error("away")),
+  };
 }
 
 describe("FileChecks", () => {
@@ -62,6 +67,7 @@ describe("FileChecks", () => {
     const checks = new FileChecks(async () => true);
     await checks.ask("/r/0");
     for (let at = 1; at <= 256; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, so each is remembered in order and none is past the in-flight bound
       await checks.ask(`/r/${at}`);
       if (at === 128) checks.known("/r/0");
     }
@@ -70,10 +76,18 @@ describe("FileChecks", () => {
   });
 });
 
-describe("confirmed", () => {
-  const relative: TerminalLink = { href: null, path: "src/a.ts", relative: true, line: 3, target: "src/a.ts:3", text: "src/a.ts:3", runs: [] };
-  const files = (exist: readonly string[]) => new FileChecks(async (path) => exist.includes(path));
+const files = (exist: readonly string[]) => new FileChecks(async (path) => exist.includes(path));
 
+describe("confirmed", () => {
+  const relative: TerminalLink = {
+    href: null,
+    path: "src/a.ts",
+    relative: true,
+    line: 3,
+    target: "src/a.ts:3",
+    text: "src/a.ts:3",
+    runs: [],
+  };
   test("a relative path that is a file opens as its absolute path, keeping its line", async () => {
     const checks = files(["/repo/src/a.ts"]);
     const pending = confirmed(relative, "/repo", checks);

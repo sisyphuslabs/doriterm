@@ -64,10 +64,7 @@ test("a relative path printed in a repo terminal is a link that opens the file (
 test("a word that names no file is never underlined nor opened (#3205)", async ({ page }) => {
   // The core's answer to the check of the missing file, watched from before the page asks.
   let asked: string | undefined;
-  let answered = (): void => undefined;
-  const answer = new Promise<void>((resolve) => {
-    answered = resolve;
-  });
+  const { promise: answer, resolve: answered } = Promise.withResolvers<void>();
   await routeHcSocket(page, {
     sent: (frame) => {
       if (frame.includes('"method":"machine.exec"') && frame.includes("/nosuchfile.ts"))
