@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { browserMeshFixture } from "./browser-mesh-fixture.ts";
+import type { Seeded } from "./two-meshes-page.ts";
 
 export const ios = "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/18.6 Mobile/15E148 Safari/604.1";
 export const at = 1_795_747_200_000;
@@ -64,6 +65,8 @@ export async function restorePartition(mode: "sole" | "approver" = "sole") {
       readonly locator: number[];
       readonly records: Signed[];
       readonly old: string;
+      /** In "approver" mode, the second client member as a browser holds it, its relay the holders' own. */
+      readonly member: Seeded | undefined;
     } = JSON.parse(first.value);
     const holders = info.holderIds.map((hostId) => ({
       async connect(page: Page) {
@@ -79,6 +82,10 @@ export async function restorePartition(mode: "sole" | "approver" = "sole") {
       },
       async records(): Promise<Signed[]> {
         return await (await fetch(new URL(`/snapshot/${hostId}`, info.url))).json();
+      },
+      /** When this holder admitted each restore-owner session from a member's browser, in order. */
+      async ownerSessions(): Promise<number[]> {
+        return await (await fetch(new URL(`/owner-sessions/${hostId}`, info.url))).json();
       },
     }));
     return { ...info, holders, locator: Uint8Array.from(info.locator), clean };

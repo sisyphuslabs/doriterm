@@ -17,6 +17,8 @@ interface Connection {
   readonly service: RestoreService;
   readonly readers: Set<(data: Uint8Array) => void>;
   readonly closers: Set<(error: Error | undefined) => void>;
+  /** A member's client session (`/v1/client/<hostId>`) names the holder it reaches; a restore link has none. */
+  readonly owner: string | undefined;
 }
 
 const fixture = browserMeshFixture();
@@ -30,11 +32,29 @@ const root = mkdtempSync(join(tmpdir(), "restore-holders-"));
 const hosts = new Map<string, { readonly service: RestoreService; readonly mesh: MeshStore }>();
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
+/** When each holder admitted a member's restore-owner session: one per pending read or answer. */
+const ownerSessions = new Map<string, number[]>();
+const identityOf = (hostId: string) =>
+  [fixture.holder, fixture.secondHolder].find((identity) => identity.hostId === hostId);
+
+/** A member's client session as the relay forwards it: only the restore-owner stream is served, and each is counted. */
+async function ownerSession(hostId: string, service: RestoreService, wire: ByteLink): Promise<void> {
+  const holder = identityOf(hostId);
+  if (holder === undefined) throw new Error(`no holder ${hostId}`);
+  const secure = await secureLink(wire, {
+    role: "responder",
+    hostId,
+    staticKey: rawStaticKey(holder.noise),
+    authorize: (hello) => ({ accept: hello.stream === "restore-owner" }),
+  });
+  ownerSessions.set(hostId, [...(ownerSessions.get(hostId) ?? []), Date.now()]);
+  service.owner(secure);
+}
 
 /** The observer's own client answering the holder's pending restores over a restore-owner session. */
 async function answerAsObserver(hostId: string, allow: boolean): Promise<number> {
   const host = hosts.get(hostId);
-  const holder = [fixture.holder, fixture.secondHolder].find((identity) => identity.hostId === hostId);
+  const holder = identityOf(hostId);
   if (withObserver === undefined || host === undefined || holder === undefined) return -1;
   const { observer } = withObserver;
   const [clientEnd, hostEnd] = createMemoryLinkPair();
@@ -99,18 +119,22 @@ const server = Bun.serve<Connection>({
       return answerAsObserver(hostId, new URL(request.url).searchParams.get("answer") === "yes").then((answered) =>
         Response.json({ answered }),
       );
-    const restore = /^\/v1\/restore\/([a-z2-7]{26})$/.exec(new URL(request.url).pathname)?.[1];
-    const service = restore === undefined ? undefined : hosts.get(restore)?.service;
+    if (method === "owner-sessions" && hostId !== undefined) return Response.json(ownerSessions.get(hostId) ?? []);
+    const { pathname } = new URL(request.url);
+    const restore = /^\/v1\/restore\/([a-z2-7]{26})$/.exec(pathname)?.[1];
+    const owner = /^\/v1\/client\/([a-z2-7]{26})$/.exec(pathname)?.[1];
+    const target = restore ?? owner;
+    const service = target === undefined ? undefined : hosts.get(target)?.service;
     if (
       service !== undefined &&
-      listener.upgrade(request, { data: { service, readers: new Set(), closers: new Set() } })
+      listener.upgrade(request, { data: { service, readers: new Set(), closers: new Set(), owner } })
     )
       return undefined;
     return new Response("not found", { status: 404 });
   },
   websocket: {
     open(socket) {
-      const { service, readers, closers } = socket.data;
+      const { service, readers, closers, owner } = socket.data;
       const wire: ByteLink = {
         send: (data) => {
           socket.send(data);
@@ -125,7 +149,8 @@ const server = Bun.serve<Connection>({
           return () => closers.delete(read);
         },
       };
-      void service.anonymous(wire);
+      if (owner === undefined) void service.anonymous(wire);
+      else void ownerSession(owner, service, wire).catch(() => socket.close());
     },
     message(socket, message) {
       if (typeof message !== "string") for (const read of socket.data.readers) read(message);
@@ -180,6 +205,20 @@ try {
       locator: [...(await sealLocator(p0, locator))],
       records,
       old,
+      // "approver": the observer as a browser that joined holds it, so a page can be that member (#3365).
+      member:
+        withObserver === undefined
+          ? undefined
+          : {
+              membership: {
+                ...fixture.membership,
+                records,
+                signPub: base64urlEncode(withObserver.observer.sign.publicKey),
+                relayUrl: server.url.origin,
+              },
+              cardSecret: [...withObserver.observer.sign.secretKey],
+              deviceSecret: [...withObserver.observer.noise.secretKey],
+            },
     }),
   );
 } catch (cause) {
