@@ -227,7 +227,9 @@ async function fresh(): Promise<void> {
   const event = parseEvent(env("EVENT"));
   const head = env("HEAD_SHA");
   const live = event === "pull_request" ? null : await liveCommit(realIo, env("ORIGIN"));
-  const older = live !== null && live !== head && (await isAncestor(head, live));
+  // Staging may serve a labelled pull request's merge commit, which dev's history does not hold: a dev commit replaces it.
+  const known = live !== null && (await Bun.$`git cat-file -e ${live}^{commit}`.nothrow().quiet()).exitCode === 0;
+  const older = known && live !== head && (await isAncestor(head, live));
   const deploy = stagingFresh(event, head, live, older);
   output({ deploy });
   if (!deploy) console.log(`::notice title=Deploy web staging::staging already serves ${live}, newer than ${head}`);

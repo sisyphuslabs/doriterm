@@ -59,3 +59,32 @@ test("under the staging lock a dev commit older than what staging serves is skip
   expect(stagingFresh("push", HEAD, null, false)).toBe(true);
   expect(stagingFresh("pull_request", OLD, HEAD, true)).toBe(true);
 });
+
+test("a staging commit dev's history does not hold (a pull request's merge) never stops a dev deploy", async () => {
+  const dir = (await Bun.$`mktemp -d`.text()).trim();
+  const git = (args: string[]) => Bun.$`git -C ${dir} ${args}`.quiet();
+  await git(["init", "-q"]);
+  await git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "one"]);
+  const head = (await Bun.$`git -C ${dir} rev-parse HEAD`.text()).trim();
+  const unknown = "3333333333333333333333333333333333333333";
+  const server = Bun.serve({ port: 0, fetch: () => Response.json({ sha: unknown }) });
+  try {
+    const out = `${dir}/out`;
+    const run = await Bun.$`bun ${import.meta.dir}/../../.github/scripts/deploy-web-gate.ts fresh`
+      .cwd(dir)
+      .env({
+        ...process.env,
+        EVENT: "push",
+        HEAD_SHA: head,
+        ORIGIN: `http://localhost:${server.port}`,
+        GITHUB_OUTPUT: out,
+      })
+      .nothrow()
+      .quiet();
+    expect(run.exitCode).toBe(0);
+    expect(await Bun.file(out).text()).toContain("deploy=true");
+  } finally {
+    await server.stop(true);
+    await Bun.$`rm -rf ${dir}`.quiet();
+  }
+});
