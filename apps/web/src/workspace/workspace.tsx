@@ -16,6 +16,7 @@ import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { viaOf } from "../browser/browser-route.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
+import { AgentFocusNotice } from "./agent-focus-notice.tsx";
 import { DesktopShell } from "./desktop-shell.tsx";
 import { Palette } from "./palette.tsx";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
@@ -647,6 +648,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                 />
               ) : null}
               <ShortcutsHelp />
+              <AgentFocusNotice layout={layout} />
             </SpaceSelectionContext>
           </TodoProgressContext>
         </GitFactsContext>

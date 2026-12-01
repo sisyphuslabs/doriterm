@@ -38,4 +38,17 @@ describe("the doriterm.ui document", () => {
     expect(withHold(doc, "local/tb1/p1", null)?.["holds"]).toEqual({ "not an address": { kind: "human" } });
     expect(withHold(doc, "local/tb9/p9", null)).toBeNull();
   });
+
+  test("reads an agent's focus request; one that names no pane or no time is no request", () => {
+    const by = { kind: "agent", terminal: "t7" } as const;
+    expect(readUiDoc({ focus: { pane: "local/tb1/p1", at: 5, by } }).focus).toEqual({
+      pane: "local/tb1/p1",
+      at: 5,
+      by,
+    });
+    expect(readUiDoc({ focus: { pane: "local/tb1/p1", at: 5 } }).focus).toEqual({ pane: "local/tb1/p1", at: 5 });
+    expect(readUiDoc({ focus: { pane: "local/spc1/inspector", at: 5 } }).focus).toBeUndefined();
+    expect(readUiDoc({ focus: { pane: "local/tb1/p1", at: "5" } }).focus).toBeUndefined();
+    expect(readUiDoc(written).focus).toBeUndefined();
+  });
 });
