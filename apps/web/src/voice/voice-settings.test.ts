@@ -8,6 +8,7 @@ import {
   parseVoiceSettings,
   recognitionLanguage,
   recognitionLanguages,
+  withRegion,
 } from "./voice-settings.ts";
 
 test("stored voice settings: anything unreadable falls back to the browser's language and asking first", () => {
@@ -35,6 +36,13 @@ test("the recognition languages follow the browser until some are picked, and a 
   const picked = { ...DEFAULT_VOICE, languages: ["ja-JP", "en-US"] };
   expect(recognitionLanguages(picked, "ko-KR")).toEqual(["ja-JP", "en-US"]);
   expect(recognitionLanguage(picked, "ko-KR")).toBe("ja-JP");
+});
+
+test("a browser language without a region takes its likely one, as macOS's recognizer needs a locale", () => {
+  expect(recognitionLanguages(DEFAULT_VOICE, "ko")).toEqual(["ko-KR"]);
+  expect(withRegion("ja")).toBe("ja-JP");
+  expect(withRegion("en-GB")).toBe("en-GB");
+  expect(withRegion("not a tag")).toBe("not a tag");
 });
 
 test("a language reads as words, and an unknown tag as itself", () => {

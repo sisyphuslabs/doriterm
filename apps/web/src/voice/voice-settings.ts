@@ -53,13 +53,29 @@ function storedLanguages(parsed: object): readonly string[] {
 }
 
 /** The tags recognition listens for: the ones picked in Settings, else the browser's, else US English. */
+/**
+ * A tag with its region: the desktop app's Chromium reports a bare language (`ko`), which macOS's recognizer does not
+ * take as a locale, so the likely region completes it (`ko-KR`). A tag with a region, or none to add, stays as it is.
+ */
+export function withRegion(tag: string): string {
+  try {
+    const locale = new Intl.Locale(tag);
+    if (locale.region !== undefined) return tag;
+    const region = locale.maximize().region;
+    return region === undefined ? tag : `${locale.language}-${region}`;
+  } catch (cause) {
+    if (cause instanceof RangeError) return tag;
+    throw cause;
+  }
+}
+
 export function recognitionLanguages(
   settings: VoiceSettings,
   browser: string | undefined,
 ): readonly [string, ...string[]] {
   const [first, ...rest] = settings.languages;
   if (first !== undefined) return [first, ...rest];
-  return [browser === undefined || browser === "" ? "en-US" : browser];
+  return [browser === undefined || browser === "" ? "en-US" : withRegion(browser)];
 }
 
 /** The one tag a recognizer that takes a single language runs in: the first of `recognitionLanguages`. */

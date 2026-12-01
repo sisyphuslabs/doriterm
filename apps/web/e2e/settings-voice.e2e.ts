@@ -181,3 +181,31 @@ test("in the desktop app, the page says the app cannot dictate while leaving Son
   await expect(segment(page, "Soniox")).toBeVisible();
   await expect(row(page, "Languages")).toHaveCount(0);
 });
+
+// Q saw the Base URL cut to "htt" in a desktop window (P0, 2026-12-01): the row shows the whole address, wrapping if it
+// must, at the dialog's narrowest and at a desktop width.
+for (const width of [768, 1440] as const) {
+  test(`at ${width} the Soniox rows show the whole Base URL and model, nothing clipped`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await stubSoniox(page, "unused");
+    await openVoice(page);
+    await saveKey(page);
+    const clipped = (name: string, text: string) =>
+      row(page, name)
+        .getByText(text, { exact: true })
+        .evaluate((el) => {
+          const own = el.getBoundingClientRect();
+          for (let node = el.parentElement; node !== null && node !== document.body; node = node.parentElement) {
+            const frame = node.getBoundingClientRect();
+            const cuts = getComputedStyle(node).overflow !== "visible";
+            if (cuts && (own.right > frame.right + 0.5 || own.left < frame.left - 0.5)) return true;
+          }
+          return el.scrollWidth > el.clientWidth + 1;
+        });
+    await expect(row(page, "Base URL").getByText("https://api.soniox.com", { exact: true })).toBeVisible();
+    expect(await Promise.all([clipped("Base URL", "https://api.soniox.com"), clipped("Model", "stt-rt-v6")])).toEqual([
+      false,
+      false,
+    ]);
+  });
+}

@@ -1,20 +1,13 @@
 import { Notice, SegmentedControl } from "@doriface/ui";
 import { desktopDictation } from "../voice/desktop-recognizer.ts";
 import type { Engine } from "../voice/voice-settings.ts";
+import { engineChoices, type ShownEngine, shownEngine } from "./engine-choices.ts";
 import { useVoiceSettings, voiceStore } from "../voice/voice-store.ts";
 import { captionClass, rowDetailClass, SectionHeader, sectionStackClass } from "./settings-layout.tsx";
 import { SonioxSettings } from "./soniox-settings.tsx";
 import { TestDictation } from "./test-dictation.tsx";
 import { VoiceLanguages } from "./voice-languages.tsx";
-import { type VoiceBlocked, voiceBlocked } from "./voice-support.ts";
-
-/** The three engines the segment offers; "ask" (nothing chosen yet) shows as Browser, whose service it asks about. */
-type Shown = Exclude<Engine, "ask">;
-const ENGINES = [
-  { value: "device", label: "On device" },
-  { value: "service", label: "Browser" },
-  { value: "soniox", label: "Soniox" },
-] as const satisfies readonly { readonly value: Shown; readonly label: string }[];
+import { inDesktopApp, type VoiceBlocked, voiceBlocked } from "./voice-support.ts";
 
 const ENGINE_NOTE: Readonly<Record<Engine, string>> = {
   ask: "The browser recognizes speech. The first dictation asks before any audio goes to the browser's speech service, which may run outside this device.",
@@ -43,6 +36,8 @@ export function VoiceSection() {
   const settings = useVoiceSettings();
   const blocked = voiceBlocked(window);
   const native = blocked === null ? desktopDictation() : null;
+  const desktop = inDesktopApp(window);
+  const shown = shownEngine(settings.engine, desktop);
   const listens = blocked === null || settings.engine === "soniox";
   const notice =
     blocked === null ? null : (
@@ -64,17 +59,20 @@ export function VoiceSection() {
             <h3 id="voice-engine" className={captionClass}>
               Speech engine
             </h3>
-            <SegmentedControl<Shown>
+            <SegmentedControl<ShownEngine>
               label="Speech engine"
-              options={ENGINES}
-              value={settings.engine === "ask" ? "service" : settings.engine}
+              options={engineChoices(desktop)}
+              value={shown}
               onValueChange={(next) => voiceStore.update({ engine: next })}
               className="w-full rounded-full [&>button]:rounded-full"
             />
-            <p data-engine-note className={noteClass}>
-              {ENGINE_NOTE[settings.engine]}
-            </p>
-            {native !== null ? (
+            {/* The app's own recognizer is the system's, which the note under it names; the browser's notes do not apply. */}
+            {desktop && shown === "device" ? null : (
+              <p data-engine-note className={noteClass}>
+                {ENGINE_NOTE[settings.engine]}
+              </p>
+            )}
+            {native !== null && shown === "device" ? (
               <p data-voice-on-mac className={noteClass}>
                 {native.unavailableReason === "device-windows"
                   ? "Windows SAPI recognizes speech on this computer; the audio never leaves it."
