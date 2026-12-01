@@ -1201,7 +1201,7 @@ index a6746f499859ba9da2d7884dfd71694205c6d819..3fdd77e656ccf3f2248e09fd385b2e7e
      private _keyboardSpacer;
      private _keyboardInset;
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..5478fa6863f5a6327b2945a1754b90ad6dde16d5 100644
+index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..4ca0feb031cbe85edb746162fb9d8adfcf93cd0c 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,6 +13,8 @@ import { registerWebMCPTerminal, } from "./webmcp.js";
@@ -1745,7 +1745,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..5478fa6863f5a6327b2945a1754b90ad
      }
      _setupResizeObserver() {
          // This probe survives grid rebuilds and changes size when a web font loads
-@@ -1506,14 +1705,23 @@ export class WTerm {
+@@ -1506,14 +1705,24 @@ export class WTerm {
          probe.textContent = "W";
          this.element.appendChild(probe);
          let containerRect;
@@ -1758,8 +1758,9 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..5478fa6863f5a6327b2945a1754b90ad
                      containerRect = entry.contentRect;
 +                else if (entry.target === probe) {
 +                    const { width, height } = entry.contentRect;
-+                    // The first report is the size the cell was measured at; a later change is a new font.
-+                    if (probeSize !== null && (width !== probeSize.width || height !== probeSize.height))
++                    // A font that changed between the measurement and the first report shows in no difference, so the
++                    // first report measures again too; after it, only a change of the probe's size is a new font.
++                    if (probeSize === null || width !== probeSize.width || height !== probeSize.height)
 +                        this._cellMetrics = null;
 +                    probeSize = { width, height };
 +                }
@@ -1769,7 +1770,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..5478fa6863f5a6327b2945a1754b90ad
              this._fitAutoResize();
          });
          this.resizeObserver.observe(probe);
-@@ -1576,14 +1784,16 @@ export class WTerm {
+@@ -1576,14 +1785,16 @@ export class WTerm {
          const height = this._visibleContentHeight(contentHeight);
          const newCols = Math.max(1, Math.floor(containerRect.width / charWidth));
          const newRows = Math.max(1, Math.floor(height / rowHeight));
@@ -1789,7 +1790,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..5478fa6863f5a6327b2945a1754b90ad
      }
      destroy() {
          this._destroyed = true;
-@@ -1604,6 +1814,8 @@ export class WTerm {
+@@ -1604,6 +1815,8 @@ export class WTerm {
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
          this.element.removeEventListener("mousedown", this._onTextNeeded, true);
