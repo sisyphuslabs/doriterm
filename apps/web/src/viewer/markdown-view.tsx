@@ -5,16 +5,38 @@ import { CODE_CLASS, CODE_OPTIONS } from "../code/code-theme.ts";
 import { besideFile, isExternal, type ReadImage } from "./markdown-links.ts";
 import { fenceLanguage, renderMarkdown } from "./markdown-render.ts";
 
-/** Each fenced block's code drawn by Pierre in our colours, under Words' header that names its language. */
+const COPIED_MS = 1500;
+
+/** Copy in a fence's header: the code to the clipboard, and a moment of "Copied" to say it went. */
+function copyButton(contents: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "dt-markdown-copy";
+  button.textContent = "Copy";
+  button.setAttribute("aria-label", "Copy code");
+  const copy = async (): Promise<void> => {
+    await navigator.clipboard.writeText(contents);
+    button.textContent = "Copied";
+    setTimeout(() => (button.textContent = "Copy"), COPIED_MS);
+  };
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void copy();
+  });
+  return button;
+}
+
+/** Each fenced block's code drawn by Pierre in our colours with line numbers, under Words' header naming its language. */
 function highlightFences(root: HTMLElement): readonly PierreFile<undefined, undefined>[] {
   return [...root.querySelectorAll<HTMLElement>('[data-markdown="code-block"]')].map((block) => {
     const holder = document.createElement("div");
     holder.className = CODE_CLASS;
     const pre = block.querySelector("pre");
-    const contents = pre?.textContent ?? "";
+    const contents = (pre?.textContent ?? "").replace(/\n$/, "");
     if (pre === null) block.append(holder);
     else pre.replaceWith(holder);
-    const view = new PierreFile<undefined, undefined>({ ...CODE_OPTIONS, disableLineNumbers: true });
+    block.querySelector('[data-markdown="code-header"]')?.append(copyButton(contents));
+    const view = new PierreFile<undefined, undefined>({ ...CODE_OPTIONS, disableLineNumbers: false });
     const lang = fenceLanguage(block.dataset["language"]);
     view.render({ file: { name: "snippet", contents, lang }, containerWrapper: holder });
     return view;

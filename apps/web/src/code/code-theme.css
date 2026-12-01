@@ -35,3 +35,19 @@
   --diffs-line-height: 1.25rem;
   --diffs-fg-number: var(--dim);
 }
+
+/* The terminal palettes are soft (night's chroma is about 0.2); code needs hues that tell keyword, string, function and
+   constant apart at a glance. Same lightness, so the contrast each theme's palette was tuned for holds; more chroma,
+   capped so a light theme's already strong hues stay in gamut. A browser without relative colours keeps the palette. */
+@supports (color: oklch(from red l c h)) {
+  .dt-code {
+    --dt-code-token-keyword: oklch(from var(--term-color-4) l min(calc(c * 1.9), 0.2) h);
+    --dt-code-token-string: oklch(from var(--term-color-3) l min(calc(c * 1.6), 0.19) h);
+    --dt-code-token-string-expression: oklch(from var(--term-color-3) l min(calc(c * 1.6), 0.19) h);
+    --dt-code-token-constant: oklch(from var(--term-color-6) l min(calc(c * 1.9), 0.17) h);
+    --dt-code-token-function: oklch(from var(--term-color-5) l min(calc(c * 2.2), 0.2) h);
+    --dt-code-token-link: oklch(from var(--term-color-4) l min(calc(c * 1.9), 0.2) h);
+    --dt-code-token-inserted: oklch(from var(--term-color-2) l min(calc(c * 1.8), 0.19) h);
+    --dt-code-token-deleted: oklch(from var(--term-color-1) l min(calc(c * 1.6), 0.2) h);
+  }
+}

@@ -70,7 +70,11 @@
   border-radius: var(--radius-md);
 }
 .dt-markdown [data-markdown="code-header"] {
-  padding: 0.35rem 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.75rem;
   border-bottom: 1px solid var(--border);
   color: var(--muted-foreground);
   font-family: var(--font-term);
@@ -80,6 +84,21 @@
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
+}
+.dt-markdown .dt-markdown-copy {
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  font-family: var(--font-ui);
+  font-size: var(--type-xs);
+}
+.dt-markdown .dt-markdown-copy:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.dt-markdown .dt-markdown-copy:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
 }
 .dt-markdown :is(th, td) {
   padding: 0.35em 0.75em;

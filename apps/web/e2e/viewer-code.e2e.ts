@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -52,6 +52,82 @@ function space(): string {
   return dir;
 }
 
+type Rgb = readonly [number, number, number];
+type Syntax = {
+  readonly words: Readonly<Record<string, Rgb | null>>;
+  readonly tokens: Readonly<Record<"keyword" | "string" | "function" | "constant" | "comment", Rgb>>;
+  readonly background: Rgb;
+  readonly font: string;
+};
+
+/** The drawn colour of each word in Pierre's rows, our resolved token colours, and the background they sit on, as sRGB. */
+const syntaxOf = (root: Locator, words: readonly string[]): Promise<Syntax> =>
+  root.evaluate((element, wanted) => {
+    const canvas = element.ownerDocument.createElement("canvas").getContext("2d", { willReadFrequently: true });
+    if (canvas === null) throw new Error("no canvas");
+    const rgb = (colour: string): [number, number, number] => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      const [r = 0, g = 0, b = 0] = canvas.getImageData(0, 0, 1, 1).data;
+      return [r, g, b];
+    };
+    const spans: Element[] = [];
+    const walk = (node: Element | ShadowRoot) => {
+      for (const child of node.children) {
+        if (child.tagName === "SPAN" && child.children.length === 0) spans.push(child);
+        if (child.shadowRoot !== null) walk(child.shadowRoot);
+        walk(child);
+      }
+    };
+    walk(element);
+    const code = element.querySelector(".dt-code") ?? element.closest(".dt-code") ?? element;
+    const token = (name: string): [number, number, number] => {
+      const probe = element.ownerDocument.createElement("span");
+      probe.style.color = `var(--dt-code-token-${name})`;
+      code.append(probe);
+      const colour = rgb(getComputedStyle(probe).color);
+      probe.remove();
+      return colour;
+    };
+    return {
+      words: Object.fromEntries(
+        wanted.map((word) => {
+          const span = spans.find((one) => (one.textContent ?? "").trim() === word);
+          return [word, span === undefined ? null : rgb(getComputedStyle(span).color)];
+        }),
+      ),
+      tokens: {
+        keyword: token("keyword"),
+        string: token("string-expression"),
+        function: token("function"),
+        constant: token("constant"),
+        comment: token("comment"),
+      },
+      background: rgb(getComputedStyle(code).getPropertyValue("--dt-code-background").trim() || "#000"),
+      font: getComputedStyle(spans[0] ?? element).fontFamily,
+    };
+  }, words);
+
+const linear = (value: number): number => {
+  const channel = value / 255;
+  return channel <= 0.039_28 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+};
+const luminance = ([r, g, b]: Rgb): number => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+const contrast = (a: Rgb, b: Rgb): number => {
+  const [high, low] = [luminance(a), luminance(b)].toSorted((x, y) => y - x);
+  return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
+};
+
+/** Pierre's rows use our token colours, every one readable on the card and each hue its own (mockup 01). */
+function expectReadableSyntax(syntax: Syntax): void {
+  const { tokens, background } = syntax;
+  for (const colour of Object.values(tokens)) expect(contrast(colour, background)).toBeGreaterThanOrEqual(4.5);
+  const hues = [tokens.keyword, tokens.string, tokens.function, tokens.constant].map((colour) => colour.join(","));
+  expect(new Set(hues).size).toBe(4);
+  expect(syntax.font).toContain("JetBrains Mono");
+}
+
 async function openFromFiles(page: Page, dir: string, folder: string | null, file: string) {
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
@@ -81,40 +157,10 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
   await expect(viewer.locator('[data-column-number="1"]')).toBeVisible();
   await expect(viewer.locator('[data-column-number="8"]')).toBeVisible();
 
-  const colours = await text.evaluate((root) => {
-    const spans: Element[] = [];
-    const walk = (node: Element | ShadowRoot) => {
-      for (const child of node.children) {
-        if (child.tagName === "SPAN" && child.children.length === 0) spans.push(child);
-        if (child.shadowRoot !== null) walk(child.shadowRoot);
-        walk(child);
-      }
-    };
-    walk(root);
-    const of = (word: string) => {
-      const span = spans.find((one) => (one.textContent ?? "").trim().includes(word));
-      return span === undefined ? null : getComputedStyle(span).color;
-    };
-    const term = getComputedStyle(document.documentElement);
-    const rgb = (value: string) => {
-      const probe = root.ownerDocument.createElement("span");
-      probe.style.color = value;
-      root.ownerDocument.body.append(probe);
-      const colour = getComputedStyle(probe).color;
-      probe.remove();
-      return colour;
-    };
-    return {
-      keyword: of("export"),
-      blue: rgb(term.getPropertyValue("--term-color-4")),
-      comment: of("run the release on the build box"),
-      faint: rgb(term.getPropertyValue("--term-faint")),
-      font: getComputedStyle(spans[0] ?? root).fontFamily,
-    };
-  });
-  expect(colours.keyword).toBe(colours.blue);
-  expect(colours.comment).toBe(colours.faint);
-  expect(colours.font).toContain("JetBrains Mono");
+  const syntax = await syntaxOf(text, ["export", "// run the release on the build box"]);
+  expect(syntax.words["export"]).toEqual(syntax.tokens.keyword);
+  expect(syntax.words["// run the release on the build box"]).toEqual(syntax.tokens.comment);
+  expectReadableSyntax(syntax);
 
   await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
   await page.screenshot({ path: info.outputPath("viewer-code-1440-night.png") });
@@ -144,8 +190,19 @@ test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's h
   await expect
     .poll(() => preview.getByRole("img", { name: "pixels" }).evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBe(2);
-  await expect(preview.locator('[data-markdown="code-block"]')).toContainText("export const answer = 42;");
-  await expect(preview.locator('[data-markdown="code-header"]')).toContainText("ts");
+  const fence = preview.locator('[data-markdown="code-block"]');
+  await expect(fence).toContainText("export const answer = 42;");
+  await expect(fence.locator('[data-markdown="code-header"]')).toContainText("ts");
+  await expect(fence.locator('[data-column-number="1"]')).toBeVisible();
+  const syntax = await syntaxOf(fence, ["export"]);
+  expect(syntax.words["export"]).toEqual(syntax.tokens.keyword);
+  expectReadableSyntax(syntax);
+  if (info.project.name === "chromium") {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await fence.getByRole("button", { name: "Copy code" }).click();
+    await expect(fence.getByRole("button", { name: "Copy code" })).toHaveText("Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("export const answer = 42;");
+  }
 
   await page.screenshot({ path: info.outputPath("viewer-markdown-1440.png") });
   await viewer.getByRole("button", { name: "Source" }).click();
