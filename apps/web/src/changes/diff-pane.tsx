@@ -105,11 +105,7 @@ export function DiffPane(props: {
   const read = useDiff(connection, folder, path, on, attempt);
   const counts = read !== "reading" && read.kind === "read" ? patchCounts(read.value) : null;
   return (
-    <section
-      aria-label={`${path} diff`}
-      data-slot="diff"
-      className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border border-border bg-card"
-    >
+    <section aria-label={`${path} diff`} data-slot="diff" className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
       <header className="flex h-(--tabbar-height) shrink-0 items-center gap-2 border-b border-border px-3 text-sm">
         <GitBranch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate font-medium text-foreground [direction:rtl] text-left">

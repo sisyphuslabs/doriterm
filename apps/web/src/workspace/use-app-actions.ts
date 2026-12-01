@@ -164,6 +164,15 @@ function selectTab(layout: Layout, key: string | null): boolean {
   return true;
 }
 
+/** Closes the focused pane, whatever it shows: a terminal asks first whether its session keeps running, a panel just goes. */
+function closeFocused(layout: Layout, onClosePane: (address: string) => void): boolean {
+  const { focused, active } = layout;
+  if (focused === null || active === null) return false;
+  if (focused.address !== null) onClosePane(focused.address);
+  else void layout.closePanel(active.key, focused.id);
+  return true;
+}
+
 const isDirection = (value: string): value is Direction =>
   value === "left" || value === "right" || value === "up" || value === "down";
 
@@ -255,7 +264,7 @@ export function desktopActions(
         onNewSpace();
         return true;
       case "pane.split":
-        if (focused === null || (argument !== "right" && argument !== "down")) return false;
+        if (layout.focused === null || (argument !== "right" && argument !== "down")) return false;
         onSplit(argument === "right" ? "row" : "column");
         return true;
       case "pane.go":
@@ -269,7 +278,7 @@ export function desktopActions(
       case "pane.zoom":
         return layout.toggleZoom();
       case "pane.close":
-        return focused === null ? false : (onClosePane(focused), true);
+        return closeFocused(layout, onClosePane);
       case "agent.next":
         return openAgent(layout, neighbour(agents, focused, 1));
       case "agent.prev":

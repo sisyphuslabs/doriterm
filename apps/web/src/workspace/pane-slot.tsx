@@ -1,24 +1,15 @@
 import type { HcConnection } from "@doriface/client";
-import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
-import { readViewerState } from "@doriface/protocol/panels";
-import { Button } from "@doriface/ui";
-import { DevicesHub } from "../devices/devices-hub.tsx";
-import { PANEL_MODS } from "@doriface/protocol/panels";
-import { SessionsPanel } from "../sessions/sessions-panel.tsx";
-import { ViewerPane } from "../viewer/viewer-pane.tsx";
-import { BROWSER_MOD } from "../browser/browser-kind.ts";
-import { BrowserPane } from "../browser/browser-pane.tsx";
+import type { Axis } from "@doriface/protocol/layout";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
-import { readBrowserZoom, type BrowserEndpoint } from "@doriface/protocol/panels";
-import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
-import { CHANGES_MOD } from "../changes/changes-kind.ts";
-import { DiffPane } from "../changes/diff-pane.tsx";
+import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import type { JsonObject } from "@doriface/protocol";
 import type { Panels } from "./use-panels.ts";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
 import { Pane } from "./pane.tsx";
+import { PaneFrame } from "./pane-frame.tsx";
+import { paneKindOf } from "./pane-kinds.tsx";
 import type { PaneSends } from "./pane-sends.ts";
 import { usePaneMotion } from "./pane-motion.ts";
 import type { Bump } from "./use-pane-moves.ts";
@@ -119,93 +110,41 @@ function PaneSlot(props: PaneSlotProps) {
       />
     );
   }
-  if (mod === DEVICES_MOD) return <DevicesHub />;
-  if (mod === PANEL_MODS.sessions) {
-    const host = { ...actions, typeWhenShown: sends.typeWhenShown };
-    return <SessionsPanel connection={connection} host={host} />;
-  }
-  const page = panel?.["url"];
-  if (mod === BROWSER_MOD && typeof page === "string") {
-    return (
-      <BrowserPane
-        id={`${tab}/${pane}`}
-        url={page}
-        via={typeof panel?.["via"] === "string" ? panel["via"] : null}
-        zoom={readBrowserZoom(panel?.["zoom"])}
-        shown={shown}
-        onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
-        onClose={() => actions.closePanel(tab, pane)}
-        grant={grant}
-        onGranted={(key, endpoint) => actions.answerGrant(tab, pane, key, endpoint)}
-        onTakeBack={() => actions.takeBack(tab, pane)}
-      />
-    );
-  }
-  const folder = panel?.["folder"];
-  const changed = panel?.["path"];
-  if (mod === CHANGES_MOD && typeof folder === "string" && typeof changed === "string") {
-    const on = panel?.["on"];
-    return (
-      <DiffPane
-        connection={connection}
-        folder={folder}
-        path={changed}
-        on={typeof on === "string" ? on : null}
-        mode={panel?.["mode"] === "split" ? "split" : "inline"}
-        onMode={(mode) => actions.setPanelProps(tab, pane, { mode })}
-        wrap={panel?.["wrap"] !== false}
-        onWrap={(wrap) => actions.setPanelProps(tab, pane, { wrap })}
-        openPanel={actions.openPanel}
-      />
-    );
-  }
-  if (mod === CHANGES_MOD && typeof folder === "string") {
+  if (mod === null)
     return (
       <section
-        aria-label="Changes panel"
-        className="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground"
+        aria-label="Starting terminal"
+        data-focused={focused}
+        tabIndex={-1}
+        onFocus={onFocus}
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
       >
-        <p>Pick a file in Changes to see its diff.</p>
+        <p className="max-w-measure">Waiting for this terminal to start…</p>
       </section>
     );
-  }
-  const viewer = mod === null ? null : viewerKindOfMod(mod);
-  const path = panel?.["path"];
-  if (viewer !== null && typeof path === "string") {
-    const on = panel?.["on"];
-    return (
-      <ViewerPane
-        connection={connection}
-        kind={viewer}
-        path={path}
-        on={typeof on === "string" ? on : null}
-        control={{ state: readViewerState(panel), onChange: (patch) => void actions.setPanelProps(tab, pane, patch) }}
-        onClose={() => actions.closePanel(tab, pane)}
-      />
-    );
-  }
-  // A panel this build cannot draw is kept in the document (another client wrote it); it says whose it is (#3091).
-  const text =
-    mod === null
-      ? "Waiting for this terminal to start…"
-      : mod.startsWith("doriterm.")
-        ? `This version of Doriterm can't show the ${mod.slice("doriterm.".length)} panel. Update Doriterm, or open it on another device.`
-        : `herdr-app's ${mod} panel opens in herdr-app.`;
+  const ctx = { connection, tab, pane, mod, props: panel, shown, actions, sends, grant };
+  const kind = paneKindOf(mod, panel);
+  const Icon = kind.icon;
+  const take = (): void => {
+    if (!focused) onFocus();
+  };
   return (
-    <section
-      aria-label={mod === null ? "Starting terminal" : `${mod} panel`}
-      data-focused={focused}
-      tabIndex={-1}
-      onFocus={onFocus}
-      className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+    <PaneFrame
+      kind={kind.id}
+      title={kind.title(ctx)}
+      icon={<Icon aria-hidden />}
+      focused={focused}
+      split={split}
+      zoomed={zoomed}
+      onSplit={onSplit}
+      onZoom={onZoom}
+      onClose={() => actions.closePanel(tab, pane)}
+      onGrab={onGrab}
+      onFocusCapture={take}
+      onPointerDownCapture={take}
     >
-      <p className="max-w-measure">{text}</p>
-      {mod === null ? null : (
-        <Button size="sm" onClick={() => actions.closePanel(tab, pane)}>
-          Close panel
-        </Button>
-      )}
-    </section>
+      {kind.body(ctx)}
+    </PaneFrame>
   );
 }
 

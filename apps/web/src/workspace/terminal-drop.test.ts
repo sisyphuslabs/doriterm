@@ -117,9 +117,19 @@ describe("a split tab dragged from the strip onto a pane of another tab", () => 
     expect(tabs(swap)).toEqual(["tb0:row(t1,row(t3,t4))", "tb1:row(t2)"]);
   });
 
-  test("writes nothing for a tab of one pane, onto its own tab, a target or tab that is gone, or no document", () => {
+  test("a tab of one pane brings that pane alone, on an edge or in the target's place", () => {
     const doc = docOf([["t1", "t2"], ["t3"]]);
-    expect(tabDropWrite(doc, "tb1", { tab: "tb0", target: "pt1", zone: "left" }, "s-new")).toBeNull();
+    expect(tabs(tabDropWrite(doc, "tb1", { tab: "tb0", target: "pt1", zone: "left" }, "s-new"))).toEqual([
+      "tb0:row(t3,t1,t2)",
+    ]);
+    expect(tabs(tabDropWrite(doc, "tb1", { tab: "tb0", target: "pt2", zone: "swap" }, "s-new"))).toEqual([
+      "tb0:row(t1,t3)",
+      "tb1:row(t2)",
+    ]);
+  });
+
+  test("writes nothing onto its own tab, a target or tab that is gone, or no document", () => {
+    const doc = docOf([["t1", "t2"], ["t3"]]);
     expect(tabDropWrite(doc, "tb0", { tab: "tb0", target: "pt1", zone: "left" }, "s-new")).toBeNull();
     expect(tabDropWrite(doc, "tb0", { tab: "tb1", target: "pgone", zone: "left" }, "s-new")).toBeNull();
     expect(tabDropWrite(doc, "tb-gone", { tab: "tb0", target: "pt1", zone: "left" }, "s-new")).toBeNull();

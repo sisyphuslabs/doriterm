@@ -5,6 +5,7 @@ import { tabKey } from "../layout/view.ts";
 import { landingPane, type LayoutTab, localOf } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
 import type { SpaceDrop } from "./space-drop.tsx";
+import { draggedTab } from "./terminal-drag.tsx";
 import { paneToTabWrite, tabDropWrite, terminalDropWrite } from "./terminal-drop.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
@@ -22,12 +23,14 @@ export interface TerminalDrops {
    * machine, since a machine's document names only its own terminals.
    */
   readonly takesTerminal: (address: string, tab: string) => boolean;
+  /** Whether the tab keyed `tab` takes tab `source`'s panes, dragged from the strip: another tab of the same machine. */
+  readonly takesTab: (source: string, tab: string) => boolean;
   /** Makes the terminal a pane at `target` (terminal-drop.ts) and focuses it; true once the write landed. */
   readonly dropTerminal: (address: string, target: TerminalDropTarget) => Promise<boolean>;
   /**
    * Drops tab `key`, dragged from the strip by its pane showing `address`, at `target`: a split tab onto another tab
    * brings all its panes (terminal-drop.ts), and otherwise that one terminal moves as dropTerminal moves it. Focuses that
-   * pane; true once the write landed.
+   * pane; true once the write landed. A tab whose focused pane shows no terminal is dragged as `tabDragItem(key)`.
    */
   readonly dropTab: (key: string, address: string, target: TerminalDropTarget) => Promise<boolean>;
   /**
@@ -61,20 +64,36 @@ const OTHER_MACHINE = "this space is on another machine, and a tab only moves be
 const NOT_SAVED = "this tab's layout cannot be changed right now.";
 
 export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }: TerminalDropsContext): TerminalDrops {
-  const writable = useCallback(
-    (address: string, key: string): { readonly tab: LayoutTab; readonly layout: MachineLayout } | null => {
+  const writableIn = useCallback(
+    (machine: string | null, key: string): { readonly tab: LayoutTab; readonly layout: MachineLayout } | null => {
       const tab = tabs.find((each) => each.key === key);
-      if (tab === undefined || tab.transient || tab.readOnly !== null) return null;
-      if ((machineOf(address) ?? null) !== tab.machine) return null;
+      if (tab === undefined || tab.transient || tab.readOnly !== null || machine !== tab.machine) return null;
       const layout = layoutOf(tab.machine);
       return layout === undefined || layout.readOnly !== null ? null : { tab, layout };
     },
     [layoutOf, tabs],
   );
+  const writable = useCallback(
+    (address: string, key: string) => writableIn(machineOf(address) ?? null, key),
+    [writableIn],
+  );
 
   const takesTerminal = useCallback(
     (address: string, key: string): boolean => writable(address, key) !== null,
     [writable],
+  );
+
+  const takesTab = useCallback(
+    (source: string, key: string): boolean => {
+      const from = tabs.find((each) => each.key === source);
+      return (
+        from !== undefined &&
+        source !== key &&
+        writableIn(from.machine, source) !== null &&
+        writableIn(from.machine, key) !== null
+      );
+    },
+    [tabs, writableIn],
   );
 
   const dropTerminal = useCallback(
@@ -99,17 +118,20 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
   const dropTab = useCallback(
     async (key: string, address: string, target: TerminalDropTarget): Promise<boolean> => {
       const source = tabs.find((each) => each.key === key);
-      if (source === undefined || source.panes.length < 2 || key === target.tab) return dropTerminal(address, target);
-      const place = writable(address, target.tab);
-      const pane = source.panes.find((each) => each.address === address)?.id;
-      if (place === null || pane === undefined || source.transient || source.readOnly !== null) return false;
+      const whole = draggedTab(address) !== null;
+      if (source === undefined || (!whole && (source.panes.length < 2 || key === target.tab)))
+        return dropTerminal(address, target);
+      if (whole && !takesTab(key, target.tab)) return false;
+      const place = whole ? writableIn(source.machine, target.tab) : writable(address, target.tab);
+      const pane = whole ? landingPane(tabs, focused, key) : source.panes.find((each) => each.address === address)?.id;
+      if (place === null || pane == null || source.transient || source.readOnly !== null) return false;
       const drop = { tab: place.tab.id, target: target.pane, zone: target.zone };
       const container = freshId("s");
       const written = await place.layout.edit((doc) => tabDropWrite(doc, source.id, drop, container));
       if (written) show(place.tab.key, pane);
       return written;
     },
-    [dropTerminal, show, tabs, writable],
+    [dropTerminal, focused, show, tabs, takesTab, writable, writableIn],
   );
 
   const detachPane = useCallback(
@@ -187,5 +209,5 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
     [focused, tabs],
   );
 
-  return { takesTerminal, dropTerminal, dropTab, detachPane, spaceDrop, moveToSpace, focusedTerminalOf };
+  return { takesTerminal, takesTab, dropTerminal, dropTab, detachPane, spaceDrop, moveToSpace, focusedTerminalOf };
 }

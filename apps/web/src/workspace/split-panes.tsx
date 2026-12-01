@@ -20,7 +20,7 @@ import { linePosition } from "./line-position.ts";
 import { arriveFrom } from "./tab-arrive-from.ts";
 import { landsAfter } from "./terminal-drop.ts";
 import { targetIn, usePaneDrag } from "./use-pane-drag.ts";
-import { useTabStripDrop, useTerminalDrag, useTerminalDropSurface } from "./terminal-drag.tsx";
+import { draggedTab, useTabStripDrop, useTerminalDrag, useTerminalDropSurface } from "./terminal-drag.tsx";
 import type { Layout, PaneTarget } from "./use-layout.ts";
 
 /** Space between panes, px: the gap shows the canvas, so panes read as separate cards. */
@@ -201,8 +201,11 @@ export function SplitPanes(props: SplitPanesProps) {
   useTerminalDropSurface({
     targetAt: (address, x, y) => {
       const tab = layout.active;
-      if (tab === null || layout.zoomed !== null || !layout.takesTerminal(address, tab.key)) return null;
-      const own = tab.panes.find((pane) => pane.address === address)?.id ?? "";
+      const whole = draggedTab(address);
+      const takes =
+        whole === null ? layout.takesTerminal(address, tab?.key ?? "") : layout.takesTab(whole, tab?.key ?? "");
+      if (tab === null || layout.zoomed !== null || !takes) return null;
+      const own = whole === null ? (tab.panes.find((pane) => pane.address === address)?.id ?? "") : "";
       const target = targetIn(ref.current, laidOut.current.get(tab.key), own, x, y);
       return target === null ? null : { tab: tab.key, ...target };
     },

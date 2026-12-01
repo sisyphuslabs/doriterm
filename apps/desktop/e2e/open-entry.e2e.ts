@@ -99,6 +99,13 @@ async function clickLink(page: Page, url: string, shift = false): Promise<void> 
   await page.keyboard.up(mod);
 }
 
+/** Closes the tab in view from its close button, as a browser pane alone in its tab closes. */
+const closeShownTab = (page: Page) =>
+  page
+    .locator("[data-tab-id]", { has: page.getByRole("tab", { selected: true }) })
+    .getByRole("button", { name: /^Close / })
+    .click();
+
 test("+ opens Terminal, File and Browser, in that order (#3201)", async () => {
   const { page } = ready();
   await page.getByRole("button", { name: "New tab" }).first().click();
@@ -118,7 +125,7 @@ test("Browser opens a pane with no address and the keyboard in its address field
   await page.keyboard.type(url);
   await page.keyboard.press("Enter");
   await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
-  await pane.getByRole("button", { name: "Close browser" }).click();
+  await closeShownTab(page);
   await expect.poll(() => viewUrls(app)).toEqual([]);
 });
 
@@ -129,7 +136,7 @@ test("the palette's Open browser does the same as the menu's Browser (#3201)", a
   await page.getByRole("option", { name: /^Open browser/ }).click();
   const pane = page.locator('[data-slot="browser"]');
   await expect(pane.getByRole("textbox", { name: "Address" })).toBeFocused({ timeout: 15_000 });
-  await pane.getByRole("button", { name: "Close browser" }).click();
+  await closeShownTab(page);
   await expect(pane).toHaveCount(0);
 });
 
@@ -140,7 +147,7 @@ test("a web link opens in a browser pane by default; with Shift it goes to the s
   await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
   expect(await systemOpened(app)).toEqual([]);
 
-  await page.locator('[data-slot="browser"]').getByRole("button", { name: "Close browser" }).click();
+  await closeShownTab(page);
   await expect.poll(() => viewUrls(app)).toEqual([]);
   await clickLink(page, url, true);
   await expect.poll(() => systemOpened(app)).toEqual([url]);
