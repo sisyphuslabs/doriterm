@@ -17,7 +17,7 @@ const PAGES: Record<string, string> = {
   "/": '<!doctype html><title>Start</title><a id="go" href="/form" style="font-size:32px">Open the form</a>',
   "/form":
     '<!doctype html><title>Form</title><input id="name" aria-label="Name" style="font-size:24px">' +
-    '<button id="greet" style="font-size:24px" onclick="out.textContent = `Hello, ${name.value}`">Greet</button>' +
+    '<button id="greet" style="font-size:24px" onclick="out.textContent = `Hello, ${document.getElementById(\'name\').value}`">Greet</button>' +
     '<p id="out"></p>',
   "/other": "<!doctype html><title>Other pane</title><p>not the agent's</p>",
 };
