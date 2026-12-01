@@ -35,8 +35,9 @@ export function SegmentedControl<T extends string>({
       disabled={disabled}
       value={[value]}
       onValueChange={(next) => {
-        const picked = options.find((option) => next.includes(option.value));
-        if (picked !== undefined && onValueChange !== undefined) onValueChange(picked.value);
+        // A choice cannot be unpicked: pressing the picked one picks it again, which a caller may treat as a choice.
+        const picked = next.length === 0 ? value : options.find((option) => next.includes(option.value))?.value;
+        if (picked !== undefined && onValueChange !== undefined) onValueChange(picked);
       }}
       // Never wider than where it sits: choices that cannot share one line take a second (a narrow Settings card, #2914).
       className={cn(

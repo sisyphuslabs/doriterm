@@ -7,8 +7,8 @@ import {
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { connectionStore } from "./connection/store.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
 import { TerminalsOnScreen } from "./device/keep-awake.ts";
@@ -18,7 +18,7 @@ import { capturePairingLink } from "./pair/link-capture.ts";
 import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
 import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
-import { COVERED_SHADE, PARALLAX } from "./workspace/push-stack.tsx";
+import { COVERED_SHADE, PARALLAX, type PeekBack, PeekContext } from "./workspace/push-stack.tsx";
 
 /** Where the settings body was scrolled to when its frame was taken out of the page, and which element scrolled. */
 interface KeptScroll {
@@ -68,10 +68,15 @@ function SettingsSlot({
  * The phone's Settings sheet is pushed over the workspace (DESIGN.md 6, Push): the real screen it covers moves a third of
  * the way off and dims under it for the length of the push, so the sheet never slides over an emptied page, and is
  * hidden once the push lands (#879). It is the screen itself, not a copy of it (#3090). Returns whether it is still
- * showing under the push. The sheet comes first in the page, so the screen sinks below it for that time.
+ * showing under the push, and how to end the push's cover at once (an edge swipe that starts while it still plays). The
+ * sheet comes first in the page, so the screen sinks below it for that time.
  */
-function useCoveredBySheet(sheet: boolean, workspace: RefObject<HTMLDivElement | null>): boolean {
+function useCoveredBySheet(
+  sheet: boolean,
+  workspace: RefObject<HTMLDivElement | null>,
+): { readonly covering: boolean; readonly endCover: () => void } {
   const [covering, setCovering] = useState(false);
+  const cover = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const screen = workspace.current?.firstElementChild;
     if (!sheet || !(screen instanceof HTMLElement) || reducedMotion()) return undefined;
@@ -87,16 +92,76 @@ function useCoveredBySheet(sheet: boolean, workspace: RefObject<HTMLDivElement |
     });
     over.animate([{ opacity: 0 }, { opacity: COVERED_SHADE }], { ...MOTION.push, fill: "forwards" });
     const end = (): void => {
+      // Once only: the cancel below settles `finished` a microtask on, after a swipe may have sunk the screen again.
+      if (cover.current !== end) return;
+      cover.current = null;
       slide.cancel();
       over.remove();
       screen.style.removeProperty("position");
       screen.style.removeProperty("z-index");
       setCovering(false);
     };
+    cover.current = end;
     slide.finished.then(end, end);
     return end;
   }, [sheet, workspace]);
-  return covering;
+  const endCover = useCallback(() => cover.current?.(), []);
+  return { covering, endCover };
+}
+
+const workspaceScreen = (workspace: RefObject<HTMLDivElement | null>): HTMLElement | null => {
+  const screen = workspace.current?.firstElementChild;
+  return screen instanceof HTMLElement ? screen : null;
+};
+
+const unsink = (screen: HTMLElement): void => {
+  screen.style.removeProperty("position");
+  screen.style.removeProperty("z-index");
+};
+
+/**
+ * An edge swipe on the phone's Settings sheet shows the real workspace under it, as the screen stack shows the screen
+ * under a swiped screen (DESIGN.md 6, Edge swipe): it is drawn again while the finger holds the sheet and slides in after
+ * it, sunk below the sheet as under the push. Returns whether it shows, and the peek the sheet's swipe takes.
+ */
+function useSheetPeek(
+  sheet: boolean,
+  workspace: RefObject<HTMLDivElement | null>,
+  endCover: () => void,
+): { readonly peeking: boolean; readonly peek: PeekBack } {
+  const [peeking, setPeeking] = useState(false);
+  const peek = useMemo<PeekBack>(
+    () => ({
+      show: () => {
+        const screen = workspaceScreen(workspace);
+        if (screen === null) return null;
+        // A swipe that starts while the sheet still arrives: the push's slide would hold the screen off the finger.
+        endCover();
+        flushSync(() => setPeeking(true));
+        screen.style.cssText += ";position:relative;z-index:-1;";
+        return screen;
+      },
+      hide: () => {
+        const screen = workspaceScreen(workspace);
+        if (screen !== null) {
+          for (const motion of screen.getAnimations()) motion.cancel();
+          unsink(screen);
+        }
+        setPeeking(false);
+      },
+    }),
+    [workspace, endCover],
+  );
+  // Settings left by the swipe: the workspace is in view again, and the swipe's slide of it plays on to its end.
+  useLayoutEffect(
+    () => () => {
+      const screen = workspaceScreen(workspace);
+      if (screen !== null) unsink(screen);
+      setPeeking(false);
+    },
+    [sheet, workspace],
+  );
+  return { peeking, peek };
 }
 
 /** Settings' keys, held here for as long as Settings shows, including while its screen's chunk still loads (#3101). */
@@ -118,7 +183,8 @@ function Root() {
   const asSheet = useSettingsSheet();
   const sheet = settings && asSheet;
   const workspace = useRef<HTMLDivElement>(null);
-  const covering = useCoveredBySheet(sheet, workspace);
+  const { covering, endCover } = useCoveredBySheet(sheet, workspace);
+  const { peeking, peek } = useSheetPeek(sheet, workspace, endCover);
   const [frame] = useState(() => Object.assign(document.createElement("div"), { className: "h-full" }));
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);
@@ -135,9 +201,11 @@ function Root() {
     <>
       {settings ? <SettingsKeys /> : null}
       {sheet ? (
-        <SettingsSheet>
-          <SettingsSlot frame={frame} refocus={refocus} scroll={scroll} />
-        </SettingsSheet>
+        <PeekContext value={peek}>
+          <SettingsSheet>
+            <SettingsSlot frame={frame} refocus={refocus} scroll={scroll} />
+          </SettingsSheet>
+        </PeekContext>
       ) : null}
       {/* The view on screen is #root's first child: the desktop window waits for `#root > *` to paint, and the
           workspace kept under the phone's sheet is invisible, so it must not come first there. Under the sheet every
@@ -149,7 +217,7 @@ function Root() {
       <div
         data-workspace
         ref={workspace}
-        className={sheet && !covering ? "invisible contents [&_*]:invisible!" : "contents"}
+        className={sheet && !covering && !peeking ? "invisible contents [&_*]:invisible!" : "contents"}
         inert={settings}
         aria-hidden={settings || undefined}
       >
@@ -189,7 +257,6 @@ const SCREENS = {
   perf: lazyRouteComponent(() => import("./routes/perf-route.tsx"), "PerfRoute"),
   join: lazyRouteComponent(() => import("./pair/join-landing.tsx"), "JoinLanding"),
   settings: lazyRouteComponent(() => import("./routes/settings-route.tsx"), "SettingsRoute"),
-  filesHarness: lazyRouteComponent(() => import("./routes/files-harness-route.tsx"), "FilesHarnessRoute"),
 };
 
 const root = createRootRoute({ component: Root });
@@ -199,9 +266,6 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: "/perf", component: SCREENS.perf }),
   createRoute({ getParentRoute: () => root, path: "/join", component: SCREENS.join }),
   createRoute({ getParentRoute: () => root, path: "/settings", component: SCREENS.settings }),
-  ...(import.meta.env.DEV
-    ? [createRoute({ getParentRoute: () => root, path: "/harness/files", component: SCREENS.filesHarness })]
-    : []),
 ];
 
 // The router reads the URL once, here, and main.tsx renders and dials out only after this module has run: a pairing

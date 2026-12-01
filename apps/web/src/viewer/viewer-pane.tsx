@@ -118,7 +118,7 @@ export function ViewerPane({
     <section
       aria-label={`${fileName(path)} viewer`}
       data-slot="viewer"
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card"
     >
       {shown.phase === "done" && shown.kind === "read" ? null : (
         <ViewerHeader

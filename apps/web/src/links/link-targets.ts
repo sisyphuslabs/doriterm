@@ -12,8 +12,11 @@ export type LinkTarget = "open" | "pane" | "ask" | "copy";
 
 export type LinkTargets = Readonly<Record<LinkKind, LinkTarget>>;
 
-/** Today's behaviour: a link opens at once (new tab, or the system's browser or mail app in the desktop app). */
-export const DEFAULT_TARGETS: LinkTargets = { web: "open", email: "open", file: "open" };
+/**
+ * A web link opens in a browser pane where panes exist (the desktop app) and in a new tab where they do not
+ * (`usableTarget`); anything else opens at once (#3201).
+ */
+export const DEFAULT_TARGETS: LinkTargets = { web: "pane", email: "open", file: "open" };
 
 export const LINK_KINDS: readonly LinkKind[] = ["web", "email", "file"];
 
@@ -49,8 +52,10 @@ export const usableTarget = (kind: LinkKind, target: LinkTarget, panes: boolean)
 
 const KEY = "link-targets";
 
-/** The stored choices, each kept only when it is a known target; anything else reads as its default. */
-export function reviveTargets(raw: string | null): LinkTargets {
+type Chosen = Partial<Record<LinkKind, LinkTarget>>;
+
+/** The choices a person made, each kept only when it is a known target. */
+function reviveChosen(raw: string | null): Chosen {
   let parsed: unknown = null;
   try {
     parsed = raw === null ? null : JSON.parse(raw);
@@ -58,22 +63,31 @@ export function reviveTargets(raw: string | null): LinkTargets {
     parsed = null;
   }
   const stored = typeof parsed === "object" && parsed !== null ? parsed : {};
-  const pick = (kind: LinkKind): LinkTarget => {
+  const chosen: Chosen = {};
+  for (const kind of LINK_KINDS) {
     const value: unknown = Reflect.get(stored, kind);
-    return isTarget(value) ? value : DEFAULT_TARGETS[kind];
-  };
-  return { web: pick("web"), email: pick("email"), file: pick("file") };
+    if (isTarget(value)) chosen[kind] = value;
+  }
+  return chosen;
 }
 
-/** This device's choices: read once, written on each change, and every reader told. */
+/** The stored choices, each kept only when it is a known target; anything else reads as its default. */
+export const reviveTargets = (raw: string | null): LinkTargets => ({ ...DEFAULT_TARGETS, ...reviveChosen(raw) });
+
+/**
+ * This device's choices: read once, written on each change, and every reader told. Only what a person chose is
+ * saved, so a kind they never set follows the default as it changes (#3201).
+ */
 export class LinkTargetStore {
+  #chosen: Chosen;
   #targets: LinkTargets;
   readonly #listeners = new Set<() => void>();
   readonly #storage: StorageLike;
 
   constructor(storage: StorageLike) {
     this.#storage = storage;
-    this.#targets = reviveTargets(storage.getItem(KEY));
+    this.#chosen = reviveChosen(storage.getItem(KEY));
+    this.#targets = { ...DEFAULT_TARGETS, ...this.#chosen };
   }
 
   get targets(): LinkTargets {
@@ -86,9 +100,10 @@ export class LinkTargetStore {
   };
 
   set(kind: LinkKind, target: LinkTarget): void {
-    if (this.#targets[kind] === target) return;
-    this.#targets = { ...this.#targets, [kind]: target };
-    this.#storage.setItem(KEY, JSON.stringify(this.#targets));
+    if (this.#chosen[kind] === target) return;
+    this.#chosen = { ...this.#chosen, [kind]: target };
+    this.#targets = { ...DEFAULT_TARGETS, ...this.#chosen };
+    this.#storage.setItem(KEY, JSON.stringify(this.#chosen));
     for (const listener of this.#listeners) listener();
   }
 }
