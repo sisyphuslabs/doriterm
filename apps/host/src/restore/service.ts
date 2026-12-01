@@ -135,7 +135,7 @@ export class RestoreService {
     );
     // M12: a member that cannot read or approve a readmit means the status quo, a new invite. Checked before the approval
     // state, so an older client the R2 rule waits on never leaves the restore waiting for an approval it cannot give.
-    if (!this.#deps.sync.formatReady(file.records, undefined, RESTORE_FORMAT) || !capable)
+    if (this.#deps.sync.formatReady(file.records, undefined, RESTORE_FORMAT).kind !== "ready" || !capable)
       return { json: { t: "invite" } };
     if (result.kind !== "approved") return { json: { t: result.kind } };
     return this.#publish(file.meshId, lookup, result.proof);
@@ -148,7 +148,7 @@ export class RestoreService {
   ): RestoreReply | undefined {
     const { identity, sync } = this.#deps;
     const signed = this.#deps.mesh.transact((tx) => {
-      if (!sync.formatReady(tx.records, tx.view(), RESTORE_FORMAT)) return undefined;
+      if (sync.formatReady(tx.records, tx.view(), RESTORE_FORMAT).kind !== "ready") return undefined;
       return tx.sign(identity, (n, prev) => ({
         v: 3,
         mesh,

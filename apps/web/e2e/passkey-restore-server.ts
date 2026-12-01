@@ -98,7 +98,7 @@ try {
         mesh,
         stateDir: dir,
         sessions: { has: () => false },
-        sync: { formatReady: () => true, changed: () => undefined },
+        sync: { formatReady: () => ({ kind: "ready" }) as const, changed: () => undefined },
       });
       hosts.set(hostId, { mesh, service });
     }),

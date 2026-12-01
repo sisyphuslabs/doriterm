@@ -46,24 +46,23 @@ export async function restorePartition() {
     stdio: ["ignore", "pipe", "inherit"],
   });
   const output = createInterface({ input: proc.stdout });
-  const ended = new Promise<void>((resolve) => proc.once("close", () => resolve()));
+  const lines = output[Symbol.asyncIterator]();
   const clean = async () => {
     proc.kill();
-    await ended;
     output.close();
+    // stdout ends when the holder process is gone, so the run never leaves it behind.
+    for await (const _ of proc.stdout) void _;
   };
   try {
-    const info = await new Promise<{
+    const first = await lines.next();
+    if (first.done === true) throw new Error(`holder fixture exited: ${String(proc.exitCode)}`);
+    const info: {
       readonly url: string;
       readonly holderIds: string[];
       readonly locator: number[];
       readonly records: Signed[];
       readonly old: string;
-    }>((resolve, reject) => {
-      proc.once("error", reject);
-      proc.once("close", (code) => reject(new Error(`holder fixture exited: ${code}`)));
-      output.once("line", (line) => resolve(JSON.parse(line)));
-    });
+    } = JSON.parse(first.value);
     const holders = info.holderIds.map((hostId) => ({
       async connect(page: Page) {
         await page.routeWebSocket("**/v1/restore/*", (socket) => {

@@ -15,6 +15,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { machine, MeshFixture, noiseOf, signPubOf } from "../testing/mesh-history.ts";
+import { READY } from "../mesh/format-readiness.ts";
 import { RestoreBlobs } from "./blobs.ts";
 import { RestoreService } from "./service.ts";
 
@@ -67,7 +68,7 @@ test("M10: only an exact signed retry receives the same holder's readmission rec
       stateDir: dir,
       mesh: mesh.store,
       sessions: { has: () => false },
-      sync: { changed: () => {}, formatReady: () => true },
+      sync: { changed: () => {}, formatReady: () => READY },
     });
     const fields = {
       old: signPubOf(old),
@@ -130,7 +131,10 @@ async function restoreWith(opts: { readonly formatReady: boolean; readonly older
       stateDir: dir,
       mesh: mesh.store,
       sessions: { has: () => false },
-      sync: { changed: () => {}, formatReady: () => opts.formatReady },
+      sync: {
+        changed: () => {},
+        formatReady: () => (opts.formatReady ? READY : { kind: "blocked", missing: ["older machine"] }),
+      },
     });
     const fields = {
       old: signPubOf(old),
