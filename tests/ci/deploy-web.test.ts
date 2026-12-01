@@ -242,7 +242,8 @@ test("every page runs only this origin's scripts and connects only to this origi
     "wss://*.soniox.com",
   ]);
   expect(directives.get("style-src")).toEqual(["'self'", `'sha256-${await baseUiScrollbarStyleHash()}'`]);
-  expect(directives.get("img-src")).toEqual(["'self'"]);
+  // A viewer shows the bytes it read from a machine as a blob: URL (an image, a Markdown file's pictures), as the desktop app's policy allows.
+  expect(directives.get("img-src")).toEqual(["'self'", "blob:"]);
   expect(directives.get("font-src")).toEqual(["'self'", "data:"]);
   for (const name of ["frame-ancestors", "base-uri", "form-action", "object-src"]) {
     expect(directives.get(name)).toEqual(["'none'"]);

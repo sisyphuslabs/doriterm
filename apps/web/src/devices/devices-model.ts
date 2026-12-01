@@ -63,15 +63,32 @@ export interface MachineRow {
   readonly action: MachineAction;
   /** The key of its first space, which Open selects; undefined when it has none yet (Open starts a terminal there). */
   readonly space: string | undefined;
+  /** How this window reaches it; the map groups and labels its link by this. */
+  readonly route: MachineRoute;
+  /** Its live terminals, when counted: the map draws a connected machine with any as "in use". */
+  readonly terminals: number | undefined;
+  /** Its 1-minute load, when its core reports one. */
+  readonly load: number | undefined;
 }
+
+/** This machine; a relay line; ssh; or a provider's own command, which the hub does not name. */
+export type MachineRoute = "local" | "relay" | "ssh" | "other";
+
+export const ROUTE_LABEL: Readonly<Record<MachineRoute, string>> = {
+  local: "this machine",
+  relay: "via relay",
+  ssh: "ssh",
+  other: "",
+};
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-/** How a machine is reached, in a person's words: "via relay" or "ssh"; any other line (a provider's command) says nothing. */
-function routeOf(view: MachineView | undefined): string {
-  if (view === undefined) return "";
-  if (view.via === true) return RELAY_LINE.test(view.target) ? "via relay" : "";
-  return view.target === "" ? "via relay" : "ssh";
+/** How a machine is reached: over the relay or ssh; any other line (a provider's command) is "other". */
+function routeOf(entry: MachineEntry, view: MachineView | undefined): MachineRoute {
+  if (entry.local) return "local";
+  if (view === undefined) return "other";
+  if (view.via === true) return RELAY_LINE.test(view.target) ? "relay" : "other";
+  return view.target === "" ? "relay" : "ssh";
 }
 
 const hcVersionOf = (view: MachineView | undefined): string | undefined =>
@@ -96,7 +113,9 @@ function sublineOf(
     state === "unreachable" && typeof view?.since_ms === "number" ? `last seen ${ago(view.since_ms, now)}` : undefined;
   // With no word from its host, the row keeps what hc says: the hc version it last saw there.
   const version = info === undefined && seen === undefined ? hcVersionOf(view) : undefined;
-  return [os, arch, seen ?? routeOf(view), version].filter((part) => part !== undefined && part !== "").join(" · ");
+  return [os, arch, seen ?? ROUTE_LABEL[routeOf(entry, view)], version]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" · ");
 }
 
 const DETAIL_BY_STATE: Readonly<Record<Exclude<MachineStateName, "connected">, string>> = {
@@ -143,6 +162,9 @@ export function machineRows(
       detail,
       action: ACTION_OF[state],
       space: count?.first,
+      route: routeOf(entry, view),
+      terminals: count?.terminals,
+      load,
     };
   });
 }

@@ -10,6 +10,7 @@ import {
 import { clientsClaim } from "workbox-core";
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
+import { CODE_CHUNK_CACHE, isCodeChunkUrl } from "./pwa/code-chunks.ts";
 import { ICON_FONT_CACHE, isIconFont, keepsIconFont, pruneIconFonts, splitIconFonts } from "./pwa/icon-font-cache.ts";
 import { planClick } from "./push/notice-click.ts";
 import { DEFAULT_MAX_ACTIONS, noticeDisplay } from "./push/notice-display.ts";
@@ -43,6 +44,19 @@ registerRoute(
     // name this build's precache list carries is kept (#1166). A build whose list names no icon font keeps what it
     // fetches instead, since it has lost the font from its list rather than chosen none (#1167).
     if (fetched.ok && keepsIconFont(url, iconFonts)) await cache.put(request, fetched.clone());
+    return fetched;
+  },
+);
+// A language's grammar is kept the first time a file in it opens, so it highlights offline after that. Its name carries
+// its content hash, so a kept copy never goes stale; a new build's copy is a new name.
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && isCodeChunkUrl(url),
+  async ({ request }) => {
+    const cache = await caches.open(CODE_CHUNK_CACHE);
+    const kept = await cache.match(request);
+    if (kept !== undefined) return kept;
+    const fetched = await fetch(request);
+    if (fetched.ok) await cache.put(request, fetched.clone());
     return fetched;
   },
 );

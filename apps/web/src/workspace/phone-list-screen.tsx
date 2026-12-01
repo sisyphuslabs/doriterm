@@ -14,7 +14,7 @@ import { PhoneJumpField } from "./phone-jump-field.tsx";
 import { PhoneListLoading } from "./phone-loading.tsx";
 import type { PhoneSection } from "./phone-route.ts";
 import { PhoneSettingsButton, PhoneTabBar } from "./phone-tab-bar.tsx";
-import { ConnectionLine, ConnectionPathItem, ReconnectStatus } from "./reconnect-status.tsx";
+import { ConnectionLine } from "./reconnect-status.tsx";
 import { RovingLists } from "./roving-lists.tsx";
 import type { MachineIds } from "./tab-keys.ts";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
@@ -143,8 +143,6 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
               <StatusBarItem icon={<Monitor aria-hidden />}>
                 {`${connection.hello.core.name} · ${connectionStore.settings.mode === "relay" ? "relay" : "loopback"}`}
               </StatusBarItem>
-              <ConnectionPathItem />
-              <ReconnectStatus compact />
             </>
           }
         />

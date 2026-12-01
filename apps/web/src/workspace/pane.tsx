@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { cn, ContextMenu, IconButton, skipMenuHandler, skipTouchMenu, useShownAfter } from "@doriface/ui";
+import { cn, ContextMenu, IconButton, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
 import { Columns2, Maximize2, Minimize2, Rows2, X } from "lucide-react";
 import type { Axis } from "@doriface/protocol/layout";
 import { useActionKeys } from "../keys/use-action-keys.ts";
@@ -10,8 +10,7 @@ import { useTerminal } from "../roster/use-terminal.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { TerminalView } from "../terminal/terminal-view.tsx";
-import { useMachineLine } from "../terminal/use-machine-line.ts";
-import { MachineOffline } from "./machine-offline.tsx";
+import { KeepScreenOffline } from "./machine-offline.tsx";
 import { machineOf, type Session, terminalTitle } from "./model.ts";
 import { picksPane } from "./pane-focus.ts";
 import { SessionMenuItems, useSessionMenuFocus } from "./session-menu.tsx";
@@ -120,12 +119,6 @@ export function Pane(props: PaneProps) {
   // hidden tab or behind a zoom draws nothing for a new title, and shows the title it has now when it is shown.
   const title = terminalTitle(useTerminal(connection, terminal.address, shown) ?? terminal);
   const machine = machineOf(terminal.address);
-  // Watched for every pane on screen, so a drop is noticed within a line read, focused or not; a pane in a hidden tab or
-  // behind a zoom has the roster read nothing for it (#2505 review). Past the grace the pane body says the machine is
-  // offline, and the header no longer says it reconnects.
-  const away = useMachineLine(connection, terminal.address, shown && terminal.offline !== true);
-  // A machine line that is back within a second never says it was away; one that says so says it for half a second at least (#2768).
-  const awayShown = useShownAfter(away !== null && terminal.offline !== true);
   // A restarted program (a kept terminal's loss) has a new pid: its view attaches to it afresh.
   const view = (below: ReactNode) => (
     <TerminalView
@@ -176,12 +169,6 @@ export function Pane(props: PaneProps) {
               <h2 title={title} className="min-w-0 truncate">
                 {title}
               </h2>
-              {/* Each pane says its own machine reconnects, in its header, never over its output (#2464 review). */}
-              {!awayShown ? null : (
-                <span role="status" className="shrink-0 text-muted-foreground">
-                  Reconnecting…
-                </span>
-              )}
               <PaneButtons zoomed={zoomed} onSplit={onSplit} onZoom={onZoom} onClose={onClose} />
             </header>
           }
@@ -196,13 +183,18 @@ export function Pane(props: PaneProps) {
           title="This terminal could not be drawn"
           detail="The program keeps running on the host."
         >
-          {terminal.offline === true && machine !== undefined ? (
-            <MachineOffline machine={machine} />
-          ) : terminal.offline === true ? (
-            view(null)
-          ) : (
-            <ApprovalOverlay connection={connection} terminal={terminal} output={view} />
-          )}
+          <KeepScreenOffline
+            address={terminal.address}
+            machine={machine}
+            offline={terminal.offline === true}
+            shown={shown}
+          >
+            {terminal.offline === true && machine === undefined ? (
+              view(null)
+            ) : (
+              <ApprovalOverlay connection={connection} terminal={terminal} output={view} />
+            )}
+          </KeepScreenOffline>
         </RegionBoundary>
       </div>
       {dock}

@@ -59,8 +59,8 @@ for (const width of ["1440", "390"] as const) {
         const banner = page.locator(`[data-approval="${first.address}"]`);
         await shoot(page, "waiting");
         await banner.locator('[data-option="1"]').click();
-        await expect(banner).toContainText("from this device", { timeout: 10_000 });
-        await shoot(page, "answered");
+        // This device's own answer leaves no receipt to capture: the card goes as the agent moves on (#3269).
+        await expect(banner).toHaveCount(0, { timeout: 10_000 });
 
         const gone = `asks-cap-${crypto.randomUUID().slice(0, 6)}`;
         agents.push(startAskingAgent(gone));

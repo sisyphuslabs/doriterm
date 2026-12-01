@@ -65,7 +65,7 @@ test("File shows Files with the keyboard in the tree; Enter opens the file besid
   await expect(tree.getByRole("treeitem", { name: /^b-second\.md/ })).toBeFocused();
   await page.keyboard.press("Enter");
   const viewer = page.getByRole("region", { name: "b-second.md viewer" });
-  await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("open me", { timeout: 15_000 });
+  await expect(viewer).toContainText("open me", { timeout: 15_000 });
   const terminalBox = await page.locator("[data-terminal]").first().boundingBox();
   const viewerBox = await viewer.boundingBox();
   expect(terminalBox !== null && viewerBox !== null && viewerBox.x > terminalBox.x + terminalBox.width - 1).toBe(true);

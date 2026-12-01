@@ -36,6 +36,9 @@
     },
     {
       "path": "../../packages/crypto"
+    },
+    {
+      "path": "../../.github/e2b"
     }
   ]
 }

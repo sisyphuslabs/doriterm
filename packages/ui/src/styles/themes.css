@@ -71,6 +71,12 @@
   --term-color-13: #7d4cc4;
   --term-color-14: #137680;
   --term-color-15: #161411;
+  --term-code-keyword: #215ad6;
+  --term-code-string: #8a5a00;
+  --term-code-constant: #00717b;
+  --term-code-function: #7f3fc6;
+  --term-code-inserted: #007e28;
+  --term-code-deleted: #c21b19;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -145,6 +151,12 @@
     --term-color-13: #d7bde6;
     --term-color-14: #a9d6cf;
     --term-color-15: #f4f1ea;
+    --term-code-keyword: #93b2ff;
+    --term-code-string: #ecb649;
+    --term-code-constant: #5dccbf;
+    --term-code-function: #d792fe;
+    --term-code-inserted: #9ec66a;
+    --term-code-deleted: #fe7464;
   }
 }
 
@@ -219,6 +231,12 @@
   --term-color-13: #d7bde6;
   --term-color-14: #a9d6cf;
   --term-color-15: #f4f1ea;
+  --term-code-keyword: #93b2ff;
+  --term-code-string: #ecb649;
+  --term-code-constant: #5dccbf;
+  --term-code-function: #d792fe;
+  --term-code-inserted: #9ec66a;
+  --term-code-deleted: #fe7464;
 }
 
 [data-theme="day"] {
@@ -292,6 +310,12 @@
   --term-color-13: #7d4cc4;
   --term-color-14: #137680;
   --term-color-15: #161411;
+  --term-code-keyword: #215ad6;
+  --term-code-string: #8a5a00;
+  --term-code-constant: #00717b;
+  --term-code-function: #7f3fc6;
+  --term-code-inserted: #007e28;
+  --term-code-deleted: #c21b19;
 }
 
 [data-theme="graphite"] {
@@ -365,6 +389,12 @@
   --term-color-13: #cbb7e6;
   --term-color-14: #a4d5db;
   --term-color-15: #f0f0f2;
+  --term-code-keyword: #7cb2f9;
+  --term-code-string: #e5bb5b;
+  --term-code-constant: #5ac5d1;
+  --term-code-function: #c193f5;
+  --term-code-inserted: #9ac371;
+  --term-code-deleted: #f7788b;
 }
 
 [data-theme="paper"] {
@@ -438,4 +468,10 @@
   --term-color-13: #8250df;
   --term-color-14: #1b7c83;
   --term-color-15: #111214;
+  --term-code-keyword: #1260d9;
+  --term-code-string: #8f5d00;
+  --term-code-constant: #007075;
+  --term-code-function: #7b43cb;
+  --term-code-inserted: #008031;
+  --term-code-deleted: #c92326;
 }

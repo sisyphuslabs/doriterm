@@ -53,9 +53,9 @@ test("a dictation under way ends when its machine drops: the recognizer is abort
     await expect(strip(page)).toHaveAttribute("data-voice-strip", "listening");
 
     switchTo("drop");
-    await expect(terminal).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
-    await expect(page.getByText(`${MACHINE_NAME} is offline`)).toBeVisible();
-    await expect(strip(page)).toHaveCount(0);
+    // Offline, the terminal keeps its screen (#2033), but there is nothing to dictate into: the dictation ends.
+    await expect(strip(page)).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    await expect(terminal).toBeVisible();
     await expect(mic(page)).toHaveCount(0);
     await expect.poll(() => speech.aborts()).toBe(1);
   } finally {
@@ -83,9 +83,10 @@ test("the ended view offers no dictation: no mic, no strip, no keys bar, and a b
     await page.getByRole("button", { name: "Browser", exact: true }).click();
     await expect(page.getByRole("button", { name: "Browser", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-    const terminal = await openOnMachine(page, "voice-ended", address);
+    await openOnMachine(page, "voice-ended", address);
     switchTo("drop");
-    await expect(terminal).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    // Offline, the view keeps its screen (#2033), with nothing to type or dictate into: its mic goes.
+    await expect(mic(page)).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
     hcOn("machine", ["kill", address]);
     await expect.poll(() => stateOn("machine", address), { timeout: 15_000 }).toBe("finished");
     reconnect();

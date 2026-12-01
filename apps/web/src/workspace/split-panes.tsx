@@ -144,6 +144,7 @@ function usePaneActions(props: SplitPanesProps): PaneActions {
       if (layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
       return layout.edit((doc) => (doc === null ? null : edit(doc)));
     },
+    openPanel: (mod, name, panel, options) => latest.current.layout.openPanel(mod, name, panel, options),
     answerGrant: (tab, pane, key, endpoint) => void latest.current.layout.answerGrant(tab, pane, key, endpoint),
     takeBack: (tab, pane) => void latest.current.layout.takeBack(tab, pane),
     end: (address, end) => latest.current.onEnd(address, end),

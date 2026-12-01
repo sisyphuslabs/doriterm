@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { TemplateInfo } from "@doriface/protocol";
 import { MenuCaption, MenuItem, MenuSubmenu } from "@doriface/ui";
-import { Bot, FileText, SquareTerminal } from "lucide-react";
+import { Bot, FileText, Globe, SquareTerminal } from "lucide-react";
 import { useEffect, useState } from "react";
 
 // After the menu's own click handling, which focuses the item it closes on: what the choice starts (type-ahead's
@@ -10,7 +10,7 @@ const after = (action: () => void) => () => queueMicrotask(action);
 
 /**
  * What the tab strip's + opens (#3201): a terminal, with the agents hc can start under it (its templates, read each
- * time the menu opens), and a file. Ctrl+Shift+T stays a direct new tab; a new space is the sidebar's +.
+ * time the menu opens), a file, and in the desktop app a browser. Ctrl+Shift+T stays a direct new tab; a new space is the sidebar's +.
  */
 export function NewTabMenu(props: {
   readonly connection: HcConnection;
@@ -21,8 +21,12 @@ export function NewTabMenu(props: {
   readonly onFile: () => void;
   /** Files cannot open now (no saved space in view, or its layout is still loading or takes no edits). */
   readonly fileDisabled: boolean;
+  /** A browser pane; given only where panes exist (the desktop app). */
+  readonly onBrowser?: () => void;
+  readonly openBrowserKeys?: readonly string[] | undefined;
 }) {
-  const { connection, newTabKeys, openFileKeys, onNew, onAgent, onFile, fileDisabled } = props;
+  const { connection, newTabKeys, openFileKeys, onNew, onAgent, onFile, fileDisabled, onBrowser, openBrowserKeys } =
+    props;
   const [agents, setAgents] = useState<readonly TemplateInfo[] | "failed" | null>(null);
   useEffect(() => {
     let live = true;
@@ -67,6 +71,15 @@ export function NewTabMenu(props: {
       >
         File
       </MenuItem>
+      {onBrowser === undefined ? null : (
+        <MenuItem
+          icon={<Globe />}
+          {...(openBrowserKeys === undefined ? {} : { keys: openBrowserKeys })}
+          onClick={after(onBrowser)}
+        >
+          Browser
+        </MenuItem>
+      )}
     </>
   );
 }

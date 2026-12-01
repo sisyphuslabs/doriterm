@@ -183,11 +183,12 @@ test("an ended program's tab offers no dictation: its tab goes, and nothing offe
     const terminal = page.locator(`[data-terminal="${MACHINE_NAME}/${remote}"]`);
     await expect(terminal).toContainText("$", { timeout: 15_000 });
     switchTo("drop");
-    await expect(terminal).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    // Offline, the pane keeps its screen (#2033) and the bar says the machine is offline.
+    await expect(page.locator("[data-machine-offline]")).toBeVisible({ timeout: OFFLINE_BOUND_MS });
     hcOn("machine", ["kill", remote]);
     await expect.poll(() => stateOn("machine", remote), { timeout: 15_000 }).toBe("finished");
     reconnect();
-    // The pane was hidden while offline; once the machine is back, its ended program's tab leaves the machine's saved
+    // Once the machine is back, its ended program's tab leaves the machine's saved
     // layout (the tabs follow the core), so only then is there nothing left to dictate into.
     await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
     await expect.poll(() => spacesShowing(remote, MACHINE_NAME), { timeout: OFFLINE_BOUND_MS }).toEqual([]);

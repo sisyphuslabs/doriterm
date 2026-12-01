@@ -41,7 +41,7 @@ test("a terminal on an added machine whose program ends while the connection is 
   await expect(terminal).toContainText("armed-9", { timeout: 15_000 });
 
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   writeFileSync(go, "");
   await expect.poll(() => stateOnCore(address), { timeout: 15_000 }).toBe("finished");
 
