@@ -86,6 +86,25 @@ test.describe("phone", () => {
     }
   });
 
+  test("the strip sits under the output and over the key bar, covering no terminal line (Notion mockup P4)", async ({
+    page,
+  }) => {
+    const address = startWaiting("asker-below", "demo-agent");
+    try {
+      await page.goto("/");
+      await agentRow(page, "asker-below", false).click({ timeout: 20_000 });
+      await expect(strip(page)).toBeVisible({ timeout: 15_000 });
+      const card = await strip(page).boundingBox();
+      const output = await page.locator(`[data-terminal="${address}"]`).boundingBox();
+      const bar = await keysBar(page).boundingBox();
+      if (card === null || output === null || bar === null) throw new Error("strip, output or key bar not laid out");
+      expect(card.y).toBeGreaterThanOrEqual(output.y + output.height - 1);
+      expect(card.y + card.height).toBeLessThanOrEqual(bar.y + 1);
+    } finally {
+      endAgent("host", address);
+    }
+  });
+
   test("a tap with the keyboard up keeps the keyboard up and the terminal focused (#1549 review)", async ({ page }) => {
     const address = startWaiting("asker-up", "demo-agent");
     try {

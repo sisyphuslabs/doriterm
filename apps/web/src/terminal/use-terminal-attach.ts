@@ -323,10 +323,17 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           if (stream.current === attached) attached.consumed(count);
         };
         attached.onData((bytes) => {
-          pacer.push(bytes, credit);
-          // A cursor reset (the attach replay starts with one) means the default shape: the configured cursor-style.
-          if (resets.push(bytes))
-            pacer.push(encoder.encode(rendererOptions(terminalConfigStore.config).cursorSequence));
+          // A cursor reset (the attach replay starts with one) means the default shape: the configured cursor-style,
+          // put in right after the reset, never where the chunk ends, which may be inside an image still arriving.
+          const shape = encoder.encode(rendererOptions(terminalConfigStore.config).cursorSequence);
+          const shaped = resets.insert(bytes, shape);
+          // The stream is owed credit for what it sent, not for the shape put in: each chunk hands back its own length.
+          let owed = bytes.byteLength;
+          pacer.push(shaped, (count) => {
+            const due = Math.min(count, owed);
+            owed -= due;
+            credit(due);
+          });
         });
         attached.onClose((close) => {
           if (stream.current === attached) {

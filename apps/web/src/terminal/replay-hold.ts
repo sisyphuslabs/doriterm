@@ -1,3 +1,4 @@
+import { FirstPaint } from "@doriface/client";
 /** What the core sends on a stream before it waits for credit back: over the relay, at most this a round trip (D5). */
 export const CREDIT_WINDOW_BYTES = 256 * 1024;
 /**
@@ -13,6 +14,12 @@ export const REPLAY_TRICKLE_BYTES = CREDIT_WINDOW_BYTES / 4;
 export const REPLAY_MAX_BYTES = 2 * 1024 * 1024;
 /** The shortest quiet after the last replay bytes that ends a replay (D5). */
 export const REPLAY_QUIET_FLOOR_MS = 100;
+
+/**
+ * A core's first paint still coming is held to its end mark however slowly it arrives, up to this much written: the
+ * paint is the screen and at most 2,000 lines of history, which even at a wide grid of many colors stays far under it.
+ */
+export const PAINT_MAX_BYTES = 16 * 1024 * 1024;
 
 /** What an attach replay needs from its view: the link's round trip, and how to hold the terminal's paint. */
 export interface ReplayOptions {
@@ -51,6 +58,8 @@ export interface ReplayHoldDeps {
  */
 export class ReplayHold {
   readonly #deps: ReplayHoldDeps;
+  /** Where the core's first paint is: while it is still coming, only its end mark lets the hold go (#3148). */
+  #paint = new FirstPaint();
   #options: ReplayOptions | null = null;
   #written = 0;
   /** What had been written when the current {@link REPLAY_CAP_MS} span began. */
@@ -79,6 +88,7 @@ export class ReplayHold {
     this.#options = options;
     this.#written = 0;
     this.#lastSpan = null;
+    this.#paint = new FirstPaint();
     this.#spanFrom();
     options.hold(true);
     this.#quietFrom();
@@ -90,15 +100,22 @@ export class ReplayHold {
   }
 
   /**
-   * `size` bytes of it were written. A synchronized update holds the paint for what it brackets itself, so a replay
+   * `batch` of it was written. A core's first paint (it opens the stream) is held until its end mark is written, at any
+   * link speed: a slow link hands it over in pieces further apart than the quiet window, or a span's trickle, so a hold
+   * by timing alone let it go part way and the rest walked the history past the person from the top (#3148). Past the
+   * end mark, or for a stream that does not open with a core paint, the timing below decides. A synchronized update holds the paint for what it brackets itself, so a replay
    * that met one (`synchronized`) stands down instead of holding a second time: the update's bracket draws the replay
    * (#812). The core sends the next window only once this one's credit is back, which is now, after the write: the
    * quiet window starts here too, or a page slow to write a window would spend the window's slack on the write (#2011).
    */
-  wrote(size: number, synchronized: boolean): void {
+  wrote(batch: Uint8Array, synchronized: boolean): void {
     if (!this.active) return;
-    this.#written += size;
-    if (synchronized || this.#written >= REPLAY_MAX_BYTES) this.end();
+    this.#written += batch.byteLength;
+    const paint = this.#paint.read(batch);
+    if (paint === "painted") this.end();
+    else if (paint === "painting") {
+      if (this.#written >= PAINT_MAX_BYTES) this.end();
+    } else if (synchronized || this.#written >= REPLAY_MAX_BYTES) this.end();
     else this.#quietFrom();
   }
 
@@ -120,7 +137,7 @@ export class ReplayHold {
     const quiet = Math.max(REPLAY_QUIET_FLOOR_MS, 1.5 * (this.#options?.srtt() ?? 0) + 50);
     this.#quiet = this.#deps.onTime(
       quiet,
-      () => this.end(),
+      () => (this.#painting() ? this.#quietFrom() : this.end()),
       () => this.#quietFrom(),
     );
   }
@@ -135,7 +152,8 @@ export class ReplayHold {
       REPLAY_CAP_MS,
       () => {
         const span = this.#written - this.#spanStart;
-        if (span < REPLAY_TRICKLE_BYTES || span + (this.#lastSpan ?? span) < CREDIT_WINDOW_BYTES) this.end();
+        if (this.#painting()) this.#spanFrom();
+        else if (span < REPLAY_TRICKLE_BYTES || span + (this.#lastSpan ?? span) < CREDIT_WINDOW_BYTES) this.end();
         else {
           this.#lastSpan = span;
           this.#spanFrom();
@@ -143,5 +161,10 @@ export class ReplayHold {
       },
       () => this.#spanFrom(),
     );
+  }
+
+  /** A core's first paint has begun and its end mark is not written yet. */
+  #painting(): boolean {
+    return this.#paint.state === "painting";
   }
 }
