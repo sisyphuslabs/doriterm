@@ -402,6 +402,22 @@
             working, and a file opens in a viewer beside its terminal.
             <strong>This window is the app's own components, live, with sample data.</strong>
           </p>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Doriterm</span>
+              <span class="frame__meta">studio + build-box</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1280; --h: 720; --nw: 400; --nh: 600">
+              <iframe
+                data-src="/mockup/?view=workspace"
+                title="Three agents on two machines in the Doriterm desktop app, drawn by the app's components with sample data"
+                tabindex="-1"
+                width="1280"
+                height="720"
+              ></iframe>
+            </div>
+          </figure>
           <ul class="facts facts--3 reveal">
             <li>
               <strong>Agents in one order</strong> Agents are listed as Needs you, Done, then Working in the sidebar,
@@ -430,44 +446,22 @@
             a terminal opens beside it, with an address field, Back, Forward and Reload. In the web app the link opens
             in a new tab.
           </p>
-          <div class="shots-2">
-            <figure class="shot reveal">
-              <div class="frame">
-                <div class="frame__bar">
-                  <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                  <span class="frame__title">Doriterm desktop</span>
-                  <span class="frame__meta">localhost:5173</span>
-                </div>
-                <img
-                  src="./shots/browser-pane.webp"
-                  width="1172"
-                  height="573"
-                  loading="lazy"
-                  decoding="async"
-                  alt="The Doriterm desktop app with a browser pane showing a local dev server at localhost:5173, opened from a terminal link, and the Files inspector beside it."
-                />
-              </div>
-              <figcaption>A dev server on this computer, in a pane with its own session.</figcaption>
-            </figure>
-            <figure class="shot shot--detail reveal">
-              <div class="frame">
-                <div class="frame__bar">
-                  <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                  <span class="frame__title">Settings</span>
-                  <span class="frame__meta">Links</span>
-                </div>
-                <img
-                  src="./shots/settings-links.webp"
-                  width="1022"
-                  height="320"
-                  loading="lazy"
-                  decoding="async"
-                  alt="Doriterm Settings, Links section, with Web links set to Browser pane."
-                />
-              </div>
-              <figcaption>Settings &gt; Links, with Web links set to Browser pane.</figcaption>
-            </figure>
-          </div>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Doriterm desktop</span>
+              <span class="frame__meta">localhost:5173</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1280; --h: 720; --nw: 400; --nh: 680">
+              <iframe
+                data-src="/mockup/?view=browser"
+                title="A dev server's link opening omo.dev in a browser pane beside its terminal, drawn by the app's components"
+                tabindex="-1"
+                width="1280"
+                height="720"
+              ></iframe>
+            </div>
+          </figure>
         </div>
       </section>
 
@@ -482,44 +476,23 @@
             there, or Ctrl or Cmd+click a path that a terminal printed, and it opens in a read-only viewer pane beside
             the terminal.
           </p>
-          <div class="shots-2">
-            <figure class="shot reveal">
-              <div class="frame">
-                <div class="frame__bar">
-                  <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                  <span class="frame__title">Doriterm desktop</span>
-                  <span class="frame__meta">deploy.ts</span>
-                </div>
-                <img
-                  src="./shots/files-code.webp"
-                  width="1162"
-                  height="433"
-                  loading="lazy"
-                  decoding="async"
-                  alt="A terminal with deploy.ts open read-only in a code viewer beside it, and the Files inspector listing the website folder with change marks."
-                />
-              </div>
-              <figcaption>A file picked in the Files inspector, open read-only beside its terminal.</figcaption>
-            </figure>
-            <figure class="shot shot--detail reveal">
-              <div class="frame">
-                <div class="frame__bar">
-                  <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                  <span class="frame__title">Doriterm</span>
-                  <span class="frame__meta">hero.png, spec.pdf</span>
-                </div>
-                <img
-                  src="./shots/files-image-pdf.webp"
-                  width="732"
-                  height="510"
-                  loading="lazy"
-                  decoding="async"
-                  alt="An image viewer showing hero.png and a PDF viewer showing spec.pdf, each in its own pane beside a terminal, in the light theme."
-                />
-              </div>
-              <figcaption>An image and a PDF, each in its own viewer pane.</figcaption>
-            </figure>
-          </div>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Doriterm desktop</span>
+              <span class="frame__meta">website</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1280; --h: 640; --nw: 400; --nh: 640">
+              <iframe
+                data-src="/mockup/?view=files"
+                title="Files beside a terminal: deploy.ts open read-only, then hero.png in the image viewer, drawn by the app's components"
+                tabindex="-1"
+                width="1280"
+                height="640"
+              ></iframe>
+            </div>
+          </figure>
+
           <ul class="facts facts--3 reveal">
             <li>
               <strong>Code and text</strong> The header shows the path from the space folder, a Modified chip and
@@ -547,60 +520,23 @@
             The Agents list groups them as Needs you, Done and Working, and its search narrows the list as you type.
             Open a space and each tab is drawn as a map of its panes; tap one to open it.
           </p>
-          <ul class="phones reveal">
-            <li>
-              <figure>
-                <img
-                  src="./shots/phone-agents.webp"
-                  width="780"
-                  height="1328"
-                  loading="lazy"
-                  decoding="async"
-                  alt="The Doriterm phone Agents list: two agents under Needs you, then Done and Working, with a search field and filter pills."
-                />
-                <figcaption>The Agents list, with Needs you above Done and Working.</figcaption>
-              </figure>
-            </li>
-            <li>
-              <figure>
-                <img
-                  src="./shots/phone-space.webp"
-                  width="780"
-                  height="1328"
-                  loading="lazy"
-                  decoding="async"
-                  alt="A space on the Doriterm phone app: each tab drawn as a small map of its terminal panes."
-                />
-                <figcaption>A space on the phone: each tab as a map of its panes.</figcaption>
-              </figure>
-            </li>
-            <li>
-              <figure>
-                <img
-                  src="./shots/phone-approval.webp"
-                  width="780"
-                  height="1328"
-                  loading="lazy"
-                  decoding="async"
-                  alt="A phone terminal with Claude Code's question, Do you want to proceed?, as a card of numbered options under the output and above the key bar."
-                />
-                <figcaption>The approval card under the output, above the key bar.</figcaption>
-              </figure>
-            </li>
-            <li>
-              <figure>
-                <img
-                  src="./shots/phone-keybar.webp"
-                  width="780"
-                  height="1328"
-                  loading="lazy"
-                  decoding="async"
-                  alt="Doriterm phone Settings, Keyboard: the key bar preview and the list of keys."
-                />
-                <figcaption>Settings &gt; Keyboard, where you pick the keys and their order.</figcaption>
-              </figure>
-            </li>
-          </ul>
+          <div class="phones reveal">
+            <figure>
+              <div class="app-phone">
+                <div class="live" style="--w: 390; --h: 844">
+                  <iframe
+                    data-src="/mockup/?view=phone-agents"
+                    title="The phone's Agents list, drawn by the app's components with sample data"
+                    tabindex="-1"
+                    width="390"
+                    height="844"
+                  ></iframe>
+                </div>
+              </div>
+              <figcaption>The Agents list, with Needs you above Done and Working.</figcaption>
+            </figure>
+          </div>
+
           <ul class="facts facts--3 reveal">
             <li>
               <strong>Answer under the output</strong> The card shows the agent's question, the command and its own
@@ -629,6 +565,22 @@
             app and gets one tool, doriterm, which runs any Doriterm command. Only your own devices can approve its
             first connection.
           </p>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Claude Code, laptop</span>
+              <span class="frame__meta">MCP</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1280; --h: 640; --nw: 400; --nh: 860">
+              <iframe
+                data-src="/mockup/?view=agents"
+                title="An assistant on another computer using the doriterm MCP tool, beside this computer's MCP settings, drawn by the app's components"
+                tabindex="-1"
+                width="1280"
+                height="640"
+              ></iframe>
+            </div>
+          </figure>
           <div class="agents-split">
             <ul class="facts reveal">
               <li>
@@ -691,23 +643,21 @@
             The Devices hub lists every machine this window reaches and every phone or browser paired to this computer.
             Open it from the sidebar, the command palette or the phone's Devices tab.
           </p>
-          <figure class="shot reveal">
-            <div class="frame">
-              <div class="frame__bar">
-                <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span class="frame__title">Doriterm</span>
-                <span class="frame__meta">Devices</span>
-              </div>
-              <img
-                src="./shots/devices-hub.webp"
-                width="1172"
-                height="470"
-                loading="lazy"
-                decoding="async"
-                alt="The Devices hub listing two machines, studio (this machine) and build-box, each Connected with an Open button, and an empty Paired devices section."
-              />
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Doriterm</span>
+              <span class="frame__meta">Devices</span>
             </div>
-            <figcaption>Two machines in the Devices hub, each with one Open action.</figcaption>
+            <div class="live" data-narrow style="--w: 1100; --h: 600; --nw: 400; --nh: 790">
+              <iframe
+                data-src="/mockup/?view=devices"
+                title="The Devices hub with three machines and two paired devices, drawn by the app's components with sample data"
+                tabindex="-1"
+                width="1100"
+                height="600"
+              ></iframe>
+            </div>
           </figure>
           <ul class="facts facts--3 reveal">
             <li>

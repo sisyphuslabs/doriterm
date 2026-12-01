@@ -3,7 +3,7 @@ import { Globe, Smartphone } from "lucide-react";
 import { useState } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import type { usePairedDevices } from "../settings/use-paired-devices.tsx";
-import { DEVICE_STATE_LABEL, type deviceRows, type DeviceRow, type DeviceStateName } from "./devices-model.ts";
+import { DEVICE_STATE_LABEL, DEVICE_STATE_TONE, type deviceRows, type DeviceRow } from "./devices-model.ts";
 import { CHIP, Row, Section } from "./hub-rows.tsx";
 
 /** The device a dialog shows; kept after it closes so the closing frames still name it. */
@@ -11,12 +11,6 @@ interface Shown {
   readonly row: DeviceRow;
   readonly device: DesktopPairedDevice | null;
 }
-
-const DEVICE_TONE: Readonly<Record<DeviceStateName, "done" | "neutral">> = {
-  online: "done",
-  idle: "neutral",
-  paired: "neutral",
-};
 
 export function PairedSection({
   paired,
@@ -55,7 +49,7 @@ export function PairedSection({
                 subline={device.subline}
                 detail={device.detail}
                 chip={
-                  <Badge tone={DEVICE_TONE[device.state]} className={CHIP}>
+                  <Badge tone={DEVICE_STATE_TONE[device.state]} className={CHIP}>
                     {DEVICE_STATE_LABEL[device.state]}
                   </Badge>
                 }

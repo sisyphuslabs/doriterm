@@ -39,6 +39,14 @@ export const STATE_LABEL: Readonly<Record<MachineStateName, string>> = {
   unreachable: "Unreachable",
 };
 
+/** The badge tone for each state: connected reads done, connecting working, a login blocked, unreachable quiet. */
+export const STATE_TONE: Readonly<Record<MachineStateName, "done" | "working" | "blocked" | "neutral">> = {
+  connected: "done",
+  connecting: "working",
+  needs_login: "blocked",
+  unreachable: "neutral",
+};
+
 /** The one action a machine row offers, by its state. */
 export type MachineAction = "open" | "wait" | "sign-in" | "retry";
 
@@ -185,6 +193,13 @@ export const DEVICE_STATE_LABEL: Readonly<Record<DeviceStateName, string>> = {
   online: "Online",
   idle: "Idle",
   paired: "Paired",
+};
+
+/** A device on now reads done; idle and paired stay quiet. */
+export const DEVICE_STATE_TONE: Readonly<Record<DeviceStateName, "done" | "neutral">> = {
+  online: "done",
+  idle: "neutral",
+  paired: "neutral",
 };
 
 const ACCESS_LABEL = { control: "Can type into lanes", read: "Read only" } as const;

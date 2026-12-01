@@ -1,4 +1,5 @@
-import { cn } from "@doriface/ui";
+import { Button, cn } from "@doriface/ui";
+import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** hc's state as the mockup draws it: a 24 px pill, its word in body text. */
@@ -68,5 +69,34 @@ export function Row({
       <span className="hidden @xl/hub:block">{chip}</span>
       <span className="flex justify-end @xl/hub:[&>button]:w-full">{action}</span>
     </li>
+  );
+}
+
+/** The hub's title, what it lists, and its two actions: pair a phone, add a machine (mockup 04). */
+export function HubHeader({
+  heading,
+  onPair,
+  onAdd,
+}: {
+  readonly heading: boolean;
+  readonly onPair: () => void;
+  readonly onAdd: () => void;
+}) {
+  return (
+    <header className="flex flex-col gap-4 @xl/hub:flex-row @xl/hub:items-end @xl/hub:justify-between">
+      <div className="flex min-w-0 flex-col gap-1">
+        {heading ? <h1 className="text-2xl font-semibold text-foreground">Devices</h1> : null}
+        <p className="text-prose text-muted-foreground [text-wrap:pretty]">
+          Machines whose terminals this window can show, and phones paired to it.
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-2">
+        <Button onClick={onPair}>Pair a phone</Button>
+        <Button variant="primary" onClick={onAdd}>
+          <Plus aria-hidden />
+          Add machine
+        </Button>
+      </div>
+    </header>
   );
 }

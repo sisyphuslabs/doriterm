@@ -95,6 +95,7 @@ function postMotion(frame) {
 }
 
 function setupLive() {
+  const phone = matchMedia("(max-width: 639px)");
   const resize = new ResizeObserver((entries) => {
     for (const entry of entries) {
       const box = entry.target;
@@ -109,7 +110,9 @@ function setupLive() {
       for (const entry of entries) {
         if (!entry.isIntersecting || entry.target.offsetParent === null) continue;
         const frame = entry.target.querySelector("iframe");
-        frame.src = frame.dataset.src;
+        // features.css gives a [data-narrow] box its phone size; the scene inside then stacks its panes to match.
+        const narrow = "narrow" in entry.target.dataset && phone.matches;
+        frame.src = narrow ? `${frame.dataset.src}&narrow` : frame.dataset.src;
         load.unobserve(entry.target);
       }
     },

@@ -6,6 +6,11 @@
 @source "./";
 @source "../../../web/src/viewer";
 @source "../../../web/src/files/file-tree-view.tsx";
+@source "../../../web/src/browser/browser-bar.tsx";
+@source "../../../web/src/devices/hub-rows.tsx";
+@source "../../../web/src/settings/mcp-section.tsx";
+@source "../../../web/src/settings/settings-layout.tsx";
+@source "../../../web/src/workspace/phone-agent-sections.tsx";
 
 /* The landing sets every font in Timeless; the app mockups follow, with JetBrains Mono kept inside terminal panes. */
 @font-face {
