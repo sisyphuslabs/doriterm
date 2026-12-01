@@ -63,13 +63,12 @@ const banner = (prompt: ApprovalPrompt, state: ApprovalBannerState) => (
   <ApprovalBanner
     prompt={prompt}
     state={state}
-    cwd="~/api-server"
     onOpenFile={() => undefined}
     canOpenFile={(path) => !path.startsWith("~")}
   />
 );
 
-/** #192, #669: the card pinned over the terminal, for every prompt shape and in every state. */
+/** #192, #669, #3184: the card laid out under the terminal's output, for every prompt shape and in every state. */
 export function ApprovalScreen() {
   return (
     <main className="min-h-dvh bg-background">

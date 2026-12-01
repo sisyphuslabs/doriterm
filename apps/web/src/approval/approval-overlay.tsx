@@ -8,15 +8,14 @@ import { WAITING_ANNOUNCEMENT, waitsOnKeys } from "./waiting-keys.ts";
 import { WaitingKeysStrip } from "./waiting-keys-strip.tsx";
 
 /**
- * Floating at the top of the pane (desktop and tablet), or laid out under the output, between the terminal and the
- * phone's key bar (Notion mockup P4, #3113, #3165), where the pane keeps the grid's size so neither one resizes the pty.
+ * Laid out under the output on every layout, over a phone's key bar and inside a desktop or iPad pane (Notion mockup P4,
+ * #3113, #3165, #3184), where the pane keeps the grid's size so neither one resizes the pty.
  */
-const OVER = "pointer-events-none absolute inset-x-2 top-2 z-10 flex max-h-[calc(100%-1rem)] flex-col items-center";
 const BELOW = "pointer-events-none relative z-10 flex min-h-0 flex-col items-center px-2 pb-2";
 
 /**
- * The card shown with a terminal while its agent waits on a person; the terminal stays usable. With `output` (a phone)
- * the strip and the card go under the output, handed to the terminal view `output` draws; without it they float. Its
+ * The card shown with a terminal while its agent waits on a person; the terminal stays usable. The strip and the card go
+ * under the output, handed to the terminal view `output` draws, so they never cover a line of it. Its
  * polite live region is mounted, empty, for as long as the terminal is shown, and the text is written into it after each
  * change, so screen readers announce the prompt appearing and every state after it, or the keys strip appearing where
  * no card is.
@@ -28,7 +27,7 @@ export function ApprovalOverlay({
 }: {
   connection: HcConnection;
   terminal: Session;
-  output?: (below: ReactNode) => ReactNode;
+  output: (below: ReactNode) => ReactNode;
 }) {
   const { approval, card } = useApproval(connection, terminal);
   const keys = waitsOnKeys(terminal, card);
@@ -41,21 +40,19 @@ export function ApprovalOverlay({
   const [announced, setAnnounced] = useState("");
   const [file, setFile] = useState<string | undefined>(undefined);
   useEffect(() => setAnnounced(said), [said]);
-  const placed = output === undefined ? OVER : BELOW;
   const answer =
     !keys && approval === undefined ? null : (
       <>
         {keys ? (
-          <div className={placed}>
+          <div className={BELOW}>
             <WaitingKeysStrip connection={connection} address={terminal.address} />
           </div>
         ) : null}
         {approval === undefined ? null : (
-          <div data-approval={terminal.address} className={placed}>
+          <div data-approval={terminal.address} className={BELOW}>
             <ApprovalBanner
               prompt={approval.mark.prompt}
               state={approval.state}
-              cwd={approval.mark.cwd}
               onAnswer={approval.answer}
               onDismiss={approval.dismiss}
               onOpenFile={setFile}
@@ -71,7 +68,7 @@ export function ApprovalOverlay({
       <p data-approval-live={terminal.address} aria-live="polite" aria-atomic="true" className="sr-only">
         {announced}
       </p>
-      {output === undefined ? answer : output(answer)}
+      {output(answer)}
       {approval === undefined || file === undefined ? null : (
         <FileView
           connection={connection}
