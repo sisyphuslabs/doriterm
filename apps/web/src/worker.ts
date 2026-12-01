@@ -31,13 +31,48 @@ const MARK_ATTRIBUTES = `Path=${STORAGE_MARK_PATH}; Secure; HttpOnly; SameSite=S
 /** 400 days, the longest a browser keeps a cookie; every launch of a paired device sets it again. */
 const MARK_MAX_AGE = 400 * 24 * 60 * 60;
 
+const CONTAINERS = ["app", "tab"] as const;
+const KEEPING = ["kept", "best-effort", "unsupported", "unknown"] as const;
+type Mark = { readonly container: (typeof CONTAINERS)[number]; readonly kept: (typeof KEEPING)[number] };
+
+const oneOf = <T extends string>(choices: readonly T[], value: unknown): T | undefined =>
+  choices.find((choice) => choice === value);
+
+function parseMark(container: unknown, kept: unknown): Mark | undefined {
+  const c = oneOf(CONTAINERS, container);
+  const k = oneOf(KEEPING, kept);
+  return c === undefined || k === undefined ? undefined : { container: c, kept: k };
+}
+
+/** `1` is the mark #3116 wrote before it named a container; it still says paired, with nothing known about it. */
+function readCookie(header: string | null): { readonly paired: boolean; readonly mark: Mark | null } {
+  const prefix = `${STORAGE_MARK_COOKIE}=`;
+  const value = (header ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix))
+    ?.slice(prefix.length);
+  if (value === "1") return { paired: true, mark: null };
+  const [container, kept, ...rest] = (value ?? "").split(".");
+  const mark = rest.length === 0 ? parseMark(container, kept) : undefined;
+  return mark === undefined ? { paired: false, mark: null } : { paired: true, mark };
+}
+
+async function bodyMark(request: Request): Promise<Mark | undefined> {
+  const body: unknown = await request.json().catch(() => undefined);
+  if (typeof body !== "object" || body === null) return undefined;
+  return parseMark(Reflect.get(body, "container"), Reflect.get(body, "kept"));
+}
+
 /**
- * The marker a paired device leaves (#3114, #2759). iOS clears a Home Screen app's
- * script-writable storage (IndexedDB, localStorage, the service worker) and with it the device key, but not an HttpOnly
- * cookie the server set. A launch that finds no identity reads the marker, and when it is there the app says the
- * storage was cleared instead of greeting a new device. It holds no identifier: one value, the same for every device.
+ * The marker a paired device leaves (#3114, #2759). iOS clears script-writable storage (IndexedDB, localStorage, the
+ * service worker) and with it the device key, but not an HttpOnly cookie the server set. A launch that finds no identity
+ * reads the marker. It holds no identifier, only which kind of container was paired (a Home Screen app or a Safari tab)
+ * and whether the browser had agreed to keep its storage: iOS copies Safari's cookies into an app added to the Home
+ * Screen, so a mark from the tab must not read as this app's storage being cleared, and the answer is the evidence of
+ * which container iOS cleared (#3159).
  */
-function storageMark(request: Request): Response {
+async function storageMark(request: Request): Promise<Response> {
   const headers = new Headers({ "Cache-Control": "no-store" });
   const origin = request.headers.get("Origin");
   if ((request.method === "POST" || request.method === "DELETE") && origin !== new URL(request.url).origin) {
@@ -45,13 +80,18 @@ function storageMark(request: Request): Response {
   }
   switch (request.method) {
     case "GET": {
-      const cookies = (request.headers.get("Cookie") ?? "").split(";").map((part) => part.trim());
+      const { paired, mark } = readCookie(request.headers.get("Cookie"));
       headers.set("Content-Type", "application/json");
-      return new Response(JSON.stringify({ paired: cookies.includes(`${STORAGE_MARK_COOKIE}=1`) }), { headers });
+      const body = { paired, container: mark?.container ?? null, kept: mark?.kept ?? null };
+      return new Response(JSON.stringify(body), { headers });
     }
-    case "POST":
-      headers.set("Set-Cookie", `${STORAGE_MARK_COOKIE}=1; Max-Age=${MARK_MAX_AGE}; ${MARK_ATTRIBUTES}`);
+    case "POST": {
+      const mark = await bodyMark(request);
+      if (mark === undefined) return new Response(null, { status: 400, headers });
+      const value = `${mark.container}.${mark.kept}`;
+      headers.set("Set-Cookie", `${STORAGE_MARK_COOKIE}=${value}; Max-Age=${MARK_MAX_AGE}; ${MARK_ATTRIBUTES}`);
       return new Response(null, { status: 204, headers });
+    }
     case "DELETE":
       headers.set("Set-Cookie", `${STORAGE_MARK_COOKIE}=; Max-Age=0; ${MARK_ATTRIBUTES}`);
       return new Response(null, { status: 204, headers });
@@ -65,7 +105,7 @@ export default {
   fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === HEALTH_PATH) return Promise.resolve(health(request.method));
-    if (path === STORAGE_MARK_PATH) return Promise.resolve(storageMark(request));
+    if (path === STORAGE_MARK_PATH) return storageMark(request);
     return env.ASSETS.fetch(request);
   },
 };

@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
-import { STORAGE_MARK_PATH, markWhenOpen, readStorageMark, storageClearedStore } from "./storage-mark.ts";
+import { KeepingStore, type StorageKeeping } from "./keep-storage.ts";
+import { STORAGE_MARK_PATH, markWhenOpen, readStorageMark, storageMarkStore } from "./storage-mark.ts";
 
-type Call = { readonly url: string; readonly method: string };
+type Call = { readonly url: string; readonly method: string; readonly body: unknown };
 
 function fetcher(answer: () => Response) {
   const calls: Call[] = [];
   const fetch = (url: string, init?: RequestInit): Promise<Response> => {
-    calls.push({ url, method: init?.method ?? "GET" });
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    calls.push({ url, method: init?.method ?? "GET", body });
     return Promise.resolve(answer());
   };
   return { calls, fetch };
@@ -32,42 +34,69 @@ function openingStore(initial: string) {
 }
 
 test.each([
-  { body: { paired: true }, status: 200, cleared: true },
-  { body: { paired: false }, status: 200, cleared: false },
-  { body: { paired: "yes" }, status: 200, cleared: false },
-  { body: {}, status: 404, cleared: false },
-])("an empty launch reads the mark $body ($status) as cleared=$cleared", async ({ body, status, cleared }) => {
-  storageClearedStore.set(false);
-  const f = fetcher(() => Response.json(body, { status }));
-  expect(await readStorageMark(f.fetch)).toBe(cleared);
-  expect(storageClearedStore.value).toBe(cleared);
-  expect(f.calls).toEqual([{ url: STORAGE_MARK_PATH, method: "GET" }]);
+  {
+    here: "app",
+    body: { paired: true, container: "app", kept: "kept" },
+    mark: { kind: "cleared", container: "app", kept: "kept" },
+  },
+  {
+    here: "tab",
+    body: { paired: true, container: "tab", kept: "best-effort" },
+    mark: { kind: "cleared", container: "tab", kept: "best-effort" },
+  },
+  {
+    here: "app",
+    body: { paired: true, container: null, kept: null },
+    mark: { kind: "cleared", container: null, kept: null },
+  },
+  // iOS copies Safari's cookies into an app added to the Home Screen (17.2+): the tab was paired, this app never was.
+  { here: "app", body: { paired: true, container: "tab", kept: "kept" }, mark: { kind: "sibling", from: "tab" } },
+  { here: "tab", body: { paired: true, container: "app", kept: "kept" }, mark: { kind: "sibling", from: "app" } },
+  { here: "app", body: { paired: false, container: null, kept: null }, mark: { kind: "new" } },
+  { here: "app", body: { paired: true, container: "x", kept: "kept" }, mark: { kind: "new" } },
+  { here: "app", body: { paired: "yes" }, mark: { kind: "new" } },
+] as const)("an empty $here launch reads $body as $mark", async ({ here, body, mark }) => {
+  storageMarkStore.set({ kind: "new" });
+  const f = fetcher(() => Response.json(body));
+  expect(await readStorageMark(here, f.fetch)).toEqual(mark);
+  expect(storageMarkStore.value).toEqual(mark);
+  expect(f.calls).toEqual([{ url: STORAGE_MARK_PATH, method: "GET", body: undefined }]);
 });
 
-test("a mark that cannot be read is no notice, never a failed launch", async () => {
-  storageClearedStore.set(false);
-  expect(await readStorageMark(() => Promise.reject(new TypeError("offline")))).toBe(false);
-  expect(storageClearedStore.value).toBe(false);
+test("a mark that cannot be read is a new device, never a failed launch", async () => {
+  storageMarkStore.set({ kind: "cleared", container: "app", kept: null });
+  expect(await readStorageMark("app", () => Promise.reject(new TypeError("offline")))).toEqual({ kind: "new" });
+  expect(await readStorageMark("app", () => Promise.resolve(new Response(null, { status: 404 })))).toEqual({
+    kind: "new",
+  });
 });
 
-test("the device is marked once, when its first connection opens", async () => {
+test("the device is marked when its first connection opens, with its container and the keep answer so far", async () => {
   const f = fetcher(() => new Response(null, { status: 204 }));
   const s = openingStore("unconfigured");
-  markWhenOpen(s.store, f.fetch);
+  const keeping = new KeepingStore();
+  markWhenOpen(s.store, { container: "app", keeping }, f.fetch);
   await s.emit("connecting");
   expect(f.calls).toEqual([]);
   await s.emit("open");
   await s.emit("reconnecting");
   await s.emit("open");
-  expect(f.calls).toEqual([{ url: STORAGE_MARK_PATH, method: "POST" }]);
+  expect(f.calls).toEqual([{ url: STORAGE_MARK_PATH, method: "POST", body: { container: "app", kept: "unknown" } }]);
   expect(s.listeners.size).toBe(0);
 });
 
-test("a device already open at launch is marked at once", async () => {
+test("each new keep answer after the mark is written again, so the wipe-proof mark says what the browser promised", async () => {
   const f = fetcher(() => new Response(null, { status: 204 }));
   const s = openingStore("open");
-  markWhenOpen(s.store, f.fetch);
+  const keeping = new KeepingStore();
+  keeping.set("best-effort");
+  markWhenOpen(s.store, { container: "tab", keeping }, f.fetch);
   await Promise.resolve();
-  expect(f.calls).toEqual([{ url: STORAGE_MARK_PATH, method: "POST" }]);
+  const answers: StorageKeeping[] = ["best-effort", "kept", "kept"];
+  for (const answer of answers) keeping.set(answer);
+  expect(f.calls.map((call) => call.body)).toEqual([
+    { container: "tab", kept: "best-effort" },
+    { container: "tab", kept: "kept" },
+  ]);
   expect(s.listeners.size).toBe(0);
 });

@@ -5,7 +5,7 @@ export type StorageKeeping = "kept" | "best-effort" | "unsupported";
 type StorageManagerLike = Pick<StorageManager, "persisted" | "persist">;
 
 /** The browser's last answer about keeping this origin's storage; null until the app has asked once. */
-class KeepingStore {
+export class KeepingStore {
   #value: StorageKeeping | null = null;
   #listeners = new Set<() => void>();
   get value(): StorageKeeping | null {

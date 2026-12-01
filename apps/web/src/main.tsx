@@ -36,7 +36,7 @@ import { reportMenuKeys } from "./keys/menu-keys.ts";
 import { router } from "./router.tsx";
 import { guardedSessionStorage } from "./storage/guarded.ts";
 import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
-import { markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
+import { currentContainer, markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
 import { stepTerminalFont, takesTextSizeKey } from "./workspace/use-app-actions.ts";
@@ -106,7 +106,9 @@ if (desktop === null) {
     })
     // A browser or Home Screen app that holds no identity asks whether it was paired before, so Join a mesh can say its
     // storage was cleared; the answer arrives before the route draws, so the notice never pops in after (#3114).
-    .then(() => (!native && connectionStore.state.phase === "unconfigured" ? readStorageMark() : false))
+    .then(() =>
+      !native && connectionStore.state.phase === "unconfigured" ? readStorageMark(currentContainer()) : null,
+    )
     .finally(() => bootState.settle());
   if (!native) markWhenOpen(connectionStore);
 } else {
