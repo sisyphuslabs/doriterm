@@ -24,7 +24,8 @@ for (const size of [
   /**
    * A phone terminal keeps every row while its host's link is down and once it is back (#2853): what the page says
    * about the link is said in the header's second line, at its height, never in a line of its own and never over the
-   * terminal (#2464). Past the host's grace, with the redial refused, that line names why with Try again.
+   * terminal (#2464). Past the host's grace, with the redial refused, that line names why, with nothing to press: the
+   * page redials by itself (#2033).
    */
   test(`at ${size.width}x${size.height} a link down past the grace, then back, never takes a row from the terminal`, async ({
     page,
@@ -45,26 +46,7 @@ for (const size of [
     await expect(line).toHaveAttribute("role", "status");
     // The words fit the line whole: none of them is cut behind an ellipsis.
     expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    // Try again's 44 pt target lies inside the header: at its top and bottom edges the tap reaches the button, not the
-    // terminal pane under the header.
-    const target = await line.locator("[data-terminal-line-action]").evaluate((button) => {
-      const after = getComputedStyle(button, "::after");
-      const box = button.getBoundingClientRect();
-      const top = box.top - Number.parseFloat(after.top) * -1;
-      const bottom = box.bottom + Number.parseFloat(after.bottom) * -1;
-      const x = box.left + box.width / 2;
-      const headerBox = button.closest("header")?.getBoundingClientRect();
-      const hits = [top + 1, bottom - 1].map((y) => document.elementFromPoint(x, y) === button);
-      return {
-        height: bottom - top,
-        hits,
-        inside: headerBox !== undefined && top >= headerBox.top && bottom <= headerBox.bottom,
-      };
-    });
-    expect(target).toEqual({ height: expect.any(Number), hits: [true, true], inside: true });
-    // 44 pt, read from fractional layout: rounding can leave a 44 px target at 43.99997; a short one misses by a pixel or more.
-    expect(target.height).toBeGreaterThanOrEqual(44 - 0.01);
-    await expect(line.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(line.locator("[data-terminal-line-action]")).toHaveCount(0);
     // The line is in the header, above the terminal: nothing is drawn over the terminal's rows.
     const lineBox = await line.boundingBox();
     const termBox = await terminal.boundingBox();
@@ -88,7 +70,7 @@ for (const size of [
 
 /**
  * A sub-second blip says nothing (#2853): the page redials at 250, 500 and 1000 ms and says a lost link only once it has
- * lasted 1.5 s, so a link back within 0.8 s is found before any notice is due, during the drop or after it. On this
+ * lasted 10 s, so a link back within 0.8 s is found long before any notice is due, during the drop or after it. On this
  * harness's loopback link a drop is a full reattach, whose note that output may be missing is a fact, not a notice about
  * the link; the relay resumes the session instead and never shows it.
  */
@@ -154,8 +136,8 @@ test("a 0.8 s blip on a phone terminal shows no notice at any frame, during or a
   expect(await page.evaluate(() => Reflect.get(window, "__linkLines") as string[])).toEqual([]);
 });
 
-/** The header line's words open a sheet with the whole explanation and the line's one action (#2904). */
-test("the reason in the phone header opens a sheet with the whole explanation and Try again", async ({ page }) => {
+/** The header line's words open a sheet with the whole explanation, and nothing to press but Done (#2904, #2033). */
+test("the reason in the phone header opens a sheet with the whole explanation and no Try again", async ({ page }) => {
   test.slow();
   const link = await routeHcSocket(page);
   await openPhoneTerminal(page);
@@ -165,7 +147,7 @@ test("the reason in the phone header opens a sheet with the whole explanation an
   await line.getByRole("button", { name: /details$/ }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet.locator("[data-terminal-line-detail]")).not.toBeEmpty();
-  await expect(sheet.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Try again" })).toHaveCount(0);
   await sheet.getByRole("button", { name: "Done" }).click();
   await expect(sheet).toHaveCount(0);
   link.restore();

@@ -30,9 +30,10 @@ test("a host that cannot be reached leaves the sidebar without a raw error besid
   await expect(page.getByText("Could not list the machines")).toHaveCount(0);
 });
 
-// #698: a layout write still in flight when the link drops (a new tab's, slow under load) is not saved, and the page says
-// so in plain words: neither the write's cause nor the re-read that meets the closed link reaches the screen raw.
-test("a layout write the drop cuts off says it was not saved, without the raw cause", async ({ page }) => {
+// #698, #2033: a layout write still in flight when the link drops (a new tab's, slow under load) is made again once the
+// link is back, so nothing asks the person to redo it, and neither the write's cause nor the re-read that meets the
+// closed link reaches the screen.
+test("a layout write the drop cuts off is made again after the reconnect, and nothing is said", async ({ page }) => {
   const link = await routeHcSocket(page);
   await page.goto("/");
   const first = await openNewTerminal(page);
@@ -44,7 +45,8 @@ test("a layout write the drop cuts off says it was not saved, without the raw ca
     .toBe(true);
   const before = link.sent().length;
   link.hold("doc.set");
-  await openNewTerminal(page);
+  const second = await openNewTerminal(page);
+  const added = await second.getAttribute("data-terminal");
   await expect
     .poll(() =>
       link
@@ -56,10 +58,13 @@ test("a layout write the drop cuts off says it was not saved, without the raw ca
 
   await link.drop(true);
   await expect(page.getByRole("contentinfo").getByText(/Reconnecting/)).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("The layout was not saved")).toBeVisible();
-  await expect(page.getByText(/Reconnecting to .+; make the change again once it is back\./)).toBeVisible();
+  await expect(page.getByText("The layout was not saved")).toHaveCount(0);
   await expect(page.getByText("connection is closed")).toHaveCount(0);
 
   link.restore();
   await expect(page.getByRole("contentinfo").getByText(/Reconnecting/)).toHaveCount(0, { timeout: 30_000 });
+  await expect
+    .poll(() => JSON.stringify(getCoreDoc(LAYOUT_DOC)).includes(`"terminal":"${String(added)}"`), { timeout: 30_000 })
+    .toBe(true);
+  await expect(page.getByText("The layout was not saved")).toHaveCount(0);
 });
