@@ -1,6 +1,6 @@
 import { MESH_STATUS_DOC } from "@doriface/protocol";
 import { Button, Dialog } from "@doriface/ui";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useConnection } from "../connection/store.ts";
 import { rosterFor } from "../roster/roster.ts";
 import { desktopDevices, type DesktopDevicesAnswer } from "../desktop/device-bridge.ts";
@@ -31,14 +31,17 @@ export function usePairedDevices(): PairedDevices {
   const [paired, setPaired] = useState<DesktopDevicesAnswer | null>(null);
   const [revoking, setRevoking] = useState<DesktopPairedDevice | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // Every list and revoke takes a number; an answer is shown only if nothing asked after it, so a list that started
+  // before a revoke never puts the revoked device back.
+  const asked = useRef(0);
   useEffect(() => {
     if (devices === null) return;
     let live = true;
-    let asked = 0;
     const list = (): void => {
-      asked += 1;
-      const mine = asked;
-      const shown = (answer: DesktopDevicesAnswer): void => (live && mine === asked ? setPaired(answer) : undefined);
+      asked.current += 1;
+      const mine = asked.current;
+      const shown = (answer: DesktopDevicesAnswer): void =>
+        live && mine === asked.current ? setPaired(answer) : undefined;
       devices
         .list()
         .then(shown, (error: unknown) =>
@@ -60,6 +63,7 @@ export function usePairedDevices(): PairedDevices {
   const revoke = async (device: DesktopPairedDevice): Promise<void> => {
     setRevoking(null);
     if (devices === null) return;
+    asked.current += 1;
     try {
       const answer = await devices.revoke(device.id);
       if (answer.state === "unavailable") return setNote(answer.reason);
