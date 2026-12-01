@@ -5,7 +5,7 @@ import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 import { AWAY, countDeepCopies, deepCopies, layerTaking } from "./push-layers.ts";
 
 // Back on a touch phone pops the history at once and slides the terminal screen itself off over the list (#2787): the
-// real screen, inert while it leaves, not a copy of it (#3090), and nothing is left behind.
+// real screen, out of reach while it leaves, not a copy of it (#3090), and nothing is left behind.
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
@@ -21,7 +21,7 @@ test("Back slides the terminal screen itself off over the list, copies nothing, 
   await page.getByRole("button", { name: "Back to agents" }).click();
   // The list is there at once, under the leaving screen.
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();
-  expect(await leaving()).toEqual({ inert: true, slide: MOTION.back.duration, shade: 0, terminals: 1 });
+  expect(await leaving()).toEqual({ outOfReach: true, slide: MOTION.back.duration, shade: 0, terminals: 1 });
   await expect(page.locator(AWAY)).toHaveCount(0);
   expect(await deepCopies(page)).toBe(copiesBefore);
 });
