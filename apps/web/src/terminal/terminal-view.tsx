@@ -363,7 +363,7 @@ export function TerminalView(props: TerminalViewProps) {
         />
       </div>
       {answer.held ? (
-        <div ref={answer.ref} className="flex max-h-[50%] min-h-0 flex-none flex-col">
+        <div ref={answer.ref} className="flex max-h-[70%] min-h-0 flex-none flex-col">
           {below}
         </div>
       ) : null}

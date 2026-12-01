@@ -1,6 +1,7 @@
 import { Check, CircleSlash, FileText, Send } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { cn } from "../lib/cn.ts";
+import { Badge } from "./badge.tsx";
 import { Button } from "./button.tsx";
 import { fieldLabelClass, Input } from "./input.tsx";
 import { Kbd } from "./kbd.tsx";
@@ -69,8 +70,6 @@ export type ApprovalBannerState =
 export interface ApprovalBannerProps {
   readonly prompt: ApprovalPrompt;
   readonly state: ApprovalBannerState;
-  /** The directory the agent works in. */
-  readonly cwd?: string;
   readonly onAnswer?: (choice: ApprovalChoice) => void;
   readonly onDismiss?: () => void;
   /** Opens a file the dialog names; files it cannot open are shown without a button. */
@@ -200,7 +199,6 @@ function Answers({
 
   const boxes = prompt.options.filter((option) => option.checked !== undefined);
   const rows = prompt.options.filter((option) => option.checked === undefined);
-  const firstAllow = boxes.length > 0 ? undefined : rows.find((option) => !option.declines && !option.typed)?.id;
   return (
     <div className="flex flex-col gap-1.5">
       {boxes.length === 0 ? null : (
@@ -243,63 +241,70 @@ function Answers({
           </Button>
         </fieldset>
       )}
-      {rows.map((option) =>
-        option.typed && typing === option.id ? (
-          <form
-            key={option.id}
-            className="flex flex-wrap gap-x-2 gap-y-1"
-            onSubmit={(event) => submitText(event, option)}
-          >
-            {/* The row's words stay readable while the answer is typed; the placeholder alone went with the first key (#1580). */}
-            <label htmlFor={typedId} className={cn("basis-full", fieldLabelClass)}>
-              {option.label}
-            </label>
-            <Input
-              id={typedId}
-              autoFocus
-              value={text}
-              disabled={busy}
-              onChange={(event) => setText(event.target.value)}
-              className="h-(--control-sm) min-w-0 flex-1 basis-0 text-sm"
-            />
-            <Button type="submit" variant="primary" size="sm" loading={pressing(option)} disabled={busy}>
-              <Send aria-hidden />
-              Send
+      <div className="flex flex-col divide-y divide-border overflow-hidden rounded-md border border-border">
+        {rows.map((option) =>
+          option.typed && typing === option.id ? (
+            <form
+              key={option.id}
+              className="flex flex-wrap gap-x-2 gap-y-1 px-2.5 py-1.5"
+              onSubmit={(event) => submitText(event, option)}
+            >
+              {/* The row's words stay readable while the answer is typed; the placeholder alone went with the first key (#1580). */}
+              <label htmlFor={typedId} className={cn("basis-full", fieldLabelClass)}>
+                {option.label}
+              </label>
+              <Input
+                id={typedId}
+                autoFocus
+                value={text}
+                disabled={busy}
+                onChange={(event) => setText(event.target.value)}
+                className="h-(--control-sm) min-w-0 flex-1 basis-0 text-sm"
+              />
+              <Button type="submit" variant="primary" size="sm" loading={pressing(option)} disabled={busy}>
+                <Send aria-hidden />
+                Send
+              </Button>
+            </form>
+          ) : (
+            <Button
+              key={option.id}
+              data-option={option.id}
+              variant="ghost"
+              size="sm"
+              loading={pressing(option)}
+              disabled={busy && !pressing(option)}
+              onClick={() => (option.typed ? setTyping(option.id) : onAnswer?.({ kind: "option", option: option.id }))}
+              className="h-auto min-h-(--control-sm) justify-start gap-2.5 rounded-none py-1.5 text-left font-normal whitespace-normal coarse:py-2.5"
+            >
+              <span
+                data-option-number
+                className="inline-flex size-5 shrink-0 items-center justify-center rounded-xs bg-raised font-mono text-2xs text-muted-foreground"
+              >
+                {option.id}
+              </span>
+              <span className="min-w-0 flex-1 text-foreground">
+                {option.label}
+                {option.detail === undefined ? null : (
+                  <span className="block text-xs font-normal opacity-75">{option.detail}</span>
+                )}
+              </span>
             </Button>
-          </form>
-        ) : (
-          <Button
-            key={option.id}
-            data-option={option.id}
-            variant={option.id === firstAllow ? "primary" : option.declines ? "ghost" : "secondary"}
-            size="sm"
-            loading={pressing(option)}
-            disabled={busy && !pressing(option)}
-            onClick={() => (option.typed ? setTyping(option.id) : onAnswer?.({ kind: "option", option: option.id }))}
-            className="h-auto min-h-(--control-sm) justify-start py-1 text-left whitespace-normal"
-          >
-            {option.keys[0] === undefined ? null : <Kbd keys={[option.keys[0]]} className={chip} />}
-            <span className="min-w-0 flex-1">
-              {option.label}
-              {option.detail === undefined ? null : (
-                <span className="block text-xs font-normal opacity-75">{option.detail}</span>
-              )}
-            </span>
-          </Button>
-        ),
-      )}
+          ),
+        )}
+      </div>
     </div>
   );
 }
 
 /**
- * Pinned over a terminal while its agent waits on a person: every row of its own dialog, in its own words, with what
- * it said above the dialog. The terminal below stays the source of truth.
+ * Laid out under a terminal while its agent waits on a person, as mockup P4 draws it (#3184): a Needs you badge, the
+ * agent's question, the command, and every row of its own dialog numbered, in its own words. What the agent said above
+ * the dialog stays in the output above the card, which the card never covers; the terminal stays the source of truth.
  */
 export function ApprovalBanner({
   prompt,
   state,
-  cwd,
   onAnswer,
   onDismiss,
   onOpenFile,
@@ -367,33 +372,38 @@ export function ApprovalBanner({
     );
 
   const sending = state.kind === "sending" ? state.choice : undefined;
-  const asked = prompt.kind === "permission" ? undefined : prompt.question;
+  const title = prompt.question === "" ? `${prompt.agent} ${prompt.asks}` : prompt.question;
   return (
-    <section aria-label={`${prompt.agent} ${prompt.asks}`} className={cn(frame, "overflow-y-auto", className)}>
-      <div className="flex items-center gap-2.5">
-        <StatusIndicator status="blocked" />
-        <p className="min-w-0 flex-1 truncate text-muted-foreground">
-          <span className="font-semibold text-foreground">{prompt.agent}</span> {prompt.asks}
+    <section
+      aria-label={`${prompt.agent} ${prompt.asks}`}
+      className={cn(frame, "overflow-y-auto border-status-blocked", className)}
+    >
+      <div className="flex items-center gap-2">
+        <Badge tone="blocked">
+          <StatusIndicator status="blocked" decorative className="-ml-0.5" />
+          Needs you
+        </Badge>
+        <p className="m-0 min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          {prompt.agent} {prompt.asks}
         </p>
+        {prompt.cancel === undefined ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={sending?.kind === "cancel"}
+            disabled={sending !== undefined}
+            data-cancel
+            onClick={() => onAnswer?.({ kind: "cancel" })}
+            className="-my-1 shrink-0"
+          >
+            {prompt.cancel.label}
+            <Kbd keys={[prompt.cancel.key]} className={chip} />
+          </Button>
+        )}
       </div>
       {prompt.step === undefined ? null : <p className="m-0 text-xs text-muted-foreground">{stepText(prompt.step)}</p>}
-      {prompt.context.length === 0 ? null : (
-        <div aria-label="What the agent said" className="border-l-2 border-border pl-2.5 text-xs text-muted-foreground">
-          {prompt.context.map((line, index) => (
-            <p key={index} className="m-0 break-words">
-              {line}
-            </p>
-          ))}
-        </div>
-      )}
-      {cwd === undefined || cwd === "" ? null : (
-        <p className="m-0 truncate font-mono text-xs text-muted-foreground">in {cwd}</p>
-      )}
-      {asked === undefined ? (
-        <pre className={block}>{prompt.command}</pre>
-      ) : (
-        <p className="m-0 font-medium text-pretty text-foreground">{asked}</p>
-      )}
+      <h3 className="m-0 text-base font-semibold text-pretty text-foreground">{title}</h3>
+      {prompt.kind === "permission" ? <pre className={block}>{prompt.command}</pre> : null}
       {prompt.body === "" ? null : prompt.kind === "permission" && prompt.files.length === 0 ? (
         <p className="m-0 text-xs text-pretty text-muted-foreground">{prompt.body}</p>
       ) : (
@@ -417,20 +427,6 @@ export function ApprovalBanner({
         </div>
       )}
       <Answers key={prompt.question + prompt.body} prompt={prompt} sending={sending} onAnswer={onAnswer} />
-      {prompt.cancel === undefined ? null : (
-        <Button
-          variant="ghost"
-          size="sm"
-          loading={sending?.kind === "cancel"}
-          disabled={sending !== undefined}
-          data-cancel
-          onClick={() => onAnswer?.({ kind: "cancel" })}
-          className="self-end"
-        >
-          {prompt.cancel.label}
-          <Kbd keys={[prompt.cancel.key]} className={chip} />
-        </Button>
-      )}
       {sending === undefined ? null : (
         <p className="text-xs text-muted-foreground">
           Checking the prompt is still on screen, then answering {choiceLabel(prompt, sending)}…
