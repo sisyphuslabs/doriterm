@@ -236,6 +236,7 @@ export async function openTabSwitch(page: Page): Promise<void> {
  * what those keys send seeds it, since a fresh phone's bar no longer carries them all.
  */
 export const FULL_ROW = [
+  "compose",
   "ctrl",
   "cmd",
   "shift",
@@ -252,11 +253,11 @@ export const FULL_ROW = [
   "pipe",
   "slash",
   "dash",
-  "compose",
 ] as const;
 
-/** A fresh bar's row (mockup P8) with the input card's toggle placed at its end, for specs about the card (#3292). */
+/** A fresh bar's row (mockup P8) led by the input card's toggle, for specs about the card (#3292). */
 export const CARD_ROW = [
+  "compose",
   "esc",
   "ctrl",
   "tab",
@@ -266,7 +267,6 @@ export const CARD_ROW = [
   "paste",
   "pipe",
   "tilde",
-  "compose",
 ] as const;
 
 /** Stores this device's bar as `keys` before the app next loads, as Settings > Key bar would have saved it. */

@@ -22,11 +22,8 @@ const SCROLLED = [
   "Switch session",
   "Paste",
 ] as const;
-const fixedSlots = (page: Page) => [
-  page.getByLabel("Type into the terminal"),
-  page.getByRole("button", { name: /^Dictate into / }),
-  key(page, "Hide keyboard"),
-];
+// With the card open its mic is the card's, so the bar's pinned end is the keyboard's button alone (#3292).
+const fixedSlots = (page: Page) => [page.getByLabel("Type into the terminal"), key(page, "Hide keyboard")];
 
 for (const width of [320, 390]) {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -63,11 +60,10 @@ for (const width of [320, 390]) {
         expect(slot?.x ?? -1).toBeGreaterThanOrEqual(0);
         expect((slot?.x ?? 0) + (slot?.width ?? Infinity)).toBeLessThanOrEqual(width);
       }
-      const [field, card, keyboard] = after;
+      const [field, keyboard] = after;
       const rowBox = await box(row);
       expect((field?.y ?? 0) + (field?.height ?? 0)).toBeLessThanOrEqual((keyboard?.y ?? 0) + 1);
-      expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual(card?.x ?? 0);
-      expect((card?.x ?? 0) + (card?.width ?? 0)).toBeLessThanOrEqual((keyboard?.x ?? 0) + 1);
+      expect((rowBox?.x ?? 0) + (rowBox?.width ?? 0)).toBeLessThanOrEqual(keyboard?.x ?? 0);
       expect(keyboard?.x ?? 0).toBeGreaterThan(width - 60);
       await page.screenshot({ path: testInfo.outputPath("phone-keys-scrolled.png") });
     });

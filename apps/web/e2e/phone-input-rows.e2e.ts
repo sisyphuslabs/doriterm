@@ -51,7 +51,8 @@ for (const width of [390, 320]) {
     });
     expect(shown.length).toBeGreaterThanOrEqual(width === 390 ? 4 : 3);
     expect(shown).toContain("Control");
-    await expect(bar.getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(2);
+    // With the card open its mic is the card's, so the pinned end is the keyboard's button alone (#3292).
+    await expect(bar.getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(1);
     const screen = await terminal.boundingBox();
     if (screen === null) throw new Error("no terminal box");
     expect(screen.y + screen.height).toBeLessThanOrEqual(cardBox.y + 1);
