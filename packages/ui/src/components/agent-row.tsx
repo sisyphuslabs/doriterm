@@ -53,6 +53,11 @@ export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect"
   readonly disclosure?: boolean;
   /** Name of the immediate parent agent, announced visually hidden after the name. */
   readonly parentName?: string;
+  /**
+   * The compact row a touch tablet's sidebar draws (the design photo, #3319): this short name in a chip, the agent's
+   * name, and its age at the end ("now" under a minute); no detail. The state is spoken, and drawn by its group.
+   */
+  readonly chip?: string;
   readonly className?: string;
 }
 
@@ -71,6 +76,7 @@ export function AgentRow({
   depthCap = 3,
   disclosure = false,
   parentName,
+  chip,
   className,
   ref,
   ...props
@@ -98,6 +104,38 @@ export function AgentRow({
       cells.join(""),
     ].join("\u0000"),
   );
+  if (chip !== undefined) {
+    return (
+      <button
+        {...props}
+        ref={ref}
+        type="button"
+        aria-current={selected ? "true" : undefined}
+        onClick={() => onSelect?.(agent.id)}
+        className={cn(
+          "flex h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left text-base outline-none",
+          "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          selected && "bg-selected",
+          className,
+        )}
+      >
+        <span className="sr-only">{STATUS_LABEL[agent.status]}, </span>
+        <span
+          aria-hidden
+          className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-selected px-1 font-mono text-2xs text-muted-foreground"
+        >
+          {chip}
+        </span>
+        <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
+          {agent.name}
+        </span>
+        {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
+        <time data-numeric className="shrink-0 text-sm text-muted-foreground">
+          {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
+        </time>
+      </button>
+    );
+  }
   if (rail) {
     const label = [
       agent.name,

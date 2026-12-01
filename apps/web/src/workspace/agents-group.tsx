@@ -33,6 +33,8 @@ export interface AgentsGroupProps {
   readonly active: string | null;
   readonly onOpen: (address: string) => void;
   readonly rail?: boolean;
+  /** A touch tablet's sidebar: compact rows, by state, as the design photo draws them (#3319). */
+  readonly compact?: boolean;
   /** False where the screen's own title already says "Agents" (the phone): the group is labelled, not headed. */
   readonly heading?: boolean;
   /** The sidebar filter's query; the selected agent stays listed whatever it is. */
@@ -77,12 +79,13 @@ export function AgentsGroup({
   rail = false,
   heading = true,
   query = "",
+  compact = false,
 }: AgentsGroupProps) {
   const terminals = useShown(listed);
   const now = useNow();
   const [chosenSort] = useAgentSort();
   // The phone lists by state, which its filter pills name; the sidebar follows the chosen sort.
-  const sort: AgentSort = heading ? chosenSort : "status";
+  const sort: AgentSort = heading && !compact ? chosenSort : "status";
   const todoOf = useTodoOf();
   // The phone's cards lead with their space's avatar, in the colour the spaces list gives it (#3020).
   const { spaces } = useSpaceSelection();
@@ -177,6 +180,7 @@ export function AgentsGroup({
           foldUrgency={hidden?.urgency ?? "idle"}
           foldLead={foldLead}
           onToggleFold={onToggleFold}
+          compact={compact}
         />
       );
     });
@@ -228,7 +232,7 @@ export function AgentsGroup({
     </div>
   );
   return (
-    <SidebarSection title="Agents" {...(rail ? { className: "[&>header]:sr-only" } : { action: sortMenu })}>
+    <SidebarSection title="Agents" {...(rail || compact ? { className: "[&>header]:sr-only" } : { action: sortMenu })}>
       {list}
     </SidebarSection>
   );

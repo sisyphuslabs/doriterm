@@ -4,6 +4,7 @@ import { RAIL_PAD, SidebarSplit } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 import { SpacesGroup } from "./spaces-group.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
+import { useCoarsePointer } from "../layout/width-tier.ts";
 
 export interface AgentListsProps {
   readonly terminals: readonly Terminal[];
@@ -53,6 +54,8 @@ export function SidebarLists({
   query = "",
 }: Omit<AgentListsProps, "heading">) {
   const { terminalsLoaded, terminalsError, retryTerminals } = useMachinesContext();
+  // A touch tablet lists the agents first (the design photo, #3319).
+  const coarse = useCoarsePointer();
   // On the rail the end of a list is a row's end, so a list scrolled to its end still shows whole rows (#3001).
   const pad = rail ? RAIL_PAD : "px-2 pb-3";
   // A first answer that failed is said once, in place of the lists, not as a load that never ends (#819).
@@ -65,6 +68,7 @@ export function SidebarLists({
   return (
     <SidebarSplit
       rail={rail}
+      agentsFirst={coarse}
       spaces={
         terminalsLoaded ? (
           <div className={pad}>
@@ -77,7 +81,14 @@ export function SidebarLists({
       agents={
         terminalsLoaded ? (
           <div className={pad}>
-            <AgentsGroup terminals={terminals} active={active} onOpen={onOpen} rail={rail} query={query} />
+            <AgentsGroup
+              terminals={terminals}
+              active={active}
+              onOpen={onOpen}
+              rail={rail}
+              query={query}
+              compact={coarse}
+            />
           </div>
         ) : (
           <div aria-busy="true" className={pad} />

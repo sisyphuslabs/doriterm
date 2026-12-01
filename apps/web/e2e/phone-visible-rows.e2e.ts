@@ -58,8 +58,9 @@ for (const { name, width, height, inset } of [
       expect(Math.abs(screen.y + screen.height - bar.y)).toBeLessThanOrEqual(1);
       const row = await laidOutBox(terminal.locator(".term-row:not(.term-scrollback-row)").first());
       expect(screen.height - (await rows(page)) * row.height).toBeLessThan(row.height + 8);
-      // The header keeps one 45 px row (44 and its rule); the tabs chip is in it only on a phone on its side (#2879).
-      expect(header.height).toBe(45);
+      // The header keeps its one height, the photo's two lines (#3197); the tabs chip is in it only on a phone on its side
+      // (#2879).
+      expect(header.height).toBe(56);
       const chip = page
         .getByRole("banner")
         .locator("[data-phone-tabs]")
@@ -95,12 +96,12 @@ for (const width of [429, 430]) {
 const LONG_TAB = "a-tab-whose-name-runs-32-chars-x";
 
 /**
- * On a portrait phone the header is as it was before the tabs chip: one 45 px row, the title ending in an ellipsis
- * beside the needs-you pill (#2865) and the mic, which keeps its place at every width. The chip is not drawn; the
+ * On a portrait phone the header keeps its one height (the photo's, #3197), the title ending in an ellipsis beside the
+ * split and the mic, which keeps its place at every width; below 430 px the needs-you pill gives way (#3197). The chip is not drawn; the
  * session sheet's Tabs row opens the same switch sheet (#2879).
  */
 for (const width of [390, 320]) {
-  test(`at ${width}, a long tab name beside the needs-you pill keeps the header one 45 px row, and the tabs switch is a tap away`, async ({
+  test(`at ${width}, a long tab name keeps the header at its one height, and the tabs switch is a tap away`, async ({
     page,
   }) => {
     const folder = mkdtempSync(join(tmpdir(), "rows-header-"));
@@ -140,10 +141,10 @@ for (const width of [390, 320]) {
       await expect(bar.getByRole("heading", { level: 1, name: LONG_TAB, exact: true })).toBeVisible({
         timeout: 15_000,
       });
-      await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toBeVisible({ timeout: 15_000 });
+      await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toBeHidden();
       await expect(page.getByRole("button", { name: /^Dictate into / })).toBeVisible();
       await expect(bar.locator("[data-title-lines]")).toHaveText(/\u2026$/);
-      await expect.poll(async () => (await laidOutBox(bar)).height).toBe(45);
+      await expect.poll(async () => (await laidOutBox(bar)).height).toBe(56);
       expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
       await expect(bar.locator("[data-phone-tabs]").getByRole("button", { name: /^Switch tab, / })).toHaveCount(0);

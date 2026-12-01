@@ -3,7 +3,7 @@
 import type { Browser, Locator, Page } from "@playwright/test";
 import { endAgent, startShell } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
-import { coreSize, gridSize } from "./core-size.ts";
+import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { fakeSoftKeyboard } from "./phone-key-bar.ts";
@@ -102,11 +102,18 @@ test("a phone alone on a terminal no device has sized gives it the phone's own g
         .first()
         .click();
       await expect(phoneTerminal).toBeVisible({ timeout: 20_000 });
-      // No other viewer is more recently active, so the core takes the watching phone's size from its attach.
+      // No other viewer is more recently active, so the core takes the watching phone's size from its attach. A watching
+      // phone first draws at the pty's size (#2974), so the grids agree at once on the headless size: the poll waits for
+      // them to agree on another one.
       await expect
-        .poll(async () => coreSize(address) === (await gridSize(phoneTerminal)), { timeout: 10_000 })
+        .poll(
+          async () => {
+            const core = coreSize(address);
+            return core !== headless && core === (await gridSize(phoneTerminal));
+          },
+          { timeout: 10_000 },
+        )
         .toBe(true);
-      expect(coreSize(address)).not.toBe(headless);
     });
   } finally {
     endAgent("host", address);
@@ -173,7 +180,13 @@ test("a phone only watching draws the program at the pty's size, so a desktop-wi
           timeout: 10_000,
         })
         .toBe(true);
-      await expect.poll(() => gridSize(phoneTerminal), { timeout: 10_000 }).toBe(coreSize(address));
+      // The narrowing reaches the pty in steps (a grid of 78 or 80 columns before 81), so the core's size is read afresh on
+      // each poll, as the phone and the desk settle on it together.
+      await expect
+        .poll(async () => [await sizesAgree(address, desktop), await sizesAgree(address, phoneTerminal)], {
+          timeout: 10_000,
+        })
+        .toEqual(["agree", "agree"]);
     });
   } finally {
     endAgent("host", address);

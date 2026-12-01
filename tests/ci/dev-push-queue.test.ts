@@ -65,14 +65,90 @@ test("every dev deploy waits its turn: none is cancelled, running or waiting", (
   }
 });
 
-// CI on dev never cancels a running run, and a newer push replaces only the run still WAITING: the tip always gets a
-// run, and a green run on a commit covers every merge up to it. Queueing every push would run them one after another
-// for hours and take the runner slots pull requests need (LEAD ruling, 2026-11-27).
-test("dev CI never cancels a running run and keeps one waiting run, so the tip always runs", () => {
-  for (const file of ["ci.yml", "from-zero.yml"]) {
-    const concurrency = onDevPush.find((entry) => entry.file === file)?.workflow.concurrency;
-    if (concurrency === undefined) throw new Error(`${file} has no concurrency group`);
-    expect({ file, ...policy(concurrency, push) }).toEqual({ file, cancels: false, queue: "single" });
+// CI on dev never cancels a running job. Each dev push's run has a group of its own commit, so its Check starts at once
+// and production follows it within minutes (#3296): one group for the whole run kept one run going and one waiting, and
+// a newer push replaced the waiting run before any of its jobs ran. from-zero.yml keeps one run going and one waiting.
+test("each dev push's CI run starts at once in a group of its own commit; from-zero keeps one running and one waiting", () => {
+  const ci = onDevPush.find((entry) => entry.file === "ci.yml")?.workflow.concurrency;
+  const fromZero = onDevPush.find((entry) => entry.file === "from-zero.yml")?.workflow.concurrency;
+  if (ci === undefined || fromZero === undefined) throw new Error("ci.yml or from-zero.yml has no concurrency group");
+  const pushOf = (sha: string): Event => ({ github: { ...push.github, workflow: "CI", sha } });
+  /** A group written as text with expressions inside, as the server fills it in. */
+  const filled = (event: Event): string =>
+    ci.group.replace(/\$\{\{([\s\S]*?)\}\}/g, (expression) => String(evaluate(expression, { contexts: event })));
+  expect(filled(pushOf("aaa"))).toBe("CI-aaa");
+  expect(filled(pushOf("bbb"))).toBe("CI-bbb");
+  expect(filled({ github: { ...pullRequest.github, workflow: "CI" } })).toBe("CI-refs/pull/7/merge");
+  expect(filled({ github: { event_name: "schedule", ref: "refs/heads/dev", workflow: "CI" } })).toBe("CI-nightly");
+  expect(policy(ci, push)).toEqual({ cancels: false, queue: "single" });
+  expect(policy(fromZero, push)).toEqual({ cancels: false, queue: "single" });
+});
+
+type CiJob = { concurrency?: Concurrency; strategy?: { matrix?: Record<string, unknown> } };
+const ciJobs = (Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as { jobs: Record<string, CiJob> }).jobs;
+/** The values of a matrix job's one dimension (shard, or arch from include), or [{}] for a plain job. */
+const cells = (job: CiJob): Record<string, Value>[] => {
+  const matrix = job.strategy?.matrix;
+  if (matrix === undefined) return [{}];
+  const include = (matrix["include"] ?? []) as Record<string, Value>[];
+  if (include.length > 0) return include;
+  return Object.entries(matrix).flatMap(([key, values]) => (values as Value[]).map((value) => ({ [key]: value })));
+};
+const jobGroup = (job: CiJob, event: Event, matrix: Record<string, Value>): Value =>
+  evaluate(job.concurrency?.group ?? "", { contexts: { ...event, matrix } });
+
+// The expensive jobs keep "newest wins" across dev pushes: one runs, the newest waits, a newer push replaces the waiting
+// one before a runner takes it, so the newest commit always gets a complete run. A matrix job's group carries its cell,
+// or the shards of one run would replace each other.
+test("a dev push's expensive jobs share one group per job and per matrix cell across pushes, never cancelling a running job", () => {
+  const grouped = Object.entries(ciJobs).filter(([, job]) => job.concurrency !== undefined);
+  expect(grouped.map(([id]) => id).toSorted()).toEqual([
+    "android",
+    "desktop",
+    "desktop-macos",
+    "install-linux",
+    "install-macos",
+    "ios",
+    "relay-e2e-part",
+    "web-e2e-shard",
+    "windows-private-state",
+  ]);
+  expect(ciJobs["check"]?.concurrency).toBeUndefined();
+  const groups: Value[] = [];
+  for (const [id, job] of grouped) {
+    expect({ id, cancels: job.concurrency?.["cancel-in-progress"] }).toEqual({ id, cancels: false });
+    for (const matrix of cells(job)) {
+      const first = jobGroup(job, { github: { ...push.github, run_id: 1 } }, matrix);
+      expect({ id, matrix, same: jobGroup(job, { github: { ...push.github, run_id: 2 } }, matrix) }).toEqual({
+        id,
+        matrix,
+        same: first,
+      });
+      groups.push(first);
+    }
+  }
+  expect(new Set(groups).size).toBe(groups.length);
+  expect(groups).toContain("ci-dev-web-e2e-shard-4");
+  expect(groups).toContain("ci-dev-windows-private-state-arm64");
+});
+
+// Pull requests, the merge queue and the nightly keep today's behaviour: each run's jobs have groups of that run only.
+test("a pull request's, the merge queue's and the nightly's jobs never share a group with another run", () => {
+  const events: Event[] = [
+    pullRequest,
+    { github: { event_name: "merge_group", ref: "refs/heads/gh-readonly-queue/dev/x", run_id: 102 } },
+    { github: { event_name: "schedule", ref: "refs/heads/dev", run_id: 102 } },
+  ];
+  for (const event of events) {
+    for (const [id, job] of Object.entries(ciJobs).filter(([, entry]) => entry.concurrency !== undefined)) {
+      for (const matrix of cells(job)) {
+        expect({ id, event: event.github["event_name"], group: String(jobGroup(job, event, matrix)) }).toEqual({
+          id,
+          event: event.github["event_name"],
+          group: expect.stringContaining("ci-102-"),
+        });
+      }
+    }
   }
 });
 
@@ -195,7 +271,7 @@ test("a push to dev still runs and reports the required checks under their own n
   }
 });
 
-// A cancelled run's reporters must not wait for a runner after the cancel: always() held them queued, and the pull
+// A cancelled run's reporters, or those of a run whose parts a newer dev push replaced, must not wait for a runner after the cancel: always() held them queued, and the pull
 // request's next run waited behind them in the concurrency group (#3267). They still run after a failed part, and a
 // skipped reporter reports under its name expression's text, so a cancelled run never reports a required check.
 test("a cancelled run skips the e2e reporters and reports no required check; a failed part still runs them", () => {
@@ -205,14 +281,17 @@ test("a cancelled run skips the e2e reporters and reports no required check; a f
     const job = ci.jobs[id];
     if (job?.if === undefined) throw new Error(`ci.yml's ${id} has no if:`);
     for (const event of [prEvent(false), push]) {
-      const ran = (status: "success" | "failure" | "cancelled"): boolean =>
-        Boolean(evaluate(job.if ?? "", { contexts: event, status }));
+      const need = id === "relay-e2e" ? "relay-e2e-part" : "web-e2e-shard";
+      const ran = (status: "success" | "failure" | "cancelled", parts = status): boolean =>
+        Boolean(evaluate(job.if ?? "", { contexts: { ...event, needs: { [need]: { result: parts } } }, status }));
       expect({ id, success: ran("success"), failure: ran("failure"), cancelled: ran("cancelled") }).toEqual({
         id,
         success: true,
         failure: true,
         cancelled: false,
       });
+      // #3296: a part that a newer dev push replaced in its job group is cancelled while the run is not.
+      expect({ id, superseded: ran("success", "cancelled") }).toEqual({ id, superseded: false });
       expect({ id, merge: MERGE_CHECKS.includes(nameOf(id, job, event, false)) }).toEqual({ id, merge: false });
     }
   }

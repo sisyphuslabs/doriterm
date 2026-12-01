@@ -42,7 +42,7 @@ import { updateStore } from "./update/update-store.ts";
 import { stepTerminalFont, takesTextSizeKey } from "./workspace/use-app-actions.ts";
 import { restoreMembership } from "./mesh/membership-lifecycle.ts";
 import { followMeshHeads } from "./mesh/roster-follow.ts";
-import { followRoster } from "./mesh/roster-refresh.ts";
+import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
 
 // First: a browser below the baseline is told to update before the app starts or connects (#556).
 checkBaseline();
@@ -115,7 +115,15 @@ if (desktop === null) {
   if (!native) markWhenOpen(connectionStore);
 } else {
   // The desktop boot shows its own state before the first render: connecting while this computer's host starts.
-  void bootConnection(desktop, connectionStore);
+  // Its memberships are restored and its sessions followed once the host's endpoint is in, so a restore cannot edit
+  // the settings the boot is about to update; the app is then taken into its own computer's mesh (#3258).
+  void bootConnection(desktop, connectionStore)
+    .finally(() => restoreMembership())
+    .then(() => {
+      followRoster(connectionStore, desktopSessionDeps);
+      // The mesh's record heads too, as a browser follows them (#3271), so a device added elsewhere shows here.
+      return followMeshHeads();
+    });
   bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */

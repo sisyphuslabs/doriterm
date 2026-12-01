@@ -1,4 +1,11 @@
+import { JoinRefused } from "@doriface/mesh/join";
 import { useSyncExternalStore } from "react";
+
+/**
+ * A refusal that asking again on this session cannot change: the join was decided (approved or denied) or its invite
+ * expired. The admission stops and shows the reason; a new session asks afresh.
+ */
+export class AdmissionEnded extends JoinRefused {}
 
 /**
  * Where a paired machine's admission of this browser stands while its session is open: asked, or refused with the

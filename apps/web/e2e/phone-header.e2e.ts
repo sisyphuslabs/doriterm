@@ -53,7 +53,7 @@ test("on a phone the terminal header names the session and where it is, follows 
     await expect(header(page).locator("[data-agent-counts]")).toHaveCount(0);
 
     // Where: the space, and this tab's place among the space's tabs.
-    await expect(header(page).getByText(new RegExp(` · ${space}$`))).toBeVisible();
+    await expect(header(page).getByText(new RegExp(`^${space} · `))).toBeVisible();
     // The tab's place is the tabs switch's: on a portrait phone the session sheet's Tabs row (#2879).
     await expectTabSwitch(page, async (tabs) => {
       await expect(tabs).toContainText("1/2");

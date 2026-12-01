@@ -22,6 +22,8 @@ export interface PhoneRoute {
   readonly folder?: string;
   /** The file pushed over Files (`&f=`), from the space's folder (`src/deploy.ts`); absent when none is open. */
   readonly file?: string;
+  /** The space's Changes screen (`&ch=1`, design screen 10): over a space with no terminal or Files open. */
+  readonly changes?: true;
 }
 
 export const PHONE_LIST: PhoneRoute = { section: "agents", space: null, terminal: null, sheet: false };
@@ -36,6 +38,7 @@ export const phoneRoute = (search: {
   readonly sheet?: unknown;
   readonly fd?: unknown;
   readonly f?: unknown;
+  readonly ch?: unknown;
 }): PhoneRoute => {
   const terminal = param(search.t);
   const space = param(search.s);
@@ -48,6 +51,8 @@ export const phoneRoute = (search: {
   };
   // Files is a space's, shown when no terminal is over it; a file is pushed over Files only.
   const folder = param(search.fd);
+  if (space !== null && terminal === null && folder === null && String(search.ch) === "1")
+    return { ...route, changes: true };
   if (space === null || terminal !== null || folder === null || !folder.startsWith("/")) return route;
   const file = param(search.f);
   return file === null ? { ...route, folder } : { ...route, folder, file };
@@ -64,6 +69,9 @@ export function phoneHref(route: PhoneRoute): string {
           `fd=${encodeURIComponent(route.folder)}`,
           ...(route.file === undefined ? [] : [`f=${encodeURIComponent(route.file)}`]),
         ]),
+    ...(route.changes === true && route.space !== null && route.terminal === null && route.folder === undefined
+      ? ["ch=1"]
+      : []),
     ...(route.terminal === null ? [] : [`t=${encodeURIComponent(route.terminal)}`]),
     ...(route.sheet && route.terminal !== null ? ["sheet=switch"] : []),
   ];
@@ -77,6 +85,11 @@ export function phoneHref(route: PhoneRoute): string {
  */
 export function phoneParent(route: PhoneRoute): PhoneRoute {
   if (route.sheet) return { ...route, sheet: false };
+  // A space's Changes closes to the space.
+  if (route.changes === true) {
+    const { changes: _open, ...space } = route;
+    return space;
+  }
   const { folder, file, ...rest } = route;
   // A file closes to its folder, a folder to the one it is in, and the space's own folder to the space.
   if (file !== undefined && folder !== undefined) return { ...rest, folder };

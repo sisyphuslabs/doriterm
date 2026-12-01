@@ -47,6 +47,9 @@ const ALIASES: Readonly<Record<string, AgentKind>> = {
 const KINDS: ReadonlySet<string> = new Set(AGENT_KINDS);
 const isKind = (name: string): name is AgentKind => KINDS.has(name);
 
+/** Whether a mark key names a known agent. */
+export const isAgentKind = isKind;
+
 /** The kind a name stands for, any case; none for a name that is no known agent's. */
 function kindOf(name: string): AgentKind | null {
   const key = name.toLowerCase();
@@ -116,3 +119,18 @@ export function agentKind(terminal: Session): AgentKind | null {
   const argv = front === undefined || front === null ? [] : front.argv.length > 0 ? front.argv : [front.name];
   return commandKind(argv.length > 0 ? argv : terminal.argv);
 }
+
+/** Two or three letters for an agent's badge, as Q's photo writes them ("omo", "cc", "cx"). */
+const SHORT: Partial<Record<AgentKind, string>> = {
+  claude: "cc",
+  codex: "cx",
+  cursor: "cu",
+  copilot: "cp",
+  gemini: "gm",
+  opencode: "oc",
+  antigravity: "ag",
+  droid: "dr",
+  qoder: "qd",
+};
+
+export const agentShort = (kind: AgentKind): string => SHORT[kind] ?? kind;

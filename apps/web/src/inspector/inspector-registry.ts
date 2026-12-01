@@ -23,8 +23,8 @@ export interface InspectorTabSpec {
   readonly id: InspectorTab;
   readonly label: string;
   readonly render: (ctx: InspectorContext) => ReactNode;
-  /** The phone destination's screen (mockups 09, 10); the phone bar shows the tab only when it has one. */
-  readonly phone?: (ctx: InspectorContext) => ReactNode;
+  /** The phone destination's screen (mockups 09, 10), with its Back up the phone's route. */
+  readonly phone?: (ctx: InspectorContext, onBack: () => void) => ReactNode;
 }
 
 const registered = new Map<InspectorTab, InspectorTabSpec>();

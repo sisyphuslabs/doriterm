@@ -180,6 +180,7 @@ function PaneSlot(props: PaneSlotProps) {
         path={path}
         on={typeof on === "string" ? on : null}
         control={{ state: readViewerState(panel), onChange: (patch) => void actions.setPanelProps(tab, pane, patch) }}
+        onClose={() => actions.closePanel(tab, pane)}
       />
     );
   }
