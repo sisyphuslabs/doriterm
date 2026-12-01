@@ -8,9 +8,14 @@ import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./br
 import { browserRoute, paneBody } from "./browser-route.ts";
 import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
 
-/** A dialog, menu or popover open over the page: a native view would draw over it, so the view steps aside. */
+/**
+ * A dialog, menu or popover open over the page, or a pane, tab or agent dragged over the panes with its drop preview: a
+ * native view would draw over it, so the view steps aside.
+ */
 const overlayOpen = (): boolean =>
-  document.querySelector('[role="dialog"], [role="menu"], [role="listbox"], [data-slot="popover"]') !== null;
+  document.querySelector(
+    '[role="dialog"], [role="menu"], [role="listbox"], [data-slot="popover"], [data-pane-dragging]',
+  ) !== null;
 
 /**
  * Keeps the native view on the pane's box while the pane is shown and nothing overlays it; hides it otherwise. `placed`
@@ -69,7 +74,8 @@ function useViewOverBox(
  * A web page as a pane (#3091, design screen 3). In the desktop app the page runs in a view of its own session laid
  * over the pane; a browser tab cannot show another site inside the app, so there the pane offers a new tab. `via` is
  * the machine whose localhost the page is: the address bar says so, and that page is never loaded from this computer
- * under its name (browser-route.ts). `onNavigated` keeps the address in the props.
+ * under its name (browser-route.ts). `onNavigated` keeps the address in the props; `onFocus` focuses the pane when its
+ * page takes the focus, since a click in the native view never reaches the app's page (#3331).
  */
 export function BrowserPane({
   id,
@@ -78,6 +84,7 @@ export function BrowserPane({
   zoom = null,
   shown,
   onNavigated,
+  onFocus = () => {},
   grant = null,
   onGranted = () => {},
 }: {
@@ -88,6 +95,7 @@ export function BrowserPane({
   readonly zoom?: number | null;
   readonly shown: boolean;
   readonly onNavigated: (url: string) => void;
+  readonly onFocus?: () => void;
   /** An agent's request to drive this page (#3207): the pane answers it; its frame says who drives it, as for any pane. */
   readonly grant?: PaneGrant | null;
   readonly onGranted?: (key: string, endpoint: BrowserEndpoint) => void;
@@ -113,6 +121,9 @@ export function BrowserPane({
       if (!state.loading) onNavigated(state.url);
     });
   }, [browser, id, onNavigated]);
+  const focus = useRef(onFocus);
+  focus.current = onFocus;
+  useEffect(() => browser?.onFocus?.((focused) => (focused === id ? focus.current() : undefined)), [browser, id]);
   useEffect(() => () => void browser?.close(id), [browser, id]);
   const go = (event: FormEvent): void => {
     event.preventDefault();

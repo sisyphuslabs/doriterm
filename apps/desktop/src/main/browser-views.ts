@@ -42,19 +42,25 @@ export class BrowserViews {
   readonly #window: () => BrowserWindow | undefined;
   readonly #report: (state: BrowserState) => void;
   readonly #closed: (id: string) => void;
+  readonly #focused: (id: string) => void;
   /** Each pane's page zoom (#3272), kept here so a page that navigates, or a view made after it, still takes it. */
   readonly #zoom = new Map<string, number>();
   #locked = false;
 
-  /** `closed` runs as a view is destroyed, so whatever was granted on it (#3207) ends with it. */
+  /**
+   * `closed` runs as a view is destroyed, so whatever was granted on it (#3207) ends with it. `focused` runs as a view's
+   * page takes the focus: a click in it reaches no element of the app's page, so the pane is focused from here (#3331).
+   */
   constructor(
     window: () => BrowserWindow | undefined,
     report: (state: BrowserState) => void,
     closed: (id: string) => void = () => {},
+    focused: (id: string) => void = () => {},
   ) {
     this.#window = window;
     this.#report = report;
     this.#closed = closed;
+    this.#focused = focused;
   }
 
   /** Pane `id`'s page, for the agent gateway; never the app's own page. */
@@ -148,6 +154,11 @@ export class BrowserViews {
     contents.on("page-title-updated", report);
     contents.on("did-start-loading", report);
     contents.on("did-stop-loading", report);
+    // A press in a page that already holds the system focus (the app moved the pane focus by a key) fires no `focus`.
+    contents.on("focus", () => this.#focused(id));
+    contents.on("input-event", (_event, input) => {
+      if (input.type === "mouseDown") this.#focused(id);
+    });
     this.#views.set(id, view);
     return view;
   }
