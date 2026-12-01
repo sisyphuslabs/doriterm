@@ -432,7 +432,7 @@ const runsOn = (id: string, event: Event, vars: Record<string, Value>): Value =>
 // runner and its gate, check and build on E2B, each behind a repository variable that sends them back to ubuntu-latest.
 // A pull request never asks for either (the runner group also admits only this workflow on refs/heads/dev).
 test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, check and build for E2B, each behind its own switch; a pull request never does", () => {
-  const on = { DORITERM_DEPLOY_RUNNER: "on", DORITERM_CI_E2B: "on" };
+  const on = { DORITERM_DEPLOY_RUNNER: "on", DORITERM_DEPLOY_E2B: "on" };
   for (const event of [push, ciStarted, dispatch("refs/heads/dev", true)]) {
     for (const id of ["staging", "production"]) {
       expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, {}) }).toEqual({
@@ -442,7 +442,7 @@ test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, c
       });
     }
     for (const id of ["gate", "check", "build"]) {
-      expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, { DORITERM_CI_E2B: "off" }) }).toEqual({
+      expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, { DORITERM_CI_E2B: "on" }) }).toEqual({
         id,
         on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
         off: "ubuntu-latest",
