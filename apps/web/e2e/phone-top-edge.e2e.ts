@@ -121,9 +121,7 @@ test("every phone screen and sheet gives iOS a solid top edge, so its blur stays
 
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
   await expectHeaderEdge(page, "Agents");
-
-  const sections = page.getByRole("navigation", { name: "Sections" });
-  await sections.getByRole("button", { name: "Spaces", exact: true }).click();
+  await page.getByRole("group", { name: "Terminals by" }).getByRole("button", { name: "Spaces", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible();
   await expectHeaderEdge(page, "Spaces");
 
@@ -135,7 +133,7 @@ test("every phone screen and sheet gives iOS a solid top edge, so its blur stays
   await expectHeaderEdge(page, "a space");
 
   await page.getByRole("button", { name: "Back to Spaces" }).click();
-  await sections.getByRole("button", { name: /^Agents\b/ }).click();
+  await page.getByRole("group", { name: "Terminals by" }).getByRole("button", { name: "Agents", exact: true }).click();
   await agentRow(page, name, false).click();
   const actions = page.getByRole("banner").getByRole("button", { name: `Session actions for ${name}`, exact: true });
   await expect(actions).toBeVisible({ timeout: 15_000 });

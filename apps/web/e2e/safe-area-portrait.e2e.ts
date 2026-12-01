@@ -52,7 +52,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       // The tab bar's background may run under the home indicator; its tabs must sit above it.
       const tabs = page.getByRole("navigation", { name: "Sections" });
       await Promise.all(
-        [tabs.getByRole("button", { name: /^Agents/ }), tabs.getByRole("button", { name: /^Spaces/ })].map(expectClear),
+        [tabs.getByRole("button", { name: /^Terminals/ }), tabs.getByRole("button", { name: "Devices" })].map(
+          expectClear,
+        ),
       );
 
       // A real tap lands: Settings opens from the header's gear, and a new terminal from the header's New tab.

@@ -22,5 +22,5 @@ export const registerChangesTab = (): void =>
     id: "changes",
     label: "Changes",
     render: (ctx) => <ChangesInspector {...tabContext(ctx)} />,
-    phone: (ctx) => <ChangesPhone {...tabContext(ctx)} onBack={() => void ctx.setState({ open: false })} />,
+    phone: (ctx, onBack) => <ChangesPhone {...tabContext(ctx)} onBack={onBack} />,
   });

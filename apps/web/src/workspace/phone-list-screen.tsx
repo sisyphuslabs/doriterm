@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
+import { IconButton, ScrollArea, SegmentedControl, StatusBar, StatusBarItem } from "@doriface/ui";
 import { Monitor, Plus } from "lucide-react";
 import { connectionStore } from "../connection/store.ts";
 import { DevicesHub } from "../devices/devices-hub.tsx";
@@ -12,7 +12,7 @@ import type { Session } from "./model.ts";
 import { PhoneEmpty } from "./phone-empty.tsx";
 import { PhoneJumpField } from "./phone-jump-field.tsx";
 import { PhoneListLoading } from "./phone-loading.tsx";
-import type { PhoneSection } from "./phone-route.ts";
+import { isTerminalsSection, type PhoneSection } from "./phone-route.ts";
 import { PhoneSettingsButton, PhoneTabBar } from "./phone-tab-bar.tsx";
 import { ConnectionLine, ConnectionPathItem, ReconnectStatus } from "./reconnect-status.tsx";
 import { RovingLists } from "./roving-lists.tsx";
@@ -20,7 +20,19 @@ import type { MachineIds } from "./tab-keys.ts";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 
-const PHONE_TITLE: Readonly<Record<PhoneSection, string>> = { agents: "Agents", spaces: "Spaces", devices: "Devices" };
+const PHONE_TITLE: Readonly<Record<PhoneSection, string>> = {
+  agents: "Agents",
+  spaces: "Spaces",
+  files: "Files",
+  changes: "Changes",
+  devices: "Devices",
+};
+
+/** What Files and Changes say over the spaces to pick from, when no space has been opened on this phone yet. */
+const PICK: Partial<Record<PhoneSection, string>> = {
+  files: "Pick a space to browse its folder.",
+  changes: "Pick a space to review and commit its changes.",
+};
 
 export interface PhoneListScreenProps {
   readonly connection: HcConnection;
@@ -68,6 +80,19 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
         <PhoneSettingsButton />
       </header>
       <ConnectionLine />
+      {isTerminalsSection(section) ? (
+        <div className="shrink-0 px-4 pb-2">
+          <SegmentedControl
+            label="Terminals by"
+            value={section}
+            onValueChange={onSection}
+            options={[
+              { value: "agents", label: "Agents" },
+              { value: "spaces", label: "Spaces" },
+            ]}
+          />
+        </div>
+      ) : null}
       {/* The page's one main landmark: the list, under the header (#1378). */}
       <main className="flex min-h-0 flex-1 flex-col">
         {section === "devices" ? (
@@ -75,7 +100,10 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
         ) : (
           <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
             <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
-            {section === "spaces" ? (
+            {PICK[section] === undefined ? null : (
+              <p className="px-4 pb-2 text-sm text-muted-foreground">{PICK[section]}</p>
+            )}
+            {section !== "agents" ? (
               <RovingLists>
                 <PhoneSpaceLists onOpen={onOpen} />
               </RovingLists>

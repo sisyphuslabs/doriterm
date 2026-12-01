@@ -12,6 +12,8 @@ import {
   phoneParent,
   phoneRoute,
   rememberOpenKey,
+  spaceTarget,
+  tabTarget,
 } from "./phone-route.ts";
 import { type MachineIds, tabAddress, tabKey } from "./tab-keys.ts";
 
@@ -33,6 +35,8 @@ export interface PhoneNavigation {
   readonly folder: string | null;
   /** The file shown over Files, from the space's folder; null when none is open. */
   readonly file: string | null;
+  /** Whether the space's Changes screen is open over it (design screen 10). */
+  readonly changes: boolean;
   /** Opens Files at a folder of the space in view, one entry over the screen it is opened from. */
   readonly showFolder: (folder: string) => void;
   /** Opens a file of the Files folder in view as its own screen, one entry over Files. */
@@ -132,6 +136,9 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   const lastSpace = useRef<string | null>(null);
   lastKey.current = rememberOpenKey(path, route.terminal, lastKey.current);
   lastSpace.current = rememberOpenKey(path, route.space, lastSpace.current);
+  // The space last opened on this phone, where the bar's Files and Changes go (#3197).
+  const lastOpened = useRef<string | null>(null);
+  if (route.space !== null) lastOpened.current = route.space;
   const key = phoneOpenKey(path, route.terminal, lastKey.current);
   const space = narrow ? phoneOpenKey(path, route.space, lastSpace.current) : null;
   const open = key === null || !narrow ? null : (tabAddress(key, ids) ?? null);
@@ -205,7 +212,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     else if (up) back();
   }, [back, sheetOn, show]);
   const showSpace = useCallback(
-    (spaceKey: string) => go({ section: listed.section, space: spaceKey, terminal: null, sheet: false }, false),
+    (spaceKey: string) => go(spaceTarget(listed.section, spaceKey), false),
     [go, listed.section],
   );
   const showFolder = useCallback(
@@ -239,7 +246,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
       if (section === "agents") return go(PHONE_LIST, true);
       // From the agents, Spaces or Devices is entered (one entry); from either of those the other replaces it in place.
       if (listed.section === "agents") spacesOverAgents = index + 1;
-      return go({ section, space: null, terminal: null, sheet: false }, listed.section !== "agents");
+      return go(tabTarget(section, lastOpened.current), listed.section !== "agents");
     },
     [go, index, listed, router, under],
   );
@@ -325,6 +332,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     showSpace,
     folder: narrow ? (listed.folder ?? null) : null,
     file: narrow ? (listed.file ?? null) : null,
+    changes: narrow && listed.changes === true,
     showFolder,
     showFile,
     showSection,

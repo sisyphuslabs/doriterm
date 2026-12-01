@@ -6,6 +6,8 @@ import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
 import { PhoneViewerScreen } from "../viewer/phone-viewer-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
 import { PhoneListScreen } from "./phone-list-screen.tsx";
+import { PhoneTabBar } from "./phone-tab-bar.tsx";
+import { PushedScreen } from "./pushed-screen.tsx";
 import type { PhoneSection } from "./phone-route.ts";
 import { PhoneSpace, PhoneSpaceLoading } from "./phone-space.tsx";
 import { PhoneTerminal } from "./phone-terminal.tsx";
@@ -62,6 +64,10 @@ export interface PhoneShellProps {
   readonly file: string | null;
   readonly onFolder: (folder: string) => void;
   readonly onFile: (path: string) => void;
+  /** Whether the space's Changes screen is open over it (design screen 10). */
+  readonly changes: boolean;
+  /** The space's Changes view (the inspector tab's phone screen); null while the space or its state is not known. */
+  readonly changesView: ReactNode | null;
   /** The file last opened in the space's Files on any device; null when none is recorded. */
   readonly recent: string | null;
 }
@@ -151,8 +157,30 @@ export function PhoneShell(props: PhoneShellProps) {
     };
   };
   // Files and the file over it are a space's screens: pushed over it, each with Back to the one under it (mockup 09).
+  // Opened from the bar's Files or Changes tab, a space's screen sits on that tab's list; from a space, on the space.
+  const underOf = (tab: PhoneSection): PhoneScreen | null =>
+    section === tab && space !== null && space !== "loading" ? list : spaceScreen(false);
+  // A tab's screen keeps the bar at its foot, every tab always in reach (design screens 9 and 10); one opened from a space
+  // is a pushed screen of that space and covers it whole.
+  const barFor = (tab: PhoneSection): ReactNode =>
+    section === tab ? <PhoneTabBar section={section} terminals={terminals} onSection={props.onSection} /> : null;
+  const changesScreen = (): PhoneScreen | null => {
+    const under = underOf("changes");
+    if (under === null || space === null || space === "loading" || props.changesView === null) return under;
+    return {
+      key: `changes:${space.id}`,
+      pushed,
+      back: under,
+      node: (
+        <PushedScreen arrive={pushed} onBack={onBack} className="bg-background">
+          {props.changesView}
+          {barFor("changes")}
+        </PushedScreen>
+      ),
+    };
+  };
   const filesScreen = (): PhoneScreen | null => {
-    const under = spaceScreen(false);
+    const under = underOf("files");
     if (under === null || space === null || space === "loading" || props.folder === null) return under;
     const folder = props.folder;
     const on = space.machine ?? null;
@@ -173,6 +201,7 @@ export function PhoneShell(props: PhoneShellProps) {
           onFile={props.onFile}
           onSearch={onPalette}
           recent={props.recent}
+          footer={folder === "/" ? barFor("files") : null}
         />
       ),
     };
@@ -196,9 +225,11 @@ export function PhoneShell(props: PhoneShellProps) {
   };
   const screen: PhoneScreen =
     terminal === undefined
-      ? props.folder === null
-        ? (spaceScreen(pushed) ?? list)
-        : (filesScreen() ?? list)
+      ? props.changes
+        ? (changesScreen() ?? list)
+        : props.folder === null
+          ? (spaceScreen(pushed) ?? list)
+          : (filesScreen() ?? list)
       : {
           // Keyed by session: a switch starts with no latched modifier, no open pad and no open menu. A split tab is
           // keyed by its panes instead, so moving the split focus between them keeps both terminals mounted.

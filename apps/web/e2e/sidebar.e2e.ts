@@ -155,7 +155,11 @@ async function expectRowsKeepFloors(
   // Spaces tab.
   const tabs = page.getByRole("navigation", { name: "Sections" });
   const phone = (await tabs.count()) > 0;
-  if (phone) await tabs.getByRole("button", { name: "Spaces", exact: true }).click();
+  if (phone)
+    await page
+      .getByRole("group", { name: "Terminals by" })
+      .getByRole("button", { name: "Spaces", exact: true })
+      .click();
   await Promise.all(
     [SHARED_SPACE, KOREAN_SPACE].map(async (name) => {
       const group = spaces.getByRole("region", { name: LONG_MACHINE, exact: true });

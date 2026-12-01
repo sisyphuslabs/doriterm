@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { PHONE_LIST, phoneHref, phoneOpenKey, phoneParent, phoneRoute, rememberOpenKey } from "./phone-route.ts";
+import {
+  isTerminalsSection,
+  PHONE_LIST,
+  phoneHref,
+  phoneOpenKey,
+  phoneParent,
+  phoneRoute,
+  rememberOpenKey,
+  tabTarget,
+} from "./phone-route.ts";
 
 describe("the phone's place, read from and written to the list's address", () => {
   test("a space screen and a terminal opened from it round-trip through the address", () => {
@@ -99,4 +108,38 @@ describe("the space's Files and the file over it, in the address", () => {
     expect(phoneParent({ ...space, folder: "/src" })).toEqual({ ...space, folder: "/" });
     expect(phoneParent({ ...space, folder: "/" })).toEqual(space);
   });
+});
+
+test("Changes over a space round-trips as ch=1, and Back from a tab's space is that tab's list of spaces (#3197)", () => {
+  const changes = phoneRoute({ v: "changes", s: "m:spc", ch: "1" });
+  expect(changes).toEqual({ section: "changes", space: "m:spc", terminal: null, sheet: false, changes: true });
+  expect(phoneRoute({ v: "changes", s: "m:spc", ch: "1", t: "m:tb" }).changes).toBeUndefined();
+  // The router reads a search value as JSON, so `ch=1` arrives as a number.
+  expect(phoneRoute({ v: "changes", s: "m:spc", ch: 1 }).changes).toBe(true);
+  expect(phoneHref(changes)).toBe("/?v=changes&s=m%3Aspc&ch=1");
+  expect(phoneParent(changes)).toEqual({ ...PHONE_LIST, section: "changes" });
+  expect(phoneParent({ ...PHONE_LIST, section: "files", space: "m:spc", folder: "/" })).toEqual({
+    ...PHONE_LIST,
+    section: "files",
+  });
+  expect(phoneParent({ ...PHONE_LIST, section: "files", space: "m:spc", folder: "/src" })).toEqual({
+    ...PHONE_LIST,
+    section: "files",
+    space: "m:spc",
+    folder: "/",
+  });
+  expect(phoneParent({ ...PHONE_LIST, section: "spaces", space: "m:spc", changes: true })).toEqual({
+    ...PHONE_LIST,
+    section: "spaces",
+    space: "m:spc",
+  });
+});
+
+test("a bar tab goes to its list, and Files and Changes to the space last opened when there is one (#3197)", () => {
+  expect(tabTarget("devices", "m:spc")).toEqual({ ...PHONE_LIST, section: "devices" });
+  expect(tabTarget("changes", null)).toEqual({ ...PHONE_LIST, section: "changes" });
+  expect(tabTarget("changes", "m:spc")).toEqual({ ...PHONE_LIST, section: "changes", space: "m:spc", changes: true });
+  expect(tabTarget("files", "m:spc")).toEqual({ ...PHONE_LIST, section: "files", space: "m:spc", folder: "/" });
+  expect(isTerminalsSection("spaces")).toBe(true);
+  expect(isTerminalsSection("files")).toBe(false);
 });

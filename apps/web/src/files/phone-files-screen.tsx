@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { EmptyState, IconButton } from "@doriface/ui";
 import { markAt } from "@doriface/protocol";
 import { ChevronLeft, FolderX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { PushedScreen } from "../workspace/pushed-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
 import { MARK_WORDS } from "./file-tree-view.tsx";
@@ -27,6 +27,8 @@ export interface PhoneFilesScreenProps {
   readonly onSearch: () => void;
   /** The file last opened in this space's Files on any device (its inspector state), from the space's folder. */
   readonly recent: string | null;
+  /** Under the screen: the bottom bar when Files was opened from its tab (design screen 9). */
+  readonly footer?: ReactNode;
 }
 
 function useHome(connection: PhoneFilesScreenProps["connection"], on: string | null): readonly string[] {
@@ -124,6 +126,7 @@ export function PhoneFilesScreen(props: PhoneFilesScreenProps) {
       ) : (
         <FilesOfFolder key={`${props.on ?? ""}:${props.root}:${props.folder}`} {...props} />
       )}
+      {props.footer}
     </PushedScreen>
   );
 }

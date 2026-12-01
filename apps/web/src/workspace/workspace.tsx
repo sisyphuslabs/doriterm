@@ -2,6 +2,7 @@ import type { TerminalRunParams } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { useToastManager } from "@doriface/ui";
 import { inspectorOf, readUiDoc, withInspector } from "@doriface/protocol/panels";
+import { phoneInspectorView } from "../inspector/phone-inspector.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { useActionHandler } from "../keys/dispatcher.ts";
@@ -557,6 +558,15 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                           onFolder={phone.showFolder}
                           onFile={openOnPhone}
                           recent={phoneRecent}
+                          changes={phone.changes}
+                          changesView={phoneInspectorView({
+                            tab: "changes",
+                            space: listedSpace,
+                            machine: phoneUi,
+                            connection,
+                            openPanel: layout.openPanel,
+                            onBack: phone.back,
+                          })}
                           onPalette={onPalette}
                           onSession={onSession}
                         />

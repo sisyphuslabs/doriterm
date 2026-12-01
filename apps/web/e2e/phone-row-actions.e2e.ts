@@ -97,7 +97,7 @@ test("on the phone an agent row draws More alone, which takes a tap just inside 
 
     // A space row, on the Spaces tab, draws its own More too (#2658): its status dot, tab count and chevron stay drawn, and
     // nothing the row draws runs under the More.
-    await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Spaces", exact: true }).tap();
+    await page.getByRole("group", { name: "Terminals by" }).getByRole("button", { name: "Spaces", exact: true }).tap();
     const spaceRow = page.getByRole("button", { name: /^api\b/ }).first();
     const spaceMore = page.getByRole("button", { name: "More for api" });
     await expect(spaceMore).toBeVisible();

@@ -1,7 +1,15 @@
 /** Where the phone is (a space screen, an open terminal), from the route alone. */
 
-/** The phone's two sections, its bottom tab bar's first two tabs: the agents (the root, `/`) and the spaces (`?v=spaces`). */
-export type PhoneSection = "agents" | "spaces" | "devices";
+/**
+ * The phone's sections. The bottom bar's Terminals tab holds two of them, the agents (the root, `/`) and the spaces
+ * (`?v=spaces`); Files, Changes and Devices are one each (design screens 9 and 10).
+ */
+export type PhoneSection = "agents" | "spaces" | "files" | "changes" | "devices";
+
+const SECTIONS: readonly PhoneSection[] = ["spaces", "files", "changes", "devices"];
+
+/** The sections the bar's Terminals tab shows. */
+export const isTerminalsSection = (section: PhoneSection): boolean => section === "agents" || section === "spaces";
 
 /**
  * The phone's place in the list route: its section (`?v=spaces`, else the agents), the space screen it shows
@@ -22,9 +30,29 @@ export interface PhoneRoute {
   readonly folder?: string;
   /** The file pushed over Files (`&f=`), from the space's folder (`src/deploy.ts`); absent when none is open. */
   readonly file?: string;
+  /** The space's Changes screen (`&ch=1`, design screen 10): over a space with no terminal or Files open. */
+  readonly changes?: true;
 }
 
 export const PHONE_LIST: PhoneRoute = { section: "agents", space: null, terminal: null, sheet: false };
+
+/**
+ * Where a bar tab goes: Terminals to the agents (the spaces when already there), Devices to its list, and Files and
+ * Changes to the space last opened on this phone, or to their list of spaces to pick one from when none has been.
+ */
+export function tabTarget(section: PhoneSection, lastSpace: string | null): PhoneRoute {
+  const bare = { ...PHONE_LIST, section };
+  if (lastSpace === null || (section !== "files" && section !== "changes")) return bare;
+  return spaceTarget(section, lastSpace);
+}
+
+/** A space picked in Files or Changes opens that space's Files at its folder, or its Changes. */
+export const spaceTarget = (section: PhoneSection, space: string): PhoneRoute => {
+  const at = { ...PHONE_LIST, section, space };
+  if (section === "files") return { ...at, folder: "/" };
+  if (section === "changes") return { ...at, changes: true };
+  return at;
+};
 
 const param = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
@@ -36,11 +64,12 @@ export const phoneRoute = (search: {
   readonly sheet?: unknown;
   readonly fd?: unknown;
   readonly f?: unknown;
+  readonly ch?: unknown;
 }): PhoneRoute => {
   const terminal = param(search.t);
   const space = param(search.s);
   const route: PhoneRoute = {
-    section: search.v === "spaces" || search.v === "devices" ? search.v : "agents",
+    section: SECTIONS.find((each) => each === search.v) ?? "agents",
     space,
     terminal,
     // The sheet switches the open terminal's tab: with no terminal open there is nothing for it to sit over.
@@ -48,6 +77,8 @@ export const phoneRoute = (search: {
   };
   // Files is a space's, shown when no terminal is over it; a file is pushed over Files only.
   const folder = param(search.fd);
+  if (space !== null && terminal === null && folder === null && String(search.ch) === "1")
+    return { ...route, changes: true };
   if (space === null || terminal !== null || folder === null || !folder.startsWith("/")) return route;
   const file = param(search.f);
   return file === null ? { ...route, folder } : { ...route, folder, file };
@@ -64,6 +95,9 @@ export function phoneHref(route: PhoneRoute): string {
           `fd=${encodeURIComponent(route.folder)}`,
           ...(route.file === undefined ? [] : [`f=${encodeURIComponent(route.file)}`]),
         ]),
+    ...(route.changes === true && route.space !== null && route.terminal === null && route.folder === undefined
+      ? ["ch=1"]
+      : []),
     ...(route.terminal === null ? [] : [`t=${encodeURIComponent(route.terminal)}`]),
     ...(route.sheet && route.terminal !== null ? ["sheet=switch"] : []),
   ];
@@ -77,7 +111,14 @@ export function phoneHref(route: PhoneRoute): string {
  */
 export function phoneParent(route: PhoneRoute): PhoneRoute {
   if (route.sheet) return { ...route, sheet: false };
-  const { folder, file, ...rest } = route;
+  // A space's Files or Changes reached from that bar tab goes back to the tab's list of spaces, the way it came.
+  if (route.changes === true) {
+    const { changes: _open, ...space } = route;
+    return route.section === "changes" ? { ...PHONE_LIST, section: "changes" } : space;
+  }
+  if (route.section === "files" && route.folder === "/" && route.file === undefined)
+    return { ...PHONE_LIST, section: "files" };
+  const { folder, file, changes: _changes, ...rest } = route;
   // A file closes to its folder, a folder to the one it is in, and the space's own folder to the space.
   if (file !== undefined && folder !== undefined) return { ...rest, folder };
   if (folder !== undefined) {
