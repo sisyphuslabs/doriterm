@@ -3,6 +3,8 @@ import { cn, IconButton, Menu, MenuItem, NeedsYouPill, useToastManager, type Wor
 import { Columns2, PanelLeft, PanelRight, Rows2 } from "lucide-react";
 import { registerChangesTab } from "../changes/register.tsx";
 import { FILES_TAB } from "../files/files-tab.tsx";
+import { desktopBrowser } from "../browser/browser-bridge.ts";
+import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { askTreeFocus } from "../files/tree-focus.ts";
 import { InspectorColumn } from "../inspector/inspector-column.tsx";
 import { registerInspectorTab } from "../inspector/inspector-registry.ts";
@@ -11,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { actionChosen, runAction } from "../keys/dispatcher.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
+import { WORKTREES_TAB } from "../worktrees/worktrees-tab.tsx";
 import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
 import { VoiceDock } from "../voice/voice-dock.tsx";
@@ -91,6 +94,7 @@ export interface DesktopShellProps {
 const viewKey = (address: string, pid: number | null): string => `${address}#${pid ?? ""}`;
 
 registerInspectorTab(FILES_TAB);
+registerInspectorTab(WORKTREES_TAB);
 
 export function DesktopShell(props: DesktopShellProps) {
   const {
@@ -137,6 +141,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const sidebarKeys = useActionKeys("layout.toggle:sidebar");
   const newTabKeys = useActionKeys("tab.new");
   const openFileKeys = useActionKeys("app.open_file");
+  const openBrowserKeys = useActionKeys("app.open_browser");
   const moveLeftKeys = useActionKeys("tab.move:left");
   const moveRightKeys = useActionKeys("tab.move:right");
   const focusSidebar = useFocusSidebar(shown, () => setSidebar(true));
@@ -216,6 +221,11 @@ export function DesktopShell(props: DesktopShellProps) {
       if (inspector === null || inspector.readOnly !== null) return false;
       inspector.show(FILES_TAB.id);
       askTreeFocus();
+      return true;
+    },
+    onOpenBrowser: () => {
+      if (desktopBrowser() === null) return false;
+      void layout.openPanel(BROWSER_MOD, "Browser", { url: "" });
       return true;
     },
     // The session in view, as the tab bar's mic acts on it; none in view (or its machine offline) leaves the key alone.
@@ -424,6 +434,9 @@ export function DesktopShell(props: DesktopShellProps) {
                   onAgent={onNewAgent}
                   onFile={() => void runAction("app.open_file")}
                   fileDisabled={inspector === null || inspector.readOnly !== null}
+                  {...(desktopBrowser() === null
+                    ? {}
+                    : { onBrowser: () => void runAction("app.open_browser"), openBrowserKeys })}
                 />
               }
               onRename={tabRename.open}

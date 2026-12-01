@@ -5,7 +5,8 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "tests/relay"
+    "tests/relay",
+    ".github/e2b"
   ],
   "type": "module",
   "scripts": {

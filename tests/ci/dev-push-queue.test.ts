@@ -112,7 +112,7 @@ const prEvent = (draft: boolean): Event => ({
 
 /**
  * The jobs that run for one event, by id, with the name each reports under. A job runs when its if: holds and every job
- * it needs ran, unless its if: calls always(); a skipped job still reports, as a success.
+ * it needs ran, unless its if: calls a status function; a skipped job still reports, as a success.
  */
 /**
  * The name a job reports under. A running job's name that is one expression is evaluated; a skipped job's is not:
@@ -133,7 +133,8 @@ const plan = (jobs: Record<string, Job>, event: Event): Record<string, { runs: b
     if (known !== undefined) return known;
     const job = jobs[id];
     if (job === undefined) throw new Error(`no job ${id}`);
-    const upstream = [job.needs ?? []].flat().every(runs) || /always\(\)/.test(job.if ?? "");
+    const upstream =
+      [job.needs ?? []].flat().every(runs) || /\b(?:always|cancelled|failure|success)\(\)/.test(job.if ?? "");
     const result =
       upstream && (job.if === undefined || Boolean(evaluate(job.if, { contexts: event, status: "success" })));
     seen.set(id, result);
@@ -189,5 +190,28 @@ test("a push to dev still runs and reports the required checks under their own n
   const jobs = Object.values(plan(ci.jobs, push));
   for (const name of ["Check", "Relay e2e", "Web e2e"]) {
     expect({ name, runs: jobs.some((job) => job.runs && job.name === name) }).toEqual({ name, runs: true });
+  }
+});
+
+// A cancelled run's reporters must not wait for a runner after the cancel: always() held them queued, and the pull
+// request's next run waited behind them in the concurrency group (#3267). They still run after a failed part, and a
+// skipped reporter reports under its name expression's text, so a cancelled run never reports a required check.
+test("a cancelled run skips the e2e reporters and reports no required check; a failed part still runs them", () => {
+  const ci = pullRequestWorkflows.find(({ file }) => file === "ci.yml")?.workflow;
+  if (ci === undefined) throw new Error("no ci.yml");
+  for (const id of ["relay-e2e", "web-e2e"]) {
+    const job = ci.jobs[id];
+    if (job?.if === undefined) throw new Error(`ci.yml's ${id} has no if:`);
+    for (const event of [prEvent(false), push]) {
+      const ran = (status: "success" | "failure" | "cancelled"): boolean =>
+        Boolean(evaluate(job.if ?? "", { contexts: event, status }));
+      expect({ id, success: ran("success"), failure: ran("failure"), cancelled: ran("cancelled") }).toEqual({
+        id,
+        success: true,
+        failure: true,
+        cancelled: false,
+      });
+      expect({ id, merge: MERGE_CHECKS.includes(nameOf(id, job, event, false)) }).toEqual({ id, merge: false });
+    }
   }
 });

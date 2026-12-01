@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { type Node } from "./node.ts";
-import { equalize, movePane, panesOf, removePane, resizeAt, splitEvenly, splitPane, swapPanes } from "./tree.ts";
+import {
+  equalize,
+  equalizeAt,
+  movePane,
+  panesOf,
+  removePane,
+  resizeAt,
+  splitEvenly,
+  splitPane,
+  swapPanes,
+} from "./tree.ts";
 
 const block = (id: string, weight?: number): Node => ({
   content: { terminal: `t-${id}` },
@@ -127,6 +137,16 @@ describe("resizing and equalizing", () => {
       ]),
     );
     expect(equalize(even)).toBe(even);
+  });
+
+  test("equalizing one line evens only its two neighbours, and an even or missing line changes nothing", () => {
+    const three = box("row", "three", [block("a", 1), block("b", 2), block("c", 3)]);
+    expect(equalizeAt(three, "three", 1)).toEqual(
+      box("row", "three", [block("a", 1), block("b", 2.5), block("c", 2.5)]),
+    );
+    expect(equalizeAt(root, "deep", 0)).toBeNull();
+    expect(equalizeAt(three, "three", 2)).toBeNull();
+    expect(equalizeAt(three, "gone", 0)).toBeNull();
   });
 });
 

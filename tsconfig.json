@@ -21,6 +21,7 @@
     { "path": "tests/relay" },
     { "path": "qa/live" },
     { "path": "tests/relay-fetch" },
-    { "path": "tests/ci" }
+    { "path": "tests/ci" },
+    { "path": ".github/e2b" }
   ]
 }

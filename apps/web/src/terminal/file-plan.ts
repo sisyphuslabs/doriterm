@@ -1,8 +1,5 @@
-/** The most raw bytes one `terminal.put` takes (herdr-core's `put::MAX_BYTES`, 8 MiB): one part of a larger file. */
+/** The most raw bytes one `terminal.put` takes (herdr-core's `put::MAX_BYTES`, 8 MiB): all a browser can send. */
 export const MAX_PUT_BYTES = 8 << 20;
-
-/** The most a file is sent in parts from a device that holds it alone (a phone, a browser): 1 GiB (#3224). */
-export const MAX_PARTS_BYTES = 1 << 30;
 
 /** A file the desktop app found on this computer's disk, and the hc core that runs here. */
 export interface Holder {
@@ -19,27 +16,25 @@ export interface Reach {
 }
 
 /**
- * How one file reaches the terminal (#3224):
- * - `path`: it is already on the terminal's machine; its path is typed and nothing moves.
- * - `put`: one `terminal.put`, as before.
- * - `reference`: it stays on the machine that holds it (`on`, null for the connected core); a doriterm://file/ token
- *   names it and the agent fetches it over hc.
- * - `parts`: it is sent in `terminal.put` parts and joined on the terminal's machine.
- * - `too-large`: none of those can take it.
+ * How one file reaches the terminal (#3224, #3287). A file a host holds is never uploaded:
+ * - `path`: it is on the terminal's machine; its path is typed and nothing moves.
+ * - `reference`: another machine's host holds it (`on`, null for the connected core); a doriterm://file/ token names
+ *   it and the agent fetches it over hc.
+ * Only a file no reachable host holds (a browser's, a screenshot with no file on disk) is sent:
+ * - `put`: one `terminal.put`, up to 8 MB.
+ * - `too-large`: past that, a notice.
  */
 export type FilePlan =
   | { readonly kind: "path"; readonly path: string }
-  | { readonly kind: "put" }
   | { readonly kind: "reference"; readonly path: string; readonly on: string | null }
-  | { readonly kind: "parts" }
+  | { readonly kind: "put" }
   | { readonly kind: "too-large" };
 
 export function decide(size: number, holder: Holder | null, reach: Reach): FilePlan {
   if (holder !== null && holder.core === reach.target) return { kind: "path", path: holder.path };
-  if (size <= MAX_PUT_BYTES) return { kind: "put" };
   const on = holder === null ? undefined : reach.cores.get(holder.core);
   if (holder !== null && on !== undefined) return { kind: "reference", path: holder.path, on };
-  return size <= MAX_PARTS_BYTES ? { kind: "parts" } : { kind: "too-large" };
+  return size <= MAX_PUT_BYTES ? { kind: "put" } : { kind: "too-large" };
 }
 
 /** A size as a notice shows it, rounded up to a tenth so a file just past a limit never reads as the limit (#827). */

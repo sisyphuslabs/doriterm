@@ -42,3 +42,9 @@ test("another machine's localhost never offers a new tab, which would open this 
   expect(paneBody("https://example.com/", "build-box", false)).toEqual({ kind: "new-tab" });
   expect(paneBody("https://example.com/", "build-box", true)).toEqual({ kind: "page" });
 });
+
+test("a pane opened with no address loads nothing until one is typed, here or in a browser tab (#3201)", () => {
+  expect(paneBody("", null, true)).toEqual({ kind: "blank" });
+  expect(paneBody("", null, false)).toEqual({ kind: "blank" });
+  expect(paneBody("https://example.com/", null, true)).toEqual({ kind: "page" });
+});

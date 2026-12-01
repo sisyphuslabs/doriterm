@@ -229,9 +229,15 @@ describe("IPC sender gate", () => {
     expect(refused.hcInstalls()).toBe(0);
   });
 
-  test("the Shell menu takes only its own actions and short trigger text from the page, entry by entry", async () => {
+  test("the menus take only their own actions and short trigger text from the page, entry by entry", async () => {
     const { handlers, menus } = setup();
-    expect(await handlers.setMenuKeys(app, { "pane.split:right": "super+d", "pane.go:up": "super+alt+up" })).toBe(true);
+    expect(
+      await handlers.setMenuKeys(app, {
+        "pane.split:right": "super+d",
+        "pane.go:up": "super+alt+up",
+        "app.palette": "super+shift+p",
+      }),
+    ).toBe(true);
     // One entry the menu cannot take is left out; the rest still reach the menu.
     expect(await handlers.setMenuKeys(app, { "app.quit": "super+q", "tab.new": "super+t" })).toBe(true);
     expect(await handlers.setMenuKeys(app, { "tab.new": "super+t\nRole: quit", "tab.close": "super+alt+w" })).toBe(
@@ -242,6 +248,7 @@ describe("IPC sender gate", () => {
       new Map([
         ["pane.split:right", "super+d"],
         ["pane.go:up", "super+alt+up"],
+        ["app.palette", "super+shift+p"],
       ]),
       new Map([["tab.new", "super+t"]]),
       new Map([["tab.close", "super+alt+w"]]),

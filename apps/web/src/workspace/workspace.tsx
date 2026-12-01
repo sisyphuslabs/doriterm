@@ -13,6 +13,7 @@ import { stillClosing } from "./close-set.ts";
 import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dialog.tsx";
 import { DEVICES_MOD } from "@doriface/protocol/layout";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
+import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { viaOf } from "../browser/browser-route.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
@@ -699,6 +700,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                         active: layout.active?.key ?? null,
                       },
                       someoneElseNeedsYou(sessions, inView),
+                      desktopBrowser() !== null,
                     )}
                     onOpenTerminal={opened}
                     onClose={() => setPalette(false)}

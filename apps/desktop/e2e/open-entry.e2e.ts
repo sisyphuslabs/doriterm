@@ -98,11 +98,38 @@ async function clickLink(page: Page, url: string, shift = false): Promise<void> 
   await page.keyboard.up(mod);
 }
 
-test("+ opens Terminal and File, in that order (#3201)", async () => {
+test("+ opens Terminal, File and Browser, in that order (#3201)", async () => {
   const { page } = ready();
   await page.getByRole("button", { name: "New tab" }).first().click();
-  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([/^Terminal/, "File"]);
+  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([/^Terminal/, "File", "Browser"]);
   await page.keyboard.press("Escape");
+});
+
+test("Browser opens a pane with no address and the keyboard in its address field; Enter loads what was typed (#3201)", async () => {
+  const { app, page, url } = ready();
+  await page.getByRole("button", { name: "New tab" }).first().click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Browser" }).click();
+  const pane = page.locator('[data-slot="browser"]');
+  const address = pane.getByRole("textbox", { name: "Address" });
+  await expect(address).toBeFocused({ timeout: 15_000 });
+  await expect(address).toHaveValue("");
+  expect(await viewUrls(app)).toEqual([]);
+  await page.keyboard.type(url);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
+  await pane.getByRole("button", { name: "Close browser" }).click();
+  await expect.poll(() => viewUrls(app)).toEqual([]);
+});
+
+test("the palette's Open browser does the same as the menu's Browser (#3201)", async () => {
+  const { page } = ready();
+  await page.getByRole("button", { name: "Command palette" }).first().click();
+  await page.getByRole("combobox", { name: "Command" }).fill("Open browser");
+  await page.getByRole("option", { name: /^Open browser/ }).click();
+  const pane = page.locator('[data-slot="browser"]');
+  await expect(pane.getByRole("textbox", { name: "Address" })).toBeFocused({ timeout: 15_000 });
+  await pane.getByRole("button", { name: "Close browser" }).click();
+  await expect(pane).toHaveCount(0);
 });
 
 test("a web link opens in a browser pane by default; with Shift it goes to the system browser (#3201)", async () => {

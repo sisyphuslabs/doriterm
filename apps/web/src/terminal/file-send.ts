@@ -6,7 +6,6 @@ import {
   type FilePlan,
   fileRefToken,
   type Holder,
-  MAX_PARTS_BYTES,
   MAX_PUT_BYTES,
   megabytesUp,
   type Reach,
@@ -19,8 +18,6 @@ export interface SendOptions {
   readonly toPng?: ToPng;
   /** Where the desktop app found the file on this computer; null in a browser, or for a file no disk backs. */
   readonly holderOf?: (file: File) => Promise<Holder | null>;
-  /** Told as each part of a file sent in parts lands: `sent` of `size` bytes, to the machine named `to`. */
-  readonly progress?: (name: string, sent: number, size: number, to: string) => void;
 }
 
 export interface SendOutcome {
@@ -67,10 +64,10 @@ async function reachOf(connection: Calls, terminal: string) {
     [status.core.id, status.core.name],
     ...live.map((one): [string, string] => [one.id, one.name]),
   ]);
-  return { reach, names, target: machine ?? status.core.name };
+  return { reach, names };
 }
 
-const NO_REACH = { reach: { target: "", cores: new Map() }, names: new Map<string, string>(), target: "" };
+const NO_REACH = { reach: { target: "", cores: new Map() }, names: new Map<string, string>() };
 
 // Size, sha256 and mtime (s) of the file on the machine that holds it, read there: a 1 GB file never crosses for it.
 const FACTS = [
@@ -104,50 +101,9 @@ async function reference(
   };
 }
 
-// Joins the parts beside the first under the file's own name (a suffix when taken), removes them, says where and how much.
-const JOIN = [
-  'name=$1; shift; dir=$(dirname "$1")',
-  "case $name in ?*.*) stem=${name%.*}; ext=.${name##*.};; *) stem=$name; ext=;; esac",
-  "out=$dir/$name; n=1",
-  'while [ -e "$out" ]; do out=$dir/$stem-$n$ext; n=$((n+1)); done',
-  'cat "$@" > "$out" && rm -f -- "$@" && printf "%s\\n" "$out" && wc -c < "$out" | tr -d " "',
-].join("\n");
-
-/** Sends `blob` as `terminal.put` parts, two in flight, and joins them on the terminal's machine. */
-async function sendParts(
-  connection: Calls,
-  terminal: string,
-  name: string,
-  blob: Blob,
-  told: (sent: number) => void,
-): Promise<Sent> {
-  const count = Math.ceil(blob.size / MAX_PUT_BYTES);
-  const parts: string[] = [];
-  let sent = 0;
-  const putPart = async (at: number): Promise<void> => {
-    const bytes = new Uint8Array(await blob.slice(at * MAX_PUT_BYTES, (at + 1) * MAX_PUT_BYTES).arrayBuffer());
-    const put = await connection.call("terminal.put", { terminal, name: `${name}.part${at}`, data: base64Of(bytes) });
-    parts[at] = put.path;
-    sent += bytes.length;
-    told(sent);
-  };
-  try {
-    // oxlint-disable-next-line no-await-in-loop -- two parts in flight at most: a 1 GB file never sits in memory whole
-    for (let at = 0; at < count; at += 2) await Promise.all([at, at + 1].filter((one) => one < count).map(putPart));
-    const [path = "", size = ""] = (
-      await run(connection, machineOf(terminal), ["sh", "-c", JOIN, "sh", name, ...parts])
-    )
-      .trim()
-      .split("\n");
-    if (Number(size) !== blob.size) return `${name} was not sent (${size} of ${blob.size} bytes arrived)`;
-    return { text: path };
-  } catch (cause) {
-    const landed = parts.filter((part) => part !== undefined);
-    if (landed.length > 0)
-      await run(connection, machineOf(terminal), ["rm", "-f", "--", ...landed]).catch(() => undefined);
-    return `${name} was not sent (${failure(cause)})`;
-  }
-}
+/** What a browser is told for a file past what one put takes: the limit, and where it can go instead. */
+const tooLarge = (name: string, size: number): string =>
+  `${name} is ${megabytesUp(size)}; a browser can send at most ${MAX_PUT_BYTES >> 20} MB. Drop it from the Doriterm app on the computer that has it instead.`;
 
 async function sendOne(
   connection: Calls,
@@ -162,17 +118,14 @@ async function sendOne(
     case "path":
       return { text: plan.path };
     case "reference": {
-      const machine = context.names.get(holder?.core ?? "") ?? plan.on ?? "";
       if (holder === null) return `${file.name} was not sent (no file on disk)`;
-      return reference(connection, file, plan, holder, machine).catch((cause: unknown) =>
-        file.size <= MAX_PARTS_BYTES
-          ? sendOne(connection, terminal, file, { kind: "parts" }, context, holder, options)
-          : `${file.name} was not sent (${failure(cause)})`,
+      const machine = context.names.get(holder.core) ?? plan.on ?? "";
+      return reference(connection, file, plan, holder, machine).catch(
+        (cause: unknown) => `${file.name} was not sent (${failure(cause)})`,
       );
     }
     case "too-large":
-      return `${file.name} is ${megabytesUp(file.size)}; at most ${MAX_PARTS_BYTES >> 30} GB can be sent from here`;
-    case "parts":
+      return tooLarge(file.name, file.size);
     case "put": {
       let ready: Sendable;
       try {
@@ -180,13 +133,7 @@ async function sendOne(
       } catch {
         return `${file.name || "The image"} could not be read as an image`;
       }
-      if (ready.blob.size > MAX_PUT_BYTES) {
-        if (ready.blob.size > MAX_PARTS_BYTES)
-          return `${ready.name} is ${megabytesUp(ready.blob.size)}; at most ${MAX_PARTS_BYTES >> 30} GB can be sent from here`;
-        return sendParts(connection, terminal, ready.name, ready.blob, (sent) =>
-          options.progress?.(ready.name, sent, ready.blob.size, context.target),
-        );
-      }
+      if (ready.blob.size > MAX_PUT_BYTES) return tooLarge(ready.name, ready.blob.size);
       try {
         const data = base64Of(new Uint8Array(await ready.blob.arrayBuffer()));
         return { text: (await connection.call("terminal.put", { terminal, name: ready.name, data })).path };
@@ -198,9 +145,9 @@ async function sendOne(
 }
 
 /**
- * Hands each file to the terminal as #3224 decides: the path of a file already on its machine, a `terminal.put` up to
- * 8 MB, a reference to a file over 8 MB another machine of the mesh holds, else the file in parts up to 1 GB. One file
- * that fails is told and the others still go.
+ * Hands each file to the terminal as #3287 decides: a file a host holds is its path on the terminal's machine or a
+ * reference to the machine that holds it, at any size; only a file no host holds is sent, in one `terminal.put` up to
+ * 8 MB. One file that fails is told and the others still go.
  */
 export async function sendFiles(
   connection: Calls,
@@ -209,7 +156,7 @@ export async function sendFiles(
   options: SendOptions = {},
 ): Promise<SendOutcome> {
   const holders = await Promise.all(files.map((file) => options.holderOf?.(file) ?? Promise.resolve(null)));
-  const needsReach = files.some((file, at) => holders[at] !== null || file.size > MAX_PUT_BYTES);
+  const needsReach = holders.some((holder) => holder !== null);
   const context = needsReach ? await reachOf(connection, terminal).catch(() => NO_REACH) : NO_REACH;
   const sent = await Promise.all(
     files.map((file, at) => {

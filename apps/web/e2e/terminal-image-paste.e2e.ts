@@ -136,17 +136,18 @@ function diskFile(name: string, size: number): { readonly path: string; readonly
   return { path, sha: createHash("sha256").update(bytes).digest("hex") };
 }
 
-test("a 12 MB file only this page holds goes to the added machine in parts and lands there whole", async ({ page }) => {
-  test.setTimeout(180_000);
+test("a 12 MB file only this page holds is refused plainly, and nothing reaches the terminal", async ({ page }) => {
+  test.setTimeout(120_000);
   const terminal = await remoteTerminal(page);
-  const bytes = Buffer.alloc(12 << 20);
-  for (let at = 0; at < bytes.length; at += 1) bytes[at] = (at * 7 + (at >> 11)) % 253;
-  await page.keyboard.type("sha256sum ");
-  await fireFile(terminal, "drop", "big.png", bytes.toString("base64"));
-  await expect(terminal).toContainText("big.png", { timeout: 90_000 });
-  await page.keyboard.press("Enter");
-  await expect(terminal).toContainText(createHash("sha256").update(bytes).digest("hex"), { timeout: 30_000 });
-  await expect(page.getByText(/at most 8 MB/)).toHaveCount(0);
+  await page.keyboard.type("echo before-");
+  await fireFile(terminal, "drop", "big.png", Buffer.alloc(12 << 20, 1).toString("base64"));
+  await expect(
+    page.getByText(
+      "big.png is 12.0 MB; a browser can send at most 8 MB. Drop it from the Doriterm app on the computer that has it instead.",
+    ),
+  ).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.type("after\r");
+  await expect(terminal).toContainText("before-after", { timeout: 15_000 });
 });
 
 test("in the desktop app, a file on the terminal's own machine is pasted as its path and nothing is sent", async ({
@@ -179,6 +180,24 @@ test("in the desktop app, a file over 8 MB this computer holds is typed as a ref
   });
   await page.keyboard.press("Enter");
   const want = `"doriterm://file/"*"?core=${host}&size=${12 << 20}&sha256=${held.sha}&mtime="*`;
+  await page.keyboard.type(`case "$t" in ${want}) printf 'REF-%s\\n' OK;; *) printf 'REF-%s\\n' BAD;; esac\r`);
+  await expect(terminal).toContainText("REF-OK", { timeout: 30_000 });
+});
+
+test("in the desktop app, a small file this computer holds is a reference too, never uploaded", async ({ page }) => {
+  test.setTimeout(120_000);
+  const held = diskFile("note.txt", 4096);
+  const host = coreId("host");
+  await asDesktopHolding(page, held.path, host);
+  const terminal = await remoteTerminal(page);
+  // The token is longer than a row: the shell checks it, and prints a short word the screen cannot wrap.
+  await page.keyboard.type("t=");
+  await fireFile(terminal, "drop", "note.txt", Buffer.alloc(16, 1).toString("base64"));
+  await expect(page.getByText(/^note\.txt \(0\.1 MB\) stays on .+; the agent fetches it from there\.$/)).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.keyboard.press("Enter");
+  const want = `"doriterm://file/"*"?core=${host}&size=4096&sha256=${held.sha}&mtime="*`;
   await page.keyboard.type(`case "$t" in ${want}) printf 'REF-%s\\n' OK;; *) printf 'REF-%s\\n' BAD;; esac\r`);
   await expect(terminal).toContainText("REF-OK", { timeout: 30_000 });
 });

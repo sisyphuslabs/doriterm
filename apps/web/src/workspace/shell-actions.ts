@@ -15,6 +15,7 @@ const SHELL_ACTIONS: Readonly<Record<Shell, readonly string[]>> = {
     // What the tab strip's + opens, in its order (#3201).
     "tab.new",
     "app.open_file",
+    "app.open_browser",
     "pane.split:right",
     "pane.split:down",
     "pane.close",
@@ -102,13 +103,18 @@ export function availableActions(
   readOnly: string | null = null,
   strip: Strip = NO_STRIP,
   waiting = false,
+  browser = false,
 ): readonly ShellAction[] {
-  return SHELL_ACTIONS[shell]
-    .filter((id) => inView || !SESSION_ACTIONS.has(id))
-    .filter((id) => id !== "agent.waiting" || waiting)
-    .filter((id) => !id.startsWith("tab.move:") || canMove(id, strip))
-    .map((id) => {
-      const reason = unavailable(id, inView, readOnly);
-      return reason === undefined ? { id } : { id, unavailable: reason };
-    });
+  return (
+    SHELL_ACTIONS[shell]
+      // Browser panes exist only in the desktop app (#3201).
+      .filter((id) => id !== "app.open_browser" || browser)
+      .filter((id) => inView || !SESSION_ACTIONS.has(id))
+      .filter((id) => id !== "agent.waiting" || waiting)
+      .filter((id) => !id.startsWith("tab.move:") || canMove(id, strip))
+      .map((id) => {
+        const reason = unavailable(id, inView, readOnly);
+        return reason === undefined ? { id } : { id, unavailable: reason };
+      })
+  );
 }
