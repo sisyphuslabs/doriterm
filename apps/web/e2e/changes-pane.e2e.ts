@@ -38,20 +38,34 @@ const luminance = (c: Rgba): number =>
     return sum + (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * (WEIGHTS[i] ?? 0);
   }, 0);
 
-/** WCAG contrast of an element's text over what is painted under it: every background on its path, blended. */
-async function contrastOf(cell: Locator): Promise<number> {
-  const { color, backgrounds } = await cell.evaluate((element) => {
-    const chain: number[][] = [];
-    for (let node: Element | null = element; node !== null; node = node.parentElement)
-      chain.unshift((getComputedStyle(node).backgroundColor.match(/[\d.]+/g) ?? []).map(Number));
-    return { color: (getComputedStyle(element).color.match(/[\d.]+/g) ?? []).map(Number), backgrounds: chain };
+/** The lowest WCAG contrast of any text in a diff line over what is painted under it: every background on its path,
+ * across Pierre's shadow root, blended. */
+async function contrastOf(line: Locator): Promise<number> {
+  const cells = await line.evaluate((root) => {
+    const texts = [root, ...root.querySelectorAll("*")].filter((element) =>
+      [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && /\w/.test(child.textContent ?? "")),
+    );
+    return texts.map((element) => {
+      const chain: number[][] = [];
+      for (let node: Element | null = element; node !== null;) {
+        chain.unshift((getComputedStyle(node).backgroundColor.match(/[\d.]+/g) ?? []).map(Number));
+        const top = node.getRootNode();
+        node = node.parentElement ?? (top instanceof ShadowRoot ? top.host : null);
+      }
+      return { color: (getComputedStyle(element).color.match(/[\d.]+/g) ?? []).map(Number), backgrounds: chain };
+    });
   });
-  const under = backgrounds.reduce<Rgba>(
-    (bottom, bg) => ((bg[3] ?? 1) > 0 ? blend(bg, bottom) : bottom),
-    [255, 255, 255],
+  expect(cells.length).toBeGreaterThan(0);
+  return Math.min(
+    ...cells.map(({ color, backgrounds }) => {
+      const under = backgrounds.reduce<Rgba>(
+        (bottom, bg) => ((bg[3] ?? 1) > 0 ? blend(bg, bottom) : bottom),
+        [255, 255, 255],
+      );
+      const [hi = 0, lo = 0] = [luminance(blend(color, under)), luminance(under)].toSorted((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    }),
   );
-  const [hi = 0, lo = 0] = [luminance(blend(color, under)), luminance(under)].toSorted((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
 }
 
 const BEFORE = `export async function deploy(env) {
@@ -128,15 +142,26 @@ test("the Changes pane shows a file's diff against HEAD inline, with numbered +/
   await page.goto("/");
   const pane = page.getByRole("region", { name: "src/deploy.ts diff" });
   const body = pane.locator('[data-slot="diff-body"]');
-  await expect(body).toContainText('dt.machines.get("build-box")', { timeout: 15_000 });
+  await expect(body.getByText('dt.machines.get("build-box")').first()).toBeVisible({ timeout: 15_000 });
   await expect(pane).toContainText("vs HEAD");
-  await expect(body.getByLabel("removed")).toHaveCount(1);
-  await expect(body.getByLabel("added")).toHaveCount(4);
+  // The header counts the file's changed lines, as its row in the list does.
+  await expect(pane.locator('[data-slot="diff-counts"]')).toHaveText("\u00b7 +4 \u22121");
+  await expect(body.locator('[data-line][data-line-type="change-deletion"]')).toHaveCount(1);
+  await expect(body.locator('[data-line][data-line-type="change-addition"]')).toHaveCount(4);
+  // Each changed line is named for a screen reader by what changed and where, not by colour or a glyph alone.
+  const tree = await body.ariaSnapshot();
+  expect(tree).toContain("Removed line 3");
+  expect(tree).toContain("Added line 3");
+  expect(tree).toContain("Added line 6");
+  expect(tree).toContain("Added line 7");
   await page.screenshot({ path: info.outputPath("changes-inline-1440.png") });
 
   await pane.getByRole("button", { name: "Split" }).click();
   await expect(pane.getByRole("button", { name: "Split" })).toHaveAttribute("aria-pressed", "true");
-  await expect(body).toContainText('dt.machines.get("local")');
+  // Split names its two sides in words.
+  await expect(pane.locator('[data-slot="diff-sides"]')).toHaveText(/HEAD\s*Working tree/);
+  await page.screenshot({ path: info.outputPath("changes-split-1440.png") });
+  await expect(body.getByText('dt.machines.get("local")').first()).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("region", { name: "src/deploy.ts diff" }).getByRole("button", { name: "Split" }),
@@ -187,9 +212,9 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   const [left, right] = [await terminal.boundingBox(), await diff.boundingBox()];
   expect(right?.x ?? 0).toBeGreaterThanOrEqual((left?.x ?? 0) + (left?.width ?? 0));
   // A line wider than the pane keeps its wash under all of its text.
-  const text = diff.getByText('const box = await dt.machines.get("build-box")');
-  const [line, wash] = [await text.boundingBox(), await text.locator("..").boundingBox()];
-  expect((wash?.x ?? 0) + (wash?.width ?? 0)).toBeGreaterThanOrEqual((line?.x ?? 0) + (line?.width ?? 0));
+  const row = diff.locator('[data-line][data-line-type="change-addition"]').filter({ hasText: "build-box" }).first();
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  expect(await row.evaluate((line) => line.getBoundingClientRect().width >= line.scrollWidth - 1)).toBe(true);
   // Another file shows in that same pane.
   await files.getByRole("button", { name: /package\.json/ }).click();
   await expect(page.getByRole("region", { name: "package.json diff" })).toBeVisible({ timeout: 15_000 });
@@ -197,6 +222,32 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   await expect(terminal).toBeVisible();
   await files.getByRole("button", { name: /src\/deploy\.ts/ }).click();
   await expect(diff).toBeVisible({ timeout: 15_000 });
+  // The header's counts carry the theme's green and red beside their + and − signs.
+  const counts = diff.locator('[data-slot="diff-counts"] span');
+  const termColor = (n: number) =>
+    page.evaluate((index) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(--term-color-${index})`;
+      document.body.append(probe);
+      const rgb = getComputedStyle(probe).color;
+      probe.remove();
+      return rgb;
+    }, n);
+  await expect(counts.first()).toHaveCSS("color", await termColor(2));
+  await expect(counts.nth(1)).toHaveCSS("color", await termColor(1));
+  // Wrap is on in the narrow pane and the choice is kept with the pane.
+  await expect(diff.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "true");
+  // In the pane beside a terminal every header control stays inside the header, none pushed off its edge.
+  const header = await diff.locator("header").first().boundingBox();
+  const controls = await Promise.all(
+    (await diff.locator("header button").all()).map((control) => control.boundingBox()),
+  );
+  for (const box of controls)
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((header?.x ?? 0) + (header?.width ?? 0) + 0.5);
+  // Open file shows the working-tree file in a viewer beside the diff, which stays.
+  await diff.getByRole("button", { name: "Open file" }).click();
+  await expect(page.getByRole("region", { name: "deploy.ts viewer" })).toBeVisible({ timeout: 15_000 });
+  await expect(diff).toBeVisible();
   await page.getByRole("textbox", { name: "Commit message" }).fill("Deploy from the build box");
   await page.screenshot({ path: info.outputPath("changes-inspector-1440.png") });
   await commit.click();
@@ -289,15 +340,34 @@ for (const scheme of ["dark", "light"] as const) {
     setCoreDoc("herdr-app", doc({ folder: dir, path: "src/deploy.ts" }));
     await page.setViewportSize({ width: 768, height: 900 });
     await page.goto("/");
-    const body = page.getByRole("region", { name: "src/deploy.ts diff" }).locator('[data-slot="diff-body"]');
+    const pane = page.getByRole("region", { name: "src/deploy.ts diff" });
+    const body = pane.locator('[data-slot="diff-body"]');
     const end = body.getByText("END_OF_LONG_LINE", { exact: false });
-    await expect(end).toBeAttached({ timeout: 15_000 });
-    expect(await body.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-    await body.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+    // Wrapped (the default), the whole line shows without scrolling.
+    await expect(end).toBeInViewport({ timeout: 15_000 });
+    // Unwrapped, the line scrolls sideways to its end instead of being cut off.
+    await pane.getByRole("button", { name: "Wrap lines" }).click();
+    await expect(pane.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "false");
+    await expect
+      .poll(() =>
+        end.evaluate((element) => {
+          for (let node: Element | null = element; node !== null;) {
+            const { overflowX } = getComputedStyle(node);
+            if ((overflowX === "auto" || overflowX === "scroll") && node.scrollWidth > node.clientWidth + 1) {
+              node.scrollTo({ left: node.scrollWidth });
+              return true;
+            }
+            const top = node.getRootNode();
+            node = node.parentElement ?? (top instanceof ShadowRoot ? top.host : null);
+          }
+          return false;
+        }),
+      )
+      .toBe(true);
     await expect(end).toBeInViewport();
     const ratios = await Promise.all(
-      ["added", "removed"].map((kind) =>
-        contrastOf(body.getByLabel(kind).first().locator("xpath=following-sibling::span[1]")),
+      ["change-addition", "change-deletion"].map((kind) =>
+        contrastOf(body.locator(`[data-line][data-line-type="${kind}"]`).first()),
       ),
     );
     for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);

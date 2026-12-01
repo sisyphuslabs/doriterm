@@ -1,17 +1,18 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, Sheet, Spinner } from "@doriface/ui";
-import { History, TriangleAlert, WifiOff } from "lucide-react";
+import { History, Keyboard, TriangleAlert, WifiOff } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
-import { connectionStore } from "../connection/store.ts";
-import { dismissHistoryGap, type HistoryGapCause, useHistoryGap } from "../terminal/history-gap-notice.ts";
+import { dismissHistoryGap, useHistoryGap } from "../terminal/history-gap-notice.ts";
+import { unsentInput } from "../terminal/unsent-notice.ts";
+import { GAP_DETAIL } from "./history-gap-status.tsx";
 import { useMachineLine } from "../terminal/use-machine-line.ts";
-import { useHostDownWhy } from "./host-down.ts";
+import { useHostDownWhy, useHostNeedsPerson } from "./host-down.ts";
 import { useMachineDownWhy } from "./machine-down.tsx";
-import { type ConnectionNotice, useConnectionNotice } from "./reconnect-status.tsx";
-import { useMachinesContext } from "./use-machines.ts";
+import { type ConnectionNotice, useAwayShown, useConnectionNotice } from "./reconnect-status.tsx";
 
 /** Which of the link's states the line says; also the attribute a spec finds it by. */
-type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "machine-down" | "history-gap";
+type Kind = "reconnecting" | "offline" | "host-down" | "machine-away" | "history-gap" | "unsent";
 
 interface Line {
   readonly kind: Kind;
@@ -28,37 +29,33 @@ const MARK: Record<Kind, string> = {
   offline: "data-header-offline",
   "host-down": "data-host-down",
   "machine-away": "data-header-reconnecting",
-  "machine-down": "data-machine-down",
   "history-gap": "data-history-gap-status",
+  unsent: "data-unsent-input",
 };
 
-const GAP_DETAIL: Record<HistoryGapCause, string> = {
-  reconnect:
-    "After the reconnect, output that scrolled off the screen while the connection was down is not in this terminal's history.",
-  stream:
-    "The terminal's stream ended and it attached again: output that scrolled off the screen meanwhile is not in its history.",
-};
-
-const tryNow = (): void => connectionStore.retryNow();
-
-/** The workspace's own link, as the page says it: offline, why the host cannot be reached past the grace, or redialing. */
-function linkLine(notice: ConnectionNotice, hostDown: string | null): Line {
-  if (notice.offline)
-    return { kind: "offline", label: "Offline", detail: notice.detail, action: { label: "Try again", run: tryNow } };
-  if (hostDown !== null)
+/**
+ * The workspace's own link, as the page says it: offline, why the host cannot be reached past the grace, or redialing.
+ * The page redials by itself, so only a failure no redial can fix offers something to do: Settings (`settings`).
+ */
+function linkLine(notice: ConnectionNotice, hostDown: string | null, settings: (() => unknown) | null): Line {
+  if (notice.offline) return { kind: "offline", label: "Offline", detail: notice.detail };
+  // The page redials by itself: the line says it reconnects, and why it has not yet is in the sheet. Only a failure a
+  // redial cannot fix is a line of its own, with the one thing to do about it.
+  if (hostDown !== null && settings !== null)
     return {
       kind: "host-down",
       label: "Can't connect",
       detail: hostDown,
-      action: { label: "Try again", run: tryNow },
+      action: { label: "Settings", run: settings },
     };
-  return { kind: "reconnecting", label: notice.label, detail: notice.detail };
+  return { kind: "reconnecting", label: notice.label, detail: hostDown ?? notice.detail };
 }
 
 const glyph = (kind: Kind): ReactNode => {
   if (kind === "reconnecting" || kind === "machine-away") return <Spinner />;
   if (kind === "offline") return <WifiOff aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
   if (kind === "history-gap") return <History aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
+  if (kind === "unsent") return <Keyboard aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
   return <TriangleAlert aria-hidden className="size-3 shrink-0 text-muted-foreground" />;
 };
 
@@ -128,8 +125,21 @@ function LineView({ line }: { readonly line: Line }) {
   );
 }
 
+/** The terminal's own notes, typed input that was not sent first, else `fallback`. */
 function GapOr({ address, fallback }: { readonly address: string; readonly fallback: ReactNode }) {
   const cause = useHistoryGap(address);
+  const unsent = unsentInput.use(address);
+  if (unsent !== null)
+    return (
+      <LineView
+        line={{
+          kind: "unsent",
+          label: "Typed input was not sent",
+          detail: `${unsent}. Type it again.`,
+          action: { label: "Dismiss", run: () => unsentInput.dismiss(address) },
+        }}
+      />
+    );
   if (cause === null) return fallback;
   return (
     <LineView
@@ -144,22 +154,8 @@ function GapOr({ address, fallback }: { readonly address: string; readonly fallb
 }
 
 function MachineAway({ connection, machine }: { readonly connection: HcConnection; readonly machine: string }) {
-  const { retry } = useMachinesContext();
-  const why = useMachineDownWhy(connection, machine);
-  if (why === null) {
-    const sentence = `Reconnecting to ${machine}. Your typing will be sent.`;
-    return <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail: sentence }} />;
-  }
-  return (
-    <LineView
-      line={{
-        kind: "machine-down",
-        label: `Can't reach ${machine}`,
-        detail: why,
-        action: { label: "Try again", run: () => retry(machine) },
-      }}
-    />
-  );
+  const why = useMachineDownWhy(connection, machine) ?? `Reconnecting to ${machine}. Your typing will be sent.`;
+  return <LineView line={{ kind: "machine-away", label: `Reconnecting to ${machine}`, detail: why }} />;
 }
 
 function MachineOrGap(props: {
@@ -167,7 +163,7 @@ function MachineOrGap(props: {
   readonly address: string;
   readonly fallback: ReactNode;
 }) {
-  const away = useMachineLine(props.connection, props.address, true);
+  const away = useAwayShown(useMachineLine(props.connection, props.address, true));
   if (away === null) return <GapOr address={props.address} fallback={props.fallback} />;
   return <MachineAway connection={props.connection} machine={away} />;
 }
@@ -185,7 +181,9 @@ export function PhoneTerminalLine(props: {
 }) {
   const notice = useConnectionNotice();
   const hostDown = useHostDownWhy();
-  if (notice !== null) return <LineView line={linkLine(notice, hostDown)} />;
+  const navigate = useNavigate();
+  const settings = useHostNeedsPerson() ? () => navigate({ to: "/settings" }) : null;
+  if (notice !== null) return <LineView line={linkLine(notice, hostDown, settings)} />;
   if (props.connection === undefined) return <GapOr address={props.address} fallback={props.fallback} />;
   return <MachineOrGap connection={props.connection} address={props.address} fallback={props.fallback} />;
 }

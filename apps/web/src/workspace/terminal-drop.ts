@@ -99,6 +99,33 @@ export function terminalDropWrite(
 }
 
 /**
+ * The write that docks split tab `source`, dragged from the strip, onto pane `drop.target` of another tab with all its
+ * panes, as they are arranged: beside the target on an edge (the source tab goes), or in its place in the middle, where
+ * the target takes the source tab's place as its only pane. Every pane keeps its id, so no terminal restarts. Null when
+ * there is nothing to write: either tab or the target is gone, the two are one tab, or the source holds a single pane
+ * (that pane moves as a dropped terminal does, terminalDropWrite).
+ */
+export function tabDropWrite(
+  doc: JsonObject | null,
+  source: string,
+  drop: TerminalDrop,
+  container: string,
+): JsonObject | null {
+  if (doc === null || source === drop.tab) return null;
+  const { tab, target, zone } = drop;
+  const moving = rootOf(doc, source);
+  const targetNode = paneIn(doc, tab, target);
+  if (moving === undefined || targetNode === null || panesOf(moving).length < 2) return null;
+  if (zone !== "swap") {
+    const left = removeTab(doc, source);
+    return left === null ? null : editTab(left, tab, (root) => placeBeside(root, target, zone, moving, container));
+  }
+  const here = editTab(doc, tab, (root) => replacePane(root, target, moving));
+  const alone: Node = { children: [withoutField(targetNode, "size")], id: container, type: "row" };
+  return here === null ? null : editTab(here, source, () => alone);
+}
+
+/**
  * The tab (by key, of the strip's `shown` tabs in order) a pane leaving tab `key` lands right after as a tab of its own,
  * as paneToTabWrite's addTab places it: after `key`, and never before the last pinned tab. Null when `key` is not shown.
  */

@@ -1,7 +1,10 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { atRest } from "./at-rest.ts";
-import { fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
+import { CARD_ROW, fakeSoftKeyboard, key, keysBar, PHONE, seedKeyBar } from "./phone-key-bar.ts";
+
+// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
+test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
 
 // A narrow desktop window driven by a mouse and a physical keyboard: the phone shell, with no soft keyboard (#287).
 test.use({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, hasTouch: false, isMobile: false });

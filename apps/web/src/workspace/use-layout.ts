@@ -67,6 +67,8 @@ export interface Layout extends PaneMoves, TerminalDrops {
   readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
   readonly closePanel: Panels["closePanel"];
   readonly setPanelProps: Panels["setPanelProps"];
+  readonly answerGrant: Panels["answerGrant"];
+  readonly takeBack: Panels["takeBack"];
   /** Puts a terminal started for a pane (the focused one unless `target` names another) beside it, and focuses it. */
   readonly split: (axis: Axis, address: string, target?: PaneTarget, pane?: string) => void;
   /** Takes the terminal's pane out of its tab, and the tab when it was the last pane; the terminal is untouched. */
@@ -140,11 +142,16 @@ export function withoutClaim(place: () => void): void {
   }
 }
 
+/** How many times an edit the link went down under is made again after the reconnect before it is said to have failed. */
+const REPLAY_TRIES = 5;
+
 export function useLayout(
   core: string,
   layouts: readonly MachineLayout[],
   terminals: readonly Terminal[],
   failed: (message: string) => void,
+  /** Whether the workspace's link is up now: an edit the link went down under is made again once it is back. */
+  linkUp: boolean,
   told: (message: string) => void,
   /** This screen's selected tabs and focus could not be saved for the next reload; said once until a save works again. */
   unsaved: (message: string) => void,
@@ -223,19 +230,63 @@ export function useLayout(
     setView((prev) => ({ ...prev, spaces: { ...prev.spaces, [active.spaceKey]: active.key } }));
   }, [active, remembered]);
   const focusedIn = view.focused;
+  // An edit the link went down under is made again on the document as the reconnect reads it: a DocEdit is a change to
+  // whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it. Such an edit
+  // may be refused, or never settle at all (its write and the re-read after it went with the link), so an edit still in
+  // flight when the link went down is made again too. Only an edit refused on a live link, or refused again after the
+  // reconnect, is said to have failed.
+  type Pending = { readonly machine: string | null; readonly change: DocEdit; interrupted: boolean; tries: number };
+  const afterReconnect = useRef<Pending[]>([]);
+  const inFlight = useRef(new Set<Pending>());
+  const linkUpNow = useRef(linkUp);
+  linkUpNow.current = linkUp;
   const layoutOf = useCallback(
     (machine: string | null) => {
       const layout = layouts.find((each) => each.machine === machine);
       if (layout === undefined) return undefined;
-      const edit = (change: DocEdit): Promise<boolean> =>
-        layout.edit(change).catch((cause: unknown) => {
-          failed(cause instanceof Error ? cause.message : String(cause));
-          return false;
-        });
+      const edit = (change: DocEdit): Promise<boolean> => {
+        const pending: Pending = { machine, change, interrupted: !linkUpNow.current, tries: 0 };
+        inFlight.current.add(pending);
+        return layout
+          .edit(change)
+          .catch((cause: unknown) => {
+            if (pending.interrupted || !linkUpNow.current) afterReconnect.current.push(pending);
+            else failed(cause instanceof Error ? cause.message : String(cause));
+            return false;
+          })
+          .finally(() => inFlight.current.delete(pending));
+      };
       return { ...layout, edit };
     },
     [failed, layouts],
   );
+  useEffect(() => {
+    if (!linkUp) {
+      for (const pending of inFlight.current) pending.interrupted = true;
+      return;
+    }
+    // Back up: an edit still waiting on a write the link took with it will not settle; it is made again now.
+    for (const pending of inFlight.current) {
+      if (!pending.interrupted) continue;
+      inFlight.current.delete(pending);
+      afterReconnect.current.push(pending);
+    }
+    for (const pending of afterReconnect.current.splice(0)) {
+      const { machine, change } = pending;
+      const layout = layouts.find((each) => each.machine === machine);
+      // The reconnect reads the document again first: the edit waits until it is loaded and takes edits.
+      if (layout === undefined || !layout.loaded || layout.readOnly !== null) afterReconnect.current.push(pending);
+      else {
+        pending.tries += 1;
+        // The session can be back a moment before its documents are read anew: an edit refused then is tried again on
+        // the next read, a few times, before it is said to have failed.
+        void layout.edit(change).catch((cause: unknown) => {
+          if (pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
+          else failed(cause instanceof Error ? cause.message : String(cause));
+        });
+      }
+    }
+  }, [failed, layouts, linkUp]);
 
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());

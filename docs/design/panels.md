@@ -63,13 +63,13 @@ props)` writes one.
 Every Doriterm panel is named `doriterm.<name>`. herdr-app's panels have bare names, so a Doriterm kind can never take
 one of theirs, and a client can tell a Doriterm panel from someone else's by its name alone.
 
-| Kind               | Props                        | Draws                                                                                                                 | Opened from                                                                   |
-| ------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `doriterm.devices` | none                         | every machine (hc's `connected`, `connecting`, `needs_login`, `unreachable`) and every paired device, one action each | sidebar Devices, palette Open Devices, phone Devices tab, `dt.devices.show()` |
-| `doriterm.file`    | `{ path, on?, root?, git? }` | a read-only text file                                                                                                 | a file path a terminal prints (Settings, Links, File paths)                   |
-| `doriterm.image`   | `{ path, on? }`              | an image, by extension                                                                                                | as above                                                                      |
-| `doriterm.pdf`     | `{ path, on? }`              | a PDF                                                                                                                 | as above                                                                      |
-| `doriterm.browser` | `{ url }`                    | a web page; in the desktop app a view in its own session, in a browser tab an Open in new tab offer                   | a web link (Settings, Links, Web links: Browser pane, desktop app only)       |
+| Kind               | Props                        | Draws                                                                                                                 | Opened from                                                                                                                                                    |
+| ------------------ | ---------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doriterm.devices` | none                         | every machine (hc's `connected`, `connecting`, `needs_login`, `unreachable`) and every paired device, one action each | sidebar Devices, palette Open Devices, phone Devices tab, `dt.devices.show()`                                                                                  |
+| `doriterm.file`    | `{ path, on?, root?, git? }` | a read-only text file                                                                                                 | a file path a terminal prints (Settings, Links, File paths); Files, opened from the tab strip's + File, the palette's Open file or the inspector               |
+| `doriterm.image`   | `{ path, on? }`              | an image, by extension                                                                                                | as above                                                                                                                                                       |
+| `doriterm.pdf`     | `{ path, on? }`              | a PDF                                                                                                                 | as above                                                                                                                                                       |
+| `doriterm.browser` | `{ url }`                    | a web page; in the desktop app a view in its own session, in a browser tab an Open in new tab offer                   | a web link Cmd/Ctrl-clicked in a terminal (Settings, Links, Web links: Browser pane, the desktop app's default; Shift with the click opens the system browser) |
 
 - `path` is absolute or starts with `~/` (that machine's home); `on` is the machine (hc's name for it), absent for the
   document's own machine. `root` (the space folder the header shows `path` relative to) and `git` (its change mark,
@@ -79,6 +79,10 @@ one of theirs, and a client can tell a Doriterm panel from someone else's by its
   pane writes the address back to `props.url` as the page navigates, so a reload or another device reopens it there.
 - One tab per target: opening a panel whose kind and target (`path` and `on`, or `url`) are already shown selects
   that tab instead of adding another (`samePanelTarget`, `apps/web/src/workspace/layout-model.ts`).
+- One viewer per kind beside: a file opened from Files or Cmd/Ctrl-clicked in a terminal's output opens beside the
+  focused pane, in the row's even share (`splitEvenly`); a viewer of the same kind already in that tab shows the new
+  file instead of a second pane being added, and one already showing it is only selected (`openPanel` with
+  `beside`, #3195).
 
 Where they are drawn: `apps/web/src/workspace/pane-slot.tsx` routes each kind; writes go through
 `apps/web/src/workspace/use-panels.ts` (`openPanel`, `closePanel`, `setPanelProps`).

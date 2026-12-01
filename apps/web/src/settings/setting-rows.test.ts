@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SECTIONS } from "./settings-sections.tsx";
 import { matchSections } from "./settings-search.ts";
-import { matchSettings } from "./setting-rows.ts";
+import { AGENT_SKILL_ROW, matchSettings } from "./setting-rows.ts";
 
 const titles = (query: string) => matchSettings(query).map((hit) => `${hit.section}: ${hit.title}`);
 
@@ -36,6 +36,20 @@ describe("searching for one setting (#1528)", () => {
         matchSections(SECTIONS, query).map((section) => section.id),
         query,
       ).toContain("appearance");
+    }
+  });
+
+  test("the agent skill is found by skill and by the agents it serves, and lands on this machine's row in Machines", () => {
+    for (const query of ["skill", "agent skill", "Claude", "codex", "opencode"]) {
+      const hits = matchSettings(query).filter((hit) => hit.title === "Agent skill");
+      expect(
+        hits.map((hit) => [hit.section, hit.anchor]),
+        query,
+      ).toEqual([["machines", AGENT_SKILL_ROW]]);
+      expect(
+        matchSections(SECTIONS, query).map((section) => section.id),
+        query,
+      ).toEqual(["machines"]);
     }
   });
 

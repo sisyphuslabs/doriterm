@@ -13,12 +13,15 @@ import { CompactHome } from "./shell.tsx";
 export function MobileTerminal({
   lines = CLAUDE_LINES,
   overlay,
+  dock,
   bottom,
   action,
   pad = false,
 }: {
   readonly lines?: readonly TerminalLine[];
   readonly overlay?: ReactNode;
+  /** Laid out under the output, over the keys bar, as the app lays out the answer card (#3165). */
+  readonly dock?: ReactNode;
   readonly bottom?: ReactNode;
   readonly action?: ReactNode;
   readonly pad?: boolean;
@@ -38,6 +41,7 @@ export function MobileTerminal({
         <TerminalPreview lines={lines} cursor label="Claude Code output" className="flex-1 text-[0.75rem]" />
         {overlay === undefined ? null : <div className="absolute inset-x-2 top-2">{overlay}</div>}
       </div>
+      {dock}
       {bottom ?? (
         <ExtraKeysBar
           keys={DEMO_KEYS}

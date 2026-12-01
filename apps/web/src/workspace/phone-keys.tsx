@@ -92,7 +92,9 @@ function useHeightReport(
     (element: HTMLDivElement | null) => {
       if (element === null || report === undefined) return undefined;
       const observer = new ResizeObserver(() => report(element.getBoundingClientRect().height));
-      observer.observe(element);
+      // The border box: docked, the panel carries the home inset as padding and drops it as it rides, which changes no
+      // content size, so a content-box watch kept the docked height and left a band over the keyboard (#3139).
+      observer.observe(element, { box: "border-box" });
       report(element.getBoundingClientRect().height);
       return () => {
         observer.disconnect();

@@ -1,72 +1,23 @@
 import type { HcConnection } from "@doriface/client";
-import type { DiffLine } from "@doriface/protocol";
-import { Button, cn, EmptyState, SegmentedControl, Spinner } from "@doriface/ui";
-import { FileWarning, GitBranch } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Button, cn, EmptyState, IconButton, SegmentedControl, Spinner } from "@doriface/ui";
+import { FileText, FileWarning, GitBranch } from "lucide-react";
+import { CopyButton, WrapToggle } from "../viewer/text-controls.tsx";
+import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
+import type { Panels } from "../workspace/use-panels.ts";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { CHANGES_COMMITTED } from "./changes-kind.ts";
-import { readDiff, type GitRead } from "./read-changes.ts";
+import type { DiffMode } from "./diff-view.tsx";
+import { patchCounts, readDiff, type GitRead } from "./read-changes.ts";
 
-export type DiffMode = "inline" | "split";
+export type { DiffMode };
 
-const MARK = { added: "+", removed: "\u2212", context: "", gap: "" } as const;
-const WASH = { added: "bg-diff-added", removed: "bg-diff-removed", context: "", gap: "" } as const;
-const SPOKEN = { added: "added", removed: "removed", context: "", gap: "" } as const;
+const DiffView = lazy(() => import("./diff-view.tsx"));
 
-function Row({ line, number }: { readonly line: DiffLine; readonly number: number | null }) {
-  if (line.kind === "gap") {
-    return (
-      <div className="px-3 py-1 text-xs text-muted-foreground">
-        {line.text === "" ? "\u22ef" : `\u22ef ${line.text}`}
-      </div>
-    );
-  }
-  return (
-    <div className={cn("grid grid-cols-[3rem_1.5rem_1fr] rounded-xs", WASH[line.kind])}>
-      <span className="pr-3 text-right text-muted-foreground tabular-nums select-none">{number ?? ""}</span>
-      <span className="text-foreground select-none" aria-label={SPOKEN[line.kind] || undefined}>
-        {MARK[line.kind]}
-      </span>
-      <span className="whitespace-pre text-foreground">{line.text}</span>
-    </div>
-  );
-}
-
-const shownNumber = (line: DiffLine): number | null => line.new ?? line.old;
-
-function Inline({ lines }: { readonly lines: readonly DiffLine[] }) {
-  return lines.map((line, at) => <Row key={at} line={line} number={shownNumber(line)} />);
-}
-
-function sideBySideRows(lines: readonly DiffLine[]): ReadonlyArray<readonly [DiffLine | null, DiffLine | null]> {
-  const out: Array<readonly [DiffLine | null, DiffLine | null]> = [];
-  let removed: DiffLine[] = [];
-  let added: DiffLine[] = [];
-  const flush = () => {
-    for (let at = 0; at < Math.max(removed.length, added.length); at += 1)
-      out.push([removed[at] ?? null, added[at] ?? null]);
-    removed = [];
-    added = [];
-  };
-  for (const line of lines) {
-    if (line.kind === "removed") removed.push(line);
-    else if (line.kind === "added") added.push(line);
-    else {
-      flush();
-      out.push([line, line]);
-    }
-  }
-  flush();
-  return out;
-}
-
-function Split({ lines }: { readonly lines: readonly DiffLine[] }) {
-  return sideBySideRows(lines).map(([left, right], at) => (
-    <div key={at} className="grid grid-cols-2 gap-2">
-      {left === null ? <div /> : <Row line={left} number={left.old} />}
-      {right === null ? <div /> : <Row line={right} number={right.new} />}
-    </div>
-  ));
-}
+const Reading = ({ className }: { readonly className: string }) => (
+  <p role="status" className={cn("flex items-center gap-2 text-sm text-muted-foreground", className)}>
+    <Spinner /> Reading the diff…
+  </p>
+);
 
 function useDiff(connection: HcConnection, folder: string, path: string, on: string | null, attempt: number) {
   const [committed, setCommitted] = useState(0);
@@ -75,7 +26,7 @@ function useDiff(connection: HcConnection, folder: string, path: string, on: str
     window.addEventListener(CHANGES_COMMITTED, bump);
     return () => window.removeEventListener(CHANGES_COMMITTED, bump);
   }, []);
-  const [read, setRead] = useState<GitRead<readonly DiffLine[]> | "reading">("reading");
+  const [read, setRead] = useState<GitRead<string> | "reading">("reading");
   useEffect(() => {
     let current = true;
     setRead("reading");
@@ -106,12 +57,10 @@ export function DiffCard(props: {
       role="region"
       data-slot="diff-card"
       tabIndex={0}
-      className="outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring overflow-x-auto rounded-lg border border-border bg-card px-2 py-2 font-mono text-xs leading-5"
+      className="overflow-hidden rounded-lg border border-border bg-card py-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
     >
       {read === "reading" ? (
-        <p role="status" className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
-          <Spinner /> Reading the diff…
-        </p>
+        <Reading className="p-2" />
       ) : read.kind === "refused" ? (
         <p className="flex items-center gap-2 p-2 font-sans text-sm text-muted-foreground">
           Can't read the diff: {read.reason}
@@ -120,9 +69,9 @@ export function DiffCard(props: {
           </Button>
         </p>
       ) : (
-        <div className="w-max min-w-full">
-          <Inline lines={read.value} />
-        </div>
+        <Suspense fallback={<Reading className="p-2" />}>
+          <DiffView patch={read.value} mode="inline" />
+        </Suspense>
       )}
     </div>
   );
@@ -136,10 +85,25 @@ export function DiffPane(props: {
   readonly on: string | null;
   readonly mode: DiffMode;
   readonly onMode: (mode: DiffMode) => void;
+  readonly wrap: boolean;
+  readonly onWrap: (wrap: boolean) => void;
+  readonly openPanel: Panels["openPanel"];
 }) {
-  const { connection, folder, path, on, mode, onMode } = props;
+  const { connection, folder, path, on, mode, onMode, wrap, onWrap, openPanel } = props;
+  // The working-tree file in a viewer beside this pane, the block the Files tab opens.
+  const openFile = () => {
+    const full = `${folder.replace(/\/+$/, "")}/${path}`;
+    const where = on === null ? {} : { on };
+    void openPanel(
+      VIEWER_MODS[viewerKind(full)],
+      fileName(full),
+      { path: full, root: folder, ...where },
+      { beside: true },
+    );
+  };
   const [attempt, setAttempt] = useState(0);
   const read = useDiff(connection, folder, path, on, attempt);
+  const counts = read !== "reading" && read.kind === "read" ? patchCounts(read.value) : null;
   return (
     <section
       aria-label={`${path} diff`}
@@ -151,7 +115,18 @@ export function DiffPane(props: {
         <span className="min-w-0 truncate font-medium text-foreground [direction:rtl] text-left">
           <bdi>{path}</bdi>
         </span>
-        <span className="flex-1 shrink-0 text-xs whitespace-nowrap text-muted-foreground">vs HEAD</span>
+        <span className="flex flex-1 shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
+          vs HEAD
+          {counts === null ? null : (
+            <span data-slot="diff-counts" className="tabular-nums">
+              {"\u00b7"} <span className="text-(--term-color-2)">+{counts.added}</span>{" "}
+              <span className="text-(--term-color-1)">
+                {"\u2212"}
+                {counts.removed}
+              </span>
+            </span>
+          )}
+        </span>
         <SegmentedControl
           label="Diff layout"
           compact
@@ -162,11 +137,12 @@ export function DiffPane(props: {
             { value: "split", label: "Split" },
           ]}
         />
+        <WrapToggle wrap={wrap} onWrap={onWrap} />
+        {read !== "reading" && read.kind === "read" ? <CopyButton text={read.value} label="Copy patch" /> : null}
+        <IconButton size="sm" variant="ghost" label="Open file" icon={<FileText aria-hidden />} onClick={openFile} />
       </header>
       {read === "reading" ? (
-        <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-          <Spinner /> Reading the diff…
-        </p>
+        <Reading className="p-4" />
       ) : read.kind === "refused" ? (
         <EmptyState
           icon={<FileWarning aria-hidden />}
@@ -174,19 +150,27 @@ export function DiffPane(props: {
           description={read.reason}
           actions={<Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}
         />
-      ) : read.value.length === 0 ? (
+      ) : read.value.trim() === "" ? (
         <p className="p-4 text-sm text-muted-foreground">{path} has no text changes to show.</p>
       ) : (
-        <div
-          data-slot="diff-body"
-          tabIndex={0}
-          className="min-h-0 flex-1 overflow-auto px-3 py-3 font-mono text-sm leading-5 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-        >
-          {/* As wide as the longest line, so a wash runs under the whole line when it scrolls sideways. */}
-          <div className="w-max min-w-full">
-            {mode === "inline" ? <Inline lines={read.value} /> : <Split lines={read.value} />}
+        <Suspense fallback={<Reading className="p-4" />}>
+          {mode === "split" ? (
+            <div
+              data-slot="diff-sides"
+              className="grid shrink-0 grid-cols-2 border-b border-border text-xs text-muted-foreground"
+            >
+              <span className="border-r border-border px-3 py-1">HEAD</span>
+              <span className="px-3 py-1">Working tree</span>
+            </div>
+          ) : null}
+          <div
+            data-slot="diff-body"
+            tabIndex={0}
+            className="flex min-h-0 flex-1 flex-col py-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            <DiffView patch={read.value} mode={mode} wrap={wrap} />
           </div>
-        </div>
+        </Suspense>
       )}
     </section>
   );

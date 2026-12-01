@@ -41,7 +41,10 @@ export interface ExtraKeysBarProps {
   readonly onReturn?: () => void;
   /** The input card is open; its toggle reads pressed. */
   readonly inputBox?: boolean;
-  /** The input card's toggle, the first of the two pinned buttons. Unset where there is no card to open. */
+  /**
+   * Opens or closes the input card: the toggle is a key the person places in the row (`compose`), drawn where they put it
+   * and nowhere else, so a fresh bar ends with the mic and the keyboard (#3292). Unset where there is no card to open.
+   */
   readonly onInputBox?: () => void;
   readonly ref?: Ref<HTMLDivElement>;
   readonly onHideKeyboard?: () => void;
@@ -67,6 +70,8 @@ export interface ExtraKeysBarProps {
 const PAD_KEY_ID = "arrows";
 /** Paste's key, likewise: drawn where the person put it, and at the strip's end if not. */
 const PASTE_KEY_ID = "paste";
+/** The input card's toggle: drawn only where the person put it. */
+const COMPOSE_KEY_ID = "compose";
 
 /** Where the open pad sits over the bar, and where its tail points: centred over its key as drawn now, kept on the bar. */
 function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: number; tail: number } {
@@ -80,9 +85,9 @@ function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: 
 }
 
 /**
- * The phone's terminal keys: one bar. Its right end is pinned and never scrolls - the input card's toggle and the
- * keyboard's - and everything else is one strip a swipe scrolls freely: the active pack's keys, the person's own (the
- * arrow pad's key among them), Return, Switch session and Paste. Every key is a 44 pt target, and pressing one leaves
+ * The phone's terminal keys: one bar. Its right end is pinned and never scrolls - the mic and the keyboard's button -
+ * and everything else is one strip a swipe scrolls freely: the active pack's keys, the person's own (the arrow pad's
+ * key, Paste and the input card's toggle among them), Return and Switch session. Every key is a 44 pt target, and pressing one leaves
  * the text focus (and so the keyboard) where it was. A latched modifier inverts to solid ink with a bar under its label,
  * so it reads as on in both themes. The arrow pad opens over its key as the key sits in the scrolled strip, and closes
  * as the strip scrolls.
@@ -118,11 +123,27 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
       <ClipboardPaste />
     </button>
   );
+  const composeKey =
+    props.onInputBox === undefined ? null : (
+      <button
+        key={COMPOSE_KEY_ID}
+        type="button"
+        aria-label="Type in a field"
+        aria-pressed={inputBox}
+        onMouseDown={keepFocus}
+        onClick={props.onInputBox}
+        className={cn(key, inputBox ? latchedKey : idleKey)}
+      >
+        <SquarePen />
+      </button>
+    );
   const textKey = (entry: ExtraKey) =>
     entry.id === PAD_KEY_ID ? (
       padKey
     ) : entry.id === PASTE_KEY_ID ? (
       pasteKey
+    ) : entry.id === COMPOSE_KEY_ID ? (
+      composeKey
     ) : (
       <KeyButton
         key={entry.id}
@@ -187,18 +208,6 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
         </div>
         <span aria-hidden className="h-6 w-px shrink-0 bg-border" />
         <div role="group" aria-label="Actions" className="flex shrink-0 items-center px-1">
-          {props.onInputBox === undefined ? null : (
-            <button
-              type="button"
-              aria-label="Type in a field"
-              aria-pressed={inputBox}
-              onMouseDown={keepFocus}
-              onClick={props.onInputBox}
-              className={cn(key, inputBox ? latchedKey : idleKey)}
-            >
-              <SquarePen />
-            </button>
-          )}
           {props.mic}
           <button
             type="button"

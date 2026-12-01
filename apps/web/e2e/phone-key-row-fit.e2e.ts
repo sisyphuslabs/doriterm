@@ -2,7 +2,10 @@ import { agentRow, endAgent, startShell } from "./agents.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
-import { fakeSoftKeyboard, key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { CARD_ROW, fakeSoftKeyboard, key, keysBar, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
+
+// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
+test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
 
 // The keys under a touch phone's terminal with its keyboard down (#1546, #2499), as the review of #1546 asked (#1555).
 test.use({ serviceWorkers: "block", ...PHONE });

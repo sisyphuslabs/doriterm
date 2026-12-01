@@ -3,7 +3,10 @@ import { expect, test } from "./fixtures.ts";
 import { atRest } from "./at-rest.ts";
 import { Touch } from "./touch.ts";
 import { commandModifier, pressWithCommand } from "./platform-keys.ts";
-import { key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { CARD_ROW, key, keysBar, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
+
+// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
+test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
 
 test.use({ serviceWorkers: "block", ...PHONE, permissions: ["clipboard-read", "clipboard-write"] });
 
@@ -146,7 +149,7 @@ test("a long line in the field is shown whole, and the keys stay reachable under
   expect(shown.width).toBeGreaterThan(cardWidth * 0.65);
   expect(shown.hidden).toBeLessThanOrEqual(1);
   expect(shown.clipped).toBeLessThanOrEqual(1);
-  // The strip keeps its keys reachable under the card beside the two pinned buttons.
+  // The strip keeps its keys reachable under the card beside the pinned keyboard button (the card holds the mic).
   const keysInView = await keysBar(page)
     .locator('[data-slot="terminal-keys-scroll"]')
     .evaluate((el) => {
@@ -157,7 +160,7 @@ test("a long line in the field is shown whole, and the keys stay reachable under
       }).length;
     });
   expect(keysInView).toBeGreaterThanOrEqual(4);
-  await expect(keysBar(page).getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(2);
+  await expect(keysBar(page).getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(1);
   // The terminal ends above the grown input card, and the card ends above the key row.
   const [cardBox, bar, term] = await Promise.all([
     card(page).boundingBox(),

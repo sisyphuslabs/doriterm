@@ -40,11 +40,13 @@ export interface FileTreeViewProps {
   readonly rootName: string;
   readonly selected: string | null;
   readonly onOpen: (path: string) => void;
+  /** Shows only the entries whose name holds it, and the folders above them. */
+  readonly filter?: string;
 }
 
 /** A folder as an ARIA tree: one Tab stop; arrows move, ArrowRight/Left open and close, Enter opens a file. */
-export function FileTreeView({ tree, rootName, selected, onOpen }: FileTreeViewProps) {
-  const { rows, limited } = treeRows(tree.state);
+export function FileTreeView({ tree, rootName, selected, onOpen, filter = "" }: FileTreeViewProps) {
+  const { rows, limited } = treeRows(tree.state, filter);
   const [focus, setFocus] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const entries = rows.filter((row): row is Extract<TreeRow, { kind: "entry" }> => row.kind === "entry");

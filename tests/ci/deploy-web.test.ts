@@ -36,14 +36,20 @@ const runs = (job: Job): string[] => job.steps.flatMap((step) => (step.run === u
 
 /** The github and inputs contexts of one event that starts this workflow. */
 type Event = { github: Record<string, Value>; inputs?: Record<string, Value> };
-/** CI's run on one event, completed with one conclusion, as workflow_run delivers it. */
-const ciRun = (conclusion: string, event = "push", repo = "sisyphuslabs/doriterm"): Event => ({
+/** CI's run on one event, completed with one conclusion (or started, with action in_progress), as workflow_run delivers it. */
+const ciRun = (
+  conclusion: string | null,
+  event = "push",
+  repo = "sisyphuslabs/doriterm",
+  action = "completed",
+): Event => ({
   github: {
     event_name: "workflow_run",
     ref: "refs/heads/dev",
     run_id: 101,
     repository: "sisyphuslabs/doriterm",
     event: {
+      action,
       workflow_run: {
         conclusion,
         event,
@@ -54,7 +60,10 @@ const ciRun = (conclusion: string, event = "push", repo = "sisyphuslabs/doriterm
     },
   },
 });
-const push = ciRun("success");
+const ciStarted = ciRun(null, "push", "sisyphuslabs/doriterm", "in_progress");
+const push: Event = {
+  github: { event_name: "push", ref: "refs/heads/dev", run_id: 104, sha: "fedc", repository: "sisyphuslabs/doriterm" },
+};
 const pullRequest: Event = {
   github: { event_name: "pull_request", ref: "refs/pull/7/merge", run_id: 102, event: { pull_request: { number: 7 } } },
 };
@@ -66,21 +75,13 @@ const group = (event: Event): Value => evaluate(workflow.concurrency.group, { co
 const cancels = (event: Event): Value =>
   evaluate(String(workflow.concurrency["cancel-in-progress"]), { contexts: event });
 
-// A group keeps one pending run, so whatever shares dev's group can replace a pending dev push run (#868, #884).
-test("only what deploys dev to production shares dev's concurrency group, and dev deploys are never cancelled", () => {
-  expect([group(push), cancels(push)]).toEqual(["deploy-web-dev", false]);
-  for (const red of [ciRun("failure"), ciRun("cancelled"), ciRun("success", "pull_request")]) {
-    expect(group(red)).toBe("deploy-web-run-101");
+// #3296: runs do not wait for each other at the run level, so a run waiting for CI's Check never holds up a newer
+// commit; staging and production each queue below. A newer push to a pull request still replaces its older run.
+test("no dev run waits behind or cancels another run; a pull request's newer push replaces its older run", () => {
+  for (const event of [push, ciStarted, ciRun("success"), ciRun("failure"), dispatch("refs/heads/dev", true)]) {
+    expect([group(event), cancels(event)]).toEqual([`deploy-web-run-${String(event.github["run_id"])}`, false]);
   }
-  expect([group(dispatch("refs/heads/dev", true)), cancels(dispatch("refs/heads/dev", true))]).toEqual([
-    "deploy-web-dev",
-    false,
-  ]);
   expect([group(pullRequest), cancels(pullRequest)]).toEqual(["deploy-web-pr-7", true]);
-  for (const manual of [dispatch("refs/heads/dev", false), dispatch("refs/heads/feature", true)]) {
-    expect(group(manual)).not.toBe("deploy-web-dev");
-    expect(group(manual)).toContain(String(manual.github["run_id"]));
-  }
 });
 
 // #929, #1143: probe-web.ts wants this build's index.html byte for byte, so a second staging deploy before the probe
@@ -102,19 +103,25 @@ test("every run deploys and probes staging in one queue, where no run cancels a 
   }
 });
 
-// #3103: a push to dev deployed production while that commit's CI was still running, and then red.
-test("a push deploys nothing: production follows CI's run on dev, and only a run that completed with success", () => {
-  expect(Object.keys(workflow.on).toSorted()).toEqual(["pull_request", "workflow_dispatch", "workflow_run"]);
-  expect(workflow.on["workflow_run"]).toEqual({ workflows: ["CI"], types: ["completed"], branches: ["dev"] });
+// #3103 / #3296: a push deploys staging; production follows CI's run on that push, from when the run starts.
+test("a dev push deploys staging, and CI's run on a dev push is admitted when it starts or once it completed, Check passed or not", () => {
+  expect(Object.keys(workflow.on).toSorted()).toEqual(["pull_request", "push", "workflow_dispatch", "workflow_run"]);
+  expect(workflow.on["push"]).toEqual({ branches: ["dev"] });
+  expect(workflow.on["workflow_run"]).toEqual({
+    workflows: ["CI"],
+    types: ["in_progress", "completed"],
+    branches: ["dev"],
+  });
   const { gate } = workflow.jobs;
   if (gate?.if === undefined) throw new Error("deploy-web.yml lacks a gate job with an if:");
   const admitted = (event: Event): Value => evaluate(gate.if ?? "", { contexts: event });
-  expect(admitted(ciRun("success"))).toBe(true);
+  for (const event of [push, ciStarted, ciRun("success"), ciRun("failure"), ciRun("cancelled")]) {
+    expect(admitted(event)).toBe(true);
+  }
   for (const event of [
-    ciRun("failure"),
-    ciRun("cancelled"),
     ciRun("timed_out"),
     ciRun("success", "pull_request"),
+    ciRun(null, "pull_request", "sisyphuslabs/doriterm", "in_progress"),
     ciRun("success", "merge_group"),
     ciRun("success", "push", "someone/fork"),
   ]) {
@@ -127,11 +134,27 @@ test("a push deploys nothing: production follows CI's run on dev, and only a run
   expect(decide?.env?.["HEAD_SHA"]).toBe("${{ github.event.workflow_run.head_sha || github.sha }}");
 });
 
-test("every job checks out the commit CI passed, never dev's moving tip, and the build names that commit", () => {
-  for (const [name, job] of Object.entries(workflow.jobs)) {
-    const checkout = job.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
-    expect({ name, ref: checkout?.with?.["ref"] }).toEqual({ name, ref: "${{ github.event.workflow_run.head_sha }}" });
+// #3296: production waits for CI's Check job on its own commit, never for the e2e suites or the platform jobs.
+test("the check job waits for CI's Check on the gate's commit, in the run that started this one", () => {
+  const { check } = workflow.jobs;
+  if (check === undefined) throw new Error("deploy-web.yml lacks a check job");
+  expect(check.needs).toBe("gate");
+  expect(check.if).toBe("needs.gate.outputs.production == 'true'");
+  const wait = check.steps.find((step) => step.run === "bun .github/scripts/deploy-web-gate.ts check");
+  expect(wait?.env?.["HEAD_SHA"]).toBe("${{ needs.gate.outputs.sha }}");
+  expect(wait?.env?.["RUN_ID"]).toBe("${{ github.event.workflow_run.id }}");
+});
+
+test("the deploy jobs check out the commit CI passed, the deciding jobs the workflow's own scripts, and the build names that commit", () => {
+  // The jobs that build and deploy take the candidate commit; the jobs that decide run the workflow's own scripts, so a
+  // CI run of a commit older than the gate never runs that commit's older gate (#3296).
+  const ref = (name: string): unknown =>
+    workflow.jobs[name]?.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"];
+  for (const name of ["staging", "production"]) {
+    expect({ name, ref: ref(name) }).toEqual({ name, ref: "${{ github.event.workflow_run.head_sha }}" });
   }
+  for (const name of ["gate", "check"]) expect({ name, ref: ref(name) }).toEqual({ name, ref: undefined });
+  expect(ref("staging-report")).toBe("dev");
   const build = workflow.jobs["staging"]?.steps.find((step) => step.name === "Build apps/web");
   expect(build?.env?.["DORIFACE_BUILD_COMMIT"]).toBe("${{ needs.gate.outputs.sha }}");
   expect(workflow.jobs["staging"]?.needs).toBe("gate");
@@ -141,15 +164,17 @@ test("every job checks out the commit CI passed, never dev's moving tip, and the
 test("production deploys only from dev, after staging was deployed and probed, from staging's own build", () => {
   const { staging, production } = workflow.jobs;
   if (staging === undefined || production === undefined) throw new Error("deploy-web.yml lacks a job");
-  expect(production.needs).toEqual(["gate", "staging"]);
-  const deploys = (event: Event, gate: string): Value =>
+  expect(production.needs).toEqual(["gate", "staging", "check"]);
+  const deploys = (event: Event, gate: string, passed = "true"): Value =>
     evaluate(production.if ?? "", {
-      contexts: { ...event, needs: { gate: { outputs: { production: gate } } } },
+      contexts: { ...event, needs: { gate: { outputs: { production: gate } }, check: { outputs: { passed } } } },
     });
-  expect(deploys(push, "true")).toBe(true);
-  expect(deploys(push, "false")).toBe(false);
+  expect(deploys(ciStarted, "true")).toBe(true);
+  expect(deploys(ciStarted, "true", "false")).toBe(false);
+  expect(deploys(ciStarted, "false")).toBe(false);
   expect(deploys(pullRequest, "true")).toBe(false);
   expect(deploys(dispatch("refs/heads/feature", true), "true")).toBe(false);
+  expect(production.concurrency).toEqual({ group: "deploy-web-production", queue: "max", "cancel-in-progress": false });
   expect(production.steps.filter((step) => step.run?.includes("probe-web.ts")).map((step) => step.name)).toEqual([
     "Read back production (app.doriterm.com)",
     "Read back production (doriface.omo.dev)",
@@ -161,20 +186,32 @@ test("production deploys only from dev, after staging was deployed and probed, f
       sha: "${{ needs.gate.outputs.sha }}",
     });
   }
-  expect(runs(staging).slice(-3)).toEqual([
+  expect(runs(staging).slice(-4, -1)).toEqual([
     'bunx "$WRANGLER" deploy --env staging',
     "bun .github/scripts/probe-web.ts https://staging.app.doriterm.com",
     "bun .github/scripts/probe-web.ts https://doriface-staging.omo.dev",
   ]);
   expect(runs(staging)).not.toContain('bunx "$WRANGLER" deploy --env ""');
-  expect(runs(production)).toEqual([
+  expect(runs(production).slice(2, -2)).toEqual([
     'bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc "" doriface-web app.doriterm.com doriface.omo.dev',
     'bunx "$WRANGLER" deploy --env ""',
     "bun .github/scripts/probe-web.ts https://app.doriterm.com",
     "bun .github/scripts/probe-web.ts https://doriface.omo.dev",
   ]);
+  // Under the production lock the gate decides again, so a commit older than what went live meanwhile is skipped.
+  expect(runs(production)[0]).toBe("bun .github/scripts/deploy-web-gate.ts");
+  for (const step of production.steps.filter((s) => s.run?.includes("deploy-target.ts") || s.id === "deploy")) {
+    expect(step.if).toBe("steps.recheck.outputs.production == 'true'");
+  }
   expect(production.steps.some((step) => step.uses?.startsWith("actions/download-artifact"))).toBe(true);
 });
+
+/** An if: as GitHub runs it: without a status function it holds only while every earlier step succeeded. */
+const withStatus = (condition: string | undefined): string => {
+  const bare = (condition ?? "").replace(/^\$\{\{([\s\S]*)\}\}$/, "$1").trim();
+  if (bare === "") return "success()";
+  return /\b(?:always|cancelled|failure|success)\(\)/.test(bare) ? bare : `success() && (${bare})`;
+};
 
 // #929: a deploy that failed leaves nothing new to probe; each probe retries for minutes, so probing then only burns time.
 test("each host is probed only after that job's deploy succeeded, and a failed probe does not skip the next host", () => {
@@ -187,7 +224,7 @@ test("each host is probed only after that job's deploy succeeded, and a failed p
     const probed = (outcome: string, status: "success" | "failure"): boolean[] =>
       probes.map((probe) =>
         Boolean(
-          evaluate(probe.if ?? "success()", {
+          evaluate(withStatus(probe.if), {
             contexts: { steps: deployId === undefined ? {} : { [deployId]: { outcome } } },
             status,
           }),
@@ -197,6 +234,82 @@ test("each host is probed only after that job's deploy succeeded, and a failed p
     expect(probed("success", "failure")).toEqual([false, true]);
     expect(probed("success", "success")).toEqual([true, true]);
   }
+});
+
+// #3296: a red is handled after the fact, so a failed smoke check puts the previous version back and opens an issue.
+const rollbackReport = (job: Job | undefined): Step | undefined =>
+  job?.steps.find((step) => step.run === "bun .github/scripts/deploy-web-rollback.ts rolled-back");
+
+test("a smoke check that fails after a deploy rolls that environment back to the version recorded before it, and reports", () => {
+  for (const [name, env] of [
+    ["staging", "staging"],
+    ["production", '""'],
+  ] as const) {
+    const job = workflow.jobs[name];
+    if (job === undefined) throw new Error(`deploy-web.yml lacks ${name}`);
+    const index = (predicate: (step: Step) => boolean): number => job.steps.findIndex(predicate);
+    const before = index((step) => step.id === "before");
+    const deploy = index((step) => step.id === "deploy");
+    const rollback = index((step) => step.id === "rollback");
+    expect({ name, order: before < deploy && deploy < rollback }).toEqual({ name, order: true });
+    expect(job.steps[before]?.run).toBe("bun ../../.github/scripts/deploy-web-rollback.ts before");
+    expect(job.steps[before]?.env?.["WRANGLER_ENV"]).toBe(name === "staging" ? "staging" : "");
+    expect(job.steps[rollback]?.run).toStartWith(`bunx "$WRANGLER" rollback "$VERSION" --env ${env} -y`);
+    const ran = (status: "success" | "failure", deployed: string, version: string): boolean =>
+      Boolean(
+        evaluate(withStatus(job.steps[rollback]?.if), {
+          contexts: { steps: { deploy: { outcome: deployed }, before: { outputs: { version } } } },
+          status,
+        }),
+      );
+    expect(ran("failure", "success", "v1")).toBe(true);
+    expect(ran("success", "success", "v1")).toBe(false);
+    expect(ran("failure", "failure", "v1")).toBe(false);
+    expect(ran("failure", "success", "")).toBe(false);
+  }
+  // Every host the smoke check probes must name the previous commit again before the rollback counts.
+  expect(rollbackReport(workflow.jobs["staging-report"])?.env?.["ORIGINS"]).toBe(
+    "https://staging.app.doriterm.com https://doriface-staging.omo.dev",
+  );
+  expect(rollbackReport(workflow.jobs["production"])?.env?.["ORIGINS"]).toBe(
+    "https://app.doriterm.com https://doriface.omo.dev",
+  );
+  expect(rollbackReport(workflow.jobs["staging"])).toBeUndefined();
+  const productionReport = rollbackReport(workflow.jobs["production"]);
+  const reported = (status: "success" | "failure", deployed: string): boolean =>
+    Boolean(
+      evaluate(withStatus(productionReport?.if), { contexts: { steps: { deploy: { outcome: deployed } } }, status }),
+    );
+  expect(reported("failure", "success")).toBe(true);
+  expect(reported("success", "success")).toBe(false);
+  expect(reported("failure", "failure")).toBe(false);
+  const probe = workflow.jobs["staging"]?.steps.find(
+    (step) => step.name === "Probe staging (staging.app.doriterm.com)",
+  );
+  const forced = (smokeFail: boolean): Value =>
+    evaluate(probe?.env?.["EXPECTED_SHA"] ?? "", { contexts: { inputs: { smoke_fail: smokeFail } } });
+  expect(forced(true)).toBe("0000000000000000000000000000000000000000");
+  expect(forced(false)).toBe("");
+});
+
+// A labelled pull request's own code runs in the staging job, so only the report job, on dev's code, may open issues.
+test("the staging job runs with a read-only token, and its report job runs dev's scripts after a deployed staging failed", () => {
+  type Permissioned = Job & { permissions?: Record<string, string> };
+  const staging = workflow.jobs["staging"] as Permissioned | undefined;
+  const report = workflow.jobs["staging-report"] as Permissioned | undefined;
+  expect(staging?.permissions).toEqual({ contents: "read" });
+  expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
+  expect(report?.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"]).toBe("dev");
+  const reports = (status: "success" | "failure", deployed: string): boolean =>
+    Boolean(
+      evaluate(withStatus(report?.if), {
+        contexts: { needs: { staging: { outputs: { deployed } } } },
+        status,
+      }),
+    );
+  expect(reports("failure", "success")).toBe(true);
+  expect(reports("failure", "failure")).toBe(false);
+  expect(reports("success", "success")).toBe(false);
 });
 
 // #3043: the uptime check reads /healthz, which must be the Worker's answer on every host, not the SPA shell; so must
@@ -242,7 +355,8 @@ test("every page runs only this origin's scripts and connects only to this origi
     "wss://*.soniox.com",
   ]);
   expect(directives.get("style-src")).toEqual(["'self'", `'sha256-${await baseUiScrollbarStyleHash()}'`]);
-  expect(directives.get("img-src")).toEqual(["'self'"]);
+  // A viewer shows the bytes it read from a machine as a blob: URL (an image, a Markdown file's pictures), as the desktop app's policy allows.
+  expect(directives.get("img-src")).toEqual(["'self'", "blob:"]);
   expect(directives.get("font-src")).toEqual(["'self'", "data:"]);
   for (const name of ["frame-ancestors", "base-uri", "form-action", "object-src"]) {
     expect(directives.get(name)).toEqual(["'none'"]);

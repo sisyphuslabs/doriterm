@@ -30,6 +30,17 @@ export function landingIndex(slots: readonly Slot[], from: number, offset: numbe
   return slots.filter((slot, index) => index !== from && slot.left + slot.width / 2 < centre).length;
 }
 
+/**
+ * How far from its own slot the dragged tab is drawn for a pointer `offset` from it: no further than the first and last
+ * slots, since a tab drawn past the end widens the strip's scrollable content and its edge scroll would chase it.
+ */
+export function drawnOffset(slots: readonly Slot[], from: number, offset: number): number {
+  const [dragged, first, last] = [slots[from], slots[0], slots.at(-1)];
+  if (dragged === undefined || first === undefined || last === undefined) return 0;
+  const max = last.left + last.width - dragged.left - dragged.width;
+  return Math.min(Math.max(offset, first.left - dragged.left), max);
+}
+
 /** How far a tab that is not dragged slides aside to make room: one dragged-tab width, or not at all. */
 export function shiftOf(drag: DragState, index: number): number {
   const width = (drag.slots[drag.from]?.width ?? 0) + drag.gap;
@@ -53,12 +64,21 @@ export function caretLeft(drag: DragState): number {
   return drag.to > drag.from ? to.left + to.width + drag.gap / 2 : to.left - drag.gap / 2;
 }
 
-export function measure(list: HTMLElement): { readonly slots: readonly Slot[]; readonly gap: number } {
+/** The strip as a drag finds it: its tabs' slots and the gap between them, its scroll, and how far it can scroll. */
+export interface Strip {
+  readonly slots: readonly Slot[];
+  readonly gap: number;
+  readonly startScroll: number;
+  readonly maxScroll: number;
+}
+
+export function measure(list: HTMLElement): Strip {
   const slots = [...list.querySelectorAll<HTMLElement>("[data-tab-id]")].map((el) => ({
     left: el.offsetLeft,
     width: el.offsetWidth,
   }));
   const [first, second] = slots;
   const gap = first !== undefined && second !== undefined ? second.left - first.left - first.width : 0;
-  return { slots, gap };
+  const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+  return { slots, gap, startScroll: list.scrollLeft, maxScroll };
 }

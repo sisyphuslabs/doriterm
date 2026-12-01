@@ -13,6 +13,9 @@ export interface PaletteRefreshDeps {
   readonly appearance?: AppearanceSource;
 }
 
+/** The terminals this hook has given host colors: only those have inline colors to clear before the next read. */
+const colored = new WeakSet<WTerm>();
+
 const nextFrame = (run: () => void): (() => void) => {
   const frame = requestAnimationFrame(run);
   return () => cancelAnimationFrame(frame);
@@ -41,9 +44,14 @@ export function useTerminalPalette(
   useEffect(() => {
     if (wt === null) return undefined;
     return schedule(() => {
-      wt.setThemeColors(null);
+      // Clearing makes wterm read the page's colors again; a terminal just mounted read them as it started (#3180).
+      if (colored.has(wt)) wt.setThemeColors(null);
       const colors = readColors(wt.element);
-      if (colors !== null) wt.setThemeColors(colors);
+      if (colors === null) colored.delete(wt);
+      else {
+        wt.setThemeColors(colors);
+        colored.add(wt);
+      }
       stream.current?.facts(readFacts(wt.element));
     });
   }, [wt, config, dark, palette, stream, readColors, readFacts, schedule]);

@@ -1,7 +1,7 @@
 import type { HostPlatform } from "../terminal/keys.ts";
 
-/** A glyph the bar draws in place of a label: the four arrows, the arrow pad's key, and Paste. */
-export type BarIcon = "left" | "right" | "up" | "down" | "pad" | "paste";
+/** A glyph the bar draws in place of a label: the four arrows, the arrow pad's key, Paste and the input card's toggle. */
+export type BarIcon = "left" | "right" | "up" | "down" | "pad" | "paste" | "compose";
 
 /**
  * One key the person can put in the phone's keys bar. The bytes it sends live in the terminal's own map
@@ -49,6 +49,7 @@ export const SPECIAL_KEYS: readonly SpecialKey[] = [
   key("clear", "^L", "Control L"),
   key("arrows", "arrows", "Arrow keys", "pad"),
   key("paste", "Paste", "Paste", "paste"),
+  key("compose", "Type", "Type in a field", "compose"),
   key("left", "←", "Arrow left", "left"),
   key("up", "↑", "Arrow up", "up"),
   key("down", "↓", "Arrow down", "down"),
@@ -72,7 +73,7 @@ export function specialKey(id: string): SpecialKey | undefined {
 
 /** A key in words where Settings lists it: its label, or its name where the bar draws a control (Arrow keys, Paste). */
 export const keyText = (entry: Pick<SpecialKey, "label" | "name" | "icon">): string =>
-  entry.icon === "pad" || entry.icon === "paste" ? entry.name : entry.label;
+  entry.icon === "pad" || entry.icon === "paste" || entry.icon === "compose" ? entry.name : entry.label;
 
 /** The keys this host's bar can show: a Mac-only key is offered where the terminal's host is a Mac. */
 export function specialKeysOn(host: HostPlatform): readonly SpecialKey[] {
@@ -84,6 +85,9 @@ export const PAD_KEY_ID = "arrows";
 
 /** Paste's key: a place in the row like the pad's, and a tap pastes the clipboard instead of sending bytes. */
 export const PASTE_KEY_ID = "paste";
+
+/** The input card's toggle: a key the person may place in the row; a tap opens the card. A fresh bar has none (#3292). */
+export const COMPOSE_KEY_ID = "compose";
 
 /**
  * The keys the bar carries before the person changes anything, as Q's approved mockup P8 draws the bar (#3185): Escape,

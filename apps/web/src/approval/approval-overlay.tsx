@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
-import { ApprovalBanner, approvalAnnouncement } from "@doriface/ui";
+import type { ApprovalMark } from "@doriface/protocol";
+import { ApprovalBanner, type ApprovalPrompt, approvalAnnouncement } from "@doriface/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Session } from "../workspace/model.ts";
 import { canOpenFile, FileView } from "./file-view.tsx";
@@ -11,6 +12,16 @@ import { WaitingKeysStrip } from "./waiting-keys-strip.tsx";
  * Laid out under the output on every layout, over a phone's key bar and inside a desktop or iPad pane (Notion mockup P4,
  * #3113, #3165, #3184), where the pane keeps the grid's size so neither one resizes the pty.
  */
+/**
+ * The prompt as the card shows it (mockup P4: badge, question, command, rows). Claude Code's permission body is its own
+ * description of the step, which the output right above already shows; Codex's is what the answer applies to (the host,
+ * the input), so it stays.
+ */
+const cardPrompt = (mark: ApprovalMark): ApprovalPrompt =>
+  mark.app === "claude-code" && mark.prompt.kind === "permission" && mark.prompt.files.length === 0
+    ? { ...mark.prompt, body: "" }
+    : mark.prompt;
+
 const BELOW = "pointer-events-none relative z-10 flex min-h-0 flex-col items-center px-2 pb-2";
 
 /**
@@ -51,7 +62,7 @@ export function ApprovalOverlay({
         {approval === undefined ? null : (
           <div data-approval={terminal.address} className={BELOW}>
             <ApprovalBanner
-              prompt={approval.mark.prompt}
+              prompt={cardPrompt(approval.mark)}
               state={approval.state}
               onAnswer={approval.answer}
               onDismiss={approval.dismiss}

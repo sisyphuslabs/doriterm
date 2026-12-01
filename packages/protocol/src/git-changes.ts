@@ -119,33 +119,3 @@ export function parseChanges(out: string): ChangesSummary {
   }
   return { ...head, files, root };
 }
-
-export type DiffLine =
-  | { readonly kind: "context"; readonly old: number; readonly new: number; readonly text: string }
-  | { readonly kind: "removed"; readonly old: number; readonly new: null; readonly text: string }
-  | { readonly kind: "added"; readonly old: null; readonly new: number; readonly text: string }
-  | { readonly kind: "gap"; readonly old: null; readonly new: null; readonly text: string };
-
-/** A unified diff of one file as numbered lines; each hunk after the first starts with a gap line. */
-export function parseDiff(out: string): readonly DiffLine[] {
-  const lines: DiffLine[] = [];
-  let old = 0;
-  let now = 0;
-  let inHunk = false;
-  for (const raw of out.split("\n")) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(raw);
-    if (hunk !== null) {
-      if (inHunk) lines.push({ kind: "gap", old: null, new: null, text: hunk[3]?.trim() ?? "" });
-      old = Number(hunk[1]);
-      now = Number(hunk[2]);
-      inHunk = true;
-      continue;
-    }
-    if (!inHunk || raw.startsWith("\\")) continue;
-    const text = raw.slice(1);
-    if (raw.startsWith("+")) lines.push({ kind: "added", old: null, new: now++, text });
-    else if (raw.startsWith("-")) lines.push({ kind: "removed", old: old++, new: null, text });
-    else if (raw.startsWith(" ")) lines.push({ kind: "context", old: old++, new: now++, text });
-  }
-  return lines;
-}

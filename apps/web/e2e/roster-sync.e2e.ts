@@ -9,6 +9,7 @@ import { expect, test } from "./fixtures.ts";
 import { viaCommand } from "./machine.ts";
 import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
+import { pressShortcut } from "./platform-keys.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { rows } from "./sidebar-measure.ts";
 
@@ -64,8 +65,8 @@ test("a space opened on one device is listed on the other at once, with nothing 
   await expect(ownSpaceRows(other)).toHaveCount(0);
   await capture(other, "space-device-b-before");
 
-  await page.getByRole("button", { name: "New tab", exact: true }).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "New space" }).click();
+  // New space is the sidebar's (and its key's), no longer the tab strip's + (#3201).
+  await pressShortcut(page, "space.new");
   await expect(page.getByRole("tablist", { name: "Tabs" }).getByRole("tab")).toHaveCount(1, { timeout: 15_000 });
 
   await expect(ownSpaceRows(other)).toHaveCount(1, { timeout: THROUGH_THE_FEED_MS });

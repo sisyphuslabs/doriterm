@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import type { MachineEntry } from "../workspace/machines.ts";
 import type { ListedSpace } from "../workspace/model.ts";
 import { pairedDeviceOf } from "../desktop/pair-bridge.ts";
-import { deviceRows, machineCounts, machineRows, machineStateOf, reachableMachines } from "./devices-model.ts";
+import { deviceRows, machineRows, machineStateOf, reachableMachines } from "./devices-model.ts";
+import { COUNTING, machineCounts } from "./machine-counts.ts";
 
 const NOW = Date.UTC(2026, 10, 30, 12);
 const HOUR = 3_600_000;
@@ -105,7 +106,8 @@ test("a machine reads as the mockup draws it: its host's system and architecture
     (machine) => hosts.get(machine),
   );
   expect(rows.map((row) => [row.subline, row.detail])).toEqual([
-    ["This machine · macOS 26", "0 terminals · 0 spaces"],
+    // Nothing counted for this machine: its count is not known, so it is not a zero (#3226).
+    ["This machine · macOS 26", COUNTING],
     ["Linux · x86_64 · via relay", "2 terminals · load 3.1"],
     ["macOS · last seen 2h ago", "Asleep or offline"],
   ]);

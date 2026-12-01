@@ -4,6 +4,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
+import { switchConnectTab } from "./connect-tabs.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
@@ -19,7 +20,7 @@ async function openConnectSheet(page: Page) {
   await page.getByRole("button", { name: "Connect a device" }).click({ timeout: 60_000 });
   const dialog = page.getByRole("dialog", { name: "Connect a device" });
   // A computer joins from the Computer tab; the sheet opens on a phone or browser.
-  await dialog.getByRole("button", { name: "Computer", exact: true }).click();
+  await switchConnectTab(dialog, "Computer");
   const command = dialog.getByLabel("Join command");
   await expect(command).toBeVisible({ timeout: 30_000 });
   return { dialog, line: (await command.innerText()).trim() };
