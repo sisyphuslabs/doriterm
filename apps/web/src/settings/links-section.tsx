@@ -38,7 +38,11 @@ export function LinksSection() {
         <SettingRow
           key={kind}
           title={KIND_TEXT[kind].title}
-          description={KIND_TEXT[kind].description}
+          description={
+            kind === "web" && panes
+              ? `${KIND_TEXT[kind].description} Add Shift to open one in the system browser.`
+              : KIND_TEXT[kind].description
+          }
           control={
             <SegmentedControl<LinkTarget>
               label={`${KIND_TEXT[kind].title} open in`}

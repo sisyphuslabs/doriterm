@@ -23,6 +23,8 @@ export interface SonioxDeps {
   readonly key: () => Promise<SonioxKey | undefined>;
   readonly socket: (url: string, protocols: readonly string[]) => SonioxSocket;
   readonly capture: () => SonioxCapture;
+  /** Every language picked in Settings, as BCP 47 tags: Soniox listens for all of them at once. */
+  readonly languages: () => readonly string[];
 }
 
 /** Whether a host is Soniox's own: the key in the vault is only ever sent there, whoever wrote the Base URL. */
@@ -138,8 +140,8 @@ export function sonioxRecognizer(deps: SonioxDeps): RecognizerClass {
       // The mic and the socket open together, so the permission prompt does not wait on the connection.
       await Promise.all([opened, capture.open()]);
       if (this.#done) return;
-      const language = this.lang.split("-")[0] ?? "";
-      const hints = language === "" ? {} : { language_hints: [language] };
+      const tags = [...new Set(deps.languages().map((tag) => tag.split("-")[0] ?? ""))].filter((tag) => tag !== "");
+      const hints = tags.length === 0 ? {} : { language_hints: tags };
       const endpoint = this.continuous ? {} : { enable_endpoint_detection: true };
       socket.send(JSON.stringify({ model: key.model, ...SONIOX_AUDIO, ...hints, ...endpoint }));
       capture.addEventListener("data", (event) => {

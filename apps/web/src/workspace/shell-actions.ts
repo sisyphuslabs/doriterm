@@ -12,7 +12,9 @@ export interface ShellAction {
  */
 const SHELL_ACTIONS: Readonly<Record<Shell, readonly string[]>> = {
   desktop: [
+    // What the tab strip's + opens, in its order (#3201).
     "tab.new",
+    "app.open_file",
     "pane.split:right",
     "pane.split:down",
     "pane.close",

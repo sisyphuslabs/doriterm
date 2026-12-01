@@ -8,6 +8,7 @@ import { useConnection } from "../connection/store.ts";
 import type { InspectorContext, InspectorTabSpec } from "../inspector/inspector-registry.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { FileTreeView } from "./file-tree-view.tsx";
+import { answerTreeFocus } from "./tree-focus.ts";
 import { useFileTree } from "./use-file-tree.ts";
 
 const under = (folder: string, path: string): string => `${folder.replace(/\/+$/, "")}/${path}`;
@@ -68,6 +69,12 @@ function FilesTab({ context, folder, connection }: FilesTabProps) {
 function FilesTabBody({ context }: { readonly context: InspectorContext }) {
   const state = useConnection();
   const connection = state.phase === "open" ? state.connection : state.phase === "connecting" ? state.stale : null;
+  const folder = context.folder ?? context.state.files?.folder ?? null;
+  const noTree = connection === null || folder === null;
+  // With no tree to take it, Open file's ask for the keyboard ends here rather than waiting for a later tree (#3201).
+  useEffect(() => {
+    if (noTree) answerTreeFocus();
+  }, [noTree]);
   if (connection === null) {
     return (
       <EmptyState
@@ -77,7 +84,6 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
       />
     );
   }
-  const folder = context.folder ?? context.state.files?.folder ?? null;
   if (folder === null) {
     return (
       <EmptyState

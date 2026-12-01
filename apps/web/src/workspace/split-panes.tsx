@@ -7,7 +7,10 @@ import { stackRows } from "../layout/portrait.ts";
 import type { Rect } from "../layout/rects.ts";
 import { usePortrait, useWidthTier } from "../layout/width-tier.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
-import type { LayoutTab } from "./layout-model.ts";
+import type { LayoutPane, LayoutTab } from "./layout-model.ts";
+import { grantOf, paneAddress } from "@doriface/protocol/panels";
+import { BROWSER_MOD } from "../browser/browser-kind.ts";
+import type { PaneGrant } from "../browser/use-agent-grant.ts";
 import type { Session } from "./model.ts";
 import type { PaneSends } from "./pane-sends.ts";
 import { placeWords } from "../sessions/place-words.ts";
@@ -100,6 +103,14 @@ function shownPreview(preview: Preview | null, tabs: readonly LayoutTab[]): Prev
 
 const HIDDEN: Rect = { x: 0, y: 0, width: 0, height: 0 };
 
+/** An agent's request to drive a browser pane, as its machine's `doriterm.ui` holds it (#3207). */
+function grantIn(layout: Layout, tab: LayoutTab, pane: LayoutPane): PaneGrant | null {
+  if (pane.mod !== BROWSER_MOD || tab.transient) return null;
+  const ui = layout.layoutOf(tab.machine)?.ui;
+  const grant = ui === undefined ? null : grantOf(ui, paneAddress("local", tab.id, pane.id));
+  return grant === null ? null : { driver: grant.terminal, key: grant.key, answeredBy: grant.endpoint?.app ?? null };
+}
+
 /** One set of pane callbacks for the life of the panes, each calling the latest props: a new one would render every pane. */
 function usePaneActions(props: SplitPanesProps): PaneActions {
   const latest = useRef(props);
@@ -133,6 +144,8 @@ function usePaneActions(props: SplitPanesProps): PaneActions {
       if (layout === undefined || layout.readOnly !== null) return Promise.resolve(false);
       return layout.edit((doc) => (doc === null ? null : edit(doc)));
     },
+    answerGrant: (tab, pane, key, endpoint) => void latest.current.layout.answerGrant(tab, pane, key, endpoint),
+    takeBack: (tab, pane) => void latest.current.layout.takeBack(tab, pane),
     end: (address, end) => latest.current.onEnd(address, end),
     ended: (address, pid) => latest.current.onEnded(address, pid),
   }));
@@ -251,6 +264,7 @@ export function SplitPanes(props: SplitPanesProps) {
                     sends={sends}
                     dock={selected && layout.focused?.id === pane.id ? dock : null}
                     onGrab={movable ? grab(tab.key, pane.id) : undefined}
+                    grant={grantIn(layout, tab, pane)}
                   />
                 );
               })}

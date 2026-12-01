@@ -8,7 +8,7 @@ import { slotKeys } from "../mesh/identity-slots.ts";
 import { selectedContext, useSelectedMesh } from "../mesh/membership-state.ts";
 import { deviceStore } from "../storage/idb.ts";
 import { callOver } from "./vault-channel.ts";
-import { MeshVault, type MeshVaultSnapshot } from "./mesh-vault.ts";
+import { MeshVault, type MeshVaultSnapshot, type VaultScope } from "./mesh-vault.ts";
 import { vaultScope } from "./vault-scope.ts";
 
 /**
@@ -24,8 +24,19 @@ function openKeyholder(): Promise<Keyholder> {
 
 let keyholder: Promise<Keyholder> | undefined;
 
+/**
+ * A test hook, as crash-probe is: e2e sets `window.__dorifaceVaultScope` before the page loads to a function giving a
+ * membership of the page's own whose machines' copies live in the page, so the vault's real keys and crypto run without
+ * a mesh join. Nothing in the app sets it.
+ */
+function vaultScopeProbe(): Promise<VaultScope> | undefined {
+  const probe: unknown = Reflect.get(globalThis, "__dorifaceVaultScope");
+  return typeof probe === "function" ? Reflect.apply(probe, undefined, []) : undefined;
+}
+
 export const meshVault = new MeshVault({
   scope: () =>
+    vaultScopeProbe() ??
     vaultScope({
       context: selectedContext,
       connection: () => connectionStore.state,

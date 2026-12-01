@@ -8,6 +8,8 @@ import { SessionsPanel } from "../sessions/sessions-panel.tsx";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { BrowserPane } from "../browser/browser-pane.tsx";
+import type { PaneGrant } from "../browser/use-agent-grant.ts";
+import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { DiffPane } from "../changes/diff-pane.tsx";
@@ -36,6 +38,10 @@ export interface PaneActions {
   /** Where a terminal sits in its machine's layout, in words ("was in tab api, left half"); undefined when shown nowhere. */
   readonly placeOf: (address: string) => string | undefined;
   readonly editLayout: (machine: string | undefined, edit: (doc: JsonObject) => JsonObject | null) => Promise<unknown>;
+  /** Answers an agent's grant on a browser pane with where this app listens for it (#3207). */
+  readonly answerGrant: (tab: string, pane: string, key: string, endpoint: BrowserEndpoint) => void;
+  /** The person takes a browser pane back from the agent driving it. */
+  readonly takeBack: (tab: string, pane: string) => void;
   readonly end: (address: string, end: TerminalEnd) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
@@ -60,6 +66,8 @@ export interface PaneSlotProps {
   readonly sends: PaneSends;
   readonly dock: ReactNode;
   readonly onGrab: Parameters<typeof Pane>[0]["onGrab"];
+  /** An agent's request to drive this browser pane, from the machine's `doriterm.ui` (#3207). */
+  readonly grant?: PaneGrant | null;
 }
 
 function PaneSlot(props: PaneSlotProps) {
@@ -79,6 +87,7 @@ function PaneSlot(props: PaneSlotProps) {
     sends,
     dock,
     onGrab,
+    grant = null,
   } = props;
   const onFocus = useCallback(() => actions.focus(tab, pane), [actions, tab, pane]);
   const onSplit = useCallback((axis: Axis) => actions.split(axis, tab, pane), [actions, tab, pane]);
@@ -122,6 +131,9 @@ function PaneSlot(props: PaneSlotProps) {
         shown={shown}
         onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
         onClose={() => actions.closePanel(tab, pane)}
+        grant={grant}
+        onGranted={(key, endpoint) => actions.answerGrant(tab, pane, key, endpoint)}
+        onTakeBack={() => actions.takeBack(tab, pane)}
       />
     );
   }

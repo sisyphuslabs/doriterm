@@ -35,6 +35,8 @@ export interface AppActionTargets {
   readonly onSession: SessionVerb;
   /** Starts dictating into the session in view, or ends the dictation under way; false with no session in view. */
   readonly onDictate: () => boolean;
+  /** Opens the space's Files with the keyboard in its tree (#3201); false when the space has no Files to show. */
+  readonly onOpenFile: () => boolean;
   /** The tab that has keyboard focus, which a key moves instead of the active one; none when focus is elsewhere. */
   readonly focusedTab?: () => string | null;
   /** Every space in the order the sidebar lists them (`spaceKey`s): what the space keys select and cycle through. */
@@ -193,6 +195,7 @@ export function desktopActions(
     onFilterSidebar,
     onSession,
     onDictate,
+    onOpenFile,
     focusedTab,
     spaceKeys,
     onSelectSpace,
@@ -292,6 +295,8 @@ export function desktopActions(
       case "app.sessions":
         void layout.openPanel(PANEL_MODS.sessions, "Sessions");
         return true;
+      case "app.open_file":
+        return onOpenFile();
       case "voice.dictate":
         return onDictate();
       default:
