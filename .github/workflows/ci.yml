@@ -14,13 +14,22 @@ on:
     - cron: "0 19 * * *"
 
 concurrency:
-  # The nightly run has its own group: a dev push never replaces it, and it never replaces a dev push's run.
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  # The nightly run has its own group: a dev push never replaces it, and it never replaces a dev push's run. Each dev
+  # push has a group of its own commit, so its Check starts at once and production follows it within minutes (#3296):
+  # one group for dev kept one run going and one waiting, and a newer push replaced the waiting one before any of its
+  # jobs ran, so most commits never ran Check. The expensive jobs keep "newest wins" with a group per job below.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+# A dev push's expensive jobs (installs, the e2e parts, Android, iOS, Desktop, Desktop (macOS), Windows) each share a
+# group across dev pushes, a matrix job one per shard: one runs, the newest push waits, and a newer push replaces the
+# waiting one before a runner takes it, so the newest commit always gets a complete run (the proof after a merge, #3296).
+# A run whose waiting jobs were replaced ends cancelled; Check and the jobs that ran keep their results. Pull requests,
+# the merge queue and the nightly keep a group per run for each job, so nothing changes for them.
+#
 # A pull request into dev must pass three checks: Check, Relay e2e and Web e2e. The platform jobs — Desktop,
 # Desktop (macOS) and Windows private state — are gated to a push on dev, so they run after the merge and never on a
 # pull request; the CI section of README.md says the same for a reader.
@@ -85,6 +94,9 @@ jobs:
     # when the other failed, so one run names every failure.
     name: Install (Linux) and wasm provenance
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-install-linux' || format('ci-{0}-install-linux', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-install-linux"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
@@ -149,6 +161,9 @@ jobs:
     name: Install (macOS)
     needs: macos-scope
     if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-install-macos' || format('ci-{0}-install-macos', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ${{ needs.macos-scope.outputs.install == 'true' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
@@ -216,6 +231,9 @@ jobs:
     needs: shard-plan
     # A draft pull request skips the relay suites (runner slots are shared by every pull request), as it skips every job.
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft)
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('ci-dev-relay-e2e-part-{0}', matrix.shard) || format('ci-{0}-relay-e2e-part-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
     # Twice the slowest part's p95 (6.0 min, #2715) plus the 12 min the Chromium install step may take on a slow
     # mirror in the part that runs it (#1012).
@@ -401,13 +419,14 @@ jobs:
     # another name, so the required context is never reported for it and it cannot merge until a run inside this
     # repository does that work (CONTRIBUTING.md, "Pull requests from forks"). A skipped job would not close this: a
     # skipped check is reported as a success, which is why this job runs after a failed part (!cancelled(), which like
-    # always() drops the implicit success()) and reads its parts' results itself. A cancelled run skips it rather than
-    # leave it queued for a runner after the cancel, holding the pull request's next run in the group (#3267). A skipped
+    # always() drops the implicit success()) and reads its parts' results itself. A cancelled run, or a part a newer dev
+    # push replaced (its job group above), skips it rather than leave it queued for a runner after the cancel, holding
+    # the pull request's next run in the group (#3267). A skipped
     # job reports under its name expression's text, never 'Relay e2e', so neither a draft nor a cancelled run reports
     # the required context.
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Relay e2e (fork: not run)' || github.event_name == 'pull_request' && github.event.pull_request.draft && 'Relay e2e (draft: not run)' || 'Relay e2e' }}"
     needs: relay-e2e-part
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && needs.relay-e2e-part.result != 'cancelled' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
@@ -485,6 +504,9 @@ jobs:
     needs: shard-plan
     # A draft pull request skips the browser suite, as it skips every job.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('ci-dev-web-e2e-shard-{0}', matrix.shard) || format('ci-{0}-web-e2e-shard-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
     # Twice the slowest shard's p95 (11.9 min over 21 runs, #2715); it also covers the 12 min Chromium install bound.
     timeout-minutes: 24
@@ -611,11 +633,12 @@ jobs:
   web-e2e:
     # The only reporter of the required "Web e2e" context. It runs after a failed shard (!cancelled()) and reads the
     # shards' result itself: a job skipped because a shard it needs failed would be reported as a success. A cancelled
-    # run skips it, so it does not sit queued after the cancel (#3267). A skipped job reports under its name expression's
+    # run, or a shard a newer dev push replaced, skips it, so it does not sit queued after the cancel (#3267). A skipped
+    # job reports under its name expression's
     # text, never 'Web e2e', so neither a draft nor a cancelled run reports the required context.
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Web e2e (draft: not run)' || 'Web e2e' }}"
     needs: web-e2e-shard
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && needs.web-e2e-shard.result != 'cancelled' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
@@ -652,6 +675,9 @@ jobs:
     # open the host's own push bodies (RFC 8291) with the app's decrypting code.
     name: Android
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-android' || format('ci-{0}-android', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-android"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
@@ -679,6 +705,9 @@ jobs:
     name: iOS
     needs: macos-scope
     if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-ios' || format('ci-{0}-ios', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ${{ needs.macos-scope.outputs.ios == 'true' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
@@ -712,6 +741,9 @@ jobs:
     # After the merge, not on the pull request: nothing here can hold a pull request before it lands.
     name: Desktop
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-desktop' || format('ci-{0}-desktop', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
@@ -775,6 +807,9 @@ jobs:
     name: Desktop (macOS)
     needs: macos-scope
     if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-desktop-macos' || format('ci-{0}-desktop-macos', github.run_id) }}
+      cancel-in-progress: false
     runs-on: ${{ needs.macos-scope.outputs.desktop == 'true' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
@@ -885,6 +920,9 @@ jobs:
         include:
           - { arch: x64, runner: windows-latest, target: win-x64 }
           - { arch: arm64, runner: windows-11-arm, target: win-arm64 }
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('ci-dev-windows-private-state-{0}', matrix.arch) || format('ci-{0}-windows-private-state-{1}', github.run_id, matrix.arch) }}
+      cancel-in-progress: false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
