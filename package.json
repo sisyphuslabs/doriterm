@@ -23,7 +23,7 @@
     "relay:dev": "bun tests/relay/private-relay.ts dev",
     "capture:readme": "bun run --cwd apps/web capture:readme",
     "bench:render": "bun run --cwd apps/web bench:render",
-    "check:posthog": "bun .github/scripts/check-posthog-sinks.mjs && bun test .github/scripts/check-posthog-sinks.test.mjs"
+    "check:posthog": "bun .github/scripts/check-posthog-sinks.mjs && bun test ./.github/scripts/check-posthog-sinks.test.mjs"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
