@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { actionChosen, runAction } from "../keys/dispatcher.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
+import { WORKTREES_TAB } from "../worktrees/worktrees-tab.tsx";
 import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
 import { VoiceDock } from "../voice/voice-dock.tsx";
@@ -91,6 +92,7 @@ export interface DesktopShellProps {
 const viewKey = (address: string, pid: number | null): string => `${address}#${pid ?? ""}`;
 
 registerInspectorTab(FILES_TAB);
+registerInspectorTab(WORKTREES_TAB);
 
 export function DesktopShell(props: DesktopShellProps) {
   const {

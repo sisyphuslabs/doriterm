@@ -5,6 +5,7 @@ import { Button } from "./button.tsx";
 import { fieldLabelClass } from "./input.tsx";
 import { Kbd } from "./kbd.tsx";
 import { overlaySurface } from "./overlay.ts";
+import { matches } from "./palette-match.ts";
 import { agentCount, shownStatus, statusCounts, withStatus } from "./palette-status.ts";
 import { SegmentedControl } from "./segmented-control.tsx";
 import { STATUS_LABEL, StatusIndicator, type AgentStatus } from "./status.tsx";
@@ -47,11 +48,6 @@ export interface CommandPaletteProps {
 
 function runnable(command: Command): boolean {
   return command.disabled !== true;
-}
-
-function matches(command: Command, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  return q === "" || command.label.toLowerCase().includes(q) || command.group.toLowerCase().includes(q);
 }
 
 /**

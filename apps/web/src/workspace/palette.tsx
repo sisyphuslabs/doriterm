@@ -14,6 +14,8 @@ import { useSpaceFiles } from "./use-space-files.ts";
 import type { ListedSpace } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import type { ShellAction } from "./shell-actions.ts";
+import { jumpCommands } from "./palette-jumps.ts";
+import { useSpaceSelection } from "./space-selection.ts";
 import { useOverlayFocus } from "./use-overlay-focus.ts";
 
 export interface PaletteProps {
@@ -49,6 +51,7 @@ export function Palette({
 }: PaletteProps) {
   const terminals = useShown(listed);
   const active = useOverlayActive(onClose);
+  const { select: selectSpace } = useSpaceSelection();
   const navigate = useNavigate();
   const overrides = useOverrides();
   const files = useSpaceFiles(connection, fileRoot);
@@ -64,6 +67,7 @@ export function Palette({
       platform,
       keymap: resolveKeymap(platform, overrides),
       spaceOf: spaceNameOf(spaces),
+      jumps: jumpCommands(spaces),
     });
   }, [terminals, host, fileRows, route, actions, spaces, overrides]);
   const frame = useRef<HTMLDivElement>(null);
@@ -80,7 +84,8 @@ export function Palette({
     if (choice.kind === "action") return void (runAction(choice.id) && onClose());
     onClose();
     if (choice.kind === "agent") onOpenTerminal(choice.address);
-    else void navigate({ to: "/settings" });
+    else if (choice.kind === "space") selectSpace(choice.key);
+    else void navigate({ to: "/settings", ...(choice.section === undefined ? {} : { hash: choice.section }) });
   };
   return active ? (
     <>

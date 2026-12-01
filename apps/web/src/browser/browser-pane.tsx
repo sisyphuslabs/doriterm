@@ -72,6 +72,7 @@ export function BrowserPane({
   id,
   url,
   via,
+  zoom = null,
   shown,
   onNavigated,
   onClose,
@@ -82,6 +83,8 @@ export function BrowserPane({
   readonly id: string;
   readonly url: string;
   readonly via: string | null;
+  /** The page zoom the pane's props carry (#3272), or null for 100%. */
+  readonly zoom?: number | null;
   readonly shown: boolean;
   readonly onNavigated: (url: string) => void;
   readonly onClose: () => void;
@@ -99,6 +102,9 @@ export function BrowserPane({
   const loads = browser !== null && body.kind === "page";
   const { box, placed } = useViewOverBox(id, url, shown && loads);
   useAgentGrant(browser, id, grant, placed, onGranted);
+  useEffect(() => {
+    if (loads) void browser.command(id, { kind: "zoom", factor: zoom ?? 1 });
+  }, [browser, id, loads, zoom]);
   useEffect(() => {
     if (browser === null) return undefined;
     return browser.onState((state) => {
