@@ -50,7 +50,8 @@ for (const width of [390, 320]) {
     await expectHeaderNoTaller(bar);
 
     await socket.drop(true);
-    await expect(bar.locator("[data-header-reconnecting]")).toBeVisible({ timeout: 5_000 });
+    // Past the 10 s a lost link goes unsaid (reconnect-status.tsx LINK_NOTICE_TIMING).
+    await expect(bar.locator("[data-header-reconnecting]")).toBeVisible({ timeout: 20_000 });
     await expectHeaderNoTaller(bar);
     expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 

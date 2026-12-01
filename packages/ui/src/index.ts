@@ -38,6 +38,7 @@ export {
   type ApprovalPrompt,
 } from "./components/approval-banner.tsx";
 export { Badge, badgeVariants, type BadgeProps } from "./components/badge.tsx";
+export { WaitingKeysCard, type WaitingKey, type WaitingKeysCardProps } from "./components/waiting-keys-card.tsx";
 export { Button, buttonVariants, type ButtonProps } from "./components/button.tsx";
 export { ColorSwatch, type ColorSwatchProps } from "./components/color-swatch.tsx";
 export { CommandPalette, type Command, type CommandPaletteProps } from "./components/command-palette.tsx";
@@ -95,6 +96,8 @@ export {
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MenuSubmenu,
+  type MenuSubmenuProps,
   type ContextMenuProps,
   type MenuRadioGroupProps,
   type MenuItemProps,
@@ -157,6 +160,6 @@ export { ThemeBrowser, type ThemeBrowserProps, type ThemeKind } from "./componen
 export { ThemePicker, type ThemeOption, type ThemePickerProps } from "./components/theme-picker.tsx";
 export { ToastProvider, ToastViewport, useToastManager, type ToastViewportProps } from "./components/toast.tsx";
 export { Tooltip, TooltipProvider, type TooltipProps } from "./components/tooltip.tsx";
-export { type VoiceError } from "./components/voice-copy.ts";
+export { VOICE_ERROR_COPY, type VoiceError } from "./components/voice-copy.ts";
 export { VoiceStrip, type VoiceState, type VoiceStripProps } from "./components/voice-strip.tsx";
 export * from "./theme/index.ts";

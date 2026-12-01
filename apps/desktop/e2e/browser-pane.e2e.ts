@@ -13,6 +13,15 @@ const PAGE =
   '<p style="color:#6b6862">acme.dev preview</p><h1>served to the browser pane</h1>' +
   "<p>Acme runs your release checks before anyone presses deploy.</p></body>";
 
+/** The page zoom of the pane view showing a page of `origin` (#3272). */
+const zoomAt = (app: Awaited<ReturnType<typeof electron.launch>>, origin: string): Promise<number> =>
+  app.evaluate(({ BrowserWindow, WebContentsView }, wanted) => {
+    const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+      (each) => each instanceof WebContentsView && each.webContents.getURL().startsWith(wanted),
+    );
+    return view instanceof WebContentsView ? view.webContents.getZoomFactor() : 0;
+  }, origin);
+
 /** The views laid over the app's window: the browser panes' pages, by URL. */
 const viewUrls = (app: Awaited<ReturnType<typeof electron.launch>>): Promise<string[]> =>
   app.evaluate(({ BrowserWindow, WebContentsView }) =>
@@ -43,7 +52,7 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
                 id: "s-b",
                 type: "row",
                 children: [
-                  { id: "p-b", type: "block", content: { mod: "doriterm.browser", props: { url } } },
+                  { id: "p-b", type: "block", content: { mod: "doriterm.browser", props: { url, zoom: 1.5 } } },
                   {
                     id: "p-r",
                     type: "block",
@@ -93,6 +102,43 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
           }),
         )
         .toBe("Pane page");
+      // The page shows at the zoom its props carry, keeps it as it navigates, and follows a change another device
+      // writes (#3272).
+      await expect.poll(() => zoomAt(app, url)).toBe(1.5);
+      await app.evaluate(({ BrowserWindow, WebContentsView }, to) => {
+        const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+          (each) => each instanceof WebContentsView && each.webContents.getURL().startsWith(to),
+        );
+        if (view instanceof WebContentsView) void view.webContents.loadURL(`${to}again`);
+      }, url);
+      await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([`${url}again`]);
+      await expect.poll(() => zoomAt(app, url)).toBe(1.5);
+      const call = (method: string, params: object): Record<string, unknown> => {
+        const answer = execFileSync(hc.env["HC_BIN"] ?? "hc", ["connect", "--session", hc.env["HC_SESSION"] ?? ""], {
+          env,
+          input: `${encodeRequest(1, method, params)}\n`,
+          encoding: "utf8",
+        });
+        const line = answer.split("\n").find((each) => each.startsWith("{"));
+        return Object(line === undefined ? undefined : JSON.parse(line));
+      };
+      // Another device's edit: a compare-and-set at the version read, read again when the app wrote in between.
+      const zoomTo = (factor: number, attempts = 8): void => {
+        const got = Object(call("doc.get", { name: "herdr-app" })["result"]);
+        const value = JSON.parse(JSON.stringify(got["value"]).replace(/"zoom":[0-9.]+/, `"zoom":${factor}`));
+        const set = call("doc.set", { name: "herdr-app", version: got["version"], value });
+        if (set["error"] !== undefined && attempts > 1) zoomTo(factor, attempts - 1);
+        else if (set["error"] !== undefined) throw new Error(`doc.set failed: ${JSON.stringify(set["error"])}`);
+      };
+      zoomTo(2);
+      await expect.poll(() => zoomAt(app, url), { timeout: 30_000 }).toBe(2);
+      await app.evaluate(({ BrowserWindow, WebContentsView }, to) => {
+        const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+          (each) => each instanceof WebContentsView && each.webContents.getURL().startsWith(to),
+        );
+        if (view instanceof WebContentsView) void view.webContents.loadURL(to);
+      }, url);
+      await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
       const capture = await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
         const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
           (each) => each instanceof WebContentsView,

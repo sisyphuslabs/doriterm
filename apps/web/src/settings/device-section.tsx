@@ -21,6 +21,13 @@ const PREDICT_MODES = [
 ] as const;
 import { BrowserInvite } from "./browser-invite.tsx";
 
+/** The bundle this app runs: its version and, for a deployed build, its commit, so a Home Screen app can be told apart. */
+function buildStamp(): string {
+  const sha = String(import.meta.env["VITE_BUILD_SHA"] ?? "");
+  const version = String(import.meta.env["VITE_BUILD_VERSION"] ?? "");
+  return sha === "" ? `Doriterm ${version}, local build` : `Doriterm ${version} (${sha.slice(0, 7)})`;
+}
+
 /** Settings that belong to this browser or device rather than to an account: the screen, and installing the app. */
 export function DeviceSection() {
   const keepAwake = useKeepAwake();
@@ -108,6 +115,7 @@ export function DeviceSection() {
         </Button>
       }
     />,
+    <SettingRow key="build" title="Build" description={buildStamp()} control={null} />,
   ].filter((row) => row !== null);
   return <div className="flex flex-col">{rows}</div>;
 }

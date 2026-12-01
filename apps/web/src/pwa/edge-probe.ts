@@ -74,6 +74,7 @@ function showEdgeProbe(): () => void {
       `scrollY ${Math.round(window.scrollY)} vv top ${Math.round(viewport?.offsetTop ?? 0)} page ${Math.round(viewport?.pageTop ?? 0)} h ${Math.round(viewport?.height ?? 0)}/${window.innerHeight}`,
       `inset top ${inset.getBoundingClientRect().height} standalone ${matchMedia("(display-mode: standalone)").matches} bar ${document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute("content") ?? "none"}`,
       `header: ${describeHeader(document.querySelector("[data-phone-top]"))}`,
+      `keys: ${describeKeys()}`,
     ].join("\n");
   };
   for (const target of [window, window.visualViewport]) {
@@ -106,6 +107,20 @@ export function firstUpdateOrTeardown(update: () => void, teardown: () => void):
     throw error;
   }
   return teardown;
+}
+
+/** The phone terminal's bottom against the riding keys' top, and the page height they are placed in (#3139). */
+function bottomOf(selector: string): string {
+  const element = document.querySelector(selector);
+  return element === null ? "-" : String(Math.round(element.getBoundingClientRect().bottom));
+}
+
+function describeKeys(): string {
+  const bar = document.querySelector('[role="toolbar"][aria-label="Terminal keys"]');
+  const barTop = bar === null ? "-" : String(Math.round(bar.getBoundingClientRect().top));
+  const main = document.querySelector("main");
+  const padding = main === null ? "-" : getComputedStyle(main).paddingBottom;
+  return `term ${bottomOf("[data-terminal]")} bar ${barTop} main ${bottomOf("main")} pad ${padding} page ${document.documentElement.clientHeight}`;
 }
 
 function describeHeader(header: Element | null): string {

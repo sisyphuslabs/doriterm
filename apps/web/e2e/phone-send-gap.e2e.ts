@@ -2,7 +2,10 @@ import type { Page } from "@playwright/test";
 import { join } from "node:path";
 import { expect, test } from "./fixtures.ts";
 import { atRest } from "./at-rest.ts";
-import { key, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { CARD_ROW, key, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
+
+// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
+test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
 
 // No clipboard permissions here: WebKit refuses them, and this spec has to run there too (iOS is the phone it guards).
 test.use({ serviceWorkers: "block", ...PHONE });

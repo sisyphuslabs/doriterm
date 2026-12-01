@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { evaluate } from "./gh-expression.ts";
 
 type Step = { name?: string; run?: string; uses?: string; env?: Record<string, string> };
 type Workflow = {
@@ -391,11 +392,13 @@ test("the Changelog workflow runs the check on every pull request event a label 
     readFileSync(join(ROOT, ".github", "workflows", "changelog.yml"), "utf8"),
   ) as Workflow;
   expect(workflow.on.pull_request?.types).toEqual(
-    expect.arrayContaining(["opened", "synchronize", "reopened", "labeled", "unlabeled"]),
+    expect.arrayContaining(["opened", "synchronize", "reopened", "ready_for_review", "labeled", "unlabeled"]),
   );
   expect(workflow.permissions).toEqual({ contents: "read" });
   const job = workflow.jobs["changelog"];
-  expect(job?.name).toBe("Changelog");
+  // A draft skips it under another name (dev-push-queue.test.ts); a ready pull request reports it as Changelog.
+  const ready = { github: { event: { pull_request: { draft: false } } } };
+  expect(evaluate(job?.name ?? "", { contexts: ready })).toBe("Changelog");
   const step = job?.steps.find((candidate) => candidate.run?.includes("changelog-check.ts"));
   expect(step?.run).toBe('bun .github/scripts/changelog-check.ts "$BASE_SHA"');
   expect(step?.env?.["PR_LABELS"]).toContain("toJSON(github.event.pull_request.labels.*.name)");

@@ -11,6 +11,12 @@ function lockBrowserSession(): void {
   browsing.setDevicePermissionHandler(() => false);
 }
 
+/**
+ * Whether `contents` is a browser pane's page: those keep to http(s) under their own guard (`hardenPage`), never to the
+ * app origin that every other page is held to (#3221).
+ */
+export const isPanePage = (contents: WebContents): boolean => contents.session === session.fromPartition(PARTITION);
+
 const lock = (event: { preventDefault(): void }, url: string): void => {
   if (browsableUrl(url) === null) event.preventDefault();
 };
@@ -35,11 +41,26 @@ export class BrowserViews {
   readonly #views = new Map<string, WebContentsView>();
   readonly #window: () => BrowserWindow | undefined;
   readonly #report: (state: BrowserState) => void;
+  readonly #closed: (id: string) => void;
+  /** Each pane's page zoom (#3272), kept here so a page that navigates, or a view made after it, still takes it. */
+  readonly #zoom = new Map<string, number>();
   #locked = false;
 
-  constructor(window: () => BrowserWindow | undefined, report: (state: BrowserState) => void) {
+  /** `closed` runs as a view is destroyed, so whatever was granted on it (#3207) ends with it. */
+  constructor(
+    window: () => BrowserWindow | undefined,
+    report: (state: BrowserState) => void,
+    closed: (id: string) => void = () => {},
+  ) {
     this.#window = window;
     this.#report = report;
+    this.#closed = closed;
+  }
+
+  /** Pane `id`'s page, for the agent gateway; never the app's own page. */
+  contents(id: string): WebContents | undefined {
+    const contents = this.#views.get(id)?.webContents;
+    return contents === undefined || contents.isDestroyed() ? undefined : contents;
   }
 
   show(id: string, url: string, bounds: BrowserBounds): void {
@@ -70,11 +91,14 @@ export class BrowserViews {
     const view = this.#views.get(id);
     if (view === undefined) return;
     this.hide(id);
+    this.#closed(id);
     this.#views.delete(id);
+    this.#zoom.delete(id);
     view.webContents.close();
   }
 
   command(id: string, command: BrowserCommand): void {
+    if (command.kind === "zoom") this.#zoom.set(id, command.factor);
     const contents = this.#views.get(id)?.webContents;
     if (contents === undefined) return;
     const history = contents.navigationHistory;
@@ -83,6 +107,7 @@ export class BrowserViews {
     else if (command.kind === "forward" && history.canGoForward()) history.goForward();
     else if (command.kind === "reload") contents.reload();
     else if (command.kind === "stop") contents.stop();
+    else if (command.kind === "zoom") contents.setZoomFactor(command.factor);
   }
 
   /** Closes every view, as the window that holds them goes. */
@@ -114,6 +139,10 @@ export class BrowserViews {
         loading: contents.isLoading(),
       });
     };
+    // Chromium keeps zoom per site: a page of another site would show at its own, so the pane's is put back.
+    const zoom = (): void => contents.setZoomFactor(this.#zoom.get(id) ?? 1);
+    contents.on("did-navigate", zoom);
+    zoom();
     contents.on("did-navigate", report);
     contents.on("did-navigate-in-page", report);
     contents.on("page-title-updated", report);

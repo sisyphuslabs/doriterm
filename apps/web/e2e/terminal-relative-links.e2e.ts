@@ -129,3 +129,31 @@ test("path:line opens the file it names, at that line (#3205)", async ({ page })
   // The line goes in the viewer's own state (the panel contract's `scroll.line`), where the viewer and agents read it.
   await expect.poll(() => viewerScroll(join(repo, "src", "deploy.ts")), { timeout: 15_000 }).toEqual({ line: 3 });
 });
+
+test("a path:line link far down a file shows that line in the code viewer and marks it (#3205)", async ({ page }) => {
+  const { terminal, mod, repo } = await terminalInRepo(page);
+  const lines = Array.from({ length: 400 }, (_, at) => `export const step${at + 1} = ${at + 1};`);
+  writeFileSync(join(repo, "src", "long.ts"), lines.join("\n"));
+  await run(page, "echo 'J src/long.ts:250'");
+  const at = await cellPoint(terminal, /^J src/, 4);
+  await page.keyboard.down(mod);
+  await page.mouse.move(at.x, at.y);
+  await expect(page.locator("[data-link-underline]")).toHaveCount(1, { timeout: 15_000 });
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.up(mod);
+  const viewer = page.getByRole("region", { name: "long.ts viewer" });
+  const row = viewer.locator('[data-column-number="250"]');
+  await expect(row).toBeInViewport({ timeout: 15_000 });
+  await expect(viewer.locator('[data-column-number="1"]')).not.toBeInViewport();
+  // The mark is on line 250 itself: a marked element sits on that row while the mark lasts.
+  await expect
+    .poll(async () => {
+      const target = await row.boundingBox();
+      const marks = await viewer.locator("[data-selected-line]").all();
+      const boxes = await Promise.all(marks.map((mark) => mark.boundingBox()));
+      return boxes.some(
+        (box) => target !== null && box !== null && box.y < target.y + target.height && box.y + box.height > target.y,
+      );
+    })
+    .toBe(true);
+});

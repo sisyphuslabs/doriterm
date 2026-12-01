@@ -10,10 +10,15 @@ export function cancelTap(touchEnd: TouchEvent): void {
 }
 
 /** Horizontal scroll step (px/frame) when a dragged tab hovers near either end of `box`. */
-export function edgeStep(clientX: number, box: DOMRect): number {
+export function edgeStep(clientX: number, box: Pick<DOMRect, "left" | "right">): number {
   if (clientX < box.left + EDGE_PX) return -EDGE_STEP_PX;
   if (clientX > box.right - EDGE_PX) return EDGE_STEP_PX;
   return 0;
+}
+
+/** The strip's scroll after one edge-scroll frame of `step`, within the overflow it had when the drag began. */
+export function edgeScroll(scrollLeft: number, step: number, maxScroll: number): number {
+  return Math.min(Math.max(scrollLeft + step, 0), maxScroll);
 }
 
 export interface ClickLatch {

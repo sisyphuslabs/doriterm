@@ -16,6 +16,10 @@ const terminal = (fields: Partial<Terminal>): Terminal => ({
 });
 
 describe("where a palette agent lives (#1465)", () => {
+  test("a home folder reads ~, so the account name never shows in the footer", () => {
+    expect(agentWhere(terminal({ cwd: "/home/qkim/runs/web" }), "studio", "web").directory).toBe("~/runs/web");
+  });
+
   test("this machine is named as the host; another by its own name", () => {
     expect(agentWhere(terminal({ labels: { space: "web" } }), "studio", undefined)).toEqual({
       place: "studio \u203a web",

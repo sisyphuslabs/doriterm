@@ -3,13 +3,18 @@ import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
 import { readViewerState } from "@doriface/protocol/panels";
 import { Button } from "@doriface/ui";
 import { DevicesHub } from "../devices/devices-hub.tsx";
+import { PANEL_MODS } from "@doriface/protocol/panels";
+import { SessionsPanel } from "../sessions/sessions-panel.tsx";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { BrowserPane } from "../browser/browser-pane.tsx";
+import type { PaneGrant } from "../browser/use-agent-grant.ts";
+import { readBrowserZoom, type BrowserEndpoint } from "@doriface/protocol/panels";
 import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { DiffPane } from "../changes/diff-pane.tsx";
 import type { JsonObject } from "@doriface/protocol";
+import type { Panels } from "./use-panels.ts";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
@@ -26,6 +31,20 @@ export interface PaneActions {
   readonly close: (address: string) => void;
   readonly closePanel: (tab: string, pane: string) => void;
   readonly setPanelProps: (tab: string, pane: string, props: JsonObject) => void;
+  /** Edits one machine's layout document (undefined: this one), as a restore puts a terminal back in its pane. */
+  /** Shows a terminal in the layout, its own tab or the one already showing it (Sessions' Show). */
+  readonly show: (address: string) => void;
+  /** The name of the space whose tab shows this terminal, as the sidebar lists it; undefined when no tab shows it. */
+  readonly spaceOf: (address: string) => string | undefined;
+  /** Where a terminal sits in its machine's layout, in words ("was in tab api, left half"); undefined when shown nowhere. */
+  readonly placeOf: (address: string) => string | undefined;
+  readonly editLayout: (machine: string | undefined, edit: (doc: JsonObject) => JsonObject | null) => Promise<unknown>;
+  /** Opens a panel (a viewer, say) beside the focused pane, as the Files tab does. */
+  readonly openPanel: Panels["openPanel"];
+  /** Answers an agent's grant on a browser pane with where this app listens for it (#3207). */
+  readonly answerGrant: (tab: string, pane: string, key: string, endpoint: BrowserEndpoint) => void;
+  /** The person takes a browser pane back from the agent driving it. */
+  readonly takeBack: (tab: string, pane: string) => void;
   readonly end: (address: string, end: TerminalEnd) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
@@ -50,6 +69,8 @@ export interface PaneSlotProps {
   readonly sends: PaneSends;
   readonly dock: ReactNode;
   readonly onGrab: Parameters<typeof Pane>[0]["onGrab"];
+  /** An agent's request to drive this browser pane, from the machine's `doriterm.ui` (#3207). */
+  readonly grant?: PaneGrant | null;
 }
 
 function PaneSlot(props: PaneSlotProps) {
@@ -69,6 +90,7 @@ function PaneSlot(props: PaneSlotProps) {
     sends,
     dock,
     onGrab,
+    grant = null,
   } = props;
   const onFocus = useCallback(() => actions.focus(tab, pane), [actions, tab, pane]);
   const onSplit = useCallback((axis: Axis) => actions.split(axis, tab, pane), [actions, tab, pane]);
@@ -98,6 +120,10 @@ function PaneSlot(props: PaneSlotProps) {
     );
   }
   if (mod === DEVICES_MOD) return <DevicesHub />;
+  if (mod === PANEL_MODS.sessions) {
+    const host = { ...actions, typeWhenShown: sends.typeWhenShown };
+    return <SessionsPanel connection={connection} host={host} />;
+  }
   const page = panel?.["url"];
   if (mod === BROWSER_MOD && typeof page === "string") {
     return (
@@ -105,9 +131,13 @@ function PaneSlot(props: PaneSlotProps) {
         id={`${tab}/${pane}`}
         url={page}
         via={typeof panel?.["via"] === "string" ? panel["via"] : null}
+        zoom={readBrowserZoom(panel?.["zoom"])}
         shown={shown}
         onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
         onClose={() => actions.closePanel(tab, pane)}
+        grant={grant}
+        onGranted={(key, endpoint) => actions.answerGrant(tab, pane, key, endpoint)}
+        onTakeBack={() => actions.takeBack(tab, pane)}
       />
     );
   }
@@ -123,6 +153,9 @@ function PaneSlot(props: PaneSlotProps) {
         on={typeof on === "string" ? on : null}
         mode={panel?.["mode"] === "split" ? "split" : "inline"}
         onMode={(mode) => actions.setPanelProps(tab, pane, { mode })}
+        wrap={panel?.["wrap"] !== false}
+        onWrap={(wrap) => actions.setPanelProps(tab, pane, { wrap })}
+        openPanel={actions.openPanel}
       />
     );
   }

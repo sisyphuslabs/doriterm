@@ -17,7 +17,19 @@ export interface AddKeysProps {
  * The order Add keys offers what the bar lacks, mockup P8's first: Alt, Shift Tab and the control chords, then the keys
  * that move, then the rest in the catalog's order.
  */
-const OFFERED_FIRST = ["alt", "shifttab", "ctrl-z", "clear", "ctrl-r", "home", "end", "pageup", "pagedown", "delete"];
+const OFFERED_FIRST = [
+  "alt",
+  "shifttab",
+  "ctrl-z",
+  "clear",
+  "ctrl-r",
+  "home",
+  "end",
+  "pageup",
+  "pagedown",
+  "delete",
+  "compose",
+];
 const offered = (id: string): number => {
   const at = OFFERED_FIRST.indexOf(id);
   return at === -1 ? OFFERED_FIRST.length : at;

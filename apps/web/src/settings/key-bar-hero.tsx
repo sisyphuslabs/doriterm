@@ -27,6 +27,7 @@ export function KeyBarHero({ settings, host }: KeyBarHeroProps) {
         packKeys={activeEntries(settings).map(toExtra)}
         latched={latched}
         keyboardDown
+        onInputBox={() => undefined}
         mic={<IconButton label="Dictate" icon={<Mic />} size="md" className="text-foreground" />}
         onKey={(id) => {
           if (MODIFIERS.has(id)) setLatched((current) => toggle(current, id));

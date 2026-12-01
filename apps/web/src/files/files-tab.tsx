@@ -8,6 +8,8 @@ import { useConnection } from "../connection/store.ts";
 import type { InspectorContext, InspectorTabSpec } from "../inspector/inspector-registry.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
 import { FileTreeView } from "./file-tree-view.tsx";
+import { FilesFilterField, useFilesFilter } from "./files-filter.tsx";
+import { answerTreeFocus } from "./tree-focus.ts";
 import { useFileTree } from "./use-file-tree.ts";
 
 const under = (folder: string, path: string): string => `${folder.replace(/\/+$/, "")}/${path}`;
@@ -31,6 +33,12 @@ function FilesTab({ context, folder, connection }: FilesTabProps) {
   }, [live, refresh]);
   const save = (next: { readonly expanded?: readonly string[]; readonly selected?: readonly string[] }) =>
     void context.setState({ files: { ...saved, folder, ...(on === null ? {} : { on }), ...next } });
+  const filter = useFilesFilter(saved?.filter, (query) => {
+    const { filter: _, ...rest } = saved ?? { folder };
+    void context.setState({
+      files: { ...rest, folder, ...(on === null ? {} : { on }), ...(query === "" ? {} : { filter: query }) },
+    });
+  });
   const open = (path: string) => {
     const full = under(folder, path);
     save({ selected: [path] });
@@ -46,11 +54,13 @@ function FilesTab({ context, folder, connection }: FilesTabProps) {
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <FilesFilterField value={filter.typed} onChange={filter.change} />
       <FileTreeView
         tree={{ ...tree, toggle }}
         rootName={fileName(folder)}
         selected={saved?.selected?.[0] ?? null}
         onOpen={open}
+        filter={filter.typed}
       />
       {live ? null : (
         <p
@@ -68,6 +78,12 @@ function FilesTab({ context, folder, connection }: FilesTabProps) {
 function FilesTabBody({ context }: { readonly context: InspectorContext }) {
   const state = useConnection();
   const connection = state.phase === "open" ? state.connection : state.phase === "connecting" ? state.stale : null;
+  const folder = context.folder ?? context.state.files?.folder ?? null;
+  const noTree = connection === null || folder === null;
+  // With no tree to take it, Open file's ask for the keyboard ends here rather than waiting for a later tree (#3201).
+  useEffect(() => {
+    if (noTree) answerTreeFocus();
+  }, [noTree]);
   if (connection === null) {
     return (
       <EmptyState
@@ -77,7 +93,6 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
       />
     );
   }
-  const folder = context.folder ?? context.state.files?.folder ?? null;
   if (folder === null) {
     return (
       <EmptyState

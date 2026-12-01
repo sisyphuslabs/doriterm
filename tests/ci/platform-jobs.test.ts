@@ -85,15 +85,20 @@ test("the desktop jobs launch the executable electron-builder.json names", () =>
   expect(find).toContain(`/Contents/MacOS/${mac}" >> "$GITHUB_ENV"`);
 });
 
-test("Check, Relay e2e and Web e2e still run on every pull request", () => {
+test("Check, Relay e2e and Web e2e still run on every pull request that is ready for review", () => {
   expect(ci.on).toHaveProperty("pull_request");
-  expect({ id: "check", if: ci.jobs["check"]?.if }).toEqual({ id: "check", if: undefined });
-  // Relay e2e and Web e2e report the sum of their parts, so they run always(): a reporter skipped after a failed part
-  // would be reported as a success.
+  const ready = {
+    github: { event_name: "pull_request", ref: "refs/pull/7/merge", event: { pull_request: { draft: false } } },
+  };
+  expect({ id: "check", runs: Boolean(runsOn(ci.jobs["check"] ?? {}, ready)) }).toEqual({ id: "check", runs: true });
+  // Relay e2e and Web e2e report the sum of their parts, so they run after a failed part: a reporter skipped after it
+  // would be reported as a success. Only a draft or a cancelled run skips them (dev-push-queue.test.ts).
   const reporters = { "relay-e2e": "relay-e2e-part", "web-e2e": "web-e2e-shard" };
   for (const [id, part] of Object.entries(reporters)) {
     const job = ci.jobs[id];
-    expect({ id, if: job?.if, needs: job?.needs }).toEqual({ id, if: "always()", needs: part });
+    expect({ id, needs: job?.needs }).toEqual({ id, needs: part });
+    const afterFailedPart = Boolean(evaluate(job?.if ?? "", { contexts: ready, status: "failure" }));
+    expect({ id, afterFailedPart }).toEqual({ id, afterFailedPart: true });
     expect({ part, onlyOnPush: /event_name == 'push'/.test(ci.jobs[part]?.if ?? "") }).toEqual({
       part,
       onlyOnPush: false,

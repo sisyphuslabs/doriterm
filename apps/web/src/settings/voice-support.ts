@@ -19,6 +19,9 @@ const desktopShell = (scope: PageScope): object | null =>
  * Chromium 156), so the app dictates only through the shell's own system recognizer: on a Mac whose build carries it
  * (#726). Windows has none built yet; Linux has no system recognizer.
  */
+/** Whether this page runs in the desktop app, whose Chromium has no browser speech service of its own. */
+export const inDesktopApp = (scope: PageScope): boolean => desktopShell(scope) !== null;
+
 export function voiceBlocked(scope: PageScope): VoiceBlocked | null {
   const shell = desktopShell(scope);
   if (shell !== null) {

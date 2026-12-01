@@ -1,6 +1,7 @@
 import { Check, CircleSlash, FileText, Send } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { cn } from "../lib/cn.ts";
+import { answerBlock, answerFrame, answerKeyChip } from "./answer-frame.ts";
 import { Badge } from "./badge.tsx";
 import { Button } from "./button.tsx";
 import { fieldLabelClass, Input } from "./input.tsx";
@@ -124,11 +125,9 @@ export function approvalAnnouncement(prompt: ApprovalPrompt, state: ApprovalBann
   }
 }
 
-const frame =
-  "motion-arrive flex flex-col gap-2 rounded-lg border border-border bg-popover px-3 py-2.5 text-sm text-popover-foreground shadow-overlay coarse:gap-3 coarse:p-3 [--arrive-from:translateY(8px)] [--arrive-duration:var(--duration-card)] [--arrive-ease:var(--ease-enter)]";
-const block =
-  "m-0 rounded-md bg-raised px-2.5 py-1.5 font-mono text-[0.8125rem] leading-[1.45] break-all whitespace-pre-wrap text-foreground";
-const chip = "[&>span]:border-current/30 [&>span]:bg-transparent [&>span]:text-current";
+const frame = answerFrame;
+const block = answerBlock;
+const chip = answerKeyChip;
 
 function Notice({
   prompt,
@@ -241,7 +240,7 @@ function Answers({
           </Button>
         </fieldset>
       )}
-      <div className="flex flex-col divide-y divide-border overflow-hidden rounded-md border border-border">
+      <div className="flex flex-col divide-y divide-border border-t border-border">
         {rows.map((option) =>
           option.typed && typing === option.id ? (
             <form
@@ -275,7 +274,7 @@ function Answers({
               loading={pressing(option)}
               disabled={busy && !pressing(option)}
               onClick={() => (option.typed ? setTyping(option.id) : onAnswer?.({ kind: "option", option: option.id }))}
-              className="h-auto min-h-(--control-sm) justify-start gap-2.5 rounded-none py-1.5 text-left font-normal whitespace-normal coarse:py-2.5"
+              className="h-auto min-h-(--control-sm) justify-start gap-2.5 rounded-none px-0 py-1.5 text-left font-normal whitespace-normal coarse:py-2.5"
             >
               <span
                 data-option-number
@@ -382,29 +381,11 @@ export function ApprovalBanner({
       aria-label={`${prompt.agent} ${prompt.asks}`}
       className={cn(frame, "overflow-y-auto border-status-blocked", className)}
     >
-      <div className="flex items-center gap-2">
-        <Badge tone="blocked">
-          <StatusIndicator status="blocked" decorative className="-ml-0.5" />
-          Needs you
-        </Badge>
-        <p className="m-0 min-w-0 flex-1 truncate text-xs text-muted-foreground">
-          {prompt.agent} {prompt.asks}
-        </p>
-        {prompt.cancel === undefined ? null : (
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={sending?.kind === "cancel"}
-            disabled={sending !== undefined}
-            data-cancel
-            onClick={() => onAnswer?.({ kind: "cancel" })}
-            className="-my-1 shrink-0"
-          >
-            {prompt.cancel.label}
-            <Kbd keys={[prompt.cancel.key]} className={chip} />
-          </Button>
-        )}
-      </div>
+      {/* Mockup P4: the badge alone heads the card; the agent's own No row declines, and Esc still reaches the agent. */}
+      <Badge tone="blocked" className="self-start">
+        <StatusIndicator status="blocked" decorative className="-ml-0.5" />
+        Needs you
+      </Badge>
       {prompt.step === undefined ? null : <p className="m-0 text-xs text-muted-foreground">{stepText(prompt.step)}</p>}
       <h3 className="m-0 text-base font-semibold text-pretty text-foreground">{title}</h3>
       {prompt.kind === "permission" ? <pre className={block}>{prompt.command}</pre> : null}
