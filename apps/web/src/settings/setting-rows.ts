@@ -20,6 +20,9 @@ const row = (section: SectionId, title: string, detail: string, words: readonly 
   words,
 });
 
+/** The id of this machine's row in Machines, which carries its agent skill line and Install or Update. */
+export const AGENT_SKILL_ROW = "machines-agent-skill";
+
 /** The rows each section draws, in its words. Keep a row here next to the row itself when its title changes. */
 const ROWS: readonly SettingHit[] = [
   row("device", "Keep the screen awake", "While a terminal is open", ["screen", "sleep", "wake lock"]),
@@ -37,6 +40,16 @@ const ROWS: readonly SettingHit[] = [
   row("machines", "Open an invite on your host", "One command on the host", ["invite", "pair", "join"]),
   row("machines", "Join from the other computer", "With the invite", ["join", "pair"]),
   row("machines", "A phone that uses one host only", "Pair a phone", ["phone", "pair", "qr"]),
+  {
+    ...row("machines", "Agent skill", "Install the Doriterm skill for Claude Code, Codex and OpenCode", [
+      "skill",
+      "agent skill",
+      "claude",
+      "codex",
+      "opencode",
+    ]),
+    anchor: AGENT_SKILL_ROW,
+  },
   row("keyboard", "In the bar", "The keys on the phone's key bar, in order", [
     "keys",
     "key bar",
