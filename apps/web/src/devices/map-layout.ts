@@ -104,6 +104,12 @@ function ordered(entries: readonly MapEntry[]): MapEntry[] {
   return entries.filter((entry) => entry.route !== "local").toSorted((a, b) => rank(a) - rank(b));
 }
 
+/** A compact label sits under its node, slid sideways just enough to stay inside the map. */
+function compactLabel(node: MapPoint & { readonly r: number }, labelWidth: number, width: number): MapLabel {
+  const half = labelWidth / 2 + 2;
+  return { x: r1(clamp(node.x, half, width - half)), y: r1(node.y + node.r + 3), anchor: "middle", width: labelWidth };
+}
+
 export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: MapMode): OrbitLayout {
   const m = mode === "wide" ? WIDE : COMPACT;
   const orbit = ordered(entries);
@@ -167,7 +173,7 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
     label:
       mode === "wide"
         ? placeLabel(node, widthOf(node.entry.name), m, taken, bounds)
-        : { x: r1(node.x), y: r1(node.y + node.r + 3), anchor: "middle", width: widthOf(node.entry.name) },
+        : compactLabel(node, widthOf(node.entry.name), width),
   }));
   if (localNode !== null)
     nodes.push({

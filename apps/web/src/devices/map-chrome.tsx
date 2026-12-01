@@ -67,9 +67,9 @@ export function MapStats({
       <span>
         <b className="font-semibold text-foreground tabular-nums">{terminals}</b> terminals
       </span>
-      <span className="dmap-sealed-count">
+      <span className="dmap-sealed-count" data-none={sealed === 0 || undefined}>
         <ShieldCheck aria-hidden className="size-3.5" />
-        {sealed} sealed through the Encrypted Relay
+        {sealed === 0 ? "None through the Encrypted Relay now" : `${sealed} sealed through the Encrypted Relay`}
       </span>
       {direct > 0 ? (
         <span>

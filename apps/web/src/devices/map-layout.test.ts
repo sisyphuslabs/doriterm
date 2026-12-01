@@ -91,6 +91,15 @@ describe("orbit", () => {
     }
   });
 
+  test("a compact label slides inward to stay inside the map", () => {
+    const width = 358;
+    const layout = layoutOrbit(machines(7), width, "compact");
+    for (const node of layout.nodes) {
+      expect(node.label.x - node.label.width / 2).toBeGreaterThanOrEqual(0);
+      expect(node.label.x + node.label.width / 2).toBeLessThanOrEqual(width);
+    }
+  });
+
   test("the layout depends on who is on the map, not on their state: the same entries lay out the same", () => {
     expect(layoutOrbit(machines(9), 900, "wide")).toEqual(layoutOrbit(machines(9), 900, "wide"));
   });

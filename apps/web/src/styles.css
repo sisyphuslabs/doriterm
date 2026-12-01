@@ -654,6 +654,10 @@
   font-weight: 600;
   color: var(--relay-text);
 }
+.dmap-sealed-count[data-none] {
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
 .dmap-panel {
   padding: 16px;
   border-top: 1px solid var(--border);
