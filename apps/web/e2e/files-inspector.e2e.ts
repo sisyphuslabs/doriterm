@@ -138,3 +138,46 @@ test("an open Files tree follows folders another client expands and collapses (d
   await expect.poll(() => JSON.stringify(getCoreDoc("doriterm.ui"))).toContain('"expanded":[]');
   await expect(deploy).toHaveCount(0);
 });
+
+/** The `doriterm.ui` document with every saved Files tree's filter set (or cleared with ""), as dt.files.filter writes it. */
+const withFilter = (doc: unknown, filter: string): unknown => {
+  if (typeof doc !== "object" || doc === null || !("inspector" in doc)) throw new Error("no inspector state saved");
+  const spaces = doc.inspector;
+  if (typeof spaces !== "object" || spaces === null) throw new Error("no inspector state saved");
+  const next = Object.fromEntries(
+    Object.entries(spaces).map(([space, state]) => {
+      const files: unknown = typeof state === "object" && state !== null && "files" in state ? state.files : undefined;
+      if (typeof files !== "object" || files === null) return [space, state];
+      const { filter: _, ...rest } = { filter: undefined, ...files };
+      return [space, { ...state, files: filter === "" ? rest : { ...rest, filter } }];
+    }),
+  );
+  return { ...doc, inspector: next };
+};
+
+test("the Files filter shows matching files; a filter another client writes fills the field (doriterm-ultimate#82)", async ({
+  page,
+}, info) => {
+  const dir = repo();
+  const tree = await filesFor(page, dir);
+  await tree.getByRole("treeitem", { name: "src" }).click();
+  await expect(tree.getByRole("treeitem", { name: "deploy.ts, modified" })).toBeVisible({ timeout: 15_000 });
+
+  const field = page.getByRole("searchbox", { name: "Filter files" });
+  await field.fill("deploy");
+  await expect(tree.getByRole("treeitem", { name: "README.md" })).toHaveCount(0);
+  await expect(tree.getByRole("treeitem", { name: "deploy.ts, modified" })).toBeVisible();
+  await expect.poll(() => JSON.stringify(getCoreDoc("doriterm.ui"))).toContain('"filter":"deploy"');
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.screenshot({ path: info.outputPath("files-filter-1440-night.png") });
+
+  updateCoreDoc("doriterm.ui", (doc) => withFilter(doc, "readme"));
+  await expect(field).toHaveValue("readme", { timeout: 15_000 });
+  await expect(tree.getByRole("treeitem", { name: "README.md" })).toBeVisible();
+  await expect(tree.getByRole("treeitem", { name: "deploy.ts, modified" })).toHaveCount(0);
+
+  await field.press("Escape");
+  await expect(field).toHaveValue("");
+  await expect(tree.getByRole("treeitem", { name: "deploy.ts, modified" })).toBeVisible();
+  await expect.poll(() => JSON.stringify(getCoreDoc("doriterm.ui"))).not.toContain('"filter"');
+});
