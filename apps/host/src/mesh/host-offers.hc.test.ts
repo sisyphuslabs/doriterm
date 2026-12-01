@@ -9,9 +9,12 @@ import { startHost } from "../host.ts";
 import { createHcSession } from "../testing/hc-session.ts";
 import { spawnHcLink } from "./hc-machines.ts";
 
-/** The `hc connect` processes still serving this session, by their own command line. */
+/**
+ * The `hc connect` processes still serving this session, by their own command line. Matched by the session, not by the
+ * binary's name: HC_BIN may name herdr-core itself, whose processes read `herdr-core connect --session ...` (#3261).
+ */
 function connectsOf(session: string): number[] {
-  const listed = Bun.spawnSync(["pgrep", "-f", `hc connect --session ${session}`], { stdout: "pipe" });
+  const listed = Bun.spawnSync(["pgrep", "-f", ` connect --session ${session}`], { stdout: "pipe" });
   return listed.stdout
     .toString()
     .split("\n")

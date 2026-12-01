@@ -202,6 +202,23 @@ export function swapPanes(root: Node, a: string, b: string): Node | null {
   return replaceAt(once, pathB, () => inSlotOf(nodeA, nodeB));
 }
 
+/**
+ * `splitPane`, then every child of the row or column the new block joined shares its length evenly: how a panel opened
+ * beside a pane is placed (#3195), so terminal | hero.png | spec.pdf are a third each, not a half and two quarters.
+ * Closing keeps herdr-app's rule (`removePane`); the tree format is unchanged. Pixel sizes stay.
+ */
+export function splitEvenly(root: Node, target: string, axis: Axis, block: Node, containerId: string): Node | null {
+  const split = splitPane(root, target, axis, block, containerId);
+  const path = split === null ? null : pathTo(split, idOf(block));
+  if (split === null || path === null) return null;
+  return replaceAt(split, path.slice(0, -1), (row) => ({
+    ...row,
+    children: childrenOf(row).map((child) =>
+      weightOf(child) === null ? child : withField(child, "size", { weight: 1 }),
+    ),
+  }));
+}
+
 /** The pane `id` of the tree (a block, never a container), or null when the tree has no such pane. */
 export function paneNode(root: Node, id: string): Node | null {
   const path = pathTo(root, id);

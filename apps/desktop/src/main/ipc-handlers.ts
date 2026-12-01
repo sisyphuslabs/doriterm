@@ -26,8 +26,8 @@ import type { DictationHost, DictationOwner } from "./dictation.ts";
 import type { PasteInviteAnswer } from "../shared/paste-invite.ts";
 import { assertAppFrame } from "./app-frame.ts";
 import { LocalHostStartError } from "./local-host.ts";
+import { MENU_ACTIONS } from "./menu.ts";
 import { pasteInvite, type PasteInviteDeps } from "./paste-invite.ts";
-import { SHELL_MENU_ACTIONS } from "./shell-menu.ts";
 
 /** The part of an IPC event the gate reads; `senderFrame` is null once the frame is gone. */
 export interface IpcSender {
@@ -151,8 +151,7 @@ function menuKeys(candidate: unknown): Map<string, string> | undefined {
   if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return undefined;
   const keys = new Map<string, string>();
   for (const [action, trigger] of Object.entries(candidate)) {
-    if (SHELL_MENU_ACTIONS.has(action) && typeof trigger === "string" && TRIGGER.test(trigger))
-      keys.set(action, trigger);
+    if (MENU_ACTIONS.has(action) && typeof trigger === "string" && TRIGGER.test(trigger)) keys.set(action, trigger);
   }
   return keys;
 }

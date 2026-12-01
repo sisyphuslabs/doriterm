@@ -97,22 +97,47 @@ export function shadeOver(ghost: HTMLElement, [from, to]: readonly [number, numb
   shade.animate([{ opacity: from }, { opacity: to }], { ...timing, fill: "forwards" });
 }
 
-/** A screen an edge swipe took away has played its own leave from where the finger let go: nothing plays it again. */
+/**
+ * A screen an edge swipe took away plays its own leave from where the finger let go: nothing plays another one. One the
+ * page drops while that leave still runs (the phone's Settings sheet) leaves a picture that plays the rest of it.
+ */
 export const SWIPED = "data-swiped";
+
+/** The rest of the leave a swipe started on `element`, as a motion for its picture and how far in it is (ms). */
+function restOfSwipe(element: HTMLElement): { readonly motion: LeaveMotion; readonly at: number } | null {
+  const slide = element.getAnimations().find((motion) => motion.playState === "running");
+  if (!(slide?.effect instanceof KeyframeEffect)) return null;
+  const { duration, easing } = slide.effect.getTiming();
+  return {
+    motion: {
+      keyframes: slide.effect.getKeyframes(),
+      timing: { duration: Number(duration), easing: easing ?? "linear" },
+    },
+    at: Number(slide.currentTime ?? 0),
+  };
+}
+
+/** Where `element` is laid out, without the translate its swipe's leave has it drawn at now. */
+function laidOutBox(element: HTMLElement): DOMRect {
+  const box = element.getBoundingClientRect();
+  const { m41, m42 } = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+  return new DOMRect(box.x - m41, box.y - m42, box.width, box.height);
+}
 
 /**
  * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
-export function play(picture: Picture, { keyframes, timing, under = false, shade }: LeaveMotion): void {
+export function play(picture: Picture, { keyframes, timing, under = false, shade }: LeaveMotion, at = 0): void {
   const ghost = layDown(picture, under);
   if (shade !== undefined) shadeOver(ghost, shade, timing);
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });
+  motion.currentTime = at;
   const remove = (): void => ghost.remove();
   motion.finished.then(remove, remove);
   // A page whose frames are not drawn (a background tab, a starved renderer) may hold the motion's end back; the picture
   // goes when the motion's own time is up either way.
-  setTimeout(remove, timing.duration + 100);
+  setTimeout(remove, timing.duration - at + 100);
 }
 
 /**
@@ -142,12 +167,15 @@ export function useLeaveMotion(
   useLayoutEffect(() => {
     const element = ref.current;
     return () => {
-      if (element === null || !element.isConnected || reducedMotion() || element.hasAttribute(SWIPED)) return;
-      const picture = pictureOf(element, element.getBoundingClientRect());
+      if (element === null || !element.isConnected || reducedMotion()) return;
+      const swiped = element.hasAttribute(SWIPED) ? restOfSwipe(element) : null;
+      if (element.hasAttribute(SWIPED) && swiped === null) return;
+      const picture = pictureOf(element, swiped === null ? element.getBoundingClientRect() : laidOutBox(element));
       if (picture === null) return;
       queueMicrotask(() => {
         if (element.isConnected || !latest.current.plays()) return;
-        play(picture, latest.current.motion);
+        if (swiped === null) play(picture, latest.current.motion);
+        else play(picture, swiped.motion, swiped.at);
       });
     };
   }, [ref]);

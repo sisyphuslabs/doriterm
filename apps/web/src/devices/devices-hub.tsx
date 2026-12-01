@@ -9,14 +9,9 @@ import { useHostInfoOf } from "../workspace/host-facts.ts";
 import { useMachinesContext } from "../workspace/use-machines.ts";
 import { LiveTerminalsContext } from "../workspace/use-shown.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
-import {
-  deviceRows,
-  machineCounts,
-  machineRows,
-  STATE_LABEL,
-  type MachineRow,
-  type MachineStateName,
-} from "./devices-model.ts";
+import { machineCounts } from "./machine-counts.ts";
+import { useMachineCounts } from "./use-machine-counts.ts";
+import { deviceRows, machineRows, STATE_LABEL, type MachineRow, type MachineStateName } from "./devices-model.ts";
 
 const TONE: Readonly<Record<MachineStateName, "done" | "working" | "blocked" | "neutral">> = {
   connected: "done",
@@ -93,10 +88,11 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
   const live = use(LiveTerminalsContext);
   const now = useNow(60_000);
   const paired = usePairedDevices();
-  const counts = useMemo(
+  const counted = useMemo(
     () => machineCounts(spaces, (address) => live?.get(address)?.state === "live"),
     [spaces, live],
   );
+  const counts = useMachineCounts(machines.entries, counted);
   const hostOf = useHostInfoOf();
   const rows = useMemo(
     () => machineRows(machines.entries, machines.views, counts, now, hostOf),
