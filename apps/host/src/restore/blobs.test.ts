@@ -32,6 +32,23 @@ test("H2/M5: latest-version owner-bound writes and removals survive a holder res
   }
 });
 
+test("an attempt's cleanup removes only its own version, never a newer envelope another tab wrote", async () => {
+  const { RestoreBlobs } = await import("./blobs.ts");
+  const root = mkdtempSync(join(tmpdir(), "restore-blob-"));
+  try {
+    const store = new RestoreBlobs(root);
+    expect(store.put(owner, envelope, 100)).toBe(true);
+    const newer = { ...envelope, version: 8, lookup: key(6) };
+    expect(store.put(owner, newer, 101)).toBe(true);
+    store.remove(owner, 102, envelope.version);
+    expect(new RestoreBlobs(root).get(newer.lookup, 103)).toMatchObject(newer);
+    store.remove(owner, 104, newer.version);
+    expect(new RestoreBlobs(root).get(newer.lookup, 105)).toBeUndefined();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("H3/L4/S7: owner sessions renew expiry and the verified view prunes both holders after revocation", async () => {
   const { RestoreBlobs } = await import("./blobs.ts");
   const dirs = Array.from({ length: 2 }, () => mkdtempSync(join(tmpdir(), "restore-blob-")));

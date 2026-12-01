@@ -30,9 +30,15 @@ export async function enrollRestore(
   }
 }
 
-export async function removeRestore(target: EnrollmentTarget, identity: BrowserIdentity): Promise<void> {
+/** Without `version`, the owner's envelope on every holder; with it, only that attempt's exact envelope. */
+export async function removeRestore(
+  target: EnrollmentTarget,
+  identity: BrowserIdentity,
+  version?: number,
+): Promise<void> {
+  const request = version === undefined ? { t: "remove" } : { t: "remove", version };
   const replies = await Promise.allSettled(
-    target.holders.map((holder) => restoreOwner(target.relayUrl, holder, identity, { t: "remove" })),
+    target.holders.map((holder) => restoreOwner(target.relayUrl, holder, identity, request)),
   );
   if (replies.some((reply) => reply.status === "rejected" || reply.value !== true))
     throw new Error("Some machines did not confirm removal. Bring them online and try again.");
@@ -76,7 +82,8 @@ export async function writeRestore(
       }),
     );
     if (replies.some((result) => result.status === "rejected" || result.value !== true)) {
-      await removeRestore(target, identity);
+      // Another tab or retry may have written a newer envelope meanwhile: remove only this attempt's.
+      await removeRestore(target, identity, version);
       throw new Error("Not every holder accepted the restore key.");
     }
   } finally {

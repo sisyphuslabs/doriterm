@@ -102,9 +102,12 @@ export class RestoreBlobs {
     this.#replace(this.#rows.map((row) => (sameOwner(row, owner) ? { ...row, updatedAt: now } : row)));
   }
 
-  remove(owner: BlobOwner, now: number): boolean {
+  /** With `version`, only that exact envelope: an attempt's cleanup never removes a newer one another tab wrote. */
+  remove(owner: BlobOwner, now: number, version?: number): boolean {
     this.prune(() => true, now);
-    return this.#replace(this.#rows.filter((row) => !sameOwner(row, owner)));
+    return this.#replace(
+      this.#rows.filter((row) => !sameOwner(row, owner) || (version !== undefined && row.version !== version)),
+    );
   }
 
   prune(current: (owner: BlobOwner) => boolean, now: number): void {
