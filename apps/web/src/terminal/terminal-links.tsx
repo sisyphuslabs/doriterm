@@ -96,7 +96,7 @@ export function TerminalLinks({ wt, address }: { readonly wt: WTerm; readonly ad
         link.path !== undefined ? "file" : link.href === null || showsOtherTarget(link) ? null : linkKind(link.href);
       const target =
         kind === null ? "ask" : usableTarget(kind, linkTargetStore.targets[kind], desktopBrowser() !== null);
-      if (target === "pane" && link.href !== null) openUrl(link.href);
+      if (target === "pane" && link.href !== null) openUrl(link.href, machine);
       else if (target === "open" && link.path !== undefined) openFile(link.path, machine);
       else if (target === "open" && link.href !== null) openTerminalLink(link.href);
       else if (target === "copy") void navigator.clipboard?.writeText(link.target).catch(() => undefined);

@@ -60,3 +60,11 @@ export function addressToUrl(typed: string): string | null {
   const url = URL.parse(withScheme);
   return url !== null && (url.protocol === "http:" || url.protocol === "https:") ? url.href : null;
 }
+
+/** A page as the address bar shows it: no scheme, and no trailing slash when the path is only that slash. */
+export function shownAddress(url: string): string {
+  const page = URL.parse(url);
+  if (page === null) return url;
+  const path = page.pathname === "/" && page.search === "" && page.hash === "" ? "" : page.pathname;
+  return `${page.host}${path}${page.search}${page.hash}`;
+}
