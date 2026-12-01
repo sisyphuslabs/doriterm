@@ -44,7 +44,7 @@ test("a layout write the drop cuts off is made again after the reconnect, and no
     .poll(() => JSON.stringify(getCoreDoc(LAYOUT_DOC)).includes(`"terminal":"${String(address)}"`))
     .toBe(true);
   const before = link.sent().length;
-  link.hold("doc.set");
+  const release = link.hold("doc.set");
   const second = await openNewTerminal(page);
   const added = await second.getAttribute("data-terminal");
   await expect
@@ -60,6 +60,9 @@ test("a layout write the drop cuts off is made again after the reconnect, and no
   await expect(page.getByRole("contentinfo").getByText(/Reconnecting/)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("The layout was not saved")).toHaveCount(0);
   await expect(page.getByText("connection is closed")).toHaveCount(0);
+  // The held write went with the dropped connection (its release meets that closed link); only the page's own replay on
+  // the next connection can save the tab.
+  release();
 
   link.restore();
   await expect(page.getByRole("contentinfo").getByText(/Reconnecting/)).toHaveCount(0, { timeout: 30_000 });
