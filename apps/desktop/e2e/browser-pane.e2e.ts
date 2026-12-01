@@ -8,7 +8,10 @@ import { join } from "node:path";
 import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions } from "./launch.ts";
 
-const PAGE = "<!doctype html><title>Pane page</title><h1>served to the browser pane</h1>";
+const PAGE =
+  '<!doctype html><title>Pane page</title><body style="font:15px system-ui;margin:48px 56px;color:#1b1b1e;background:#fbfaf7">' +
+  '<p style="color:#6b6862">acme.dev preview</p><h1>served to the browser pane</h1>' +
+  "<p>Acme runs your release checks before anyone presses deploy.</p></body>";
 
 /** The views laid over the app's window: the browser panes' pages, by URL. */
 const viewUrls = (app: Awaited<ReturnType<typeof electron.launch>>): Promise<string[]> =>
@@ -39,7 +42,14 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
               root: {
                 id: "s-b",
                 type: "row",
-                children: [{ id: "p-b", type: "block", content: { mod: "doriterm.browser", props: { url } } }],
+                children: [
+                  { id: "p-b", type: "block", content: { mod: "doriterm.browser", props: { url } } },
+                  {
+                    id: "p-r",
+                    type: "block",
+                    content: { mod: "doriterm.browser", props: { url: "http://localhost:5173/", via: "build-box" } },
+                  },
+                ],
               },
             },
           ],
@@ -66,6 +76,12 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
       await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
       await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 60_000 });
       await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
+      // Another machine's localhost is never loaded from this computer: its pane names the machine and says why.
+      const remote = page.getByRole("region", { name: "localhost:5173 browser" });
+      await expect(remote.getByText("via build-box")).toBeVisible();
+      await expect(remote.getByText("Needs a newer core")).toBeVisible();
+      await expect(remote.getByRole("button", { name: "Copy address" })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Address" }).first()).toHaveValue(/^127\.0\.0\.1:\d+$/);
       await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
       await expect
         .poll(() =>
@@ -91,6 +107,57 @@ test("a doriterm.browser panel shows its page in a view laid over the pane, whic
       });
       if (capture !== undefined)
         writeFileSync(test.info().outputPath("browser-pane.png"), Buffer.from(capture, "base64"));
+      // Design review captures (mockup 03): the app's page and the native view's own capture with its box, per width
+      // and theme; the window capture leaves child views out, so the review composites them.
+      const captureFor = async (width: number, scheme: "light" | "dark"): Promise<void> => {
+        const resize = async (to: number): Promise<void> => {
+          await app.evaluate(
+            ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, 900),
+            { width: to },
+          );
+          await expect.poll(() => page.evaluate(() => innerWidth)).toBe(to);
+        };
+        // The app keeps its own theme choice: pin the one this capture is for and reload at full width, where the
+        // sidebar shows the space; then narrow the window to the capture's width.
+        await resize(1440);
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.evaluate((mode) => {
+          localStorage.setItem(
+            "doriface.appearance",
+            JSON.stringify(mode === "light" ? { mode, light: "day" } : { mode, dark: "night" }),
+          );
+        }, scheme);
+        await page.reload();
+        await page.getByRole("button", { name: /^web 1 tabs?$/ }).click({ timeout: 30_000 });
+        await expect(page.locator('[data-slot="browser-view"]')).toBeVisible({ timeout: 30_000 });
+        await expect.poll(() => viewUrls(app), { timeout: 30_000 }).toEqual([url]);
+        await resize(width);
+        const name = `${width}-${scheme === "light" ? "day" : "night"}`;
+        const box = await page.locator('[data-slot="browser-view"]').boundingBox();
+        writeFileSync(test.info().outputPath(`chrome-${name}.png`), await page.screenshot());
+        writeFileSync(test.info().outputPath(`box-${name}.json`), JSON.stringify(box));
+        const view = await app.evaluate(async ({ BrowserWindow, WebContentsView }) => {
+          const found = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
+            (each) => each instanceof WebContentsView,
+          );
+          return found instanceof WebContentsView
+            ? (await found.webContents.capturePage()).toPNG().toString("base64")
+            : "";
+        });
+        writeFileSync(test.info().outputPath(`view-${name}.png`), Buffer.from(view, "base64"));
+      };
+      // Each capture resizes the one window and switches its theme, so they run one after another; 800 is the window's
+      // minimum width (768 is covered by the web app's e2e).
+      const cases = [1440, 800].flatMap((width) =>
+        (["light", "dark"] as const).map((scheme) => [width, scheme] as const),
+      );
+      await cases.reduce<Promise<void>>(
+        (before, [width, scheme]) => before.then(() => captureFor(width, scheme)),
+        Promise.resolve(),
+      );
+      await page.emulateMedia({ colorScheme: null });
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1440, 900));
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1440);
       // A dialog over the page: the native view would draw over it, so it is taken off the window until the dialog closes.
       await page.getByRole("button", { name: "Command palette" }).first().click();
       await expect.poll(() => viewUrls(app)).toEqual([]);
