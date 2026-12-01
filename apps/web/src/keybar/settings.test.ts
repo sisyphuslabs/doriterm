@@ -89,7 +89,7 @@ test("a version-2 bar still holding the old default row exactly takes the new de
 });
 
 test("a version-2 bar that differs from the old default in order or by one key stays as its owner set it", () => {
-  const reordered = [...PREVIOUS_DEFAULT_KEY_IDS].reverse();
+  const reordered = PREVIOUS_DEFAULT_KEY_IDS.toReversed();
   expect(reviveSettings({ version: 2, keys: reordered, packs: [] }).keys).toEqual(reordered);
   const trimmed = PREVIOUS_DEFAULT_KEY_IDS.slice(1);
   expect(reviveSettings({ version: 2, keys: trimmed, packs: [] }).keys).toEqual(trimmed);
