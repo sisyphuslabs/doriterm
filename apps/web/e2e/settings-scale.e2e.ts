@@ -11,7 +11,7 @@ const SECTIONS = [
   "This device",
   "Machines",
   "Terminal",
-  "Keyboard",
+  "Key bar",
   "Notifications",
   "Appearance",
   "Keybindings",

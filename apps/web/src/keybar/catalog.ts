@@ -1,7 +1,7 @@
 import type { HostPlatform } from "../terminal/keys.ts";
 
-/** A glyph the bar draws in place of a label: the four arrows, and the arrow pad's key. */
-export type BarIcon = "left" | "right" | "up" | "down" | "pad";
+/** A glyph the bar draws in place of a label: the four arrows, the arrow pad's key, and Paste. */
+export type BarIcon = "left" | "right" | "up" | "down" | "pad" | "paste";
 
 /**
  * One key the person can put in the phone's keys bar. The bytes it sends live in the terminal's own map
@@ -46,8 +46,9 @@ export const SPECIAL_KEYS: readonly SpecialKey[] = [
   key("ctrl-z", "^Z", "Control Z"),
   key("enter", "⏎", "Enter"),
   key("backspace", "⌫", "Backspace"),
-  key("clear", "clear", "Clear screen"),
+  key("clear", "^L", "Control L"),
   key("arrows", "arrows", "Arrow keys", "pad"),
+  key("paste", "Paste", "Paste", "paste"),
   key("left", "←", "Arrow left", "left"),
   key("up", "↑", "Arrow up", "up"),
   key("down", "↓", "Arrow down", "down"),
@@ -69,6 +70,10 @@ export function specialKey(id: string): SpecialKey | undefined {
   return BY_ID.get(id);
 }
 
+/** A key in words where Settings lists it: its label, or its name where the bar draws a control (Arrow keys, Paste). */
+export const keyText = (entry: Pick<SpecialKey, "label" | "name" | "icon">): string =>
+  entry.icon === "pad" || entry.icon === "paste" ? entry.name : entry.label;
+
 /** The keys this host's bar can show: a Mac-only key is offered where the terminal's host is a Mac. */
 export function specialKeysOn(host: HostPlatform): readonly SpecialKey[] {
   return host === "mac" ? SPECIAL_KEYS : SPECIAL_KEYS.filter((entry) => !entry.macOnly);
@@ -77,13 +82,28 @@ export function specialKeysOn(host: HostPlatform): readonly SpecialKey[] {
 /** The arrow pad's key: a place in the row like any key, but a tap opens the pad over it instead of sending bytes. */
 export const PAD_KEY_ID = "arrows";
 
+/** Paste's key: a place in the row like the pad's, and a tap pastes the clipboard instead of sending bytes. */
+export const PASTE_KEY_ID = "paste";
+
 /**
- * The keys the bar carries before the person changes anything: the modifiers and editing keys a terminal needs most,
- * the arrow pad (which stands in for the four arrows, still offered in Settings), the control chords a shell and its
- * programs answer (reverse search, end of input, suspend), then Alt and the characters that used to sit behind a swipe
- * (#195, #667). Enter is left out: the strip's own Return key follows the person's keys.
+ * The keys the bar carries before the person changes anything, as Q's approved mockup P8 draws the bar (#3185): Escape,
+ * Control and Tab, the two control chords a shell answers most (interrupt, end of input), the arrow pad, Paste, then
+ * the two characters a phone keyboard hides deepest. Everything else is one tap away under Add keys.
  */
 export const DEFAULT_KEY_IDS: readonly string[] = [
+  "esc",
+  "ctrl",
+  "tab",
+  "interrupt",
+  "ctrl-d",
+  PAD_KEY_ID,
+  PASTE_KEY_ID,
+  "pipe",
+  "tilde",
+];
+
+/** The version-2 default: a stored version-2 row equal to it was never customized, so it takes today's. */
+export const VERSION_2_DEFAULT_KEY_IDS: readonly string[] = [
   "ctrl",
   "cmd",
   "shift",

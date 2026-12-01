@@ -44,7 +44,7 @@ const SECTION_WORDS: Readonly<Record<SectionId, readonly string[]>> = {
     "qr",
   ],
   terminal: ["font", "font size", "cursor", "scrollback", "ghostty", "config", "colors", "padding", "opacity", "bell"],
-  keyboard: ["key bar", "keys bar", "your keys", "packs", "extra keys", "phone keys", "ctrl chords"],
+  keyboard: ["keyboard", "key bar", "keys bar", "your keys", "packs", "extra keys", "phone keys", "ctrl chords"],
   notifications: ["alerts", "push", "test notification", "following"],
   appearance: [
     "theme",
