@@ -187,10 +187,18 @@ function adoptThisComputer(hostId: string): void {
 }
 
 /**
- * The roster deps of one open session. The desktop app's loopback session to its own computer's host carries no device
- * key, so its admission and refresh go through that host's documents instead (`this-computer.ts`).
+ * A browser page's roster deps: none for a loopback session (a page served by a host for local development), which is
+ * no member's way in and is left as it always was; the ordinary roster for every other session.
  */
-export function sessionDeps(entry: Entry): RosterDeps {
+export const browserSessionDeps = (entry: Entry): RosterDeps | undefined =>
+  entry.state.phase === "open" && entry.state.path === "loopback" ? undefined : BROWSER_ROSTER;
+
+/**
+ * The desktop app's roster deps (only the desktop shell's boot uses them, `main.tsx`). Its loopback session to its own
+ * computer's host carries no device key, so its admission and refresh go through that host's documents instead
+ * (`this-computer.ts`).
+ */
+export function desktopSessionDeps(entry: Entry): RosterDeps {
   const { state } = entry;
   if (state.phase !== "open" || state.path !== "loopback") return BROWSER_ROSTER;
   const talk = thisComputerTalk({ calls: docCallsOf(state.connection), refresh: talkTo, adopt: adoptThisComputer });
@@ -208,12 +216,13 @@ const isOpen = (sessions: Sessions, hostId: string, session: object): boolean =>
  * Every open session gets its roster conversation (`followSession`); older hosts leave the existing roster untouched. A
  * machine that keeps refusing this browser while it is settling is asked too, at most once a minute: a machine that
  * removed the browser still serves it the records up to that removal on the roster stream, and that refresh is how the
- * browser learns it was removed (design 10.3). A machine that has not learned the browser yet refuses the session. The
- * desktop app's loopback session to its own computer's host is followed too, so that app is in the mesh (`sessionDeps`).
+ * browser learns it was removed (design 10.3). A machine that has not learned the browser yet refuses the session.
+ * `depsFor` picks each session's roster, or none to leave it alone: the desktop shell passes `desktopSessionDeps`, so its
+ * loopback session to its own computer's host takes the app into that mesh.
  */
 export function followRoster(
   sessions: Sessions = connectionStore,
-  depsFor: (entry: Entry) => RosterDeps = sessionDeps,
+  depsFor: (entry: Entry) => RosterDeps | undefined = browserSessionDeps,
 ): () => void {
   let stopped = false;
   const following = new Map<object, Following>();
@@ -236,11 +245,13 @@ export function followRoster(
         continue;
       }
       if (state.phase !== "open" || tried.has(state.connection)) continue;
+      const deps = depsFor(entry);
+      if (deps === undefined) continue;
       const session = state.connection;
       tried.add(session);
       const hostId = entry.target.hostId;
       const live = (): boolean => !stopped && isOpen(sessions, hostId, session);
-      following.set(session, followSession({ entry, session, live }, depsFor(entry)));
+      following.set(session, followSession({ entry, session, live }, deps));
     }
   };
   const off = sessions.subscribe(read);

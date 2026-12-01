@@ -8,10 +8,16 @@ import {
   followRoster,
   followSession,
   type RosterDeps,
-  sessionDeps,
+  browserSessionDeps,
+  desktopSessionDeps,
   THIS_COMPUTER_ATTEMPTS,
 } from "./roster-refresh.ts";
 import { open, pairedBrowser, steppedWaits, target } from "./roster-refresh.test-support.ts";
+
+const sessionOn = (path: "loopback" | "relay", hostId: string): MemberEntry => ({
+  target: target(hostId),
+  state: { phase: "open", connection: {} as unknown as HcConnection, path },
+});
 
 describe("the desktop app's loopback session to its own computer's host (#3258)", () => {
   test("the desktop app's loopback session to its own computer's host is followed, so that app is taken in too", async () => {
@@ -71,15 +77,39 @@ describe("the desktop app's loopback session to its own computer's host (#3258)"
     expect(admissionOf(hostId)).toEqual({ kind: "refused", reason: "not heard from yet: laptop" });
   });
 
+  test("a browser page leaves its loopback session alone: only the desktop shell's boot takes itself in (#3260)", async () => {
+    const { deps } = await pairedBrowser(0);
+    const entries = [sessionOn("loopback", "own"), sessionOn("relay", "other")];
+    const talked: string[] = [];
+    const relayTalked = Promise.withResolvers<void>();
+    const stop = followRoster({ entries: () => entries, subscribe: () => () => true }, (entry) => {
+      const picked = browserSessionDeps(entry);
+      if (picked === undefined) return undefined;
+      return {
+        ...deps,
+        talk: async (member) => {
+          talked.push(member.hostId);
+          relayTalked.resolve();
+        },
+      };
+    });
+    try {
+      await relayTalked.promise;
+      expect(talked).toEqual(["other"]);
+    } finally {
+      stop();
+    }
+  });
+
   test("only the loopback session, which needs the host's token to open, gets the self-approving roster", () => {
     const connection = {} as unknown as HcConnection;
     const on = (path: "relay" | "direct" | "loopback"): MemberEntry => ({
       target: target("studio"),
       state: { phase: "open", connection, path },
     });
-    expect(sessionDeps(on("relay"))).toBe(BROWSER_ROSTER);
-    expect(sessionDeps(on("direct"))).toBe(BROWSER_ROSTER);
-    const loopback = sessionDeps(on("loopback"));
+    expect(desktopSessionDeps(on("relay"))).toBe(BROWSER_ROSTER);
+    expect(desktopSessionDeps(on("direct"))).toBe(BROWSER_ROSTER);
+    const loopback = desktopSessionDeps(on("loopback"));
     expect(loopback.talk).not.toBe(BROWSER_ROSTER.talk);
     expect(loopback.attempts).toBe(THIS_COMPUTER_ATTEMPTS);
   });

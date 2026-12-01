@@ -42,7 +42,7 @@ import { updateStore } from "./update/update-store.ts";
 import { stepTerminalFont, takesTextSizeKey } from "./workspace/use-app-actions.ts";
 import { restoreMembership } from "./mesh/membership-lifecycle.ts";
 import { followMeshHeads } from "./mesh/roster-follow.ts";
-import { followRoster } from "./mesh/roster-refresh.ts";
+import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
 
 // First: a browser below the baseline is told to update before the app starts or connects (#556).
 checkBaseline();
@@ -117,7 +117,7 @@ if (desktop === null) {
   // the settings the boot is about to update; the app is then taken into its own computer's mesh (#3258).
   void bootConnection(desktop, connectionStore)
     .finally(() => restoreMembership())
-    .then(() => followRoster());
+    .then(() => followRoster(connectionStore, desktopSessionDeps));
   bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */

@@ -54,12 +54,14 @@ test("the desktop app on its own computer's host becomes a member of that host's
   const own = ready;
   if (own === undefined || own.loopbackUrl === "") throw new Error("mesh-hosts named no loopback address for a");
   const settings = { mode: "loopback", loopbackUrl: own.loopbackUrl, token: TOKEN, hostId: "" };
+  // The page is the desktop app's own window: its shell starts this computer's host and hands the page its endpoint.
   await page.addInitScript(
-    ([connection, voice]) => {
+    ([connection, voice, url, token]) => {
       localStorage.setItem("doriface.connection", connection);
       localStorage.setItem("doriface.voice", voice);
+      Object.defineProperty(window, "doriface", { value: { startLocalHost: async () => ({ url, token }) } });
     },
-    [JSON.stringify(settings), JSON.stringify({ language: "", engine: "soniox" })] as const,
+    [JSON.stringify(settings), JSON.stringify({ language: "", engine: "soniox" }), own.loopbackUrl, TOKEN] as const,
   );
   await page.goto("/settings");
   await openSettingsSection(page, "Voice input");
