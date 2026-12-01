@@ -21,7 +21,7 @@ test("a phone that cannot receive a link scans the host's QR and joins", async (
     // The camera shows the invite's own QR and keeps sending frames, as a real one does. iOS Safari has no
     // BarcodeDetector, so WebKit reads the code with the app's bundled decoder; elsewhere the detector stands in for
     // Android Chrome's (#3163).
-    const { data: modules } = encode(invite, { ecc: "L", border: 4 });
+    const { data: qr } = encode(invite, { ecc: "L", border: 4 });
     await page.addInitScript(({ link, modules, detector }) => {
       // A camera starts when the page asks for it: a stream made before the page loaded never reaches WebKit's video.
       const camera = (): MediaStream => {
@@ -61,7 +61,7 @@ test("a phone that cannot receive a link scans the host's QR and joins", async (
         }
       }
       Object.defineProperty(globalThis, "BarcodeDetector", { configurable: true, value: FakeBarcodeDetector });
-    }, { link: invite, modules, detector: browserName !== "webkit" });
+    }, { link: invite, modules: qr, detector: browserName !== "webkit" });
 
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Join a mesh" })).toBeVisible({ timeout: 30_000 });
