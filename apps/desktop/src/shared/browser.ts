@@ -10,7 +10,16 @@ export const BrowserChannel = {
   command: "doriface:browser-command",
   /** Main to renderer: a view's page changed (url, title, history, loading). */
   state: "doriface:browser-state",
+  /** Renderer to main: an agent holds pane `id` (#3207); open its CDP to the secret whose SHA-256 is `key`. */
+  grant: "doriface:browser-grant",
+  /** Renderer to main: the person took pane `id` back, or the hold ended; its agent connections close. */
+  revoke: "doriface:browser-revoke",
 } as const;
+
+/** Where an agent granted a pane connects: 127.0.0.1 on this port, on the computer running the app. */
+export interface BrowserGrant {
+  readonly port: number;
+}
 
 export interface BrowserBounds {
   readonly x: number;
@@ -78,4 +87,6 @@ export interface BrowserBridge {
   close(id: string): Promise<void>;
   command(id: string, command: BrowserCommand): Promise<void>;
   onState(listener: (state: BrowserState) => void): () => void;
+  grant(id: string, key: string): Promise<BrowserGrant>;
+  revoke(id: string): Promise<void>;
 }

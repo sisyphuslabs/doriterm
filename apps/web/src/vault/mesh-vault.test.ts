@@ -53,6 +53,31 @@ describe("the Soniox entry through the mesh vault", () => {
     expect(SONIOX_ENTRY).toBe("soniox");
   });
 
+  test("a page that never opened Settings still opens the key for its first dictation (#3186)", async () => {
+    const shared = machine();
+    const signPubs: string[] = [];
+    const laptop = await device(shared, () => signPubs);
+    signPubs.push(laptop.me.signPub);
+    await laptop.vault.saveSoniox({ apiKey: "sk-live", model: "stt-rt-v6", baseUrl: "https://api.soniox.com" });
+
+    // The same device after a reload: a new vault over the same keys and machine, with no sync run yet.
+    const reloaded = new MeshVault({
+      scope: async () => ({
+        member: {
+          mesh: contextOf(laptop.me, []).mesh,
+          members: new Set(signPubs),
+          removed: new Set<string>(),
+          self: laptop.me.signer,
+        },
+        replicas: async () => [shared],
+      }),
+      key: async () => laptop.me.key,
+      storage: memoryStore(),
+      now: contextOf(laptop.me, []).now,
+    });
+    expect((await reloaded.sonioxKey())?.apiKey).toBe("sk-live");
+  });
+
   test("with no connection the vault says it needs a machine, member or not (#3069)", async () => {
     const signPubs: string[] = [];
     const member = await device(machine(), () => signPubs);

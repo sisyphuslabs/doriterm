@@ -5,14 +5,14 @@
  * stops each process the run left running (a herdr core, found by its mark or by the files it holds in the run's dir,
  * or a shell that could start one) and fails the run naming them.
  */
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { RUN_DIR, RUN_MARK, stopRunProcesses, type TestRun } from "../src/testing/run-cores.ts";
-import { socketSafeBase } from "../src/testing/short-tmp.ts";
+import { makeRunDir, reapDeadRuns } from "../src/testing/run-dir.ts";
 
-const base = socketSafeBase();
-// Resolved, since lsof reports the paths a process holds resolved (macOS: /var and /tmp are links into /private).
-const run: TestRun = { mark: crypto.randomUUID(), dir: realpathSync(mkdtempSync(join(base, "dh-run-"))) };
+const run: TestRun = { mark: crypto.randomUUID(), dir: makeRunDir("dh-run-") };
+// A run killed before its teardown left its dir and maybe its cores (#3245): this run removes them.
+await reapDeadRuns(dirname(run.dir));
 const suite = Bun.spawn([process.execPath, "test", ...Bun.argv.slice(2)], {
   env: { ...process.env, [RUN_MARK]: run.mark, [RUN_DIR]: run.dir, TMPDIR: run.dir },
   stdio: ["inherit", "inherit", "inherit"],
