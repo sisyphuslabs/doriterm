@@ -34,8 +34,8 @@ export function WrapToggle({ wrap, onWrap }: { readonly wrap: boolean; readonly 
   );
 }
 
-/** Copies the whole file and says so for a moment. */
-export function CopyButton({ text }: { readonly text: string }) {
+/** Copies `text` (the whole file unless `label` says otherwise, e.g. "Copy patch") and says so for a moment. */
+export function CopyButton({ text, label = "Copy file" }: { readonly text: string; readonly label?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -47,7 +47,7 @@ export function CopyButton({ text }: { readonly text: string }) {
     setCopied(true);
   };
   return (
-    <Button size="sm" variant="ghost" aria-label="Copy file" onClick={() => void copy()}>
+    <Button size="sm" variant="ghost" aria-label={label} onClick={() => void copy()}>
       {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
       {copied ? "Copied" : "Copy"}
     </Button>
