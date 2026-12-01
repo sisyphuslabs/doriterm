@@ -73,7 +73,11 @@ function routeOf(view: MachineView | undefined): string {
 }
 
 const hcVersionOf = (view: MachineView | undefined): string | undefined =>
-  view === undefined || view.version === "" ? undefined : view.version.startsWith("hc ") ? view.version : `hc ${view.version}`;
+  view === undefined || view.version === ""
+    ? undefined
+    : view.version.startsWith("hc ")
+      ? view.version
+      : `hc ${view.version}`;
 
 /** "Linux · x86_64 · via relay"; an unreachable machine says when it was last seen in place of its route. */
 function sublineOf(

@@ -113,7 +113,12 @@ test("a machine reads as the mockup draws it: its host's system and architecture
 
 test("a Windows mesh line, quoted with .exe, reads via relay like the others", () => {
   const windows = '"C:\\Program Files\\Doriterm\\doriface-host.exe" connect --mesh h-box';
-  const [row] = machineRows([entry("win-box", "connected")], [view("win-box", "connected", { target: windows, via: true })], new Map(), NOW);
+  const [row] = machineRows(
+    [entry("win-box", "connected")],
+    [view("win-box", "connected", { target: windows, via: true })],
+    new Map(),
+    NOW,
+  );
   expect(row?.subline).toBe("via relay · hc 0.1.22");
 });
 
@@ -138,7 +143,15 @@ test("paired devices show what they run in, what they may do and whether they ar
         access: "read",
       },
       { id: "c3d4", name: "Tablet", pairedAt: "not a date" },
-      ...[pairedDeviceOf({ id: "g7h8", name: "Pad", pairedAt: new Date(NOW - 24 * HOUR).toISOString(), client: "", origin: "" })].filter((d) => d !== undefined),
+      ...[
+        pairedDeviceOf({
+          id: "g7h8",
+          name: "Pad",
+          pairedAt: new Date(NOW - 24 * HOUR).toISOString(),
+          client: "",
+          origin: "",
+        }),
+      ].filter((d) => d !== undefined),
     ],
     NOW,
   );

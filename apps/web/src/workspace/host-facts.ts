@@ -69,7 +69,10 @@ export function useHostInfos(connection: HcConnection, views: readonly MachineVi
   useEffect(() => {
     let live = true;
     const pairs = connected === "" ? [] : connected.split("\n").map((line) => line.split("\t"));
-    const idOf = new Map<string | null, string>([[null, LOCAL], ...pairs.map(([name = "", id = ""]) => [name, id] as const)]);
+    const idOf = new Map<string | null, string>([
+      [null, LOCAL],
+      ...pairs.map(([name = "", id = ""]) => [name, id] as const),
+    ]);
     const machines: (string | null)[] = [null, ...pairs.map(([name = ""]) => name)];
     const read = (only: readonly (string | null)[]): void => {
       void (async () => {
