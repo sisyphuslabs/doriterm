@@ -32,6 +32,8 @@ import { SpaceRename } from "./space-rename-dialog.tsx";
 import { availableActions } from "./shell-actions.ts";
 import { someoneElseNeedsYou } from "./attention.ts";
 import { PhoneShell } from "./phone-shell.tsx";
+import { phonePanelView } from "./phone-pane-screen.tsx";
+import { usePanelActions } from "./use-pane-actions.ts";
 import { phoneSpaces } from "./phone-space-rows.ts";
 import type { SessionVerb } from "./use-app-actions.ts";
 import { useMachineRuns } from "./use-machine-runs.ts";
@@ -183,6 +185,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // (#2455).
   const newDisabled = (layout.active?.readOnly ?? null) !== null;
   const phone = usePhoneRoute(narrow, ids);
+  const panelActions = usePanelActions(layout);
   const { open: phoneOpen, show: showOnPhone } = phone;
   const phoneTab = phoneOpen === null ? null : findTerminal(layout.tabs, phoneOpen);
   const phonePanes = phoneTab?.tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])) ?? [];
@@ -601,6 +604,17 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             onFile={openOnPhone}
                             recent={phoneRecent}
                             changes={phone.changes}
+                            panel={phone.panel}
+                            onOpenPanel={phone.showPanel}
+                            panelView={phonePanelView({
+                              layout,
+                              place: phone.panel,
+                              connection,
+                              actions: panelActions,
+                              backTo: listedSpace?.name ?? "",
+                              arrive: phone.pushed,
+                              onBack: phone.back,
+                            })}
                             onSpaceTab={phone.showSpaceTab}
                             onSplit={splitBelow}
                             changesView={phoneInspectorView({

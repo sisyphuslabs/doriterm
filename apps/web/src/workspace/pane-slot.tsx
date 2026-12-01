@@ -1,41 +1,23 @@
 import type { HcConnection } from "@doriface/client";
 import type { Axis } from "@doriface/protocol/layout";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
-import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import type { JsonObject } from "@doriface/protocol";
-import type { Panels } from "./use-panels.ts";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
 import { Pane } from "./pane.tsx";
 import { PaneFrame } from "./pane-frame.tsx";
-import { paneKindOf } from "./pane-kinds.tsx";
+import { paneKindOf, type PanelActions } from "./pane-kinds.tsx";
 import type { PaneSends } from "./pane-sends.ts";
 import { usePaneMotion } from "./pane-motion.ts";
 import type { Bump } from "./use-pane-moves.ts";
 
-/** What a pane asks of its tab, by tab key and pane id: one object for every pane, the same on every render. */
-export interface PaneActions {
+/** What a pane asks of its tab beyond what its kind's body asks: its frame's verbs and its terminal's ends. */
+export interface PaneActions extends PanelActions {
   readonly focus: (tab: string, pane: string) => void;
   readonly split: (axis: Axis, tab: string, pane: string) => void;
   readonly zoom: (tab: string, pane: string) => void;
   readonly close: (address: string) => void;
-  readonly closePanel: (tab: string, pane: string) => void;
-  readonly setPanelProps: (tab: string, pane: string, props: JsonObject) => void;
-  /** Edits one machine's layout document (undefined: this one), as a restore puts a terminal back in its pane. */
-  /** Shows a terminal in the layout, its own tab or the one already showing it (Sessions' Show). */
-  readonly show: (address: string) => void;
-  /** The name of the space whose tab shows this terminal, as the sidebar lists it; undefined when no tab shows it. */
-  readonly spaceOf: (address: string) => string | undefined;
-  /** Where a terminal sits in its machine's layout, in words ("was in tab api, left half"); undefined when shown nowhere. */
-  readonly placeOf: (address: string) => string | undefined;
-  readonly editLayout: (machine: string | undefined, edit: (doc: JsonObject) => JsonObject | null) => Promise<unknown>;
-  /** Opens a panel (a viewer, say) beside the focused pane, as the Files tab does. */
-  readonly openPanel: Panels["openPanel"];
-  /** Answers an agent's grant on a browser pane with where this app listens for it (#3207). */
-  readonly answerGrant: (tab: string, pane: string, key: string, endpoint: BrowserEndpoint) => void;
-  /** The person takes a browser pane back from the agent driving it. */
-  readonly takeBack: (tab: string, pane: string) => void;
   readonly end: (address: string, end: TerminalEnd) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
@@ -122,7 +104,7 @@ function PaneSlot(props: PaneSlotProps) {
         <p className="max-w-measure">Waiting for this terminal to start…</p>
       </section>
     );
-  const ctx = { connection, tab, pane, mod, props: panel, shown, split, actions, sends, grant };
+  const ctx = { connection, tab, pane, mod, props: panel, shown, titled: split, actions, sends, grant };
   const kind = paneKindOf(mod, panel);
   const Icon = kind.icon;
   const take = (): void => {
@@ -131,7 +113,7 @@ function PaneSlot(props: PaneSlotProps) {
   return (
     <PaneFrame
       kind={kind.id}
-      title={kind.title(ctx)}
+      title={kind.title(mod, panel)}
       icon={<Icon aria-hidden className="size-3.5 shrink-0" />}
       focused={focused}
       split={split}

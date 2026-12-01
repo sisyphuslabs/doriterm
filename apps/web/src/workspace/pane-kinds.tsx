@@ -18,6 +18,7 @@ import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { BrowserPane } from "../browser/browser-pane.tsx";
 import { shownAddress } from "../browser/browser-bridge.ts";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
+import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { DiffPane } from "../changes/diff-pane.tsx";
 import { DevicesHub } from "../devices/devices-hub.tsx";
@@ -25,8 +26,28 @@ import { SessionsPanel } from "../sessions/sessions-panel.tsx";
 import { fileName, viewerKindOfMod } from "../viewer/viewer-kind.ts";
 import { ViewerNamesFile } from "../viewer/viewer-header.tsx";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
-import type { PaneActions } from "./pane-slot.tsx";
+import type { Panels } from "./use-panels.ts";
 import type { PaneSends } from "./pane-sends.ts";
+
+/** What a kind's body asks of its layout, by tab key and pane id: the same object on every render, on a phone too. */
+export interface PanelActions {
+  readonly closePanel: (tab: string, pane: string) => void;
+  readonly setPanelProps: (tab: string, pane: string, props: JsonObject) => void;
+  /** Shows a terminal in the layout, its own tab or the one already showing it (Sessions' Show). */
+  readonly show: (address: string) => void;
+  /** The name of the space whose tab shows this terminal, as the sidebar lists it; undefined when no tab shows it. */
+  readonly spaceOf: (address: string) => string | undefined;
+  /** Where a terminal sits in its machine's layout, in words ("was in tab api, left half"); undefined when shown nowhere. */
+  readonly placeOf: (address: string) => string | undefined;
+  /** Edits one machine's layout document (undefined: this one), as a restore puts a terminal back in its pane. */
+  readonly editLayout: (machine: string | undefined, edit: (doc: JsonObject) => JsonObject | null) => Promise<unknown>;
+  /** Opens a panel (a viewer, say) beside the focused pane, as the Files tab does. */
+  readonly openPanel: Panels["openPanel"];
+  /** Answers an agent's grant on a browser pane with where this app listens for it (#3207). */
+  readonly answerGrant: (tab: string, pane: string, key: string, endpoint: BrowserEndpoint) => void;
+  /** The person takes a browser pane back from the agent driving it. */
+  readonly takeBack: (tab: string, pane: string) => void;
+}
 
 /** What a kind's body is drawn with: its pane's place, its props as the layout document holds them, and its tab's actions. */
 export interface PaneBodyContext {
@@ -36,10 +57,11 @@ export interface PaneBodyContext {
   readonly mod: string;
   readonly props: JsonObject | null;
   readonly shown: boolean;
-  /** The tab holds more than one pane, so the frame's header names this one. */
-  readonly split: boolean;
-  readonly actions: PaneActions;
-  readonly sends: PaneSends;
+  /** The pane's frame shows its title (a split tab's header, a phone's pane screen): the body need not say it again. */
+  readonly titled: boolean;
+  readonly actions: PanelActions;
+  /** Types into a terminal once a view shows it (a restored command from Sessions). */
+  readonly sends: Pick<PaneSends, "typeWhenShown">;
   readonly grant: PaneGrant | null;
 }
 
@@ -49,7 +71,7 @@ export interface PaneKind {
   readonly icon: LucideIcon;
   /** Whether this kind draws the block: its mod, and the props it needs. */
   readonly draws: (mod: string, props: JsonObject | null) => boolean;
-  readonly title: (ctx: PaneBodyContext) => string;
+  readonly title: (mod: string, props: JsonObject | null) => string;
   readonly body: (ctx: PaneBodyContext) => ReactNode;
 }
 
@@ -64,7 +86,7 @@ const viewer: PaneKind = {
   id: "viewer",
   icon: FileText,
   draws: (mod, props) => viewerKindOfMod(mod) !== null && text(props, "path") !== null,
-  title: (ctx) => fileName(text(ctx.props, "path") ?? ""),
+  title: (_mod, props) => fileName(text(props, "path") ?? ""),
   body: (ctx) => (
     <ViewerNamesFile.Provider value={false}>
       <ViewerPane
@@ -89,7 +111,7 @@ const diff: PaneKind = {
   id: "diff",
   icon: GitBranch,
   draws: (mod, props) => mod === CHANGES_MOD && text(props, "folder") !== null,
-  title: (ctx) => text(ctx.props, "path") ?? "Changes",
+  title: (_mod, props) => text(props, "path") ?? "Changes",
   body: (ctx) => {
     const folder = text(ctx.props, "folder") ?? "";
     const path = text(ctx.props, "path");
@@ -122,7 +144,7 @@ const browser: PaneKind = {
   id: "browser",
   icon: Globe,
   draws: (mod, props) => mod === BROWSER_MOD && text(props, "url") !== null,
-  title: (ctx) => shownAddress(text(ctx.props, "url") ?? "") || "New page",
+  title: (_mod, props) => shownAddress(text(props, "url") ?? "") || "New page",
   body: (ctx) => (
     <BrowserPane
       id={`${ctx.tab}/${ctx.pane}`}
@@ -143,7 +165,7 @@ const devices: PaneKind = {
   icon: MonitorSmartphone,
   draws: (mod) => mod === DEVICES_MOD,
   title: () => "Devices",
-  body: (ctx) => <DevicesHub heading={!ctx.split} />,
+  body: (ctx) => <DevicesHub heading={!ctx.titled} />,
 };
 
 const sessions: PaneKind = {
@@ -161,7 +183,7 @@ const unknown: PaneKind = {
   id: "unknown",
   icon: Puzzle,
   draws: () => true,
-  title: (ctx) => (ctx.mod.startsWith("doriterm.") ? ctx.mod.slice("doriterm.".length) : ctx.mod),
+  title: (mod) => (mod.startsWith("doriterm.") ? mod.slice("doriterm.".length) : mod),
   body: (ctx) => (
     <section
       aria-label={`${ctx.mod} panel`}

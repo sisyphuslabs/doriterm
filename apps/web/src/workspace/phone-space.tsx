@@ -31,6 +31,8 @@ export interface PhoneSpaceProps {
   /** The list it was opened from, where its Back goes. */
   readonly from: PhoneSection;
   readonly onOpen: (address: string) => void;
+  /** Opens a pane that shows no terminal, by its tab's key and its id. */
+  readonly onOpenPanel: (tab: string, pane: string) => void;
   readonly onBack: () => void;
   /** Starts a terminal as a new tab of this space and opens it. */
   readonly onNew: () => void;
@@ -45,7 +47,7 @@ export interface PhoneSpaceProps {
  * pushed over the list, so it slides in from the trailing edge (DESIGN.md 6, Standard); Back unmounts it at once.
  */
 export function PhoneSpace(props: PhoneSpaceProps) {
-  const { connection, space, terminals, host, arrive, from, onOpen, onBack, onNew, onFiles } = props;
+  const { connection, space, terminals, host, arrive, from, onOpen, onOpenPanel, onBack, onNew, onFiles } = props;
   const now = useNow();
   const closing = useSpaceClosing();
   const shownTerminals = useShown(terminals);
@@ -73,7 +75,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
   // with why, and come back by themselves (#2455).
   const waiting = closing.refusal(space.id);
   // Back from a terminal opened here mounts this screen anew: its tabs come back where they were (#1553).
-  const tabsViewport = useKeptScroll(`space:${space.id}`, rows.length > 0);
+  const tabsViewport = useKeptScroll(`space:${space.id}`, maps.length > 0);
   return (
     <SpaceFrame
       arrive={arrive}
@@ -93,12 +95,12 @@ export function PhoneSpace(props: PhoneSpaceProps) {
             {space.name}
           </h1>
           <p className="truncate text-xs leading-tight text-muted-foreground">
-            {spaceSummary(space.machine ?? host, rows)}
+            {spaceSummary(space.machine ?? host, maps.length, rows)}
           </p>
         </>
       }
     >
-      {rows.length === 0 ? (
+      {maps.length === 0 ? (
         <EmptyState
           className="my-auto"
           icon={<SquareTerminal aria-hidden />}
@@ -135,6 +137,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
                   live={live}
                   tails={tails}
                   onOpen={onOpen}
+                  onOpenPanel={(pane) => onOpenPanel(space.tabKeys?.[at] ?? "", pane)}
                 />
               ))}
             </section>
