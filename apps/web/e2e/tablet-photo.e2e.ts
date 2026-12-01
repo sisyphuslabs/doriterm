@@ -5,6 +5,7 @@ import { endAgent, startShell } from "./agents.ts";
 import { hcOn } from "./machine-switch.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 import { keysBar } from "./phone-key-bar.ts";
+import { stubSpeech } from "./speech-stub.ts";
 
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Workspace" });
 const TAG = `tab-${Date.now().toString(36)}`;
@@ -79,6 +80,43 @@ test.describe("an iPad in landscape, 1194x834", () => {
     } finally {
       endAgent("host", shell);
       endAgent("host", waiting);
+    }
+  });
+});
+
+test.describe("an iPad in landscape: the photo's chrome", () => {
+  test.use({ viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+
+  test("no brand row or footer in the sidebar; the toggle leads the tab bar, search and ⋯ end it; the mic is plain", async ({
+    page,
+  }) => {
+    await stubSpeech(page);
+    const shell = startShell("host", `${TAG}-chrome`);
+    try {
+      await page.goto("/");
+      await expect(sidebar(page).getByRole("region", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
+      await expect(sidebar(page).getByText("Doriterm", { exact: true })).toBeHidden();
+      await expect(sidebar(page).getByRole("button", { name: "Devices" })).toHaveCount(0);
+      await expect(sidebar(page).getByRole("link", { name: /^Settings/ })).toHaveCount(0);
+      // The toggle sits in the tab bar, right of the sidebar, not over its lists.
+      const [toggle, side] = [
+        await laidOutBox(page.getByRole("button", { name: "Hide sidebar" })),
+        await laidOutBox(sidebar(page)),
+      ];
+      expect(toggle.x).toBeGreaterThanOrEqual(side.x + side.width - 1);
+      await expect(page.getByRole("button", { name: "Command palette" })).toBeVisible();
+      // ⋯ holds what the footer held.
+      await page.getByRole("button", { name: "More", exact: true }).click();
+      await expect(page.getByRole("menuitem")).toContainText(["Devices", "Settings", "Connect a device"]);
+      await page.keyboard.press("Escape");
+      // With a speech engine the key bar's mic is the plain one, as in the photo.
+      await sidebar(page)
+        .getByRole("button", { name: new RegExp(`${TAG}-chrome`) })
+        .first()
+        .click();
+      await expect(keysBar(page).getByRole("button", { name: /^Dictate into / })).toBeVisible({ timeout: 15_000 });
+    } finally {
+      endAgent("host", shell);
     }
   });
 });

@@ -30,6 +30,7 @@ import { useTabRename } from "./tab-rename.tsx";
 import { useRenameMigration } from "./rename-migration.ts";
 import { DesktopStatusBar } from "./desktop-status-bar.tsx";
 import { TabletKeys } from "./tablet-keys.tsx";
+import { TabletBarEnd } from "./tablet-menu.tsx";
 import { SessionMenu } from "./session-menu.tsx";
 import { renameSession, renameTerminalAndTab, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
 import { Sidebar } from "./sidebar.tsx";
@@ -316,6 +317,19 @@ export function DesktopShell(props: DesktopShellProps) {
     if (next !== null) openTerminal(next);
   };
   const needsYou = waiting > 0 ? <NeedsYouPill count={waiting} compact={medium} onOpen={openNextNeedingYou} /> : null;
+  // A touch tablet in landscape draws the photo's chrome (#3319): the sidebar's toggle leads the tab bar, and search and
+  // the ⋯ menu (session actions, Devices, Settings, Connect a device) end it.
+  const tabletChrome = coarse && !medium;
+  const toggleExpanded = medium ? drawer : sidebar;
+  const sidebarToggle = (
+    <IconButton
+      label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
+      aria-expanded={toggleExpanded}
+      {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
+      icon={<PanelLeft />}
+      onClick={toggleSidebar}
+    />
+  );
   const sessionControls =
     focusedTerminal === undefined ? null : (
       <>
@@ -332,7 +346,6 @@ export function DesktopShell(props: DesktopShellProps) {
     );
   const divider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
 
-  const toggleExpanded = medium ? drawer : sidebar;
   useSidebarSlide(shown, !medium, content);
 
   return (
@@ -393,21 +406,17 @@ export function DesktopShell(props: DesktopShellProps) {
           )}
           {/* One sidebar toggle in the same place whether the sidebar is open or not, right after the window buttons (#415). It
           comes after the sidebar in the DOM so the skip links stay the first Tab stops and it is the stop just before the tabs. */}
-          <div
-            data-titlebar
-            className={cn(
-              "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
-              medium && drawer ? "z-40" : "z-10",
-            )}
-          >
-            <IconButton
-              label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
-              aria-expanded={toggleExpanded}
-              {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
-              icon={<PanelLeft />}
-              onClick={toggleSidebar}
-            />
-          </div>
+          {tabletChrome ? null : (
+            <div
+              data-titlebar
+              className={cn(
+                "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
+                medium && drawer ? "z-40" : "z-10",
+              )}
+            >
+              {sidebarToggle}
+            </div>
+          )}
           <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <WorkspaceTabBar
               layout={layout}
@@ -449,6 +458,7 @@ export function DesktopShell(props: DesktopShellProps) {
                 ...(moveRightKeys === undefined ? {} : { right: moveRightKeys }),
               }}
               moved={layout.lastMove === null ? null : { id: layout.lastMove.key, count: layout.lastMove.count }}
+              {...(tabletChrome ? { leading: sidebarToggle } : {})}
               {...(shown && !railed
                 ? {}
                 : {
@@ -473,8 +483,17 @@ export function DesktopShell(props: DesktopShellProps) {
                     />
                   )}
                   {split}
-                  {sessionControls === null ? null : divider}
-                  {sessionControls}
+                  {tabletChrome ? (
+                    <>
+                      {divider}
+                      <TabletBarEnd address={focusedTerminal?.address ?? null} onPalette={onPalette} />
+                    </>
+                  ) : (
+                    <>
+                      {sessionControls === null ? null : divider}
+                      {sessionControls}
+                    </>
+                  )}
                 </>
               }
             />
