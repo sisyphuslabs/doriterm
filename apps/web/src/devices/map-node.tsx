@@ -48,7 +48,10 @@ export interface MapNodeProps {
   readonly onSelect: (id: string) => void;
 }
 
-/** One orbit node: a round button placed by transform, its label in the slot the layout chose for it. */
+/**
+ * One orbit node: a round button placed by transform, holding no text (its accessible name says who and what), and its
+ * label beside it in the slot the layout chose, so the label is drawn text, never a button's wrapped caption.
+ */
 export function MapNode({
   node,
   icon,
@@ -66,39 +69,46 @@ export function MapNode({
   const origin: MapPoint = { x: node.x - node.r, y: node.y - node.r };
   const attention = ATTENTION.has(tone);
   return (
-    <button
-      type="button"
-      data-slot="dmap-node"
-      data-id={node.id}
-      data-tone={tone}
-      data-changed={changes > 0 ? changes : undefined}
-      aria-pressed={selected}
-      aria-label={[name, line].filter((part) => part !== "").join(", ")}
-      onClick={() => onSelect(node.id)}
-      className={cn("dmap-node", dimmed && "dmap-dim")}
-      style={{ transform: `translate(${origin.x}px, ${origin.y}px)`, width: node.r * 2, height: node.r * 2 }}
-    >
-      {changes > 0 ? <span key={changes} aria-hidden className="dmap-pulse" /> : null}
-      <span aria-hidden className="dmap-disc">
-        {icon}
-      </span>
-      <ToneGlyph tone={tone} />
-      {terminals > 0 ? (
-        <span aria-hidden className="dmap-count" data-count={terminals > 99 ? "99+" : String(terminals)} />
-      ) : null}
-      <span
-        className={cn("dmap-label", !named && "sr-only")}
-        data-anchor={node.label.anchor}
-        style={{ left: node.label.x - origin.x, top: node.label.y - origin.y, maxWidth: node.label.width + 8 }}
+    <>
+      <button
+        type="button"
+        data-slot="dmap-node"
+        data-id={node.id}
+        data-tone={tone}
+        data-changed={changes > 0 ? changes : undefined}
+        aria-pressed={selected}
+        aria-label={[name, line].filter((part) => part !== "").join(", ")}
+        onClick={() => onSelect(node.id)}
+        className={cn("dmap-node", dimmed && "dmap-dim")}
+        style={{ transform: `translate(${origin.x}px, ${origin.y}px)`, width: node.r * 2, height: node.r * 2 }}
       >
-        <span className="dmap-name">{name}</span>
-        {attention ? (
-          <span aria-hidden className="dmap-word" data-tone={tone}>
-            {word}
-          </span>
+        {changes > 0 ? <span key={changes} aria-hidden className="dmap-pulse" /> : null}
+        <span aria-hidden className="dmap-disc">
+          {icon}
+        </span>
+        <ToneGlyph tone={tone} />
+        {terminals > 0 ? (
+          <span aria-hidden className="dmap-count" data-count={terminals > 99 ? "99+" : String(terminals)} />
         ) : null}
-      </span>
-    </button>
+      </button>
+      {named ? (
+        <span
+          aria-hidden
+          data-slot="dmap-label"
+          data-id={node.id}
+          className={cn("dmap-label", dimmed && "dmap-dim")}
+          data-anchor={node.label.anchor}
+          style={{ left: node.label.x, top: node.label.y, maxWidth: node.label.width + 8 }}
+        >
+          <span className="dmap-name">{name}</span>
+          {attention ? (
+            <span className="dmap-word" data-tone={tone}>
+              {word}
+            </span>
+          ) : null}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -115,26 +125,33 @@ export function HubNode({
   readonly onSelect: () => void;
 }) {
   return (
-    <button
-      type="button"
-      data-slot="dmap-node"
-      data-id="self"
-      aria-pressed={selected}
-      aria-label={`This device, ${line}`}
-      onClick={onSelect}
-      className="dmap-node dmap-self"
-      style={{
-        transform: `translate(${center.x - center.r}px, ${center.y - center.r}px)`,
-        width: center.r * 2,
-        height: center.r * 2,
-      }}
-    >
-      <span aria-hidden className="dmap-disc">
-        <Monitor />
-      </span>
-      <span className="dmap-label dmap-hub-label" data-anchor="middle">
+    <>
+      <button
+        type="button"
+        data-slot="dmap-node"
+        data-id="self"
+        aria-pressed={selected}
+        aria-label={`This device, ${line}`}
+        onClick={onSelect}
+        className="dmap-node dmap-self"
+        style={{
+          transform: `translate(${center.x - center.r}px, ${center.y - center.r}px)`,
+          width: center.r * 2,
+          height: center.r * 2,
+        }}
+      >
+        <span aria-hidden className="dmap-disc">
+          <Monitor />
+        </span>
+      </button>
+      <span
+        aria-hidden
+        className="dmap-label"
+        data-anchor="middle"
+        style={{ left: center.x, top: center.y - center.r - 19 }}
+      >
         <span className="dmap-name">This device</span>
       </span>
-    </button>
+    </>
   );
 }

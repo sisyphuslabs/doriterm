@@ -77,11 +77,11 @@ async function openMap(page: Page, phone: boolean): Promise<void> {
       .locator('[data-slot="sidebar-footer"]')
       .getByRole("button", { name: /^Devices/ })
       .click();
-  const node = page.locator('[data-slot="dmap-node"]').filter({ hasText: MACHINE_NAME });
+  const node = page.locator(`[data-slot="dmap-node"][aria-label^="${MACHINE_NAME},"]`);
   await expect(node).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   await Promise.all(
     EXTRA.map((name) =>
-      expect(page.locator('[data-slot="dmap-node"]').filter({ hasText: name })).toHaveAttribute(
+      expect(page.locator(`[data-slot="dmap-node"][aria-label^="${name},"]`)).toHaveAttribute(
         "data-tone",
         /^(connecting|login|unreachable)$/,
         { timeout: STATE_BOUND_MS * 2 },
@@ -113,7 +113,7 @@ test("devices-map recording: a machine asks for a login, comes back, drops and c
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS * 2);
   const { page, close } = await openPage(browser, { width: "1440", theme: "day" }, join(OUT, "video"));
   const hold = () => page.waitForTimeout(HOLD_MS);
-  const nodeNamed = (name: string) => page.locator('[data-slot="dmap-node"]').filter({ hasText: name });
+  const nodeNamed = (name: string) => page.locator(`[data-slot="dmap-node"][aria-label^="${name},"]`);
   try {
     await openMap(page, false);
     await hold();

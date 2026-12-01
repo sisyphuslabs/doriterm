@@ -13,10 +13,8 @@ test.use({ serviceWorkers: "block" });
 
 const hubOf = (page: Page) => page.locator('[data-slot="devices-hub"]');
 const mapOf = (page: Page) => page.getByRole("group", { name: "Devices map" });
-const nodeOf = (page: Page, name: string) =>
-  mapOf(page)
-    .locator('[data-slot="dmap-node"]')
-    .filter({ has: page.getByText(name, { exact: true }) });
+/** A node by its name: its button's accessible name starts with it ("build-box, Connected · 2 terminals"). */
+const nodeOf = (page: Page, name: string) => mapOf(page).locator(`[data-slot="dmap-node"][aria-label^="${name},"]`);
 
 async function openHub(page: Page): Promise<void> {
   await page.goto("/");
