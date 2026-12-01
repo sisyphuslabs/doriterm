@@ -38,6 +38,7 @@ type Served = { readonly job: string; readonly sandboxId: string; readonly start
 async function serve(job: Job, routed: RoutedJob, sha: string, groupId: number, gh: ReturnType<typeof github>) {
   const name = runnerName(routed, job.run_attempt);
   const jit = await gh.jitConfig(name, groupId, [...RUNNER_LABELS, routed.label]);
+  if (jit === undefined) return undefined;
   for (let attempt = 1; ; attempt++) {
     try {
       // The same key on every attempt: a create whose reply was lost returns the sandbox it made, never a second one.
@@ -69,6 +70,8 @@ async function main(): Promise<void> {
   const gh = github(appTokens(required("APP_ID"), required("APP_PRIVATE_KEY")));
   const { head_sha: sha } = await gh.run(runId);
   const served = new Map<number, Served>();
+  // Jobs whose runner another dispatcher registered first (a run served by hand beside the automatic one): theirs.
+  const others = new Set<number>();
   // One poll: every newly queued routed job gets its runner and every finished one loses its sandbox, all at once.
   const tick = async (): Promise<boolean> => {
     const [run, jobs] = await Promise.all([gh.run(runId), gh.jobs(runId)]);
@@ -77,8 +80,13 @@ async function main(): Promise<void> {
         const routed = routedJob(job.labels);
         if (routed === undefined || routed.runId !== runId) return;
         const known = served.get(job.id);
-        if (known === undefined && job.status === "queued") {
+        if (known === undefined && job.status === "queued" && !others.has(job.id)) {
           const sandboxId = await serve(job, routed, sha, groupId, gh);
+          if (sandboxId === undefined) {
+            others.add(job.id);
+            console.log(`${routed.job}: another dispatcher's runner serves it`);
+            return;
+          }
           served.set(job.id, { job: routed.job, sandboxId, startedAt: Date.now() });
         } else if (known !== undefined && known.endedAt === undefined && job.status === "completed") {
           await Sandbox.kill(known.sandboxId);
