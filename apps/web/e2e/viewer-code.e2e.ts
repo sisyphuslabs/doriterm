@@ -127,7 +127,11 @@ const contrast = (a: Rgb, b: Rgb): number => {
 /** Pierre's rows use our token colours, every one readable on the card and each hue its own (mockup 01). */
 function expectReadableSyntax(syntax: Syntax): void {
   const { tokens, background } = syntax;
-  for (const colour of Object.values(tokens)) expect(contrast(colour, background)).toBeGreaterThanOrEqual(4.5);
+  for (const [name, colour] of Object.entries(tokens))
+    expect(
+      contrast(colour, background),
+      `${name} ${colour.join(",")} on ${background.join(",")}`,
+    ).toBeGreaterThanOrEqual(4.5);
   const hues = [tokens.keyword, tokens.string, tokens.function, tokens.constant].map((colour) => colour.join(","));
   expect(new Set(hues).size).toBe(4);
   expect(syntax.font).toContain("JetBrains Mono");
@@ -161,6 +165,7 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
   await expect(text).toContainText("run the release on the build box", { timeout: 15_000 });
   await expect(viewer.locator('[data-column-number="1"]')).toBeVisible();
   await expect(viewer.locator('[data-column-number="8"]')).toBeVisible();
+  await expect(viewer.locator('[data-column-number="9"]')).toHaveCount(0);
 
   const footer = viewer.locator('[data-slot="viewer-footer"]');
   await Promise.all(["TypeScript", "UTF-8", "LF", "8 lines"].map((fact) => expect(footer).toContainText(fact)));

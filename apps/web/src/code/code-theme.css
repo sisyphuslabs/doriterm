@@ -1,18 +1,19 @@
-/* Pierre's CSS-variable theme (code-theme.ts) in the terminal's own colours: each built-in theme sets --term-*. */
+/* Pierre's CSS-variable theme (code-theme.ts) in the terminal theme's own colours. --term-code-* come from its ANSI
+   colours, made vivid and held at AA on --term-bg by the theme pipeline (packages/ui/src/theme/code-colors.ts). */
 .dt-code {
-  --dt-code-foreground: var(--card-foreground);
-  --dt-code-background: var(--card);
+  --dt-code-foreground: var(--term-fg);
+  --dt-code-background: var(--term-bg);
   --dt-code-token-comment: var(--term-faint);
-  --dt-code-token-keyword: var(--term-color-4);
-  --dt-code-token-string: var(--term-color-3);
-  --dt-code-token-string-expression: var(--term-color-3);
-  --dt-code-token-constant: var(--term-color-6);
-  --dt-code-token-function: var(--term-color-5);
-  --dt-code-token-parameter: var(--card-foreground);
-  --dt-code-token-punctuation: var(--muted-foreground);
-  --dt-code-token-link: var(--term-color-4);
-  --dt-code-token-inserted: var(--term-color-2);
-  --dt-code-token-deleted: var(--term-color-1);
+  --dt-code-token-keyword: var(--term-code-keyword);
+  --dt-code-token-string: var(--term-code-string);
+  --dt-code-token-string-expression: var(--term-code-string);
+  --dt-code-token-constant: var(--term-code-constant);
+  --dt-code-token-function: var(--term-code-function);
+  --dt-code-token-parameter: var(--term-fg);
+  --dt-code-token-punctuation: var(--term-faint);
+  --dt-code-token-link: var(--term-code-keyword);
+  --dt-code-token-inserted: var(--term-code-inserted);
+  --dt-code-token-deleted: var(--term-code-deleted);
   --dt-code-ansi-black: var(--term-color-0);
   --dt-code-ansi-red: var(--term-color-1);
   --dt-code-ansi-green: var(--term-color-2);
@@ -33,21 +34,5 @@
   --diffs-header-font-family: var(--font-ui);
   --diffs-font-size: var(--type-sm);
   --diffs-line-height: 1.25rem;
-  --diffs-fg-number: var(--dim);
-}
-
-/* The terminal palettes are soft (night's chroma is about 0.2); code needs hues that tell keyword, string, function and
-   constant apart at a glance. Same lightness, so the contrast each theme's palette was tuned for holds; more chroma,
-   capped so a light theme's already strong hues stay in gamut. A browser without relative colours keeps the palette. */
-@supports (color: oklch(from red l c h)) {
-  .dt-code {
-    --dt-code-token-keyword: oklch(from var(--term-color-4) l min(calc(c * 1.9), 0.2) h);
-    --dt-code-token-string: oklch(from var(--term-color-3) l min(calc(c * 1.6), 0.19) h);
-    --dt-code-token-string-expression: oklch(from var(--term-color-3) l min(calc(c * 1.6), 0.19) h);
-    --dt-code-token-constant: oklch(from var(--term-color-6) l min(calc(c * 1.9), 0.17) h);
-    --dt-code-token-function: oklch(from var(--term-color-5) l min(calc(c * 2.2), 0.2) h);
-    --dt-code-token-link: oklch(from var(--term-color-4) l min(calc(c * 1.9), 0.2) h);
-    --dt-code-token-inserted: oklch(from var(--term-color-2) l min(calc(c * 1.8), 0.19) h);
-    --dt-code-token-deleted: oklch(from var(--term-color-1) l min(calc(c * 1.6), 0.2) h);
-  }
+  --diffs-fg-number: var(--term-faint);
 }
