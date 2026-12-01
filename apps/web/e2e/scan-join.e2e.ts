@@ -23,28 +23,31 @@ test("a phone that cannot receive a link scans the host's QR and joins", async (
     // Android Chrome's (#3163).
     const { data: modules } = encode(invite, { ecc: "L", border: 4 });
     await page.addInitScript(({ link, modules, detector }) => {
-      const scale = 8;
-      const canvas = document.createElement("canvas");
-      canvas.width = modules.length * scale;
-      canvas.height = modules.length * scale;
-      const context = canvas.getContext("2d");
-      const paint = (): void => {
-        if (context === null) return;
-        context.fillStyle = "#fff";
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.fillStyle = "#000";
-        modules.forEach((row, y) =>
-          row.forEach((dark, x) => {
-            if (dark) context.fillRect(x * scale, y * scale, scale, scale);
-          }),
-        );
+      // A camera starts when the page asks for it: a stream made before the page loaded never reaches WebKit's video.
+      const camera = (): MediaStream => {
+        const scale = 8;
+        const canvas = document.createElement("canvas");
+        canvas.width = modules.length * scale;
+        canvas.height = modules.length * scale;
+        const context = canvas.getContext("2d");
+        const paint = (): void => {
+          if (context === null) return;
+          context.fillStyle = "#fff";
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.fillStyle = "#000";
+          modules.forEach((row, y) =>
+            row.forEach((dark, x) => {
+              if (dark) context.fillRect(x * scale, y * scale, scale, scale);
+            }),
+          );
+        };
+        paint();
+        setInterval(paint, 100);
+        return canvas.captureStream(10);
       };
-      paint();
-      setInterval(paint, 100);
-      const stream = canvas.captureStream(10);
       Object.defineProperty(navigator, "mediaDevices", {
         configurable: true,
-        value: { getUserMedia: () => Promise.resolve(stream) },
+        value: { getUserMedia: () => Promise.resolve(camera()) },
       });
       if (!detector) return;
       let reads = 0;
