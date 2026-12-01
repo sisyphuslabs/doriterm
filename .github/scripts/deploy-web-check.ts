@@ -50,7 +50,7 @@ async function api(io: Io, target: CiTarget, path: string): Promise<unknown> {
   const response = await io.fetch(url, {
     headers: { authorization: `Bearer ${target.token}`, accept: "application/vnd.github+json" },
   });
-  if (!response.ok) throw new Error(`deploy-web-gate.ts: ${url} -> ${response.status} ${await response.text()}`);
+  if (!response.ok) throw new Error(`deploy-web-check.ts: ${url} -> ${response.status} ${await response.text()}`);
   return response.json();
 }
 

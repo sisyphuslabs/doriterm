@@ -10,6 +10,8 @@
  * of order never roll production back. A candidate deploys only when a web input changed since the commit production
  * serves, so a web change ships with the next commit that passes.
  *
+ * `bun deploy-web-gate.ts fresh` (the staging job, under its lock) skips a dev commit older than what staging serves.
+ *
  * The check job's wait for CI's Check lives in deploy-web-check.ts.
  *
  * The smoke check's rollback lives in deploy-web-rollback.ts.
@@ -119,6 +121,14 @@ export function decide(facts: Facts): Decision {
   }
 }
 
+/**
+ * Whether a staging deploy of head goes ahead under the staging lock: a dev run never puts a commit on staging that is
+ * older than what staging serves (runs reach the lock out of order). A labelled pull request always does.
+ */
+export function stagingFresh(event: Event, head: string, live: string | null, headIsOlder: boolean): boolean {
+  return event === "pull_request" || live === null || live === head || !headIsOlder;
+}
+
 const parseEvent = (value: string): Event => {
   switch (value) {
     case "push":
@@ -213,6 +223,16 @@ export const summary = (rows: readonly (readonly [string, string])[], title: str
     ),
   );
 
+async function fresh(): Promise<void> {
+  const event = parseEvent(env("EVENT"));
+  const head = env("HEAD_SHA");
+  const live = event === "pull_request" ? null : await liveCommit(realIo, env("ORIGIN"));
+  const older = live !== null && live !== head && (await isAncestor(head, live));
+  const deploy = stagingFresh(event, head, live, older);
+  output({ deploy });
+  if (!deploy) console.log(`::notice title=Deploy web staging::staging already serves ${live}, newer than ${head}`);
+}
+
 async function gate(): Promise<void> {
   const event = parseEvent(env("EVENT"));
   const head = env("HEAD_SHA");
@@ -254,5 +274,6 @@ async function gate(): Promise<void> {
 }
 
 if (import.meta.main) {
-  await gate();
+  if (Bun.argv[2] === "fresh") await fresh();
+  else await gate();
 }

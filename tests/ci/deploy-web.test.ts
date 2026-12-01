@@ -86,9 +86,10 @@ test("no dev run waits behind or cancels another run; a pull request's newer pus
 
 // #929, #1143: probe-web.ts wants this build's index.html byte for byte, so a second staging deploy before the probe
 // ends fails it, or passes it on the other run's build: one group for every run. The newest wins (#3296): one deploy
-// runs, the newest waits and a newer one replaces it, never cancelling the running deploy; on 12-01 a queue that kept
-// every waiting deploy held 7 behind one that waited for a runner.
-test("every run deploys and probes staging in one group, where the newest waiting deploy wins and none running is cancelled", () => {
+// runs, the newest waits and a newer one replaces it; this group never cancels the running deploy (a pull request's own
+// newer push still cancels that pull request's whole run, through the run-level group tested above). On 12-01 a queue
+// that kept every waiting deploy held 7 behind one that waited for a runner.
+test("every run deploys and probes staging in one group, where the newest waiting deploy wins and the group cancels none running", () => {
   const { staging } = workflow.jobs;
   if (staging?.concurrency === undefined) throw new Error("deploy-web.yml's staging job has no concurrency group");
   const { concurrency } = staging;
@@ -159,6 +160,21 @@ test("the deploy jobs check out the commit CI passed, the deciding jobs the work
   expect(workflow.jobs["build"]?.needs).toBe("gate");
   expect(workflow.jobs["staging"]?.needs).toEqual(["gate", "build"]);
   expect(workflow.jobs["staging"]?.if).toBe("needs.gate.outputs.staging == 'true'");
+});
+
+// #3296: runs reach the staging lock out of order; the fresh step decides, under the lock, whether this one deploys.
+test("staging decides under its lock whether its commit is newer than what staging serves, and deploys only then", () => {
+  const staging = workflow.jobs["staging"];
+  if (staging === undefined) throw new Error("deploy-web.yml lacks staging");
+  const at = (id: string): number => staging.steps.findIndex((step) => step.id === id);
+  expect(staging.steps[at("fresh")]?.run).toBe("bun .github/scripts/deploy-web-gate.ts fresh");
+  expect(at("fresh")).toBeLessThan(at("before"));
+  for (const id of ["before", "deploy"]) {
+    expect({ id, if: staging.steps[at(id)]?.if }).toEqual({ id, if: "steps.fresh.outputs.deploy == 'true'" });
+  }
+  const target = staging.steps[at("deploy") - 1];
+  expect(target?.if).toBe("steps.fresh.outputs.deploy == 'true'");
+  expect(staging.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(0);
 });
 
 // #3296: production waits for its own Check and its own build, never for another commit's staging deploy.

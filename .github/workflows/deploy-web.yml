@@ -201,6 +201,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          filter: blob:none
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -213,8 +215,18 @@ jobs:
           path: apps/web/dist
       # What a failed smoke check rolls back to. Not knowing it does not stop the deploy; it only leaves nothing to roll
       # back to, which the issue then says.
+      # Runs reach this lock out of order, so a dev commit older than what staging serves is skipped, never deployed over a
+      # newer one (a labelled pull request always deploys).
+      - name: Skip a commit older than what staging serves
+        id: fresh
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          ORIGIN: https://staging.app.doriterm.com
+        run: bun .github/scripts/deploy-web-gate.ts fresh
       - name: Record what staging serves
         id: before
+        if: steps.fresh.outputs.deploy == 'true'
         continue-on-error: true
         working-directory: apps/web
         env:
@@ -225,6 +237,7 @@ jobs:
         run: bun ../../.github/scripts/deploy-web-rollback.ts before
       # The pull request's own wrangler.jsonc is what deploys: anything but the staging worker and hosts stops here (#816).
       - name: Staging deploys to staging only
+        if: steps.fresh.outputs.deploy == 'true'
         env:
           PRODUCTION_WORKER: doriface-web
         run: >-
@@ -232,6 +245,7 @@ jobs:
           staging.app.doriterm.com doriface-staging.omo.dev
       - name: Deploy staging
         id: deploy
+        if: steps.fresh.outputs.deploy == 'true'
         working-directory: apps/web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -241,6 +255,7 @@ jobs:
       # deploy neither is, since each probe retries for minutes and there is nothing new to find (#929). A manual run's
       # smoke_fail names a commit no build has, so the first probe fails at once.
       - name: Probe staging (staging.app.doriterm.com)
+        if: steps.deploy.outcome == 'success'
         env:
           EXPECTED_SHA: ${{ inputs.smoke_fail && '0000000000000000000000000000000000000000' || '' }}
         run: bun .github/scripts/probe-web.ts https://staging.app.doriterm.com

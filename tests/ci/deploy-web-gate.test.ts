@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { decide, type Facts } from "../../.github/scripts/deploy-web-gate.ts";
+import { decide, type Facts, stagingFresh } from "../../.github/scripts/deploy-web-gate.ts";
 
 const OLD = "1111111111111111111111111111111111111111";
 const HEAD = "2222222222222222222222222222222222222222";
@@ -48,4 +48,14 @@ test("a manual production run skips, never fails, when it would move production 
 
 test("a manual run whose staging smoke check fails on purpose never reaches production", () => {
   expect(kind({ ...manual, smokeFail: true })).toBe("deploy staging");
+});
+
+// #3296: runs reach the staging lock out of order, so a dev run never puts an older commit over a newer one.
+test("under the staging lock a dev commit older than what staging serves is skipped; a pull request always deploys", () => {
+  expect(stagingFresh("push", HEAD, OLD, false)).toBe(true);
+  expect(stagingFresh("push", OLD, HEAD, true)).toBe(false);
+  expect(stagingFresh("workflow_dispatch", OLD, HEAD, true)).toBe(false);
+  expect(stagingFresh("push", HEAD, HEAD, false)).toBe(true);
+  expect(stagingFresh("push", HEAD, null, false)).toBe(true);
+  expect(stagingFresh("pull_request", OLD, HEAD, true)).toBe(true);
 });
