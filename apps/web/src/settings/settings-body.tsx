@@ -167,10 +167,7 @@ export function SectionBody({
         </Group>
       );
     case "voice":
-      return (
-        <Group title="Voice input" named>
-          <VoiceSection />
-        </Group>
-      );
+      // The section draws its own captions and groups, as mockup P6 lays them out.
+      return <VoiceSection />;
   }
 }

@@ -8,6 +8,8 @@ import { rosterFor } from "../roster/roster.ts";
 import { CursorResets } from "./cursor-reset.ts";
 import { readDisplay } from "./display.ts";
 import { reattachClear, useRepaintingCore } from "./reattach-clear.ts";
+import { countReattach } from "../perf/reattach-counts.ts";
+import { type Backfill, backfillBytes, catchUp, viewHistoryLines } from "./history-backfill.ts";
 import { clearHistoryGap, noteHistoryGap } from "./history-gap-notice.ts";
 import { type EndHolder, fromEndOf, holdFromEnd, readerInputOn } from "./hold-view-from-end.ts";
 import { type HeldEntry, streamSink } from "./held-input.ts";
@@ -65,8 +67,10 @@ interface AttachSources {
 
 /**
  * An attach's first paint holds its replay: written as it arrives with the paint held, then drawn once it has
- * settled (D5, #812). hc marks no end of the replay (the stream is its first paint, then live bytes), so the hold ends
- * on a quiet gap, bounded by the replay caps. A view mounted anew (a phone crossing the layout breakpoint, a pane
+ * settled (D5, #812). The core's first paint ends with its end mark (the win32-input mode it writes last, ESC[?9001l or
+ * ESC[?9001h: packages/client/src/first-paint.ts), and the hold lets go once that mark is written, however slowly the
+ * paint arrives (replay-hold.ts, #3148, #3151); a stream that does not open with a core paint is held until a quiet
+ * gap, bounded by the replay caps. A view mounted anew (a phone crossing the layout breakpoint, a pane
  * opened on a terminal already running) has no screen to keep, but its replay covers the last 2,000 history lines,
  * and paced into view it walks them past the person at the bottom; held, it lands whole. A first attach that waited
  * out of view (a background tab, #1187) is held the same way, so the tab appears at the end of its history (#1588).
@@ -215,6 +219,13 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
       });
       Reflect.set(screens, address, () => drawn ?? screenText(ready));
     }
+    // A test hook as above (#2033): window.__dorifaceTerminalText, an object, gets each terminal's history and screen as
+    // text, lines joined as hc's terminal.read joins them. Inert in the product.
+    const texts: unknown = Reflect.get(globalThis, "__dorifaceTerminalText");
+    if (typeof texts === "object" && texts !== null)
+      Reflect.set(texts, address, () =>
+        [...viewHistoryLines(ready, Number.POSITIVE_INFINITY), screenText(ready)].join("\n"),
+      );
     // wterm pins the row height it measured at mount inline, over the stylesheet's font-size-derived one; without this
     // a font-size change (zoom, Settings) keeps the old row height, so the grid gains columns but never rows.
     ready.element.style.removeProperty("--term-row-height");
@@ -229,11 +240,14 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     const resumed = attachedBefore.current || hostSize.attachDeferred() ? { resumed: true } : {};
     // A reattach to a view the core has painted keeps the history it holds and asks for the screen alone, as hc does
     // when it reattaches a viewer on another core: 2,000 lines again played the history back, over a MiB that a slow
-    // link hands over for longer than the replay's paint hold, so the view climbed through all of it (#1997). Lines that
-    // scrolled off the screen while the line was down are not added; the core has no cursor to resume from. A new view
+    // link hands over for longer than the replay's paint hold, so the view climbed through all of it (#1997). What
+    // scrolled off the core's screen meanwhile is read from the core's history and added to the view's, so none of it
+    // is missing (history-backfill.ts, #2033). A view on its alternate screen scrolls nothing into history. A new view
     // (Try again after a refused reattach) holds no history, so it asks for it as a first attach does.
     const keepsHistory = paintedView.current === ready;
     const history = keepsHistory ? 0 : HISTORY_LINES;
+    // The view's history as it stands before the reattach writes anything: where it left off.
+    const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? viewHistoryLines(ready) : null;
     // A reattach after a reconnect keeps its screen and has the connection's own status; only a first attach says so.
     if (!attachedBefore.current) setOpening(true);
     const attachOwn = () =>
@@ -265,6 +279,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           return undefined;
         }
         stream.current = attached;
+        let catchingUp: Promise<void> | null = null;
         // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the core's size
         // events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach
         // causes ahead of its answer, and one heard since, as another viewer leaving, is newer than the answer (#2390).
@@ -287,12 +302,20 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           if (fromEnd > 0) ready.holdScrollAway();
           pacer.drop();
           output.reset();
-          // Output that scrolled off the core's screen meanwhile is not in the kept history (#2033). A reconnect was
-          // already noted as the line went down (below).
-          if (keepsHistory) {
-            noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
-            ready.write(reattachClear(repaintingCore.current));
-          }
+          // What scrolled off the core's screen meanwhile goes into the kept history before the repaint (#2033); only a
+          // range the core no longer holds is said to be missing. The core's history is read once the attach is
+          // answered: by then the core has taken this view's size (a core with no viewer runs at its own, taller one),
+          // so what its history holds is exactly what the repaint leaves out. The repaint and anything after it wait,
+          // with the old screen still drawn, until the history is written.
+          const writeBack = (found: Backfill): void => {
+            if (unmounted.current) return;
+            const lines = "lines" in found ? found.lines : [];
+            ready.write(reattachClear(repaintingCore.current) + backfillBytes(lines, ready.bridge?.getRows() ?? rows));
+            if (found.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
+            countReattach(found);
+          };
+          if (keepsHistory && leftOff === null) ready.write(reattachClear(repaintingCore.current));
+          else if (keepsHistory && leftOff !== null) catchingUp = catchUp(connection, address, leftOff).then(writeBack);
           // The repaint lands where the reader was: at the end for one who was following, in history for one who was not.
           endHold.current?.stop();
           // Only the reader's own input lets go early: on the terminal or what overlays it, its scrollbar included.
@@ -322,7 +345,8 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         const credit = (count: number): void => {
           if (stream.current === attached) attached.consumed(count);
         };
-        attached.onData((bytes) => {
+        const waiting: Uint8Array[] = [];
+        const deliver = (bytes: Uint8Array): void => {
           // A cursor reset (the attach replay starts with one) means the default shape: the configured cursor-style,
           // put in right after the reset, never where the chunk ends, which may be inside an image still arriving.
           const shape = encoder.encode(rendererOptions(terminalConfigStore.config).cursorSequence);
@@ -334,6 +358,14 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
             owed -= due;
             credit(due);
           });
+        };
+        attached.onData((bytes) => {
+          if (catchingUp === null) deliver(bytes);
+          else waiting.push(bytes);
+        });
+        void catchingUp?.finally(() => {
+          catchingUp = null;
+          for (const bytes of waiting.splice(0)) deliver(bytes);
         });
         attached.onClose((close) => {
           if (stream.current === attached) {
@@ -342,9 +374,6 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
             pacer.streamClosed();
           }
           const end = terminalEnd(close);
-          // The line went down under a painted view: what it prints meanwhile may not reach the history. Said now, the
-          // note takes over the phone's Reconnecting line as the connection comes back, at its height (#2257).
-          if (end === "dropped" && paintedView.current === ready) noteHistoryGap(address, "reconnect");
           onEndNow.current?.(address, end);
           if (end === "lost") settle(null);
         });
