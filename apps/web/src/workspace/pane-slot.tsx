@@ -132,7 +132,7 @@ function PaneSlot(props: PaneSlotProps) {
     <PaneFrame
       kind={kind.id}
       title={kind.title(ctx)}
-      icon={<Icon aria-hidden />}
+      icon={<Icon aria-hidden className="size-3.5 shrink-0" />}
       focused={focused}
       split={split}
       zoomed={zoomed}
