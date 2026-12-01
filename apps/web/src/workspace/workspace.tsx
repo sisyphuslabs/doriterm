@@ -2,8 +2,8 @@ import type { TerminalRunParams } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { useToastManager } from "@doriface/ui";
 import { inspectorOf, readUiDoc, withInspector } from "@doriface/protocol/panels";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { connectionStore, useConnection } from "../connection/store.ts";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { connectionStore } from "../connection/store.ts";
 import { useActionHandler } from "../keys/dispatcher.ts";
 import { ShortcutsHelp } from "../keys/shortcuts-dialog.tsx";
 import type { Axis } from "@doriface/protocol/layout";
@@ -135,8 +135,11 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     (message: string) => toasts.add({ type: "error", title: "The layout was not saved", description: message }),
     [toasts],
   );
-  const connectionState = useConnection();
-  const linkUp = connectionState.phase === "open" && connectionState.resuming !== true && !connection.closed;
+  // Only whether the session is up: a state change that leaves it so (a round trip measured) draws nothing here (#2607).
+  const linkUp = useSyncExternalStore(connectionStore.subscribe, () => {
+    const state = connectionStore.state;
+    return state.phase === "open" && state.resuming !== true && !connection.closed;
+  });
   const told = useCallback((message: string) => toasts.add({ type: "info", title: message }), [toasts]);
   const unsaved = useCallback(
     (message: string) =>
