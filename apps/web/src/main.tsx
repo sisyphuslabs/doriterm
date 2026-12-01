@@ -113,7 +113,11 @@ if (desktop === null) {
   if (!native) markWhenOpen(connectionStore);
 } else {
   // The desktop boot shows its own state before the first render: connecting while this computer's host starts.
-  void bootConnection(desktop, connectionStore);
+  // Its memberships are restored and its sessions followed once the host's endpoint is in, so a restore cannot edit
+  // the settings the boot is about to update; the app is then taken into its own computer's mesh (#3258).
+  void bootConnection(desktop, connectionStore)
+    .finally(() => restoreMembership())
+    .then(() => followRoster());
   bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */

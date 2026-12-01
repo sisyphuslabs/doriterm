@@ -61,6 +61,11 @@ test("the app joins its own computer's mesh, reconnects to its host once, and it
   });
   await page.evaluate(() => localStorage.setItem("doriface.voice", JSON.stringify({ language: "", engine: "soniox" })));
   await page.getByRole("button", { name: "Use this computer" }).click();
+  const bar = page.getByRole("contentinfo").getByText("Connected", { exact: true });
+  await expect(bar).toBeVisible({ timeout: 60_000 });
+  // What one connection to the host opens; the join, a relay round trip and an approval later, has not landed yet.
+  const perConnection = sockets.length;
+  expect(perConnection).toBeGreaterThan(0);
 
   // The join ends with the loopback selection naming this computer's host, which is what makes the vault find it.
   const saved = async (): Promise<string> =>
@@ -71,13 +76,23 @@ test("the app joins its own computer's mesh, reconnects to its host once, and it
     });
   await expect.poll(saved, { timeout: 120_000 }).not.toBe("");
   expect(await saved()).toBe(hostIdOnCore());
-  await expect(page.getByRole("contentinfo").getByText("Connected", { exact: true })).toBeVisible({ timeout: 30_000 });
-  // The first connection, and the one reconnect the new selection brings: nothing churns after it.
-  expect(sockets).toHaveLength(2);
+  await expect(bar).toBeVisible({ timeout: 30_000 });
+  // The first connection, and the one reconnect the new selection brings.
+  await expect.poll(() => sockets.length, { timeout: 30_000 }).toBe(2 * perConnection);
 
   const url = new URL(page.url());
   await page.goto(`${url.protocol}//${url.host}/settings#voice`);
   const setKey = page.getByRole("button", { name: "Set key…" });
-  await expect(setKey).toBeEnabled({ timeout: 60_000 });
-  await expect(page.getByText("Not set. Stored encrypted in your mesh vault.")).toBeVisible();
+  const noKeyStore = page.getByText(/no OS key store is available to hold the vault key/);
+  await expect(page.getByText("Adding this device to your mesh…")).toHaveCount(0, { timeout: 60_000 });
+  // The vault opens with the main process's keyholder, which needs the OS key store: the Keychain on a Mac. A Linux
+  // runner with no Secret Service has none, and the keyholder says so: the app got past joining to its own key custody.
+  if (process.platform === "darwin") {
+    await expect(setKey).toBeEnabled({ timeout: 60_000 });
+    await expect(page.getByText("Not set. Stored encrypted in your mesh vault.")).toBeVisible();
+  } else {
+    await expect(page.getByText("Not set. Stored encrypted in your mesh vault.").or(noKeyStore)).toBeVisible({
+      timeout: 60_000,
+    });
+  }
 });
