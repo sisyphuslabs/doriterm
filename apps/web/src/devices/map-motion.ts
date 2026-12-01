@@ -40,15 +40,23 @@ export const useReducedMotion = (): boolean =>
   );
 
 /**
- * Marks the map `data-paused` while it is scrolled out of view or its tab is hidden; the stylesheet then holds every
- * animation in it. It writes the attribute itself, so pausing never renders React.
+ * Marks the map `data-paused` while it is scrolled out of view or its tab is hidden; the stylesheet then holds every CSS
+ * animation in it, and its SVG's own (SMIL) packets are paused too. It writes the attribute itself, so pausing never
+ * renders React.
  */
 export function usePausedAway(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const element = ref.current;
     if (element === null) return;
     let visible = true;
-    const sync = () => element.toggleAttribute("data-paused", !visible || document.hidden);
+    const sync = () => {
+      const paused = !visible || document.hidden;
+      element.toggleAttribute("data-paused", paused);
+      for (const svg of element.querySelectorAll("svg")) {
+        if (paused) svg.pauseAnimations();
+        else svg.unpauseAnimations();
+      }
+    };
     const observer = new IntersectionObserver((entries) => {
       visible = entries.at(-1)?.isIntersecting ?? visible;
       sync();

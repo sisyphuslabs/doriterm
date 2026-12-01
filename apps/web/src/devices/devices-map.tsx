@@ -1,39 +1,33 @@
-import { cn, Input } from "@doriface/ui";
-import { Monitor, Search } from "lucide-react";
+import { Input } from "@doriface/ui";
+import { Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
-import { DEVICE_STATE_LABEL, ROUTE_LABEL, STATE_LABEL, type DeviceRow, type MachineRow } from "./devices-model.ts";
-import { MapLegend, ZoomControls } from "./map-chrome.tsx";
-import { DetailRow, DetailSheet, deviceIcon, machineIcon, type DetailActions, type MapSubject } from "./map-detail.tsx";
-import { layoutMap, TALL_BELOW, type MapBox, type MapMode } from "./map-layout.ts";
-import { MapLinks, type LinkState } from "./map-links.tsx";
-import { deviceKey, legendTones, mapItems, matches, movingIds } from "./map-model.ts";
+import { DEVICE_STATE_LABEL, STATE_LABEL, type DeviceRow, type MachineRow } from "./devices-model.ts";
+import { MapLegend, MapStats } from "./map-chrome.tsx";
+import {
+  DetailPanel,
+  DetailSheet,
+  deviceIcon,
+  machineIcon,
+  type DetailActions,
+  type MapSubject,
+} from "./map-detail.tsx";
+import { COMPACT_BELOW, layoutOrbit, type MapEntry, type MapMode, type OrbitLayout } from "./map-layout.ts";
+import { MapLinks } from "./map-links.tsx";
+import { deviceKey, legendTones, mapCounts, mapItems, matches, movingIds, type LinkState } from "./map-model.ts";
 import { usePausedAway, useReducedMotion, useToneChanges, useWidth } from "./map-motion.ts";
-import { MapNode } from "./map-node.tsx";
+import { HubNode, MapNode } from "./map-node.tsx";
 
 const SELF = "self";
 const NONE: ReadonlySet<string> = new Set();
-
-/** Who is on the map and how each machine is reached, as one string: the layout is redone only when it changes. */
-const shapeOf = (machines: readonly MachineRow[], devices: readonly DeviceRow[]) =>
-  JSON.stringify([machines.map((row) => [row.id, row.route]), devices.map((row) => deviceKey(row.id))]);
+/** A compact orbit names every node while it has this few; past it only the ones that need attention. */
+const NAME_ALL_UP_TO = 8;
 
 /** The layout, redone when who is on the map, its width or its mode changes, never on a state change alone. */
-function useLayout(machines: readonly MachineRow[], devices: readonly DeviceRow[], width: number, mode: MapMode) {
-  const shape = shapeOf(machines, devices);
-  return useMemo(
-    () =>
-      width === 0
-        ? null
-        : layoutMap(
-            machines.map((row) => ({ id: row.id, route: row.route })),
-            devices.map((row) => deviceKey(row.id)),
-            width,
-            mode,
-          ),
-    // `shape` stands for machines and devices: their arrays are new on every render, their shape is not.
-    [shape, width, mode],
-  );
+function useLayout(entries: readonly MapEntry[], width: number, mode: MapMode): OrbitLayout | null {
+  const shape = JSON.stringify(entries);
+  // `shape` stands for the entries: the array is new on every render, its content is not.
+  return useMemo(() => (width === 0 ? null : layoutOrbit(entries, width, mode)), [shape, width, mode]);
 }
 
 /** The person's first job on the map: a machine that needs them, else this device. */
@@ -41,10 +35,32 @@ function firstSubject(machines: readonly MachineRow[]): string {
   return machines.find((row) => row.action === "sign-in" || row.action === "retry")?.id ?? SELF;
 }
 
+/** The relay's shimmer: an HTML ring over the shell, turned by transform alone so the compositor runs it. */
+function Shimmer({ layout }: { readonly layout: OrbitLayout }) {
+  const outer = layout.relay.r + layout.relay.band / 2;
+  const inner = layout.relay.r - layout.relay.band / 2;
+  const ring = `radial-gradient(circle, transparent ${inner - 0.5}px, #000 ${inner}px, #000 ${outer - 0.5}px, transparent ${outer}px)`;
+  return (
+    <span
+      aria-hidden
+      className="dmap-shimmer"
+      style={{
+        left: layout.center.x - outer,
+        top: layout.center.y - outer,
+        width: outer * 2,
+        height: outer * 2,
+        mask: ring,
+        WebkitMask: ring,
+      }}
+    />
+  );
+}
+
 /**
- * The Devices hub's map (#3273): this device, every machine (grouped by route) and every paired phone or browser, with
- * a link each whose style says its state. Desktop shows the selection's one action under the map; a phone opens it in a
- * sheet. State changes restyle in place; the layout follows only who is on the map.
+ * The Devices hub's map (#3329): one orbit after GOAT's Fleet graph. This device at the centre inside the Encrypted
+ * Relay, every machine and paired device around it with its terminals as satellites, each link styled by its state and
+ * sealed at the relay's gate; direct links pass under the relay. A wide card shows the selection's panel beside the
+ * orbit; a compact one opens it in a sheet. State changes restyle in place; the layout follows only who is on the map.
  */
 export function DevicesMap({
   machines,
@@ -59,8 +75,15 @@ export function DevicesMap({
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const width = useWidth(frame);
-  const mode: MapMode = width > 0 && width < TALL_BELOW ? "tall" : "wide";
-  const layout = useLayout(machines, devices, width, mode);
+  const mode: MapMode = width > 0 && width < COMPACT_BELOW ? "compact" : "wide";
+  const entries = useMemo<MapEntry[]>(
+    () => [
+      ...machines.map((row) => ({ id: row.id, route: row.route, name: row.name })),
+      ...devices.map((row) => ({ id: deviceKey(row.id), route: "relay" as const, name: row.name, device: true })),
+    ],
+    [machines, devices],
+  );
+  const layout = useLayout(entries, width, mode);
   const reduced = useReducedMotion();
   usePausedAway(frame);
   const items = useMemo(() => mapItems(machines, devices), [machines, devices]);
@@ -69,14 +92,17 @@ export function DevicesMap({
   const [query, setQuery] = useState("");
   const [picked, pick] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  // A phone's map fits its width and scrolls with the page; only the wide map zooms.
-  const scale = mode === "tall" ? 1 : zoom;
   const dimmed = (name: string) => query.trim() !== "" && !matches(name, query);
   const states = new Map<string, LinkState>(
     items.map((item) => [
       item.id,
-      { tone: item.tone, moving: moving.has(item.id), dimmed: dimmed(item.name), changes: changes.get(item.id) ?? 0 },
+      {
+        tone: item.tone,
+        moving: moving.has(item.id),
+        dimmed: dimmed(item.name),
+        changes: changes.get(item.id) ?? 0,
+        terminals: item.terminals,
+      },
     ]),
   );
   const machineOf = new Map(machines.map((row) => [row.id, row]));
@@ -91,52 +117,19 @@ export function DevicesMap({
   })();
   const select = (id: string) => {
     pick(id);
-    if (mode === "tall") setSheet(true);
+    if (mode === "compact") setSheet(true);
   };
   const find = () => {
     const first = items.find((item) => !dimmed(item.name));
-    if (first === undefined || query.trim() === "") return;
-    pick(first.id);
-    frame.current?.querySelector(`[data-slot="dmap-node"][data-id="${CSS.escape(first.id)}"]`)?.scrollIntoView({
-      block: "nearest",
-      inline: "nearest",
-    });
+    if (first !== undefined && query.trim() !== "") pick(first.id);
   };
-  const nodeAt = new Map(layout?.nodes.map((node) => [node.id, node]));
-  const routeOf = new Map(machines.map((row) => [row.id, row.route]));
   const reachable = machines.filter((row) => row.state === "connected").length;
-  const node = (id: string, box: MapBox | undefined) => {
-    if (box === undefined) return null;
-    const state = states.get(id);
-    const machine = machineOf.get(id);
-    const device = deviceOf.get(id);
-    const line =
-      machine !== undefined
-        ? [STATE_LABEL[machine.state], machine.detail]
-        : device !== undefined
-          ? [DEVICE_STATE_LABEL[device.state], device.subline]
-          : [];
-    return (
-      <MapNode
-        key={id}
-        id={id}
-        box={box}
-        icon={machine !== undefined ? machineIcon(machine) : device !== undefined ? deviceIcon(device) : null}
-        name={machine?.name ?? device?.name ?? id}
-        line={line.filter((part) => part !== "").join(" · ")}
-        tone={state?.tone ?? null}
-        load={machine?.load}
-        selected={chosen === id}
-        dimmed={state?.dimmed ?? false}
-        changes={state?.changes ?? 0}
-        onSelect={select}
-      />
-    );
-  };
+  const counts = mapCounts(items);
+  const itemOf = new Map(items.map((item) => [item.id, item]));
   return (
-    <div data-slot="devices-map" className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex items-center gap-3 border-b border-border px-3 py-2">
-        <label className="relative flex w-full max-w-64 items-center">
+    <div data-slot="devices-map" className="dmap-card">
+      <div className="flex flex-col gap-2 border-b border-border px-3 py-2 @2xl/dmap:flex-row @2xl/dmap:items-center">
+        <label className="relative flex w-full max-w-64 shrink-0 items-center">
           <Search aria-hidden className="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />
           <Input
             type="search"
@@ -150,79 +143,73 @@ export function DevicesMap({
             className="pl-8"
           />
         </label>
+        <MapStats reachable={reachable} machines={machines.length} {...counts} />
       </div>
-      <div ref={frame} className="dmap" data-mode={mode} role="group" aria-label="Devices map">
-        {layout === null ? null : (
-          <div style={{ width: layout.width * scale, height: layout.height * scale }}>
-            <div
-              className="dmap-layer"
-              style={{
-                width: layout.width,
-                height: layout.height,
-                transform: scale === 1 ? undefined : `scale(${scale})`,
-              }}
-            >
-              <MapLinks layout={layout} states={states} />
-              {layout.headings.map((heading) => (
-                <span
-                  key={heading.label}
-                  aria-hidden
-                  className="dmap-heading"
-                  style={{ transform: `translate(${heading.x}px, ${heading.y - 12}px)` }}
-                >
-                  {heading.label}
-                </span>
-              ))}
-              {layout.links.map((link) =>
-                link.pill === null ? null : (
-                  <span
-                    key={`pill:${link.id}`}
-                    aria-hidden
-                    className={cn("dmap-pill", states.get(link.id)?.dimmed === true && "dmap-dim")}
-                    style={{ transform: `translate(${link.pill.x}px, ${link.pill.y}px) translate(-50%, -50%)` }}
-                  >
-                    {ROUTE_LABEL[routeOf.get(link.id) ?? "other"]}
-                  </span>
-                ),
-              )}
-              <MapNode
-                id={SELF}
-                box={layout.self}
-                icon={<Monitor />}
-                name="This device"
-                line={`${reachable} of ${machines.length} machines reachable`}
-                tone={null}
-                selected={chosen === SELF}
-                dimmed={false}
-                changes={0}
-                onSelect={select}
-                self
-              />
-              {items.map((item) => node(item.id, nodeAt.get(item.id)))}
-            </div>
+      <div className="dmap-body">
+        <div className="flex min-w-0 flex-col">
+          <div ref={frame} className="dmap" data-mode={mode} role="group" aria-label="Devices map">
+            {layout === null ? null : (
+              <div className="dmap-layer" style={{ width: layout.width, height: layout.height }}>
+                {reduced || counts.sealed === 0 ? null : <Shimmer layout={layout} />}
+                <MapLinks layout={layout} states={states} reduced={reduced} />
+                <HubNode
+                  center={layout.center}
+                  line={`${reachable} of ${machines.length} machines reachable`}
+                  selected={chosen === SELF}
+                  onSelect={() => select(SELF)}
+                />
+                {layout.nodes.map((node) => {
+                  const item = itemOf.get(node.id);
+                  const state = states.get(node.id);
+                  if (item === undefined || state === undefined) return null;
+                  const machine = machineOf.get(node.id);
+                  const device = deviceOf.get(node.id);
+                  const word =
+                    machine !== undefined
+                      ? STATE_LABEL[machine.state]
+                      : device !== undefined
+                        ? DEVICE_STATE_LABEL[device.state]
+                        : "";
+                  const detail = machine?.detail ?? device?.subline ?? "";
+                  const attention = item.tone === "connecting" || item.tone === "login" || item.tone === "unreachable";
+                  return (
+                    <MapNode
+                      key={node.id}
+                      node={node}
+                      icon={
+                        machine !== undefined ? machineIcon(machine) : device !== undefined ? deviceIcon(device) : null
+                      }
+                      name={item.name}
+                      line={[word, detail].filter((part) => part !== "").join(" · ")}
+                      word={word}
+                      tone={item.tone}
+                      terminals={item.terminals}
+                      selected={chosen === node.id}
+                      dimmed={state.dimmed}
+                      changes={state.changes}
+                      sealed={item.path === "relay"}
+                      named={mode === "wide" || attention || chosen === node.id || items.length <= NAME_ALL_UP_TO}
+                      onSelect={select}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
-      </div>
-      {mode === "wide" ? (
-        <>
-          <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-1.5">
-            <MapLegend tones={legendTones(items)} />
-            <ZoomControls
-              zoom={zoom}
-              onZoom={setZoom}
-              onFit={() => setZoom(layout === null ? 1 : Math.max(0.5, Math.min(1, width / layout.width)))}
+          <div className="border-t border-border px-3 py-2">
+            <MapLegend
+              tones={legendTones(items)}
+              relay={items.some((item) => item.path === "relay")}
+              direct={counts.direct > 0}
             />
           </div>
-          <DetailRow subject={subject} actions={actions} />
-        </>
-      ) : (
-        <>
-          <div className="border-t border-border px-3 py-2">
-            <MapLegend tones={legendTones(items)} />
-          </div>
+        </div>
+        {mode === "wide" ? (
+          <DetailPanel subject={subject} actions={actions} />
+        ) : (
           <DetailSheet subject={subject} actions={actions} open={sheet} onOpenChange={setSheet} />
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 }

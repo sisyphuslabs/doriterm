@@ -1,6 +1,7 @@
 import { cn } from "@doriface/ui";
+import { Monitor } from "lucide-react";
 import type { ReactNode } from "react";
-import type { MapBox } from "./map-layout.ts";
+import type { MapPoint, OrbitNode } from "./map-layout.ts";
 import type { LinkTone } from "./map-model.ts";
 
 /**
@@ -26,65 +27,127 @@ export function ToneGlyph({ tone }: { readonly tone: LinkTone }) {
   );
 }
 
+const ATTENTION: ReadonlySet<LinkTone> = new Set(["connecting", "login", "unreachable"]);
+
 export interface MapNodeProps {
-  readonly id: string;
-  readonly box: MapBox;
+  readonly node: OrbitNode;
   readonly icon: ReactNode;
   readonly name: string;
+  /** Its state word and detail, read to screen readers and searched by tests; shown only when it needs attention. */
   readonly line: string;
-  readonly tone: LinkTone | null;
-  /** Its 1-minute load, drawn as a short meter when the core reports one. */
-  readonly load?: number | undefined;
+  readonly word: string;
+  readonly tone: LinkTone;
+  readonly terminals: number;
   readonly selected: boolean;
   readonly dimmed: boolean;
-  /** Bumps on each change of tone after the first sight; a new value plays the arrival pulse once. */
+  /** Bumps on each change of tone after the first sight; a new value plays the arrival once. */
   readonly changes: number;
+  /** It reaches this device through the relay: a return to a live tone plays the seal closing on it. */
+  readonly sealed: boolean;
+  /** Draw its name: always on a wide map; on a compact one only when it needs attention or is selected. */
+  readonly named: boolean;
   readonly onSelect: (id: string) => void;
-  readonly self?: boolean;
 }
 
-/** One node: a card that is a button, placed by transform so a move never lays out its neighbours. */
+/** One orbit node: a round button placed by transform, its label in the slot the layout chose for it. */
 export function MapNode({
-  id,
-  box,
+  node,
   icon,
   name,
   line,
+  word,
   tone,
-  load,
+  terminals,
   selected,
   dimmed,
   changes,
+  sealed,
+  named,
   onSelect,
-  self = false,
 }: MapNodeProps) {
+  const origin: MapPoint = { x: node.x - node.r, y: node.y - node.r };
+  const attention = ATTENTION.has(tone);
   return (
     <button
       type="button"
       data-slot="dmap-node"
-      data-id={id}
-      data-tone={tone ?? undefined}
+      data-id={node.id}
+      data-tone={tone}
       data-changed={changes > 0 ? changes : undefined}
       aria-pressed={selected}
       aria-label={[name, line].filter((part) => part !== "").join(", ")}
-      onClick={() => onSelect(id)}
-      className={cn("dmap-node", self && "dmap-self", dimmed && "dmap-dim")}
-      style={{ transform: `translate(${box.x}px, ${box.y}px)`, width: box.w, height: box.h }}
+      onClick={() => onSelect(node.id)}
+      className={cn("dmap-node", dimmed && "dmap-dim")}
+      style={{ transform: `translate(${origin.x}px, ${origin.y}px)`, width: node.r * 2, height: node.r * 2 }}
     >
-      {changes > 0 ? <span key={changes} aria-hidden className="dmap-pulse" /> : null}
-      <span aria-hidden className="dmap-icon">
+      {changes > 0 ? (
+        <span key={changes} aria-hidden className="dmap-pulse" data-sealed={(sealed && !attention) || undefined} />
+      ) : null}
+      <span aria-hidden className="dmap-disc">
         {icon}
-        {tone === null ? null : <ToneGlyph tone={tone} />}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col items-start">
-        <span className="w-full truncate text-left text-sm font-medium text-foreground">{name}</span>
-        <span className="w-full truncate text-left text-xs text-muted-foreground">{line}</span>
-      </span>
-      {load === undefined ? null : (
-        <span aria-hidden className="dmap-load" title={`load ${load.toFixed(1)}`}>
-          <span style={{ transform: `scaleX(${Math.min(1, load / 4)})` }} />
+      <ToneGlyph tone={tone} />
+      {terminals > 0 ? (
+        <span aria-hidden className="dmap-count">
+          {terminals > 99 ? "99+" : terminals}
         </span>
-      )}
+      ) : null}
+      <span
+        className={cn("dmap-label", !named && "sr-only")}
+        data-anchor={node.label.anchor}
+        style={{ left: node.label.x - origin.x, top: node.label.y - origin.y, maxWidth: node.label.width + 8 }}
+      >
+        <span className="dmap-name">{name}</span>
+        {attention ? (
+          <span aria-hidden className="dmap-word" data-tone={tone}>
+            {word}
+          </span>
+        ) : null}
+        <span className="sr-only">{line}</span>
+      </span>
+    </button>
+  );
+}
+
+/** This device at the orbit's centre: every link starts here; the shield says what it sends is sealed. */
+export function HubNode({
+  center,
+  line,
+  selected,
+  onSelect,
+}: {
+  readonly center: MapPoint & { readonly r: number };
+  readonly line: string;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-slot="dmap-node"
+      data-id="self"
+      aria-pressed={selected}
+      aria-label={`This device, ${line}`}
+      onClick={onSelect}
+      className="dmap-node dmap-self"
+      style={{
+        transform: `translate(${center.x - center.r}px, ${center.y - center.r}px)`,
+        width: center.r * 2,
+        height: center.r * 2,
+      }}
+    >
+      <span aria-hidden className="dmap-hub-pulse" />
+      <span aria-hidden className="dmap-disc">
+        <Monitor />
+      </span>
+      <svg aria-hidden viewBox="-8 -9 16 18" className="dmap-shield">
+        <path d="M0 -8 L7 -5.2 V0.5 C7 5 3.8 7.6 0 9 C-3.8 7.6 -7 5 -7 0.5 V-5.2 Z" />
+        <path d="M-3 0.6 L-0.8 2.8 L3.2 -1.6" className="dmap-shield-check" />
+      </svg>
+      <span className="dmap-label dmap-hub-label" data-anchor="middle">
+        <span className="dmap-name">This device</span>
+        <span className="sr-only">{line}</span>
+      </span>
     </button>
   );
 }
