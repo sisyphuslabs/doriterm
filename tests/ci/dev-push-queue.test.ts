@@ -334,7 +334,8 @@ test("a dev push no longer at dev's head never sends its late jobs into a shared
       superseded: false,
       unknown: true,
     });
-    // The head step reports current=true on every other event, so pull requests and the nightly run as before.
+    // The head step reports current=true on every other event, so pull requests and the nightly run as before; of the
+    // macOS jobs only Desktop (macOS) runs on a pull request (#3330).
     const nightly: Event = {
       github: { event_name: "schedule", ref: "refs/heads/dev", repository: "sisyphuslabs/doriterm" },
     };
@@ -342,7 +343,7 @@ test("a dev push no longer at dev's head never sends its late jobs into a shared
     expect({ id, nightly: runs("true", nightly), pr: runs("true", prEvent(false)) }).toEqual({
       id,
       nightly: true,
-      pr: !macos,
+      pr: !macos || id === "desktop-macos",
     });
   }
   const ci = Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as {

@@ -22,7 +22,8 @@ const builder = JSON.parse(readFileSync(join(ROOT, "apps", "desktop", "electron-
 
 const PLATFORM_RUNNER = /^(windows|macos)-/;
 
-// Desktop, Windows and macOS jobs prove a change once it has merged to dev, never on the pull request itself.
+// Windows and the other macOS jobs prove a change once it has merged to dev; the desktop jobs also run on a ready pull
+// request that reaches the desktop app, so a desktop change is launched packaged before it can merge (#3330).
 function isPlatformJob(id: string, job: Job): boolean {
   const runners = [job["runs-on"] ?? "", ...(job.strategy?.matrix?.include ?? []).map((row) => row.runner ?? "")];
   return (
@@ -37,20 +38,42 @@ const runsOn = (job: Job, contexts: Record<string, Value>): Value =>
   evaluate(job.if ?? "true", { contexts, status: "success" });
 
 // The macOS jobs also run on the nightly schedule, every one of them, whatever the paths (#3166).
-test("the desktop, Windows and macOS jobs run on a push to dev, never on a pull request or a merge group", () => {
+const scoped = (contexts: Record<string, Value>, desktop: string): Record<string, Value> => ({
+  ...contexts,
+  needs: { "macos-scope": { outputs: { desktop, current: "true" } } },
+});
+const pullRequest = (draft: boolean): Record<string, Value> => ({
+  github: { event_name: "pull_request", ref: "refs/pull/7/merge", event: { pull_request: { draft } } },
+});
+
+test("the platform jobs run on a push to dev, never on a merge group; only the desktop ones on a ready pull request", () => {
   expect(ci.on.push?.branches).toEqual(["dev"]);
   expect(platformJobs.map(([id]) => id)).toEqual(
     expect.arrayContaining(["desktop", "desktop-macos", "windows-private-state", "install-macos", "ios"]),
   );
+  const desktop = new Set(["desktop", "desktop-macos"]);
   for (const [id, job] of platformJobs) {
     const runs = {
-      push: Boolean(runsOn(job, event("push", "refs/heads/dev"))),
-      pullRequest: Boolean(runsOn(job, event("pull_request", "refs/pull/7/merge"))),
-      mergeGroup: Boolean(runsOn(job, event("merge_group", "refs/heads/gh-readonly-queue/dev/x"))),
-      otherBranch: Boolean(runsOn(job, event("push", "refs/heads/feature"))),
+      push: Boolean(runsOn(job, scoped(event("push", "refs/heads/dev"), "true"))),
+      pullRequest: Boolean(runsOn(job, scoped(pullRequest(false), "true"))),
+      draft: Boolean(runsOn(job, scoped(pullRequest(true), "true"))),
+      mergeGroup: Boolean(runsOn(job, scoped(event("merge_group", "refs/heads/gh-readonly-queue/dev/x"), "true"))),
+      otherBranch: Boolean(runsOn(job, scoped(event("push", "refs/heads/feature"), "true"))),
     };
-    expect({ id, ...runs }).toEqual({ id, push: true, pullRequest: false, mergeGroup: false, otherBranch: false });
+    expect({ id, ...runs }).toEqual({
+      id,
+      push: true,
+      pullRequest: desktop.has(id),
+      draft: false,
+      mergeGroup: false,
+      otherBranch: false,
+    });
   }
+  // A ready pull request that does not reach the desktop app runs no Linux Desktop job; Desktop (macOS) runs on Linux
+  // there, skips its steps and passes, like a dev push it does not reach (runs-on below).
+  const linux = ci.jobs["desktop"];
+  if (linux === undefined) throw new Error("missing desktop");
+  expect(Boolean(runsOn(linux, scoped(pullRequest(false), "false")))).toBe(false);
 });
 
 // A macOS job whose inputs did not change must not wait for a macOS runner: it runs on Linux and reports success (#3166).

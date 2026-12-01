@@ -138,9 +138,10 @@ jobs:
 
   macos-scope:
     # Which macOS jobs this dev run needs (.github/scripts/macos-scope.ts, #3166): a job whose inputs did not change runs
-    # on Linux, skips its steps and reports success, so it never waits on GitHub's scarce macOS arm64 runners.
+    # on Linux, skips its steps and reports success, so it never waits on GitHub's scarce macOS arm64 runners. A ready
+    # pull request is scoped the same way, for its Desktop jobs.
     name: macOS scope
-    if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')
+    if: (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-macos-scope"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
@@ -157,7 +158,7 @@ jobs:
         id: scope
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: bun .github/scripts/macos-scope.ts
       # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
       # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
@@ -780,9 +781,11 @@ jobs:
           echo "skipped: no desktop/iOS change (iOS)" >> "$GITHUB_STEP_SUMMARY"
 
   desktop:
-    # After the merge, not on the pull request: nothing here can hold a pull request before it lands.
+    # On the push to dev, and on a ready pull request that reaches the desktop app (macos-scope's desktop target), so a
+    # desktop change is launched packaged before it can merge (#3330).
     name: Desktop
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: macos-scope
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.macos-scope.outputs.desktop == 'true') }}
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-desktop' || format('ci-{0}-desktop', github.run_id) }}
       cancel-in-progress: false
@@ -844,11 +847,11 @@ jobs:
   desktop-macos:
     # The desktop app ships for macOS first (signed and notarized dmg and zip), and part of its suite only runs there:
     # the hidden-inset titlebar spec and the app-menu spec skip on every other platform, and the shortcut, split-focus
-    # and pairing-link specs take their Command branch only on a Mac (#609). Like the other platform jobs it runs after
-    # the merge, on the push to dev, and never on a pull request.
+    # and pairing-link specs take their Command branch only on a Mac (#609). It runs on the push to dev and on a ready pull
+    # request; on either a commit that does not reach the desktop app runs it on Linux, where it skips and passes (#3330).
     name: Desktop (macOS)
     needs: macos-scope
-    if: ${{ (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')) && needs.macos-scope.outputs.current != 'false' }}
+    if: ${{ ((github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')) && needs.macos-scope.outputs.current != 'false') || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-desktop-macos' || format('ci-{0}-desktop-macos', github.run_id) }}
       cancel-in-progress: false
