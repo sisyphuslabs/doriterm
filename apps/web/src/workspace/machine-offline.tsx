@@ -35,15 +35,18 @@ export function KeepScreenOffline({
   readonly address: string;
   readonly machine: string | undefined;
   readonly offline: boolean;
-  /** On screen now: only a view shown while its machine was online has attached and drawn a screen to keep. */
+  /** On screen now: only a view shown while its machine was connected has attached and drawn a screen to keep. */
   readonly shown: boolean;
   readonly children: ReactNode;
 }) {
   const { views } = useMachinesContext();
   const view = machine === undefined ? undefined : views.find((entry) => entry.name === machine);
   const needsPerson = view !== undefined && machineCause(view)?.needsPerson === true;
-  const shownAt = useRef<string | null>(offline || !shown ? null : address);
-  if (!offline && shown) shownAt.current = address;
+  // Shown while its machine was connected: only then has the view attached and drawn a screen to keep. A page opened
+  // while the machine is away can list its terminal before it knows the machine is offline, and that view drew nothing.
+  const drew = !offline && shown && view?.state === "connected";
+  const shownAt = useRef<string | null>(drew ? address : null);
+  if (drew) shownAt.current = address;
   if (offline && machine !== undefined && (needsPerson || shownAt.current !== address))
     return <MachineOffline machine={machine} />;
   return children;

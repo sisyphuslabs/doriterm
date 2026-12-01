@@ -1,6 +1,6 @@
 import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, useShownAfter } from "@doriface/ui";
 import { Cable, Globe, WifiOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DirectReason } from "../connection/direct-attempt.ts";
 import { directPathAvailable } from "../connection/direct-switch.ts";
 import { hostFailure } from "../connection/host-failure.ts";
@@ -57,7 +57,7 @@ export const LINK_NOTICE_TIMING: ShowTiming = { delayMs: 10_000, minMs: INDICATO
  */
 export function useConnectionNotice(): ConnectionNotice | null {
   const notice = useCurrentNotice();
-  const shown = useShownAfter(notice !== null, LINK_NOTICE_TIMING);
+  const shown = useOutageShown("link", notice === null ? null : "link");
   const last = useRef<ConnectionNotice | null>(null);
   if (notice !== null) last.current = notice;
   return shown ? (notice ?? last.current) : null;
@@ -68,10 +68,29 @@ export function useConnectionNotice(): ConnectionNotice | null {
  * redials by itself and the keys typed meanwhile wait for it, so a line back within that time says nothing.
  */
 export function useAwayShown(away: string | null): string | null {
-  const shown = useShownAfter(away !== null, LINK_NOTICE_TIMING);
+  const shown = useOutageShown("machine", away);
   const last = useRef<string | null>(null);
   if (away !== null) last.current = away;
   return shown ? (away ?? last.current) : null;
+}
+
+/** The outage under way of each kind (the session's link, the line to the machine in view) and when it began. */
+const outages = new Map<"link" | "machine", { readonly key: string; readonly since: number }>();
+
+/**
+ * Whether an outage is said yet: past {@link LINK_NOTICE_TIMING} from when it began, not from when this view mounted, so
+ * a screen that mounts during a long outage (a phone moving between its screens, a window crossing the phone width)
+ * says it at once instead of going quiet for another 10 s (#2033).
+ */
+function useOutageShown(kind: "link" | "machine", key: string | null): boolean {
+  if (key === null) outages.delete(kind);
+  else if (outages.get(kind)?.key !== key) outages.set(kind, { key, since: Date.now() });
+  const since = outages.get(kind)?.since;
+  const timing = useMemo<ShowTiming>(() => {
+    const gone = since === undefined ? 0 : Date.now() - since;
+    return { ...LINK_NOTICE_TIMING, delayMs: Math.max(0, LINK_NOTICE_TIMING.delayMs - gone) };
+  }, [since]);
+  return useShownAfter(key !== null, timing);
 }
 
 function useCurrentNotice(): ConnectionNotice | null {
