@@ -167,6 +167,13 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   await expect(counts.nth(1)).toHaveCSS("color", await termColor(1));
   // Wrap is on in the narrow pane and the choice is kept with the pane.
   await expect(diff.getByRole("button", { name: "Wrap lines" })).toHaveAttribute("aria-pressed", "true");
+  // In the pane beside a terminal every header control stays inside the header, none pushed off its edge.
+  const header = await diff.locator("header").first().boundingBox();
+  const controls = await Promise.all(
+    (await diff.locator("header button").all()).map((control) => control.boundingBox()),
+  );
+  for (const box of controls)
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual((header?.x ?? 0) + (header?.width ?? 0) + 0.5);
   // Open file shows the working-tree file in a viewer beside the diff, which stays.
   await diff.getByRole("button", { name: "Open file" }).click();
   await expect(page.getByRole("region", { name: "deploy.ts viewer" })).toBeVisible({ timeout: 15_000 });
