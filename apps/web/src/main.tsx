@@ -117,7 +117,11 @@ if (desktop === null) {
   // the settings the boot is about to update; the app is then taken into its own computer's mesh (#3258).
   void bootConnection(desktop, connectionStore)
     .finally(() => restoreMembership())
-    .then(() => followRoster(connectionStore, desktopSessionDeps));
+    .then(() => {
+      followRoster(connectionStore, desktopSessionDeps);
+      // The mesh's record heads too, as a browser follows them (#3271), so a device added elsewhere shows here.
+      return followMeshHeads();
+    });
   bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */
