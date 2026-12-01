@@ -45,6 +45,10 @@ export interface CommandPaletteProps {
   readonly quietGroups?: readonly string[];
 }
 
+function runnable(command: Command): boolean {
+  return command.disabled !== true;
+}
+
 function matches(command: Command, query: string): boolean {
   const q = query.trim().toLowerCase();
   return q === "" || command.label.toLowerCase().includes(q) || command.group.toLowerCase().includes(q);
@@ -83,7 +87,6 @@ export function CommandPalette({
   // first runnable row outside the quiet groups, else the first runnable row; a listed-but-unavailable row leads only
   // when nothing else is there.
   const typed = query.trim().toLowerCase();
-  const runnable = (command: Command): boolean => command.disabled !== true;
   const exact = visible.findIndex((command) => runnable(command) && command.label.toLowerCase() === typed);
   const loud = visible.findIndex((command) => runnable(command) && !quietGroups.includes(command.group));
   const firstRunnable = exact >= 0 ? exact : loud >= 0 ? loud : Math.max(visible.findIndex(runnable), 0);
