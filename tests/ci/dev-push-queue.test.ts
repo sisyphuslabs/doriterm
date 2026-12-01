@@ -282,7 +282,7 @@ test("a cancelled run skips the e2e reporters and reports no required check; a f
     if (job?.if === undefined) throw new Error(`ci.yml's ${id} has no if:`);
     for (const event of [prEvent(false), push]) {
       const need = id === "relay-e2e" ? "relay-e2e-part" : "web-e2e-shard";
-      const ran = (status: "success" | "failure" | "cancelled", parts = status): boolean =>
+      const ran = (status: "success" | "failure" | "cancelled", parts: string = status): boolean =>
         Boolean(evaluate(job.if ?? "", { contexts: { ...event, needs: { [need]: { result: parts } } }, status }));
       expect({ id, success: ran("success"), failure: ran("failure"), cancelled: ran("cancelled") }).toEqual({
         id,
@@ -292,7 +292,47 @@ test("a cancelled run skips the e2e reporters and reports no required check; a f
       });
       // #3296: a part that a newer dev push replaced in its job group is cancelled while the run is not.
       expect({ id, superseded: ran("success", "cancelled") }).toEqual({ id, superseded: false });
+      // #3296: a dev push no longer dev's head skips its parts; its reporter skips too, so the run is not red.
+      const skipped = ran("success", "skipped");
+      expect({ id, event: event.github["event_name"], skipped }).toEqual({
+        id,
+        event: event.github["event_name"],
+        skipped: event.github["event_name"] !== "push",
+      });
       expect({ id, merge: MERGE_CHECKS.includes(nameOf(id, job, event, false)) }).toEqual({ id, merge: false });
     }
+  }
+});
+
+// #3296: a job group lets the LAST job to arrive win, so an older run whose jobs reach a group late (its shard plan or
+// macOS scope waited for a runner) would replace the newest head's waiting jobs. Those jobs skip on a dev push whose
+// commit is no longer dev's head, read just before they would enter the group.
+test("a dev push no longer at dev's head never sends its late jobs into a shared group; other events are unaffected", () => {
+  const late = {
+    "relay-e2e-part": "shard-plan",
+    "web-e2e-shard": "shard-plan",
+    "install-macos": "macos-scope",
+    ios: "macos-scope",
+    "desktop-macos": "macos-scope",
+  } as const;
+  const dev: Event = { github: { ...push.github, repository: "sisyphuslabs/doriterm" } };
+  for (const [id, dep] of Object.entries(late)) {
+    const job = ciJobs[id] as CiJob & { if?: string; needs?: string };
+    expect({ id, needs: job.needs }).toEqual({ id, needs: dep });
+    const runs = (current: string, event: Event = dev): boolean =>
+      Boolean(evaluate(job.if ?? "", { contexts: { ...event, needs: { [dep]: { outputs: { current } } } } }));
+    expect({ id, current: runs("true"), superseded: runs("false"), unknown: runs("") }).toEqual({
+      id,
+      current: true,
+      superseded: false,
+      unknown: true,
+    });
+  }
+  const ci = Bun.YAML.parse(readFileSync(join(DIR, "ci.yml"), "utf8")) as {
+    jobs: Record<string, { outputs?: Record<string, string>; steps: { id?: string; run?: string }[] }>;
+  };
+  for (const dep of ["shard-plan", "macos-scope"]) {
+    expect(ci.jobs[dep]?.outputs?.["current"]).toBe("${{ steps.head.outputs.current }}");
+    expect(ci.jobs[dep]?.steps.find((step) => step.id === "head")?.run).toContain("commits/dev");
   }
 });
