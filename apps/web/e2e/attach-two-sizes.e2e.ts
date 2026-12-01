@@ -102,11 +102,18 @@ test("a phone alone on a terminal no device has sized gives it the phone's own g
         .first()
         .click();
       await expect(phoneTerminal).toBeVisible({ timeout: 20_000 });
-      // No other viewer is more recently active, so the core takes the watching phone's size from its attach.
+      // No other viewer is more recently active, so the core takes the watching phone's size from its attach. A watching
+      // phone first draws at the pty's size (#2974), so the grids agree at once on the headless size: the poll waits for
+      // them to agree on another one.
       await expect
-        .poll(async () => coreSize(address) === (await gridSize(phoneTerminal)), { timeout: 10_000 })
+        .poll(
+          async () => {
+            const core = coreSize(address);
+            return core !== headless && core === (await gridSize(phoneTerminal));
+          },
+          { timeout: 10_000 },
+        )
         .toBe(true);
-      expect(coreSize(address)).not.toBe(headless);
     });
   } finally {
     endAgent("host", address);
