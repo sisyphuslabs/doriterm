@@ -283,6 +283,19 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         }
         stream.current = attached;
         let catchingUp: Promise<void> | null = null;
+        // A reattach reading back what scrolled off (#2033) asks for the core's history before the view's size goes out
+        // below: the core answers in order, so it reads at the size its repaint was made at. Read after a resize to the
+        // view's grid, a screen shorter than the repaint's leaves its top rows in the history read back as well as in the
+        // repaint, and they show twice.
+        const writeBack = (found: Backfill): void => {
+          if (unmounted.current) return;
+          const lines = "lines" in found ? found.lines : [];
+          ready.write(reattachClear(repaintingCore.current) + backfillBytes(lines, ready.bridge?.getRows() ?? rows));
+          if (found.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
+          countReattach(found);
+        };
+        if (attachedBefore.current && keepsHistory && leftOff !== null)
+          catchingUp = catchUp(connection, address, leftOff).then(writeBack);
         // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the core's size
         // events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach
         // causes ahead of its answer, and one heard since, as another viewer leaving, is newer than the answer (#2390).
@@ -310,15 +323,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           // answered: by then the core has taken this view's size (a core with no viewer runs at its own, taller one),
           // so what its history holds is exactly what the repaint leaves out. The repaint and anything after it wait,
           // with the old screen still drawn, until the history is written.
-          const writeBack = (found: Backfill): void => {
-            if (unmounted.current) return;
-            const lines = "lines" in found ? found.lines : [];
-            ready.write(reattachClear(repaintingCore.current) + backfillBytes(lines, ready.bridge?.getRows() ?? rows));
-            if (found.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
-            countReattach(found);
-          };
           if (keepsHistory && leftOff === null) ready.write(reattachClear(repaintingCore.current));
-          else if (keepsHistory && leftOff !== null) catchingUp = catchUp(connection, address, leftOff).then(writeBack);
           // The repaint lands where the reader was: at the end for one who was following, in history for one who was not.
           endHold.current?.stop();
           // Only the reader's own input lets go early: on the terminal or what overlays it, its scrollbar included.
