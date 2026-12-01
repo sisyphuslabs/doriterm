@@ -44,7 +44,8 @@ async function shoot(page: Page, scheme: "dark" | "light", file: string): Promis
     (want) => document.documentElement.style.getPropertyValue("color-scheme") === want,
     scheme,
   );
-  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+  // A screen's motion ends finished or cancelled (a newer push replaces it): either way it has settled for the shot.
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
   await page.screenshot({ path: file });
 }
 
