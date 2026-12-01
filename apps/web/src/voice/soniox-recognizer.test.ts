@@ -49,9 +49,10 @@ interface RigOptions {
   readonly continuous?: boolean;
   readonly micFailure?: DOMException;
   readonly opens?: boolean;
+  readonly languages?: readonly string[];
 }
 
-function rig({ keyless = false, continuous = true, micFailure, opens = true }: RigOptions = {}) {
+function rig({ keyless = false, continuous = true, micFailure, opens = true, languages = ["ko-KR"] }: RigOptions = {}) {
   const sockets: FakeSocket[] = [];
   const { promise: configured, resolve: sentFirst } = Promise.withResolvers<FakeSocket>();
   const { promise: dialed, resolve: dial } = Promise.withResolvers<FakeSocket>();
@@ -67,9 +68,10 @@ function rig({ keyless = false, continuous = true, micFailure, opens = true }: R
       return socket;
     },
     capture: () => capture,
+    languages: () => languages,
   });
   const session = new Recognizer();
-  session.lang = "ko-KR";
+  session.lang = languages[0] ?? "";
   session.continuous = continuous;
   const events: { type: string; text?: string; error?: unknown }[] = [];
   for (const type of ["start", "speechstart", "speechend", "result", "error", "end"])
@@ -83,6 +85,14 @@ function rig({ keyless = false, continuous = true, micFailure, opens = true }: R
 }
 
 describe("Soniox dictation", () => {
+  test("hears every language picked, each language once, in the order picked", async () => {
+    const { session, configured } = rig({ languages: ["ko-KR", "en-US", "en-GB", "ja-JP"] });
+    session.start();
+    const socket = await configured;
+    expect(JSON.parse(String(socket.sent[0])).language_hints).toEqual(["ko", "en", "ja"]);
+    session.abort();
+  });
+
   test("connects with the key in the protocols list and streams 16 kHz mono PCM to a transcript", async () => {
     const { session, capture, events, ended, configured, recording } = rig();
     session.start();

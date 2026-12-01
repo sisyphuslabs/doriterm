@@ -1,9 +1,10 @@
-import { Badge, Button, Notice, SettingRow } from "@doriface/ui";
+import { Badge, Notice } from "@doriface/ui";
 import { useState } from "react";
 import { useConnectionSettings } from "../connection/store.ts";
 import { type Admission, admissionText, useAdmission } from "../mesh/admission.ts";
-import { type MeshVaultSnapshot, SONIOX_DEFAULTS } from "../vault/mesh-vault.ts";
+import { type MeshVaultSnapshot, SONIOX_DEFAULTS, SONIOX_ENTRY } from "../vault/mesh-vault.ts";
 import { useMeshVault } from "../vault/use-mesh-vault.ts";
+import { LinkRow, Subgroup } from "./settings-layout.tsx";
 import { SonioxKeySheet } from "./soniox-key-sheet.tsx";
 
 function apiKeyDescription(snapshot: MeshVaultSnapshot, admission: Admission | undefined): string {
@@ -32,7 +33,12 @@ function apiKeyDescription(snapshot: MeshVaultSnapshot, admission: Admission | u
   }
 }
 
-/** Settings rows for the Soniox speech engine: mesh vault key status, model, and Base URL. Never displays the key. */
+const mono = (text: string) => <span className="font-mono [overflow-wrap:anywhere]">{text}</span>;
+
+/**
+ * The Soniox group of Settings > Voice input (mockup P6): the key's place in the mesh vault, the model, the Base URL and
+ * the vault entry, each opening the key sheet. The key itself is never on screen, only where it is and who can open it.
+ */
 export function SonioxSettings() {
   const snapshot = useMeshVault();
   const admission = useAdmission(useConnectionSettings().hostId);
@@ -41,42 +47,35 @@ export function SonioxSettings() {
   const saved = snapshot.soniox.kind === "saved" ? snapshot.soniox : null;
   const model = saved === null ? SONIOX_DEFAULTS.model : saved.model;
   const baseUrl = saved === null ? SONIOX_DEFAULTS.baseUrl : saved.baseUrl;
+  const closed = snapshot.phase !== "ready";
+  const open = () => setSheetOpen(true);
 
   return (
-    <>
-      <div className="flex flex-col">
-        <SettingRow
-          title={
-            <span className="inline-flex items-center gap-2">
-              <span>API key</span>
-              {saved === null ? null : <Badge>E2E</Badge>}
-            </span>
-          }
-          description={apiKeyDescription(snapshot, admission)}
-          control={
-            <Button disabled={snapshot.phase !== "ready"} onClick={() => setSheetOpen(true)}>
-              {saved === null ? "Set key…" : "Replace key…"}
-            </Button>
-          }
-        />
-        {saved !== null && saved.replace ? (
-          <Notice tone="warning" title="Replace this Soniox key" className="my-2">
-            A device that could open this key was removed. Replace the key in the Soniox console, then save the new one
-            here.
-          </Notice>
-        ) : null}
-        <SettingRow
-          title="Model"
-          description={<span className="font-mono [overflow-wrap:anywhere]">{model}</span>}
-          control={null}
-        />
-        <SettingRow
-          title="Base URL"
-          description={<span className="font-mono [overflow-wrap:anywhere]">{baseUrl}</span>}
-          control={null}
-        />
-      </div>
+    <Subgroup title="Soniox" id="voice-soniox">
+      <LinkRow
+        title="API key"
+        detail={apiKeyDescription(snapshot, admission)}
+        accessory={
+          saved === null ? undefined : <Badge className="shrink-0 rounded-full bg-brand/15 px-2 text-brand">E2E</Badge>
+        }
+        disabled={closed}
+        onClick={open}
+      />
+      {saved !== null && saved.replace ? (
+        <Notice tone="warning" title="Replace this Soniox key" className="my-2">
+          A device that could open this key was removed. Replace the key in the Soniox console, then save the new one
+          here.
+        </Notice>
+      ) : null}
+      <LinkRow title="Model" detail={mono(model)} disabled={closed} onClick={open} />
+      <LinkRow title="Base URL" detail={mono(baseUrl)} disabled={closed} onClick={open} />
+      <LinkRow
+        title="Vault entry"
+        detail={saved === null ? "Not set" : mono(`mesh://${SONIOX_ENTRY} · rev ${saved.rev}`)}
+        disabled={closed}
+        onClick={open}
+      />
       <SonioxKeySheet open={sheetOpen} onOpenChange={setSheetOpen} />
-    </>
+    </Subgroup>
   );
 }

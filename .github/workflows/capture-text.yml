@@ -6,9 +6,11 @@ name: Capture text
 #
 # Runs only when an image under docs/ or .github/assets changes, or when this check itself changes, so a normal pull
 # request never pays for it. Path filters match case-sensitively, so each extension is spelt as a character class per
-# letter and x.Png starts the job as x.png does (tests/ci/capture-text.test.ts evaluates these patterns).
+# letter and x.Png starts the job as x.png does (tests/ci/capture-text.test.ts evaluates these patterns). A draft pull
+# request skips it, and leaving draft runs it.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "docs/**/*.[pP][nN][gG]"
       - "docs/**/*.[jJ][pP][gG]"
@@ -36,6 +38,7 @@ concurrency:
 
 jobs:
   changed-images:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

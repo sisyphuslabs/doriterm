@@ -5,10 +5,11 @@ name: Changelog
 # pull requests convert), or carries the no-changelog label when nothing changes for users. A release pull request
 # writes the fragments into its version section with changelog-assemble.ts. The release workflow refuses a tag whose
 # CHANGELOG section is missing or empty (release-notes.ts --check), so a line missed here is a line missing from a
-# release. Adding or removing the label runs this check again, and only this one.
+# release. Adding or removing the label runs this check again, and only this one. A draft pull request skips it, under
+# another name so a skipped check never stands in for it, and leaving draft runs it.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
 concurrency:
   group: changelog-${{ github.event.pull_request.number }}
@@ -19,7 +20,8 @@ permissions:
 
 jobs:
   changelog:
-    name: Changelog
+    name: "${{ github.event.pull_request.draft && 'Changelog (draft: not run)' || 'Changelog' }}"
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
