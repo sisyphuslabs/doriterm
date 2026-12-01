@@ -1,6 +1,10 @@
 import type { HcConnection } from "@doriface/client";
 import { type ReactNode, useRef, useState } from "react";
 import type { ListedSpace, Session } from "./model.ts";
+import { folderPath } from "../files/phone-files-place.ts";
+import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
+import { PhoneViewerScreen } from "../viewer/phone-viewer-screen.tsx";
+import { fileName } from "../viewer/viewer-kind.ts";
 import { PhoneListScreen } from "./phone-list-screen.tsx";
 import type { PhoneSection } from "./phone-route.ts";
 import { PhoneSpace, PhoneSpaceLoading } from "./phone-space.tsx";
@@ -53,6 +57,11 @@ export interface PhoneShellProps {
   readonly onSheet: (open: boolean) => void;
   readonly onPalette: () => void;
   readonly onSession: SessionVerb;
+  /** The space's Files folder in view (`/` for its own folder), and the file pushed over it; null when not open. */
+  readonly folder: string | null;
+  readonly file: string | null;
+  readonly onFolder: (folder: string) => void;
+  readonly onFile: (path: string) => void;
 }
 
 /**
@@ -134,13 +143,59 @@ export function PhoneShell(props: PhoneShellProps) {
           onOpen={onOpen}
           onBack={onSpaceBack}
           onNew={() => onNewInSpace(space.id)}
+          onFiles={() => props.onFolder("/")}
+        />
+      ),
+    };
+  };
+  // Files and the file over it are a space's screens: pushed over it, each with Back to the one under it (mockup 09).
+  const filesScreen = (): PhoneScreen | null => {
+    const under = spaceScreen(false);
+    if (under === null || space === null || space === "loading" || props.folder === null) return under;
+    const folder = props.folder;
+    const on = space.machine ?? null;
+    const files: PhoneScreen = {
+      key: `files:${space.id}:${folder}`,
+      pushed: pushed && props.file === null,
+      back: under,
+      node: (
+        <PhoneFilesScreen
+          connection={connection}
+          root={space.dir}
+          on={on}
+          machine={space.machine ?? connection.hello.core.name}
+          folder={folder}
+          arrive={pushed && props.file === null}
+          onBack={onBack}
+          onFolder={props.onFolder}
+          onFile={props.onFile}
+          onSearch={onPalette}
+        />
+      ),
+    };
+    if (props.file === null || space.dir === "") return files;
+    return {
+      key: `file:${space.id}:${props.file}`,
+      pushed,
+      back: files,
+      node: (
+        <PhoneViewerScreen
+          connection={connection}
+          root={space.dir}
+          file={props.file}
+          on={on}
+          backTo={fileName(folderPath(space.dir, folder))}
+          arrive={pushed}
+          onBack={onBack}
         />
       ),
     };
   };
   const screen: PhoneScreen =
     terminal === undefined
-      ? (spaceScreen(pushed) ?? list)
+      ? props.folder === null
+        ? (spaceScreen(pushed) ?? list)
+        : (filesScreen() ?? list)
       : {
           // Keyed by session: a switch starts with no latched modifier, no open pad and no open menu. A split tab is
           // keyed by its panes instead, so moving the split focus between them keeps both terminals mounted.

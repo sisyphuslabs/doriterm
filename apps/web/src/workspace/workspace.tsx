@@ -515,6 +515,10 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                         }}
                         sheet={phone.sheet}
                         onSheet={phone.showSheet}
+                        folder={phone.folder}
+                        file={phone.file}
+                        onFolder={phone.showFolder}
+                        onFile={phone.showFile}
                         onPalette={onPalette}
                         onSession={onSession}
                       />

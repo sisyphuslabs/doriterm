@@ -98,7 +98,8 @@ export function useFileTree(
   return { state, marks, base, toggle, retry, refresh };
 }
 
-const relativeTo = (top: string, root: string): string => {
+/** A folder's path from its repository top (`top`), "" at the top or outside it: what marks are looked up by. */
+export const relativeTo = (top: string, root: string): string => {
   const clean = root.replace(/\/+$/, "");
   return clean === top ? "" : clean.startsWith(`${top}/`) ? clean.slice(top.length + 1) : "";
 };
