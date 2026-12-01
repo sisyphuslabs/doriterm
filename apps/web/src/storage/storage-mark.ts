@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { runsInstalled } from "../device/install.ts";
 import { type KeepingStore, type StorageKeeping, storageKeepingStore } from "./keep-storage.ts";
+import { CONTAINERS, type Container, KEEPING, oneOf } from "./mark-words.ts";
+
+export type { Container } from "./mark-words.ts";
 
 /** Answered by the Worker (src/worker.ts): an HttpOnly marker that outlives a wipe of the app's script storage. */
 export const STORAGE_MARK_PATH = "/storage-mark";
-
-/** Which storage container this launch runs in: a Home Screen (installed) app, or a browser tab. iOS keeps them apart. */
-export type Container = "app" | "tab";
 
 /**
  * What an empty launch learns from the marker. `cleared`: this container was paired and its storage is gone; the
@@ -50,19 +50,19 @@ export function useStorageMark(): StorageMark {
 
 export const currentContainer = (): Container => (runsInstalled() ? "app" : "tab");
 
-const CONTAINERS: readonly Container[] = ["app", "tab"];
-const KEEPING: readonly StorageKeeping[] = ["kept", "best-effort", "unsupported"];
-const oneOf = <T extends string>(choices: readonly T[], value: unknown): T | undefined =>
-  choices.find((choice) => choice === value);
-
+/** A Worker from before the mark named its container answers `{ paired: true }` alone: a missing field is unknown. */
 function parseMark(here: Container, body: unknown): StorageMark {
   if (typeof body !== "object" || body === null || Reflect.get(body, "paired") !== true) return NEW;
   const raw: unknown = Reflect.get(body, "container");
   const container = oneOf(CONTAINERS, raw);
-  if (raw !== null && container === undefined) return NEW;
+  if (raw !== null && raw !== undefined && container === undefined) return NEW;
   if (container !== undefined && container !== here) return { kind: "sibling", from: container };
-  return { kind: "cleared", container: container ?? null, kept: oneOf(KEEPING, Reflect.get(body, "kept")) ?? null };
+  const kept = oneOf(KEEPING, Reflect.get(body, "kept"));
+  return { kind: "cleared", container: container ?? null, kept: knownKeeping(kept) };
 }
+
+const knownKeeping = (kept: (typeof KEEPING)[number] | undefined): StorageKeeping | null =>
+  kept === undefined || kept === "unknown" ? null : kept;
 
 /**
  * Reads the marker on a launch that holds no identity. A mark that cannot be read (offline, an old deploy with no
@@ -101,12 +101,16 @@ export function markWhenOpen(
   fetcher: Fetch = browserFetch,
 ): void {
   let written: string | null = null;
+  // Writes go out one at a time, so an older answer's POST can never land after a newer one and overwrite the cookie.
+  let queue: Promise<unknown> = Promise.resolve();
   const write = (): void => {
     const kept = keeping.value ?? "unknown";
     if (kept === written) return;
     written = kept;
     const body = JSON.stringify({ container, kept });
-    void fetcher(STORAGE_MARK_PATH, { method: "POST", credentials: "same-origin", body }).catch(() => undefined);
+    queue = queue.then(() =>
+      fetcher(STORAGE_MARK_PATH, { method: "POST", credentials: "same-origin", body }).catch(() => undefined),
+    );
   };
   const opened = (): void => {
     storageMarkStore.set(NEW);

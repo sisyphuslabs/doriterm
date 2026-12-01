@@ -34,9 +34,10 @@ function render(): string {
 test.each([
   { mark: { kind: "new" }, shown: null },
   { mark: { kind: "cleared", container: "app", kept: "kept" }, shown: "cleared-app" },
-  { mark: { kind: "cleared", container: null, kept: null }, shown: "cleared-app" },
+  { mark: { kind: "cleared", container: null, kept: null }, shown: "cleared" },
   { mark: { kind: "cleared", container: "tab", kept: "best-effort" }, shown: "cleared-tab" },
-  { mark: { kind: "sibling", from: "tab" }, shown: "sibling" },
+  { mark: { kind: "sibling", from: "tab" }, shown: "sibling-tab" },
+  { mark: { kind: "sibling", from: "app" }, shown: "sibling-app" },
 ] satisfies { mark: StorageMark; shown: string | null }[])(
   "Join a mesh for an empty launch with mark $mark shows $shown",
   ({ mark, shown }) => {

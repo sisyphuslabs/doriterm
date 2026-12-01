@@ -7,13 +7,25 @@ const UNTOUCHED = "Your machines and their terminals are untouched.";
 /**
  * What Join a mesh says about an empty launch whose marker was there (#3114, #3159). Each case names its one next step:
  * a cleared app joins again, a cleared Safari tab is steered to the Home Screen app (Safari clears a site's storage after
- * 7 days without use; a Home Screen app keeps its own), and a sibling container says nothing here was lost.
+ * 7 days without use; a Home Screen app keeps its own), a mark that never named its container says only that this site's
+ * data is gone, and a sibling container says nothing here was lost.
  */
 export function StorageMarkNotice({ mark }: { readonly mark: StorageMark }) {
   switch (mark.kind) {
     case "new":
       return null;
     case "cleared":
+      if (mark.container === null) {
+        return (
+          <div data-storage-mark="cleared">
+            <Notice tone="warning" title="This site's storage was cleared">
+              {isIos() ? "iOS removed this site's data" : "The browser removed this site's data"}, and with it the key
+              that joined your mesh, so it starts as a new device. {UNTOUCHED} Open or paste an invite below to join
+              again.
+            </Notice>
+          </div>
+        );
+      }
       return mark.container === "tab" ? (
         <div data-storage-mark="cleared-tab">
           <Notice
@@ -37,7 +49,7 @@ export function StorageMarkNotice({ mark }: { readonly mark: StorageMark }) {
       );
     case "sibling":
       return (
-        <div data-storage-mark="sibling">
+        <div data-storage-mark={`sibling-${mark.from}`}>
           <Notice
             tone="info"
             title={mark.from === "tab" ? "This app joins on its own" : "Your Home Screen app is joined"}

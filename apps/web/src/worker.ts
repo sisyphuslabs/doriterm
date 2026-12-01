@@ -5,6 +5,8 @@
  * another service. Any other request that reaches it goes to the assets unchanged.
  */
 
+import { CONTAINERS, type Container, KEEPING, type MarkKeeping, oneOf } from "./storage/mark-words.ts";
+
 interface Assets {
   fetch(request: Request): Promise<Response>;
 }
@@ -31,12 +33,10 @@ const MARK_ATTRIBUTES = `Path=${STORAGE_MARK_PATH}; Secure; HttpOnly; SameSite=S
 /** 400 days, the longest a browser keeps a cookie; every launch of a paired device sets it again. */
 const MARK_MAX_AGE = 400 * 24 * 60 * 60;
 
-const CONTAINERS = ["app", "tab"] as const;
-const KEEPING = ["kept", "best-effort", "unsupported", "unknown"] as const;
-type Mark = { readonly container: (typeof CONTAINERS)[number]; readonly kept: (typeof KEEPING)[number] };
+type Mark = { readonly container: Container; readonly kept: MarkKeeping };
 
-const oneOf = <T extends string>(choices: readonly T[], value: unknown): T | undefined =>
-  choices.find((choice) => choice === value);
+/** `1` is the mark #3116 wrote before it named a container; it still says paired, with nothing known about it. */
+const LEGACY_MARK = "1";
 
 function parseMark(container: unknown, kept: unknown): Mark | undefined {
   const c = oneOf(CONTAINERS, container);
@@ -44,7 +44,6 @@ function parseMark(container: unknown, kept: unknown): Mark | undefined {
   return c === undefined || k === undefined ? undefined : { container: c, kept: k };
 }
 
-/** `1` is the mark #3116 wrote before it named a container; it still says paired, with nothing known about it. */
 function readCookie(header: string | null): { readonly paired: boolean; readonly mark: Mark | null } {
   const prefix = `${STORAGE_MARK_COOKIE}=`;
   const value = (header ?? "")
@@ -52,16 +51,28 @@ function readCookie(header: string | null): { readonly paired: boolean; readonly
     .map((part) => part.trim())
     .find((part) => part.startsWith(prefix))
     ?.slice(prefix.length);
-  if (value === "1") return { paired: true, mark: null };
+  if (value === LEGACY_MARK) return { paired: true, mark: null };
   const [container, kept, ...rest] = (value ?? "").split(".");
   const mark = rest.length === 0 ? parseMark(container, kept) : undefined;
   return mark === undefined ? { paired: false, mark: null } : { paired: true, mark };
 }
 
-async function bodyMark(request: Request): Promise<Mark | undefined> {
-  const body: unknown = await request.json().catch(() => undefined);
+/**
+ * The cookie value a POST asks for. A POST with no body is a page still running a bundle from before the mark named its
+ * container: it is stored as the legacy mark, so that page's device stays marked until it reloads.
+ */
+async function bodyValue(request: Request): Promise<string | undefined> {
+  const text = await request.text().catch(() => undefined);
+  if (text === "") return LEGACY_MARK;
+  let body: unknown;
+  try {
+    body = JSON.parse(text ?? "");
+  } catch {
+    return undefined;
+  }
   if (typeof body !== "object" || body === null) return undefined;
-  return parseMark(Reflect.get(body, "container"), Reflect.get(body, "kept"));
+  const mark = parseMark(Reflect.get(body, "container"), Reflect.get(body, "kept"));
+  return mark === undefined ? undefined : `${mark.container}.${mark.kept}`;
 }
 
 /**
@@ -69,8 +80,8 @@ async function bodyMark(request: Request): Promise<Mark | undefined> {
  * service worker) and with it the device key, but not an HttpOnly cookie the server set. A launch that finds no identity
  * reads the marker. It holds no identifier, only which kind of container was paired (a Home Screen app or a Safari tab)
  * and whether the browser had agreed to keep its storage: iOS copies Safari's cookies into an app added to the Home
- * Screen, so a mark from the tab must not read as this app's storage being cleared, and the answer is the evidence of
- * which container iOS cleared (#3159).
+ * Screen, so a mark from the tab must not read as this app's storage being cleared; the container named in the mark is
+ * what tells which container iOS cleared (#3159).
  */
 async function storageMark(request: Request): Promise<Response> {
   const headers = new Headers({ "Cache-Control": "no-store" });
@@ -86,9 +97,8 @@ async function storageMark(request: Request): Promise<Response> {
       return new Response(JSON.stringify(body), { headers });
     }
     case "POST": {
-      const mark = await bodyMark(request);
-      if (mark === undefined) return new Response(null, { status: 400, headers });
-      const value = `${mark.container}.${mark.kept}`;
+      const value = await bodyValue(request);
+      if (value === undefined) return new Response(null, { status: 400, headers });
       headers.set("Set-Cookie", `${STORAGE_MARK_COOKIE}=${value}; Max-Age=${MARK_MAX_AGE}; ${MARK_ATTRIBUTES}`);
       return new Response(null, { status: 204, headers });
     }

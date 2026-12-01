@@ -53,6 +53,9 @@ test.each([
   { body: { container: "app", kept: "kept" }, value: "app.kept" },
   { body: { container: "tab", kept: "best-effort" }, value: "tab.best-effort" },
   { body: { container: "app", kept: "unsupported" }, value: "app.unsupported" },
+  { body: { container: "tab", kept: "unknown" }, value: "tab.unknown" },
+  // A page still on the bundle from before the mark named its container posts with no body: it stays marked.
+  { body: undefined, value: "1" },
 ])(
   "POST /storage-mark $body sets an HttpOnly marker naming only the container kind and the keep answer",
   async ({ body, value }) => {
@@ -67,7 +70,13 @@ test.each([
   },
 );
 
-test.each([undefined, {}, { container: "app" }, { container: "x", kept: "kept" }, { container: "app", kept: "a;b" }])(
+test("POST /storage-mark with a body that is not JSON is refused and sets nothing", async () => {
+  const request = new Request(`${ORIGIN}/storage-mark`, { method: "POST", headers: { Origin: ORIGIN }, body: "x" });
+  const response = await worker.fetch(request, assets().env);
+  expect([response.status, response.headers.get("set-cookie")]).toEqual([400, null]);
+});
+
+test.each([null, {}, { container: "app" }, { container: "x", kept: "kept" }, { container: "app", kept: "a;b" }])(
   "POST /storage-mark with %p is refused and sets nothing",
   async (body) => {
     const response = await worker.fetch(mark("POST", { Origin: ORIGIN }, body), assets().env);
@@ -80,6 +89,7 @@ test.each([
   { cookie: `theme=dark; ${STORAGE_MARK_COOKIE}=1`, answer: { paired: true, container: null, kept: null } },
   { cookie: `${STORAGE_MARK_COOKIE}=app.kept`, answer: { paired: true, container: "app", kept: "kept" } },
   { cookie: `${STORAGE_MARK_COOKIE}=tab.best-effort`, answer: { paired: true, container: "tab", kept: "best-effort" } },
+  { cookie: `${STORAGE_MARK_COOKIE}=app.unknown`, answer: { paired: true, container: "app", kept: "unknown" } },
   { cookie: `${STORAGE_MARK_COOKIE}=0`, answer: { paired: false, container: null, kept: null } },
   { cookie: `${STORAGE_MARK_COOKIE}=app.nope`, answer: { paired: false, container: null, kept: null } },
   { cookie: `x${STORAGE_MARK_COOKIE}=1`, answer: { paired: false, container: null, kept: null } },

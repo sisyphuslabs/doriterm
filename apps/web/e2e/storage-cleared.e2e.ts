@@ -7,15 +7,40 @@ import { expect, test } from "@playwright/test";
 const JOIN = { name: "Join a mesh", exact: true };
 
 const cases = [
-  { installed: false, mark: { paired: false, container: null, kept: null }, shown: null },
-  { installed: false, mark: { paired: true, container: "tab", kept: "best-effort" }, shown: "cleared-tab" },
-  { installed: false, mark: { paired: true, container: "app", kept: "kept" }, shown: "sibling" },
-  { installed: false, mark: { paired: true, container: null, kept: null }, shown: "cleared-app" },
-  { installed: true, mark: { paired: true, container: "app", kept: "kept" }, shown: "cleared-app" },
-  { installed: true, mark: { paired: true, container: "tab", kept: "kept" }, shown: "sibling" },
+  { installed: false, mark: { paired: false, container: null, kept: null }, shown: null, title: null },
+  {
+    installed: false,
+    mark: { paired: true, container: "tab", kept: "best-effort" },
+    shown: "cleared-tab",
+    title: /cleared this site's data/,
+  },
+  {
+    installed: false,
+    mark: { paired: true, container: "app", kept: "kept" },
+    shown: "sibling-app",
+    title: /Your Home Screen app is joined/,
+  },
+  {
+    installed: false,
+    mark: { paired: true, container: null, kept: null },
+    shown: "cleared",
+    title: /This site's storage was cleared/,
+  },
+  {
+    installed: true,
+    mark: { paired: true, container: "app", kept: "kept" },
+    shown: "cleared-app",
+    title: /This device's storage was cleared/,
+  },
+  {
+    installed: true,
+    mark: { paired: true, container: "tab", kept: "kept" },
+    shown: "sibling-tab",
+    title: /This app joins on its own/,
+  },
 ] as const;
 
-for (const { installed, mark, shown } of cases) {
+for (const { installed, mark, shown, title } of cases) {
   test(`an empty ${installed ? "Home Screen" : "tab"} launch with mark ${JSON.stringify(mark)} shows ${shown}`, async ({
     page,
   }) => {
@@ -26,5 +51,6 @@ for (const { installed, mark, shown } of cases) {
     const notice = page.locator("[data-storage-mark]");
     if (shown === null) await expect(notice).toHaveCount(0);
     else await expect(notice).toHaveAttribute("data-storage-mark", shown);
+    if (title !== null) await expect(notice).toContainText(title);
   });
 }
