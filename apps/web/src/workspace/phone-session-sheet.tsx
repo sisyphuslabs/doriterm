@@ -67,8 +67,8 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
   const next = nextNeedingYou(terminals, address);
   const nextAgent = next === null || next === address ? null : next;
   const waiting = waitingBesides(terminals, address);
-  // An offline machine draws MachineOffline in place of the terminal (phone-terminal.tsx), so nothing takes
-  // terminal.search: Find in terminal would only close this sheet, and the row waits for the machine to come back.
+  // An offline machine cannot be searched: its terminal keeps the screen it had, but terminal.search reaches nothing, so
+  // Find in terminal would only close this sheet, and the row waits for the machine to come back.
   const offline = terminal.offline === true;
   const { browse, tabs } = usePhoneSessionExtras();
   const act = (run: () => void) => () => {
