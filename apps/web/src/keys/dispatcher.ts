@@ -115,6 +115,10 @@ function inViewer(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-viewer-keys]") !== null;
 }
 
+function inViewerPane(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-viewer-pane]") !== null;
+}
+
 export function useKeymapDispatcher(): void {
   const overrides = useOverrides();
   const keymap = useMemo(() => resolveKeymap(currentPlatform(), overrides), [overrides]);
@@ -137,6 +141,8 @@ export function useKeymapDispatcher(): void {
       // The tab move keys stay with a text field (they select text) and with a reorderable row (they move the row).
       if (TEXT_FIELD_KEEPS.has(id) && (inTextField(event.target) || inReorderableRow(event.target))) return;
       if (VIEWER_KEEPS.has(id) && inViewer(event.target)) return;
+      // A focused viewer pane closes itself on pane.close, never the terminal focused before it.
+      if (id === "pane.close" && inViewerPane(event.target)) return;
       // A terminal's input stops at any Meta chord (Cmd on macOS, the Super key elsewhere) without sending bytes, so a
       // Meta key an action does not take would run the browser's or the desktop's own shortcut instead (#1172, #1850).
       const programReceives = !event.metaKey;

@@ -1,7 +1,11 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, Spinner } from "@doriface/ui";
 import { FileWarning } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { resolveKeymap } from "../keys/keymap.ts";
+import { useOverrides } from "../keys/keymap-store.ts";
+import { currentPlatform, triggerFromEvent } from "../keys/trigger.ts";
+import { ViewerClose } from "./viewer-close.tsx";
 import { ImageView } from "./image-view.tsx";
 import { PdfView } from "./pdf-view.tsx";
 import { readFile, tooLargeMessage, type FileRead } from "./read-file.ts";
@@ -104,68 +108,85 @@ export function ViewerPane({
   path,
   on,
   control,
+  onClose,
 }: {
   readonly connection: HcConnection;
   readonly kind: ViewerKind;
   readonly path: string;
   readonly on: string | null;
   readonly control: ViewerControl;
+  /** Closes this pane of the layout: its header's Close button and the pane.close key inside it. */
+  readonly onClose?: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
+  const overrides = useOverrides();
+  const keymap = useMemo(() => resolveKeymap(currentPlatform(), overrides), [overrides]);
+  // The app's own pane.close acts on the focused terminal; inside a viewer the key is left to it (keys/dispatcher.ts).
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (onClose === undefined || event.defaultPrevented) return;
+    const trigger = triggerFromEvent(event.nativeEvent);
+    if (trigger === null || keymap.get(trigger) !== "pane.close") return;
+    event.preventDefault();
+    onClose();
+  };
   const shown = useFile(connection, path, on, attempt);
   const where = on === null ? path : `${on}:${path}`;
   return (
-    <section
-      aria-label={`${fileName(path)} viewer`}
-      data-slot="viewer"
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card"
-    >
-      {shown.phase === "done" && shown.kind === "read" ? null : (
-        <ViewerHeader
-          kind={kind}
-          path={path}
-          where={where}
-          meta={shown.phase === "done" && shown.kind === "too-large" ? formatSize(shown.size) : null}
-          place={placeOf(kind, control)}
-        />
-      )}
-      {shown.phase === "reading" ? (
-        <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-          <Spinner /> Reading {fileName(path)}…
-        </p>
-      ) : shown.phase === "failed" || shown.kind === "refused" || shown.kind === "too-large" ? (
-        <EmptyState
-          icon={<FileWarning aria-hidden />}
-          title={
-            shown.phase === "done" && shown.kind === "too-large"
-              ? "Too large to preview"
-              : `Can't read ${fileName(path)}`
-          }
-          description={
-            shown.phase === "failed"
-              ? shown.reason
-              : shown.kind === "too-large"
-                ? tooLargeMessage(fileName(path), shown.size)
-                : shown.reason
-          }
-          actions={
-            shown.phase === "done" && shown.kind === "too-large" ? null : (
-              <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
-            )
-          }
-        />
-      ) : (
-        <Body
-          connection={connection}
-          on={on}
-          kind={kind}
-          path={path}
-          where={where}
-          size={shown.size}
-          data={shown.data}
-          control={control}
-        />
-      )}
-    </section>
+    <ViewerClose.Provider value={onClose ?? null}>
+      <section
+        aria-label={`${fileName(path)} viewer`}
+        data-slot="viewer"
+        data-viewer-pane=""
+        onKeyDown={onKeyDown}
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card outline-none"
+      >
+        {shown.phase === "done" && shown.kind === "read" ? null : (
+          <ViewerHeader
+            kind={kind}
+            path={path}
+            where={where}
+            meta={shown.phase === "done" && shown.kind === "too-large" ? formatSize(shown.size) : null}
+            place={placeOf(kind, control)}
+          />
+        )}
+        {shown.phase === "reading" ? (
+          <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+            <Spinner /> Reading {fileName(path)}…
+          </p>
+        ) : shown.phase === "failed" || shown.kind === "refused" || shown.kind === "too-large" ? (
+          <EmptyState
+            icon={<FileWarning aria-hidden />}
+            title={
+              shown.phase === "done" && shown.kind === "too-large"
+                ? "Too large to preview"
+                : `Can't read ${fileName(path)}`
+            }
+            description={
+              shown.phase === "failed"
+                ? shown.reason
+                : shown.kind === "too-large"
+                  ? tooLargeMessage(fileName(path), shown.size)
+                  : shown.reason
+            }
+            actions={
+              shown.phase === "done" && shown.kind === "too-large" ? null : (
+                <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+              )
+            }
+          />
+        ) : (
+          <Body
+            connection={connection}
+            on={on}
+            kind={kind}
+            path={path}
+            where={where}
+            size={shown.size}
+            data={shown.data}
+            control={control}
+          />
+        )}
+      </section>
+    </ViewerClose.Provider>
   );
 }
