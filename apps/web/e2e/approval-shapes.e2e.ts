@@ -27,13 +27,14 @@ async function asking(page: Page, scenario: "question" | "steps" | "multi"): Pro
 const card = (page: Page, of: AskingAgent) => page.locator(`[data-approval="${of.address}"]`);
 const row = (page: Page, of: AskingAgent, id: string) => card(page, of).locator(`[data-option="${id}"]`);
 
-test("a question: every row in the agent's words, its words above the dialog, and the row's own key", async ({
+test("a question: every row in the agent's words, its words in the output above the card, and the row's own key", async ({
   page,
 }) => {
   const it = await asking(page, "question");
   await expect(card(page, it)).toContainText("asks a question");
   await expect(card(page, it)).toContainText("Which database should the migration target?");
-  await expect(card(page, it)).toContainText("I need to know which database to use before I write the migration.");
+  // What the agent said above its dialog stays in the output, which the card sits under and never covers (#3184).
+  await expect(page.locator(`[data-terminal="${it.address}"]`)).toContainText("I need to know which database to use");
   await expect(row(page, it, "1")).toContainText("Postgres");
   await expect(row(page, it, "1")).toContainText("The production database");
   await expect(row(page, it, "5")).toContainText("Chat about this");

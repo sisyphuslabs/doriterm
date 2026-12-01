@@ -122,7 +122,23 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   const commit = page.getByRole("button", { name: "Commit 3 files" });
   await expect(commit).toBeDisabled();
   await files.getByRole("button", { name: /src\/deploy\.ts/ }).click();
-  await expect(page.getByRole("region", { name: "src/deploy.ts diff" })).toBeVisible({ timeout: 15_000 });
+  const diff = page.getByRole("region", { name: "src/deploy.ts diff" });
+  await expect(diff).toBeVisible({ timeout: 15_000 });
+  // Screen 2: the diff opens beside the terminal in the same tab, not as a tab of its own.
+  await expect(terminal).toBeVisible();
+  const [left, right] = [await terminal.boundingBox(), await diff.boundingBox()];
+  expect(right?.x ?? 0).toBeGreaterThanOrEqual((left?.x ?? 0) + (left?.width ?? 0));
+  // A line wider than the pane keeps its wash under all of its text.
+  const text = diff.getByText('const box = await dt.machines.get("build-box")');
+  const [line, wash] = [await text.boundingBox(), await text.locator("..").boundingBox()];
+  expect((wash?.x ?? 0) + (wash?.width ?? 0)).toBeGreaterThanOrEqual((line?.x ?? 0) + (line?.width ?? 0));
+  // Another file shows in that same pane.
+  await files.getByRole("button", { name: /package\.json/ }).click();
+  await expect(page.getByRole("region", { name: "package.json diff" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-slot="diff"]')).toHaveCount(1);
+  await expect(terminal).toBeVisible();
+  await files.getByRole("button", { name: /src\/deploy\.ts/ }).click();
+  await expect(diff).toBeVisible({ timeout: 15_000 });
   await page.getByRole("textbox", { name: "Commit message" }).fill("Deploy from the build box");
   await page.screenshot({ path: info.outputPath("changes-inspector-1440.png") });
   await commit.click();
@@ -133,12 +149,17 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
 });
 
 for (const width of [1440, 768]) {
-  for (const scheme of ["dark", "light"] as const) {
+  for (const scheme of ["night", "day"] as const) {
     test(`capture: Changes tab at ${width} ${scheme} (#3128)`, async ({ page }, info) => {
       test.skip(process.env["CAPTURE"] !== "1", "captures run only with CAPTURE=1");
       const dir = repo();
       setCoreDoc("doriterm.ui", { v: 1 });
-      await page.emulateMedia({ colorScheme: scheme });
+      // The theme as Settings stores a pick: a fresh profile is Nord (#3122), and the mockups are Night and Day.
+      const appearance = { mode: scheme === "night" ? "dark" : "light", dark: "night", light: "day", custom: [] };
+      await page.addInitScript(
+        (value) => localStorage.setItem("doriface.appearance", value),
+        JSON.stringify(appearance),
+      );
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
       const terminal = await openNewTerminal(page);
@@ -153,11 +174,36 @@ for (const width of [1440, 768]) {
         page.getByRole("region", { name: "src/deploy.ts diff" }).locator('[data-slot="diff-body"]'),
       ).toBeVisible({ timeout: 15_000 });
       await page.screenshot({ path: info.outputPath(`changes-${width}-${scheme}.png`) });
-      await files.getByRole("button", { name: /package\.json/ }).hover();
-      await page.screenshot({ path: info.outputPath(`changes-${width}-${scheme}-row-hover.png`) });
-      await page.getByRole("textbox", { name: "Commit message" }).focus();
+      const shot = (state: string) =>
+        page.screenshot({ path: info.outputPath(`changes-${width}-${scheme}-${state}.png`) });
+      const row = files.getByRole("button", { name: /package\.json/ });
+      await row.hover();
+      await shot("row-hover");
+      await page.mouse.down();
+      await shot("row-pressed");
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+      await row.focus();
+      await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Tab");
-      await page.screenshot({ path: info.outputPath(`changes-${width}-${scheme}-commit-focus-disabled.png`) });
+      await shot("row-focus");
+      const message = page.getByRole("textbox", { name: "Commit message" });
+      const commit = page.getByRole("button", { name: "Commit 3 files" });
+      await message.focus();
+      await page.keyboard.press("Tab");
+      await expect(commit).toBeDisabled();
+      await shot("commit-disabled");
+      await message.fill("Deploy from the build box");
+      await message.focus();
+      await page.keyboard.press("Tab");
+      await expect(commit).toBeFocused();
+      await shot("commit-focus");
+      await commit.hover();
+      await shot("commit-hover");
+      await page.mouse.down();
+      await shot("commit-pressed");
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
     });
   }
 }

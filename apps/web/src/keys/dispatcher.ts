@@ -108,6 +108,13 @@ function inReorderableRow(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-reorder-keys]") !== null;
 }
 
+/** A focused image or PDF viewer (`data-viewer-keys`) zooms its own content with the text-size keys, as Preview does. */
+const VIEWER_KEEPS = new Set(["app.zoom_in", "app.zoom_out", "app.zoom_reset"]);
+
+function inViewer(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-viewer-keys]") !== null;
+}
+
 export function useKeymapDispatcher(): void {
   const overrides = useOverrides();
   const keymap = useMemo(() => resolveKeymap(currentPlatform(), overrides), [overrides]);
@@ -129,6 +136,7 @@ export function useKeymapDispatcher(): void {
         return;
       // The tab move keys stay with a text field (they select text) and with a reorderable row (they move the row).
       if (TEXT_FIELD_KEEPS.has(id) && (inTextField(event.target) || inReorderableRow(event.target))) return;
+      if (VIEWER_KEEPS.has(id) && inViewer(event.target)) return;
       // A terminal's input stops at any Meta chord (Cmd on macOS, the Super key elsewhere) without sending bytes, so a
       // Meta key an action does not take would run the browser's or the desktop's own shortcut instead (#1172, #1850).
       const programReceives = !event.metaKey;

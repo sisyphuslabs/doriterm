@@ -83,6 +83,9 @@
   /* A machine that is reachable now: herdr-app's green dot on its header. */
   --color-online: var(--avatar-green);
   --color-avatar-teal: var(--avatar-teal);
+  --color-pdf-match: var(--pdf-match);
+  --color-pdf-match-current: var(--pdf-match-current);
+  --color-pdf-match-edge: var(--pdf-match-edge);
   --color-avatar-orange: var(--avatar-orange);
   --color-avatar-blue: var(--avatar-blue);
   --color-avatar-violet: var(--avatar-violet);
@@ -184,6 +187,10 @@
   --avatar-green: #33945a;
   --avatar-pink: #c45487;
   --avatar-ink: #ffffff;
+  /* Find matches drawn on a PDF page, which stays white in every theme, so these do not follow the theme. */
+  --pdf-match: rgb(255 212 0 / 0.35);
+  --pdf-match-current: rgb(255 170 0 / 0.55);
+  --pdf-match-edge: #b07a00;
   --tabbar-height: 2.625rem;
   --statusbar-height: 1.75rem;
   /* --- Settings (#2914): one set, a fine value here and a coarse one below, so no surface draws its own sizes. Fine

@@ -7,6 +7,8 @@ export interface MachineCause {
   readonly detail: string;
   /** A dial now cannot help (its core must be updated there first), so no Retry is offered beside it. */
   readonly retryless?: true;
+  /** No refusal names a cause: the machine is simply out of reach, so its pane says what still runs there instead. */
+  readonly unexplained?: true;
 }
 
 const KEEPS_TRYING = "Doriterm keeps trying to reach it.";
@@ -96,6 +98,8 @@ export function machineCause(
     const detail = `It turned down this machine's login. Run hc machine login ${name} here, then try again.`;
     return { title: stateReason(state, name), detail };
   }
+  const known = knownCause(name, view.why ?? "");
+  if (known !== undefined) return { title: offlineReason(name), detail: known };
   const fallback = `${name} isn't answering. Check that it's on and reachable from here. ${KEEPS_TRYING}`;
-  return { title: offlineReason(name), detail: knownCause(name, view.why ?? "") ?? fallback };
+  return { title: offlineReason(name), detail: fallback, unexplained: true };
 }

@@ -29,6 +29,8 @@ test("Safari hands an invite to an empty app partition, compares both screens, t
     await tab.getByRole("button", { name: "The codes match", exact: true }).click();
     await host.answerJoin(first.nonce, first.code, true);
     await expect(tab).toHaveURL(/\/settings#machines$/);
+    // WebKit reports the joined page's new URL before that navigation lands; Settings drawn is the page having arrived.
+    await expect(tab.getByRole("list", { name: "Machines", exact: true })).toBeVisible();
     await tab.goto("/settings");
     // A phone opens on the list of sections; joining from the app is on This device (#2914).
     await openSettingsSection(tab, "This device");

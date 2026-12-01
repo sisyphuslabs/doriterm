@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { FRAME_BYTES, OutputPacer } from "./output-pacer.ts";
+import { FIRST_PAINT_END, FIRST_PAINT_END_SET, FIRST_PAINT_START } from "@doriface/client";
+import { PAINT_MAX_BYTES } from "./replay-hold.ts";
 import { bytes, CLOSE, KIB, manualFrames, manualTimers, OPEN, text } from "./output-pacer.test-support.ts";
 
 /** A pacer in an attach replay, on manual frames and timers, recording what it writes and each hold. */
@@ -282,6 +284,67 @@ describe("OutputPacer holding an attach replay (D5)", () => {
     expect(holds).toEqual([true, false]);
     expect(pacer.busy).toBe(false);
     timers.advance(2000);
+    expect(holds).toEqual([true, false]);
+  });
+
+  test("a core's first paint over a link slower than the timing rules allow is held until its end mark (#3148)", () => {
+    const { frames, timers, written, holds, pacer } = replaying(300);
+    // 16 KiB a second: each piece lands after the quiet window, and every span writes a trickle.
+    pacer.push(FIRST_PAINT_START);
+    for (let piece = 0; piece < 40; piece += 1) {
+      timers.advance(1000);
+      pacer.push(bytes(16 * KIB));
+    }
+    expect(holds).toEqual([true]);
+    expect(frames.frames).toHaveLength(0);
+    pacer.push(FIRST_PAINT_END);
+    expect(holds).toEqual([true, false]);
+    expect(written.reduce((sum, size) => sum + size, 0)).toBe(
+      FIRST_PAINT_START.length + 40 * 16 * KIB + FIRST_PAINT_END.length,
+    );
+  });
+
+  test("the paint's end mark lets the hold go at once, even with output right behind it in the same write (#3148)", () => {
+    const { holds, pacer } = replaying(300);
+    const end = new Uint8Array([...FIRST_PAINT_END, ...text("$ live")]);
+    pacer.push(new Uint8Array([...FIRST_PAINT_START, ...bytes(KIB)]));
+    expect(holds).toEqual([true]);
+    pacer.push(end);
+    expect(holds).toEqual([true, false]);
+  });
+
+  test("a Windows core's paint, which ends with win32-input-mode set, lets the hold go at its end mark (#3192)", () => {
+    const { holds, pacer } = replaying(300);
+    pacer.push(new Uint8Array([...FIRST_PAINT_START, ...bytes(KIB)]));
+    expect(holds).toEqual([true]);
+    pacer.push(new Uint8Array([...FIRST_PAINT_END_SET, ...text("C:\\> ")]));
+    expect(holds).toEqual([true, false]);
+  });
+
+  test("an end mark split across two writes still ends the paint (#3148)", () => {
+    const { holds, pacer } = replaying(300);
+    pacer.push(FIRST_PAINT_START);
+    pacer.push(FIRST_PAINT_END.subarray(0, 3));
+    expect(holds).toEqual([true]);
+    pacer.push(FIRST_PAINT_END.subarray(3));
+    expect(holds).toEqual([true, false]);
+  });
+
+  test("a first paint that never shows its end mark is let go at the paint's size cap (#3148)", () => {
+    const { holds, pacer } = replaying(300);
+    pacer.push(FIRST_PAINT_START);
+    pacer.push(bytes(PAINT_MAX_BYTES - FIRST_PAINT_START.length - 1));
+    expect(holds).toEqual([true]);
+    pacer.push(bytes(1));
+    expect(holds).toEqual([true, false]);
+  });
+
+  test("a first paint whose stream closes before its end mark is drawn as it stands (#3148)", () => {
+    const { holds, pacer } = replaying(300);
+    pacer.push(FIRST_PAINT_START);
+    pacer.push(bytes(64 * KIB));
+    expect(holds).toEqual([true]);
+    pacer.streamClosed();
     expect(holds).toEqual([true, false]);
   });
 });

@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
+import { readViewerState } from "@doriface/protocol/panels";
 import { Button } from "@doriface/ui";
 import { DevicesHub } from "../devices/devices-hub.tsx";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
@@ -138,7 +139,15 @@ function PaneSlot(props: PaneSlotProps) {
   const path = panel?.["path"];
   if (viewer !== null && typeof path === "string") {
     const on = panel?.["on"];
-    return <ViewerPane connection={connection} kind={viewer} path={path} on={typeof on === "string" ? on : null} />;
+    return (
+      <ViewerPane
+        connection={connection}
+        kind={viewer}
+        path={path}
+        on={typeof on === "string" ? on : null}
+        control={{ state: readViewerState(panel), onChange: (patch) => void actions.setPanelProps(tab, pane, patch) }}
+      />
+    );
   }
   // A panel this build cannot draw is kept in the document (another client wrote it); it says whose it is (#3091).
   const text =

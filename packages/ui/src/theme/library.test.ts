@@ -7,10 +7,10 @@ import { resolveTheme } from "./resolve.ts";
 
 const entries = Object.entries(BUILTIN_PALETTES);
 
-test("twenty dark and twenty light themes are built in", () => {
+test("twenty dark and twenty-one light themes are built in", () => {
   const light = entries.filter(([, palette]) => resolveTheme(palette).light).map(([id]) => id);
-  expect(entries).toHaveLength(40);
-  expect(light).toHaveLength(20);
+  expect(entries).toHaveLength(41);
+  expect(light).toHaveLength(21);
 });
 
 test("every built-in theme has its own name", () => {

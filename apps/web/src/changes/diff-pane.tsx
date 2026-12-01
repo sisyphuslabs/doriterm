@@ -120,7 +120,9 @@ export function DiffCard(props: {
           </Button>
         </p>
       ) : (
-        <Inline lines={read.value} />
+        <div className="w-max min-w-full">
+          <Inline lines={read.value} />
+        </div>
       )}
     </div>
   );
@@ -178,9 +180,12 @@ export function DiffPane(props: {
         <div
           data-slot="diff-body"
           tabIndex={0}
-          className="outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring min-h-0 flex-1 overflow-auto px-3 py-3 font-mono text-sm leading-5"
+          className="min-h-0 flex-1 overflow-auto px-3 py-3 font-mono text-sm leading-5 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
         >
-          {mode === "inline" ? <Inline lines={read.value} /> : <Split lines={read.value} />}
+          {/* As wide as the longest line, so a wash runs under the whole line when it scrolls sideways. */}
+          <div className="w-max min-w-full">
+            {mode === "inline" ? <Inline lines={read.value} /> : <Split lines={read.value} />}
+          </div>
         </div>
       )}
     </section>

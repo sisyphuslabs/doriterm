@@ -6,6 +6,7 @@ import { HcConnection } from "./connection.ts";
 import { raceDeadline } from "./deadline.ts";
 import type { StreamClose } from "./stream-close.ts";
 import { ProcessLink } from "./process-link.ts";
+import { FirstPaint } from "./first-paint.ts";
 
 const STEP_TIMEOUT_MS = 15_000;
 const hcBin = process.env["HC_BIN"] ?? Bun.which("hc");
@@ -63,6 +64,13 @@ describe("real herdr-core over hc connect", () => {
       );
       const stream = await connection.attach({ terminal: shell.address, cols: 100, rows: 30 });
       const closed = new Promise<StreamClose>((resolve) => stream.onClose(resolve));
+      // The web view holds a first paint to its end mark (#3148): the core's paint must open and close with them.
+      const firstPaint = new FirstPaint();
+      const painted = new Promise<void>((resolve) =>
+        stream.onData((bytes) => {
+          if (firstPaint.read(bytes) === "painted") resolve();
+        }),
+      );
       const decoder = new TextDecoder();
       let screen = "";
       const printed = new Promise<string>((resolve) =>
@@ -72,6 +80,7 @@ describe("real herdr-core over hc connect", () => {
           if (line !== undefined) resolve(line.trim());
         }),
       );
+      await within(painted, "the first paint's end mark");
       stream.write("echo doriface-ok\r");
       const line = await within(printed, "doriface-ok output");
       console.log(`hc ${connection.hello.version} ${shell.address} printed: ${line}`);

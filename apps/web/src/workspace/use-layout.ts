@@ -302,7 +302,7 @@ export function useLayout(
     keepHere,
     setLoose,
   });
-  const panels = usePanels({ active, tabs, layoutOf, show });
+  const panels = usePanels({ active, tabs, layoutOf, show, focused });
   const selectSpace = useCallback(
     (key: string): void => {
       const inSpace = tabs.filter((tab) => tab.spaceKey === key);

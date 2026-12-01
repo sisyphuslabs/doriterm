@@ -23,7 +23,7 @@ test.describe("opening a session on a machine that went offline", () => {
     endAgent("machine", address);
   });
 
-  test("says why in plain words, and Try again brings the terminal back", async ({ page }) => {
+  test("says why in plain words, and Reconnect brings the terminal back", async ({ page }) => {
     test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
     await page.goto("/");
     await expect(agentRow(page, "crunch", true)).toBeVisible({ timeout: 20_000 });
@@ -37,7 +37,7 @@ test.describe("opening a session on a machine that went offline", () => {
     await expect(pane).not.toContainText(/HcRpcError|cannot reach|sh -c|Working/);
 
     switchOn();
-    await pane.getByRole("button", { name: "Try again" }).click();
+    await pane.getByRole("button", { name: "Reconnect" }).click();
     await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
     await expect(pane.locator(`[data-terminal="${MACHINE_NAME}/${address}"]`)).toBeVisible({ timeout: 15_000 });
   });

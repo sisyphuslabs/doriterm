@@ -82,8 +82,10 @@ jobs:
         working-directory: apps/web
         env:
           CI: "1"
-      - name: Browser mesh membership and home-screen handoff in WebKit
-        run: E2E_BROWSERS=all bun run test:e2e e2e/browser-mesh-join.e2e.ts e2e/browser-mesh-install.e2e.ts e2e/device-key-reload.e2e.ts e2e/phone-back-origin.e2e.ts e2e/touch-press.e2e.ts --project=webkit --workers=1
+      # Every join path an iPhone takes (an invite link, a pasted link or a typed code, a QR, a home-screen resume) runs in
+      # WebKit, the engine of every iPhone browser and Home Screen app, so a WebKit-only break in joining is caught (#3163).
+      - name: Browser mesh membership, joins and home-screen handoff in WebKit
+        run: E2E_BROWSERS=all bun run test:e2e e2e/browser-mesh-join.e2e.ts e2e/browser-mesh-install.e2e.ts e2e/device-key-reload.e2e.ts e2e/phone-back-origin.e2e.ts e2e/touch-press.e2e.ts e2e/join.e2e.ts e2e/pair-link.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/mesh-join-entry.e2e.ts e2e/join-offer-missed.e2e.ts e2e/scan-join.e2e.ts e2e/solo-joins.e2e.ts e2e/first-launch-join-flash.e2e.ts --project=webkit --workers=1
         working-directory: apps/web
         env:
           CI: "1"

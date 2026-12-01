@@ -8,9 +8,14 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
+  # Nightly: every macOS job on dev regardless of the paths a push changed (#3166), so a regression that reaches the
+  # macOS builds through a path macos-scope does not list is still caught within a day.
+  schedule:
+    - cron: "0 19 * * *"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The nightly run has its own group: a dev push never replaces it, and it never replaces a dev push's run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -108,23 +113,55 @@ jobs:
         if: failure()
         run: journalctl --user -u doriface-host --no-pager | tail -100
 
-  install-macos:
-    # The same on a Mac, with a LaunchAgent. Like the other macOS job it runs after the merge, on the push to dev.
-    name: Install (macOS)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: macos-latest
-    timeout-minutes: 15
+  macos-scope:
+    # Which macOS jobs this dev run needs (.github/scripts/macos-scope.ts, #3166): a job whose inputs did not change runs
+    # on Linux, skips its steps and reports success, so it never waits on GitHub's scarce macOS arm64 runners.
+    name: macOS scope
+    if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
+      ios: ${{ steps.scope.outputs.ios }}
+      install: ${{ steps.scope.outputs.install }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
+      - name: Decide the macOS targets
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: bun .github/scripts/macos-scope.ts
+
+  install-macos:
+    # The same on a Mac, with a LaunchAgent. Like the other macOS job it runs after the merge, on the push to dev.
+    name: Install (macOS)
+    needs: macos-scope
+    if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ${{ needs.macos-scope.outputs.install == 'true' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.macos-scope.outputs.install == 'true'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.macos-scope.outputs.install == 'true'
+        with:
+          bun-version: 1.4.4
       - run: bun install --frozen-lockfile
+        if: needs.macos-scope.outputs.install == 'true'
       - name: The installer installs, starts and pairs
+        if: needs.macos-scope.outputs.install == 'true'
         run: bash .github/scripts/install-smoke.sh mac-arm64
       - name: Host log
-        if: failure()
+        if: needs.macos-scope.outputs.install == 'true' && (failure())
         run: tail -100 ~/Library/Logs/doriface-host.log || true
+      - name: Intended skip
+        if: needs.macos-scope.outputs.install != 'true'
+        run: |
+          echo "skipped: no desktop/iOS change (Install (macOS))" >> "$GITHUB_STEP_SUMMARY"
 
   shard-plan:
     # The per-file times both e2e jobs balance their shards by, restored once per run and handed to every shard as an
@@ -637,25 +674,36 @@ jobs:
     # After the merge, like the other platform jobs: the iOS app (#704) and its Notification Service Extension build for
     # the simulator, unsigned.
     name: iOS
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: macos-15
+    needs: macos-scope
+    if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ${{ needs.macos-scope.outputs.ios == 'true' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.macos-scope.outputs.ios == 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.macos-scope.outputs.ios == 'true'
         with:
           bun-version: 1.4.4
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: needs.macos-scope.outputs.ios == 'true'
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
+        if: needs.macos-scope.outputs.ios == 'true'
       - name: Build the web app and copy it into the iOS project
+        if: needs.macos-scope.outputs.ios == 'true'
         run: bun run --cwd apps/mobile sync:ios
       - name: Simulator build of the app and its extension
+        if: needs.macos-scope.outputs.ios == 'true'
         working-directory: apps/mobile/ios/App
         run: >-
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator
           -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Intended skip
+        if: needs.macos-scope.outputs.ios != 'true'
+        run: |
+          echo "skipped: no desktop/iOS change (iOS)" >> "$GITHUB_STEP_SUMMARY"
 
   desktop:
     # After the merge, not on the pull request: nothing here can hold a pull request before it lands.
@@ -718,46 +766,20 @@ jobs:
     # and pairing-link specs take their Command branch only on a Mac (#609). Like the other platform jobs it runs after
     # the merge, on the push to dev, and never on a pull request.
     name: Desktop (macOS)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: macos-latest
+    needs: macos-scope
+    if: github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ${{ needs.macos-scope.outputs.desktop == 'true' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # A macOS runner bills ten times a Linux one, so the suite only runs when the change can reach the app: the shell
-      # itself, the web client and host binary it packages, and the workspaces under them.
-      - name: Decide whether this change reaches the desktop app
-        id: scope
-        run: |
-          set -u
-          base=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="${{ github.event.pull_request.base.sha }}"
-          elif [ "${{ github.event_name }}" = "merge_group" ]; then
-            base="${{ github.event.merge_group.base_sha }}"
-          else
-            base="${{ github.event.before }}"
-          fi
-          match=true
-          if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ] &&
-            git fetch --no-tags --depth=1 origin "$base" > /dev/null 2>&1; then
-            changed="$(git diff --name-only "$base" HEAD)"
-            printf '%s\n' "$changed"
-            match=false
-            if printf '%s\n' "$changed" |
-              grep -Eq '^(apps/desktop|apps/web|apps/host|packages|patches)/|^(bun\.lock|package\.json|tsconfig\.base\.json|\.github/workflows/ci\.yml)$'; then
-              match=true
-            fi
-          else
-            echo "no readable base commit: running the suite"
-          fi
-          echo "match=$match" >> "$GITHUB_OUTPUT"
+        if: needs.macos-scope.outputs.desktop == 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         with:
           bun-version: 1.4.4
       # bun's install cache and Electron's own downloads; the packed app itself is rebuilt every run.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         with:
           path: |
             ~/.bun/install/cache
@@ -766,7 +788,7 @@ jobs:
           key: macos-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
           restore-keys: macos-${{ runner.arch }}-
       - name: Install herdr-core
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         env:
           HC_SHA256_AARCH64: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
           HC_SHA256_X86_64: 35144041969e870ddb4edcd2fd08fd26dfe5cee7d18e6b48adb276f90a48aa19
@@ -784,15 +806,15 @@ jobs:
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/hc/hc" --version
       - name: Install dependencies
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         run: bun install --frozen-lockfile
       - name: Desktop units
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         run: bun test
       # As the Linux desktop job: the e2e build trusts the e2e release key, and this packaged app is never shipped.
       - name: Package (electron-builder --dir)
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         env:
           DORITERM_E2E_RELEASE_KEYS: "1"
@@ -800,14 +822,14 @@ jobs:
       # The dictation addon (apps/desktop/native, #726) was just built by pack: it is universal and loads without a prompt.
       # The slice check is scripts/universal-addon.ts, whose test runs on every pull request (#1116).
       - name: Dictation addon
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         run: |
           bun scripts/universal-addon.ts dist/native/speech.node
           bun scripts/speech-smoke.ts
       # Installing and packing must not rewrite tracked files (the same check the Linux Desktop job makes).
       - name: The tree is clean after install and pack
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         run: |
           if [ -n "$(git status --porcelain)" ]; then
             git status --porcelain
@@ -817,20 +839,20 @@ jobs:
           fi
       # CI points the specs at electron-builder --dir output so the app that launches is the packaged one, as on Linux.
       - name: Find the packaged app
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         run: |
           app="$(find apps/desktop/dist/release -maxdepth 2 -name Doriterm.app -print -quit)"
           test -n "$app"
           echo "DORIFACE_E2E_EXECUTABLE=$PWD/$app/Contents/MacOS/Doriterm" >> "$GITHUB_ENV"
       - name: Launch the packaged app
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         env:
           CI: "1"
           # Electron's own stdout/stderr, so a launch that never connects says why.
           DEBUG: pw:browser
         run: bun run test:e2e
-      - if: always() && steps.scope.outputs.match == 'true'
+      - if: needs.macos-scope.outputs.desktop == 'true' && (always())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-macos-e2e
@@ -839,6 +861,10 @@ jobs:
             apps/desktop/playwright-report
           if-no-files-found: ignore
           retention-days: 2
+      - name: Intended skip
+        if: needs.macos-scope.outputs.desktop != 'true'
+        run: |
+          echo "skipped: no desktop/iOS change (Desktop (macOS))" >> "$GITHUB_STEP_SUMMARY"
 
   windows-private-state:
     # Host key custody on Windows (#406): ACLs, not POSIX mode bits. Both supported Windows architectures run the
@@ -859,6 +885,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
+          # setup-bun's cache restore on windows-11-arm comes back without bun.exe and the job re-saves the same key, so the arm64 leg opts out
+          no-cache: ${{ matrix.arch == 'arm64' }}
       - run: bun install --frozen-lockfile
       - name: Real-ACL suite (every case must run; a skip fails the job)
         shell: bash

@@ -93,13 +93,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       await settings(page, "Appearance");
       await ringOnTab(page, page.getByLabel("Appearance", { exact: true }).getByRole("button", { name: "System" }));
       await ringOnTab(page, page.getByRole("searchbox", { name: "Search themes" }));
-      await ringOnTab(
-        page,
-        page
-          .getByRole("radiogroup", { name: /themes$/ })
-          .getByRole("radio")
-          .first(),
-      );
+      await ringOnTab(page, page.getByRole("radiogroup", { name: /themes$/ }).getByRole("radio", { checked: true }));
+      await ringOnTab(page, page.getByLabel("Terminal appearance").getByRole("button", { name: "Always dark" }));
       await ringOnTab(page, page.getByRole("button", { name: "Choose file…" }));
     });
 
