@@ -63,8 +63,10 @@ export function AgentCard({
     { text: agent.machine, floor: "machine", shrink: "shrink-3" },
   ].flatMap(({ text, ...part }) => (text === undefined || text === "" ? [] : [{ text, ...part }]));
   const whereLine = useRef<HTMLSpanElement>(null);
-  useRowFloors(whereLine, where.map((part) => part.text).join("\n"));
   const hasMeta = agent.todo !== undefined || agent.ownerless === true || agent.pinned === true || age !== undefined;
+  // The marks and the age share the where line, so a change in what they show refits its floors too.
+  const metaKey = [JSON.stringify(agent.todo ?? null), agent.ownerless === true, agent.pinned === true, age ?? ""];
+  useRowFloors(whereLine, [...where.map((part) => part.text), ...metaKey].join("\n"));
   return (
     <button
       {...props}

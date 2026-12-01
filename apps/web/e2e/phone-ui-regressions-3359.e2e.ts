@@ -191,6 +191,10 @@ for (const theme of ["night", "day"] as const) {
             // The pin and the age share the where line, never the name's (#3363).
             const meta = await laidOutBox(card.locator("time"));
             expect(meta.y, `${label}: age sits below the name`).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 2);
+            expect(
+              Math.abs(meta.y + meta.height / 2 - (whereBox.y + whereBox.height / 2)),
+              `${label}: age shares the where line`,
+            ).toBeLessThanOrEqual(4);
           }),
         );
 

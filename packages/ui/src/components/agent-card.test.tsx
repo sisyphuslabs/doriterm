@@ -73,6 +73,14 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
     expect(classOf(markup, "data-card-said")).toContain("line-clamp-2");
   });
 
+  test("a blocked card outside Needs you keeps its chip beside the name, above what it said and the where row", () => {
+    const markup = renderToStaticMarkup(<AgentCard agent={agent("blocked")} compactBlocked={false} />);
+    const chip = markup.indexOf("Needs you");
+    expect(chip).toBeGreaterThan(markup.indexOf('title="deploy"'));
+    expect(chip).toBeLessThan(markup.indexOf("data-card-said"));
+    expect(chip).toBeLessThan(markup.indexOf("data-card-location"));
+  });
+
   test("with nothing said the space is drawn once on the bottom where row, and an age under a minute reads now", () => {
     const markup = card("idle", { detail: "website", age: "<1m" });
     expect(textOf(markup, "data-card-said")).toBeNull();
