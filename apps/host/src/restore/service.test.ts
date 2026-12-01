@@ -11,7 +11,7 @@ import {
 import { signCard, signReadmit } from "@doriface/mesh";
 import { cardBodyFor } from "@doriface/mesh/join";
 import { readRestoreMessage } from "@doriface/relay-client";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { machine, MeshFixture, noiseOf, signPubOf } from "../testing/mesh-history.ts";
@@ -155,6 +155,48 @@ async function restoreWith(opts: { readonly formatReady: boolean; readonly older
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("a briefly missing or unreadable mesh.json prunes no restore blob", () => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-unreadable-"));
+  try {
+    const holder = machine("studio");
+    const old = machine("phone");
+    const mesh = new MeshFixture(dir, holder);
+    const card = signCard(
+      cardBodyFor(
+        { ...old.identity, noisePub: old.identity.noise.publicKey },
+        { name: old.name, hcId: "", devicePub: noiseOf(old) },
+        { mesh: mesh.meshId, inviter: signPubOf(holder), kind: "client" },
+      ),
+      old.identity.sign.secretKey,
+    );
+    const admit = mesh.next(holder, "admit", { card });
+    mesh.store.sign(holder.identity, (n, prev) => ({ ...admit, n, prev }));
+    const lookup = base64urlEncode(new Uint8Array(32).fill(8));
+    const owner = { signPub: signPubOf(old), devicePub: noiseOf(old) };
+    const blob = { lookup, version: 1, epoch: 1, blob: new Uint8Array(4096) };
+    expect(new RestoreBlobs(dir).put(owner, blob, Date.now())).toBe(true);
+    const service = new RestoreService({
+      identity: holder.identity,
+      stateDir: dir,
+      mesh: mesh.store,
+      sessions: { has: () => false },
+      sync: { changed: () => {}, formatReady: () => READY },
+    });
+    const path = join(dir, "mesh.json");
+    const saved = readFileSync(path);
+    rmSync(path);
+    service.prune();
+    writeFileSync(path, "{");
+    service.prune();
+    writeFileSync(path, saved);
+    expect(new RestoreBlobs(dir).owns(lookup, owner, Date.now())).toBe(true);
+    service.prune();
+    expect(new RestoreBlobs(dir).owns(lookup, owner, Date.now())).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("M12: a mesh with a machine that does not read the readmit format falls back to an invite and publishes nothing", async () => {
   const { reply, records } = await restoreWith({ formatReady: false, olderClient: false });

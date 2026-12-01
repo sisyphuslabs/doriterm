@@ -54,9 +54,9 @@ export class RestoreService {
     this.#blobs = new RestoreBlobs(deps.stateDir);
   }
 
-  #clients(): readonly RestoreClient[] {
+  #clients(index = this.#deps.mesh.authorizeIndex()): readonly RestoreClient[] {
     const now = Date.now();
-    return (this.#deps.mesh.authorizeIndex()?.clients() ?? []).flatMap(({ signPub, devicePub }) =>
+    return (index?.clients() ?? []).flatMap(({ signPub, devicePub }) =>
       devicePub === undefined
         ? []
         : [
@@ -71,8 +71,14 @@ export class RestoreService {
     );
   }
 
+  /**
+   * Drops what belongs to members no longer current. A mesh.json that is missing or unreadable for a moment says
+   * nothing about membership, so it prunes nothing: TTL expiry still applies on every read.
+   */
   prune(): void {
-    const clients = new Map(this.#clients().map((client) => [client.signPub, client.devicePub]));
+    const index = this.#deps.mesh.authorizeIndex();
+    if (index === undefined) return;
+    const clients = new Map(this.#clients(index).map((client) => [client.signPub, client.devicePub]));
     for (const signPub of this.#compatibleClients.keys())
       if (!clients.has(signPub)) this.#compatibleClients.delete(signPub);
     this.#requests.prune(new Set(clients.keys()));
