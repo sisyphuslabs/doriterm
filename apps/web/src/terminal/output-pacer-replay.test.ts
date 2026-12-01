@@ -330,4 +330,13 @@ describe("OutputPacer holding an attach replay (D5)", () => {
     pacer.push(bytes(1));
     expect(holds).toEqual([true, false]);
   });
+
+  test("a first paint whose stream closes before its end mark is drawn as it stands (#3148)", () => {
+    const { holds, pacer } = replaying(300);
+    pacer.push(FIRST_PAINT_START);
+    pacer.push(bytes(64 * KIB));
+    expect(holds).toEqual([true]);
+    pacer.streamClosed();
+    expect(holds).toEqual([true, false]);
+  });
 });

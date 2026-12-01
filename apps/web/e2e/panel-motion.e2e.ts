@@ -4,6 +4,7 @@ import { expect, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { inserted, ready } from "./motion-watch.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { AWAY, layerTaking } from "./push-layers.ts";
 
 // The redesign's second motion pass (#2875): panels and screens that came and went in one frame now move on the #2796
 // tokens, and leave as an inert picture that plays its exit (the mechanism Back uses). The keys panel's ride is in
@@ -99,16 +100,21 @@ test.describe("a touch phone", () => {
     await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
     await ready(page);
     const opening = await inserted(page, "[data-settings-sheet]");
-    const underlay = await inserted(page, "[data-leaving]");
     await page.getByRole("link", { name: "Settings" }).click();
     // Opaque: a push that also faded would show the list through the screen mid-slide.
     expect((await opening()).motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
-    // The workspace hides at once (#879); a still picture of the list lies under the sheet for the push.
-    const list = await underlay();
-    expect(list.firstInBody).toBe(true);
-    expect(list.motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
-    // It dims under the screen by a shade's opacity, which the compositor plays, not by a filter repainted every frame.
-    expect(list.shade).toEqual([{ what: "opacity", duration: MOTION.push.duration }]);
+    // The list itself, not a copy, moves off under the sheet for the push and dims by a shade's opacity, which the
+    // compositor plays (#3090); then the workspace is hidden (#879).
+    const under = await page
+      .locator("[data-workspace] > *")
+      .first()
+      .evaluate((screen) => ({
+        slide: screen.getAnimations().map((motion) => Number(motion.effect?.getComputedTiming().duration ?? 0)),
+        shade: (screen.querySelector(":scope > div[inert]")?.getAnimations() ?? []).map((motion) =>
+          Number(motion.effect?.getComputedTiming().duration ?? 0),
+        ),
+      }));
+    expect(under).toEqual({ slide: [MOTION.push.duration], shade: [MOTION.push.duration] });
     await expect(page.locator("[data-workspace] h1")).toBeHidden();
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
 
@@ -121,13 +127,16 @@ test.describe("a touch phone", () => {
     await expect(page.locator("[data-leaving]")).toHaveCount(0);
   });
 
-  test("Back's picture of the terminal starts as it was drawn, not from its own arrival", async ({ page }) => {
+  test("Back slides the terminal screen off as it was drawn, opaque, not from its own arrival", async ({ page }) => {
     await openPhoneTerminal(page);
-    const closing = await inserted(page, "[data-leaving]");
+    const leaving = await layerTaking(page, "leaving");
     await page.getByRole("button", { name: "Back to agents" }).click();
-    const picture = await closing();
-    expect(picture.opacity).toBe("1");
-    expect(picture.motions).toEqual([{ what: "transform", duration: MOTION.back.duration }]);
+    expect(await leaving()).toEqual({ inert: true, slide: MOTION.back.duration, shade: 0, terminals: 1 });
+    expect(
+      await page
+        .locator('[data-push-layer="leaving"] .motion-push')
+        .evaluate((screen) => getComputedStyle(screen).opacity),
+    ).toBe("1");
   });
 
   test("New tab pushes the terminal screen in opaque, as the Back that leaves it slides it off", async ({ page }) => {
@@ -135,16 +144,18 @@ test.describe("a touch phone", () => {
     await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
     await ready(page);
     const opening = await inserted(page, ".motion-push");
-    const underlay = await inserted(page, "[data-leaving]");
+    const covered = await layerTaking(page, "under");
     await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
     expect((await opening()).motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
-    // The list stays still under the arriving screen for the push, so it never slides over an empty page.
-    const list = await underlay();
-    expect(list.firstInBody).toBe(true);
-    expect(list.motions).toEqual([{ what: "transform", duration: MOTION.push.duration }]);
-    // It dims under the screen by a shade's opacity, which the compositor plays, not by a filter repainted every frame.
-    expect(list.shade).toEqual([{ what: "opacity", duration: MOTION.push.duration }]);
-    await expect(page.locator("[data-leaving]")).toHaveCount(0);
+    // The list itself stays under the arriving screen for the push, so it never slides over an empty page; it dims by
+    // a shade's opacity, which the compositor plays, not by a filter repainted every frame.
+    expect(await covered()).toEqual({
+      inert: true,
+      slide: MOTION.push.duration,
+      shade: MOTION.push.duration,
+      terminals: 0,
+    });
+    await expect(page.locator(AWAY)).toHaveCount(0);
   });
 
   test.describe("under reduced motion", () => {

@@ -59,9 +59,11 @@ export function findOverflows(skip: readonly string[]): Overflow[] {
   const elements = [...document.body.querySelectorAll("*")].filter(
     (el) =>
       !skip.some((selector) => el.closest(selector) !== null) &&
-      // A leaving picture (leave-motion.ts) is an inert copy moving off while its motion plays, then gone: the covered
-      // screen's parallax takes it a third of the way past the leading edge.
+      // A leaving picture (leave-motion.ts) is an inert copy moving off while its motion plays, then gone; so is a phone
+      // screen a push covers or Back takes away (push-stack.tsx): the covered screen's parallax takes it a third of the
+      // way past the leading edge.
       el.closest("[data-leaving]") === null &&
+      el.closest('[data-push-layer]:not([data-push-layer="current"])') === null &&
       el.checkVisibility({ visibilityProperty: true }) &&
       !hidden(el),
   );
