@@ -53,7 +53,7 @@ import { revealWhenReady } from "./window-reveal.ts";
 import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
-import { BrowserViews } from "./browser-views.ts";
+import { BrowserViews, isPanePage } from "./browser-views.ts";
 import { PaneCdpGateway } from "./pane-cdp.ts";
 import { BrowserChannel } from "../shared/browser.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
@@ -406,7 +406,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("web-contents-created", (_event, contents) => {
-    hardenContents(contents, origin, navigate);
+    if (!isPanePage(contents)) hardenContents(contents, origin, navigate);
     const id = contents.id;
     contents.on("input-event", (_input, input) => gestures.note(id, input.type));
     contents.once("destroyed", () => gestures.forget(id));

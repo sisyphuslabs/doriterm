@@ -11,6 +11,12 @@ function lockBrowserSession(): void {
   browsing.setDevicePermissionHandler(() => false);
 }
 
+/**
+ * Whether `contents` is a browser pane's page: those keep to http(s) under their own guard (`hardenPage`), never to the
+ * app origin that every other page is held to (#3221).
+ */
+export const isPanePage = (contents: WebContents): boolean => contents.session === session.fromPartition(PARTITION);
+
 const lock = (event: { preventDefault(): void }, url: string): void => {
   if (browsableUrl(url) === null) event.preventDefault();
 };
