@@ -42,7 +42,8 @@ function macRelease(kernel: string | undefined): string | undefined {
 /** The document for a host on `platform`, or undefined on an OS outside {@link HostOs} (it writes none). */
 export function hostInfoFor(platform: string, facts: HostFacts = {}): HostInfo | undefined {
   if (!isHostOs(platform)) return undefined;
-  const arch = facts.arch === undefined ? undefined : (UNAME_ARCH[facts.arch] ?? facts.arch);
+  const arch =
+    facts.arch === undefined ? undefined : Object.hasOwn(UNAME_ARCH, facts.arch) ? UNAME_ARCH[facts.arch] : facts.arch;
   const release = platform === "darwin" ? macRelease(facts.kernel) : undefined;
   return {
     v: 1,

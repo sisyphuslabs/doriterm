@@ -1,7 +1,7 @@
 import { cn } from "@doriface/ui";
 import type { ReactNode } from "react";
 
-/** hc's state as the mockup draws it: a pill one control-small tall, its word in body text. */
+/** hc's state as the mockup draws it: a 24 px pill, its word in body text. */
 export const CHIP = "h-6 rounded-full px-2.5 text-sm font-medium";
 
 /** One row's five columns; under 36rem of width the detail joins the subline and the chip sits under the name. */

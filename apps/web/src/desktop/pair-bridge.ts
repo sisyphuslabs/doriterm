@@ -36,8 +36,8 @@ export function pairedDeviceOf(value: unknown): DesktopPairedDevice | undefined 
   const id = text(value, "id");
   const pairedAt = text(value, "pairedAt");
   if (name === undefined || id === undefined || pairedAt === undefined) return undefined;
-  const client = text(value, "client");
-  const origin = text(value, "origin");
+  const client = text(value, "client") || undefined;
+  const origin = text(value, "origin") || undefined;
   const online: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "online") : undefined;
   const access = text(value, "access");
   return {

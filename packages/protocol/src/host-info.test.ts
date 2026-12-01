@@ -16,6 +16,7 @@ describe("parseHostInfo", () => {
     });
     // A member that is not a short word is dropped, never shown.
     expect(parseHostInfo({ v: 1, os: "linux", arch: 64, release: "" })).toEqual({ v: 1, os: "linux" });
+    expect(parseHostInfo({ v: 1, os: "linux", release: "x".repeat(33) })).toEqual({ v: 1, os: "linux" });
   });
 
   test.each([
@@ -80,6 +81,8 @@ describe("hostInfoFor", () => {
       release: "15",
     });
     // Linux's kernel release is not the name people know it by, so it writes none.
+    // A name Node does not map is written as it is, never a value read off Object's prototype.
+    expect(hostInfoFor("linux", { arch: "constructor" })).toEqual({ v: 1, os: "linux", arch: "constructor" });
     expect(hostInfoFor("linux", { arch: "x64", kernel: "6.8.0-45-generic" })).toEqual({
       v: 1,
       os: "linux",

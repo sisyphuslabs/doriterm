@@ -29,7 +29,7 @@ function loadOf(view: MachineView | undefined): number | undefined {
 }
 
 /** A line hc reaches through `doriface-host connect` goes over the relay (the mesh's own form, quoted path or not). */
-const RELAY_LINE = /(^|[/'"\s])doriface-host'?\s+connect\b/;
+const RELAY_LINE = /(^|[\\/'"\s])doriface-host(\.exe)?['"]?\s+connect\b/;
 
 export const STATE_LABEL: Readonly<Record<MachineStateName, string>> = {
   connected: "Connected",
@@ -72,6 +72,9 @@ function routeOf(view: MachineView | undefined): string {
   return view.target === "" ? "via relay" : "ssh";
 }
 
+const hcVersionOf = (view: MachineView | undefined): string | undefined =>
+  view === undefined || view.version === "" ? undefined : view.version.startsWith("hc ") ? view.version : `hc ${view.version}`;
+
 /** "Linux · x86_64 · via relay"; an unreachable machine says when it was last seen in place of its route. */
 function sublineOf(
   entry: MachineEntry,
@@ -85,7 +88,9 @@ function sublineOf(
   if (entry.local) return ["This machine", os].filter((part) => part !== undefined).join(" · ");
   const seen =
     state === "unreachable" && typeof view?.since_ms === "number" ? `last seen ${ago(view.since_ms, now)}` : undefined;
-  return [os, arch, seen ?? routeOf(view)].filter((part) => part !== undefined && part !== "").join(" · ");
+  // With no word from its host, the row keeps what hc says: the hc version it last saw there.
+  const version = info === undefined && seen === undefined ? hcVersionOf(view) : undefined;
+  return [os, arch, seen ?? routeOf(view), version].filter((part) => part !== undefined && part !== "").join(" · ");
 }
 
 const DETAIL_BY_STATE: Readonly<Record<Exclude<MachineStateName, "connected">, string>> = {

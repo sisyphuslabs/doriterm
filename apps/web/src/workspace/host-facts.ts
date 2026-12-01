@@ -27,7 +27,6 @@ async function readOne(connection: HcConnection, machine: string | null): Promis
 const storeKey = (core: string): string => `doriface.host-info.${core}`;
 
 const LOCAL = "";
-const keyOf = (machine: string | null): string => machine ?? LOCAL;
 
 function loadKept(core: string): ReadonlyMap<string, HostInfo> {
   let raw: unknown;
@@ -57,9 +56,11 @@ const saveKept = (core: string, kept: ReadonlyMap<string, HostInfo>): void =>
  */
 export function useHostInfos(connection: HcConnection, views: readonly MachineView[]): HostInfoOf {
   const core = connection.hello.core.id;
+  // Kept by each machine's permanent id, so a rename keeps what its host said; looked up by the name hc uses now.
+  const ids = useMemo(() => new Map(views.map((view) => [view.name, view.id])), [views]);
   const connected = views
     .filter((view) => view.state === "connected")
-    .map((view) => view.name)
+    .map((view) => `${view.name}\t${view.id}`)
     .join("\n");
   const [kept, setKept] = useState<{ readonly core: string; readonly infos: ReadonlyMap<string, HostInfo> }>(() => ({
     core,
@@ -67,21 +68,22 @@ export function useHostInfos(connection: HcConnection, views: readonly MachineVi
   }));
   useEffect(() => {
     let live = true;
-    const machines: (string | null)[] = [null, ...(connected === "" ? [] : connected.split("\n"))];
+    const pairs = connected === "" ? [] : connected.split("\n").map((line) => line.split("\t"));
+    const idOf = new Map<string | null, string>([[null, LOCAL], ...pairs.map(([name = "", id = ""]) => [name, id] as const)]);
+    const machines: (string | null)[] = [null, ...pairs.map(([name = ""]) => name)];
     const read = (only: readonly (string | null)[]): void => {
       void (async () => {
         const reads = await Promise.all(
-          only.map(async (machine) => [machine, await readOne(connection, machine)] as const),
+          only.map(async (machine) => [idOf.get(machine) ?? LOCAL, await readOne(connection, machine)] as const),
         );
         if (!live) return;
-        setKept((before) => {
-          const next = new Map(before.core === core ? before.infos : loadKept(core));
-          for (const [machine, info] of reads)
-            if (info === undefined) next.delete(keyOf(machine));
-            else if (info !== "failed") next.set(keyOf(machine), info);
-          saveKept(core, next);
-          return { core, infos: next };
-        });
+        // From what is stored now, so a write another window made since this one loaded is kept.
+        const next = new Map(loadKept(core));
+        for (const [id, info] of reads)
+          if (info === undefined) next.delete(id);
+          else if (info !== "failed") next.set(id, info);
+        saveKept(core, next);
+        setKept({ core, infos: next });
       })();
     };
     read(machines);
@@ -97,6 +99,9 @@ export function useHostInfos(connection: HcConnection, views: readonly MachineVi
   }, [connection, connected, core]);
   return useMemo(() => {
     const infos = kept.core === core ? kept.infos : loadKept(core);
-    return (machine: string | null) => infos.get(keyOf(machine));
-  }, [kept, core]);
+    return (machine: string | null) => {
+      const id = machine === null ? LOCAL : ids.get(machine);
+      return id === undefined ? undefined : infos.get(id);
+    };
+  }, [kept, core, ids]);
 }

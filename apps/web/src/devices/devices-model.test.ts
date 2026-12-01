@@ -2,6 +2,7 @@ import type { HostInfo, MachineView } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import type { MachineEntry } from "../workspace/machines.ts";
 import type { ListedSpace } from "../workspace/model.ts";
+import { pairedDeviceOf } from "../desktop/pair-bridge.ts";
 import { deviceRows, machineCounts, machineRows, machineStateOf, reachableMachines } from "./devices-model.ts";
 
 const NOW = Date.UTC(2026, 10, 30, 12);
@@ -73,7 +74,7 @@ describe("machineRows", () => {
 
   test("a connected machine counts its live terminals and spaces, and Open selects its first space", () => {
     expect(rows[0]).toMatchObject({ detail: "2 terminals · 2 spaces", space: "s1", subline: "This machine" });
-    expect(rows[1]).toMatchObject({ detail: "1 terminal · 1 space", space: "s3", subline: "via command" });
+    expect(rows[1]).toMatchObject({ detail: "1 terminal · 1 space", space: "s3", subline: "via command · hc 0.1.22" });
   });
 
   test("an unreachable machine says when it was last seen, and a machine with no spaces leaves Open to start one", () => {
@@ -110,7 +111,13 @@ test("a machine reads as the mockup draws it: its host's system and architecture
   ]);
 });
 
-test("paired devices show what they run in, when they paired, what they may do and whether they are on now", () => {
+test("a Windows mesh line, quoted with .exe, reads via relay like the others", () => {
+  const windows = '"C:\\Program Files\\Doriterm\\doriface-host.exe" connect --mesh h-box';
+  const [row] = machineRows([entry("win-box", "connected")], [view("win-box", "connected", { target: windows, via: true })], new Map(), NOW);
+  expect(row?.subline).toBe("via relay · hc 0.1.22");
+});
+
+test("paired devices show what they run in, what they may do and whether they are on now; a phone says when it paired, a browser its origin", () => {
   const rows = deviceRows(
     [
       {
@@ -131,6 +138,7 @@ test("paired devices show what they run in, when they paired, what they may do a
         access: "read",
       },
       { id: "c3d4", name: "Tablet", pairedAt: "not a date" },
+      ...[pairedDeviceOf({ id: "g7h8", name: "Pad", pairedAt: new Date(NOW - 24 * HOUR).toISOString(), client: "", origin: "" })].filter((d) => d !== undefined),
     ],
     NOW,
   );
@@ -139,5 +147,7 @@ test("paired devices show what they run in, when they paired, what they may do a
     ["app.doriterm.com · Chrome", "Read only", "idle", true],
     // A host that does not say whether it is on never reads as idle.
     ["c3d4", "", "paired", false],
+    // An empty client or origin from the host is absent, never a blank before the separator.
+    ["g7h8 · paired 1 day ago", "", "paired", false],
   ]);
 });
