@@ -161,6 +161,9 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       }
       if (element.dataset["moving"] !== undefined) continue;
       element.dataset["moving"] = "";
+      // Out of reach while it moves: its cover takes every pointer, and the focus it held leaves it.
+      const focused = element.ownerDocument.activeElement;
+      if (focused instanceof HTMLElement && element.contains(focused)) focused.blur();
       if (layer.role === "under" && move === "push") {
         element.animate([{ transform: "none" }, { transform: `translateX(${-PARALLAX * 100}%)` }], {
           ...MOTION.push,
@@ -211,10 +214,10 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
             data-push-layer={layer.role}
             className="relative col-start-1 row-start-1 min-w-0"
             style={layer.role === "peek" ? { transform: `translateX(${-PARALLAX * 100}%)` } : undefined}
-            inert={layer.role !== "current"}
             aria-hidden={layer.role === "current" ? undefined : true}
           >
             {layer.node}
+            {layer.role === "current" ? null : <div data-layer-cover className="absolute inset-0 z-[2147483647]" />}
           </div>
         ))}
       </div>
