@@ -13,13 +13,21 @@ const WEB_OUT = join(RUN_DIR, `doriface-web-e2e-${E2E_WEB_PORT}-dist`);
  */
 const WINDOW = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 };
 
+/**
+ * WebKit on Linux reads navigator.onLine from GLib's network monitor, which asks NetworkManager when it runs. A host whose
+ * interface NetworkManager does not manage (systemd-networkd brings it up) reports "disconnected", so every page reads
+ * offline and the connection store dials nothing (#636): a joined browser never reconnects after a reload (#3163).
+ * The netlink monitor answers from the kernel's routes instead, and Playwright's offline emulation still overrides it.
+ */
+const WEBKIT_ENV = { ...process.env, GIO_USE_NETWORK_MONITOR: "netlink" };
+
 const e2eProjects = (): { name: string; use: Record<string, unknown> }[] => {
   const chromium = { name: "chromium", use: { ...devices["Desktop Chrome"], ...WINDOW } };
   if ((process.env["E2E_BROWSERS"] ?? "") !== "all") return [chromium];
   return [
     chromium,
     { name: "firefox", use: { ...devices["Desktop Firefox"], ...WINDOW } },
-    { name: "webkit", use: { ...devices["Desktop Safari"], ...WINDOW } },
+    { name: "webkit", use: { ...devices["Desktop Safari"], ...WINDOW, launchOptions: { env: WEBKIT_ENV } } },
   ];
 };
 

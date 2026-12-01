@@ -1,3 +1,4 @@
+import { generateKeyPair } from "@doriface/crypto";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { deviceStore, refusesToClone, type KeyValueStore } from "../storage/idb.ts";
 import { authorityOf, checkedStatic } from "../storage/key-authority.ts";
@@ -23,10 +24,6 @@ export function isStored(value: unknown): value is StoredWebCrypto | StoredRaw {
   return (
     kind === "webcrypto" && privateKey instanceof CryptoKey && Reflect.get(value, "publicKey") instanceof Uint8Array
   );
-}
-
-function isKeyPair(value: CryptoKey | CryptoKeyPair): value is CryptoKeyPair {
-  return "privateKey" in value && "publicKey" in value;
 }
 
 async function importPeer(subtle: SubtleCrypto, peerPublic: Uint8Array): Promise<CryptoKey> {
@@ -60,16 +57,15 @@ function fromRaw(stored: StoredRaw): DeviceKey {
 export async function webCryptoX25519(subtle: SubtleCrypto | null): Promise<boolean> {
   if (subtle === null) return false;
   try {
-    const pair = await subtle.generateKey(ALGORITHM, false, ["deriveBits"]);
-    return isKeyPair(pair);
+    await generateKeyPair(subtle, ALGORITHM, ["deriveBits"]);
+    return true;
   } catch {
     return false;
   }
 }
 
 async function generateWebCrypto(subtle: SubtleCrypto): Promise<StoredWebCrypto> {
-  const pair = await subtle.generateKey(ALGORITHM, false, ["deriveBits"]);
-  if (!isKeyPair(pair)) throw new Error("X25519 generateKey returned no key pair");
+  const pair = await generateKeyPair(subtle, ALGORITHM, ["deriveBits"]);
   const publicKey = new Uint8Array(await subtle.exportKey("raw", pair.publicKey));
   return { kind: "webcrypto", privateKey: pair.privateKey, publicKey };
 }

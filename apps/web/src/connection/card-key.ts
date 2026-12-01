@@ -1,5 +1,5 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { base64urlEncode } from "@doriface/crypto";
+import { base64urlEncode, generateKeyPair } from "@doriface/crypto";
 import { refusesToClone, type KeyValueStore } from "../storage/idb.ts";
 
 export interface CardKey {
@@ -38,7 +38,7 @@ function usable(stored: Stored, subtle: SubtleCrypto | null): CardKey {
 }
 
 async function generate(subtle: SubtleCrypto, secretKey?: Uint8Array): Promise<Stored | undefined> {
-  let pair: CryptoKey | CryptoKeyPair;
+  let pair: CryptoKeyPair;
   try {
     if (secretKey !== undefined) {
       const publicKey = ed25519.getPublicKey(secretKey);
@@ -56,12 +56,11 @@ async function generate(subtle: SubtleCrypto, secretKey?: Uint8Array): Promise<S
       );
       return { kind: "webcrypto", privateKey, publicKey };
     }
-    pair = await subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+    pair = await generateKeyPair(subtle, "Ed25519", ["sign", "verify"]);
   } catch (error) {
     if (error instanceof DOMException && error.name === "NotSupportedError") return undefined;
     throw error;
   }
-  if (!("privateKey" in pair)) throw new Error("Ed25519 generateKey returned no key pair");
   return {
     kind: "webcrypto",
     privateKey: pair.privateKey,
