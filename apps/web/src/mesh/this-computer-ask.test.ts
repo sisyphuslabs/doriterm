@@ -47,6 +47,15 @@ describe("when the desktop app asks its own computer's host to take it in", () =
     expect(joins).toBe(0);
   });
 
+  test("a host in no mesh yet publishes no status: its invite is asked at once, as that is what forms its mesh", async () => {
+    const computer = thisComputer({ [MESH_STATUS_DOC]: null });
+    const { join, confirmed } = joinShowing(computer, (own) => [pendingOf(own)]);
+    await talkOn(computer, join)(NOBODY, await contextOn(new MembershipStore(memoryStore())));
+
+    expect(confirmed).toEqual([true]);
+    expect(computer.approved).toEqual([OWN_NONCE]);
+  });
+
   test("once the host's uplink comes up, the same attempt asks for its invite and joins", async () => {
     const computer = thisComputer({ [MESH_STATUS_DOC]: statusWith("reconnecting") });
     const { join, confirmed } = joinShowing(computer, (own) => [pendingOf(own)]);
