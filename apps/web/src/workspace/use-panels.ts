@@ -11,7 +11,7 @@ import {
   removePane,
   removeTab,
   replaceAt,
-  splitPane,
+  splitEvenly,
 } from "@doriface/protocol/layout";
 import { isJsonObject } from "@doriface/protocol";
 import { useCallback } from "react";
@@ -29,7 +29,11 @@ export interface PanelDeps {
   readonly focused: LayoutPane | null;
 }
 
-/** Where a panel opens: its own tab (the default), or split beside the focused pane of the active tab (design, flow 2). */
+/**
+ * Where a panel opens: its own tab (the default), or beside the focused pane of the active tab (design, flow 2). Beside,
+ * a pane of the same kind in that tab is reused (it shows the new target, or is only selected when it shows it already),
+ * so a file from Files and a Cmd/Ctrl-clicked path in a terminal land in one viewer per kind (#3195).
+ */
 export interface OpenPanelOptions {
   readonly beside?: boolean;
 }
@@ -71,13 +75,21 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
         });
       }
       const kept = active.panes.find(reuse);
+      // Already showing it, as asked (a line to scroll to included): only select it.
+      const shown = Object.entries(props ?? {}).every(
+        ([key, value]) => JSON.stringify(kept?.props?.[key]) === JSON.stringify(value),
+      );
+      if (kept !== undefined && samePanelTarget(kept.props, props) && shown) {
+        show(active.key, kept.id);
+        return Promise.resolve();
+      }
       const paneId = kept?.id ?? freshId("p");
       const block = modBlock(paneId, mod, props);
       const saving = layout.edit((doc) =>
         doc === null
           ? null
           : editTab(doc, active.id, (root) => {
-              if (kept === undefined) return splitPane(root, focused.id, "row", block, freshId("s"));
+              if (kept === undefined) return splitEvenly(root, focused.id, "row", block, freshId("s"));
               const path = pathTo(root, kept.id);
               return path === null ? null : replaceAt(root, path, () => block);
             }),

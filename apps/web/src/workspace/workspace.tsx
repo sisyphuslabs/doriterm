@@ -361,11 +361,16 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   });
   const openFile = useStableCallback(
     (path: string, on: string | null, line?: number) =>
-      void layout.openPanel(VIEWER_MODS[viewerKind(path)], fileName(path), {
-        path,
-        ...(on === null ? {} : { on }),
-        ...(line === undefined ? {} : { scroll: { line } }),
-      }),
+      void layout.openPanel(
+        VIEWER_MODS[viewerKind(path)],
+        fileName(path),
+        {
+          path,
+          ...(on === null ? {} : { on }),
+          ...(line === undefined ? {} : { scroll: { line } }),
+        },
+        { beside: true },
+      ),
   );
   const terminalsLoaded = fed.loaded;
   const terminalsError = fed.loaded ? null : fed.error;
