@@ -2,6 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { HOST_INFO_DOC, type HostInfo, type MachineView, parseHostInfo } from "@doriface/protocol";
 import { createContext, use, useEffect, useMemo, useState } from "react";
 import { rosterFor } from "../roster/roster.ts";
+import { guardedLocalStorage } from "../storage/guarded.ts";
 
 /** What a machine's host wrote about it (null: this machine), or undefined when it wrote nothing or could not be asked. */
 export type HostInfoOf = (machine: string | null) => HostInfo | undefined;
@@ -29,28 +30,24 @@ const LOCAL = "";
 const keyOf = (machine: string | null): string => machine ?? LOCAL;
 
 function loadKept(core: string): ReadonlyMap<string, HostInfo> {
+  let raw: unknown;
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(storeKey(core)) ?? "{}");
-    if (typeof raw !== "object" || raw === null) return new Map();
-    const kept = new Map<string, HostInfo>();
-    for (const [machine, value] of Object.entries(raw)) {
-      const info = parseHostInfo(value);
-      if (info !== undefined) kept.set(machine, info);
-    }
-    return kept;
+    raw = JSON.parse(guardedLocalStorage().getItem(storeKey(core)) ?? "{}");
   } catch {
-    // Storage that is off or holds something unreadable keeps nothing; the next read fills it again.
+    // Something unreadable was stored: keep nothing, and the next read fills it again.
     return new Map();
   }
+  if (typeof raw !== "object" || raw === null) return new Map();
+  const kept = new Map<string, HostInfo>();
+  for (const [machine, value] of Object.entries(raw)) {
+    const info = parseHostInfo(value);
+    if (info !== undefined) kept.set(machine, info);
+  }
+  return kept;
 }
 
-function saveKept(core: string, kept: ReadonlyMap<string, HostInfo>): void {
-  try {
-    localStorage.setItem(storeKey(core), JSON.stringify(Object.fromEntries(kept)));
-  } catch {
-    // A full or blocked storage only loses the memory across reloads; this page still shows what it read.
-  }
-}
+const saveKept = (core: string, kept: ReadonlyMap<string, HostInfo>): void =>
+  guardedLocalStorage().setItem(storeKey(core), JSON.stringify(Object.fromEntries(kept)));
 
 /**
  * Each machine's `doriface-host` document (its OS, architecture and release). A connected machine is read once and again
