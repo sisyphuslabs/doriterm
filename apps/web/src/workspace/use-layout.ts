@@ -142,6 +142,9 @@ export function withoutClaim(place: () => void): void {
   }
 }
 
+/** How many times an edit the link went down under is made again after the reconnect before it is said to have failed. */
+const REPLAY_TRIES = 5;
+
 export function useLayout(
   core: string,
   layouts: readonly MachineLayout[],
@@ -232,7 +235,7 @@ export function useLayout(
   // may be refused, or never settle at all (its write and the re-read after it went with the link), so an edit still in
   // flight when the link went down is made again too. Only an edit refused on a live link, or refused again after the
   // reconnect, is said to have failed.
-  type Pending = { readonly machine: string | null; readonly change: DocEdit; interrupted: boolean };
+  type Pending = { readonly machine: string | null; readonly change: DocEdit; interrupted: boolean; tries: number };
   const afterReconnect = useRef<Pending[]>([]);
   const inFlight = useRef(new Set<Pending>());
   const linkUpNow = useRef(linkUp);
@@ -242,7 +245,7 @@ export function useLayout(
       const layout = layouts.find((each) => each.machine === machine);
       if (layout === undefined) return undefined;
       const edit = (change: DocEdit): Promise<boolean> => {
-        const pending: Pending = { machine, change, interrupted: !linkUpNow.current };
+        const pending: Pending = { machine, change, interrupted: !linkUpNow.current, tries: 0 };
         inFlight.current.add(pending);
         return layout
           .edit(change)
@@ -273,10 +276,15 @@ export function useLayout(
       const layout = layouts.find((each) => each.machine === machine);
       // The reconnect reads the document again first: the edit waits until it is loaded and takes edits.
       if (layout === undefined || !layout.loaded || layout.readOnly !== null) afterReconnect.current.push(pending);
-      else
+      else {
+        pending.tries += 1;
+        // The session can be back a moment before its documents are read anew: an edit refused then is tried again on
+        // the next read, a few times, before it is said to have failed.
         void layout.edit(change).catch((cause: unknown) => {
-          failed(cause instanceof Error ? cause.message : String(cause));
+          if (pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
+          else failed(cause instanceof Error ? cause.message : String(cause));
         });
+      }
     }
   }, [failed, layouts, linkUp]);
 
