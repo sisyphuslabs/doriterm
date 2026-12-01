@@ -13,7 +13,12 @@ type Decision =
 const EMPTY: Decision = { kind: "empty" };
 const WAITING: Decision = { kind: "waiting" };
 const DENIED: Decision = { kind: "denied" };
+/**
+ * Pending requests, least recently offered first. A request its restoring app has not offered again for 30 minutes is
+ * abandoned and expires, and a full table drops the stalest: unanswered attempts never refuse a later restore.
+ */
 const MAX_PENDING = 128;
+const PENDING_TTL_MS = 30 * 60_000;
 /** Denied request ids, oldest first. A denial leaves the pending table, so denials never use up its slots. */
 const MAX_DENIED = 1_024;
 
@@ -24,6 +29,7 @@ interface Pending {
   readonly others: Set<string>;
   approval?: ReadmitApproval;
   oldApproval?: string;
+  seen: number;
 }
 
 const idOf = ({ newSig, oldSig }: ReadmitSubject): string => `${newSig}${oldSig ?? ""}`;
@@ -33,7 +39,7 @@ export class RestoreRequests {
   readonly #pending = new Map<string, Pending>();
   readonly #denied = new Map<string, string>();
 
-  offer(mesh: string, request: ReadmitSubject, clients: readonly RestoreClient[]): Decision {
+  offer(mesh: string, request: ReadmitSubject, clients: readonly RestoreClient[], now = Date.now()): Decision {
     const old = clients.find((client) => client.signPub === request.old);
     if (
       old === undefined ||
@@ -47,14 +53,20 @@ export class RestoreRequests {
       return EMPTY;
     const key = idOf(request);
     if (this.#denied.has(key)) return DENIED;
+    this.#expire(now);
     let entry = this.#pending.get(key);
     if (entry === undefined) {
       const others = clients.filter((client) => client.signPub !== request.old).map((client) => client.signPub);
-      if (this.#pending.size >= MAX_PENDING) return EMPTY;
-      entry = { mesh, request, oldRequired: old.live, others: new Set(others) };
-      this.#pending.set(key, entry);
+      for (const stalest of this.#pending.keys()) {
+        if (this.#pending.size < MAX_PENDING) break;
+        this.#pending.delete(stalest);
+      }
+      entry = { mesh, request, oldRequired: old.live, others: new Set(others), seen: now };
     }
     if (entry.mesh !== mesh) return EMPTY;
+    entry.seen = now;
+    this.#pending.delete(key);
+    this.#pending.set(key, entry);
     if (old.live) entry.oldRequired = true;
     if (entry.oldRequired && entry.oldApproval === undefined) return WAITING;
     // Membership can add a new approver while an admissible request is pending, but may not remove a requirement.
@@ -74,7 +86,8 @@ export class RestoreRequests {
     };
   }
 
-  forClient(signPub: string): readonly ReadmitSubject[] {
+  forClient(signPub: string, now = Date.now()): readonly ReadmitSubject[] {
+    this.#expire(now);
     return [...this.#pending.values()]
       .filter((entry) =>
         entry.oldRequired && entry.oldApproval === undefined
@@ -84,9 +97,16 @@ export class RestoreRequests {
       .map(({ request }) => request);
   }
 
-  answer(mesh: string, request: ReadmitSubject, by: string, approval: ReadmitApproval | null): boolean {
+  answer(
+    mesh: string,
+    request: ReadmitSubject,
+    by: string,
+    approval: ReadmitApproval | null,
+    now = Date.now(),
+  ): boolean {
+    this.#expire(now);
     const entry = this.#pending.get(idOf(request));
-    if (entry === undefined || entry.mesh !== mesh || !this.forClient(by).includes(entry.request)) return false;
+    if (entry === undefined || entry.mesh !== mesh || !this.forClient(by, now).includes(entry.request)) return false;
     if (approval === null) {
       const id = idOf(entry.request);
       this.#pending.delete(id);
@@ -108,6 +128,13 @@ export class RestoreRequests {
       if (!current.has(entry.request.old)) this.#pending.delete(id);
     }
     for (const [id, old] of this.#denied) if (!current.has(old)) this.#denied.delete(id);
+  }
+
+  #expire(now: number): void {
+    for (const [id, entry] of this.#pending) {
+      if (now - entry.seen <= PENDING_TTL_MS) break;
+      this.#pending.delete(id);
+    }
   }
 }
 

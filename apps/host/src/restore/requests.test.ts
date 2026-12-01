@@ -29,6 +29,20 @@ function setup() {
   return { mesh, request, members, proof, old, other, fresh, pub };
 }
 
+/** Another signed attempt to restore the same old client: a fresh nonce, signed by both keys. */
+function requestWith(f: ReturnType<typeof setup>, i: number) {
+  const {
+    oldSig: _old,
+    newSig: _new,
+    ...fields
+  } = { ...f.request, nonce: base64urlEncode(new Uint8Array(16).fill(i)) };
+  return {
+    ...fields,
+    oldSig: signReadmit(f.mesh, fields, f.old.sign.secretKey),
+    newSig: signReadmit(f.mesh, fields, f.fresh.sign.secretKey),
+  };
+}
+
 test("M13: a live old client stays required after going offline; denial is final for this request", async () => {
   const { RestoreRequests } = await import("./requests.ts");
   const f = setup();
@@ -66,23 +80,38 @@ test("denied requests do not use up the pending slots: a new request still promp
   const f = setup();
   const pending = new RestoreRequests();
   const clients = [{ ...f.members.old, live: true }];
-  const requestWith = (i: number) => {
-    const fields = { ...f.request, nonce: base64urlEncode(new Uint8Array(16).fill(i)) };
-    const { oldSig: _old, newSig: _new, ...signed } = fields;
-    return {
-      ...signed,
-      oldSig: signReadmit(f.mesh, signed, f.old.sign.secretKey),
-      newSig: signReadmit(f.mesh, signed, f.fresh.sign.secretKey),
-    };
-  };
   for (let i = 0; i < 128; i += 1) {
-    const request = requestWith(i);
+    const request = requestWith(f, i);
     expect(pending.offer(f.mesh, request, clients)).toEqual({ kind: "waiting" });
     expect(pending.answer(f.mesh, request, f.members.old.signPub, null)).toBe(true);
     expect(pending.offer(f.mesh, request, clients)).toEqual({ kind: "denied" });
   }
-  expect(pending.offer(f.mesh, requestWith(200), clients)).toEqual({ kind: "waiting" });
-  expect(pending.offer(f.mesh, requestWith(0), clients)).toEqual({ kind: "denied" });
+  expect(pending.offer(f.mesh, requestWith(f, 200), clients)).toEqual({ kind: "waiting" });
+  expect(pending.offer(f.mesh, requestWith(f, 0), clients)).toEqual({ kind: "denied" });
+});
+
+test("abandoned pending requests never block a later restore: a full table evicts the stalest, and they expire", async () => {
+  const { RestoreRequests } = await import("./requests.ts");
+  const f = setup();
+  const pending = new RestoreRequests();
+  const clients = [{ ...f.members.old, live: true }];
+  const minute = 60_000;
+  for (let i = 0; i < 128; i += 1)
+    expect(pending.offer(f.mesh, requestWith(f, i), clients, 0)).toEqual({ kind: "waiting" });
+  expect(pending.forClient(f.members.old.signPub, 0)).toHaveLength(128);
+  // 128 attempts nobody answers: a new restore still prompts, and the table does not grow.
+  const later = requestWith(f, 200);
+  expect(pending.offer(f.mesh, later, clients, 1)).toEqual({ kind: "waiting" });
+  const prompts = pending.forClient(f.members.old.signPub, 1);
+  expect(prompts).toHaveLength(128);
+  expect(prompts).toContainEqual(later);
+  expect(prompts).not.toContainEqual(requestWith(f, 0));
+  // Not offered again for 30 minutes, the abandoned ones expire; the one still asking stays.
+  expect(pending.offer(f.mesh, later, clients, 29 * minute)).toEqual({ kind: "waiting" });
+  expect(pending.forClient(f.members.old.signPub, 30 * minute + 1)).toEqual([later]);
+  expect(pending.answer(f.mesh, requestWith(f, 1), f.members.old.signPub, null, 30 * minute + 1)).toBe(false);
+  expect(pending.forClient(f.members.old.signPub, 59 * minute)).toEqual([later]);
+  expect(pending.forClient(f.members.old.signPub, 59 * minute + 1)).toEqual([]);
 });
 
 test("C2: invalid continuity or possession never creates a prompt, with a valid control", async () => {
