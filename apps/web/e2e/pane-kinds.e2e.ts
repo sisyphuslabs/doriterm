@@ -97,8 +97,10 @@ const KINDS: readonly Kind[] = [
 ];
 
 const shells: string[] = [];
+/** Ends the shells a spec started that still run: closing a terminal's pane has already ended its own. */
 test.afterEach(() => {
-  for (const address of shells.splice(0)) hcOn("host", ["kill", address]);
+  const running = hcOn("host", ["ls", "--json"]);
+  for (const address of shells.splice(0)) if (running.includes(`"${address}"`)) hcOn("host", ["kill", address]);
 });
 const shell = (name: string) => (): string => {
   const address = startShell("host", name);
@@ -119,9 +121,19 @@ function seed(tabs: readonly Block[]): void {
 const shown = (page: Page) => page.locator('[role="tabpanel"]:not([hidden])');
 
 /** The pane under test in the tab in view; a terminal subject by its own terminal, as its sibling is one too. */
-function subjectOf(page: Page, kind: Kind, sibling: string): Locator {
+function subjectOf(page: Page, kind: Kind, own: string | null): Locator {
   const frames = shown(page).locator(`section[data-pane-kind="${kind.frame}"]`);
-  return kind.frame === "terminal" ? frames.filter({ hasNot: page.locator(`[data-terminal="${sibling}"]`) }) : frames;
+  return own === null ? frames : frames.filter({ has: page.locator(`[data-terminal="${own}"]`) });
+}
+
+/** The subject's block, and its terminal's address when it is a terminal. */
+function subjectBlock(kind: Kind, pane: string, dir: string): { readonly block: Block; readonly own: string | null } {
+  let own: string | null = null;
+  const block = kind.block(pane, dir, () => {
+    own = shell("kind-subject")();
+    return own;
+  });
+  return { block, own };
 }
 
 const siblingOf = (page: Page, address: string) =>
@@ -138,13 +150,25 @@ const clickBody = (pane: Locator) =>
 async function splitTab(page: Page, kind: Kind): Promise<{ readonly subject: Locator; readonly sibling: Locator }> {
   const { dir } = files();
   const left = shell(`kind-left-${kind.name}`)();
-  seed([tab("tb-two", "Two", [terminal("p-t", left), kind.block("p-x", dir, shell("kind-subject"))])]);
+  const { block, own } = subjectBlock(kind, "p-x", dir);
+  seed([tab("tb-two", "Two", [terminal("p-t", left), block])]);
   await page.goto("/");
-  const subject = subjectOf(page, kind, left);
+  const subject = subjectOf(page, kind, own);
   const heading = subject.locator("header h2");
   if (kind.title === null) await expect(heading).toBeVisible({ timeout: 15_000 });
   else await expect(heading).toHaveText(kind.title, { timeout: 15_000 });
   return { subject, sibling: siblingOf(page, left) };
+}
+
+/** Tabs [terminal] and [subject alone], the terminal's in view; its address and the subject's own terminal, if any. */
+async function twoTabs(page: Page, kind: Kind): Promise<{ readonly left: string; readonly own: string | null }> {
+  const { dir } = files();
+  const left = shell(`kind-one-${kind.name}`)();
+  const { block, own } = subjectBlock(kind, "p-y", dir);
+  seed([tab("tb-one", "One", [terminal("p-t", left)]), tab("tb-alone", "Alone", [block])]);
+  await page.goto("/");
+  await expect(siblingOf(page, left)).toBeVisible({ timeout: 15_000 });
+  return { left, own };
 }
 
 const ONLY_SIBLING = /^tb-two\(p-t(@[\d.]+)?\)$/;
@@ -204,20 +228,8 @@ for (const kind of KINDS) {
     });
 
     test.describe("alone in its tab", () => {
-      async function twoTabs(page: Page): Promise<string> {
-        const { dir } = files();
-        const left = shell(`kind-one-${kind.name}`)();
-        seed([
-          tab("tb-one", "One", [terminal("p-t", left)]),
-          tab("tb-alone", "Alone", [kind.block("p-y", dir, shell("kind-subject"))]),
-        ]);
-        await page.goto("/");
-        await expect(siblingOf(page, left)).toBeVisible({ timeout: 15_000 });
-        return left;
-      }
-
       test("closes from its tab's close button", async ({ page }) => {
-        await twoTabs(page);
+        await twoTabs(page, kind);
         const strip = page.getByRole("tablist", { name: "Tabs" });
         await strip.locator('[data-tab-id="tb-alone"]').click();
         await strip.getByRole("button", { name: /^Close .*Alone/ }).click();
@@ -226,7 +238,7 @@ for (const kind of KINDS) {
       });
 
       test("its tab dragged onto another tab's pane splits it in there", async ({ page }) => {
-        const left = await twoTabs(page);
+        const { left, own } = await twoTabs(page, kind);
         const from = await page.locator('[data-tab-id="tb-alone"]:visible').boundingBox();
         const to = await siblingOf(page, left).boundingBox();
         if (from === null || to === null) throw new Error("missing tab or pane box");
@@ -237,7 +249,7 @@ for (const kind of KINDS) {
         await page.mouse.up();
         await expect.poll(() => savedTab("tb-alone")).toBeNull();
         await expect.poll(() => savedTab("tb-one")).toMatch(/^tb-one\(p-t(@[\d.]+)?,p-y(@[\d.]+)?\)$/);
-        await expect(subjectOf(page, kind, left)).toBeVisible();
+        await expect(subjectOf(page, kind, own)).toBeVisible();
       });
     });
   });
