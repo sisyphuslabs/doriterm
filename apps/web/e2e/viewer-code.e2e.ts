@@ -127,7 +127,11 @@ const contrast = (a: Rgb, b: Rgb): number => {
 /** Pierre's rows use our token colours, every one readable on the card and each hue its own (mockup 01). */
 function expectReadableSyntax(syntax: Syntax): void {
   const { tokens, background } = syntax;
-  for (const colour of Object.values(tokens)) expect(contrast(colour, background)).toBeGreaterThanOrEqual(4.5);
+  for (const [name, colour] of Object.entries(tokens))
+    expect(
+      contrast(colour, background),
+      `${name} ${colour.join(",")} on ${background.join(",")}`,
+    ).toBeGreaterThanOrEqual(4.5);
   const hues = [tokens.keyword, tokens.string, tokens.function, tokens.constant].map((colour) => colour.join(","));
   expect(new Set(hues).size).toBe(4);
   expect(syntax.font).toContain("JetBrains Mono");
