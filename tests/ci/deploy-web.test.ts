@@ -85,11 +85,10 @@ test("no dev run waits behind or cancels another run; a pull request's newer pus
 });
 
 // #929, #1143: probe-web.ts wants this build's index.html byte for byte, so a second staging deploy before the probe
-// ends fails it, or passes it on the other run's build. queue: max keeps every waiting deploy, where a group's single
-// pending slot would let a newer run cancel a pending dev deploy (#868, #884).
-// Before a run reaches the staging queue the run-level group (tested above) still applies: a newer push to one pull
-// request cancels that pull request's own older run, while dev runs wait there in order (#1783, dev-push-queue.test.ts).
-test("every run deploys and probes staging in one queue, where no run cancels a deploy that is waiting in it", () => {
+// ends fails it, or passes it on the other run's build: one group for every run. The newest wins (#3296): one deploy
+// runs, the newest waits and a newer one replaces it, never cancelling the running deploy; on 12-01 a queue that kept
+// every waiting deploy held 7 behind one that waited for a runner.
+test("every run deploys and probes staging in one group, where the newest waiting deploy wins and none running is cancelled", () => {
   const { staging } = workflow.jobs;
   if (staging?.concurrency === undefined) throw new Error("deploy-web.yml's staging job has no concurrency group");
   const { concurrency } = staging;
@@ -97,7 +96,7 @@ test("every run deploys and probes staging in one queue, where no run cancels a 
   const groups = events.map((event) => evaluate(concurrency.group, { contexts: event }));
   expect(new Set(groups).size).toBe(1);
   expect(groups).not.toContain(group(push));
-  expect(concurrency.queue).toBe("max");
+  expect(concurrency.queue).toBeUndefined();
   for (const event of events) {
     expect(evaluate(String(concurrency["cancel-in-progress"] ?? false), { contexts: event })).toBe(false);
   }
@@ -140,7 +139,7 @@ test("the check job waits for CI's Check on the gate's commit, in the run that s
   if (check === undefined) throw new Error("deploy-web.yml lacks a check job");
   expect(check.needs).toBe("gate");
   expect(check.if).toBe("needs.gate.outputs.production == 'true'");
-  const wait = check.steps.find((step) => step.run === "bun .github/scripts/deploy-web-gate.ts check");
+  const wait = check.steps.find((step) => step.run === "bun .github/scripts/deploy-web-check.ts");
   expect(wait?.env?.["HEAD_SHA"]).toBe("${{ needs.gate.outputs.sha }}");
   expect(wait?.env?.["RUN_ID"]).toBe("${{ github.event.workflow_run.id }}");
 });
@@ -150,21 +149,28 @@ test("the deploy jobs check out the commit CI passed, the deciding jobs the work
   // CI run of a commit older than the gate never runs that commit's older gate (#3296).
   const ref = (name: string): unknown =>
     workflow.jobs[name]?.steps.find((step) => step.uses?.startsWith("actions/checkout@"))?.with?.["ref"];
-  for (const name of ["staging", "production"]) {
+  for (const name of ["build", "staging", "production"]) {
     expect({ name, ref: ref(name) }).toEqual({ name, ref: "${{ github.event.workflow_run.head_sha }}" });
   }
   for (const name of ["gate", "check"]) expect({ name, ref: ref(name) }).toEqual({ name, ref: undefined });
   expect(ref("staging-report")).toBe("dev");
-  const build = workflow.jobs["staging"]?.steps.find((step) => step.name === "Build apps/web");
+  const build = workflow.jobs["build"]?.steps.find((step) => step.name === "Build apps/web");
   expect(build?.env?.["DORIFACE_BUILD_COMMIT"]).toBe("${{ needs.gate.outputs.sha }}");
-  expect(workflow.jobs["staging"]?.needs).toBe("gate");
+  expect(workflow.jobs["build"]?.needs).toBe("gate");
+  expect(workflow.jobs["staging"]?.needs).toEqual(["gate", "build"]);
   expect(workflow.jobs["staging"]?.if).toBe("needs.gate.outputs.staging == 'true'");
 });
 
-test("production deploys only from dev, after staging was deployed and probed, from staging's own build", () => {
+// #3296: production waits for its own Check and its own build, never for another commit's staging deploy.
+test("production deploys only from dev, from its own build once its Check passed, never behind staging", () => {
   const { staging, production } = workflow.jobs;
   if (staging === undefined || production === undefined) throw new Error("deploy-web.yml lacks a job");
-  expect(production.needs).toEqual(["gate", "staging", "check"]);
+  expect(production.needs).toEqual(["gate", "check", "build"]);
+  const builds = (toStaging: string, toProduction: string): Value =>
+    evaluate(workflow.jobs["build"]?.if ?? "", {
+      contexts: { needs: { gate: { outputs: { staging: toStaging, production: toProduction } } } },
+    });
+  expect([builds("true", "false"), builds("false", "true"), builds("false", "false")]).toEqual([true, true, false]);
   const deploys = (event: Event, gate: string, passed = "true"): Value =>
     evaluate(production.if ?? "", {
       contexts: { ...event, needs: { gate: { outputs: { production: gate } }, check: { outputs: { passed } } } },
