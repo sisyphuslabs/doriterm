@@ -35,11 +35,24 @@ export class BrowserViews {
   readonly #views = new Map<string, WebContentsView>();
   readonly #window: () => BrowserWindow | undefined;
   readonly #report: (state: BrowserState) => void;
+  readonly #closed: (id: string) => void;
   #locked = false;
 
-  constructor(window: () => BrowserWindow | undefined, report: (state: BrowserState) => void) {
+  /** `closed` runs as a view is destroyed, so whatever was granted on it (#3207) ends with it. */
+  constructor(
+    window: () => BrowserWindow | undefined,
+    report: (state: BrowserState) => void,
+    closed: (id: string) => void = () => {},
+  ) {
     this.#window = window;
     this.#report = report;
+    this.#closed = closed;
+  }
+
+  /** Pane `id`'s page, for the agent gateway; never the app's own page. */
+  contents(id: string): WebContents | undefined {
+    const contents = this.#views.get(id)?.webContents;
+    return contents === undefined || contents.isDestroyed() ? undefined : contents;
   }
 
   show(id: string, url: string, bounds: BrowserBounds): void {
@@ -70,6 +83,7 @@ export class BrowserViews {
     const view = this.#views.get(id);
     if (view === undefined) return;
     this.hide(id);
+    this.#closed(id);
     this.#views.delete(id);
     view.webContents.close();
   }
