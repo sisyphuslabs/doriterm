@@ -270,6 +270,14 @@ test("a smoke check that fails after a deploy rolls that environment back to the
     "https://app.doriterm.com https://doriface.omo.dev",
   );
   expect(rollbackReport(workflow.jobs["staging"])).toBeUndefined();
+  const productionReport = rollbackReport(workflow.jobs["production"]);
+  const reported = (status: "success" | "failure", deployed: string): boolean =>
+    Boolean(
+      evaluate(withStatus(productionReport?.if), { contexts: { steps: { deploy: { outcome: deployed } } }, status }),
+    );
+  expect(reported("failure", "success")).toBe(true);
+  expect(reported("success", "success")).toBe(false);
+  expect(reported("failure", "failure")).toBe(false);
   const probe = workflow.jobs["staging"]?.steps.find(
     (step) => step.name === "Probe staging (staging.app.doriterm.com)",
   );

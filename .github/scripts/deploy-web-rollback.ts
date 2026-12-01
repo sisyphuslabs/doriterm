@@ -102,9 +102,10 @@ async function rolledBack(): Promise<void> {
     rollback.rollbackOutcome === "success" &&
     rollback.previous !== "" &&
     rollback.origins.length > 0 &&
-    (await Promise.all(rollback.origins.map((origin) => awaitLive(realIo, origin, rollback.previous, timing)))).every(
-      Boolean,
-    );
+    // A host whose read throws counts as not restored, so the issue is still opened and says so.
+    (
+      await Promise.allSettled(rollback.origins.map((origin) => awaitLive(realIo, origin, rollback.previous, timing)))
+    ).every((read) => read.status === "fulfilled" && read.value);
   const url = await openIssue(realIo, env("GITHUB_REPOSITORY"), env("GITHUB_TOKEN"), rollbackIssue(rollback, restored));
   console.log(`opened ${url}`);
   if (!restored) {
