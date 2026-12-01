@@ -74,7 +74,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
       className="@container/hub flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-card"
       data-slot="devices-hub"
     >
-      <div className="flex w-full flex-col gap-6 px-4 py-8 @xl/hub:px-8 @4xl/hub:px-10">
+      <div className="flex w-full flex-col gap-6 px-4 py-8 @xl/hub:px-8">
         <header className="flex flex-col gap-4 @xl/hub:flex-row @xl/hub:items-end @xl/hub:justify-between">
           <div className="flex min-w-0 flex-col gap-1">
             {heading ? <h1 className="text-2xl font-semibold text-foreground">Devices</h1> : null}
@@ -82,7 +82,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
               Machines whose terminals this window can show, and phones paired to it.
             </p>
           </div>
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap gap-2">
             <Button onClick={() => machines.openConnect("phone")}>Pair a phone</Button>
             <Button variant="primary" onClick={() => machines.openConnect("computer")}>
               <Plus aria-hidden />

@@ -147,6 +147,42 @@ export const VERSION_2_DEFAULT_KEY_IDS: readonly string[] = [
   "dash",
 ];
 
+/** The first stored model's default (#785), and the same row with Alt after Tab (#789), before Enter joined it (#1554). */
+const FIRST_DEFAULT_KEY_IDS: readonly string[] = [
+  "ctrl",
+  "cmd",
+  "shift",
+  "alt",
+  "tab",
+  "esc",
+  "interrupt",
+  "left",
+  "up",
+  "down",
+  "right",
+  "tilde",
+  "pipe",
+  "slash",
+  "dash",
+];
+const ALT_AFTER_TAB_DEFAULT_KEY_IDS: readonly string[] = [
+  "ctrl",
+  "cmd",
+  "shift",
+  "tab",
+  "alt",
+  "esc",
+  "interrupt",
+  "left",
+  "up",
+  "down",
+  "right",
+  "tilde",
+  "pipe",
+  "slash",
+  "dash",
+];
+
 /** The default before the scrolling strip: a stored row equal to it was never customized, so it takes today's. */
 export const PREVIOUS_DEFAULT_KEY_IDS: readonly string[] = [
   "ctrl",
@@ -165,4 +201,15 @@ export const PREVIOUS_DEFAULT_KEY_IDS: readonly string[] = [
   "pipe",
   "slash",
   "dash",
+];
+
+/**
+ * Every row a release shipped as its default before today's: a stored row equal to one was never customized, whichever
+ * version a bundle saved it under, so it takes today's default (#3312).
+ */
+export const RETIRED_DEFAULT_KEY_ROWS: readonly (readonly string[])[] = [
+  FIRST_DEFAULT_KEY_IDS,
+  ALT_AFTER_TAB_DEFAULT_KEY_IDS,
+  PREVIOUS_DEFAULT_KEY_IDS,
+  VERSION_2_DEFAULT_KEY_IDS,
 ];

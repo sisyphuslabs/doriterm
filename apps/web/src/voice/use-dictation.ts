@@ -6,6 +6,7 @@ import { meshVault } from "../vault/use-mesh-vault.ts";
 import { findRecognizer, type RecognizerClass, type Support, type Unavailable } from "./recognizer.ts";
 import { microphoneCapture } from "./microphone-capture.ts";
 import { sonioxRecognizer } from "./soniox-recognizer.ts";
+import { serverLanguages } from "./server-languages.ts";
 import { recognitionLanguage, recognitionLanguages } from "./voice-settings.ts";
 import { voiceStore } from "./voice-store.ts";
 
@@ -41,8 +42,9 @@ const soniox = sonioxRecognizer({
 });
 
 /**
- * How dictation runs on this page. The macOS desktop app uses the system recognizer on this Mac only, so there is no
- * service to ask about and the stored choice is neither read nor written there (#726).
+ * How dictation runs on this page. The macOS desktop app uses the system recognizer, on this Mac wherever macOS has the
+ * language here (#726); a language it has only on Apple's servers is asked about once per language, with Soniox as the
+ * other answer. The browser engine's stored choice is neither read nor written there.
  */
 function dictationOptions(): DictationOptions {
   const blocked = voiceBlocked(window);
@@ -63,6 +65,11 @@ function dictationOptions(): DictationOptions {
       engine: () => "device",
       remember: () => undefined,
       unavailableReason: desktopDictation()?.unavailableReason ?? "device-mac",
+      server: {
+        allowed: (lang) => serverLanguages.has(lang),
+        allow: (lang) => serverLanguages.allow(lang),
+        soniox: () => voiceStore.update({ engine: "soniox" }),
+      },
     };
   }
   const support: Support = blocked === null ? findRecognizer(window) : { kind: "unavailable", why: blocked };
@@ -74,12 +81,14 @@ function dictationOptions(): DictationOptions {
   };
 }
 
-/** One dictation for one surface (the phone terminal, the desktop's focused pane); it ends when the surface goes. */
+/**
+ * One dictation for one surface (the phone terminal, the desktop's focused pane); it ends when the surface goes. It reads
+ * how to run at each start, so Choose Soniox in the macOS app's question takes effect in the same dictation.
+ */
 export function useDictation(): Voice {
   const [voice] = useState(() => {
-    const options = dictationOptions();
-    const dictation = new Dictation(options);
-    const { support } = options;
+    const dictation = new Dictation(dictationOptions);
+    const { support } = dictationOptions();
     return { dictation, unavailable: support.kind === "unavailable" ? support.why : null };
   });
   const state = useSyncExternalStore(voice.dictation.subscribe, () => voice.dictation.state);

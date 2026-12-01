@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_KEY_IDS, PAD_KEY_ID, PREVIOUS_DEFAULT_KEY_IDS, VERSION_2_DEFAULT_KEY_IDS } from "./catalog.ts";
+import {
+  DEFAULT_KEY_IDS,
+  PAD_KEY_ID,
+  PREVIOUS_DEFAULT_KEY_IDS,
+  RETIRED_DEFAULT_KEY_ROWS,
+  VERSION_2_DEFAULT_KEY_IDS,
+} from "./catalog.ts";
 import {
   addFavorite,
   addPack,
@@ -107,6 +113,17 @@ test("a version-2 bar that differs from the old default in order or by one key s
   expect(reviveSettings({ version: 2, keys: reordered, packs: [] }).keys).toEqual(reordered);
   const trimmed = PREVIOUS_DEFAULT_KEY_IDS.slice(1);
   expect(reviveSettings({ version: 2, keys: trimmed, packs: [] }).keys).toEqual(trimmed);
+});
+
+test("a version-2 bar equal to any default a release shipped takes today's; one key moved keeps it as set (#3312)", () => {
+  for (const row of RETIRED_DEFAULT_KEY_ROWS) {
+    expect(reviveSettings({ version: 2, keys: [...row], packs: [] }).keys).toEqual(DEFAULT_KEY_IDS);
+    const customized = [...row.slice(1), row[0] ?? ""];
+    expect(reviveSettings({ version: 2, keys: customized, packs: [] }).keys).toEqual(customized);
+  }
+  // A row stored as today's version is the person's, even when it matches an old default.
+  const kept = [...(RETIRED_DEFAULT_KEY_ROWS[0] ?? [])];
+  expect(reviveSettings({ version: 3, keys: kept, packs: [] }).keys).toEqual(kept);
 });
 
 test("an unreadable entry is dropped rather than trusted", () => {

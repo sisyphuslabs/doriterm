@@ -1,4 +1,4 @@
-// The Devices map (#3273) in both themes at 1440 and 390, and a recording of live state changes on it:
+// The Devices map (#3273, #3329) in both themes at 1440 and 390, and a recording of live state changes on it:
 // CAPTURE=1 CAPTURE_OUT=<dir> bunx playwright test devices-map-capture --workers=1
 import { type Browser, devices, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
@@ -77,11 +77,11 @@ async function openMap(page: Page, phone: boolean): Promise<void> {
       .locator('[data-slot="sidebar-footer"]')
       .getByRole("button", { name: /^Devices/ })
       .click();
-  const node = page.locator('[data-slot="dmap-node"]').filter({ hasText: MACHINE_NAME });
-  await expect(node).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  const node = page.locator(`[data-slot="dmap-node"][aria-label^="${MACHINE_NAME},"]`);
+  await expect(node).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   await Promise.all(
     EXTRA.map((name) =>
-      expect(page.locator('[data-slot="dmap-node"]').filter({ hasText: name })).toHaveAttribute(
+      expect(page.locator(`[data-slot="dmap-node"][aria-label^="${name},"]`)).toHaveAttribute(
         "data-tone",
         /^(connecting|login|unreachable)$/,
         { timeout: STATE_BOUND_MS * 2 },
@@ -113,7 +113,7 @@ test("devices-map recording: a machine asks for a login, comes back, drops and c
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS * 2);
   const { page, close } = await openPage(browser, { width: "1440", theme: "day" }, join(OUT, "video"));
   const hold = () => page.waitForTimeout(HOLD_MS);
-  const nodeNamed = (name: string) => page.locator('[data-slot="dmap-node"]').filter({ hasText: name });
+  const nodeNamed = (name: string) => page.locator(`[data-slot="dmap-node"][aria-label^="${name},"]`);
   try {
     await openMap(page, false);
     await hold();
@@ -147,11 +147,6 @@ test("devices-map recording: a machine asks for a login, comes back, drops and c
     }
     await expect.poll(machineState, { timeout: STATE_BOUND_MS * 2 }).toBe("connected");
     await expect(node).toHaveAttribute("data-tone", /^(in-use|standby)$/, { timeout: STATE_BOUND_MS });
-    await hold();
-    await page.getByRole("button", { name: "Zoom out" }).click();
-    await hold();
-    await page.getByRole("button", { name: "Fit the map" }).click();
-    await page.getByRole("button", { name: "Zoom in" }).click();
     await hold();
     const choice = page.getByRole("group", { name: "Show devices as" });
     await choice.getByRole("button", { name: "List", exact: true }).click();

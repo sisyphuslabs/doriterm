@@ -1,14 +1,14 @@
 import type { HcConnection } from "@doriface/client";
 import { markAt } from "@doriface/protocol";
 import type { ChangeStatus, ViewerState } from "@doriface/protocol/panels";
-import { Button } from "@doriface/ui";
-import { ChevronLeft } from "lucide-react";
+import { FileImage, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { readMarks } from "../files/read-folder.ts";
 import { relativeTo } from "../files/use-file-tree.ts";
-import { PushedScreen } from "../workspace/pushed-screen.tsx";
+import { PhonePaneFrame } from "../workspace/phone-pane-screen.tsx";
+import { ViewerNamesFile } from "./viewer-header.tsx";
 import type { ViewerPatch } from "./viewer-control.ts";
-import { viewerKind } from "./viewer-kind.ts";
+import { fileName, viewerKind } from "./viewer-kind.ts";
 import { ViewerPane } from "./viewer-pane.tsx";
 
 /** The file's change mark, read once for the screen; undefined outside a work tree or while it is read. */
@@ -53,6 +53,8 @@ export function PhoneViewerScreen(props: PhoneViewerScreenProps) {
   const { connection, root, file, on } = props;
   const path = `${root.replace(/\/+$/, "")}/${file}`;
   const git = useMark(connection, root, file, on);
+  const kind = viewerKind(path);
+  const Icon = kind === "image" ? FileImage : FileText;
   const [patch, setPatch] = useState<ViewerPatch>({});
   const state: ViewerState = {
     path,
@@ -62,25 +64,23 @@ export function PhoneViewerScreen(props: PhoneViewerScreenProps) {
     ...patch,
   };
   return (
-    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-card">
-      <header className="flex shrink-0 items-center px-2 pt-[max(0.5rem,var(--safe-top))]">
-        <Button
-          variant="ghost"
-          aria-label={`Back to ${props.backTo}`}
-          className="min-h-(--control) gap-1 px-2 text-foreground"
-          onClick={props.onBack}
-        >
-          <ChevronLeft aria-hidden />
-          <span className="truncate">{props.backTo}</span>
-        </Button>
-      </header>
-      <ViewerPane
-        connection={connection}
-        kind={viewerKind(path)}
-        path={path}
-        on={on}
-        control={{ state, onChange: (next) => setPatch((before) => ({ ...before, ...next })) }}
-      />
-    </PushedScreen>
+    <PhonePaneFrame
+      kind={kind === "image" ? "image" : "viewer"}
+      title={fileName(path)}
+      icon={<Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+      backTo={props.backTo}
+      arrive={props.arrive}
+      onBack={props.onBack}
+    >
+      <ViewerNamesFile.Provider value={false}>
+        <ViewerPane
+          connection={connection}
+          kind={kind}
+          path={path}
+          on={on}
+          control={{ state, onChange: (next) => setPatch((before) => ({ ...before, ...next })) }}
+        />
+      </ViewerNamesFile.Provider>
+    </PhonePaneFrame>
   );
 }

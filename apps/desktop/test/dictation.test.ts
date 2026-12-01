@@ -1,79 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { DictationHost, type DictationOwner, type Microphone, type SpeechAddon } from "../src/main/dictation.ts";
+import { DictationHost } from "../src/main/dictation.ts";
 import { loadSpeech } from "../src/main/speech.ts";
-import { Channel, isDictationEvent, isDictationLanguage } from "../src/shared/bridge.ts";
-
-class Page implements DictationOwner {
-  readonly sent: unknown[] = [];
-  destroyed = false;
-  readonly id: number;
-  constructor(id: number) {
-    this.id = id;
-  }
-  isDestroyed(): boolean {
-    return this.destroyed;
-  }
-  send(channel: string, value: unknown): void {
-    expect(channel).toBe(Channel.dictationEvent);
-    this.sent.push(value);
-  }
-}
-
-class Addon implements SpeechAddon {
-  speech = "granted";
-  speechAsked = "granted";
-  onDevice = true;
-  next = 1;
-  readonly started: string[] = [];
-  readonly stopped: number[] = [];
-  readonly aborted: number[] = [];
-  readonly listeners = new Map<number, (event: unknown) => void>();
-  ready(): boolean {
-    return true;
-  }
-  speechStatus(): string {
-    return this.speech;
-  }
-  async requestSpeech(): Promise<string> {
-    return this.speechAsked;
-  }
-  supportsOnDevice(): boolean {
-    return this.onDevice;
-  }
-  start(lang: string, onEvent: (event: unknown) => void): number {
-    const session = this.next++;
-    this.started.push(lang);
-    this.listeners.set(session, onEvent);
-    return session;
-  }
-  stop(session: number): void {
-    this.stopped.push(session);
-  }
-  abort(session: number): void {
-    this.aborted.push(session);
-  }
-  fire(session: number, event: Record<string, unknown>): void {
-    this.listeners.get(session)?.({ session, ...event });
-  }
-}
-
-const mic = (status: string, answer = true): Microphone & { asks: number } => {
-  const microphone = {
-    asks: 0,
-    status: () => status,
-    ask: async () => {
-      microphone.asks += 1;
-      return answer;
-    },
-  };
-  return microphone;
-};
-
-const setup = (status = "granted", answer = true, platform: "darwin" | "win32" = "darwin") => {
-  const addon = new Addon();
-  const microphone = mic(status, answer);
-  return { addon, microphone, host: new DictationHost(addon, microphone, platform) };
-};
+import { isDictationEvent, isDictationLanguage } from "../src/shared/bridge.ts";
+import { Addon, mic, Page, setup } from "./dictation-fakes.ts";
 
 describe("dictation permissions, in the system's order", () => {
   test("an undecided microphone is asked through the system; a yes starts the session", async () => {
@@ -109,7 +38,7 @@ describe("dictation permissions, in the system's order", () => {
     const { host, addon } = setup();
     addon.onDevice = false;
     expect(await host.start(new Page(1), "en-US")).toEqual({ refused: "device-mac" });
-    expect(host.available("en-US")).toBe(false);
+    expect(host.reach("en-US")).toBe("server");
     expect(addon.started).toEqual([]);
   });
 
@@ -127,7 +56,7 @@ describe("dictation permissions, in the system's order", () => {
     const bad = ["", "en_US", "en-US; rm", "x".repeat(40), 42, null, "../../etc"];
     const answers = await Promise.all(bad.map((lang) => host.start(new Page(1), lang)));
     expect(answers).toEqual(bad.map(() => ({ refused: "service" })));
-    for (const lang of bad) expect(host.available(lang)).toBe(false);
+    for (const lang of bad) expect(host.reach(lang)).toBe("none");
     expect(addon.started).toEqual([]);
     expect(isDictationLanguage("zh-Hant-TW")).toBe(true);
   });

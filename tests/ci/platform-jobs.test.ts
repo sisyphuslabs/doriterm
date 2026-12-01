@@ -96,7 +96,8 @@ test("Check, Relay e2e and Web e2e still run on every pull request that is ready
   const reporters = { "relay-e2e": "relay-e2e-part", "web-e2e": "web-e2e-shard" };
   for (const [id, part] of Object.entries(reporters)) {
     const job = ci.jobs[id];
-    expect({ id, needs: job?.needs }).toEqual({ id, needs: part });
+    // The reporter also reads the shard plan's "still dev's head" output, to skip a superseded dev run (#3296).
+    expect({ id, needs: job?.needs }).toEqual({ id, needs: [part, "shard-plan"] });
     const afterFailedPart = Boolean(evaluate(job?.if ?? "", { contexts: ready, status: "failure" }));
     expect({ id, afterFailedPart }).toEqual({ id, afterFailedPart: true });
     expect({ part, onlyOnPush: /event_name == 'push'/.test(ci.jobs[part]?.if ?? "") }).toEqual({

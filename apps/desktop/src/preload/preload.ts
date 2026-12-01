@@ -3,6 +3,7 @@ import {
   Channel,
   DICTATION_ARG,
   isDictationEvent,
+  isDictationReach,
   isDictationStartAnswer,
   isDirectForward,
   isDirectForwardRefused,
@@ -35,11 +36,11 @@ const dictation: Pick<
 > = process.argv.includes(DICTATION_ARG)
   ? {
       async dictationAvailable(lang) {
-        const available: unknown = await ipcRenderer.invoke(Channel.dictationAvailable, lang);
-        return available === true;
+        const reach: unknown = await ipcRenderer.invoke(Channel.dictationAvailable, lang);
+        return isDictationReach(reach) ? reach : "none";
       },
-      async dictationStart(lang) {
-        const answer: unknown = await ipcRenderer.invoke(Channel.dictationStart, lang);
+      async dictationStart(lang, server) {
+        const answer: unknown = await ipcRenderer.invoke(Channel.dictationStart, lang, server === true);
         return isDictationStartAnswer(answer) ? answer : { refused: "service" };
       },
       async dictationStop(session) {

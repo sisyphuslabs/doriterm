@@ -5,6 +5,7 @@ import { hasLaunchNotice, hasPendingNotice, useLaunchTapPending } from "../push/
 import { keepsPlace, loadPhonePlace, placeStart, savePhonePlace } from "./phone-place.ts";
 import {
   PHONE_LIST,
+  type PanelPlace,
   type PhoneRoute,
   type PhoneSection,
   phoneHref,
@@ -36,6 +37,10 @@ export interface PhoneNavigation {
   readonly file: string | null;
   /** Whether the space's Changes screen is open over it (design screen 10). */
   readonly changes: boolean;
+  /** The pane that shows no terminal open over the space in view; null when none is. */
+  readonly panel: PanelPlace | null;
+  /** Opens a pane that shows no terminal over the space in view, one entry over it. */
+  readonly showPanel: (tab: string, pane: string) => void;
   /** The space bar's tabs (Terminals, Files, Changes, Devices) for the space in view. */
   readonly showSpaceTab: (tab: SpaceTab) => void;
   /** Opens Files at a folder of the space in view, one entry over the screen it is opened from. */
@@ -237,6 +242,13 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     },
     [back, go, listed],
   );
+  const showPanel = useCallback(
+    (tab: string, pane: string) => {
+      if (listed.space === null || listed.terminal !== null) return;
+      go({ section: listed.section, space: listed.space, terminal: null, sheet: false, panel: { tab, pane } }, false);
+    },
+    [go, listed.section, listed.space, listed.terminal],
+  );
   const showFile = useCallback(
     (file: string) => {
       if (listed.folder === undefined || listed.file !== undefined) return;
@@ -348,6 +360,8 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     folder: narrow ? (listed.folder ?? null) : null,
     file: narrow ? (listed.file ?? null) : null,
     changes: narrow && listed.changes === true,
+    panel: narrow ? (listed.panel ?? null) : null,
+    showPanel,
     showSpaceTab,
     showFolder,
     showFile,

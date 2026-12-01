@@ -55,12 +55,8 @@ for (const { width, scheme } of cases) {
     await expect(pane.getByText("Needs a newer core")).toBeVisible();
     await expect(pane.getByRole("button", { name: "Copy address" })).toBeVisible();
     await expect(pane.getByRole("button", { name: "Open in new tab" })).toHaveCount(0);
-    // The close control is its own target, 8 px clear of the address field.
-    const field = await pane.locator('[data-slot="browser-address"]').boundingBox();
-    const close = await pane.getByRole("button", { name: "Close browser" }).boundingBox();
-    expect(field).not.toBeNull();
-    expect(close).not.toBeNull();
-    if (field !== null && close !== null) expect(Math.round(close.x - (field.x + field.width))).toBe(8);
+    // Alone in its tab the page has no close of its own: the tab closes it, as any pane alone in its tab (#3330).
+    await expect(page.getByRole("button", { name: "Close pane" })).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath(`web-${width}-${scheme === "light" ? "day" : "night"}.png`) });
   });
 }

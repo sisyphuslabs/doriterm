@@ -28,14 +28,40 @@ describe("putting a spinner in step", () => {
     expect(late.startTime).toBe(0);
   });
 
-  // The spinner re-runs this on every render; an animation already on the shared clock is left alone (#1555).
-  test("writes nothing on a re-render with nothing changed", () => {
+  // Mount and animationstart can both reach one animation; one already on the shared clock is left alone (#1555).
+  test("writes nothing when called again with nothing changed", () => {
     const late = fakeAnimation(4_250);
     const element = glyph([late]);
     inStep(element);
     inStep(element);
     inStep(element);
     expect(late.writes).toBe(1);
+  });
+
+  // A written start time makes the page's style stale, so a read after it costs another style pass (#3180).
+  test("reads every element's animations before writing any", () => {
+    const order: string[] = [];
+    const element = (name: string) => {
+      const animation = fakeAnimation(4_250);
+      const watched = {
+        playState: animation.playState,
+        get startTime(): number {
+          return animation.startTime;
+        },
+        set startTime(value: number) {
+          order.push(`write ${name}`);
+          animation.startTime = value;
+        },
+      };
+      return {
+        getAnimations: () => {
+          order.push(`read ${name}`);
+          return [watched];
+        },
+      } as unknown as Element;
+    };
+    inStep(element("a"), null, element("b"));
+    expect(order).toEqual(["read a", "read b", "write a", "write b"]);
   });
 
   // Writing a paused turn's start time would set it going again (the landing's motion toggle pauses spinners, #1179).

@@ -9,7 +9,7 @@ import { PhoneListScreen } from "./phone-list-screen.tsx";
 import { needsYouCount } from "./phone-tab-bar.tsx";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { type SpaceTab, SpaceTabBar } from "./space-tab-bar.tsx";
-import type { PhoneSection } from "./phone-route.ts";
+import type { PanelPlace, PhoneSection } from "./phone-route.ts";
 import { PhoneSpace, PhoneSpaceLoading } from "./phone-space.tsx";
 import { PhoneTerminal } from "./phone-terminal.tsx";
 import { type PhoneScreen, PushStack } from "./push-stack.tsx";
@@ -73,6 +73,11 @@ export interface PhoneShellProps {
   readonly onSpaceTab: (tab: SpaceTab) => void;
   /** Starts a new terminal in a pane under the open one. */
   readonly onSplit: (address: string) => void;
+  /** The pane that shows no terminal open over the space, and its screen; null when none is open. */
+  readonly panel: PanelPlace | null;
+  readonly panelView: ReactNode | null;
+  /** Opens a pane that shows no terminal from the space's tab map, by its tab's key and its id. */
+  readonly onOpenPanel: (tab: string, pane: string) => void;
   /** The file last opened in the space's Files on any device; null when none is recorded. */
   readonly recent: string | null;
 }
@@ -154,6 +159,7 @@ export function PhoneShell(props: PhoneShellProps) {
           arrive={arrive}
           from={section}
           onOpen={onOpen}
+          onOpenPanel={props.onOpenPanel}
           onBack={onSpaceBack}
           onNew={() => onNewInSpace(space.id)}
           onFiles={() => props.onFolder("/")}
@@ -227,13 +233,20 @@ export function PhoneShell(props: PhoneShellProps) {
       ),
     };
   };
+  const panelScreen = (): PhoneScreen | null => {
+    const under = spaceScreen(false);
+    if (under === null || props.panel === null || props.panelView === null) return under;
+    return { key: `panel:${props.panel.tab}:${props.panel.pane}`, pushed, back: under, node: props.panelView };
+  };
   const screen: PhoneScreen =
     terminal === undefined
-      ? props.changes
-        ? (changesScreen() ?? list)
-        : props.folder === null
-          ? (spaceScreen(pushed) ?? list)
-          : (filesScreen() ?? list)
+      ? props.panel !== null
+        ? (panelScreen() ?? list)
+        : props.changes
+          ? (changesScreen() ?? list)
+          : props.folder === null
+            ? (spaceScreen(pushed) ?? list)
+            : (filesScreen() ?? list)
       : {
           // Keyed by session: a switch starts with no latched modifier, no open pad and no open menu. A split tab is
           // keyed by its panes instead, so moving the split focus between them keeps both terminals mounted.

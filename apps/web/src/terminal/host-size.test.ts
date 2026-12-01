@@ -311,3 +311,17 @@ test("the pane in use takes the size back at its reattach: its focus, then the f
   expect(paneFrames(host)).toEqual(["pane focus true", "pane resize 40x20"]);
   expect(host.pty()).toEqual({ cols: 40, rows: 20 });
 });
+
+test("a watching view whose attach went ahead at another size leads the fresh terminal and fits its own box (#3312)", () => {
+  const size = new HostSize(true);
+  const stream = recorder();
+  const view = grid({ cols: 44, rows: 32 });
+  // The view fits its box, but the attach that went was the one sent with the run, at the last size a view had.
+  size.asks(view);
+  const ahead = { cols: 80, rows: 24 };
+  size.attached(stream, view, { asked: ahead, size: ahead, reattach: null });
+  // The core gave this view's attach the pty: the grid keeps its own box and the core hears it, no input needed.
+  expect(view.autoResize).toBe(true);
+  expect({ cols: view.cols, rows: view.rows }).toEqual({ cols: 44, rows: 32 });
+  expect(stream.frames).toEqual(["resize 44x32"]);
+});
