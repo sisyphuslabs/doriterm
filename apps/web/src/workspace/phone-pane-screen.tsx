@@ -1,11 +1,15 @@
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
+import { DEVICES_MOD } from "@doriface/protocol/layout";
+import { PANEL_MODS } from "@doriface/protocol/panels";
 import { Button, IconButton } from "@doriface/ui";
 import { ChevronLeft, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
 import { type PanelActions, paneKindOf } from "./pane-kinds.tsx";
 import type { PaneSends } from "./pane-sends.ts";
-import type { PanelPlace } from "./phone-route.ts";
+import type { ListedSpace, Session } from "./model.ts";
+import type { PanelPlace, PhoneSection } from "./phone-route.ts";
+import { PhoneTabBar } from "./phone-tab-bar.tsx";
 import { holdTyping } from "./pending-typing.ts";
 import type { Layout } from "./use-layout.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
@@ -13,6 +17,7 @@ import { PushedScreen } from "./pushed-screen.tsx";
 /**
  * A pane as a phone screen of its own, whatever it shows: Back to where it was opened from, the kind's icon and title,
  * and its body. `onClose`, where the pane is one of the layout's, takes it out of its tab, as the pane frame's Close does.
+ * `footer` sits under the pane: the lists' tab bar under a list's pane (Devices, Sessions).
  */
 export function PhonePaneFrame(props: {
   readonly kind: string;
@@ -22,6 +27,7 @@ export function PhonePaneFrame(props: {
   readonly arrive: boolean;
   readonly onBack: () => void;
   readonly onClose?: () => void;
+  readonly footer?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
@@ -47,14 +53,18 @@ export function PhonePaneFrame(props: {
         </header>
         {props.children}
       </section>
+      {props.footer}
     </PushedScreen>
   );
 }
 
-/** A pane of the layout that shows no terminal, opened from a space's tab map: its kind's body in the phone frame. */
+/**
+ * A pane that shows no terminal: its kind's body in the phone frame. `place` is its pane in the layout, Close takes it
+ * out; null draws the kind with no pane of the layout behind it (a list's Devices), and Close only goes Back.
+ */
 export function PhonePaneScreen(props: {
   readonly connection: HcConnection;
-  readonly place: PanelPlace;
+  readonly place: PanelPlace | null;
   readonly mod: string;
   readonly props: JsonObject | null;
   readonly actions: PanelActions;
@@ -62,14 +72,15 @@ export function PhonePaneScreen(props: {
   readonly backTo: string;
   readonly arrive: boolean;
   readonly onBack: () => void;
+  readonly footer?: ReactNode;
 }) {
   const { connection, place, mod, actions, sends } = props;
   const kind = paneKindOf(mod, props.props);
   const Icon = kind.icon;
   const ctx = {
     connection,
-    tab: place.tab,
-    pane: place.pane,
+    tab: place?.tab ?? "",
+    pane: place?.pane ?? "",
     mod,
     props: props.props,
     shown: true,
@@ -87,9 +98,10 @@ export function PhonePaneScreen(props: {
       arrive={props.arrive}
       onBack={props.onBack}
       onClose={() => {
-        actions.closePanel(place.tab, place.pane);
+        if (place !== null) actions.closePanel(place.tab, place.pane);
         props.onBack();
       }}
+      footer={props.footer}
     >
       {kind.body(ctx)}
     </PhonePaneFrame>
@@ -122,5 +134,98 @@ export function phonePanelView(view: {
       arrive={view.arrive}
       onBack={view.onBack}
     />
+  );
+}
+
+const SECTION_MODS: Partial<Record<PhoneSection, string>> = { devices: DEVICES_MOD, sessions: PANEL_MODS.sessions };
+
+/**
+ * The lists' Devices or Sessions as the pane it is: the layout's pane of that kind when a tab has one (its Close takes it
+ * out), else the kind drawn with no pane behind it. Null for the lists that are not a pane (Agents, Spaces).
+ */
+export function phoneSectionView(view: {
+  readonly layout: Layout;
+  readonly section: PhoneSection;
+  readonly connection: HcConnection;
+  readonly actions: PanelActions;
+  readonly onBack: () => void;
+  readonly footer: ReactNode;
+}): ReactNode | null {
+  const mod = SECTION_MODS[view.section];
+  if (mod === undefined) return null;
+  const tab = view.layout.tabs.find((each) => each.panes.some((pane) => pane.mod === mod));
+  const pane = tab?.panes.find((each) => each.mod === mod);
+  return (
+    <PhonePaneScreen
+      connection={view.connection}
+      place={tab === undefined || pane === undefined ? null : { tab: tab.key, pane: pane.id }}
+      mod={mod}
+      props={pane?.props ?? null}
+      actions={view.actions}
+      sends={{ typeWhenShown: holdTyping }}
+      backTo="Agents"
+      arrive={false}
+      onBack={view.onBack}
+      footer={view.footer}
+    />
+  );
+}
+
+/**
+ * The phone's panes that show no terminal: the one opened over a space from its tab map, and Devices or Sessions when the
+ * lists' tab bar picks them (each over that bar). Null where none is open.
+ */
+export function usePhonePaneViews(shell: {
+  readonly connection: HcConnection;
+  readonly layout: Layout;
+  readonly panelActions: PanelActions;
+  readonly onOpen: (address: string) => void;
+  readonly terminals: readonly Session[];
+  readonly section: PhoneSection;
+  readonly onSection: (section: PhoneSection) => void;
+  readonly panel: PanelPlace | null;
+  readonly space: ListedSpace | "loading" | null;
+  readonly pushed: boolean;
+  readonly onBack: () => void;
+}): { readonly sectionView: ReactNode | null; readonly panelView: ReactNode | null } {
+  const { connection, layout, section, onSection, space } = shell;
+  const actions = usePhonePanelActions(shell.panelActions, shell.onOpen);
+  const sectionView = phoneSectionView({
+    layout,
+    section,
+    connection,
+    actions,
+    onBack: () => onSection("agents"),
+    footer: <PhoneTabBar section={section} terminals={shell.terminals} onSection={onSection} />,
+  });
+  const panelView = phonePanelView({
+    layout,
+    place: shell.panel,
+    connection,
+    actions,
+    backTo: space === null || space === "loading" ? "" : space.name,
+    arrive: shell.pushed,
+    onBack: shell.onBack,
+  });
+  return { sectionView, panelView };
+}
+
+/**
+ * The layout's panel actions as a phone takes them: a terminal a pane opens shows as the phone's terminal screen, and a
+ * restore opens its terminal there too instead of writing a pane into the layout. The same object for the screen's life.
+ */
+function usePhonePanelActions(actions: PanelActions, show: (address: string) => void): PanelActions {
+  const latest = useRef(show);
+  latest.current = show;
+  return useMemo(
+    () => ({
+      ...actions,
+      show: (address: string) => latest.current(address),
+      showBeside: (address: string) => latest.current(address),
+      spaceOf: () => undefined,
+      placeOf: () => undefined,
+      editLayout: () => Promise.resolve(false),
+    }),
+    [actions],
   );
 }

@@ -32,7 +32,6 @@ import { SpaceRename } from "./space-rename-dialog.tsx";
 import { availableActions } from "./shell-actions.ts";
 import { someoneElseNeedsYou } from "./attention.ts";
 import { PhoneShell } from "./phone-shell.tsx";
-import { phonePanelView } from "./phone-pane-screen.tsx";
 import { usePanelActions } from "./use-pane-actions.ts";
 import { phoneSpaces } from "./phone-space-rows.ts";
 import type { SessionVerb } from "./use-app-actions.ts";
@@ -607,15 +606,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             changes={phone.changes}
                             panel={phone.panel}
                             onOpenPanel={phone.showPanel}
-                            panelView={phonePanelView({
-                              layout,
-                              place: phone.panel,
-                              connection,
-                              actions: panelActions,
-                              backTo: listedSpace?.name ?? "",
-                              arrive: phone.pushed,
-                              onBack: phone.back,
-                            })}
+                            layout={layout}
+                            panelActions={panelActions}
                             onSpaceTab={phone.showSpaceTab}
                             onSplit={splitBelow}
                             changesView={phoneInspectorView({

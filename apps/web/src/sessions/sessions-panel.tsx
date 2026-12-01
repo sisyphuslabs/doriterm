@@ -7,12 +7,13 @@ import { LiveTerminalsContext } from "../workspace/use-shown.ts";
 import { restorable } from "./restorable.ts";
 import { restoreAll } from "./restore-run.ts";
 import { running } from "./running.ts";
-import { PeekDialog } from "./peek-dialog.tsx";
 import { SessionsPane } from "./sessions-pane.tsx";
 
 /** What Sessions needs from the shell it is drawn in: the desktop's panes, or the phone's screens. */
 export interface SessionsHost {
   readonly show: (address: string) => void;
+  /** Opens a running terminal as a pane to look at: beside Sessions on a desktop, its own screen on a phone. */
+  readonly peek: (address: string) => void;
   readonly spaceOf: (address: string) => string | undefined;
   readonly placeOf: (address: string) => string | undefined;
   readonly editLayout: (machine: string | undefined, edit: (doc: JsonObject) => JsonObject | null) => Promise<unknown>;
@@ -37,7 +38,6 @@ export function SessionsPanel({ connection, host, heading = true }: SessionsPane
   );
   const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
   const [failure, setFailure] = useState<string | null>(null);
-  const [peeking, setPeeking] = useState<string | null>(null);
   const rows = restorable(terminals, host.placeOf).filter((row) => !handled.has(row.address));
   const settle = (addresses: readonly string[]): void => setHandled((was) => new Set([...was, ...addresses]));
   const runningNow = running(terminals, host.spaceOf);
@@ -68,18 +68,8 @@ export function SessionsPanel({ connection, host, heading = true }: SessionsPane
         onDismiss={settle}
         running={runningNow}
         onShow={host.show}
-        onPeek={setPeeking}
+        onPeek={host.peek}
         heading={heading}
-      />
-      <PeekDialog
-        connection={connection}
-        address={peeking}
-        title={
-          rows.find((row) => row.address === peeking)?.name ??
-          runningNow.find((row) => row.address === peeking)?.title ??
-          ""
-        }
-        onClose={() => setPeeking(null)}
       />
     </div>
   );

@@ -57,9 +57,10 @@ test("lists what runs now under the restorable ones, each with Show", () => {
   expect(html).toContain("deploy");
   expect(html).toContain("website \u00b7 this machine");
   expect(html).toContain(">Show<");
-  // Peek is a quiet action before Restore and before Show, on both lists.
-  expect(html.match(/>Peek</g)?.length).toBe(2);
-  expect(html.indexOf(">Peek<")).toBeLessThan(html.indexOf(">Restore<"));
+  // Peek opens what runs, before Show; a stopped terminal has nothing running to open, only Restore.
+  expect(html.match(/>Peek</g)?.length).toBe(1);
+  expect(html.indexOf(">Peek<")).toBeGreaterThan(html.indexOf(">Restore<"));
+  expect(html.indexOf(">Peek<")).toBeLessThan(html.indexOf(">Show<"));
 });
 
 test("with nothing to restore it says so instead of drawing an empty list", () => {

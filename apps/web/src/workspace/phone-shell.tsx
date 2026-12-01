@@ -5,7 +5,9 @@ import { folderPath } from "../files/phone-files-place.ts";
 import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
 import { PhoneViewerScreen } from "../viewer/phone-viewer-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
+import type { PanelActions } from "./pane-kinds.tsx";
 import { PhoneListScreen } from "./phone-list-screen.tsx";
+import { usePhonePaneViews } from "./phone-pane-screen.tsx";
 import { needsYouCount } from "./phone-tab-bar.tsx";
 import { PushedScreen } from "./pushed-screen.tsx";
 import { type SpaceTab, SpaceTabBar } from "./space-tab-bar.tsx";
@@ -16,6 +18,7 @@ import { type PhoneScreen, PushStack } from "./push-stack.tsx";
 import type { MachineIds } from "./tab-keys.ts";
 import { usePhoneActions, type SessionVerb } from "./use-app-actions.ts";
 import { useArrivalReady } from "./use-arrival-ready.ts";
+import type { Layout } from "./use-layout.ts";
 import { useMachinesContext } from "./use-machines.ts";
 
 export interface PhoneShellProps {
@@ -73,9 +76,11 @@ export interface PhoneShellProps {
   readonly onSpaceTab: (tab: SpaceTab) => void;
   /** Starts a new terminal in a pane under the open one. */
   readonly onSplit: (address: string) => void;
-  /** The pane that shows no terminal open over the space, and its screen; null when none is open. */
+  /** The pane that shows no terminal open over the space; null when none is open. */
   readonly panel: PanelPlace | null;
-  readonly panelView: ReactNode | null;
+  /** The layout the phone's panes (one opened from a tab map, Devices, Sessions) are drawn from, and their actions. */
+  readonly layout: Layout;
+  readonly panelActions: PanelActions;
   /** Opens a pane that shows no terminal from the space's tab map, by its tab's key and its id. */
   readonly onOpenPanel: (tab: string, pane: string) => void;
   /** The file last opened in the space's Files on any device; null when none is recorded. */
@@ -107,12 +112,13 @@ export function PhoneShell(props: PhoneShellProps) {
   leaveNow.current = onLeave;
   // A screen pushed after the first loaded paint arrives with motion (DESIGN.md 6); the first screen does not.
   useArrivalReady(machines.terminalsLoaded);
+  const { sectionView, panelView } = usePhonePaneViews(props);
 
   const list: PhoneScreen = {
     key: "list",
     pushed: false,
     back: null,
-    node: (
+    node: sectionView ?? (
       <PhoneListScreen
         connection={connection}
         terminals={terminals}
@@ -235,8 +241,8 @@ export function PhoneShell(props: PhoneShellProps) {
   };
   const panelScreen = (): PhoneScreen | null => {
     const under = spaceScreen(false);
-    if (under === null || props.panel === null || props.panelView === null) return under;
-    return { key: `panel:${props.panel.tab}:${props.panel.pane}`, pushed, back: under, node: props.panelView };
+    if (under === null || props.panel === null || panelView === null) return under;
+    return { key: `panel:${props.panel.tab}:${props.panel.pane}`, pushed, back: under, node: panelView };
   };
   const screen: PhoneScreen =
     terminal === undefined

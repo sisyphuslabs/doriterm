@@ -2,6 +2,8 @@ import { docSpaces, type Axis } from "@doriface/protocol/layout";
 import { useRef, useState, type RefObject } from "react";
 import { placeWords } from "../sessions/place-words.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
+import { findTerminal } from "./layout-model.ts";
+import { machineOf } from "./model.ts";
 import type { PanelActions } from "./pane-kinds.tsx";
 import type { PaneActions } from "./pane-slot.tsx";
 import type { Layout, PaneTarget } from "./use-layout.ts";
@@ -21,6 +23,15 @@ function panelActions(latest: RefObject<{ readonly layout: Layout }>): PanelActi
     closePanel: (tab, pane) => void latest.current.layout.closePanel(tab, pane),
     setPanelProps: (tab, pane, panel) => void latest.current.layout.setPanelProps(tab, pane, panel),
     show: (address) => void latest.current.layout.openTerminal(address),
+    showBeside: (address, tab, pane) => {
+      const { layout } = latest.current;
+      const beside = layout.tabs.find((each) => each.key === tab);
+      // Beside the pane only when no tab shows the terminal yet and the pane's document is the terminal's machine's.
+      const own =
+        beside !== undefined && layout.layoutOf(beside.machine) === layout.layoutOf(machineOf(address) ?? null);
+      if (!own || findTerminal(layout.tabs, address) !== null) return void layout.openTerminal(address);
+      layout.split("row", address, { tab, pane });
+    },
     spaceOf: (address) => {
       const { layout } = latest.current;
       const tab = layout.tabs.find((each) => each.panes.some((pane) => pane.address === address));

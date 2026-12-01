@@ -35,6 +35,8 @@ export interface PanelActions {
   readonly setPanelProps: (tab: string, pane: string, props: JsonObject) => void;
   /** Shows a terminal in the layout, its own tab or the one already showing it (Sessions' Show). */
   readonly show: (address: string) => void;
+  /** Shows a terminal in a pane beside this one (Sessions' Peek), or where `show` puts it when it cannot go there. */
+  readonly showBeside: (address: string, tab: string, pane: string) => void;
   /** The name of the space whose tab shows this terminal, as the sidebar lists it; undefined when no tab shows it. */
   readonly spaceOf: (address: string) => string | undefined;
   /** Where a terminal sits in its machine's layout, in words ("was in tab api, left half"); undefined when shown nowhere. */
@@ -173,7 +175,15 @@ const sessions: PaneKind = {
   draws: (mod) => mod === PANEL_MODS.sessions,
   title: () => "Sessions",
   body: (ctx) => (
-    <SessionsPanel connection={ctx.connection} host={{ ...ctx.actions, typeWhenShown: ctx.sends.typeWhenShown }} />
+    <SessionsPanel
+      connection={ctx.connection}
+      host={{
+        ...ctx.actions,
+        peek: (address) => ctx.actions.showBeside(address, ctx.tab, ctx.pane),
+        typeWhenShown: ctx.sends.typeWhenShown,
+      }}
+      heading={!ctx.titled}
+    />
   ),
 };
 
