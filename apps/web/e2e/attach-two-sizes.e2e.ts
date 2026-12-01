@@ -3,7 +3,7 @@
 import type { Browser, Locator, Page } from "@playwright/test";
 import { endAgent, startShell } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
-import { coreSize, gridSize } from "./core-size.ts";
+import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { fakeSoftKeyboard } from "./phone-key-bar.ts";
@@ -173,7 +173,13 @@ test("a phone only watching draws the program at the pty's size, so a desktop-wi
           timeout: 10_000,
         })
         .toBe(true);
-      await expect.poll(() => gridSize(phoneTerminal), { timeout: 10_000 }).toBe(coreSize(address));
+      // The narrowing reaches the pty in steps (a grid of 78 or 80 columns before 81), so the core's size is read afresh on
+      // each poll, as the phone and the desk settle on it together.
+      await expect
+        .poll(async () => [await sizesAgree(address, desktop), await sizesAgree(address, phoneTerminal)], {
+          timeout: 10_000,
+        })
+        .toEqual(["agree", "agree"]);
     });
   } finally {
     endAgent("host", address);
