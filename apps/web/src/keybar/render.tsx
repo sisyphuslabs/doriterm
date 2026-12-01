@@ -1,5 +1,5 @@
 import type { ExtraKey } from "@doriface/ui";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ClipboardPaste, Move } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ClipboardPaste, Move, SquarePen } from "lucide-react";
 import type { BarIcon } from "./catalog.ts";
 import type { BarEntry } from "./entries.ts";
 
@@ -10,6 +10,7 @@ const GLYPHS: Readonly<Record<BarIcon, typeof ArrowLeft>> = {
   down: ArrowDown,
   pad: Move,
   paste: ClipboardPaste,
+  compose: SquarePen,
 };
 
 /** One resolved entry as the bar primitive draws it: an icon label where the key has a glyph, and the modifier flag. */

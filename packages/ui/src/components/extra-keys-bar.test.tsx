@@ -46,6 +46,34 @@ describe("the keys bar without a keys prop", () => {
   });
 });
 
+/** The bar's markup from its pinned group on. */
+const pinned = (markup: string): string => markup.slice(markup.indexOf('aria-label="Actions"'));
+
+describe("the input card's toggle (#3292)", () => {
+  const esc = { id: "esc", label: "esc", name: "Escape" };
+  const compose = { id: "compose", label: "Type", name: "Type in a field" };
+
+  test("a row without it draws none, and the pinned end is the mic and the keyboard's button", () => {
+    const markup = renderToStaticMarkup(
+      <ExtraKeysBar keys={[esc]} onInputBox={() => undefined} mic={<button type="button" aria-label="Dictate" />} />,
+    );
+    expect(markup).not.toContain('aria-label="Type in a field"');
+    expect([...pinned(markup).matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1])).toEqual([
+      "Actions",
+      "Dictate",
+      "Hide keyboard",
+    ]);
+  });
+
+  test("a row with it draws it once, where the row puts it, in the strip", () => {
+    const markup = renderToStaticMarkup(<ExtraKeysBar keys={[compose, esc]} onInputBox={() => undefined} inputBox />);
+    expect(markup.match(/aria-label="Type in a field"/g)).toHaveLength(1);
+    expect(markup.indexOf('aria-label="Type in a field"')).toBeLessThan(markup.indexOf('aria-label="Escape"'));
+    expect(pinned(markup)).not.toContain('aria-label="Type in a field"');
+    expect(markup).toContain('aria-label="Type in a field" aria-pressed="true"');
+  });
+});
+
 /** The pointers whose pointerdown on the keyboard button start a press, as `onPressStart` hears them. */
 function pressStarts(...pointers: readonly { button: number; isPrimary: boolean; pointerId: number }[]) {
   const started: string[] = [];

@@ -252,6 +252,21 @@ export const FULL_ROW = [
   "pipe",
   "slash",
   "dash",
+  "compose",
+] as const;
+
+/** A fresh bar's row (mockup P8) with the input card's toggle placed at its end, for specs about the card (#3292). */
+export const CARD_ROW = [
+  "esc",
+  "ctrl",
+  "tab",
+  "interrupt",
+  "ctrl-d",
+  "arrows",
+  "paste",
+  "pipe",
+  "tilde",
+  "compose",
 ] as const;
 
 /** Stores this device's bar as `keys` before the app next loads, as Settings > Key bar would have saved it. */

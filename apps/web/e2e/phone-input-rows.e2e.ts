@@ -2,7 +2,10 @@ import type { Page } from "@playwright/test";
 import { KEYS_BAR_HEIGHT } from "../src/workspace/phone-keys.tsx";
 import { expect, test } from "./fixtures.ts";
 import { atRest } from "./at-rest.ts";
-import { expectTouchTargets, key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { CARD_ROW, expectTouchTargets, key, keysBar, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
+
+// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
+test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
 
 // With the soft keyboard up the keys bar is one bar (a scrolling strip and a pinned pair), and pressing "Type in a field"
 // opens the Input card (one slim line with the mic and Send inline) above the keys. Return is one of the strip's keys.

@@ -24,7 +24,7 @@ const SCROLLED = [
 ] as const;
 const fixedSlots = (page: Page) => [
   page.getByLabel("Type into the terminal"),
-  key(page, "Type in a field"),
+  page.getByRole("button", { name: /^Dictate into / }),
   key(page, "Hide keyboard"),
 ];
 
@@ -44,7 +44,8 @@ for (const width of [320, 390]) {
       );
       await expect(scroller(page).getByRole("textbox")).toHaveCount(0);
       await expect(scroller(page).getByRole("button", { name: "Hide keyboard", exact: true })).toHaveCount(0);
-      await expect(scroller(page).getByRole("button", { name: "Type in a field", exact: true })).toHaveCount(0);
+      // The card's toggle is a key of the row now (#3292), so it scrolls with the strip.
+      await expect(scroller(page).getByRole("button", { name: "Type in a field", exact: true })).toHaveCount(1);
       await expectTouchTargets(keysBar(page));
 
       const row = scroller(page);
