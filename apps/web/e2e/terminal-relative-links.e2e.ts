@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { getCoreDoc } from "./core-doc.ts";
 import { routeHcSocket } from "./hc-socket.ts";
+import { LAYOUT_DOC } from "./layout-doc.ts";
 import { commandModifier } from "./platform-keys.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -11,7 +13,9 @@ test.use({ serviceWorkers: "block" });
 const DEPLOY = "export const steps = [\n  'build',\n  'third line of deploy',\n  'ship',\n];\n";
 
 /** A repo folder with src/deploy.ts, and a terminal whose working folder the core reports as that folder (#3205). */
-async function terminalInRepo(page: Page): Promise<{ readonly terminal: Locator; readonly mod: string }> {
+async function terminalInRepo(
+  page: Page,
+): Promise<{ readonly terminal: Locator; readonly mod: string; readonly repo: string }> {
   // The e2e core runs on this machine, so a file written here is the terminal's machine's file.
   const repo = mkdtempSync(join(tmpdir(), "relrepo-"));
   mkdirSync(join(repo, "src"));
@@ -27,7 +31,21 @@ async function terminalInRepo(page: Page): Promise<{ readonly terminal: Locator;
     timeout: 15_000,
   });
   const mod = (await commandModifier(page)) === "super" ? "Meta" : "Control";
-  return { terminal, mod };
+  return { terminal, mod, repo };
+}
+
+/** The `scroll` of the saved viewer pane showing `path`, wherever the layout document holds it. */
+function viewerScroll(path: string): unknown {
+  const pending: unknown[] = [getCoreDoc(LAYOUT_DOC)];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (typeof node !== "object" || node === null) continue;
+    const props: unknown = "props" in node ? node.props : undefined;
+    if (typeof props === "object" && props !== null && "path" in props && props.path === path)
+      return "scroll" in props ? props.scroll : null;
+    pending.push(...Object.values(node));
+  }
+  return undefined;
 }
 
 async function cellPoint(terminal: Locator, text: RegExp, col: number): Promise<{ x: number; y: number }> {
@@ -91,8 +109,8 @@ test("a word that names no file is never underlined nor opened (#3205)", async (
   await expect(page.getByRole("region", { name: "nosuchfile.ts viewer" })).toHaveCount(0);
 });
 
-test("path:line opens the file it names (#3205)", async ({ page }) => {
-  const { terminal, mod } = await terminalInRepo(page);
+test("path:line opens the file it names, at that line (#3205)", async ({ page }) => {
+  const { terminal, mod, repo } = await terminalInRepo(page);
   await run(page, "echo 'L src/deploy.ts:3'");
   const at = await cellPoint(terminal, /^L src/, 4);
   await page.keyboard.down(mod);
@@ -108,4 +126,6 @@ test("path:line opens the file it names (#3205)", async ({ page }) => {
   await page.keyboard.up(mod);
   const viewer = page.getByRole("region", { name: "deploy.ts viewer" });
   await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("third line of deploy", { timeout: 15_000 });
+  // The line goes in the viewer's own state (the panel contract's `scroll.line`), where the viewer and agents read it.
+  await expect.poll(() => viewerScroll(join(repo, "src", "deploy.ts")), { timeout: 15_000 }).toEqual({ line: 3 });
 });
