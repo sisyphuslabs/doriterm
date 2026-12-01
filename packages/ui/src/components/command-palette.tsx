@@ -79,7 +79,12 @@ export function CommandPalette({
   const typed = query.trim().toLowerCase();
   const exact = visible.findIndex((command) => command.disabled !== true && command.label.toLowerCase() === typed);
   const firstRunnable =
-    exact >= 0 ? exact : Math.max(visible.findIndex((command) => command.disabled !== true), 0);
+    exact >= 0
+      ? exact
+      : Math.max(
+          visible.findIndex((command) => command.disabled !== true),
+          0,
+        );
   const at = active < 0 ? firstRunnable : Math.min(active, visible.length - 1);
   const current = visible[at];
 
