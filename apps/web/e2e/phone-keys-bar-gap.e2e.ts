@@ -1,0 +1,40 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures.ts";
+import { keysBar, openPhoneTerminal, scrollDocument, showKeyboard } from "./phone-key-bar.ts";
+
+// An iPhone 15 Pro (393 x 852 pt) with its keyboard up, with and without the 44 pt bar iOS draws over it (#3139).
+test.use({ serviceWorkers: "block", hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+
+const WIDTH = 393;
+const HEIGHT = 852;
+const KEYBOARD = 336;
+const SHAPE = { raiseOnFocus: true, innerHeightFollows: true, pan: 0 } as const;
+
+/** The empty page between the terminal's bottom edge and the keys bar's top edge, and the bar's bottom edge. */
+async function edges(page: Page): Promise<{ readonly strip: number; readonly barBottom: number }> {
+  return page.evaluate(() => {
+    const terminal = document.querySelector("[data-terminal]")?.getBoundingClientRect();
+    const bar = document.querySelector('[role="toolbar"][aria-label="Terminal keys"]')?.getBoundingClientRect();
+    if (terminal === undefined || bar === undefined) throw new Error("terminal or keys bar not laid out");
+    return { strip: Math.round(bar.top - terminal.bottom), barBottom: Math.round(bar.bottom) };
+  });
+}
+
+for (const accessory of [0, 44]) {
+  for (const scroll of [0, 39]) {
+    test(`393: keyboard ${KEYBOARD} + ${accessory}, page scrolled ${scroll}: the terminal ends at the keys`, async ({
+      page,
+    }) => {
+      await openPhoneTerminal(page, WIDTH, SHAPE);
+      await page.setViewportSize({ width: WIDTH, height: HEIGHT });
+      await showKeyboard(page, KEYBOARD + accessory);
+      if (scroll > 0) await scrollDocument(page, scroll);
+      await expect(keysBar(page)).toBeVisible();
+      // The bar rests on the keyboard and the terminal reaches down to it, with no strip of page between them.
+      await expect.poll(async () => (await edges(page)).strip).toBe(0);
+      // In page coordinates: the installed app's scroll lifts the page, so the keyboard's top sits that much lower in it.
+      const keyboardTop = HEIGHT - KEYBOARD - accessory + scroll;
+      expect(Math.abs((await edges(page)).barBottom - keyboardTop)).toBeLessThanOrEqual(1);
+    });
+  }
+}
