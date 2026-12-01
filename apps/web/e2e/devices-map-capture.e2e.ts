@@ -1,4 +1,4 @@
-// The Devices map (#3273) in both themes at 1440 and 390, and a recording of live state changes on it:
+// The Devices map (#3273, #3329) in both themes at 1440 and 390, and a recording of live state changes on it:
 // CAPTURE=1 CAPTURE_OUT=<dir> bunx playwright test devices-map-capture --workers=1
 import { type Browser, devices, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
@@ -147,11 +147,6 @@ test("devices-map recording: a machine asks for a login, comes back, drops and c
     }
     await expect.poll(machineState, { timeout: STATE_BOUND_MS * 2 }).toBe("connected");
     await expect(node).toHaveAttribute("data-tone", /^(in-use|standby)$/, { timeout: STATE_BOUND_MS });
-    await hold();
-    await page.getByRole("button", { name: "Zoom out" }).click();
-    await hold();
-    await page.getByRole("button", { name: "Fit the map" }).click();
-    await page.getByRole("button", { name: "Zoom in" }).click();
     await hold();
     const choice = page.getByRole("group", { name: "Show devices as" });
     await choice.getByRole("button", { name: "List", exact: true }).click();
