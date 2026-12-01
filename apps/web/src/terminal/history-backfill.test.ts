@@ -32,9 +32,9 @@ describe("missedLines", () => {
 });
 
 describe("backfillOf", () => {
-  test("a place not found in a whole history means it was cleared: everything the core has is added", () => {
+  test("a place the core no longer holds is a gap, with what it still has added", () => {
     expect(backfillOf(["old"], { lines: ["new-1", "new-2"], whole: true })).toEqual({
-      kind: "recovered",
+      kind: "gap",
       lines: ["new-1", "new-2"],
     });
   });
@@ -79,6 +79,13 @@ describe("catchUp", () => {
     const found = await catchUp(reads as never, "t1", numbered("l", 1, 2_000));
     expect(found).toEqual({ kind: "recovered", lines: numbered("l", 2_001, 3_000) });
     expect(reads.asked.filter((lines) => lines > 0)).toEqual([READ_STEPS[0], READ_STEPS[1]]);
+  });
+
+  test("stops at a read the core could not fill: nothing older is there to find", async () => {
+    const reads = core(numbered("l", 200, 300), ["$"]);
+    const found = await catchUp(reads as never, "t1", numbered("l", 1, 100));
+    expect(found.kind).toBe("gap");
+    expect(reads.asked.filter((lines) => lines > 0)).toEqual([READ_STEPS[0]]);
   });
 
   test("is a gap when the place lies beyond the largest read", async () => {

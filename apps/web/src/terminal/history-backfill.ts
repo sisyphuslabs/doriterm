@@ -23,7 +23,7 @@ export type Backfill =
   | { readonly kind: "recovered"; readonly lines: readonly string[] }
   | { readonly kind: "gap"; readonly lines: readonly string[] };
 
-/** The core's history above its screen, as joined lines; `whole`: it holds no history older than these. */
+/** The core's history above its screen, as joined lines; `whole`: hc holds no history older than these (it dropped it, or never had it). */
 export interface CoreHistory {
   readonly lines: readonly string[];
   readonly whole: boolean;
@@ -90,10 +90,9 @@ export function missedLines(view: readonly string[], core: readonly string[]): s
 export function backfillOf(view: readonly string[], core: CoreHistory): Backfill {
   const missed = missedLines(view, core.lines);
   if (missed !== null) return missed.length === 0 ? { kind: "none" } : { kind: "recovered", lines: missed };
-  // The view's place is not in the core's history. When that history is whole, it was cleared since (`clear`): all of it
-  // is new, and none is missing. When it was cut at the rows asked for, the view's place lies beyond: what lies between
-  // is missing.
-  if (core.whole) return core.lines.length === 0 ? { kind: "none" } : { kind: "recovered", lines: core.lines };
+  // The view's place is not in what the core holds: either the core dropped its oldest history to stay within its bound
+  // (hc keeps a few thousand rows) or the read was cut at the rows asked for. What lies between may be missing, and it
+  // is said. A `clear` while away reads the same way; nothing tells it apart, so it is said too rather than risk silence.
   return { kind: "gap", lines: core.lines };
 }
 
@@ -164,6 +163,7 @@ export async function catchUp(
   if (core === "full-screen") return { kind: "none" };
   if (core === "moving") return UNKNOWN;
   const found = backfillOf(view, core);
-  if (found.kind !== "gap" || larger.length === 0) return found;
+  // A whole history (hc holds no more than this read gave) has nothing further back for a larger read to find.
+  if (found.kind !== "gap" || larger.length === 0 || core.whole) return found;
   return catchUp(connection, address, view, larger);
 }
