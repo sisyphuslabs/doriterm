@@ -33,8 +33,9 @@ export interface MapNodeProps {
   readonly node: OrbitNode;
   readonly icon: ReactNode;
   readonly name: string;
-  /** Its state word and detail, read to screen readers and searched by tests; shown only when it needs attention. */
+  /** Its state word and detail, read to screen readers in its accessible name. */
   readonly line: string;
+  /** Its state word, drawn under its name only when it needs attention. */
   readonly word: string;
   readonly tone: LinkTone;
   readonly terminals: number;
@@ -83,9 +84,7 @@ export function MapNode({
       </span>
       <ToneGlyph tone={tone} />
       {terminals > 0 ? (
-        <span aria-hidden className="dmap-count">
-          {terminals > 99 ? "99+" : terminals}
-        </span>
+        <span aria-hidden className="dmap-count" data-count={terminals > 99 ? "99+" : String(terminals)} />
       ) : null}
       <span
         className={cn("dmap-label", !named && "sr-only")}
@@ -98,7 +97,6 @@ export function MapNode({
             {word}
           </span>
         ) : null}
-        <span className="sr-only">{line}</span>
       </span>
     </button>
   );
@@ -136,7 +134,6 @@ export function HubNode({
       </span>
       <span className="dmap-label dmap-hub-label" data-anchor="middle">
         <span className="dmap-name">This device</span>
-        <span className="sr-only">{line}</span>
       </span>
     </button>
   );

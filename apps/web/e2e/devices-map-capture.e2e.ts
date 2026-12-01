@@ -78,7 +78,7 @@ async function openMap(page: Page, phone: boolean): Promise<void> {
       .getByRole("button", { name: /^Devices/ })
       .click();
   const node = page.locator('[data-slot="dmap-node"]').filter({ hasText: MACHINE_NAME });
-  await expect(node).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(node).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   await Promise.all(
     EXTRA.map((name) =>
       expect(page.locator('[data-slot="dmap-node"]').filter({ hasText: name })).toHaveAttribute(

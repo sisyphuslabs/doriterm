@@ -460,6 +460,9 @@
   fill: var(--status-idle);
   stroke: var(--status-idle);
 }
+.dmap-count::before {
+  content: attr(data-count);
+}
 .dmap-count {
   position: absolute;
   top: -5px;
@@ -510,6 +513,9 @@
   color: var(--foreground);
 }
 .dmap-word {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11px;
   color: var(--muted-foreground);
 }

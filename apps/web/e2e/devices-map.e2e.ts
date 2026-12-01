@@ -39,8 +39,8 @@ test("the map draws this device, every machine hc lists, and a link to each (#32
   await page.setViewportSize({ width: 1440, height: 900 });
   await openHub(page);
   await expect(nodeOf(page, "This device")).toBeVisible();
-  await expect(nodeOf(page, "studio")).toContainText("Connected");
-  await expect(nodeOf(page, MACHINE_NAME)).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(nodeOf(page, "studio")).toHaveAttribute("aria-label", /Connected/);
+  await expect(nodeOf(page, MACHINE_NAME)).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   const nodes = mapOf(page).locator('[data-slot="dmap-node"]:not(.dmap-self)');
   await expect(mapOf(page).locator("path.dmap-link")).toHaveCount(await nodes.count());
   await expect(await linkOf(page, MACHINE_NAME)).toHaveAttribute("data-tone", /^(in-use|standby)$/);
@@ -60,7 +60,7 @@ test("a machine asking for a login restyles its link and node in place, plays th
   await page.setViewportSize({ width: 1440, height: 900 });
   await openHub(page);
   const node = nodeOf(page, MACHINE_NAME);
-  await expect(node).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(node).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   const box = await node.boundingBox();
   try {
     switchTo("login");
@@ -88,7 +88,7 @@ test("at 390 px the orbit fits the phone's width and a tapped node opens its she
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Devices" }).click();
   await expect(mapOf(page)).toHaveAttribute("data-mode", "compact");
   const node = nodeOf(page, MACHINE_NAME);
-  await expect(node).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(node).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   const map = await mapOf(page).boundingBox();
   const disc = await node.boundingBox();
   expect(disc && map && disc.x).toBeGreaterThanOrEqual(map?.x ?? 0);
@@ -117,7 +117,7 @@ test("under reduced motion the map runs no animation and no link moves", async (
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openHub(page);
-  await expect(nodeOf(page, MACHINE_NAME)).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(nodeOf(page, MACHINE_NAME)).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   await expect(mapOf(page).locator("[data-moving]")).toHaveCount(0);
   const running = await mapOf(page).evaluate(
     (map) => map.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running").length,
