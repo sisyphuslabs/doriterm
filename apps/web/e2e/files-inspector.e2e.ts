@@ -139,15 +139,28 @@ test("an open Files tree follows folders another client expands and collapses (d
   await expect(deploy).toHaveCount(0);
 });
 
-/** The `doriterm.ui` document with every saved Files tree's filter set (or cleared with ""), as dt.files.filter writes it. */
-const withFilter = (doc: unknown, filter: string): unknown => {
+/** The saved Files state of the space listing `folder`, as another client reads it from `doriterm.ui`. */
+const filesOf = (doc: unknown, folder: string): Record<string, unknown> | undefined => {
+  const spaces = typeof doc === "object" && doc !== null && "inspector" in doc ? doc.inspector : undefined;
+  if (typeof spaces !== "object" || spaces === null) return undefined;
+  for (const state of Object.values(spaces)) {
+    const files: unknown = typeof state === "object" && state !== null && "files" in state ? state.files : undefined;
+    if (typeof files === "object" && files !== null && "folder" in files && files.folder === folder)
+      return { ...files };
+  }
+  return undefined;
+};
+
+/** The `doriterm.ui` document with the filter of the space listing `folder` set (or cleared with ""), as dt.files.filter writes it. */
+const withFilter = (doc: unknown, folder: string, filter: string): unknown => {
   if (typeof doc !== "object" || doc === null || !("inspector" in doc)) throw new Error("no inspector state saved");
   const spaces = doc.inspector;
   if (typeof spaces !== "object" || spaces === null) throw new Error("no inspector state saved");
   const next = Object.fromEntries(
     Object.entries(spaces).map(([space, state]) => {
       const files: unknown = typeof state === "object" && state !== null && "files" in state ? state.files : undefined;
-      if (typeof files !== "object" || files === null) return [space, state];
+      if (typeof files !== "object" || files === null || !("folder" in files) || files.folder !== folder)
+        return [space, state];
       const { filter: _, ...rest } = { filter: undefined, ...files };
       return [space, { ...state, files: filter === "" ? rest : { ...rest, filter } }];
     }),
@@ -167,11 +180,11 @@ test("the Files filter shows matching files; a filter another client writes fill
   await field.fill("deploy");
   await expect(tree.getByRole("treeitem", { name: "README.md" })).toHaveCount(0);
   await expect(tree.getByRole("treeitem", { name: "deploy.ts, modified" })).toBeVisible();
-  await expect.poll(() => JSON.stringify(getCoreDoc("doriterm.ui"))).toContain('"filter":"deploy"');
+  await expect.poll(() => filesOf(getCoreDoc("doriterm.ui"), dir)?.["filter"]).toBe("deploy");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: info.outputPath("files-filter-1440-night.png") });
 
-  updateCoreDoc("doriterm.ui", (doc) => withFilter(doc, "readme"));
+  updateCoreDoc("doriterm.ui", (doc) => withFilter(doc, dir, "readme"));
   await expect(field).toHaveValue("readme", { timeout: 15_000 });
   await expect(tree.getByRole("treeitem", { name: "README.md" })).toBeVisible();
   await expect(tree.getByRole("treeitem", { name: "deploy.ts, modified" })).toHaveCount(0);
@@ -179,5 +192,6 @@ test("the Files filter shows matching files; a filter another client writes fill
   await field.press("Escape");
   await expect(field).toHaveValue("");
   await expect(tree.getByRole("treeitem", { name: "deploy.ts, modified" })).toBeVisible();
-  await expect.poll(() => JSON.stringify(getCoreDoc("doriterm.ui"))).not.toContain('"filter"');
+  await expect.poll(() => filesOf(getCoreDoc("doriterm.ui"), dir)).toBeDefined();
+  await expect.poll(() => filesOf(getCoreDoc("doriterm.ui"), dir)?.["filter"]).toBeUndefined();
 });
