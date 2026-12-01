@@ -12,13 +12,22 @@ import { useOnline } from "../pwa/use-online.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { ConnectingState } from "./connecting-state.tsx";
 import { useBootSettled } from "../connection/boot-state.ts";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { restoreMembership } from "../mesh/membership-lifecycle.ts";
 import { useBrowserMembership, useMembershipFailure } from "../mesh/membership-state.ts";
 import { RemovedMembership } from "../settings/membership-device.tsx";
 import { JoinRequestCard } from "../mesh/join-request-card.tsx";
+import type { Workspace as WorkspaceView } from "../workspace/workspace.tsx";
 
-const Workspace = lazy(() => import("../workspace/workspace.tsx").then((module) => ({ default: module.Workspace })));
+let workspaceModule: Promise<{ readonly default: typeof WorkspaceView }> | null = null;
+/**
+ * The workspace's code, fetched once. A device with a host to reach starts fetching it while it connects, not after:
+ * the list's first requests are sent from it, so fetched only once the link opened it added its whole download and
+ * evaluation to every load (about 300 ms on an M-series Mac, more on a phone) (#3180).
+ */
+const loadWorkspace = (): Promise<{ readonly default: typeof WorkspaceView }> =>
+  (workspaceModule ??= import("../workspace/workspace.tsx").then((module) => ({ default: module.Workspace })));
+const Workspace = lazy(loadWorkspace);
 
 /** This computer's host did not start at launch: why, with Retry to start it again and Settings to choose another. */
 function HostStartFailed({ failure }: { readonly failure: HostStartFailure }) {
@@ -46,6 +55,11 @@ export function WorkspaceRoute() {
   const online = useOnline();
   const mesh = useBrowserMembership();
   const membershipFailure = useMembershipFailure();
+  const reaching = booted && state.phase !== "unconfigured" && state.phase !== "host-failed";
+  useEffect(() => {
+    // A failed fetch is not lost: the same promise is what `Workspace` renders from, and it shows there.
+    if (reaching) loadWorkspace().catch(() => undefined);
+  }, [reaching]);
   // Until start-up has read what this device is joined to, `unconfigured` means not loaded yet: neither the workspace
   // nor Join a mesh is known to be right, so neither is drawn (#3022).
   if (!booted) return <QuietBusy label="Starting Doriterm" text="Starting Doriterm…" className="h-dvh bg-background" />;
