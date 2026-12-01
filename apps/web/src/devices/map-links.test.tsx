@@ -21,7 +21,7 @@ const state = (tone: LinkTone, moving: boolean): LinkState => ({
   terminals: 2,
 });
 
-const draw = (relay: LinkState, ssh: LinkState, reduced: boolean) =>
+const draw = (relay: LinkState, ssh: LinkState) =>
   renderToStaticMarkup(
     <MapLinks
       layout={layout}
@@ -31,33 +31,26 @@ const draw = (relay: LinkState, ssh: LinkState, reduced: boolean) =>
           ["ssh", ssh],
         ])
       }
-      reduced={reduced}
     />,
   );
 
 const count = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 0;
 
-test("a relay link crosses the shell at a lock gate and its packet is sealed there; a direct link tunnels under it", () => {
-  const html = draw(state("in-use", true), state("in-use", true), false);
-  expect(count(html, /class="dmap-gate"/g)).toBe(1);
-  expect(count(html, /class="dmap-tunnel"/g)).toBe(1);
-  // Both links carry a packet; only the relay's turns into a capsule, at its gate.
-  expect(count(html, /<animateMotion/g)).toBe(2);
-  expect(count(html, /class="dmap-capsule"/g)).toBe(1);
-  expect(count(html, /class="dmap-gate-flash"/g)).toBe(1);
-  expect(html).toContain("ENCRYPTED RELAY");
+test("a link through the relay carries a lock mark; a direct link carries none and is drawn as direct", () => {
+  const html = draw(state("in-use", true), state("in-use", true));
+  expect(count(html, /class="dmap-lock"/g)).toBe(1);
+  expect(html).toContain('data-path="direct"');
 });
 
-test("under reduced motion nothing moves and the relay's sealed state is drawn still", () => {
-  const html = draw(state("in-use", false), state("in-use", false), true);
-  expect(count(html, /<animate/g)).toBe(0);
-  expect(count(html, /data-moving/g)).toBe(0);
-  expect(count(html, /class="dmap-parked"/g)).toBe(1);
-  expect(count(html, /class="dmap-gate"/g)).toBe(1);
+test("an in-use link that moves carries the dash flow; one held still (reduced motion, past the cap) carries none", () => {
+  expect(count(draw(state("in-use", true), state("in-use", true)), /class="dmap-flow"/g)).toBe(2);
+  const still = draw(state("in-use", false), state("in-use", false));
+  expect(count(still, /data-moving/g)).toBe(0);
+  expect(count(still, /class="dmap-lock"/g)).toBe(1);
 });
 
-test("a link away or standing by carries no packet, and its gate takes its tone", () => {
-  const html = draw(state("unreachable", false), state("standby", false), false);
-  expect(count(html, /<animateMotion/g)).toBe(0);
-  expect(html).toContain('class="dmap-gate" data-tone="unreachable"');
+test("a link away or standing by does not flow, and its lock takes its tone", () => {
+  const html = draw(state("unreachable", false), state("standby", false));
+  expect(count(html, /class="dmap-flow"/g)).toBe(0);
+  expect(html).toContain('class="dmap-lock" data-tone="unreachable"');
 });

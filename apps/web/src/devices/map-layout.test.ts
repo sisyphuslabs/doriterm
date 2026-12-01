@@ -18,7 +18,7 @@ const discsApart = (layout: OrbitLayout) => {
 };
 
 describe("orbit", () => {
-  test("every remote machine and device sits outside the relay shell; this machine docks inside it", () => {
+  test("this machine docks next to this device, closer than any other node", () => {
     const layout = layoutOrbit(
       [
         { id: "here", route: "local", name: "studio" },
@@ -28,14 +28,13 @@ describe("orbit", () => {
       1000,
       "wide",
     );
-    const shell = layout.relay.gateR + layout.relay.gate;
+    const docked = distance(layout, "here");
     for (const node of layout.nodes.filter((each) => each.id !== "here"))
-      expect(distance(layout, node.id) - node.r).toBeGreaterThan(shell);
-    expect(distance(layout, "here")).toBeLessThan(layout.relay.r - layout.relay.band / 2);
+      expect(distance(layout, node.id) - node.r).toBeGreaterThan(docked * 2);
     expect(layout.links).toHaveLength(7);
   });
 
-  test("a relay link has a gate on the shell and seals its packet there; a direct one tunnels under it with no seal", () => {
+  test("a relay link has a lock mark just short of its node; a direct one has none", () => {
     const layout = layoutOrbit(
       [...machines(1), { id: "s", route: "ssh", name: "ssh-box" }, { id: "o", route: "other", name: "p" }],
       900,
@@ -44,16 +43,15 @@ describe("orbit", () => {
     const byId = new Map(layout.links.map((link) => [link.id, link]));
     const relay = byId.get("m0");
     expect(relay?.path).toBe("relay");
-    expect(relay?.inner).not.toBeNull();
-    expect(
-      relay && relay.gate && Math.hypot(relay.gate.x - layout.center.x, relay.gate.y - layout.center.y),
-    ).toBeCloseTo(layout.relay.gateR, 0);
-    expect(relay?.seal).toBeGreaterThan(0);
-    expect(relay?.seal).toBeLessThan(1);
+    const node = layout.nodes.find((each) => each.id === "m0");
+    const lock = relay?.lock;
+    if (node === undefined || lock === null || lock === undefined) throw new Error("no lock on the relay link");
+    const gap = Math.hypot(lock.x - node.x, lock.y - node.y);
+    expect(gap).toBeGreaterThan(node.r);
+    expect(gap).toBeLessThan(node.r * 2);
     for (const id of ["s", "o"]) {
       expect(byId.get(id)?.path).toBe("direct");
-      expect(byId.get(id)?.tunnel).not.toBeNull();
-      expect(byId.get(id)?.seal).toBe(0);
+      expect(byId.get(id)?.lock).toBeNull();
     }
   });
 
@@ -108,6 +106,6 @@ describe("orbit", () => {
     const layout = layoutOrbit([], 358, "compact");
     expect(layout.nodes).toHaveLength(0);
     expect(layout.links).toHaveLength(0);
-    expect(layout.height).toBeGreaterThan(layout.relay.r * 2);
+    expect(layout.height).toBeGreaterThan(layout.center.r * 2);
   });
 });

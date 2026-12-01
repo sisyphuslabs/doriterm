@@ -1,8 +1,8 @@
-import { ShieldCheck } from "lucide-react";
+import { Lock } from "lucide-react";
+import { RelayLock } from "./map-links.tsx";
 import { TONE_LABEL, type LinkTone } from "./map-model.ts";
-import { Capsule } from "./map-packets.tsx";
 
-/** The legend: a short sample of each link style on the map now, with its word, then the relay's capsule and direct. */
+/** The legend: a short sample of each link style on the map now, with its word, then the relay's lock and direct. */
 export function MapLegend({
   tones,
   relay,
@@ -16,10 +16,10 @@ export function MapLegend({
     <ul aria-label="Legend" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
       {relay ? (
         <li className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <svg aria-hidden width={18} height={12} viewBox="-9 -6 18 12" className="dmap-legend-line">
-            <Capsule compact={false} />
+          <svg aria-hidden width={14} height={14} viewBox="-7 -7 14 14" className="dmap-legend-line">
+            <RelayLock tone="standby" />
           </svg>
-          Sealed by the Encrypted Relay
+          Through the Encrypted Relay
         </li>
       ) : null}
       {tones.map((tone) => (
@@ -67,9 +67,9 @@ export function MapStats({
       <span>
         <b className="font-semibold text-foreground tabular-nums">{terminals}</b> terminals
       </span>
-      <span className="dmap-sealed-count" data-none={sealed === 0 || undefined}>
-        <ShieldCheck aria-hidden className="size-3.5" />
-        {sealed === 0 ? "None through the Encrypted Relay now" : `${sealed} sealed through the Encrypted Relay`}
+      <span className="inline-flex items-center gap-1">
+        <Lock aria-hidden className="size-3" />
+        <b className="font-semibold text-foreground tabular-nums">{sealed}</b> through the Encrypted Relay
       </span>
       {direct > 0 ? (
         <span>

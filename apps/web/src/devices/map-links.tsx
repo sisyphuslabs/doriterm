@@ -1,7 +1,9 @@
 import { memo } from "react";
 import type { OrbitLayout, OrbitNode } from "./map-layout.ts";
 import type { LinkState } from "./map-model.ts";
-import { LOCK, MapPackets } from "./map-packets.tsx";
+
+/** A padlock 6 units wide centred on 0 0: the mark of a link through the Encrypted Relay, and in the legend. */
+export const LOCK = "M-2.6 -0.4h5.2v4h-5.2z M-1.6 -0.4v-1.4a1.6 1.6 0 0 1 3.2 0v1.4";
 
 const MAX_SATELLITES = 12;
 
@@ -24,24 +26,30 @@ function Satellites({ node, count }: { readonly node: OrbitNode; readonly count:
   });
 }
 
+/** A relay link's lock mark: a small card-coloured disc with a hairline and the padlock in the link's tone. */
+export function RelayLock({ tone, scale = 1 }: { readonly tone: string; readonly scale?: number }) {
+  return (
+    <g className="dmap-lock" data-tone={tone} transform={scale === 1 ? undefined : `scale(${scale})`}>
+      <circle r={6} />
+      <path d={LOCK} />
+    </g>
+  );
+}
+
 /**
- * The orbit's drawing under its nodes: the Encrypted Relay shell with its name on it, every link (the sealed part inside
- * the shell, a lock gate where it crosses, then the part out to its node, styled by its state), the tunnel marks of a
- * direct link, each machine's terminals as satellites, and the packets. A state change swaps data attributes only; a link
- * whose tone just changed is remounted (keyed by its change count) so its arrival plays once.
+ * The orbit's drawing under its nodes: every link styled by its state (a direct one dash-dotted), a lock mark near the
+ * node on each link through the Encrypted Relay, and each machine's terminals as satellites. The only endless motion is the stepped dash flow over an in-use or connecting link. A state change
+ * swaps data attributes only; a link whose tone just changed is remounted (keyed by its change count) so its arrival
+ * plays once.
  */
 export const MapLinks = memo(function MapLinks({
   layout,
   states,
-  reduced,
 }: {
   readonly layout: OrbitLayout;
   readonly states: ReadonlyMap<string, LinkState>;
-  readonly reduced: boolean;
 }) {
-  const { center, relay } = layout;
   const compact = layout.mode === "compact";
-  const label = relay.r + 0.5;
   const nodeOf = new Map(layout.nodes.map((node) => [node.id, node]));
   return (
     <svg
@@ -51,28 +59,15 @@ export const MapLinks = memo(function MapLinks({
       height={layout.height}
       viewBox={`0 0 ${layout.width} ${layout.height}`}
     >
-      <defs>
-        <path
-          id="dmap-ring-top"
-          d={`M${center.x - label} ${center.y} A${label} ${label} 0 0 1 ${center.x + label} ${center.y}`}
-        />
-        <path
-          id="dmap-ring-bottom"
-          d={`M${center.x - label} ${center.y} A${label} ${label} 0 0 0 ${center.x + label} ${center.y}`}
-        />
-      </defs>
-      <circle cx={center.x} cy={center.y} r={relay.r} className="dmap-shell" strokeWidth={relay.band} />
-      <circle cx={center.x} cy={center.y} r={relay.r + relay.band / 2} className="dmap-shell-edge" />
-      <circle cx={center.x} cy={center.y} r={relay.r - relay.band / 2} className="dmap-shell-edge" data-inner />
       {layout.links.map((link) => {
         const state = states.get(link.id);
         if (state === undefined) return null;
         const flowing = state.moving && state.tone === "connecting";
+        const carrying = state.moving && state.tone === "in-use";
         return (
           <g key={`${link.id}:${state.changes}`} data-dim={state.dimmed || undefined} className="dmap-link-group">
-            {link.inner === null ? null : <path d={link.inner} className="dmap-link-inner" />}
             <path
-              d={link.outer}
+              d={link.d}
               className="dmap-link"
               data-id={link.id}
               data-tone={state.tone}
@@ -80,32 +75,15 @@ export const MapLinks = memo(function MapLinks({
               data-moving={flowing || undefined}
               data-changed={state.changes > 0 || undefined}
             />
-            {link.tunnel === null ? null : <path d={link.tunnel} className="dmap-tunnel" />}
-            {link.path === "relay" && link.gate !== null ? (
-              <g
-                className="dmap-gate"
-                data-tone={state.tone}
-                transform={`translate(${link.gate.x} ${link.gate.y}) scale(${compact ? 0.78 : 1})`}
-              >
-                <circle r={6.5} />
-                <path d={LOCK} />
+            {carrying ? <path d={link.d} className="dmap-flow" data-moving /> : null}
+            {link.lock === null ? null : (
+              <g transform={`translate(${link.lock.x} ${link.lock.y})`}>
+                <RelayLock tone={state.tone} scale={compact ? 0.8 : 1} />
               </g>
-            ) : null}
+            )}
           </g>
         );
       })}
-      <text className="dmap-shell-label" dy={compact ? 2.6 : 3.5} data-compact={compact || undefined}>
-        <textPath href="#dmap-ring-top" startOffset="50%" textAnchor="middle">
-          ENCRYPTED RELAY
-        </textPath>
-      </text>
-      {compact ? null : (
-        <text className="dmap-shell-label" data-minor dy={3}>
-          <textPath href="#dmap-ring-bottom" startOffset="50%" textAnchor="middle">
-            END-TO-END SEALED
-          </textPath>
-        </text>
-      )}
       {[...states].map(([id, state]) => {
         const node = nodeOf.get(id);
         return node === undefined || state.terminals === 0 ? null : (
@@ -114,7 +92,6 @@ export const MapLinks = memo(function MapLinks({
           </g>
         );
       })}
-      <MapPackets layout={layout} states={states} reduced={reduced} />
     </svg>
   );
 });

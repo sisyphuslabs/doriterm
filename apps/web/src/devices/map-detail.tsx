@@ -38,7 +38,7 @@ function RouteTrace({ subject }: { readonly subject: MapSubject }) {
               <Lock />
             </span>
             <span>
-              <span className="dmap-route-relay">Encrypted Relay</span> · sealed end to end
+              <span className="text-foreground">Encrypted Relay</span> · end-to-end encrypted
             </span>
           </>
         ) : (

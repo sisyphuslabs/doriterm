@@ -35,31 +35,10 @@ function firstSubject(machines: readonly MachineRow[]): string {
   return machines.find((row) => row.action === "sign-in" || row.action === "retry")?.id ?? SELF;
 }
 
-/** The relay's shimmer: an HTML ring over the shell, turned by transform alone so the compositor runs it. */
-function Shimmer({ layout }: { readonly layout: OrbitLayout }) {
-  const outer = layout.relay.r + layout.relay.band / 2;
-  const inner = layout.relay.r - layout.relay.band / 2;
-  const ring = `radial-gradient(circle, transparent ${inner - 0.5}px, #000 ${inner}px, #000 ${outer - 0.5}px, transparent ${outer}px)`;
-  return (
-    <span
-      aria-hidden
-      className="dmap-shimmer"
-      style={{
-        left: layout.center.x - outer,
-        top: layout.center.y - outer,
-        width: outer * 2,
-        height: outer * 2,
-        mask: ring,
-        WebkitMask: ring,
-      }}
-    />
-  );
-}
-
 /**
- * The Devices hub's map (#3329): one orbit after GOAT's Fleet graph. This device at the centre inside the Encrypted
- * Relay, every machine and paired device around it with its terminals as satellites, each link styled by its state and
- * sealed at the relay's gate; direct links pass under the relay. A wide card shows the selection's panel beside the
+ * The Devices hub's map (#3329): one orbit after GOAT's Fleet graph. This device at the centre, every machine and
+ * paired device around it with its terminals as satellites, each link styled by its state, with a lock mark on each link
+ * through the Encrypted Relay. A wide card shows the selection's panel beside the
  * orbit; a compact one opens it in a sheet. State changes restyle in place; the layout follows only who is on the map.
  */
 export function DevicesMap({
@@ -150,8 +129,7 @@ export function DevicesMap({
           <div ref={frame} className="dmap" data-mode={mode} role="group" aria-label="Devices map">
             {layout === null ? null : (
               <div className="dmap-layer" style={{ width: layout.width, height: layout.height }}>
-                {reduced || counts.sealed === 0 ? null : <Shimmer layout={layout} />}
-                <MapLinks layout={layout} states={states} reduced={reduced} />
+                <MapLinks layout={layout} states={states} />
                 <HubNode
                   center={layout.center}
                   line={`${reachable} of ${machines.length} machines reachable`}
@@ -187,7 +165,6 @@ export function DevicesMap({
                       selected={chosen === node.id}
                       dimmed={state.dimmed}
                       changes={state.changes}
-                      sealed={item.path === "relay"}
                       named={mode === "wide" || attention || chosen === node.id || items.length <= NAME_ALL_UP_TO}
                       onSelect={select}
                     />

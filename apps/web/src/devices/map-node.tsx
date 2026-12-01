@@ -42,8 +42,6 @@ export interface MapNodeProps {
   readonly dimmed: boolean;
   /** Bumps on each change of tone after the first sight; a new value plays the arrival once. */
   readonly changes: number;
-  /** It reaches this device through the relay: a return to a live tone plays the seal closing on it. */
-  readonly sealed: boolean;
   /** Draw its name: always on a wide map; on a compact one only when it needs attention or is selected. */
   readonly named: boolean;
   readonly onSelect: (id: string) => void;
@@ -61,7 +59,6 @@ export function MapNode({
   selected,
   dimmed,
   changes,
-  sealed,
   named,
   onSelect,
 }: MapNodeProps) {
@@ -80,9 +77,7 @@ export function MapNode({
       className={cn("dmap-node", dimmed && "dmap-dim")}
       style={{ transform: `translate(${origin.x}px, ${origin.y}px)`, width: node.r * 2, height: node.r * 2 }}
     >
-      {changes > 0 ? (
-        <span key={changes} aria-hidden className="dmap-pulse" data-sealed={(sealed && !attention) || undefined} />
-      ) : null}
+      {changes > 0 ? <span key={changes} aria-hidden className="dmap-pulse" /> : null}
       <span aria-hidden className="dmap-disc">
         {icon}
       </span>
@@ -109,7 +104,7 @@ export function MapNode({
   );
 }
 
-/** This device at the orbit's centre: every link starts here; the shield says what it sends is sealed. */
+/** This device at the orbit's centre: every link starts here. */
 export function HubNode({
   center,
   line,
@@ -136,14 +131,9 @@ export function HubNode({
         height: center.r * 2,
       }}
     >
-      <span aria-hidden className="dmap-hub-pulse" />
       <span aria-hidden className="dmap-disc">
         <Monitor />
       </span>
-      <svg aria-hidden viewBox="-8 -9 16 18" className="dmap-shield">
-        <path d="M0 -8 L7 -5.2 V0.5 C7 5 3.8 7.6 0 9 C-3.8 7.6 -7 5 -7 0.5 V-5.2 Z" />
-        <path d="M-3 0.6 L-0.8 2.8 L3.2 -1.6" className="dmap-shield-check" />
-      </svg>
       <span className="dmap-label dmap-hub-label" data-anchor="middle">
         <span className="dmap-name">This device</span>
         <span className="sr-only">{line}</span>

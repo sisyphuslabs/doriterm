@@ -265,15 +265,10 @@
   letter-spacing: 0;
 }
 
-/* The Devices map (#3329): one orbit around this device inside the Encrypted Relay. Motion is transform/opacity
-   or a stepped dash offset; SMIL packets are paused with the rest (map-motion.ts). */
-/* The relay's colours reach the phone's sheet too, which is portalled outside the map. */
-:root {
-  --relay-seal: var(--avatar-teal);
-  --relay-ink: var(--avatar-ink);
-  --relay-soft: color-mix(in oklab, var(--relay-seal) 15%, transparent);
-  --relay-text: color-mix(in oklab, var(--relay-seal) 72%, var(--foreground));
-}
+/* The Devices map (#3329): one orbit around this device, drawn in the hub's own tokens; a link through the Encrypted
+   Relay carries a lock mark. The
+   only endless motion is a stepped dash offset on in-use and connecting links, held while the map is away
+   ([data-paused], map-motion.ts) and dropped under reduced motion. */
 .dmap-card {
   container: dmap / inline-size;
   display: flex;
@@ -303,55 +298,28 @@
   overflow: visible;
   pointer-events: none;
 }
-.dmap-shell {
-  fill: none;
-  stroke: var(--relay-soft);
-}
-.dmap-shell-edge {
-  fill: none;
-  stroke: var(--relay-seal);
-  stroke-opacity: 0.5;
+.dmap-lock circle {
+  fill: var(--card);
+  stroke: var(--border);
   stroke-width: 1;
 }
-.dmap-shell-edge[data-inner] {
-  stroke-dasharray: 2 4;
+.dmap-lock path {
+  fill: var(--muted-foreground);
 }
-.dmap-shell-label {
-  fill: var(--relay-text);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  paint-order: stroke;
-  stroke: color-mix(in oklab, var(--card) 85%, var(--relay-seal));
-  stroke-width: 3px;
-  stroke-linejoin: round;
+.dmap-lock[data-tone="in-use"] path {
+  fill: var(--foreground);
 }
-.dmap-shell-label[data-minor] {
-  font-size: 8px;
-  opacity: 0.75;
+.dmap-lock[data-tone="unreachable"] path {
+  fill: var(--status-idle);
 }
-.dmap-shell-label[data-compact] {
-  font-size: 7.5px;
-  letter-spacing: 0.14em;
-}
-.dmap-shimmer {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0 76%,
-    color-mix(in oklab, var(--relay-seal) 55%, transparent) 88%,
-    transparent 97%
-  );
-  animation: dmap-spin 7s steps(84) infinite;
-  will-change: transform;
-}
-.dmap-link-inner {
+.dmap-flow {
   fill: none;
-  stroke: var(--relay-seal);
-  stroke-opacity: 0.45;
-  stroke-width: 1.5;
+  stroke: var(--status-done);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 15.9;
+  pointer-events: none;
+  animation: dmap-carry 1.6s steps(16) infinite;
 }
 .dmap-link {
   fill: none;
@@ -385,48 +353,6 @@
 }
 .dmap-link[data-path="local"] {
   stroke-width: 1.5;
-}
-.dmap-tunnel {
-  fill: none;
-  stroke: var(--muted-foreground);
-  stroke-width: 1.2;
-}
-.dmap-gate circle {
-  fill: var(--card);
-  stroke: var(--relay-seal);
-  stroke-width: 1.2;
-}
-.dmap-gate path {
-  fill: var(--relay-seal);
-}
-.dmap-gate[data-tone="connecting"] circle {
-  stroke: var(--status-working);
-}
-.dmap-gate[data-tone="login"] circle {
-  stroke: var(--status-blocked);
-}
-.dmap-gate[data-tone="unreachable"] circle {
-  stroke: var(--status-idle);
-}
-.dmap-gate[data-tone="unreachable"] path {
-  fill: var(--status-idle);
-}
-.dmap-gate-flash {
-  fill: var(--relay-seal);
-}
-.dmap-packet-open {
-  fill: var(--card);
-  stroke: var(--status-done);
-  stroke-width: 2;
-}
-.dmap-packet-direct {
-  fill: var(--status-done);
-}
-.dmap-capsule rect {
-  fill: var(--relay-seal);
-}
-.dmap-capsule path {
-  fill: var(--relay-ink);
 }
 .dmap-sat {
   fill: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
@@ -614,29 +540,6 @@
   bottom: calc(100% + 4px);
   left: 50%;
 }
-.dmap-shield {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  width: 16px;
-  height: 18px;
-  fill: var(--relay-seal);
-}
-.dmap-shield-check {
-  fill: none;
-  stroke: var(--relay-ink);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.dmap-hub-pulse {
-  position: absolute;
-  inset: 0;
-  border: 1.5px solid var(--foreground);
-  border-radius: 9999px;
-  opacity: 0;
-  animation: dmap-hub 3.2s steps(32) infinite;
-}
 .dmap-pulse {
   position: absolute;
   inset: -4px;
@@ -645,21 +548,6 @@
   pointer-events: none;
   opacity: 0;
   animation: dmap-pulse 700ms var(--ease-out);
-}
-.dmap-pulse[data-sealed] {
-  border-color: var(--relay-seal);
-  animation: dmap-seal 1100ms var(--ease-out);
-}
-.dmap-sealed-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 600;
-  color: var(--relay-text);
-}
-.dmap-sealed-count[data-none] {
-  font-weight: 400;
-  color: var(--muted-foreground);
 }
 .dmap-panel {
   padding: 16px;
@@ -712,9 +600,6 @@
   height: 10px;
   background: var(--status-done);
 }
-.dmap-route[data-relay] li + li::before {
-  background: var(--relay-seal);
-}
 .dmap-route[data-away] li:last-child::before {
   background: repeating-linear-gradient(180deg, var(--status-idle) 0 2px, transparent 2px 4px);
 }
@@ -736,17 +621,14 @@
   place-items: center;
   width: 16px;
   height: 16px;
+  border: 1px solid var(--border);
   border-radius: 9999px;
-  background: var(--relay-seal);
-  color: var(--relay-ink);
+  background: var(--card);
+  color: var(--muted-foreground);
 }
 .dmap-route-lock > svg {
   width: 10px;
   height: 10px;
-}
-.dmap-route-relay {
-  font-weight: 600;
-  color: var(--relay-text);
 }
 .dmap[data-paused] * {
   animation-play-state: paused !important;
@@ -757,34 +639,20 @@
     animation: none !important;
     transition: none !important;
   }
-  .dmap-shimmer,
-  .dmap-hub-pulse {
-    display: none;
-  }
 }
 @keyframes dmap-flow {
   to {
     stroke-dashoffset: -20;
   }
 }
+@keyframes dmap-carry {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
 @keyframes dmap-arrive {
   from {
     opacity: 0.15;
-  }
-}
-@keyframes dmap-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes dmap-hub {
-  from {
-    opacity: 0.35;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.7);
   }
 }
 @keyframes dmap-pulse {
@@ -795,18 +663,5 @@
   to {
     opacity: 0;
     transform: scale(1.35);
-  }
-}
-@keyframes dmap-seal {
-  from {
-    opacity: 0;
-    transform: scale(2.4);
-  }
-  55% {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-    transform: scale(1);
   }
 }

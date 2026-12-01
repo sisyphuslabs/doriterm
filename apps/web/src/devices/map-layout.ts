@@ -3,9 +3,9 @@ import { placeLabel, type Box } from "./map-labels.ts";
 
 /**
  * Where the Devices map draws each node and link (#3329): one orbit, after GOAT's Fleet graph (github.com/goat-si/goat,
- * MIT). This device sits at the centre inside the Encrypted Relay, a shell every relay link crosses at a lock gate; this
- * machine docks inside the shell; every other machine and paired device sits on an ellipse outside it, in two staggered
- * bands past BANDS_PAST nodes. Direct links (ssh, a provider's own command) pass under the shell without a gate.
+ * MIT). This device sits at the centre with this machine docked beside it; every other machine and paired device sits
+ * on an ellipse around it, in two staggered bands past BANDS_PAST nodes. A link through the Encrypted Relay carries a
+ * lock mark just short of its node; a direct link (ssh, a provider's own command) has none.
  *
  * A pure function of who is on the map, how each is reached and the width, never of state, so a machine going away and
  * back restyles its link without laying the map out again.
@@ -36,24 +36,16 @@ export interface OrbitNode extends MapPoint {
   readonly label: MapLabel;
 }
 
-/** How a link reaches its node: through the relay (with a gate), directly, or this machine's own short link. */
+/** How a link reaches its node: through the relay (with a lock mark), directly, or this machine's own short link. */
 export type LinkPath = "relay" | "direct" | "local";
 
 export interface OrbitLink {
   readonly id: string;
   readonly path: LinkPath;
-  /** The part inside the shell, this device to the shell (relay only). */
-  readonly inner: string | null;
-  /** The part outside the shell to the node, or the whole link when it has no gate. */
-  readonly outer: string;
-  /** Where the link crosses the shell: a lock gate (relay) or a tunnel under it (direct); null for this machine. */
-  readonly gate: MapPoint | null;
-  /** Two short marks across a direct link where it passes under the shell. */
-  readonly tunnel: string | null;
-  /** The straight run a packet travels, this device's edge to the node's edge. */
-  readonly run: string;
-  /** How far along `run` (0..1) the packet passes its gate and is sealed. */
-  readonly seal: number;
+  /** The straight link from this device's edge to the node's edge. */
+  readonly d: string;
+  /** Where a relay link's lock mark sits, just short of its node; null for a direct link or this machine's own. */
+  readonly lock: MapPoint | null;
 }
 
 export interface OrbitLayout {
@@ -61,8 +53,6 @@ export interface OrbitLayout {
   readonly width: number;
   readonly height: number;
   readonly center: MapPoint & { readonly r: number };
-  /** The Encrypted Relay shell: its mid radius, band width, and the radius its gates sit on. */
-  readonly relay: { readonly r: number; readonly band: number; readonly gateR: number; readonly gate: number };
   readonly nodes: readonly OrbitNode[];
   readonly links: readonly OrbitLink[];
 }
@@ -84,19 +74,26 @@ interface Metrics {
   readonly node: number;
   readonly hub: number;
   readonly local: number;
-  readonly band: number;
-  readonly gate: number;
+  readonly lock: number;
   readonly labelH: number;
   readonly charW: number;
   readonly maxChars: number;
 }
 
-const WIDE: Metrics = { node: 19, hub: 28, local: 15, band: 18, gate: 6.5, labelH: 30, charW: 7, maxChars: 22 };
-const COMPACT: Metrics = { node: 13, hub: 20, local: 11, band: 12, gate: 5, labelH: 13, charW: 5.6, maxChars: 10 };
+const WIDE: Metrics = { node: 19, hub: 28, local: 15, lock: 6, labelH: 30, charW: 7, maxChars: 22 };
+const COMPACT: Metrics = { node: 13, hub: 20, local: 11, lock: 5, labelH: 13, charW: 5.6, maxChars: 10 };
 
 const r1 = (value: number) => Math.round(value * 10) / 10;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 const pt = (x: number, y: number) => `${r1(x)} ${r1(y)}`;
+
+/** The unit vector from `from` towards `node`. */
+const toward = (from: MapPoint, node: MapPoint) => {
+  const dx = node.x - from.x;
+  const dy = node.y - from.y;
+  const length = Math.hypot(dx, dy);
+  return { ux: dx / length, uy: dy / length };
+};
 
 /** The orbit order: direct machines, then relay machines (each keeping the sidebar's order), then paired devices. */
 function ordered(entries: readonly MapEntry[]): MapEntry[] {
@@ -126,16 +123,16 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
       ? Math.min(wideRx * (banded ? 0.8 : 0.64), maxRy)
       : Math.max(110, width / 2 - side) * (banded ? 1.12 : 1);
   const rx = mode === "wide" ? Math.min(wideRx, ry * 1.7) : Math.max(110, width / 2 - side);
-  const relayR = mode === "wide" ? clamp(Math.min(rx, ry) * 0.42, 74, 112) : clamp(rx * 0.36, 48, 72);
+  // The clear space around this device: this machine docks in it and no label enters it.
+  const clear = mode === "wide" ? clamp(Math.min(rx, ry) * 0.42, 74, 112) : clamp(rx * 0.36, 48, 72);
   const innerScale = mode === "wide" ? { x: 0.74, y: 0.72 } : { x: 0.68, y: 0.68 };
   const pad = m.node + (mode === "wide" ? 40 : 20);
   const height = Math.round(ry * 2 + pad * 2);
   const center = { x: r1(width / 2), y: r1(height / 2), r: m.hub };
-  const gateR = relayR + m.band / 2 + m.gate + 1;
   const bounds: Box = { x: 0, y: 0, w: width, h: height };
 
   const step = count === 0 ? 0 : (Math.PI * 2) / count;
-  // The orbit turns by half a step so no node sits straight above the hub, where the shell's name is.
+  // The orbit turns by half a step so no node sits straight above the hub, where its label is.
   const start = -Math.PI / 2 + step / 2;
   const placed = orbit.map((entry, index) => {
     const angle = start + index * step;
@@ -145,7 +142,7 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
     return { entry, angle, x: center.x + Math.cos(angle) * ex, y: center.y + Math.sin(angle) * ey, r: m.node };
   });
   const localAngle = Math.PI / 2 + (count > 0 ? step / 2 : 0);
-  const localDist = (m.hub + relayR - m.band / 2) / 2 + 2;
+  const localDist = (m.hub + clear) / 2 + 1;
   const localNode =
     local === undefined
       ? null
@@ -157,10 +154,9 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
           r: m.local,
         };
 
-  // Everything a label must not cover: the shell, the hub and every node.
-  const shell = relayR + m.band / 2 + m.gate * 2 + 2;
+  // Everything a label must not cover: the space round this device and every node.
   const taken: Box[] = [
-    { x: center.x - shell, y: center.y - shell, w: shell * 2, h: shell * 2 },
+    { x: center.x - clear, y: center.y - clear, w: clear * 2, h: clear * 2 },
     ...placed.map((node) => ({ x: node.x - node.r - 3, y: node.y - node.r - 3, w: node.r * 2 + 6, h: node.r * 2 + 6 })),
   ];
   const widthOf = (name: string) => Math.ceil(Math.min(name.length, m.maxChars) * m.charW + 4);
@@ -191,72 +187,23 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
     });
 
   const links: OrbitLink[] = placed.map((node) => {
-    const dx = node.x - center.x;
-    const dy = node.y - center.y;
-    const length = Math.hypot(dx, dy);
-    const ux = dx / length;
-    const uy = dy / length;
-    const sx = center.x + ux * (m.hub + 4);
-    const sy = center.y + uy * (m.hub + 4);
-    const ex = node.x - ux * (node.r + 3);
-    const ey = node.y - uy * (node.r + 3);
-    const run = `M${pt(sx, sy)} L${pt(ex, ey)}`;
-    const travel = Math.hypot(ex - sx, ey - sy);
+    const { ux, uy } = toward(center, node);
     const relay = node.entry.route === "relay" || node.entry.device === true;
-    if (relay) {
-      const gx = center.x + ux * gateR;
-      const gy = center.y + uy * gateR;
-      const inEdge = relayR - m.band / 2;
-      return {
-        id: node.entry.id,
-        path: "relay",
-        inner: `M${pt(sx, sy)} L${pt(center.x + ux * inEdge, center.y + uy * inEdge)}`,
-        outer: `M${pt(gx + ux * (m.gate + 1), gy + uy * (m.gate + 1))} L${pt(ex, ey)}`,
-        gate: { x: r1(gx), y: r1(gy) },
-        tunnel: null,
-        run,
-        seal: r1(((gateR - m.hub - 4) / travel) * 100) / 100,
-      };
-    }
-    // A direct link passes under the shell: a mark across it on each side of the band.
-    const nx = -uy;
-    const ny = ux;
-    const half = m.gate - 1;
-    const tunnel = [-1, 1]
-      .map((sign) => {
-        const at = relayR + sign * (m.band / 2 + 2);
-        const bx = center.x + ux * at;
-        const by = center.y + uy * at;
-        return `M${pt(bx + nx * half, by + ny * half)} L${pt(bx - nx * half, by - ny * half)}`;
-      })
-      .join(" ");
+    const short = node.r + 7 + m.lock;
     return {
       id: node.entry.id,
-      path: "direct",
-      inner: null,
-      outer: run,
-      gate: { x: r1(center.x + ux * relayR), y: r1(center.y + uy * relayR) },
-      tunnel,
-      run,
-      seal: 0,
+      path: relay ? "relay" : "direct",
+      d: `M${pt(center.x + ux * (m.hub + 4), center.y + uy * (m.hub + 4))} L${pt(node.x - ux * (node.r + 3), node.y - uy * (node.r + 3))}`,
+      lock: relay ? { x: r1(node.x - ux * short), y: r1(node.y - uy * short) } : null,
     };
   });
   if (localNode !== null) {
-    const dx = localNode.x - center.x;
-    const dy = localNode.y - center.y;
-    const length = Math.hypot(dx, dy);
-    const ux = dx / length;
-    const uy = dy / length;
-    const run = `M${pt(center.x + ux * (m.hub + 2), center.y + uy * (m.hub + 2))} L${pt(localNode.x - ux * (localNode.r + 2), localNode.y - uy * (localNode.r + 2))}`;
+    const { ux, uy } = toward(center, localNode);
     links.push({
       id: localNode.entry.id,
       path: "local",
-      inner: null,
-      outer: run,
-      gate: null,
-      tunnel: null,
-      run,
-      seal: 0,
+      d: `M${pt(center.x + ux * (m.hub + 2), center.y + uy * (m.hub + 2))} L${pt(localNode.x - ux * (localNode.r + 2), localNode.y - uy * (localNode.r + 2))}`,
+      lock: null,
     });
   }
 
@@ -265,7 +212,6 @@ export function layoutOrbit(entries: readonly MapEntry[], width: number, mode: M
     width,
     height,
     center,
-    relay: { r: r1(relayR), band: m.band, gateR: r1(gateR), gate: m.gate },
     nodes,
     links,
   };
