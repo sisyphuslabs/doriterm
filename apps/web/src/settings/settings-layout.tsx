@@ -102,23 +102,30 @@ export function Subgroup({
 }
 
 /**
- * A row that opens something (a section, a sheet): an optional icon on its tile, the title, a trailing value at the
- * title's size, and a chevron. `current` marks the section on show where the row is part of a navigation.
+ * A row that opens something (a section, a sheet): an optional icon on its tile, the title with an optional second
+ * line, a trailing value at the title's size, an optional accessory (a badge), and a chevron. `current` marks the
+ * section on show where the row is part of a navigation.
  */
 export function LinkRow({
   title,
+  detail,
   value,
+  accessory,
   icon,
   tile,
   current = false,
+  disabled = false,
   onClick,
 }: {
   readonly title: string;
+  readonly detail?: ReactNode;
   readonly value?: string;
+  readonly accessory?: ReactNode;
   readonly icon?: ReactNode;
   /** The tile's colour class (a `coarse:` one, SECTIONS' `tile`); without one the icon draws bare. */
   readonly tile?: string;
   readonly current?: boolean;
+  readonly disabled?: boolean;
   readonly onClick: () => void;
 }) {
   return (
@@ -126,6 +133,7 @@ export function LinkRow({
       type="button"
       data-list-row
       aria-current={current ? "page" : undefined}
+      disabled={disabled}
       onClick={onClick}
       className={cn(
         listRowClass,
@@ -148,14 +156,18 @@ export function LinkRow({
           {icon}
         </span>
       )}
-      <span className="min-w-0 flex-1 truncate text-(length:--settings-row-title) leading-[1.375rem] text-foreground">
-        {title}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-(length:--settings-row-title) leading-[1.375rem] text-foreground">
+          {title}
+        </span>
+        {detail === undefined ? null : <span className={cn("block text-pretty", rowDetailClass)}>{detail}</span>}
       </span>
       {value === undefined ? null : (
         <span data-row-value className={cn("shrink-0", rowValueClass)}>
           {value}
         </span>
       )}
+      {accessory}
       <ChevronRight aria-hidden className="size-(--settings-chevron) shrink-0 text-muted-foreground" />
     </button>
   );

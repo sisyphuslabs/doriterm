@@ -1,6 +1,7 @@
 import type { TerminalRunParams } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { useToastManager } from "@doriface/ui";
+import { inspectorOf, readUiDoc, withInspector } from "@doriface/protocol/panels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { useActionHandler } from "../keys/dispatcher.ts";
@@ -445,6 +446,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
         : { spaces: counted, selected: selectedSpace, select: selectSpace, move: moveSpace },
     [narrow, counted, selectedSpace, selectSpace, showSpace, moveSpace],
   );
+  // A space is known once the terminals and every layout document are read; until then its screen says it is loading.
+  const spacesRead = fed.loaded && layout.restored;
   // Which machines' layouts the page has read, so the Devices hub tells a machine with no spaces from one not read (#3226).
   // Kept as one string, so the context changes only when what is read does; every key is non-empty, so this machine
   // read alone is never the empty string that means none is read.
@@ -454,10 +457,32 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     const read = new Set(readLayouts === "" ? [] : readLayouts.split("\n"));
     return { core: coreId, layout: (machine: string | null) => read.has(readKey(machine)), terminals: fed.loaded };
   }, [coreId, readLayouts, fed.loaded]);
-  // A space is known once the terminals and every layout document are read; until then its screen says it is loading.
-  const spacesRead = fed.loaded && layout.restored;
   const listedSpace = phone.space === null ? undefined : spaces.find((each) => each.id === phone.space);
   const phoneSpace = phone.space === null ? null : (listedSpace ?? (spacesRead ? null : "loading"));
+  // The space's Files state is its inspector's (the doriterm.ui doc), shared with the desktop and every other device:
+  // a file opened here is the one the list's card shows next, there and here (mockup 09).
+  const phoneUi = listedSpace === undefined ? undefined : layout.layoutOf(listedSpace.machine ?? null);
+  const phoneFiles =
+    listedSpace === undefined || phoneUi?.ui === undefined ? undefined : inspectorOf(phoneUi.ui, listedSpace.id).files;
+  const phoneRecent =
+    listedSpace !== undefined && phoneFiles?.folder === listedSpace.dir ? (phoneFiles.selected?.[0] ?? null) : null;
+  const { showFile } = phone;
+  const editPhoneUi = phoneUi?.editUi;
+  const openOnPhone = useCallback(
+    (path: string) => {
+      showFile(path);
+      if (listedSpace === undefined || editPhoneUi === undefined) return;
+      const { id, dir } = listedSpace;
+      void editPhoneUi((doc) => {
+        const read = readUiDoc(doc);
+        const files = inspectorOf(read, id).files;
+        return withInspector(read, id, {
+          files: { ...(files?.folder === dir ? files : {}), folder: dir, selected: [path] },
+        });
+      });
+    },
+    [editPhoneUi, listedSpace, showFile],
+  );
   const { dropSpace } = phone;
   const spaceGone = phone.space !== null && listedSpace === undefined && spacesRead;
   useEffect(() => {
@@ -545,6 +570,11 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             }}
                             sheet={phone.sheet}
                             onSheet={phone.showSheet}
+                            folder={phone.folder}
+                            file={phone.file}
+                            onFolder={phone.showFolder}
+                            onFile={openOnPhone}
+                            recent={phoneRecent}
                             onPalette={onPalette}
                             onSession={onSession}
                           />
