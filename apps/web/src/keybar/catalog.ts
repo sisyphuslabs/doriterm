@@ -106,6 +106,27 @@ export const DEFAULT_KEY_IDS: readonly string[] = [
   "tilde",
 ];
 
+/**
+ * A touch tablet's bar before the person changes anything, as the design photo draws it (#3319): the phone's keys with
+ * Option, Control Z and Control L, then the arrow pad, Paste and the four characters.
+ */
+export const TABLET_DEFAULT_KEY_IDS: readonly string[] = [
+  "esc",
+  "ctrl",
+  "alt",
+  "tab",
+  "interrupt",
+  "ctrl-d",
+  "ctrl-z",
+  "clear",
+  PAD_KEY_ID,
+  PASTE_KEY_ID,
+  "pipe",
+  "tilde",
+  "slash",
+  "dash",
+];
+
 /** The version-2 default: a stored version-2 row equal to it was never customized, so it takes today's. */
 export const VERSION_2_DEFAULT_KEY_IDS: readonly string[] = [
   "ctrl",

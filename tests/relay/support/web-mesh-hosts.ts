@@ -71,8 +71,23 @@ const shell = Bun.spawn([b.session.hc, "run", "--bg", "--name", "on-b", "--cwd",
 });
 if ((await shell.exited) !== 0) throw new Error(`hc run on b failed: ${await new Response(shell.stderr).text()}`);
 
+/**
+ * With LOOPBACK_TOKEN set, a is restarted with that token, as the desktop app starts its own computer's host, and READY
+ * also names a's loopback `/v1/hc` address and a's hostId (desktop-mesh-member.e2e.ts).
+ */
+const loopback = async (token: string): Promise<{ readonly loopbackUrl: string; readonly aHostId: string }> => {
+  const listening = a.nextLog(/listening on ws:\/\/\S+\/v1\/hc/, "a's loopback listener", 60_000);
+  await a.stop();
+  await a.start({ DORIFACE_HOST_TOKEN: token });
+  const loopbackUrl = /listening on (ws:\/\/\S+\/v1\/hc)/.exec(await listening)?.[1] ?? "";
+  await mesh.until("b connected again on a's core", async () => (await machineOfB()) !== undefined, 120_000);
+  return { loopbackUrl, aHostId: a.hostId };
+};
+const token = process.env["LOOPBACK_TOKEN"];
+const own = token === undefined ? {} : await loopback(token);
+
 const relayUrl = a.tap?.url ?? fake?.url ?? "";
-process.stdout.write(`READY ${JSON.stringify({ relayUrl, machine, bHostId: b.hostId })}\n`);
+process.stdout.write(`READY ${JSON.stringify({ relayUrl, machine, bHostId: b.hostId, ...own })}\n`);
 
 /** A fresh offer's `#` fragment, from the line the CLI printed for it. */
 const fragmentOf = (run: { readonly exit: number; readonly stdout: string; readonly stderr: string }, what: string) => {

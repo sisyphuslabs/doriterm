@@ -83,6 +83,10 @@ function distinctFavorites(entries: readonly CustomKey[]): readonly CustomKey[] 
 const same = (keys: readonly string[], row: readonly string[]): boolean =>
   keys.length === row.length && keys.every((id, index) => id === row[index]);
 
+/** The row a bar draws: the person's own, or, while it is still the default, the one the device's design calls for. */
+export const rowOf = (settings: KeyBarSettings, deviceDefault: readonly string[] | undefined): readonly string[] =>
+  deviceDefault !== undefined && same(settings.keys, DEFAULT_KEY_IDS) ? deviceDefault : settings.keys;
+
 /**
  * A stored row as today's bar takes it. A row equal to its version's default was never customized, so it becomes
  * today's default. Any other version-1 row keeps its order and gains the arrow pad's key at its end where it lacks one,

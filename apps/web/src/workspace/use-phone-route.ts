@@ -13,6 +13,7 @@ import {
   phoneRoute,
   rememberOpenKey,
 } from "./phone-route.ts";
+import type { SpaceTab } from "./space-tab-bar.tsx";
 import { type MachineIds, tabAddress, tabKey } from "./tab-keys.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
@@ -33,6 +34,10 @@ export interface PhoneNavigation {
   readonly folder: string | null;
   /** The file shown over Files, from the space's folder; null when none is open. */
   readonly file: string | null;
+  /** Whether the space's Changes screen is open over it (design screen 10). */
+  readonly changes: boolean;
+  /** The space bar's tabs (Terminals, Files, Changes, Devices) for the space in view. */
+  readonly showSpaceTab: (tab: SpaceTab) => void;
   /** Opens Files at a folder of the space in view, one entry over the screen it is opened from. */
   readonly showFolder: (folder: string) => void;
   /** Opens a file of the Files folder in view as its own screen, one entry over Files. */
@@ -215,6 +220,23 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     },
     [go, listed.section, listed.space, listed.terminal],
   );
+  // Files and Changes are each one entry over the space, so Back from either is the space; one replaces the other, and
+  // Terminals is that Back. Devices leaves the space for the lists' own Devices.
+  const showSpaceTab = useCallback(
+    (tab: SpaceTab) => {
+      if (listed.space === null || listed.terminal !== null) return;
+      const over = listed.changes === true || listed.folder !== undefined;
+      const inSpace = { section: listed.section, space: listed.space, terminal: null, sheet: false };
+      if (tab === "terminals") {
+        if (over) back();
+        return;
+      }
+      if (tab === "files" && listed.folder !== "/") go({ ...inSpace, folder: "/" }, over);
+      if (tab === "changes" && listed.changes !== true) go({ ...inSpace, changes: true }, over);
+      if (tab === "devices") go({ section: "devices", space: null, terminal: null, sheet: false }, false);
+    },
+    [back, go, listed],
+  );
   const showFile = useCallback(
     (file: string) => {
       if (listed.folder === undefined || listed.file !== undefined) return;
@@ -325,6 +347,8 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     showSpace,
     folder: narrow ? (listed.folder ?? null) : null,
     file: narrow ? (listed.file ?? null) : null,
+    changes: narrow && listed.changes === true,
+    showSpaceTab,
     showFolder,
     showFile,
     showSection,

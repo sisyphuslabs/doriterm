@@ -12,7 +12,7 @@ import { TOGGLE_INSPECTOR, useInspector } from "../inspector/use-inspector.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actionChosen, runAction } from "../keys/dispatcher.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
-import { useWidthTier } from "../layout/width-tier.ts";
+import { useCoarsePointer, useWidthTier } from "../layout/width-tier.ts";
 import { WORKTREES_TAB } from "../worktrees/worktrees-tab.tsx";
 import { DictateButton } from "../voice/dictate-button.tsx";
 import { useDictation } from "../voice/use-dictation.ts";
@@ -29,6 +29,8 @@ import { SplitPanes } from "./split-panes.tsx";
 import { useTabRename } from "./tab-rename.tsx";
 import { useRenameMigration } from "./rename-migration.ts";
 import { DesktopStatusBar } from "./desktop-status-bar.tsx";
+import { TabletKeys } from "./tablet-keys.tsx";
+import { TabletBarEnd } from "./tablet-menu.tsx";
 import { SessionMenu } from "./session-menu.tsx";
 import { renameSession, renameTerminalAndTab, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
 import { Sidebar } from "./sidebar.tsx";
@@ -120,6 +122,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const [sidebar, setSidebar] = useSidebarShown();
   const [{ rail }, setSidebarSize] = useSidebarSize();
   const tier = useWidthTier();
+  const coarse = useCoarsePointer();
   const medium = tier === "medium";
   const railed = medium || rail;
   const shown = medium || sidebar;
@@ -314,10 +317,24 @@ export function DesktopShell(props: DesktopShellProps) {
     if (next !== null) openTerminal(next);
   };
   const needsYou = waiting > 0 ? <NeedsYouPill count={waiting} compact={medium} onOpen={openNextNeedingYou} /> : null;
+  // A touch tablet in landscape draws the photo's chrome (#3319): the sidebar's toggle leads the tab bar, and search and
+  // the ⋯ menu (session actions, Devices, Settings, Connect a device) end it.
+  const tabletChrome = coarse && !medium;
+  const toggleExpanded = medium ? drawer : sidebar;
+  const sidebarToggle = (
+    <IconButton
+      label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
+      aria-expanded={toggleExpanded}
+      {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
+      icon={<PanelLeft />}
+      onClick={toggleSidebar}
+    />
+  );
   const sessionControls =
     focusedTerminal === undefined ? null : (
       <>
-        {nothingToType ? null : (
+        {/* A touch tablet's mic is at the end of its keys under the panes (the photo, #3319). */}
+        {nothingToType || coarse ? null : (
           <Titled terminal={focusedTerminal}>
             {(title) => <DictateButton voice={voice} target={title} size="sm" ref={mic} />}
           </Titled>
@@ -329,7 +346,6 @@ export function DesktopShell(props: DesktopShellProps) {
     );
   const divider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
 
-  const toggleExpanded = medium ? drawer : sidebar;
   useSidebarSlide(shown, !medium, content);
 
   return (
@@ -390,21 +406,17 @@ export function DesktopShell(props: DesktopShellProps) {
           )}
           {/* One sidebar toggle in the same place whether the sidebar is open or not, right after the window buttons (#415). It
           comes after the sidebar in the DOM so the skip links stay the first Tab stops and it is the stop just before the tabs. */}
-          <div
-            data-titlebar
-            className={cn(
-              "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
-              medium && drawer ? "z-40" : "z-10",
-            )}
-          >
-            <IconButton
-              label={toggleExpanded ? "Hide sidebar" : "Show sidebar"}
-              aria-expanded={toggleExpanded}
-              {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
-              icon={<PanelLeft />}
-              onClick={toggleSidebar}
-            />
-          </div>
+          {tabletChrome ? null : (
+            <div
+              data-titlebar
+              className={cn(
+                "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
+                medium && drawer ? "z-40" : "z-10",
+              )}
+            >
+              {sidebarToggle}
+            </div>
+          )}
           <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <WorkspaceTabBar
               layout={layout}
@@ -446,6 +458,7 @@ export function DesktopShell(props: DesktopShellProps) {
                 ...(moveRightKeys === undefined ? {} : { right: moveRightKeys }),
               }}
               moved={layout.lastMove === null ? null : { id: layout.lastMove.key, count: layout.lastMove.count }}
+              {...(tabletChrome ? { leading: sidebarToggle } : {})}
               {...(shown && !railed
                 ? {}
                 : {
@@ -459,7 +472,7 @@ export function DesktopShell(props: DesktopShellProps) {
                 <>
                   {needsYou}
                   {needsYou === null ? null : divider}
-                  {inspector === null ? null : (
+                  {inspector === null || tabletChrome ? null : (
                     <IconButton
                       label={inspector.context.state.open ? "Hide inspector" : "Show inspector"}
                       aria-expanded={inspector.context.state.open}
@@ -469,9 +482,40 @@ export function DesktopShell(props: DesktopShellProps) {
                       onClick={inspector.toggle}
                     />
                   )}
-                  {split}
-                  {sessionControls === null ? null : divider}
-                  {sessionControls}
+                  {tabletChrome ? null : split}
+                  {tabletChrome ? (
+                    <>
+                      {divider}
+                      <TabletBarEnd
+                        address={focusedTerminal?.address ?? null}
+                        onPalette={onPalette}
+                        layoutItems={
+                          <>
+                            <MenuItem icon={<Columns2 />} disabled={cannotSplit} onClick={() => onSplit("row")}>
+                              Split right
+                            </MenuItem>
+                            <MenuItem icon={<Rows2 />} disabled={cannotSplit} onClick={() => onSplit("column")}>
+                              Split down
+                            </MenuItem>
+                            {inspector === null ? null : (
+                              <MenuItem
+                                icon={<PanelRight />}
+                                disabled={inspector.readOnly !== null}
+                                onClick={inspector.toggle}
+                              >
+                                {inspector.context.state.open ? "Hide inspector" : "Show inspector"}
+                              </MenuItem>
+                            )}
+                          </>
+                        }
+                      />
+                    </>
+                  ) : (
+                    <>
+                      {sessionControls === null ? null : divider}
+                      {sessionControls}
+                    </>
+                  )}
                 </>
               }
             />
@@ -515,6 +559,21 @@ export function DesktopShell(props: DesktopShellProps) {
                 />
                 {inspector?.context.state.open === true ? <InspectorColumn inspector={inspector} /> : null}
               </div>
+              {/* A touch tablet types with the phone's keys, under the panes (the design photo, #3319). */}
+              {coarse && focusedTerminal !== undefined && !nothingToType ? (
+                <TabletKeys
+                  connection={connection}
+                  sends={sends}
+                  focused={focusedTerminal}
+                  terminals={terminals}
+                  onOpen={openTerminal}
+                  mic={
+                    <Titled terminal={focusedTerminal}>
+                      {(title) => <DictateButton voice={voice} target={title} ref={mic} className="text-foreground" />}
+                    </Titled>
+                  }
+                />
+              ) : null}
             </main>
             <DesktopStatusBar
               connection={connection}
@@ -526,6 +585,7 @@ export function DesktopShell(props: DesktopShellProps) {
               focusedMachine={focusedMachine}
               onOpen={openTerminal}
               onPalette={onPalette}
+              {...(coarse ? { tablet: { panes: layout.active?.panes.length ?? 0 } } : {})}
             />
           </div>
         </SpaceDragProvider>

@@ -5,6 +5,8 @@ import { holdTyping, takeTyping } from "./pending-typing.ts";
 export interface PaneSends {
   /** A pane's TerminalView onPort, the same function for the same address on every render. */
   readonly onPort: (address: string) => (port: TerminalPort | null) => void;
+  /** That pane's terminal view, as it is attached now; null when none is. */
+  readonly port: (address: string) => TerminalPort | null;
   /** Writes `text` as typed input into that pane's terminal; false when no view is attached for it. */
   readonly type: (address: string, text: string) => boolean;
   /** Types `text` into that terminal's pane now, or as soon as a view attaches for it: a restored command, never run. */
@@ -36,7 +38,7 @@ export function usePaneSends(): PaneSends {
     const typeWhenShown = (address: string, text: string): void => {
       if (!type(address, text)) holdTyping(address, text);
     };
-    return { onPort, type, typeWhenShown };
+    return { onPort, port: (address: string) => live.get(address) ?? null, type, typeWhenShown };
   });
   return sends;
 }

@@ -44,6 +44,7 @@ test.beforeAll(async () => {
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
   await pressNewTab(page, { timeout: 60_000 });
+  await expect(page.locator('[data-focused="true"] [data-terminal]')).toContainText("$", { timeout: 60_000 });
   rig = { app, page, url, server, hc, dir };
 });
 

@@ -36,6 +36,8 @@ export interface PhoneSpaceProps {
   readonly onNew: () => void;
   /** Opens the space's Files screen over this one (mockup 09). */
   readonly onFiles: () => void;
+  /** Under New tab: the space's bar (Terminals, Files, Changes, Devices). */
+  readonly footer?: ReactNode;
 }
 
 /**
@@ -152,6 +154,8 @@ export function PhoneSpace(props: PhoneSpaceProps) {
           </div>
         </>
       )}
+      {/* The space bar, on the empty space too: its four tabs are always there (design screen 9). */}
+      {props.footer}
     </SpaceFrame>
   );
 }

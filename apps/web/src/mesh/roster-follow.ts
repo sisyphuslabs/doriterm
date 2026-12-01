@@ -103,6 +103,9 @@ export const HC_STATUS: Pick<FollowDeps, "onStatus" | "status"> = {
   onStatus: (connection, heard) => {
     const roster = rosterFor(connection);
     const stops = [
+      // The roster's feed, which carries the doc events, runs only while someone holds it: a workspace view does, Settings
+      // and a page with no view do not, so the follower holds it itself (#3271).
+      roster.subscribe(() => undefined),
       roster.onGap(heard),
       roster.onDoc((machine, name) => (machine === null && name === MESH_STATUS_DOC ? heard() : undefined)),
     ];

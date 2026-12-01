@@ -4,6 +4,7 @@ import { FileImage, FileText, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { MARK_WORDS } from "../files/file-tree-view.tsx";
 import { fileName, type ViewerKind } from "./viewer-kind.ts";
+import { ViewerCloseButton } from "./viewer-close.tsx";
 import { crumbsOf } from "./viewer-place.ts";
 
 const ICONS: Readonly<Record<ViewerKind, LucideIcon>> = { text: FileText, image: FileImage, pdf: FileText };
@@ -75,6 +76,7 @@ export function ViewerHeader({
         <PlaceTitle path={path} place={place} />
       )}
       {children}
+      <ViewerCloseButton />
     </header>
   );
 }

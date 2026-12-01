@@ -42,7 +42,8 @@ export interface MeshHost {
   onActivity(wake: () => void): () => void;
   /** Stops the host process and keeps its state dir, so `start` brings the same host back. */
   stop(): Promise<void>;
-  start(): Promise<void>;
+  /** Starts the host on its state again; `env` is added to its session's (a token, as the desktop app passes one). */
+  start(env?: Readonly<Record<string, string>>): Promise<void>;
   /** Every process this host started, by kind, for the teardown receipt. */
   owned(): readonly Owned[];
   dispose(): Promise<void>;
@@ -103,7 +104,7 @@ export async function startMeshHost(options: MeshHostOptions): Promise<MeshHost>
     }
   };
   const stateWrites = watch(stateDir, wakeAll);
-  const start = async (): Promise<void> => {
+  const start = async (env: Readonly<Record<string, string>> = {}): Promise<void> => {
     const from = lines.seen.length;
     const connected = lines.next(
       (line) => lines.seen.indexOf(line, from) >= from && line.includes("relay: connected"),
@@ -116,7 +117,7 @@ export async function startMeshHost(options: MeshHostOptions): Promise<MeshHost>
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
-      env: session.env,
+      env: { ...session.env, ...env },
     });
     proc = started;
     owned.push({ kind: "host", pid: started.pid });

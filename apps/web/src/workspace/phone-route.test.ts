@@ -100,3 +100,14 @@ describe("the space's Files and the file over it, in the address", () => {
     expect(phoneParent({ ...space, folder: "/" })).toEqual(space);
   });
 });
+
+test("a space's Changes round-trips as ch=1 over the space and closes back to it (#3197)", () => {
+  const changes = phoneRoute({ v: "spaces", s: "m:spc", ch: "1" });
+  expect(changes).toEqual({ section: "spaces", space: "m:spc", terminal: null, sheet: false, changes: true });
+  // The router reads a search value as JSON, so `ch=1` arrives as a number.
+  expect(phoneRoute({ s: "m:spc", ch: 1 }).changes).toBe(true);
+  expect(phoneRoute({ s: "m:spc", ch: "1", t: "m:tb" }).changes).toBeUndefined();
+  expect(phoneRoute({ ch: "1" }).changes).toBeUndefined();
+  expect(phoneHref(changes)).toBe("/?v=spaces&s=m%3Aspc&ch=1");
+  expect(phoneParent(changes)).toEqual({ section: "spaces", space: "m:spc", terminal: null, sheet: false });
+});
