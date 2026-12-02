@@ -94,6 +94,10 @@ test("each macOS job takes a Mac only when macos-scope says its inputs changed, 
       unchanged: "ubuntu-latest",
     });
     expect({ id, nightly: Boolean(runsOn(job, event("schedule", "refs/heads/dev"))) }).toEqual({ id, nightly: true });
+    expect({ id, manual: Boolean(runsOn(job, event("workflow_dispatch", "refs/heads/dev"))) }).toEqual({
+      id,
+      manual: true,
+    });
   }
 });
 
