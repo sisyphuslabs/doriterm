@@ -159,6 +159,9 @@ test("in the desktop app, a file on the terminal's own machine is pasted as its 
   const terminal = await remoteTerminal(page);
   await page.keyboard.type("sha256sum ");
   await fireFile(terminal, "drop", "held here.bin", btoa("tiny"));
+  // The path is typed only after the app asks which core runs here and which the terminal's machine is (#3354): Enter
+  // waits for its echo, quoted for its space, or `sha256sum` reads its stdin and the path lands there.
+  await expect(terminal).toContainText("here.bin'", { timeout: 30_000 });
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText(held.sha, { timeout: 30_000 });
   await expect(page.getByText(/Sending held here\.bin/)).toHaveCount(0);
