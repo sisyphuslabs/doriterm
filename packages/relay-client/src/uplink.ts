@@ -35,7 +35,8 @@ export type UplinkState =
   | { readonly state: "answered" }
   /** The uplink closed and redials; `reason` is the close frame's text, empty when the socket died without one. */
   | { readonly state: "waiting"; readonly code: number; readonly reason: string; readonly retryInMs: number }
-  | { readonly state: "stopped"; readonly code: number };
+  /** The uplink stopped for good; `reason` is the final close frame's text, or the host's own for `stop()`. */
+  | { readonly state: "stopped"; readonly code: number; readonly reason: string };
 
 /**
  * A session the uplink refused with CLOSE 4429 because a contract cap was full: an OPEN while 8 sessions wait for the
@@ -205,7 +206,7 @@ export class Uplink {
 
   /** Closes the uplink and every session on it, and stops reconnecting. */
   stop(): void {
-    this.#finish(CloseCode.Normal);
+    this.#finish(CloseCode.Normal, "host stopping");
   }
 
   #connect(): void {
@@ -324,8 +325,13 @@ export class Uplink {
     if (ws !== this.#socket) return;
     this.#socket = undefined;
     this.#pairSlots.failAll(`the uplink closed with ${code} before the relay answered`);
-    if (FINAL_CODES.has(code)) return this.#finish(code);
-    const stable = this.#answeredAt !== undefined && Date.now() - this.#answeredAt >= STABLE_MS;
+    if (FINAL_CODES.has(code)) return this.#finish(code, reason);
+    // A 4403 refused the answer, so the uplink never authenticated and was never stable, however long ago it answered:
+    // a key the relay keeps refusing climbs the backoff to 30 s instead of earning the quick redial (#2669).
+    const stable =
+      code !== CloseCode.RelayAuthFailed &&
+      this.#answeredAt !== undefined &&
+      Date.now() - this.#answeredAt >= STABLE_MS;
     if (stable) {
       this.#attempt = 0;
       this.#step = 0;
@@ -348,7 +354,7 @@ export class Uplink {
     rethrowAfter(sessions.map((session) => () => session.ended(sessionCode)));
   }
 
-  #finish(code: number): void {
+  #finish(code: number, reason: string): void {
     if (this.#done) return;
     this.#done = true;
     clearTimeout(this.#timer);
@@ -360,7 +366,7 @@ export class Uplink {
     this.#pairSlots.failAll("the uplink stopped");
     // A socket still connecting is closed too; otherwise it could authenticate after the stop.
     if (ws !== undefined && (ws.readyState === CONNECTING || isOpen(ws))) ws.close(CloseCode.Normal, "host stopping");
-    this.#options.onState?.({ state: "stopped", code });
+    this.#options.onState?.({ state: "stopped", code, reason });
     this.#stop.resolve(code);
     this.#endSessions(code);
   }

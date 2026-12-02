@@ -31,27 +31,31 @@ afterAll(async () => {
 });
 
 test.each([
-  ["idle", "4408: idle"],
-  ["", "4408"],
-  ["too\tfar\u00e9", "4408: too?far?"],
-])("a closed uplink is logged with the relay's reason beside the code: %p reads (%s)", async (reason, shown) => {
-  answered = Promise.withResolvers();
-  const closed = Promise.withResolvers<string>();
-  const uplink = new HostUplink({
-    relayUrl: `http://127.0.0.1:${relay.port}`,
-    identity,
-    log: (line) => {
-      if (line.startsWith("relay: uplink closed")) closed.resolve(line);
-    },
-  });
-  await uplink.start({ onSession: () => {}, onConnected: () => {} });
-  try {
-    (await answered.promise).close(4408, reason);
-    expect(await closed.promise).toMatch(new RegExp(`^relay: uplink closed \\(${shown.replaceAll("?", "\\?")}\\); `));
-  } finally {
-    await uplink.stop();
-  }
-});
+  [4408, "idle", "4408: idle"],
+  [4408, "", "4408"],
+  [4408, "too\tfar\u00e9", "4408: too?far?"],
+  [4403, "relay auth timed out", "4403: relay auth timed out"],
+])(
+  "a closed uplink is logged with the relay's reason beside the code: %p %p reads (%s)",
+  async (code, reason, shown) => {
+    answered = Promise.withResolvers();
+    const closed = Promise.withResolvers<string>();
+    const uplink = new HostUplink({
+      relayUrl: `http://127.0.0.1:${relay.port}`,
+      identity,
+      log: (line) => {
+        if (line.startsWith("relay: uplink closed")) closed.resolve(line);
+      },
+    });
+    await uplink.start({ onSession: () => {}, onConnected: () => {} });
+    try {
+      (await answered.promise).close(code, reason);
+      expect(await closed.promise).toMatch(new RegExp(`^relay: uplink closed \\(${shown.replaceAll("?", "\\?")}\\); `));
+    } finally {
+      await uplink.stop();
+    }
+  },
+);
 
 test("the uplink's status follows it: up once answered, reconnecting with the close's reason, stopped on a final close (#2378)", async () => {
   answered = Promise.withResolvers();

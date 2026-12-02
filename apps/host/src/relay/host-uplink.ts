@@ -42,8 +42,13 @@ const FINAL_REASONS: Readonly<Record<number, string>> = {
  * an idle timeout from a relay that ran too far ahead of this host. The reason is the relay's text, so only its
  * printable ASCII reaches the log.
  */
+const printable = (text: string): string => text.replaceAll(/[^\x20-\x7e]/g, "?");
 const closeOf = (code: number, reason: string): string =>
-  reason === "" ? String(code) : `${code}: ${reason.replaceAll(/[^\x20-\x7e]/g, "?")}`;
+  reason === "" ? String(code) : `${code}: ${printable(reason)}`;
+
+/** Why a final close ends the uplink: the known meaning of its code, else the relay's own text. */
+const finalReason = ({ code, reason }: { readonly code: number; readonly reason: string }): string =>
+  FINAL_REASONS[code] ?? (reason === "" ? "gave up" : printable(reason));
 
 const REFUSALS: Readonly<Record<SessionRefusal["reason"], string>> = {
   pending_cap: "8 sessions were already waiting for the host's answer",
@@ -138,7 +143,7 @@ export class HostUplink implements PairingSlotRegistrar {
         this.#status = {
           state: "stopped",
           since: now,
-          reason: `${state.code}: ${FINAL_REASONS[state.code] ?? "gave up"}`,
+          reason: `${state.code}: ${finalReason(state)}`,
         };
         return true;
     }
@@ -158,7 +163,7 @@ export class HostUplink implements PairingSlotRegistrar {
         );
       case "stopped":
         if (state.code !== 1000)
-          log(`relay: uplink stopped (${state.code}): ${FINAL_REASONS[state.code] ?? "gave up"}`);
+          log(`relay: uplink stopped (${closeOf(state.code, state.reason)}): ${finalReason(state)}`);
         return;
     }
   }
