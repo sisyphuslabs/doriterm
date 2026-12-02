@@ -101,6 +101,10 @@ test("a 12 MB file dropped from disk on a terminal of this computer is pasted as
   await expect(page.getByText(/Sending drop me\.bin/)).toHaveCount(0);
 });
 
+/** The file macOS's pasteboard holds now, read as any other app reads it; throws while it holds none. */
+const pasteboardFile = (): string =>
+  execFileSync("osascript", ["-e", "POSIX path of (the clipboard as «class furl»)"], { encoding: "utf8" }).trim();
+
 test("a file copied as Finder copies it and pasted with the app's own paste is pasted as its path, on a Mac", async () => {
   if (launched === undefined) throw new Error("the app did not launch");
   test.skip(process.platform !== "darwin", "the pasteboard's file is written as Finder writes it, with osascript");
@@ -110,9 +114,20 @@ test("a file copied as Finder copies it and pasted with the app's own paste is p
   const held = bigFile("copied one.bin");
   // Finder's Copy: the file itself on the pasteboard, which Chromium hands the paste event as a File on disk.
   execFileSync("osascript", ["-e", `set the clipboard to (POSIX file "${held.path}")`]);
+  // The paste reads the pasteboard when it runs, so it waits until the pasteboard holds the file (#3354).
+  await expect.poll(pasteboardFile, { timeout: 15_000 }).toMatch(/\/copied one\.bin$/);
   await page.keyboard.type("shasum -a 256 ");
-  // The app's Edit > Paste (Cmd+V): the window's own paste command, which reads the system pasteboard.
-  await launched.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.paste());
+  await page.evaluate(() => {
+    document.addEventListener(
+      "paste",
+      (event) => Reflect.set(window, "e2ePastedFiles", event.clipboardData?.files.length ?? 0),
+      { capture: true, once: true },
+    );
+  });
+  // The app's Edit > Paste (Cmd+V): this window's own paste command, which reads the system pasteboard.
+  const appWindow = await launched.browserWindow(page);
+  await appWindow.evaluate((own) => own.webContents.paste());
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, "e2ePastedFiles")), { timeout: 15_000 }).toBe(1);
   await expect(terminal).toContainText("copied one.bin", { timeout: 15_000 });
   await page.keyboard.press("Enter");
   // macOS may name the temp folder through /private; the bytes read at the pasted path are what count.
