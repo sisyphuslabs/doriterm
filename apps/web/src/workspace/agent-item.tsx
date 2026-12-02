@@ -128,7 +128,14 @@ export const AgentItem = memo(function AgentItem({
   const row = card ? (
     <AgentCard {...shared} disclosure={false} footRoom={foldCount > 0} compactBlocked={compactBlocked} />
   ) : (
-    <AgentRow {...shared} compactBlocked={compactBlocked} rail={rail} />
+    <AgentRow
+      {...shared}
+      compactBlocked={compactBlocked}
+      rail={rail}
+      // A sub-agent with its own fold carries that control on its guide; an open parent runs its guide down to theirs.
+      knot={(agent.depth ?? 0) > 0 && foldCount > 0}
+      thread={!rail && foldCount > 0 && !folded}
+    />
   );
   // The rail has no room for the hover actions or tree controls, but its right-click opens the same menu (#699).
   if (rail) return <RowWithActions row={row} actions={null} menu={<AgentMenuItems agent={agent} />} />;
