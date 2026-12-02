@@ -30,8 +30,6 @@ export function floorFor(
   width: (text: string) => number,
   characters: readonly string[] = charactersOf(text),
 ): number {
-  // No characters at all: the part is left out of the row (data-floor-gone), separator and all.
-  if (count <= 0) return 0;
   const whole = width(text);
   if (characters.length <= count) return Math.ceil(whole);
   return Math.ceil(Math.min(whole, width(characters.slice(0, count).join("") + ELLIPSIS)));
@@ -116,15 +114,39 @@ function measure(row: HTMLElement, widthOf: (part: PartText, text: string) => nu
   const parts = [...row.querySelectorAll<HTMLElement>(":scope > [data-floor]")];
   const available = room(row, style, content, new Set(parts));
   const texts = parts.map(partText);
-  const sized = (nameFirst.has(row) ? NAME_FIRST : PLANS).map((plan) =>
-    texts.map((part) =>
-      floorFor(part.text, isPart(part.role) ? plan[part.role] : 3, (text) => widthOf(part, text), part.characters),
-    ),
-  );
+  const size = (plans: readonly Readonly<Record<FloorPart, number>>[]) =>
+    plans.map((plan) =>
+      texts.map((part) =>
+        floorFor(part.text, isPart(part.role) ? plan[part.role] : 3, (text) => widthOf(part, text), part.characters),
+      ),
+    );
+  const sized = size(PLANS);
+  if (nameFirst.has(row)) {
+    const whole = size([NAME_FIRST])[0] ?? [];
+    const named = total(whole) <= available ? whole : nameShare(texts, whole, sized[0] ?? [], available);
+    if (named !== undefined) return { row, content, parts, widths: named };
+  }
   return { row, content, parts, widths: choose(sized, available) };
 }
 
 const total = (widths: readonly number[]): number => widths.reduce((sum, width) => sum + width, 0);
+
+/**
+ * The name's share when it cannot be whole: every other part at its floor in `whole` and the name all the room they
+ * leave, but no less than its own floor in `floors` (the first PLANS plan); undefined when the row cannot give it that.
+ */
+function nameShare(
+  texts: readonly PartText[],
+  whole: readonly number[],
+  floors: readonly number[],
+  available: number,
+): readonly number[] | undefined {
+  const at = texts.findIndex((part) => part.role === "name");
+  if (at === -1) return undefined;
+  const share = Math.floor(available - (total(whole) - (whole[at] ?? 0)));
+  if (share < (floors[at] ?? 0)) return undefined;
+  return whole.map((width, index) => (index === at ? share : width));
+}
 
 /**
  * The richest plan the room holds. When even the narrowest does not fit, its widths shrink in proportion to the room:
@@ -139,18 +161,12 @@ function choose(sized: readonly (readonly number[])[], available: number): reado
 }
 
 /**
- * For a row whose name is what a person reads it by (an agent): first the whole name with the others at their floors,
- * then the whole name with the detail left out, then the name alone with the room the detail would have taken. A row
- * never cuts the name while what follows it still has characters to give.
+ * For a row whose name is what a person reads it by (an agent): the whole name beside the others at the first plan's
+ * floors, or, when that does not fit, the name in all the room those floors leave (nameShare below). The others never go
+ * below what PLANS would give them first, so every cut text keeps its share (#2864); a row too narrow even for that
+ * falls back to PLANS.
  */
-const NAME_FIRST: readonly Readonly<Record<FloorPart, number>>[] = [
-  { name: Number.POSITIVE_INFINITY, detail: 5, machine: 5 },
-  { name: Number.POSITIVE_INFINITY, detail: 5, machine: 3 },
-  { name: Number.POSITIVE_INFINITY, detail: 3, machine: 3 },
-  { name: Number.POSITIVE_INFINITY, detail: 0, machine: 3 },
-  { name: 5, detail: 0, machine: 3 },
-  ...PLANS,
-];
+const NAME_FIRST: Readonly<Record<FloorPart, number>> = { name: Number.POSITIVE_INFINITY, detail: 5, machine: 5 };
 
 /** Every row on the page that keeps floors, and the content width it was last fitted at. */
 const fitted = new Map<HTMLElement, number>();
@@ -169,9 +185,7 @@ function fitAll(rows: Iterable<HTMLElement>): void {
   for (const { row, content, parts, widths } of fits) {
     fitted.set(row, content);
     parts.forEach((part, index) => {
-      const width = widths[index] ?? 0;
-      part.style.minWidth = `${width}px`;
-      part.toggleAttribute("data-floor-gone", width === 0);
+      part.style.minWidth = `${widths[index] ?? 0}px`;
     });
   }
 }
