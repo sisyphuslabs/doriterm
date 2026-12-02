@@ -193,13 +193,10 @@ export function AgentRow({
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect?.(agent.id)}
       className={cn(
-      className={cn(
         "group relative flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none",
         ROW_FEEL,
         "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         selected ? "bg-selected" : "hover:bg-hover",
-        className,
-      )}
         className,
       )}
     >
