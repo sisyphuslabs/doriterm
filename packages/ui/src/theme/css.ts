@@ -101,7 +101,10 @@ export function themeVariables(theme: ResolvedTheme): CssVariables {
     "term-bg": r.background,
     "term-faint": faint,
     "term-cursor": r.cursor,
-    "term-selection": r.selection,
+    // A terminal selection is Ghostty's default, the window's colours inverted: a solid block that reads in any theme.
+    // The palette's own selection tints the page's text selection; a configured selection-background replaces this.
+    "term-selection": termText,
+    "term-selection-foreground": r.background,
   };
   for (const status of STATUSES) {
     const color = graphic(r[status]);

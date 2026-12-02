@@ -114,6 +114,7 @@
   --term-color-15: inherit;
   --term-font-family: var(--font-term);
   --term-selection-bg: var(--term-selection);
+  --term-selection-fg: var(--term-selection-foreground);
   /* IME preedit: dark text on the lighter terminal colour in every theme (Ghostty's inverse in dark), so it also
      reads on the light highlight Chromium paints behind a composition that carries no IME spans. */
   --term-preedit-fg: light-dark(var(--term-fg), var(--term-bg));
