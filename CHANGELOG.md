@@ -2,6 +2,87 @@
 
 ## Unreleased
 
+## v0.1.34 - 2026-12-02
+
+### Terminal
+
+- On a phone, the Korean syllable you are still typing is drawn exactly where and as large as it stays once it is
+  committed: a terminal drawn with WebGL now centres wide glyphs in their cells, sets their baseline as the page does and
+  no longer draws text a little smaller at zoomed sizes. (#3343)
+- The phone's key bar has the input card's button again, pinned before the mic, whatever keys you saved. A bar saved with the short-lived "Type in a field" key loads without it, so the button is never drawn twice. (#3362)
+- A mouse drag no longer makes the text jump and snap back on a terminal drawn with WebGL, and a selection is a solid
+  block in the theme's colours (the window's colours inverted unless a selection colour is configured), shown during the
+  drag, after the release and after new output. (#3378)
+
+### Workspace
+
+- The Changes diff is readable in the Day theme, a long line scrolls sideways instead of being cut off, and the
+  summary shows how far the branch is ahead of or behind its upstream. (#3242)
+- On a phone, Devices and Sessions open as panes, in the same frame as every other pane (Back, the pane's icon and
+  title, Close pane) over the tab bar. Close takes the desktop's Devices or Sessions pane out of its tab when the layout
+  has one. (#3330)
+- Sessions' Peek opens the running terminal as a pane, beside Sessions on a desktop and as its own screen on a phone,
+  instead of showing its last lines in a dialog. A stopped terminal is brought back with Restore. (#3330)
+- A web link clicked in a terminal opens its page beside that terminal, as a file link does, instead of in a tab of its
+  own; the next link reuses that page pane. Every kind now opens by one rule: from a pane, beside it; from the tab strip's
+  +, the palette or the sidebar, as a tab of its own. (#3330)
+- Who drives a pane is shown the same way for every kind: an agent chip with Take back in the pane's own header, in place of the browser's own bar and coloured border. A pane an agent drives shows its header even alone in its tab. (#3330)
+- The tab strip's + lists every kind of pane as peers, each opening as a tab of its own: Terminal, File (pick from the space's files), Diff (pick one of the space's changed files), Browser in the desktop app, Devices and Sessions. A file picked from + or the palette's Open file now opens as its own tab, as a terminal does; a file or page opened from a pane (a link, Files) still opens beside it. (#3330)
+- The tab strip's + File and the palette's Open file list the space's files to pick one, and open it as a file pane beside the focused pane, as Terminal and Browser open their panes; they no longer open the Files inspector. Quick open lists files git has not tracked yet too. (#3330)
+
+### Machine mesh
+
+- A host whose relay uplink is closed with 4403 (an answer that came too late, or a refused key) now redials with a
+  backoff that grows to 30 s and answers a fresh challenge, instead of staying off the relay until it is restarted. The
+  log and `mesh status` keep the relay's close reason, so a timeout and a refused key can be told apart. (#2671)
+- The Devices map is one orbit you read at a glance: this device in the middle inside the Encrypted Relay, every
+  machine and paired phone around it with its terminals as dots, its state in its ring's colour and mark. A link through
+  the relay shows a lock where it passes through it; a direct link goes under it. The whole fleet fits the card on a
+  computer and on a phone, where tapping a machine opens its one action. (#3334)
+
+### Phone
+
+- A compatible Home Screen app can use a passkey to ask to rejoin its mesh after its storage is cleared. The restore
+  replaces the old device keys; other browser members can verify the request and see when the device rejoined. (#2969)
+- Tapping a filter on the Agents screen answers sooner when it brings working agents back: their spinners no longer
+  make the page work out its style once each. (#3322)
+- Opening Settings no longer flashes the screen under it for a frame once its slide lands. (#3335)
+- Opening a terminal does less work before it shows: the terminal measures its cell once for its font instead of once
+  for every fit while it opens. (#3344)
+- The agents list appears and filters a little sooner. (#3348)
+- A phone terminal leaves an 8 px margin under its header and at both edges, so its text no longer sits on the header or the screen's edge. (#3363)
+- In the phone's agents list, a session's name gets the whole first line; its space, machine, pin and age move to the line under it, so a name is no longer cut to a few letters. (#3363)
+- Redesign phone sub-agent rows with curved tree connectors aligned under the parent tile, recessed child surface and subordinate tile/type scale, inset sibling dividers that leave the tree stem unbroken, and a pill-styled sub-agent fold toggle (#3371).
+
+### Web app
+
+- Join a mesh tells an iPhone's Home Screen app and its Safari tab apart: a Home Screen app added from a paired tab no
+  longer says its storage was cleared, a Safari tab that iOS cleared after 7 days without use is sent to the Home Screen
+  app (which keeps its own storage), and a tab next to a joined Home Screen app is told to open the app. (#3249)
+- Fixed phone terminal header bottom and badge spacing under iOS safe-area insets, synced the Settings Key bar preview with the pinned "Type in a field" toggle, aligned phone AgentCard sub-agent disclosures with the bottom space/machine row, and tightened sub-agent tree-guide alignment. (#3359)
+
+### Settings
+
+- This device's own timings (first screen after a load, tap to next paint, tap to terminal drawn), kept per build on the
+  device only, open from Settings > This device and copy from `/perf` into a report. (#3342)
+
+### Web
+
+- doriterm.com shows what Doriterm does today: browser panes, the file, image and diff viewers, the phone's Agents list,
+  MCP with the one doriterm tool, and the Devices map, each drawn live by the app's own components. The MCP docs page
+  now describes that one tool. (#3338)
+- On doriterm.com the code in the live app pictures is drawn again instead of a security-policy error: the page's
+  policy now lets the code highlighter compile WebAssembly, as the app's already does. (#3350)
+
+### Desktop
+
+- A click inside a browser pane's page no longer focuses the pane, and the app's pane keys no longer reach a browser pane while its page holds the keyboard: both are taken back for now while their desktop test is fixed, and return in one change. (#3331, #3356)
+
+### CI
+
+- A ready pull request that reaches the desktop app (apps/desktop, apps/web, apps/host or a shared input) runs Desktop and Desktop (macOS), so a desktop change is launched packaged on Linux and macOS before it can merge, not only after it lands on dev. (#3330)
+- CI can be started by hand on dev (`workflow_dispatch`); that run takes the nightly's path: every macOS job, and the same runners as a dev push. GitHub fires the nightly schedule hours late or not at all when Actions is busy. (#3257)
+
 ## v0.1.33 - 2026-12-01
 
 ### Terminal
