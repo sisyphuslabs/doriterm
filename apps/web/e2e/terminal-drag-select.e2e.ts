@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { key, openPhoneTerminal, PHONE, settledGrid } from "./phone-key-bar.ts";
 import { type Cells, drawWithWebgl, type Ink, inkOf } from "./preedit-ink.ts";
@@ -11,7 +12,8 @@ import { Touch } from "./touch.ts";
  * a glyph a pixel or so apart and weigh it differently, and the canvas then covered the selection the app paints.
  */
 
-const LINES = "printf 'MMMMWWWW gjpqy\\nselect me across here\\n'";
+// The measured row sits well above the pressed one: a press held on a touch device opens the selection's menu beside it.
+const LINES = "printf 'MMMMWWWW gjpqy\\n\\n\\n\\n\\n\\n\\n\\n\\nselect me across here\\n'";
 const STILL = "MMMMWWWW";
 const PICKED = "select me across";
 
@@ -55,9 +57,12 @@ function moved(rest: Ink, ink: Ink): string {
  */
 async function dragKeepsGlyphs(page: Page, terminal: Locator, selects: boolean): Promise<void> {
   await page.keyboard.type(`clear; ${LINES}\r`);
+  await laidOut(terminal, PICKED);
+  await expect(gpuCanvas(terminal)).toHaveCount(1);
+  // Measured where the screen comes to rest: a phone's screen still slides in for a moment after it opens.
+  await atRest(page);
   const still = await laidOut(terminal, STILL);
   const picked = await laidOut(terminal, PICKED);
-  await expect(gpuCanvas(terminal)).toHaveCount(1);
   await frames(page);
   const rest = await inkOf(page, still);
   const y = picked.y + picked.height / 2;
