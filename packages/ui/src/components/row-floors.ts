@@ -30,6 +30,8 @@ export function floorFor(
   width: (text: string) => number,
   characters: readonly string[] = charactersOf(text),
 ): number {
+  // No characters at all: the part is left out of the row (data-floor-gone), separator and all.
+  if (count <= 0) return 0;
   const whole = width(text);
   if (characters.length <= count) return Math.ceil(whole);
   return Math.ceil(Math.min(whole, width(characters.slice(0, count).join("") + ELLIPSIS)));
@@ -114,7 +116,7 @@ function measure(row: HTMLElement, widthOf: (part: PartText, text: string) => nu
   const parts = [...row.querySelectorAll<HTMLElement>(":scope > [data-floor]")];
   const available = room(row, style, content, new Set(parts));
   const texts = parts.map(partText);
-  const sized = PLANS.map((plan) =>
+  const sized = (nameFirst.has(row) ? NAME_FIRST : PLANS).map((plan) =>
     texts.map((part) =>
       floorFor(part.text, isPart(part.role) ? plan[part.role] : 3, (text) => widthOf(part, text), part.characters),
     ),
@@ -136,8 +138,24 @@ function choose(sized: readonly (readonly number[])[], available: number): reado
   return narrowest.map((width) => Math.floor(width * scale));
 }
 
+/**
+ * For a row whose name is what a person reads it by (an agent): first the whole name with the others at their floors,
+ * then the whole name with the detail left out, then the name alone with the room the detail would have taken. A row
+ * never cuts the name while what follows it still has characters to give.
+ */
+const NAME_FIRST: readonly Readonly<Record<FloorPart, number>>[] = [
+  { name: Number.POSITIVE_INFINITY, detail: 5, machine: 5 },
+  { name: Number.POSITIVE_INFINITY, detail: 5, machine: 3 },
+  { name: Number.POSITIVE_INFINITY, detail: 3, machine: 3 },
+  { name: Number.POSITIVE_INFINITY, detail: 0, machine: 3 },
+  { name: 5, detail: 0, machine: 3 },
+  ...PLANS,
+];
+
 /** Every row on the page that keeps floors, and the content width it was last fitted at. */
 const fitted = new Map<HTMLElement, number>();
+/** The rows fitted by NAME_FIRST. */
+const nameFirst = new WeakSet<HTMLElement>();
 const pending = new Set<HTMLElement>();
 let observer: ResizeObserver | undefined;
 
@@ -151,7 +169,9 @@ function fitAll(rows: Iterable<HTMLElement>): void {
   for (const { row, content, parts, widths } of fits) {
     fitted.set(row, content);
     parts.forEach((part, index) => {
-      part.style.minWidth = `${widths[index] ?? 0}px`;
+      const width = widths[index] ?? 0;
+      part.style.minWidth = `${width}px`;
+      part.toggleAttribute("data-floor-gone", width === 0);
     });
   }
 }
@@ -201,12 +221,19 @@ function untrack(row: HTMLElement): void {
  * refits when the row resizes, its texts change or a font finishes loading. Every row shares one observer and one
  * batched fit.
  */
-export function useRowFloors(row: RefObject<HTMLElement | null>, texts: string): void {
+export function useRowFloors(
+  row: RefObject<HTMLElement | null>,
+  texts: string,
+  options: { readonly nameFirst?: boolean } = {},
+): void {
+  const first = options.nameFirst === true;
   useLayoutEffect(() => {
     const element = row.current;
     if (element === null) return;
+    if (first) nameFirst.add(element);
+    else nameFirst.delete(element);
     track(element);
     schedule(element);
     return () => untrack(element);
-  }, [row, texts]);
+  }, [row, texts, first]);
 }

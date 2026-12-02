@@ -9,15 +9,16 @@ const readAttr = (markup: string, attr: string): string | undefined =>
   new RegExp(`${attr}="([^"]*)"`).exec(markup)?.[1];
 
 describe("agentRowLead", () => {
-  test("starts at the row's 8 px left pad and steps 14 px per level up to depthCap", () => {
-    expect(AGENT_TREE_GUIDE_PX).toBe(14);
+  test("a top-level row's fold sits in the fold column at the row's 8 px pad; a sub-agent's is centred on its guide", () => {
+    expect(AGENT_TREE_GUIDE_PX).toBe(20);
     expect(AGENT_TREE_DISCLOSURE_PX).toBe(18);
     expect(agentRowLead(0, 3)).toBe(8);
-    expect(agentRowLead(1, 3)).toBe(22);
-    expect(agentRowLead(2, 3)).toBe(36);
-    expect(agentRowLead(3, 3)).toBe(50);
-    expect(agentRowLead(4, 3)).toBe(50);
-    expect(agentRowLead(3, 2)).toBe(36);
+    // Its guide runs at 8 + 18 + 20 per level above it + 12; the 18 px control is centred on it.
+    expect(agentRowLead(1, 3)).toBe(29);
+    expect(agentRowLead(2, 3)).toBe(49);
+    expect(agentRowLead(3, 3)).toBe(69);
+    expect(agentRowLead(4, 3)).toBe(69);
+    expect(agentRowLead(3, 2)).toBe(49);
   });
 });
 
