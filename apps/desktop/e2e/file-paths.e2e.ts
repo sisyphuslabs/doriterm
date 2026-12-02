@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,9 +101,14 @@ test("a 12 MB file dropped from disk on a terminal of this computer is pasted as
   await expect(page.getByText(/Sending drop me\.bin/)).toHaveCount(0);
 });
 
-/** The file macOS's pasteboard holds now, read as any other app reads it; throws while it holds none. */
-const pasteboardFile = (): string =>
-  execFileSync("osascript", ["-e", "POSIX path of (the clipboard as «class furl»)"], { encoding: "utf8" }).trim();
+/**
+ * The file macOS's pasteboard holds now, read as any other app reads it, or what osascript said while it holds none yet:
+ * a read that throws would end the poll that waits for the file at its first try (#3386).
+ */
+const pasteboardFile = (): string => {
+  const read = spawnSync("osascript", ["-e", "POSIX path of (the clipboard as «class furl»)"], { encoding: "utf8" });
+  return read.status === 0 ? read.stdout.trim() : `no file yet: ${read.stderr.trim()}`;
+};
 
 test("a file copied as Finder copies it and pasted with the app's own paste is pasted as its path, on a Mac", async () => {
   if (launched === undefined) throw new Error("the app did not launch");
