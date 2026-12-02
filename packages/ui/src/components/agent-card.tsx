@@ -3,7 +3,7 @@ import { cn } from "../lib/cn.ts";
 import { AgentMark } from "./agent-mark.tsx";
 import type { Agent } from "./agent-row.tsx";
 import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress } from "./agent-row-parts.tsx";
-import { AgentTreeGutter, guideCells } from "./agent-tree-guides.tsx";
+import { guideCells, PhoneTreeGutter } from "./agent-tree-guides.tsx";
 import { useRowFloors } from "./row-floors.ts";
 import { StatusChip, StatusIndicator } from "./status.tsx";
 
@@ -36,9 +36,10 @@ const UNREAD = new Set(["blocked", "done"]);
  *   trailing edge, leaving room for the sub-agents fold on the same baseline when the row has sub-agents (#3359). The
  *   row measures the fold into `--foot-room`, so the line gives up only the width the fold takes.
  *
- * Idle and an unreachable machine's agent read in the muted ink. Sub-agents keep the tree's gutter indented inside
- * the card with tight padding into the child tile. The glyph names the state for assistive tech, except Needs you,
- * which the group header (or the row's chip) already says once.
+ * Idle and an unreachable machine's agent read in the muted ink. Sub-agents sit in a subtly recessed band beneath
+ * their parent with a curved tree connector aligned under the parent tile, a smaller 28 px tile, and compact
+ * subordinate typography (#3371). The glyph names the state for assistive tech, except Needs you, which the group
+ * header (or the row's chip) already says once.
  */
 export function AgentCard({
   agent,
@@ -53,6 +54,7 @@ export function AgentCard({
   ...props
 }: AgentCardProps) {
   const cells = guideCells(agent.guides, agent.depth, depthCap);
+  const child = cells.length > 0;
   const brandKind = brandKindOf(agent.kind);
   const age = agent.age === "<1m" ? "now" : agent.age;
   const quiet = (agent.status === "idle" || agent.status === "unknown") && !selected;
@@ -67,64 +69,79 @@ export function AgentCard({
   // The marks and the age share the where line, so a change in what they show refits its floors too.
   const metaKey = [JSON.stringify(agent.todo ?? null), agent.ownerless === true, agent.pinned === true, age ?? ""];
   useRowFloors(whereLine, [...where.map((part) => part.text), ...metaKey].join("\n"));
+  const unread = UNREAD.has(agent.status);
   return (
     <button
       {...props}
       type="button"
       data-agent-card
+      data-agent-child={child ? "true" : undefined}
       data-status={agent.status}
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect?.(agent.id)}
-      className={cn("group flex w-full min-w-0 items-stretch text-left outline-none", className)}
+      className={cn(
+        "group flex w-full min-w-0 items-stretch text-left outline-none",
+        "transition-colors duration-(--duration-micro) hover:bg-hover active:bg-selected",
+        "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        child && "bg-canvas/75",
+        selected && "bg-selected",
+        className,
+      )}
     >
-      <AgentTreeGutter cells={cells} disclosure={disclosure} {...(cells.length > 0 ? { className: "pl-3" } : {})} />
+      <PhoneTreeGutter cells={cells} disclosure={disclosure} />
       <span
         data-card-body
         className={cn(
-          "relative flex min-w-0 flex-1 items-start gap-3 pt-3 pr-4 pb-3.5 coarse:pr-2",
-          cells.length > 0 ? "pl-2.5" : "pl-5",
-          "transition-colors duration-(--duration-micro) group-hover:bg-hover group-active:bg-selected",
-          "group-focus-visible:outline-2 group-focus-visible:outline-solid group-focus-visible:-outline-offset-2 group-focus-visible:outline-ring",
-          selected && "bg-selected",
+          "relative flex min-w-0 flex-1 items-start",
+          child
+            ? cn("gap-2.5 pt-2.5 pr-4 pl-0.5 coarse:pr-2", footRoom ? "pb-3" : "pb-2.5")
+            : "gap-3 pt-3 pr-4 pb-3.5 pl-5 coarse:pr-2",
         )}
       >
-        {UNREAD.has(agent.status) ? (
-          <span
-            data-card-unread
-            aria-hidden
-            className={cn("absolute top-5 size-2 rounded-full bg-status-done", cells.length > 0 ? "left-0" : "left-2")}
-          />
+        {unread && !child ? (
+          <span data-card-unread aria-hidden className="absolute top-5 left-2 size-2 rounded-full bg-status-done" />
         ) : null}
         {/*
           The glyph sits on the tile's corner inside a box that holds both, so nothing spills; the box's extra 4 px lies in
-          the gap after it, so the first line keeps the tile's 36 px width.
+          the gap after it, so the first line keeps the tile's 36 px (28 px on sub-agents) width.
         */}
-        <span className="relative mt-0.5 -mr-1 size-10 shrink-0">
+        <span className={cn("relative mt-0.5 shrink-0", child ? "-mr-0.5 size-8" : "-mr-1 size-10")}>
+          {unread && child ? (
+            <span
+              data-card-unread
+              aria-hidden
+              className="absolute -top-0.5 -left-0.5 z-10 size-1.5 rounded-full bg-status-done ring-2 ring-canvas"
+            />
+          ) : null}
           <span
             data-card-tile
-            className="flex size-9 items-center justify-center rounded-lg bg-selected text-muted-foreground"
+            className={cn(
+              "flex items-center justify-center bg-selected text-muted-foreground",
+              child ? "size-7 rounded-md" : "size-9 rounded-lg",
+            )}
           >
             {brandKind !== undefined ? (
-              <AgentMark kind={brandKind} size={18} />
+              <AgentMark kind={brandKind} size={child ? 14 : 18} />
             ) : (
               (agent.icon ?? (
-                <span aria-hidden className="font-mono text-xs font-semibold">
+                <span aria-hidden className={cn("font-mono font-semibold", child ? "text-[10px]" : "text-xs")}>
                   {">_"}
                 </span>
               ))
             )}
           </span>
-          <span className="absolute right-0 bottom-0 flex rounded-sm bg-surface p-px">
+          <span className={cn("absolute right-0 bottom-0 flex rounded-sm p-px", child ? "bg-canvas" : "bg-surface")}>
             <StatusIndicator status={agent.status} decorative={agent.status === "blocked"} />
           </span>
         </span>
-        <span data-card-lines className="flex min-w-0 flex-1 flex-col gap-1">
+        <span data-card-lines className={cn("flex min-w-0 flex-1 flex-col", child ? "gap-0.5" : "gap-1")}>
           <span className="flex min-w-0 items-baseline gap-2">
             <span
               title={agent.name}
               data-card-name
               className={cn(
-                "min-w-0 flex-1 truncate text-base leading-snug font-semibold",
+                "min-w-0 flex-1 truncate leading-snug",
+                child ? "text-sm font-medium" : "text-base font-semibold",
                 quiet ? "text-muted-foreground" : "text-foreground",
               )}
             >
@@ -138,7 +155,8 @@ export function AgentCard({
               data-card-said
               title={said}
               className={cn(
-                "line-clamp-2 text-sm leading-snug break-words",
+                "line-clamp-2 leading-snug break-words",
+                child ? "text-xs" : "text-sm",
                 quiet ? "text-muted-foreground" : "text-foreground",
               )}
             >
@@ -162,7 +180,11 @@ export function AgentCard({
                     data-card-where
                     data-floor={part.floor}
                     title={part.text}
-                    className={cn("min-w-0 truncate text-xs leading-tight text-muted-foreground", part.shrink)}
+                    className={cn(
+                      "min-w-0 truncate leading-tight text-muted-foreground",
+                      child ? "text-[11px]" : "text-xs",
+                      part.shrink,
+                    )}
                   >
                     {part.text}
                   </span>
@@ -174,7 +196,11 @@ export function AgentCard({
                   {agent.ownerless === true ? <OwnerlessMark /> : null}
                   {agent.pinned === true ? <PinnedMark /> : null}
                   {age === undefined ? null : (
-                    <time data-numeric data-row-meta className="shrink-0 text-xs text-muted-foreground">
+                    <time
+                      data-numeric
+                      data-row-meta
+                      className={cn("shrink-0 text-muted-foreground", child ? "text-[11px]" : "text-xs")}
+                    >
                       {age}
                     </time>
                   )}
@@ -182,7 +208,7 @@ export function AgentCard({
               ) : null}
             </span>
           ) : footRoom ? (
-            <span aria-hidden className="block h-4" />
+            <span aria-hidden className="block h-5" />
           ) : null}
         </span>
       </span>

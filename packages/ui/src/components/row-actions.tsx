@@ -95,7 +95,7 @@ export function RowWithActions({
           className={cn(
             "pointer-events-none absolute flex items-center",
             // The card's trailing meta column (its age) and its bottom where-line baseline (#3359).
-            leadingAt === "foot" ? "right-4 bottom-3.5 coarse:right-10" : "inset-y-0 left-0",
+            leadingAt === "foot" ? "right-4 bottom-[13px] coarse:right-10" : "inset-y-0 left-0",
           )}
         >
           {leading}

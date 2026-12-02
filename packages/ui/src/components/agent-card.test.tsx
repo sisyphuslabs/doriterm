@@ -101,8 +101,18 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
     expect(classOf(markup, "data-card-location")).toContain("pr-[var(--foot-room,7.5rem)]");
   });
 
-  test("a sub-agent keeps the tree gutter left of its row, capped at the phone's two levels", () => {
-    const markup = card("working", { depth: 3, guides: ["│", "│", "└"] });
-    expect(markup).toContain('data-tree-guides="true" data-depth="2"');
+  test("a sub-agent keeps the curved tree gutter left of its row, capped at the phone's two levels", () => {
+    const rootMarkup = card("working");
+    expect(rootMarkup).not.toContain('data-agent-child="true"');
+    expect(classOf(rootMarkup, "data-card-tile")).toContain("size-9");
+    expect(name(rootMarkup)).toContain("text-base");
+
+    const childMarkup = card("working", { depth: 3, guides: ["│", "│", "└"] });
+    expect(childMarkup).toContain('data-agent-child="true"');
+    expect(childMarkup).toContain('data-tree-guides="true" data-depth="2"');
+    expect(childMarkup).toContain("data-tree-stem");
+    expect(childMarkup).toContain("<svg");
+    expect(classOf(childMarkup, "data-card-tile")).toContain("size-7");
+    expect(name(childMarkup)).toContain("text-sm");
   });
 });

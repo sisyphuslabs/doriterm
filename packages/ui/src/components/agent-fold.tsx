@@ -13,7 +13,7 @@ export interface AgentFoldProps {
   readonly onToggle: () => void;
   /**
    * Says what the count is ("15 sub-agents") and points its chevron at the hidden rows: the phone's card draws the fold
-   * inside the card, where a bare number beside it read as noise (product report, 2026-11-30).
+   * inside the card as a quiet pill, where a bare number beside it read as noise (product report, 2026-11-30).
    */
   readonly labeled?: boolean;
   readonly style?: CSSProperties;
@@ -72,20 +72,25 @@ export function AgentFold({
       style={style}
       onClick={disabled ? undefined : onToggle}
       className={cn(
-        "pointer-events-auto relative inline-flex shrink-0 select-none items-center justify-center rounded-md outline-none",
-        // Secondary text on the where line's type and baseline, a trailing disclosure chevron, no box of its own.
-        labeled ? "h-4 gap-1 text-xs leading-4" : "h-(--row) w-[18px]",
+        "pointer-events-auto relative inline-flex shrink-0 select-none items-center justify-center outline-none",
+        // Quiet tactile capsule on the card's foot baseline, keeping a 44 px touch halo via ::after (#3371).
+        labeled
+          ? "h-5 gap-1 rounded-full border border-border/70 bg-selected/65 px-2 text-[11px] leading-none font-medium"
+          : "h-(--row) w-[18px] rounded-md",
         "transition-[background-color,color,transform] duration-(--duration-micro) ease-out",
-        !disabled && (labeled ? "active:opacity-60" : "hover:bg-hover active:scale-[0.97]"),
+        !disabled &&
+          (labeled ? "hover:bg-selected active:scale-[0.97] active:opacity-75" : "hover:bg-hover active:scale-[0.97]"),
         "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         labeled
-          ? "after:absolute after:-inset-x-3 after:-inset-y-3.5"
+          ? "after:absolute after:-inset-x-3 after:-inset-y-[13px]"
           : "after:absolute after:inset-y-0 after:-right-1 after:-left-1 coarse:after:inset-y-[min(0px,calc(50%-1.375rem))] coarse:after:-right-0.5 coarse:after:left-[min(-0.25rem,calc(100%-2.75rem+0.125rem))] coarse:after:min-h-11",
         disabled
           ? "cursor-default text-disabled-glyph"
           : folded && !labeled
             ? COUNT_TONE[urgency]
-            : "text-muted-foreground",
+            : folded && blocked > 0
+              ? "text-status-blocked-text"
+              : "text-muted-foreground",
         !disabled && neutralTone && "hover:text-foreground",
         className,
       )}
@@ -97,9 +102,9 @@ export function AgentFold({
             {subAgents(count)}
           </span>
           {folded ? (
-            <ChevronRight aria-hidden className="size-3.5 shrink-0" />
+            <ChevronRight aria-hidden className="size-3 shrink-0 opacity-75" />
           ) : (
-            <ChevronDown aria-hidden className="size-3.5 shrink-0" />
+            <ChevronDown aria-hidden className="size-3 shrink-0 opacity-75" />
           )}
         </>
       ) : folded ? (
