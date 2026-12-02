@@ -74,10 +74,10 @@ export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect"
 
 /**
  * One agent in the sidebar or the phone list: status glyph, name, detail, machine, age. The name is what a person
- * reads the row by, so it stays whole while the detail and the machine can still give way to their five characters;
- * past that, the detail gives way first, then the machine, then the name, each down to five characters and an ellipsis
- * (three for the machine, then the detail, when the row cannot hold every five; see useRowFloors), with its full text as
- * its title. The age keeps a fixed column so ages line up.
+ * reads the row by, so it stays whole while the detail and the machine can still give way to five characters and an
+ * ellipsis; a name that cannot be whole takes all the room they leave, and only a row too narrow for that cuts the
+ * others further, as every row does (see useRowFloors). Each cut text keeps its full text as its title. The age keeps a
+ * fixed column so ages line up.
  */
 export function AgentRow({
   agent,
@@ -241,18 +241,13 @@ export function AgentRow({
       {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
       {agent.detail === undefined ? null : (
         <>
-          {/*
-            A detail the row leaves out (data-floor-gone, row-floors.ts) takes its separator with it and draws nothing, but
-            keeps its place as the part that grows from nothing (basis 0), so the name keeps the room and the age still ends
-            on the row's edge.
-          */}
-          <span aria-hidden className="-mx-1.5 shrink-0 text-muted-foreground has-[+[data-floor-gone]]:hidden">
+          <span aria-hidden className="-mx-1.5 shrink-0 text-muted-foreground">
             ·
           </span>
           <span
             title={agent.detail}
             data-floor="detail"
-            className="min-w-0 flex-auto shrink-3 truncate text-muted-foreground data-floor-gone:invisible data-floor-gone:basis-0"
+            className="min-w-0 flex-auto shrink-3 truncate text-muted-foreground"
           >
             {agent.detail}
           </span>
