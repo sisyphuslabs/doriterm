@@ -35,6 +35,7 @@ import { findHc, hostChildEnv, hostCommand, type HostContext, saveHc, savedHc, u
 import { registerIpc } from "./ipc.ts";
 import { registerVaultIpc } from "./ipc-vault.ts";
 import { registerLocalFilesIpc } from "./ipc-local-files.ts";
+import { registerOpenPathIpc } from "./ipc-open-path.ts";
 import { openVaultKey } from "./vault-key.ts";
 import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
@@ -309,6 +310,7 @@ function ready(): void {
     },
   });
   registerLocalFilesIpc({ origin, hc, env: hostChildEnv(context) });
+  registerOpenPathIpc({ origin, takeGesture: (contentsId) => gestures.take(contentsId) });
   registerIpc({
     origin,
     startLocalHost: () => localHost.start(),

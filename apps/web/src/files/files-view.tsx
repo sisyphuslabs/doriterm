@@ -4,6 +4,7 @@ import type { FilesState } from "@doriface/protocol/panels";
 import { useEffect } from "react";
 import type { Panels } from "../workspace/use-panels.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
+import { useSystemOpen } from "../viewer/use-system-open.ts";
 import { FileTreeView } from "./file-tree-view.tsx";
 import { FilesFilterField, useFilesFilter } from "./files-filter.tsx";
 import { useFileTree } from "./use-file-tree.ts";
@@ -25,6 +26,7 @@ export interface FilesViewProps {
 /** One folder's Files: its filter, its tree and its live updates, drawn by the inspector's tab and the Files pane alike. */
 export function FilesView({ connection, folder, on, saved, save, openPanel }: FilesViewProps) {
   const tree = useFileTree(connection, folder, on, saved?.expanded ?? []);
+  const system = useSystemOpen(connection, on);
   const live = connection.hello.methods.includes("file.watch");
   const { refresh } = tree;
   useEffect(() => {
@@ -61,6 +63,9 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
         rootName={fileName(folder)}
         selected={saved?.selected?.[0] ?? null}
         onOpen={open}
+        onSystemOpen={
+          system === null ? undefined : { mac: system.mac, open: (path) => system.open(under(folder, path), "open") }
+        }
         filter={filter.typed}
       />
       {live ? null : (

@@ -3,6 +3,7 @@ import type { ChangeStatus } from "@doriface/protocol/panels";
 import { Button, cn, Spinner } from "@doriface/ui";
 import { ChevronDown, ChevronRight, File, FileText, Image } from "lucide-react";
 import { type KeyboardEvent, useRef, useState } from "react";
+import { opensWithSystem } from "../desktop/open-path.ts";
 import { type TreeRow, treeRows } from "./file-tree.ts";
 import type { FileTree } from "./use-file-tree.ts";
 
@@ -40,12 +41,14 @@ export interface FileTreeViewProps {
   readonly rootName: string;
   readonly selected: string | null;
   readonly onOpen: (path: string) => void;
+  /** Cmd+Click (Ctrl+Click off a Mac) on a file: open it in its default app; absent where that cannot happen (#3411). */
+  readonly onSystemOpen?: { readonly mac: boolean; readonly open: (path: string) => void } | undefined;
   /** Shows only the entries whose name holds it, and the folders above them. */
   readonly filter?: string;
 }
 
 /** A folder as an ARIA tree: one Tab stop; arrows move, ArrowRight/Left open and close, Enter opens a file. */
-export function FileTreeView({ tree, rootName, selected, onOpen, filter = "" }: FileTreeViewProps) {
+export function FileTreeView({ tree, rootName, selected, onOpen, onSystemOpen, filter = "" }: FileTreeViewProps) {
   const { rows, limited } = treeRows(tree.state, filter);
   const [focus, setFocus] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -142,7 +145,12 @@ export function FileTreeView({ tree, rootName, selected, onOpen, filter = "" }: 
             style={indent(row.depth + 1)}
             onFocus={() => setFocus(row.path)}
             onKeyDown={(event) => onKey(event, row)}
-            onClick={() => (folder ? tree.toggle(row.path) : onOpen(row.path))}
+            onClick={(event) => {
+              if (folder) return tree.toggle(row.path);
+              if (onSystemOpen !== undefined && opensWithSystem(event, onSystemOpen.mac))
+                return onSystemOpen.open(row.path);
+              return onOpen(row.path);
+            }}
           >
             <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate">{row.entry.name}</span>

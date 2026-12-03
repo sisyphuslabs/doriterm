@@ -3,6 +3,7 @@ import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
 import type { PasteInviteAnswer } from "./paste-invite.ts";
 import type { LocalFilesBridge } from "./local-files.ts";
+import type { OpenPathBridge } from "./open-path.ts";
 
 /** IPC channels between the preload and the main process. */
 export const Channel = {
@@ -420,7 +421,7 @@ export interface LocalHostStartFailed {
 }
 
 /** What the desktop shell exposes to the renderer as `window.doriface`. */
-export interface DorifaceBridge extends LocalFilesBridge {
+export interface DorifaceBridge extends LocalFilesBridge, OpenPathBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
   readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };

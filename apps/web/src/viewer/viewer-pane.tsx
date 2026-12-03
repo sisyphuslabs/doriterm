@@ -1,11 +1,12 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, Spinner } from "@doriface/ui";
-import { FileWarning } from "lucide-react";
+import { ExternalLink, FileWarning, FolderOpen } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ImageView } from "./image-view.tsx";
 import { PdfView } from "./pdf-view.tsx";
 import { readFile, tooLargeMessage, type FileRead } from "./read-file.ts";
 import { TextView } from "./text-view.tsx";
+import { type SystemOpen, useSystemOpen } from "./use-system-open.ts";
 import type { ViewerControl } from "./viewer-control.ts";
 import { ViewerHeader, type ViewerPlace } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
@@ -51,6 +52,32 @@ function placeOf(kind: ViewerKind, control: ViewerControl): ViewerPlace | null {
   return { root: state.root, on: state.on ?? null, ...(state.git === undefined ? {} : { git: state.git }) };
 }
 
+/** Open in default app and Show in folder for a file this computer holds; for another machine's, why not (#3411). */
+function SystemActions({
+  path,
+  on,
+  system,
+}: {
+  readonly path: string;
+  readonly on: string | null;
+  readonly system: SystemOpen | null;
+}) {
+  if (system === null)
+    return on === null ? null : (
+      <p className="text-sm text-muted-foreground">This file is on {on}. Open it in an app on that computer.</p>
+    );
+  return (
+    <div className="flex flex-wrap justify-center gap-2">
+      <Button onClick={() => system.open(path, "open")}>
+        <ExternalLink aria-hidden /> Open in default app
+      </Button>
+      <Button variant="ghost" onClick={() => system.open(path, "reveal")}>
+        <FolderOpen aria-hidden /> {system.mac ? "Show in Finder" : "Show in folder"}
+      </Button>
+    </div>
+  );
+}
+
 type BodyProps = {
   readonly connection: HcConnection;
   readonly on: string | null;
@@ -60,9 +87,10 @@ type BodyProps = {
   readonly size: number;
   readonly data: Uint8Array;
   readonly control: ViewerControl;
+  readonly system: SystemOpen | null;
 };
 
-function Body({ connection, on, kind, path, where, size, data, control }: BodyProps) {
+function Body({ connection, on, kind, path, where, size, data, control, system }: BodyProps) {
   const blob = useBlobUrl(kind === "image" ? data : null, imageType(path));
   const readImage = useCallback(
     async (image: string): Promise<string | null> => {
@@ -86,7 +114,12 @@ function Body({ connection, on, kind, path, where, size, data, control }: BodyPr
       return (
         <>
           {header()}
-          <p className="p-4 text-sm text-muted-foreground">This file is binary and is not shown as text.</p>
+          <EmptyState
+            icon={<FileWarning aria-hidden />}
+            title={`Can't preview ${fileName(path)}`}
+            description="This file is binary and is not shown as text."
+            actions={<SystemActions path={path} on={on} system={system} />}
+          />
         </>
       );
     return <TextView path={path} data={data} size={size} control={control} readImage={readImage} header={header} />;
@@ -113,6 +146,7 @@ export function ViewerPane({
 }) {
   const [attempt, setAttempt] = useState(0);
   const shown = useFile(connection, path, on, attempt);
+  const system = useSystemOpen(connection, on);
   const where = on === null ? path : `${on}:${path}`;
   return (
     <section
@@ -149,7 +183,9 @@ export function ViewerPane({
                 : shown.reason
           }
           actions={
-            shown.phase === "done" && shown.kind === "too-large" ? null : (
+            shown.phase === "done" && shown.kind === "too-large" ? (
+              <SystemActions path={path} on={on} system={system} />
+            ) : (
               <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
             )
           }
@@ -164,6 +200,7 @@ export function ViewerPane({
           size={shown.size}
           data={shown.data}
           control={control}
+          system={system}
         />
       )}
     </section>
