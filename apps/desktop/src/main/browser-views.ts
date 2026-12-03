@@ -98,6 +98,11 @@ export class BrowserViews {
       this.#locked = true;
       view = this.#create(id);
       void view.webContents.loadURL(url);
+    } else {
+      // A view can outlive the page that last listened to it: a show still in flight from the page a reload replaced
+      // makes it again after `closeAll`, and its page reports its title before the new page listens. Each show tells
+      // the asking page where the view's page is, so its pane is named by it.
+      this.#tell(id);
     }
     if (!window.contentView.children.includes(view)) window.contentView.addChildView(view);
     view.setBounds({
@@ -141,6 +146,19 @@ export class BrowserViews {
     for (const id of this.#views.keys()) this.close(id);
   }
 
+  /** Reports pane `id`'s page as it is now. */
+  #tell(id: string, contents = this.#views.get(id)?.webContents): void {
+    if (contents === undefined || contents.isDestroyed()) return;
+    this.#report({
+      id,
+      url: contents.getURL(),
+      title: contents.getTitle(),
+      canGoBack: contents.navigationHistory.canGoBack(),
+      canGoForward: contents.navigationHistory.canGoForward(),
+      loading: contents.isLoading(),
+    });
+  }
+
   #create(id: string): WebContentsView {
     const view = new WebContentsView({
       webPreferences: {
@@ -154,17 +172,7 @@ export class BrowserViews {
     });
     const contents = view.webContents;
     hardenPage(contents);
-    const report = (): void => {
-      if (contents.isDestroyed()) return;
-      this.#report({
-        id,
-        url: contents.getURL(),
-        title: contents.getTitle(),
-        canGoBack: contents.navigationHistory.canGoBack(),
-        canGoForward: contents.navigationHistory.canGoForward(),
-        loading: contents.isLoading(),
-      });
-    };
+    const report = (): void => this.#tell(id, contents);
     // Chromium keeps zoom per site: a page of another site would show at its own, so the pane's is put back.
     const zoom = (): void => contents.setZoomFactor(this.#zoom.get(id) ?? 1);
     contents.on("did-navigate", zoom);
