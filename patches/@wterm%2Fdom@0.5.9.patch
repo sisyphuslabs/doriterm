@@ -46,10 +46,19 @@ index 67c54bff1d5dac142e242fe8b673f20f24fe0042..d564639df50b5175f9faa6012eae0efd
      destroy(): void;
  }
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8fbc71c0b 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..288a272979c5e532d6765ee8c01dc6c467b4c9cf 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
-@@ -42,19 +42,37 @@ vec4 unpack(uint c) {
+@@ -31,6 +31,8 @@ uniform vec2 cellSize;
+ uniform vec2 viewSize;
+ uniform vec2 slotSize;
+ uniform float atlasSize;
++uniform float glyphPad;
++uniform highp int stage;
+ out vec2 vLocal;
+ out vec2 vUv;
+ flat out vec4 vBg;
+@@ -42,19 +44,40 @@ vec4 unpack(uint c) {
  }
  void main() {
    float w = float(span);
@@ -60,13 +69,16 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
 +  vec2 at = vec2(float(cell & 65535u), float(cell >> 16));
 +  vec2 origin = floor(at * cellSize + 0.5);
 +  vec2 size = floor((at + vec2(w, 1.0)) * cellSize + 0.5) - origin;
-+  vec2 pos = origin + corner * size;
++  // A glyph's quad reaches glyphPad past its cells on either side, as its slot does: ink that overhangs the advance (an
++  // italic's slant, #3405) is drawn over the cells beside it, as Ghostty draws it, instead of cut at the cell's edge.
++  vec2 grow = vec2(stage == 1 ? glyphPad : 0.0, 0.0);
++  vec2 pos = origin - grow + corner * (size + 2.0 * grow);
    gl_Position = vec4(pos / viewSize * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
    vec2 slotOrigin = vec2(float(slot & 65535u), float(slot >> 16)) * slotSize;
 -  vUv = (slotOrigin + corner * vec2(slotSize.x * w, slotSize.y)) / atlasSize;
 +  // The cell's own device pixels out of its slot, one for one: a slot is the cell rounded up to whole pixels, and
 +  // stretching the whole slot over the cell drew every glyph narrower and shorter by that rounding (up to 2.5%).
-+  vUv = (slotOrigin + corner * size) / atlasSize;
++  vUv = (slotOrigin + corner * (size + 2.0 * grow)) / atlasSize;
    vLocal = corner * vec2(w, 1.0);
    vBg = unpack(bg);
    vFg = unpack(fg);
@@ -90,21 +102,70 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
  in vec2 vLocal;
  in vec2 vUv;
  flat in vec4 vBg;
-@@ -89,7 +107,12 @@ void main() {
-   } else {
+@@ -64,6 +87,7 @@ flat in float vSpan;
+ uniform sampler2D atlas;
+ uniform vec2 cellSize;
+ uniform vec4 cursorColor;
++uniform highp int stage;
+ out vec4 color;
+ float block(uint mask, vec2 p) {
+   // Eighths of the cell, bit per region: see blockMask().
+@@ -83,26 +107,40 @@ float block(uint mask, vec2 p) {
+ void main() {
+   uint mask = vMisc & 65535u;
+   uint deco = vMisc >> 16;
+-  vec4 c = vBg;
+-  if (mask != 0u) {
+-    c = mix(vBg, vFg, block(mask, vec2(vLocal.x, vLocal.y)));
+-  } else {
++  // Stage 1: the glyphs, blended over every cell's background, so a glyph may reach into the cells beside it.
++  if (stage == 1) {
++    if (mask != 0u) discard;
      vec4 t = texture(atlas, vUv);
-     if ((deco & ${DECO_COLOR_GLYPH}u) != 0u) c = vec4(mix(vBg.rgb, t.rgb / max(t.a, 0.001), t.a), 1.0);
+-    if ((deco & ${DECO_COLOR_GLYPH}u) != 0u) c = vec4(mix(vBg.rgb, t.rgb / max(t.a, 0.001), t.a), 1.0);
 -    else c = mix(vBg, vFg, t.a);
-+    else {
-+      // Coverage blended linearly draws light text on a dark ground heavier than the browser's own text, which thins it
-+      // with a contrast curve: thin it the same way, by how much lighter the text is than its ground.
-+      float lift = max(0.0, dot(vFg.rgb - vBg.rgb, vec3(0.2126, 0.7152, 0.0722)));
-+      c = mix(vBg, vFg, pow(t.a, 1.0 + TEXT_GAMMA * lift));
++    if (t.a <= 0.0) discard;
++    if ((deco & ${DECO_COLOR_GLYPH}u) != 0u) {
++      color = vec4(t.rgb / max(t.a, 0.001), t.a);
++      return;
 +    }
++    // Coverage blended linearly draws light text on a dark ground heavier than the browser's own text, which thins it
++    // with a contrast curve: thin it the same way, by how much lighter the text is than its ground.
++    float lift = max(0.0, dot(vFg.rgb - vBg.rgb, vec3(0.2126, 0.7152, 0.0722)));
++    color = vec4(vFg.rgb, pow(t.a, 1.0 + TEXT_GAMMA * lift));
++    return;
    }
    float py = vLocal.y * cellSize.y;
++  // Stage 2: the cursor's lines, over the glyphs.
++  if (stage == 2) {
++    float cursorThick = max(2.0, floor(cellSize.x / 8.0));
++    if ((deco & ${DECO_CURSOR_BAR}u) != 0u && vLocal.x * cellSize.x < cursorThick) { color = cursorColor; return; }
++    if ((deco & ${DECO_CURSOR_UNDERLINE}u) != 0u && py >= cellSize.y - cursorThick) { color = cursorColor; return; }
++    if ((deco & ${DECO_CURSOR_HOLLOW}u) != 0u) {
++      vec2 px = vLocal * cellSize;
++      float edge = min(min(px.x, cellSize.x - px.x), min(px.y, cellSize.y - px.y));
++      if (edge < max(1.0, floor(cellSize.x / 10.0))) { color = cursorColor; return; }
++    }
++    discard;
++  }
++  // Stage 0: each cell's background, block elements and lines.
++  vec4 c = vBg;
++  if (mask != 0u) c = mix(vBg, vFg, block(mask, vec2(vLocal.x, vLocal.y)));
    float thick = max(1.0, floor(cellSize.y / 16.0));
-@@ -160,6 +183,9 @@ class GlyphAtlas {
+   if ((deco & ${DECO_UNDERLINE}u) != 0u && py >= cellSize.y - 2.0 * thick && py < cellSize.y - thick) c = vFg;
+   if ((deco & ${DECO_STRIKE}u) != 0u && abs(py - cellSize.y * 0.5) < thick * 0.5 + 0.5) c = vFg;
+-  float cursorThick = max(2.0, floor(cellSize.x / 8.0));
+-  if ((deco & ${DECO_CURSOR_BAR}u) != 0u && vLocal.x * cellSize.x < cursorThick) c = cursorColor;
+-  if ((deco & ${DECO_CURSOR_UNDERLINE}u) != 0u && py >= cellSize.y - cursorThick) c = cursorColor;
+-  if ((deco & ${DECO_CURSOR_HOLLOW}u) != 0u) {
+-    vec2 px = vLocal * cellSize;
+-    float edge = min(min(px.x, cellSize.x - px.x), min(px.y, cellSize.y - px.y));
+-    if (edge < max(1.0, floor(cellSize.x / 10.0))) c = cursorColor;
+-  }
+   color = c;
+ }`;
+ /** Returns the procedural block mask for U+2580–U+259F, or 0 for glyphs. */
+@@ -160,10 +198,17 @@ class GlyphAtlas {
          this.dirty = true;
          /** Bumped when the atlas is cleared; grids rebuild their slot references. */
          this.generation = 0;
@@ -113,8 +174,17 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
 +        this.baselines = new Map();
          this.slotW = Math.ceil(charWidth * dpr);
          this.slotH = Math.ceil(rowHeight * dpr);
++        // A glyph's ink may overhang its advance (an italic's slant reaches 0.4 of a cell past it, #3405): each slot
++        // holds a cell's width of it on either side, and the glyph pass draws that pad over the cells beside it.
++        this.pad = this.slotW;
++        this.slotStride = this.slotW + 2 * this.pad;
          // Wide glyphs take two adjacent slots, so rows hold an even number.
-@@ -183,8 +209,8 @@ class GlyphAtlas {
+-        this.slotsPerRow = Math.floor(ATLAS_SIZE / this.slotW) & ~1;
++        this.slotsPerRow = Math.floor(ATLAS_SIZE / this.slotStride) & ~1;
+         this.canvas = new OffscreenCanvas(ATLAS_SIZE, ATLAS_SIZE);
+         this.ctx = this.canvas.getContext("2d");
+         this.texture = gl.createTexture();
+@@ -183,8 +228,8 @@ class GlyphAtlas {
          this.generation++;
      }
      /** Packed slot coordinate, with bit 31 set for color (emoji) glyphs. */
@@ -125,9 +195,18 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
          const known = this.slots.get(key);
          if (known !== undefined)
              return known;
-@@ -203,14 +229,17 @@ class GlyphAtlas {
+@@ -196,21 +241,24 @@ class GlyphAtlas {
+             this.clear();
+         const index = this.nextSlot;
+         this.nextSlot += span;
+-        const x = (index % this.slotsPerRow) * this.slotW;
++        const x = (index % this.slotsPerRow) * this.slotStride;
+         const y = Math.floor(index / this.slotsPerRow) * this.slotH;
+         const ctx = this.ctx;
+         ctx.save();
          ctx.beginPath();
-         ctx.rect(x, y, this.slotW * span, this.slotH);
+-        ctx.rect(x, y, this.slotW * span, this.slotH);
++        ctx.rect(x, y, this.slotW * span + 2 * this.pad, this.slotH);
          ctx.clip();
 -        ctx.font = `${italic ? "italic " : ""}${bold ? "bold " : ""}${this.font.size * this.dpr}px ${this.font.family}`;
 -        // Center the font box in the row the way CSS line-height does.
@@ -145,11 +224,11 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
 -        const ascent = fm.fontBoundingBoxAscent;
 -        const descent = fm.fontBoundingBoxDescent;
 -        ctx.fillText(text, x, y + (this.slotH - (ascent + descent)) / 2 + ascent);
-+        ctx.fillText(text, x + inset, y + this.baseline(css) * this.dpr);
++        ctx.fillText(text, x + this.pad + inset, y + this.baseline(css) * this.dpr);
          ctx.restore();
          const color = /\p{Extended_Pictographic}/u.test(text) &&
              !/^[\u0000-\u024f]+$/.test(text);
-@@ -220,6 +249,31 @@ class GlyphAtlas {
+@@ -220,6 +268,31 @@ class GlyphAtlas {
          this.dirty = true;
          return packed;
      }
@@ -181,7 +260,16 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
      bind(unit) {
          const gl = this.gl;
          gl.activeTexture(gl.TEXTURE0 + unit);
-@@ -355,10 +409,10 @@ class GpuContext {
+@@ -286,6 +359,8 @@ class GpuContext {
+             "viewSize",
+             "slotSize",
+             "atlasSize",
++            "glyphPad",
++            "stage",
+             "atlas",
+             "cursorColor",
+         ])
+@@ -355,10 +430,10 @@ class GpuContext {
          this.probe.style.width = this.probe.style.width === "1px" ? "2px" : "1px";
      }
      atlas(metrics, dpr) {
@@ -194,7 +282,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
              this.atlases.set(key, atlas);
          }
          return atlas;
-@@ -411,6 +465,8 @@ export class GpuGrid {
+@@ -411,6 +486,8 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -203,7 +291,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
          this.ctx = ctx;
          this.canvas = canvas;
          this.output = output;
-@@ -442,6 +498,8 @@ export class GpuGrid {
+@@ -442,6 +519,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -212,7 +300,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -461,8 +519,10 @@ export class GpuGrid {
+@@ -461,8 +540,10 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -225,7 +313,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
              const gl = this.ctx.gl;
              gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
              gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
-@@ -515,7 +575,8 @@ export class GpuGrid {
+@@ -515,7 +596,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -235,7 +323,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -545,6 +606,26 @@ export class GpuGrid {
+@@ -545,6 +627,26 @@ export class GpuGrid {
      setCursor(cursor) {
          this.cursor = cursor;
      }
@@ -262,7 +350,18 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
      draw() {
          const ctx = this.ctx;
          if (ctx.contextLost || !this.metrics || !this.atlas)
-@@ -573,27 +654,26 @@ export class GpuGrid {
+@@ -563,8 +665,9 @@ export class GpuGrid {
+         gl.uniform1i(ctx.uniforms.atlas, 0);
+         gl.uniform2f(ctx.uniforms.cellSize, m.charWidth * this.dpr, m.rowHeight * this.dpr);
+         gl.uniform2f(ctx.uniforms.viewSize, width, height);
+-        gl.uniform2f(ctx.uniforms.slotSize, this.atlas.slotW, this.atlas.slotH);
++        gl.uniform2f(ctx.uniforms.slotSize, this.atlas.slotStride, this.atlas.slotH);
+         gl.uniform1f(ctx.uniforms.atlasSize, ATLAS_SIZE);
++        gl.uniform1f(ctx.uniforms.glyphPad, this.atlas.pad);
+         const cur = this.palette.cursor;
+         gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
+         gl.bindVertexArray(this.vao);
+@@ -573,28 +676,43 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -290,16 +389,33 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..094a947bcfea87bb60a89ace195feaf8
              }
 -            gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data);
 -            this.data.set(saved, o);
--        }
+         }
 -        else {
 -            gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data);
-         }
 +        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
 +        if (saved)
 +            this.data.set(saved, o);
-         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.cols * this.rows);
++        // Backgrounds, then glyphs over them, then the cursor's lines: a glyph that overhangs its cell is drawn over its
++        // neighbours' backgrounds rather than under them. The scissor keeps an overhang at the grid's edge in this tile.
++        gl.enable(gl.SCISSOR_TEST);
++        gl.scissor(tile.x, TILE_SIZE - tile.y - height, width, height);
++        const instances = this.cols * this.rows;
++        gl.uniform1i(ctx.uniforms.stage, 0);
++        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances);
++        gl.enable(gl.BLEND);
++        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
++        gl.uniform1i(ctx.uniforms.stage, 1);
++        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances);
++        if (o >= 0) {
++            gl.uniform1i(ctx.uniforms.stage, 2);
++            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances);
+         }
+-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.cols * this.rows);
++        gl.disable(gl.BLEND);
++        gl.disable(gl.SCISSOR_TEST);
          gl.bindVertexArray(null);
          if (this.canvas.width !== width || this.canvas.height !== height) {
+             this.canvas.width = width;
 diff --git a/dist/graphics-layer.js b/dist/graphics-layer.js
 index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8ab7d7fd45 100644
 --- a/dist/graphics-layer.js
