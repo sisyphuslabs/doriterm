@@ -3,7 +3,7 @@
 // - at 700x900 once tabs overflow the scroller, "All tabs" appears, lists every tab title, and selects on click.
 import type { Page } from "@playwright/test";
 import { expect, laidOutBox, test } from "./fixtures.ts";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { openTabsUntilOverflow, strip, tabs, titlesIn } from "./tab-strip.ts";
 
@@ -29,7 +29,7 @@ const openTerminal = async (page: Page, name: string): Promise<void> => {
 test("New tab sits next to the last tab at 1440, and All tabs appears and selects on overflow at 700", async ({
   page,
 }) => {
-  seeded = [startShell("host", TAG + "-a"), startShell("host", TAG + "-b")];
+  seeded = [startIdleShell("host", TAG + "-a"), startIdleShell("host", TAG + "-b")];
   await page.goto("/");
   await openTerminal(page, TAG + "-a");
   await openTerminal(page, TAG + "-b");

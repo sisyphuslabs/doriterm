@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { startIdleShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { commandModifier, pressShortcut } from "./platform-keys.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
@@ -60,16 +61,15 @@ test("clicking New tab puts keyboard focus in the new terminal", async ({ page }
 });
 
 test("opening a terminal from the sidebar puts keyboard focus in it", async ({ page }) => {
+  // Two idle agents, listed under Idle: a New tab shell is no Agents row (#3408). The page shows the first live one.
+  startIdleShell("host", "focus-one");
+  startIdleShell("host", "focus-two");
   await page.goto("/");
-  await openNewTerminal(page);
-  await openNewTerminal(page);
-  // After a reload only the first live terminal has a tab, so another sidebar row opens a new one.
-  await page.reload();
   const shown = page.locator('[data-focused="true"] [data-terminal]');
   await expect(shown).toContainText("$", { timeout: 15_000 });
   const before = await shown.getAttribute("data-terminal");
   const sidebar = page.getByRole("complementary", { name: "Workspace" });
-  // New shells report no state, so they list under Idle; the one without aria-current has no tab yet.
+  // The row without aria-current is the agent not in view.
   await sidebar.getByRole("region", { name: "Idle" }).locator("button:not([aria-current])").first().click();
   await expect(shown).not.toHaveAttribute("data-terminal", before ?? "");
   await expect(shown).toContainText("$", { timeout: 15_000 });

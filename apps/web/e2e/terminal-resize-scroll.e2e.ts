@@ -19,9 +19,11 @@ const LINES = 5000;
  * whole transcript again, as one synchronized update (DECSET 2026) that clears the screen and the scrollback first. A
  * native terminal swaps it in at once, and so must the view (#757). Like a TUI, it builds a frame first and then writes
  * it whole; each finished frame leaves a marker file. Every line's fill starts with the frame's number (`f2`), so the
- * screen tells a frame drawn after a resize from the one before it: both end at the same last line.
+ * screen tells a frame drawn after a resize from the one before it: both end at the same last line. It reports idle over
+ * OSC 7501 first, as an agent does, so a phone's Agents list opens it (#3408).
  */
 const AGENT = String.raw`stty -echo
+printf '\033]7501;state=idle\033\\'
 drawn=0
 frame() {
   # Claim this frame's number first: a resize landing while it is still drawing runs a nested frame, which must take the

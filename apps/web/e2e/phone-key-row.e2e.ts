@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
@@ -93,7 +93,7 @@ for (const { width, bottom, right } of INSETS) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
-    const shell = startShell("host", name);
+    const shell = startIdleShell("host", name);
     try {
       await page.addStyleTag({ content: `:root:root { --safe-bottom: ${bottom}px; --safe-right: ${right}px; }` });
       await agentRow(page, name, false).click({ timeout: 20_000 });

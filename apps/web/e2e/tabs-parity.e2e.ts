@@ -13,7 +13,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, devices, type Locator, type Page } from "@playwright/test";
-import { agentRow } from "./agents.ts";
+import { agentRow, IDLE_SHELL } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { expect, laidOutBox, opened, test, pressNewTab } from "./fixtures.ts";
@@ -66,10 +66,13 @@ function live(address: string): boolean {
   return (listed.terminals ?? []).some((each) => each.address === address && each.state === "live");
 }
 
-/** A plain shell started straight on the core in `cwd`, in no tab; named, so its tab reads that name. */
-function shellIn(cwd: string, name?: string): string {
+/**
+ * A plain shell started straight on the core in `cwd`, in no tab; named, so its tab reads that name. A phone opens a
+ * terminal from its Agents list, which lists no bare shell (#3408): a shell a phone test opens that way is IDLE_SHELL.
+ */
+function shellIn(cwd: string, name?: string, argv: readonly string[] = ["env", "PS1=$ ", "sh"]): string {
   const named = name === undefined ? [] : ["--name", name];
-  const out = hcOn("host", ["run", "--bg", ...named, "--cwd", cwd, "--", "env", "PS1=$ ", "sh"]);
+  const out = hcOn("host", ["run", "--bg", ...named, "--cwd", cwd, "--", ...argv]);
   return String((JSON.parse(out) as { address: string }).address);
 }
 
@@ -106,7 +109,7 @@ function twoSpaces(): Spaces {
   const shells = {
     a1: shellIn(alpha, "parity-a1"),
     a2: shellIn(alpha, "parity-a2"),
-    b1: shellIn(beta, "parity-b1"),
+    b1: shellIn(beta, "parity-b1", IDLE_SHELL),
     b2: shellIn(beta, "parity-b2"),
   };
   seedSpaces([
@@ -607,7 +610,7 @@ test.describe("10: on a phone at 390", () => {
     const folder = mkdtempSync(join(tmpdir(), "tabs-parity-split-"));
     const [one, two, twoBeside, three] = [
       shellIn(folder, "split-w1"),
-      shellIn(folder, "split-w2"),
+      shellIn(folder, "split-w2", IDLE_SHELL),
       shellIn(folder, "split-w2b"),
       shellIn(folder, "split-w3"),
     ];

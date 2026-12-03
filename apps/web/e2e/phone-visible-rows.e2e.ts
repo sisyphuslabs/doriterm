@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startAgent } from "./agents.ts";
+import { agentRow, endAgent, IDLE_SHELL, startAgent } from "./agents.ts";
 import { expect, laidOutBox, opened, test } from "./fixtures.ts";
 import { gridSize } from "./core-size.ts";
 import { seedSpaces } from "./layout-doc.ts";
@@ -112,18 +112,7 @@ for (const width of [390, 320]) {
   }) => {
     const folder = mkdtempSync(join(tmpdir(), "rows-header-"));
     const shells = [1, 2, 3].map((n) => {
-      const out = hcOn("host", [
-        "run",
-        "--bg",
-        "--name",
-        `rows-${width}-${n}`,
-        "--cwd",
-        folder,
-        "--",
-        "env",
-        "PS1=$ ",
-        "sh",
-      ]);
+      const out = hcOn("host", ["run", "--bg", "--name", `rows-${width}-${n}`, "--cwd", folder, "--", ...IDLE_SHELL]);
       return String((JSON.parse(out) as { address: string }).address);
     });
     const blocked = startAgent("host", `rows-wait-${width}`, "blocked");

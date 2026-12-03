@@ -3,7 +3,7 @@
 // dot on the space bar's Terminals tab says another agent needs you, and the session menu opens the next of them. A
 // wider screen still shows the pill.
 import type { Locator, Page } from "@playwright/test";
-import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startAgent, startIdleShell } from "./agents.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { PHONE } from "./phone-key-bar.ts";
@@ -23,7 +23,7 @@ test.afterEach(() => {
 
 /** Seeds a shell and a blocked agent, opens the shell, and returns how many agents need you (the Needs you count). */
 async function openShellBesideBlocked(page: Page, suffix: string): Promise<number> {
-  seeded = [startShell("host", `${TAG}-${suffix}-shell`), startAgent("host", `${TAG}-${suffix}-wait`, "blocked")];
+  seeded = [startIdleShell("host", `${TAG}-${suffix}-shell`), startAgent("host", `${TAG}-${suffix}-wait`, "blocked")];
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
   const needsYouSection = page.getByRole("region", { name: "Needs you", exact: true });

@@ -1,7 +1,7 @@
 // Every kind of content is one pane (#3330): the phone's Devices and Sessions open in the phone's pane frame with their
 // kind's body, and Sessions' Peek opens a running terminal as a pane instead of a dialog.
 import type { Page } from "@playwright/test";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell, startShell } from "./agents.ts";
 import { setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { LAYOUT_DOC, savedTab } from "./layout-doc.ts";
@@ -75,7 +75,7 @@ test("at 1440 px Sessions' Peek opens the running terminal as a pane, never a di
   await page.goto("/");
   await expect(machineRow(page)).toContainText("connected", { timeout: 30_000 });
   // A restart leaves something to restore, so Sessions lists what runs now under it.
-  startShell("machine", "peek-stopped");
+  startIdleShell("machine", "peek-stopped");
   await expect(agentRow(page, "peek-stopped", true)).toBeVisible({ timeout: 15_000 });
   switchTo("off");
   reconnect();

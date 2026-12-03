@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { fitAgents } from "./capture-fit-agents.ts";
 import { BAD_LINK, fakeRelay, MESH_LINK, PAIR_CODE, PAIR_LINK } from "./capture-relay.ts";
 import { expect } from "./fixtures.ts";
-import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startAgent, startIdleShell, startShell } from "./agents.ts";
 import { PHONE_MOCKUP_SHOTS } from "./capture-phone-mockup-shots.ts";
 import { SPACE_CLOSE_SHOTS } from "./capture-space-close-shots.ts";
 import { SPACE_RENAME_SHOTS } from "./capture-space-rename-shots.ts";
@@ -474,7 +474,7 @@ export const SHOTS: readonly Shot[] = [
         return;
       }
       endedOn = "machine";
-      ended = startShell("machine", "nightly-build");
+      ended = startIdleShell("machine", "nightly-build");
       // The phone opens on its agent list, with no machine list to wait on.
       await page.goto("/");
       await agentRow(page, "nightly-build", true).click();

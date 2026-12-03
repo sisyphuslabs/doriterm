@@ -1,7 +1,7 @@
 // An iPad in landscape as the design photo draws it (#3319): the terminal keys under the panes, typing into the focused
 // pane, and the sidebar listing the agents (Needs you, Done, Working) above the spaces. A desktop keeps neither change.
 import type { Page } from "@playwright/test";
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
 import { hcOn } from "./machine-switch.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 import { keysBar } from "./phone-key-bar.ts";
@@ -38,7 +38,7 @@ test.describe("an iPad in landscape, 1194x834", () => {
   test("the keys sit under the panes and type into the focused pane; the agents are listed above the spaces", async ({
     page,
   }) => {
-    const shell = startShell("host", `${TAG}-shell`);
+    const shell = startIdleShell("host", `${TAG}-shell`);
     const waiting = namedAgent(`${TAG}-wait`, "omo", "blocked", "website");
     try {
       await page.goto("/");
@@ -91,7 +91,7 @@ test.describe("an iPad in landscape: the photo's chrome", () => {
     page,
   }) => {
     await stubSpeech(page);
-    const shell = startShell("host", `${TAG}-chrome`);
+    const shell = startIdleShell("host", `${TAG}-chrome`);
     try {
       await page.goto("/");
       await expect(sidebar(page).getByRole("region", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
@@ -160,7 +160,7 @@ test.describe("a desktop with a mouse, 1440x900", () => {
   test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
 
   test("keeps Spaces above the agents and draws no terminal keys", async ({ page }) => {
-    const shell = startShell("host", `${TAG}-desk`);
+    const shell = startIdleShell("host", `${TAG}-desk`);
     try {
       await page.goto("/");
       const agents = sidebar(page).getByRole("region", { name: "Agents" });

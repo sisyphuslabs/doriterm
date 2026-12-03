@@ -1,4 +1,4 @@
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -34,7 +34,7 @@ test("in no tab, the jump button sits at the terminal's corner: nothing round fl
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
   // A shell started after the page loaded is in no tab, and an empty layout keeps it out of one.
-  const shell = startShell("host", name);
+  const shell = startIdleShell("host", name);
   try {
     await agentRow(page, name, false).click({ timeout: 20_000 });
     const keys = keysBar(page);

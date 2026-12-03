@@ -1,8 +1,7 @@
 import { devices, type Page } from "@playwright/test";
-import { AGENT_SHELL, agentRow } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
-import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { fakeSoftKeyboard, key } from "./phone-key-bar.ts";
 
@@ -94,20 +93,13 @@ async function expectHeaderEdge(page: Page, screen: string): Promise<void> {
   expect(edge.under?.background ?? "", `${screen}: the header's colour is solid`).toMatch(/^rgb\(/);
 }
 
-function startShellIn(space: string, name: string): string {
-  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", ...AGENT_SHELL]);
-  const started: unknown = JSON.parse(out);
-  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
-  return String(started.address);
-}
-
 test("every phone screen and sheet gives iOS a solid top edge, so its blur stays off the headers (#2867)", async ({
   page,
 }) => {
   const run = Date.now().toString(36);
   const space = `pte-${run}`;
   const name = `pte-here-${run}`;
-  const terminal = startShellIn(space, name);
+  const terminal = startIdleShell("host", name, space);
   seedSpaces([{ id: "spc-pte", name: space, folder: "", tabs: [{ id: "tb-pte", name: "", terminal }] }]);
   await fakeSoftKeyboard(page);
   await page.goto("/");

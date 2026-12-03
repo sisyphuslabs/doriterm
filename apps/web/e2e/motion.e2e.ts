@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { atRest } from "./at-rest.ts";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell, startShell } from "./agents.ts";
 import { expect, openNewTerminal, test, pressNewTab } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { routeHcSocket } from "./hc-socket.ts";
@@ -127,8 +127,8 @@ test("the first screen does not animate in: nothing arrives on load, and a later
 test("a kept tab on an added machine does not arrive late on the way back from Settings while machine.list is slow", async ({
   page,
 }) => {
-  const faraway = startShell("machine", "faraway");
-  const nearby = startShell("host", "nearby");
+  const faraway = startIdleShell("machine", "faraway");
+  const nearby = startIdleShell("host", "nearby");
   const socket = await routeHcSocket(page);
   await page.goto("/");
   // A local tab beside the remote one: the local tab shows at once, the remote one only once machine.list names its
