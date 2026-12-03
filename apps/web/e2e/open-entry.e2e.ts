@@ -27,14 +27,14 @@ async function terminalIn(page: Page, dir: string): Promise<void> {
 
 const plus = (page: Page) => page.getByRole("button", { name: "New tab" }).first();
 
-test("+ lists every kind of pane as peers: Terminal, File, Diff, Devices, Sessions; a browser tab has no Browser (#3201, #3330)", async ({
+test("+ lists every kind of pane as peers: Terminal, File, Files, Diff, Devices, Sessions; a browser tab has no Browser (#3201, #3330, #3394)", async ({
   page,
 }) => {
   await page.goto("/");
   await openNewTerminal(page);
   await plus(page).click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem")).toHaveText([/^Terminal/, "File", "Diff", /^Devices/, /^Sessions/]);
+  await expect(menu.getByRole("menuitem")).toHaveText([/^Terminal/, "File", "Files", "Diff", /^Devices/, /^Sessions/]);
   // The agents hc can start sit under Terminal, so none of them became unreachable.
   await menu.getByRole("menuitem", { name: /^Terminal/ }).hover();
   await expect(page.getByRole("menu").getByText("Start an agent")).toBeVisible();
@@ -60,7 +60,7 @@ test("File lists the space's files; Enter opens the one picked as a file pane in
   await terminalIn(page, dir);
   const tabs = await page.getByRole("tab").count();
   await plus(page).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "File" }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "File", exact: true }).click();
   const picker = page.getByRole("combobox", { name: "Command" });
   await expect(picker).toBeFocused();
   await expect(picker).toHaveAttribute("placeholder", "Open a file");

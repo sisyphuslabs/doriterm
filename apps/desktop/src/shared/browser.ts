@@ -21,6 +21,8 @@ export const BrowserChannel = {
   grant: "doriface:browser-grant",
   /** Renderer to main: the person took pane `id` back, or the hold ended; its agent connections close. */
   revoke: "doriface:browser-revoke",
+  /** Renderer to main: pane `id`'s page as a PNG data URL, shown in its place while a divider drag resizes it (#3395). */
+  snapshot: "doriface:browser-snapshot",
 } as const;
 
 /** Where an agent granted a pane connects: 127.0.0.1 on this port, on the computer running the app. */
@@ -138,4 +140,5 @@ export interface BrowserBridge {
   onKey(listener: (id: string, chord: KeyChord) => void): () => void;
   grant(id: string, key: string): Promise<BrowserGrant>;
   revoke(id: string): Promise<void>;
+  snapshot(id: string): Promise<string | null>;
 }

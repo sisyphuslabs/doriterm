@@ -24,6 +24,8 @@ export interface PaneActions extends PanelActions {
 
 export interface PaneSlotProps {
   readonly connection: HcConnection;
+  /** The machine whose layout document holds this pane, as this core names it; null for this core's own. */
+  readonly machine: string | null;
   readonly tab: string;
   readonly pane: string;
   /** herdr-app's panel this pane shows instead of a terminal, or null. */
@@ -51,6 +53,7 @@ export interface PaneSlotProps {
 function PaneSlot(props: PaneSlotProps) {
   const {
     connection,
+    machine,
     tab,
     pane,
     mod,
@@ -113,7 +116,20 @@ function PaneSlot(props: PaneSlotProps) {
   const take = (): void => {
     if (!focused) onFocus();
   };
-  const ctx = { connection, tab, pane, mod, props: panel, shown, titled: split, actions, sends, grant, focus: take };
+  const ctx = {
+    connection,
+    machine,
+    tab,
+    pane,
+    mod,
+    props: panel,
+    shown,
+    titled: split,
+    actions,
+    sends,
+    grant,
+    focus: take,
+  };
   const kind = paneKindOf(mod, panel);
   const Icon = kind.icon;
   return (

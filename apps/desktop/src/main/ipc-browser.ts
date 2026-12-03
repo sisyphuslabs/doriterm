@@ -53,4 +53,8 @@ export function registerBrowserIpc(origin: string, views: BrowserViews, agents: 
     assertAppFrame(event, origin);
     agents.revoke(paneId(id));
   });
+  ipcMain.handle(BrowserChannel.snapshot, (event, id: unknown) => {
+    assertAppFrame(event, origin);
+    return views.snapshot(paneId(id));
+  });
 }

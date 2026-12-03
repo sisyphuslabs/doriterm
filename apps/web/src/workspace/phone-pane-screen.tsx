@@ -64,6 +64,8 @@ export function PhonePaneFrame(props: {
  */
 export function PhonePaneScreen(props: {
   readonly connection: HcConnection;
+  /** The machine whose layout document holds the pane, as this core names it; null for this core's own. */
+  readonly machine: string | null;
   readonly place: PanelPlace | null;
   readonly mod: string;
   readonly props: JsonObject | null;
@@ -79,6 +81,7 @@ export function PhonePaneScreen(props: {
   const Icon = kind.icon;
   const ctx = {
     connection,
+    machine: props.machine,
     tab: place?.tab ?? "",
     pane: place?.pane ?? "",
     mod,
@@ -120,11 +123,13 @@ export function phonePanelView(view: {
 }): ReactNode | null {
   const { place } = view;
   if (place === null) return null;
-  const pane = view.layout.tabs.find((tab) => tab.key === place.tab)?.panes.find((each) => each.id === place.pane);
-  if (pane?.mod == null) return null;
+  const tab = view.layout.tabs.find((each) => each.key === place.tab);
+  const pane = tab?.panes.find((each) => each.id === place.pane);
+  if (tab === undefined || pane?.mod == null) return null;
   return (
     <PhonePaneScreen
       connection={view.connection}
+      machine={tab.machine}
       place={place}
       mod={pane.mod}
       props={pane.props}
@@ -158,6 +163,7 @@ export function phoneSectionView(view: {
   return (
     <PhonePaneScreen
       connection={view.connection}
+      machine={tab?.machine ?? null}
       place={tab === undefined || pane === undefined ? null : { tab: tab.key, pane: pane.id }}
       mod={mod}
       props={pane?.props ?? null}

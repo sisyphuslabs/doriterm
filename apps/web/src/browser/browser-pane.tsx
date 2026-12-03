@@ -7,7 +7,15 @@ import { BrowserBar } from "./browser-bar.tsx";
 import { addressToUrl, desktopBrowser, shownAddress, type PageState } from "./browser-bridge.ts";
 import { browserRoute, paneBody } from "./browser-route.ts";
 import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
+import { isPaneResizing, onPaneResizing, usePaneResizing } from "../layout/pane-resizing.ts";
+import { placementOf, ViewPlacer } from "./view-placement.ts";
 import { usePageKeys } from "./use-page-keys.ts";
+
+/** The page as it looked when a drag began, at the box width it was captured at. */
+interface Still {
+  readonly src: string;
+  readonly width: number;
+}
 
 /**
  * A dialog, menu or popover open over the page, or a pane, tab or agent dragged over the panes with its drop preview: a
@@ -20,15 +28,23 @@ const overlayOpen = (): boolean =>
 
 /**
  * Keeps the native view on the pane's box while the pane is shown and nothing overlays it; hides it otherwise. `placed`
- * turns true once the view exists on the window.
+ * turns true once the view exists on the window. While a divider drag resizes the pane the view steps aside behind a
+ * still image of its page (`still`), and comes back once, on its final box, when the drag ends (#3395): its bounds
+ * reach the screen a frame or more after the page's own layout, so a view that followed the drag trailed and shook.
  */
 function useViewOverBox(
   id: string,
   url: string,
   shown: boolean,
-): { readonly box: RefObject<HTMLDivElement | null>; readonly placed: boolean } {
+): {
+  readonly box: RefObject<HTMLDivElement | null>;
+  readonly placed: boolean;
+  readonly still: Still | null;
+} {
   const box = useRef<HTMLDivElement>(null);
   const [placed, setPlaced] = useState(false);
+  const [still, setStill] = useState<Still | null>(null);
+  const resizing = usePaneResizing();
   // The view is created once at its first address; later ones go through `navigate`. A blank pane's first address is
   // the one typed into it.
   const first = useRef(url);
@@ -37,18 +53,39 @@ function useViewOverBox(
   useEffect(() => {
     const element = box.current;
     if (browser === null || element === null) return undefined;
-    let frame = 0;
-    const place = (): void => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
+    let live = true;
+    // True once a drag's still image is up: until then the view keeps following the box rather than leave a blank card.
+    let holding = false;
+    const placer = new ViewPlacer(
+      () => {
         const rect = element.getBoundingClientRect();
-        if (!shown || overlayOpen() || rect.width === 0 || rect.height === 0) void browser.hide(id);
-        else
-          void browser
-            .show(id, first.current, { x: rect.left, y: rect.top, width: rect.width, height: rect.height })
-            .then(() => setPlaced(true));
-      });
-    };
+        const at = { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+        return placementOf({ shown, covered: overlayOpen(), held: holding, box: at });
+      },
+      (placement) => {
+        if (placement.kind === "hide") void browser.hide(id);
+        else void browser.show(id, first.current, placement.box).then(() => live && setPlaced(true));
+      },
+    );
+    const place = (): void => placer.schedule();
+    const drag = onPaneResizing(() => {
+      if (!isPaneResizing()) {
+        holding = false;
+        return place();
+      }
+      const width = element.getBoundingClientRect().width;
+      const snapshot = shown && browser.snapshot !== undefined ? browser.snapshot(id) : Promise.resolve(null);
+      void snapshot.then(
+        (src) => {
+          if (!live) return undefined;
+          setStill(src === null ? null : { src, width });
+          // A drag that ended before the image came back keeps the view where it is.
+          holding = src !== null && isPaneResizing();
+          return place();
+        },
+        () => place(),
+      );
+    });
     const resized = new ResizeObserver(place);
     resized.observe(element);
     const overlays = new MutationObserver(place);
@@ -61,14 +98,16 @@ function useViewOverBox(
     window.addEventListener("resize", place);
     place();
     return () => {
-      cancelAnimationFrame(frame);
+      live = false;
+      placer.dispose();
+      drag();
       resized.disconnect();
       overlays.disconnect();
       window.removeEventListener("resize", place);
       void browser.hide(id);
     };
   }, [browser, id, shown]);
-  return { box, placed };
+  return { box, placed, still: resizing ? still : null };
 }
 
 /**
@@ -108,7 +147,7 @@ export function BrowserPane({
   const route = browserRoute(current, via);
   const body = paneBody(current, via, browser !== null);
   const loads = browser !== null && body.kind === "page";
-  const { box, placed } = useViewOverBox(id, url, shown && loads);
+  const { box, placed, still } = useViewOverBox(id, url, shown && loads);
   useAgentGrant(browser, id, grant, placed, onGranted);
   useEffect(() => {
     if (loads) void browser.command(id, { kind: "zoom", factor: zoom ?? 1 });
@@ -186,7 +225,19 @@ export function BrowserPane({
           }
         />
       ) : (
-        <div ref={box} data-slot="browser-view" className="min-h-0 flex-1 bg-card" />
+        <div ref={box} data-slot="browser-view" className="relative min-h-0 flex-1 overflow-hidden bg-card">
+          {still === null ? null : (
+            <img
+              src={still.src}
+              width={still.width}
+              alt=""
+              aria-hidden
+              data-slot="browser-still"
+              draggable={false}
+              className="pointer-events-none absolute top-0 left-0 max-w-none select-none"
+            />
+          )}
+        </div>
       )}
     </section>
   );

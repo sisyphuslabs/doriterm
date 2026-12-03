@@ -6,6 +6,8 @@ import { FILES_TAB } from "../files/files-tab.tsx";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { InspectorColumn } from "../inspector/inspector-column.tsx";
+import { LOCAL_MACHINE, PANEL_MODS } from "@doriface/protocol/panels";
+import { fileName } from "../viewer/viewer-kind.ts";
 import { registerInspectorTab } from "../inspector/inspector-registry.ts";
 import { TOGGLE_INSPECTOR, useInspector } from "../inspector/use-inspector.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -225,6 +227,17 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenFile: () => {
       if (inspector === null || inspector.readOnly !== null) return false;
       props.onQuickOpen("files");
+      return true;
+    },
+    // Files as a pane (#3394): the folder the inspector's Files would list, as a tab of its own, its state its own.
+    onOpenFiles: () => {
+      const folder = inspector?.context.folder ?? inspector?.context.state.files?.folder;
+      if (inspector === null || inspector.readOnly !== null || folder === undefined || folder === null) return false;
+      const { machine } = inspector.context;
+      void layout.openPanel(PANEL_MODS.files, fileName(folder), {
+        folder,
+        ...(machine === LOCAL_MACHINE ? {} : { on: machine }),
+      });
       return true;
     },
     onOpenBrowser: () => {
@@ -447,6 +460,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   onAgent={onNewAgent}
                   onFile={() => void runAction("app.open_file")}
                   fileDisabled={inspector === null || inspector.readOnly !== null}
+                  onFiles={() => void runAction("app.open_files")}
                   onDiff={() => props.onQuickOpen("changes")}
                   onDevices={() => void runAction("app.devices")}
                   onSessions={() => void runAction("app.sessions")}

@@ -1,5 +1,6 @@
 import { cn } from "@doriface/ui";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { setPaneResizing } from "../layout/pane-resizing.ts";
 import type { Divider, Rect } from "../layout/rects.ts";
 import type { LinePosition } from "./line-position.ts";
 import { RESIZE_STEP } from "./use-pane-moves.ts";
@@ -34,6 +35,8 @@ export function PaneDivider(props: PaneDividerProps) {
   const length = row ? container.width : container.height;
   const start = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A line unmounted mid-drag (its tab closed) ends the drag it held.
+  useEffect(() => () => void (start.current !== null && setPaneResizing(false)), []);
   const delta = (event: PointerEvent): number =>
     length <= 0 || start.current === null ? 0 : ((row ? event.clientX : event.clientY) - start.current) / length;
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
@@ -42,6 +45,7 @@ export function PaneDivider(props: PaneDividerProps) {
     event.currentTarget.setPointerCapture(event.pointerId);
     start.current = row ? event.clientX : event.clientY;
     setDragging(true);
+    setPaneResizing(true);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (start.current !== null) onPreview(delta(event));
@@ -51,6 +55,7 @@ export function PaneDivider(props: PaneDividerProps) {
     const moved = delta(event);
     start.current = null;
     setDragging(false);
+    setPaneResizing(false);
     if (commit && moved !== 0) onDrop(moved);
     else onPreview(null);
   };
