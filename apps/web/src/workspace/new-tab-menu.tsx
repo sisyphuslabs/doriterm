@@ -1,7 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import type { TemplateInfo } from "@doriface/protocol";
 import { MenuCaption, MenuItem, MenuSubmenu } from "@doriface/ui";
-import { Bot, FileText, GitBranch, Globe, History, MonitorSmartphone, SquareTerminal } from "lucide-react";
+import { Bot, FileText, FolderOpen, GitBranch, Globe, History, MonitorSmartphone, SquareTerminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 
@@ -23,6 +23,8 @@ export function NewTabMenu(props: {
   readonly onFile: () => void;
   /** Files cannot open now (no saved space in view, or its layout is still loading or takes no edits). */
   readonly fileDisabled: boolean;
+  /** The space's folder as a Files pane (#3394). */
+  readonly onFiles: () => void;
   /** A changed file's diff, picked from the space's changes. */
   readonly onDiff: () => void;
   readonly onDevices: () => void;
@@ -78,6 +80,9 @@ export function NewTabMenu(props: {
         onClick={after(onFile)}
       >
         File
+      </MenuItem>
+      <MenuItem icon={<FolderOpen />} disabled={fileDisabled} onClick={after(props.onFiles)}>
+        Files
       </MenuItem>
       <MenuItem icon={<GitBranch />} disabled={fileDisabled} onClick={after(props.onDiff)}>
         Diff

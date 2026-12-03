@@ -1,11 +1,12 @@
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
 import { DEVICES_MOD } from "@doriface/protocol/layout";
-import { PANEL_MODS, readBrowserZoom, readViewerState } from "@doriface/protocol/panels";
+import { PANEL_MODS, readBrowserZoom, readFilesState, readViewerState } from "@doriface/protocol/panels";
 import { Button } from "@doriface/ui";
 import {
   FileImage,
   FileText,
+  FolderOpen,
   GitBranch,
   Globe,
   History,
@@ -22,6 +23,7 @@ import type { BrowserEndpoint } from "@doriface/protocol/panels";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { DiffPane } from "../changes/diff-pane.tsx";
 import { DevicesHub } from "../devices/devices-hub.tsx";
+import { FilesView } from "../files/files-view.tsx";
 import { SessionsPanel } from "../sessions/sessions-panel.tsx";
 import { fileName, viewerKindOfMod } from "../viewer/viewer-kind.ts";
 import { ViewerNamesFile } from "../viewer/viewer-header.tsx";
@@ -142,6 +144,30 @@ const diff: PaneKind = {
   },
 };
 
+/** A folder's Files as a pane (#3394): its open folders, selection and filter are this block's props, its own. */
+const files: PaneKind = {
+  id: "files",
+  icon: FolderOpen,
+  draws: (mod, props) => mod === PANEL_MODS.files && readFilesState(props) !== null,
+  title: (_mod, props) => fileName((text(props, "folder") ?? "").replace(/\/+$/, "")) || "Files",
+  body: (ctx) => {
+    const saved = readFilesState(ctx.props) ?? undefined;
+    const folder = saved?.folder ?? "";
+    return (
+      <FilesView
+        key={`${saved?.on ?? ""}:${folder}`}
+        connection={ctx.connection}
+        folder={folder}
+        on={saved?.on ?? null}
+        saved={saved}
+        // Props merge into the block, so a field the state leaves out is written empty (read as absent), not kept.
+        save={(next) => setProps(ctx)({ expanded: [], selected: [], filter: "", ...next })}
+        openPanel={ctx.actions.openPanel}
+      />
+    );
+  },
+};
+
 const browser: PaneKind = {
   id: "browser",
   icon: Globe,
@@ -211,7 +237,7 @@ const unknown: PaneKind = {
 };
 
 /** Every kind of pane besides the terminal, the first that draws a block drawing it; `unknown` takes the rest. */
-export const PANE_KINDS: readonly PaneKind[] = [image, viewer, diff, browser, devices, sessions, unknown];
+export const PANE_KINDS: readonly PaneKind[] = [image, viewer, diff, files, browser, devices, sessions, unknown];
 
 export const paneKindOf = (mod: string, props: JsonObject | null): PaneKind =>
   PANE_KINDS.find((kind) => kind.draws(mod, props)) ?? unknown;

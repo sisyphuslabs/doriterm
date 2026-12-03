@@ -25,7 +25,7 @@ import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { isDefault, single } from "../ghostty/config.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { useDarkScheme } from "../terminal/use-dark-scheme.ts";
-import { stepTerminalFont } from "../workspace/use-app-actions.ts";
+import { stepTerminalFont } from "../workspace/terminal-text-size.ts";
 import { importThemeFile } from "./import-theme.ts";
 
 const MODES = [

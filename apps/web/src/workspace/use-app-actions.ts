@@ -1,8 +1,5 @@
 import type { Terminal } from "@doriface/protocol";
 import { useNavigate } from "@tanstack/react-router";
-import { terminalConfigStore } from "../ghostty/config-store.ts";
-import { single, withValues, withoutKey, type TerminalConfig } from "../ghostty/config.ts";
-import { KEY_BY_NAME } from "../ghostty/keys.ts";
 import { actionChosen, useActionHandler, type ActionHandler } from "../keys/dispatcher.ts";
 import { toggleShortcuts } from "../keys/shortcuts-store.ts";
 import type { Direction } from "../layout/neighbor.ts";
@@ -11,6 +8,7 @@ import { PANEL_MODS } from "@doriface/protocol/panels";
 import type { Layout, PaneTarget } from "./use-layout.ts";
 import { steppedAgents } from "./agent-order.ts";
 import { nextNeedingYou } from "./attention.ts";
+import { FONT_DELTA, isTextSize, stepTerminalFont } from "./terminal-text-size.ts";
 
 export interface AppActionTargets {
   readonly terminals: readonly Terminal[];
@@ -37,6 +35,8 @@ export interface AppActionTargets {
   readonly onDictate: () => boolean;
   /** Opens the space's Files with the keyboard in its tree (#3201); false when the space has no Files to show. */
   readonly onOpenFile: () => boolean;
+  /** Opens the space's folder as a Files pane of its own (#3394); false when no folder is known or the layout takes no edits. */
+  readonly onOpenFiles: () => boolean;
   /** Opens a browser pane with no address yet, its address field focused (#3201); false where panes do not exist. */
   readonly onOpenBrowser: () => boolean;
   /** The tab that has keyboard focus, which a key moves instead of the active one; none when focus is elsewhere. */
@@ -55,37 +55,6 @@ function sessionAction(action: string, onSession: SessionVerb): boolean {
   if (action === "app.help") return (toggleShortcuts(), true);
   return stepTerminalFont(action);
 }
-
-const FONT_STEP = 1;
-
-/** Steps font-size within the schema's bounds; null resets it to the default. */
-export function zoomedConfig(config: TerminalConfig, delta: number | null): TerminalConfig {
-  if (delta === null) return withoutKey(config, "font-size");
-  const kind = KEY_BY_NAME.get("font-size")?.kind;
-  const [min, max] = kind?.type === "number" ? [kind.min, kind.max] : [1, 1000];
-  const size = Math.min(max, Math.max(min, Number(single(config, "font-size")) + delta));
-  return withValues(config, "font-size", [String(size)]);
-}
-
-/** The text-size actions and their steps; null resets the size to the default. */
-const FONT_DELTA: Readonly<Record<string, number | null>> = {
-  "app.zoom_in": FONT_STEP,
-  "app.zoom_out": -FONT_STEP,
-  "app.zoom_reset": null,
-};
-
-/**
- * Steps the terminal text size, as Ghostty and herdr-app do, in the desktop app and a browser alike; false for any other
- * action. The window is never zoomed, so the chrome beside the macOS window buttons keeps its size (#388).
- */
-export function stepTerminalFont(action: string): boolean {
-  const delta = FONT_DELTA[action];
-  if (delta === undefined) return false;
-  void terminalConfigStore.update((current) => zoomedConfig(current, delta));
-  return true;
-}
-
-const isTextSize = (action: string): boolean => FONT_DELTA[action] !== undefined;
 
 /**
  * Whether a text-size key here steps the saved terminal text size, rather than being left to the browser's own zoom.
@@ -207,6 +176,7 @@ export function desktopActions(
     onSession,
     onDictate,
     onOpenFile,
+    onOpenFiles,
     onOpenBrowser,
     focusedTab,
     spaceKeys,
@@ -311,6 +281,8 @@ export function desktopActions(
         return onOpenFile();
       case "app.open_browser":
         return onOpenBrowser();
+      case "app.open_files":
+        return onOpenFiles();
       case "voice.dictate":
         return onDictate();
       default:
