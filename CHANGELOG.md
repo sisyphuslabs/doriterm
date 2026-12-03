@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## v0.1.35 - 2026-12-03
+
+### Terminal
+
+- Adjust how far a mouse wheel or trackpad scrolls through terminal history in Settings → Terminal. (#3401)
+- An italic glyph's slant is drawn over the next cell instead of being cut off at the edge of its own. (#3407)
+
+### Workspace
+
+- Files opens as a pane, like a file, a diff or a browser: from the tab strip's + Files and the palette's Open Files, as a tab of its own, split, moved and zoomed like every pane. Each Files pane keeps its own folder, open folders, selection and filter, and a file opened from it shows beside it. (#3394)
+- A file, image, PDF or diff pane that names no machine now reads its file on the machine whose window holds it, so
+  it opens from every device instead of saying "no such file or folder" on another one. (#3398)
+- Dragging the line between panes no longer shakes or lags beside a browser pane or a PDF: the page holds still behind
+  a picture of itself until you let go, and PDF pages stretch with the pane without blanking, then redraw once sharp.
+  (#3399)
+- The Agents list shows only terminals running an agent: a shell at its prompt is no longer listed under Idle or
+  counted there. It stays in its space's tabs, and a shell that started an agent is still shown above that agent.
+  (#3409)
+
+### Desktop
+
+- A click inside a browser pane's page focuses that pane, as a click in any other pane does, and a pane, tab or agent
+  dragged over a browser pane shows its drop preview there instead of under the page. (#3331)
+- In a browser pane whose page holds the keyboard, the app's own keys (move between panes, close, split, zoom, the palette) act on the pane as they do in every other pane, instead of going to the page. The page keeps its zoom and text-selection keys. (#3356)
+
+### Files
+
+- In the desktop app, a file Doriterm cannot preview (a video, a binary, one over the preview limit) offers Open in
+  default app and Show in Finder (Show in folder off a Mac), and Cmd+Click (Ctrl+Click off a Mac) on a file in Files
+  opens it in its default app. An app, script or installer is shown in its folder instead of run, and a file on
+  another machine says so instead of opening here. (#3412)
+
 ## v0.1.34 - 2026-12-02
 
 ### Terminal
