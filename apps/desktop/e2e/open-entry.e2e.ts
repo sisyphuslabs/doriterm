@@ -106,12 +106,13 @@ const closeShownTab = (page: Page) =>
     .getByRole("button", { name: /^Close / })
     .click();
 
-test("+ lists every kind of pane as peers: Terminal, File, Diff, Browser, Devices, Sessions (#3201, #3330)", async () => {
+test("+ lists every kind of pane as peers: Terminal, File, Files, Diff, Browser, Devices, Sessions (#3201, #3330, #3394)", async () => {
   const { page } = ready();
   await page.getByRole("button", { name: "New tab" }).first().click();
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
     /^Terminal/,
     "File",
+    "Files",
     "Diff",
     /^Browser/,
     /^Devices/,
