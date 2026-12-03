@@ -220,6 +220,7 @@ export function SplitPanes(props: SplitPanesProps) {
                     hidden={placed === undefined}
                     shown={selected && placed !== undefined}
                     connection={connection}
+                    machine={tab.machine}
                     tab={tab.key}
                     pane={pane.id}
                     mod={pane.mod}

@@ -28,6 +28,7 @@ import { SessionsPanel } from "../sessions/sessions-panel.tsx";
 import { fileName, viewerKindOfMod } from "../viewer/viewer-kind.ts";
 import { ViewerNamesFile } from "../viewer/viewer-header.tsx";
 import { ViewerPane } from "../viewer/viewer-pane.tsx";
+import { panelOn } from "./panel-on.ts";
 import type { Panels } from "./use-panels.ts";
 import type { PaneSends } from "./pane-sends.ts";
 
@@ -56,6 +57,8 @@ export interface PanelActions {
 /** What a kind's body is drawn with: its pane's place, its props as the layout document holds them, and its tab's actions. */
 export interface PaneBodyContext {
   readonly connection: HcConnection;
+  /** The machine whose layout document holds the pane (its window), as this core names it; null for this core's own. */
+  readonly machine: string | null;
   readonly tab: string;
   readonly pane: string;
   readonly mod: string;
@@ -97,7 +100,7 @@ const viewer: PaneKind = {
         connection={ctx.connection}
         kind={viewerKindOfMod(ctx.mod) ?? "text"}
         path={text(ctx.props, "path") ?? ""}
-        on={text(ctx.props, "on")}
+        on={panelOn(ctx.props, ctx.machine)}
         control={{ state: readViewerState(ctx.props), onChange: setProps(ctx) }}
       />
     </ViewerNamesFile.Provider>
@@ -133,7 +136,8 @@ const diff: PaneKind = {
         connection={ctx.connection}
         folder={folder}
         path={path}
-        on={text(ctx.props, "on")}
+        on={panelOn(ctx.props, ctx.machine)}
+        written={text(ctx.props, "on")}
         mode={ctx.props?.["mode"] === "split" ? "split" : "inline"}
         onMode={(mode) => setProps(ctx)({ mode })}
         wrap={ctx.props?.["wrap"] !== false}
