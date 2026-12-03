@@ -29,6 +29,8 @@ export interface DesktopBrowser {
   /** Lets the agent holding the secret whose SHA-256 is `key` drive pane `id` (#3207); absent in an older desktop app. */
   grant?(id: string, key: string): Promise<{ readonly port: number }>;
   revoke?(id: string): Promise<void>;
+  /** Pane `id`'s page as an image URL, shown in its place while a divider drag resizes it (#3395); absent in an older app. */
+  snapshot?(id: string): Promise<string | null>;
 }
 
 const METHODS = ["show", "hide", "close", "command", "onState"] as const;
@@ -61,6 +63,14 @@ export function desktopBrowser(scope: object = globalThis): DesktopBrowser | nul
             return { port };
           },
           revoke: async (id: string) => void (await Reflect.apply(Reflect.get(browser, "revoke"), browser, [id])),
+        }
+      : {}),
+    ...(typeof Reflect.get(browser, "snapshot") === "function"
+      ? {
+          snapshot: async (id: string) => {
+            const src: unknown = await Reflect.apply(Reflect.get(browser, "snapshot"), browser, [id]);
+            return typeof src === "string" && src.startsWith("data:image/png;base64,") ? src : null;
+          },
         }
       : {}),
   };

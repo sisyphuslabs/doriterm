@@ -76,6 +76,10 @@ const browser: BrowserBridge = {
     return { port };
   },
   revoke: async (id) => void (await ipcRenderer.invoke(BrowserChannel.revoke, id)),
+  snapshot: async (id) => {
+    const image: unknown = await ipcRenderer.invoke(BrowserChannel.snapshot, id);
+    return typeof image === "string" && image.startsWith("data:image/png;base64,") ? image : null;
+  },
   onState(listener) {
     const take = (_event: unknown, state: unknown): void => {
       if (isBrowserState(state)) listener(state);

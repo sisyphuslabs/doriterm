@@ -82,6 +82,16 @@ export class BrowserViews {
     });
   }
 
+  /** Pane `id`'s page as shown now, as a PNG data URL; null when it has no view on the window to capture. */
+  async snapshot(id: string): Promise<string | null> {
+    const view = this.#views.get(id);
+    const window = this.#window();
+    if (view === undefined || window === undefined || !window.contentView.children.includes(view)) return null;
+    if (view.webContents.isDestroyed()) return null;
+    const image = await view.webContents.capturePage();
+    return image.isEmpty() ? null : image.toDataURL();
+  }
+
   hide(id: string): void {
     const view = this.#views.get(id);
     if (view !== undefined) this.#window()?.contentView.removeChildView(view);
