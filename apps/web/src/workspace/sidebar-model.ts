@@ -1,6 +1,7 @@
 import type { Agent, AgentStatus, AvatarColor, Space } from "@doriface/ui";
 import { AVATAR_COLORS, STATUS_ORDER, statusRank } from "@doriface/ui";
 import type { AgentPlaces } from "./agent-places.ts";
+import { isAgentSession } from "./agent-kind.ts";
 import { agentTree, foldRows, withShape } from "./agent-tree.ts";
 import { agentStatus } from "./attention.ts";
 import type { MachineEntry } from "./machines.ts";
@@ -89,6 +90,25 @@ function branches(terminals: readonly Session[], nowMs: number, places: AgentPla
   return found;
 }
 
+/**
+ * The terminals the Agents list is for: each one running an agent ({@link isAgentSession}), and the terminals that
+ * started one, so a sub-agent stays under what started it. A bare shell is no row and no count (#3408); the spaces
+ * still list it.
+ */
+export function agentSessions(terminals: readonly Session[]): readonly Session[] {
+  const byAddress = new Map(terminals.map((terminal) => [terminal.address, terminal]));
+  const kept = new Set<string>();
+  for (const terminal of terminals) {
+    if (!isAgentSession(terminal)) continue;
+    let at: Session | undefined = terminal;
+    while (at !== undefined && !kept.has(at.address)) {
+      kept.add(at.address);
+      at = byAddress.get(at.parent ?? "");
+    }
+  }
+  return kept.size === terminals.length ? terminals : terminals.filter((terminal) => kept.has(terminal.address));
+}
+
 const rankOf = (branch: Branch): number =>
   branch.section === "offline" ? STATUS_ORDER.length : statusRank(branch.section);
 
@@ -106,8 +126,9 @@ export function agentGroups(
   sort: AgentSort,
   places: AgentPlaces = new Map(),
 ): AgentGroup[] {
-  const order = new Map(terminals.map((terminal, index) => [terminal.address, index]));
-  const all = branches(terminals, nowMs, places).toSorted(
+  const sessions = agentSessions(terminals);
+  const order = new Map(sessions.map((terminal, index) => [terminal.address, index]));
+  const all = branches(sessions, nowMs, places).toSorted(
     (a, b) => rankOf(a) - rankOf(b) || (order.get(a.head.address) ?? 0) - (order.get(b.head.address) ?? 0),
   );
   /**

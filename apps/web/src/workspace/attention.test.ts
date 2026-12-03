@@ -55,7 +55,7 @@ describe("agentStatus", () => {
 
   test("the sidebar section and the selector agree for every terminal", () => {
     const terminals = [
-      session({ address: "t1" }),
+      session({ address: "t1", argv: ["claude"] }),
       session({ address: "t2", status: { state: "working" } }),
       session({ address: "t3", status: { state: "blocked" } }),
       session({ address: "t4", status: { state: "done" }, seen: true }),
