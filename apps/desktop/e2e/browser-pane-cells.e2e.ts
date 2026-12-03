@@ -86,8 +86,18 @@ const pressInside = (
 
 /** The app's pane keys as Electron key codes and modifiers, for a key pressed inside a page (#3356). */
 const INSIDE = mac
-  ? { right: ["Right", ["meta", "alt"]], close: ["W", ["meta", "shift"]] }
-  : { right: ["L", ["alt"]], close: ["X", ["control", "shift"]] };
+  ? {
+      right: ["Right", ["meta", "alt"]],
+      close: ["W", ["meta", "shift"]],
+      split: ["D", ["meta"]],
+      zoom: ["Enter", ["meta", "shift"]],
+    }
+  : {
+      right: ["L", ["alt"]],
+      close: ["X", ["control", "shift"]],
+      split: ["O", ["control", "shift"]],
+      zoom: ["Z", ["control", "shift"]],
+    };
 
 const frameOf = (window: Page, title: string) =>
   window.locator('[data-pane-kind="browser"]', { has: window.getByRole("region", { name: `${title} browser` }) });
@@ -240,6 +250,22 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         const [key, modifiers] = INSIDE.right;
         await pressInside(app, "/b", key as string, modifiers as string[]);
         await focused(window, "Page A");
+        // pane.zoom from inside A's page shows A alone, and again every pane.
+        await clickInside(app, "/a");
+        await pressInside(app, "/a", INSIDE.zoom[0] as string, INSIDE.zoom[1] as string[]);
+        await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a"]);
+        await clickInside(app, "/a");
+        await pressInside(app, "/a", INSIDE.zoom[0] as string, INSIDE.zoom[1] as string[]);
+        await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a", "/b"]);
+        // pane.split from inside A's page splits A; the new pane, focused, closes by its x.
+        const panes = await window.locator("[data-pane-kind]").count();
+        await clickInside(app, "/a");
+        await focused(window, "Page A");
+        await pressInside(app, "/a", INSIDE.split[0] as string, INSIDE.split[1] as string[]);
+        await expect(window.locator("[data-pane-kind]")).toHaveCount(panes + 1, { timeout: 30_000 });
+        await window.locator('[data-focused="true"]').getByRole("button", { name: "Close pane" }).click();
+        await expect(window.locator("[data-pane-kind]")).toHaveCount(panes, { timeout: 30_000 });
+        await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a", "/b"]);
       });
 
       await test.step("move out to a tab of its own by its header", async () => {
