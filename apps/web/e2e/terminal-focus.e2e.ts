@@ -70,7 +70,11 @@ test("opening a terminal from the sidebar puts keyboard focus in it", async ({ p
   const before = await shown.getAttribute("data-terminal");
   const sidebar = page.getByRole("complementary", { name: "Workspace" });
   // The row without aria-current is the agent not in view.
-  await sidebar.getByRole("region", { name: "Idle" }).locator("button:not([aria-current])").first().click();
+  await sidebar
+    .getByRole("region", { name: "Idle" })
+    .locator("button:not([aria-current]):not([aria-label])")
+    .first()
+    .click();
   await expect(shown).not.toHaveAttribute("data-terminal", before ?? "");
   await expect(shown).toContainText("$", { timeout: 15_000 });
   await expect.poll(() => focusedAddress(page)).toBe(await shown.getAttribute("data-terminal"));
