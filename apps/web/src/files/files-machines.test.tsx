@@ -75,6 +75,8 @@ describe("Files multi-machine list and unavailable reasons (#3421)", () => {
     expect(missing?.kind).toBe("offline");
     expect(missing?.title).toBe("removed is offline");
     expect(missing?.retryable).toBe(false);
+    expect(missing?.detail).toContain("Open Devices");
+    expect(machineUnavailable("removed", [], [], true)?.kind).toBe("offline");
   });
 
   test("rail renders 28px/12px rows, dot + state text, offline dimmed but selectable, and exactly one Tab stop", () => {
@@ -99,7 +101,8 @@ describe("Files multi-machine list and unavailable reasons (#3421)", () => {
     expect(html).toContain("build-box");
     expect(html).toContain("sleepy");
     expect(html).toContain("offline");
-    expect(html).toContain("opacity-65");
+    expect(html).toContain("text-muted-foreground");
+    expect(html).not.toContain("opacity-65");
     expect(html).not.toContain("disabled");
     // Exactly one Tab stop (tabindex="0") for the rail listbox.
     expect(html.match(/tabIndex="0"|tabindex="0"/g)).toHaveLength(1);

@@ -115,7 +115,8 @@ or horizontal overflow of the pane.
   current folder never folds or truncates.
 - **Navigation and scroll ownership.** The file tree is the main vertical scroll owner, keyed per `(on, folder)` root so
   switching roots cannot flash old entries or accept stale async folder/marks/home results. Single-clicking a folder
-  expands/collapses it; double-clicking navigates into it; `Alt+ArrowUp` navigates to the parent and selects the folder
+  expands/collapses it; its Browse folder button, `Alt+ArrowDown`, or a double-click navigates into it.
+  `Alt+ArrowUp` navigates to the parent and selects the folder
   just left (root stays root). Opening a file calls `openPanel(..., { beside: true })` with `root`, `git`, and explicit
   `on: ""` when local (which `panelOn` resolves to `null` for `machine.exec`, preventing a remote layout document from
   retargeting a local viewer). All Files read calls (`readFolder`, `readMarks`, `readHome`) use `null` for local.

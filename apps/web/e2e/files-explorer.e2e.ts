@@ -14,6 +14,7 @@ test("switching machines restores roots and opens the browsed machine's file bes
 }, info) => {
   const files = explorerFiles();
   try {
+    mkdirSync(`${files.folder}/empty`);
     seedExplorer(files.folder, { places: { [MACHINE_NAME]: `${files.folder}/src` } });
     await enterExplorer(page);
     const pane = page.locator('section[data-pane-kind="files"]:visible');
@@ -26,6 +27,11 @@ test("switching machines restores roots and opens the browsed machine's file bes
     await expect(tree.getByRole("treeitem", { name: "src", exact: true })).toHaveAttribute("aria-selected", "true");
     await tree.getByRole("treeitem", { name: "src", exact: true }).dblclick();
     await expect(tree.getByRole("treeitem", { name: "app.ts", exact: true })).toBeVisible();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(tree.getByRole("treeitem", { name: "src", exact: true })).toBeFocused();
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(tree.getByRole("treeitem", { name: "app.ts", exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("keyboard-folder-entry.png"), animations: "disabled" });
     await pane.getByRole("option", { name: /, local$/ }).click();
     await expect(tree.getByRole("treeitem", { name: "README.md", exact: true })).toBeVisible();
     await page.reload();
@@ -41,6 +47,13 @@ test("switching machines restores roots and opens the browsed machine's file bes
     if (left === null || right === null) throw new Error("Files or viewer has no rendered bounds");
     expect(right.x).toBeGreaterThanOrEqual(left.x + left.width - 1);
     await page.screenshot({ path: info.outputPath("remote-viewer-beside.png"), animations: "disabled" });
+    await tree.getByRole("treeitem", { name: "app.ts", exact: true }).focus();
+    await page.keyboard.press("Alt+ArrowUp");
+    await pane.getByRole("button", { name: "Browse empty folder", exact: true }).click();
+    await expect(tree).toHaveAccessibleName("Files in empty");
+    await expect(tree.getByRole("status")).toHaveCount(0);
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(tree.getByRole("treeitem", { name: "empty", exact: true })).toBeFocused();
   } finally {
     files.dispose();
   }
@@ -114,6 +127,8 @@ test("a saved offline machine keeps its identity and reason instead of showing a
   await expect(pane).toContainText("isn't in this machine's list");
   await expect(pane.getByRole("tree")).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("offline-machine-reason.png"), animations: "disabled" });
+  await pane.getByRole("button", { name: "Open Devices", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Devices", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
 test.describe("phone navigation", () => {
@@ -127,12 +142,32 @@ test.describe("phone navigation", () => {
       seedExplorer(files.folder);
       await enterExplorer(page);
       const pane = page.locator('section[data-pane-kind="files"]:visible');
+      const browse = pane.getByRole("button", { name: "Browse src folder", exact: true });
+      const browseBounds = await browse.boundingBox();
+      if (browseBounds === null) throw new Error("The folder Browse control has no bounds");
+      expect(browseBounds.height).toBeGreaterThanOrEqual(44);
+      await browse.tap();
+      await expect(pane.getByRole("treeitem", { name: "app.ts", exact: true })).toBeVisible();
+      await pane.getByRole("button", { name: "web", exact: true }).tap();
+      await expect(pane.getByRole("treeitem", { name: "README.md", exact: true })).toBeVisible();
       const parents = pane.getByRole("button", { name: "Show parent folders" });
+      await parents.tap();
+      await expect(page.getByRole("menu")).toBeVisible();
+      await expect(page.getByRole("menu")).toHaveCSS("opacity", "1");
+      await page.screenshot({ path: info.outputPath("phone-parent-menu.png"), animations: "disabled" });
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
       await parents.tap();
       await page.getByRole("menuitem", { name: "doriterm", exact: true }).tap();
       await expect(pane.locator('[data-slot="files-breadcrumb-current"]')).toHaveText("doriterm");
       await expect(pane.getByRole("treeitem", { name: "apps", exact: true })).toBeVisible();
       const chip = pane.getByRole("button", { name: /^Machine:/ });
+      await chip.tap();
+      await expect(page.getByRole("menu")).toBeVisible();
+      await expect(page.getByRole("menu")).toHaveCSS("opacity", "1");
+      await page.screenshot({ path: info.outputPath("phone-machine-menu.png"), animations: "disabled" });
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
       await chip.tap();
       await page.getByRole("menuitem", { name: /build-box/ }).tap();
       await expect(chip).toHaveAccessibleName(/^Machine: build-box/);
@@ -149,6 +184,7 @@ test.describe("phone navigation", () => {
       await home.tap();
       await expect(pane.locator('[data-slot="files-breadcrumb-current"]')).toHaveText("~");
       await expect(pane.getByRole("tree", { name: "Files in ~", exact: true })).toBeVisible();
+      await expect(pane.getByRole("status")).toHaveCount(0);
       await page.screenshot({ path: info.outputPath("phone-home.png"), animations: "disabled" });
     } finally {
       files.dispose();
@@ -169,6 +205,8 @@ test.describe("phone navigation", () => {
       const pane = page.locator('section[data-pane-kind="files"]:visible');
       const path = pane.getByRole("navigation", { name: "Path" });
       await expect(path.locator('[aria-current="page"]')).toHaveText(name);
+      await expect(pane.getByRole("status")).toHaveCount(0);
+      await expect(path).toHaveAttribute("data-scroll-edges", "right");
       await page.screenshot({ path: info.outputPath("long-folder-start.png"), animations: "disabled" });
       await expect(path).toHaveCSS("overflow-x", "auto");
       const widths = await pane.evaluate((el) => ({ visible: el.clientWidth, content: el.scrollWidth }));
@@ -178,6 +216,7 @@ test.describe("phone navigation", () => {
         return el.scrollLeft;
       });
       expect(offset).toBeGreaterThan(0);
+      await expect(path).toHaveAttribute("data-scroll-edges", "left");
       await page.screenshot({ path: info.outputPath("long-folder-end.png"), animations: "disabled" });
     } finally {
       files.dispose();

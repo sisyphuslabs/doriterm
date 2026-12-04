@@ -58,6 +58,7 @@ test("a changed file opened from Files shows read-only beside the terminal, mark
   await expect(page.getByRole("region", { name: "deploy.ts viewer" })).toHaveCount(0);
   await expect(page.locator("[data-terminal]").first()).toBeVisible();
   await deploy.click();
+  await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("production");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: info.outputPath("files-inspector-1440-night.png") });
   await page.emulateMedia({ colorScheme: "light" });

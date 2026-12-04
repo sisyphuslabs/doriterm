@@ -72,7 +72,7 @@ export function filesMachines(
 }
 
 /**
- * Why a chosen machine cannot list files right now, or null when it is reachable (or no roster context is mounted).
+ * Why a chosen machine cannot list files right now, or null when it is reachable.
  * Offline/reconnecting machines report their reason here instead of rendering an empty file tree.
  */
 export function machineUnavailable(
@@ -82,7 +82,6 @@ export function machineUnavailable(
   machinesListed: boolean,
 ): MachineUnavailable | null {
   if (on === null) return null;
-  if (entries.length === 0 && views.length === 0 && machinesListed) return null;
 
   const view = views.find((each) => each.name === on);
   const entry = entries.find((each) => !each.local && each.name === on);
@@ -123,7 +122,7 @@ export function machineUnavailable(
   return {
     kind: "offline",
     title: offlineReason(on),
-    detail: `${on} isn't in this machine's list right now.`,
+    detail: `${on} isn't in this machine's list right now. Open Devices to add it again, or choose another machine.`,
     retryable: false,
     machine: on,
   };

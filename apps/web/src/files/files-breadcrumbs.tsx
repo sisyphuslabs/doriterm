@@ -66,11 +66,29 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
   const activeFold: FoldedBreadcrumbs =
     folded.tail.at(-1)?.path === segments.at(-1)?.path ? folded : foldBreadcrumbs(segments, [], 0, 0, 0);
   const root = activeFold.root;
+  const [edges, setEdges] = useState({ left: false, right: false });
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (nav === null) return;
+    const update = () => {
+      const left = nav.scrollLeft > 1;
+      const right = nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 1;
+      setEdges((before) => (before.left === left && before.right === right ? before : { left, right }));
+    };
+    update();
+    nav.addEventListener("scroll", update);
+    const observer = new ResizeObserver(update);
+    observer.observe(nav);
+    return () => {
+      nav.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [activeFold]);
 
   return (
     <div
       data-slot="files-toolbar"
-      className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border px-2 py-1"
+      className="flex min-w-0 shrink-0 items-center gap-1 border-b border-border px-2 py-1 coarse:gap-2"
     >
       {leading}
       <IconButton
@@ -83,6 +101,16 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
         ref={navRef}
         aria-label="Path"
         data-slot="files-breadcrumbs"
+        data-scroll-edges={edges.left ? (edges.right ? "both" : "left") : edges.right ? "right" : "none"}
+        style={{
+          maskImage: edges.left
+            ? edges.right
+              ? "linear-gradient(to right, transparent, black 1rem, black calc(100% - 1rem), transparent)"
+              : "linear-gradient(to right, transparent, black 1rem)"
+            : edges.right
+              ? "linear-gradient(to right, black calc(100% - 1rem), transparent)"
+              : undefined,
+        }}
         className="relative flex min-w-0 flex-1 items-center overflow-x-auto"
       >
         <div

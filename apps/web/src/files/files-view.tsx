@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { FilesState } from "@doriface/protocol/panels";
-import { EmptyState, Spinner } from "@doriface/ui";
+import { Button, DelayedSpinner, EmptyState } from "@doriface/ui";
 import { Unplug, WifiOff } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RetryButton } from "../workspace/retry-button.tsx";
@@ -93,7 +93,7 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
   const active = sync.pending ?? propState;
   const activeRef = useRef(active);
   activeRef.current = active;
-  const focusSelectedRoot = useRef<string | null>(null);
+  const focusRoot = useRef<string | null>(null);
 
   const commit = useCallback(
     (next: FilesState) => {
@@ -119,7 +119,7 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
   const selectMachine = useCallback(
     (nextOn: string | null) => {
       if ((activeRef.current.on ?? null) === nextOn) return;
-      focusSelectedRoot.current = null;
+      focusRoot.current = null;
       commit(switchMachineState(activeRef.current, nextOn));
     },
     [commit],
@@ -129,8 +129,7 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
     (nextFolder: string, selected?: readonly string[]) => {
       const next = navigateFolderState(activeRef.current, nextFolder, selected);
       if (sameFilesState(activeRef.current, next)) return;
-      focusSelectedRoot.current =
-        selected !== undefined && selected.length > 0 ? `${placeKey(next.on)}\0${next.folder}` : null;
+      focusRoot.current = `${placeKey(next.on)}\0${next.folder}`;
       commit(next);
     },
     [commit],
@@ -186,7 +185,7 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
             <EmptyState
               icon={
                 unavailable.kind === "connecting" || unavailable.kind === "reconnecting" ? (
-                  <Spinner />
+                  <DelayedSpinner />
                 ) : unavailable.kind === "needs_login" ? (
                   <Unplug aria-hidden />
                 ) : (
@@ -203,7 +202,11 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
                     label="Reconnect"
                     onRetry={() => retry(unavailable.machine)}
                   />
-                ) : undefined
+                ) : (
+                  <Button size="sm" onClick={() => void openPanel("doriterm.devices", "Devices", {})}>
+                    Open Devices
+                  </Button>
+                )
               }
             />
           </div>
@@ -213,7 +216,7 @@ export function FilesView({ connection, folder, on, saved, save, openPanel }: Fi
             connection={connection}
             state={active}
             homes={homes}
-            focusSelected={focusSelectedRoot.current === rootKey}
+            focusTree={focusRoot.current === rootKey}
             onUpdateTree={onUpdateTree}
             onUpdateFilter={onUpdateFilter}
             onNavigateFolder={(relative) => navigateTo(underFolder(activeRef.current.folder, relative))}

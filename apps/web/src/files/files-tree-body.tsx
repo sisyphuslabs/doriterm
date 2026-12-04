@@ -51,7 +51,7 @@ export interface FilesTreeBodyProps {
   readonly connection: HcConnection;
   readonly state: FilesState;
   readonly homes: readonly string[];
-  readonly focusSelected: boolean;
+  readonly focusTree: boolean;
   readonly onUpdateTree: (patch: {
     readonly expanded?: readonly string[];
     readonly selected?: readonly string[];
@@ -66,7 +66,7 @@ export function FilesTreeBody({
   connection,
   state,
   homes,
-  focusSelected,
+  focusTree,
   onUpdateTree,
   onUpdateFilter,
   onNavigateFolder,
@@ -108,7 +108,7 @@ export function FilesTreeBody({
         tree={{ ...tree, toggle }}
         rootName={fileName(folder)}
         selected={state.selected?.[0] ?? null}
-        focusSelected={focusSelected}
+        focusTree={focusTree}
         onOpen={open}
         onNavigateFolder={onNavigateFolder}
         onSystemOpen={

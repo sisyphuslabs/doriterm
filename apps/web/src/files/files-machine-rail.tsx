@@ -99,7 +99,7 @@ export function FilesMachineRail({ machines, currentOn, onSelect }: FilesMachine
               className={cn(
                 RAIL_ROW,
                 selected ? "bg-selected font-medium text-foreground" : "text-foreground",
-                !machine.connected && (selected ? "text-foreground/75" : "text-muted-foreground opacity-65"),
+                !machine.connected && (selected ? "text-foreground/75" : "text-muted-foreground"),
               )}
             >
               <MachineDot machine={machine} />
@@ -153,7 +153,9 @@ export function FilesMachineChip({ machines, currentOn, onSelect }: FilesMachine
           icon={<MachineDot machine={machine} />}
           onClick={() => onSelect(machine.on)}
         >
-          <span className={cn("flex items-center justify-between gap-2", !machine.connected && "opacity-70")}>
+          <span
+            className={cn("flex items-center justify-between gap-2", !machine.connected && "text-muted-foreground")}
+          >
             <span className="min-w-0 truncate">{machine.name}</span>
             <span
               className={cn("shrink-0 text-2xs", machine.alarm ? "text-status-blocked-text" : "text-muted-foreground")}
