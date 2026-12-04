@@ -92,6 +92,24 @@ jobs:
       - name: Build apps/landing
         run: bun run --cwd apps/landing build
 
+  skill-doriterm-ultimate:
+    # The doriterm-ultimate skill (skills/doriterm-ultimate) keeps its own toolchain: its verify runs codegen, vendor,
+    # typecheck, lint, format, size, docs and its tests. Not a required check.
+    name: Skill (doriterm-ultimate)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: skills/doriterm-ultimate/scripts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run verify
+
   install-linux:
     # Two short checks on one runner, each reported on its own: the one-step host install (#668) on a runner with no
     # herdr-core, which must end with a running user service and a printed QR code, and the committed Ghostty wasm
