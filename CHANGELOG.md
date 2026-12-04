@@ -8,6 +8,7 @@
 
 - Resizing a terminal, or opening one on a phone, with a full-screen program running draws the program's new screen
   in one go, instead of row by row from the top with the lower part of the view still blank. (#3432)
+- Phone terminal previews stay readable in Light appearance when terminals use a dark theme. (#3433)
 
 ### Workspace
 
