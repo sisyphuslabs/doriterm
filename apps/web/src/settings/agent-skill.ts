@@ -34,7 +34,11 @@ function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: st
   if (bundled === null)
     return name === "doriterm" ? { text: "This host build has no agent skill", action: null } : null;
   const edited = dirs.filter((dir) => dir.kept === "edited").map((dir) => dir.dir);
-  const note = edited.length === 0 ? "" : `; changed by you in ${edited.join(", ")}, so not updated`;
+  const unmanaged = dirs.filter((dir) => dir.state === "foreign" && dir.kept !== "edited").map((dir) => dir.dir);
+  const note = [
+    edited.length === 0 ? "" : `; changed by you in ${edited.join(", ")}, so not updated`,
+    unmanaged.length === 0 ? "" : `; not installed by Doriterm in ${unmanaged.join(", ")}, so left alone`,
+  ].join("");
   const outdated = dirs.find((dir) => dir.state === "outdated");
   if (outdated !== undefined)
     return {
@@ -45,7 +49,8 @@ function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: st
   const installed = dirs.find((dir) => dir.state === "installed");
   if (installed !== undefined)
     return { text: `${versioned(`${label} installed`, installed.version)}${note}`, action: null };
-  if (edited.length > 0) return { text: `${label} changed by you, so not updated`, action: null };
+  if (edited.length > 0)
+    return { text: `${label} changed by you, so not updated${note.replace(/^; changed[^;]*/, "")}`, action: null };
   if (dirs.length > 0) return { text: `${label} not managed by Doriterm`, action: null };
   return null;
 }

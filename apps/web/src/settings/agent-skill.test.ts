@@ -38,7 +38,10 @@ describe("the agent skill line a machine's row shows (#2653)", () => {
   test("a missing copy offers Install, also beside a foreign one, since install writes only the missing", () => {
     const missing = { lines: ["Agent skill not installed"], action: "install" } as const;
     expect(skillLine(status(dir("missing")))).toEqual(missing);
-    expect(skillLine(status(dir("foreign"), dir("missing")))).toEqual(missing);
+    expect(skillLine(status(dir("foreign"), dir("missing")))).toEqual({
+      lines: ["Agent skill not installed; not installed by Doriterm in ~/.agents/skills, so left alone"],
+      action: "install",
+    });
   });
 
   test("only a foreign copy says Doriterm does not manage it and offers nothing", () => {
@@ -63,6 +66,22 @@ describe("the agent skill line a machine's row shows (#2653)", () => {
       ],
     });
     expect(line).toEqual({ lines: ["Agent skill installed v1.2.0", "SDK skill not installed"], action: "install" });
+  });
+
+  test("a copy Doriterm did not install is named beside a missing one, so Install is not read as covering it", () => {
+    const line = skillLine({
+      ...status(dir("installed", "1.2.0")),
+      skills: [
+        {
+          name: "doriterm-ultimate",
+          bundled: "1.2.0",
+          dirs: [dir("foreign"), { dir: "~/.claude/skills", state: "missing" }],
+        },
+      ],
+    });
+    expect(line?.lines).toEqual([
+      "SDK skill not installed; not installed by Doriterm in ~/.agents/skills, so left alone",
+    ]);
   });
 
   test("a build without a skill, and a host too old to report one, offer nothing", () => {
