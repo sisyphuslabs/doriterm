@@ -155,7 +155,7 @@ async function serve(args: readonly string[]): Promise<void> {
     relay: values["no-relay"] || localOnly ? undefined : { url: relayUrl },
     localOnly,
     pushTestOrigins: values["push-test-origin"]?.map(pushOrigin),
-    skill: hostAgentSkill(),
+    skill: hostAgentSkill(values["state-dir"] ?? defaultStateDir()),
     resume: !values["no-resume"],
     log,
   }).catch((error: unknown) => {
