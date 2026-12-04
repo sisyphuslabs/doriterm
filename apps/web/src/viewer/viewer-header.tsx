@@ -21,7 +21,6 @@ const capital = (word: string): string => word.charAt(0).toUpperCase() + word.sl
 function PlaceTitle({ path, place }: { readonly path: string; readonly place: ViewerPlace }) {
   const crumbs = crumbsOf(path, place.root);
   const named = useContext(ViewerNamesFile);
-  const machine = useContext(ViewerMachine);
   return (
     <>
       {crumbs === null || crumbs.folders.length === 0 ? null : (
@@ -39,7 +38,7 @@ function PlaceTitle({ path, place }: { readonly path: string; readonly place: Vi
       )}
       <span className="min-w-0 flex-1" />
       <span data-slot="viewer-meta" className="min-w-0 shrink truncate text-xs text-muted-foreground">
-        {machine === null ? (place.on === null ? "Read-only" : `Read-only · ${place.on}`) : `Read-only · ${machine}`}
+        {place.on === null ? "Read-only" : `Read-only · ${place.on}`}
       </span>
     </>
   );

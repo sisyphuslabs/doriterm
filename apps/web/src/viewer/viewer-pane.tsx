@@ -150,7 +150,7 @@ export function ViewerPane({
   const system = useSystemOpen(connection, effectiveOn);
   const where = `${effectiveOn ?? "local"}:${path}`;
   return (
-    <ViewerMachine value={effectiveOn ?? "local"}>
+    <ViewerMachine value={control.state?.root === undefined ? (effectiveOn ?? "local") : null}>
       <section
         aria-label={`${fileName(path)} viewer`}
         data-slot="viewer"
