@@ -27,6 +27,9 @@ export type WaitingDeps = {
   readonly readBackMs?: number;
 };
 
+/** Wide enough to reach every session record a machine keeps. */
+const ALL_RECORDS_DAYS = 36_500;
+
 const refusal = (
   code: "not_open" | "unknown_target",
   message: string,
@@ -42,15 +45,23 @@ export const answerApi = (
   const sleep = deps.sleep ?? Bun.sleep;
 
   const resolve = async (target: string | WaitingRow): Promise<WaitingRow> => {
-    // A row may be stale: who opened it is read again from the current list. A row no longer
-    // listed goes on as given, and the still-open check below refuses it before anything is sent.
+    // A row may be stale: it is read again from the current list, over every record its machine
+    // keeps, and who opened it comes from that read, never from the caller's copy. One no longer
+    // listed waits on nobody, so it is refused before anything is sent.
     if (typeof target !== "string") {
-      const { rows } = await waiting();
+      const { rows } = await waiting({ on: target.machine, days: ALL_RECORDS_DAYS });
       const same = (row: WaitingRow) =>
         target.requestId !== undefined
           ? row.requestId === target.requestId
           : row.terminal !== undefined && row.terminal === target.terminal;
-      return rows.find(same) ?? target;
+      const current = rows.find(same);
+      if (current === undefined)
+        throw refusal(
+          "not_open",
+          `${target.terminal ?? target.thread ?? target.requestId ?? "the request"} no longer waits; nothing was sent`,
+          "list again with dt.agents.waiting()",
+        );
+      return current;
     }
     const { rows } = await waiting();
     const found = rows.filter(
