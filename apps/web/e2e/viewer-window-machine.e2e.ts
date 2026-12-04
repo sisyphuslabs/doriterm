@@ -58,3 +58,72 @@ test("a viewer pane with no `on` in another machine's window reads the file on t
   expect(reads.length).toBeGreaterThan(0);
   expect(new Set(reads)).toEqual(new Set([MACHINE_NAME]));
 });
+
+test("a genuine remote miss reads local bytes and names local without rewriting the pane (#3420)", async ({
+  page,
+}, info) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "viewer-fallback-")));
+  const path = `${dir}/local.txt`;
+  writeFileSync(path, "local fallback content\n");
+  setCoreDoc(
+    LAYOUT_DOC,
+    {
+      spaces: [
+        {
+          folder: dir,
+          id: "spc-fallback",
+          name: "fallback",
+          tabs: [
+            {
+              id: "tb-fallback",
+              name: "local",
+              root: {
+                children: [{ content: { mod: "doriterm.file", props: { path } }, id: "p-fallback", type: "block" }],
+                id: "tb-fallback",
+                type: "row",
+              },
+            },
+          ],
+        },
+      ],
+    },
+    MACHINE_NAME,
+  );
+  const reads: (string | null)[] = [];
+  const writes: string[] = [];
+  await page.routeWebSocket(/\/v1\/hc/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const text = frameText(message);
+      if (text.includes('"method":"doc.set"')) writes.push(text);
+      if (text.includes('"method":"machine.exec"') && text.includes(path)) {
+        const on = /"on":"([^"]+)"/.exec(text)?.[1] ?? null;
+        reads.push(on);
+        if (on === MACHINE_NAME) {
+          // The real remote reader gets a missing path; the local reader gets the existing original file.
+          const frame = Buffer.from(message);
+          const payload = Buffer.from(frame.subarray(9).toString("utf8").replaceAll(path, `${path}.missing`));
+          const header = Buffer.from(frame.subarray(0, 9));
+          header.writeUInt32LE(payload.length, 5);
+          server.send(Buffer.concat([header, payload]));
+          return;
+        }
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => socket.send(message));
+  });
+  await page.goto("/");
+  await expect(machineRow(page)).toContainText("connected", { timeout: 20_000 });
+  const group = page.getByRole("region", { name: "Spaces" }).getByRole("region", { name: MACHINE_NAME, exact: true });
+  await rows(group).filter({ hasText: "fallback" }).click();
+  const viewer = page.getByRole("region", { name: "local.txt viewer" });
+  await expect(viewer).toContainText("local fallback content", { timeout: 15_000 });
+  await expect(viewer.locator('[data-slot="viewer-machine"]')).toHaveText("Read-only · local");
+  expect(reads).toEqual([MACHINE_NAME, null]);
+  expect(writes.filter((write) => write.includes('"on":"local"'))).toEqual([]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({ path: info.outputPath("fallback-1440.png") });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.screenshot({ path: info.outputPath("fallback-390.png") });
+});
