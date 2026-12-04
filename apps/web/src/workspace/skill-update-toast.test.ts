@@ -72,6 +72,20 @@ describe("which updates are announced", () => {
     expect(unannounced("core-a", [{ ...entry, update: update({ id: "0.1.38@x" }) }], NOW, storage)).toHaveLength(1);
   });
 
+  test("a recent update shown once is not shown again however many others came after it", () => {
+    const storage = memory();
+    const first = { machine: null, key: "local", update: update() };
+    unannounced("core-a", [first], NOW, storage);
+    const others = Array.from({ length: 80 }, (_, index) => ({
+      machine: `m${index}`,
+      key: `m${index}`,
+      update: update({ id: `u${index}` }),
+    }));
+    unannounced("core-a", others, NOW, storage);
+
+    expect(unannounced("core-a", [first], NOW, storage)).toEqual([]);
+  });
+
   test("an update older than a week, or one with no readable time, is not news to a device that never saw it", () => {
     const entry = { machine: null, key: "local", update: update() };
     const old = [entry];

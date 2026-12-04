@@ -80,9 +80,13 @@ interface Found {
   readonly kept?: SkillKept;
 }
 
-/** The digest of what is on disk now, the host's own marker left out: equal to the marker's when nobody changed it. */
-async function onDiskDigest(skillDir: string): Promise<string> {
+/**
+ * The digest of what is on disk now, the host's own marker left out: equal to the marker's when nobody changed it. A
+ * host writes only folders and regular files, so a link or anything else in the copy is the person's: undefined.
+ */
+async function onDiskDigest(skillDir: string): Promise<string | undefined> {
   const entries = await readdir(skillDir, { recursive: true, withFileTypes: true });
+  if (entries.some((entry) => !entry.isFile() && !entry.isDirectory())) return undefined;
   const files = await Promise.all(
     entries
       .filter((entry) => entry.isFile())

@@ -42,13 +42,15 @@ export function skillNotice(update: SkillUpdate, machine: string | null): SkillN
 
 const seenKey = (core: string): string => `doriface.skill-update-seen.${core}`;
 
-function readSeen(storage: StorageLike, core: string): Set<string> {
+/** Each announced update by key, with when it was made: kept as long as it could still be news, then dropped. */
+function readSeen(storage: StorageLike, core: string): Map<string, number> {
   try {
-    const value: unknown = JSON.parse(storage.getItem(seenKey(core)) ?? "[]");
-    return new Set(Array.isArray(value) ? value.filter((each): each is string => typeof each === "string") : []);
+    const value: unknown = JSON.parse(storage.getItem(seenKey(core)) ?? "{}");
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return new Map();
+    return new Map(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === "number"));
   } catch {
     // Something unreadable was stored: start over; at worst one toast shows again.
-    return new Set();
+    return new Map();
   }
 }
 
@@ -65,8 +67,10 @@ export function unannounced(
     return !seen.has(`${key}:${update.id}`) && Number.isFinite(at) && now - at < RECENT_MS;
   });
   if (fresh.length === 0) return [];
-  for (const { key, update } of fresh) seen.add(`${key}:${update.id}`);
-  storage.setItem(seenKey(core), JSON.stringify([...seen].slice(-64)));
+  for (const { key, update } of fresh) seen.set(`${key}:${update.id}`, Date.parse(update.at));
+  // An update past RECENT_MS is never shown again, so forgetting it cannot repeat a toast; a fresh one is never dropped.
+  const kept = [...seen].filter(([, at]) => now - at < RECENT_MS);
+  storage.setItem(seenKey(core), JSON.stringify(Object.fromEntries(kept)));
   return fresh.map(({ machine, update }) => ({ machine, update }));
 }
 

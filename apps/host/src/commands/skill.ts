@@ -7,6 +7,7 @@ import { installSkill, NoBundledSkill, type SkillBundle, uninstallSkill } from "
 import { BUNDLED_SKILL, BUNDLED_SKILLS } from "../skill/bundled.ts";
 import { type AgentSkill, agentSkill } from "../skill/skill-host.ts";
 import { skillTargets } from "../skill/skill-targets.ts";
+import { forgetSkillDirs, managedTargets, recordSkillDirs } from "../skill/skill-dirs.ts";
 import { fileUpdateStore, memoryUpdateStore } from "../skill/skill-update.ts";
 import { defaultStateDir } from "../state/files.ts";
 
@@ -25,13 +26,18 @@ export const SKILL_USAGE = `usage: doriface-host skill install [--dir <skills di
 export { BUNDLED_SKILL, BUNDLED_SKILLS };
 
 /**
- * The agent skills a running host manages: the bundled ones, in the directories found under this user's home; the last
- * update it made is kept in its state dir, so a restart with nothing new reports nothing new.
+ * The agent skills a running host manages: the bundled ones, in the directories found under this user's home and every
+ * directory `skill install --dir` named; the last update it made is kept in its state dir, so a restart with nothing
+ * new reports nothing new.
  */
-export const hostAgentSkill = (stateDir?: string): AgentSkill =>
+export const hostAgentSkill = (
+  stateDir?: string,
+  home: string = homedir(),
+  bundles: readonly SkillBundle[] = BUNDLED_SKILLS,
+): AgentSkill =>
   agentSkill(
-    BUNDLED_SKILLS,
-    () => skillTargets(homedir()),
+    bundles,
+    () => (stateDir === undefined ? skillTargets(home) : managedTargets(home, stateDir)),
     () => new Date(),
     stateDir === undefined ? memoryUpdateStore() : fileUpdateStore(stateDir),
   );
@@ -143,6 +149,7 @@ export async function skillCommand(
             foreign: "left alone: a skill this host did not write is there",
           }),
         );
+        if (values.dir.length > 0) recordSkillDirs(stateDir, targets);
         return report(lines, out);
       } catch (error) {
         if (!(error instanceof NoBundledSkill)) throw error;
@@ -158,6 +165,7 @@ export async function skillCommand(
           (bundle) => uninstallSkill(bundle, targets),
           () => ({ removed: "removed", missing: "not installed", foreign: "left alone: this host did not write it" }),
         );
+        if (values.dir.length > 0) forgetSkillDirs(stateDir, targets);
         return report(lines, out);
       } finally {
         await notify();

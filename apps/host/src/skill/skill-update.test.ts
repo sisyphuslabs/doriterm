@@ -65,6 +65,20 @@ describe("an update after the app updated", () => {
     });
   });
 
+  test("a link the person added inside an installed copy makes it theirs: an update leaves the folder and the link", async () => {
+    await installSkill(skill("doriterm", "0.1.36"), [agents], clock);
+    writeFileSync(join(root, "notes.md"), "mine\n");
+    symlinkSync(join(root, "notes.md"), at(agents, "doriterm", "references/notes.md"));
+    const host = agentSkill([skill("doriterm", "0.1.37")], () => [agents], clock);
+
+    await host.refreshOutdated();
+
+    expect(readFileSync(at(agents, "doriterm", "references/notes.md"), "utf8")).toBe("mine\n");
+    expect((await host.status()).dirs).toEqual([
+      { dir: "~/.agents/skills", state: "foreign", version: "0.1.36", kept: "edited" },
+    ]);
+  });
+
   test("a restart with nothing new keeps the same report, so the app shows it once", async () => {
     await installSkill(skill("doriterm", "0.1.36"), [agents], clock);
     writeFileSync(at(agents, "doriterm", "SKILL.md"), "mine\n");
