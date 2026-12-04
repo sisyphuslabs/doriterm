@@ -55,7 +55,7 @@ for (const shot of [
     await laptop.getByText("Details", { exact: true }).click();
     await expect(laptop.locator('[data-slot="technical-details"] pre')).toContainText("no route to host");
     await expect(laptop.locator('[data-slot="technical-details"] pre')).toContainText("Fingerprint:");
-    await info.attach(`mesh-row-${shot.name}.png`, { body: await page.screenshot(), contentType: "image/png" });
+    await page.screenshot({ path: info.outputPath(`mesh-row-${shot.name.replace(" ", "-")}.png`) });
 
     await laptop.getByRole("button", { name: "Disconnect laptop…" }).click();
     const dialog = page.getByRole("alertdialog");
@@ -64,10 +64,7 @@ for (const shot of [
     // No answer is the default: the question has focus, so Enter disconnects nothing (#1495).
     await expect(dialog).toBeFocused();
     await expect(dialog.getByRole("button", { name: "Disconnect" })).toBeEnabled();
-    await info.attach(`disconnect-confirm-${shot.name}.png`, {
-      body: await page.screenshot(),
-      contentType: "image/png",
-    });
+    await page.screenshot({ path: info.outputPath(`disconnect-confirm-${shot.name.replace(" ", "-")}.png`) });
     await dialog.getByRole("button", { name: "Disconnect" }).click();
     await expect(dialog).toHaveCount(0);
     expect(await page.evaluate(() => Reflect.get(window, "__revokes"))).toEqual([
