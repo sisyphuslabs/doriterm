@@ -55,6 +55,12 @@ describe("describeProblem: one calm line, the raw words kept as details", () => 
     }
   });
 
+  test("a reason no rule knows on a machine down since a known time still says how long it has been offline", () => {
+    const problem = describeProblem({ why: "no route to host", since: NOW - 9 * 24 * HOUR, now: NOW });
+    expect(problem.summary).toBe("Offline for 9d");
+    expect(problem.details).toBe("Reason: no route to host");
+  });
+
   test("a reason no rule knows reads as not reachable, and its words stay only in the details", () => {
     const problem = describeProblem({ why: "/opt/hc: weird failure 0xdeadbeef", now: NOW });
     expect(problem.summary).toBe("Not reachable");

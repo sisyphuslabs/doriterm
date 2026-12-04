@@ -113,7 +113,8 @@ function retryAt(input: ProblemInput, why: string): number | undefined {
  */
 export function describeProblem(input: ProblemInput): Problem {
   const why = input.why?.trim() ?? "";
-  const cause = why === "" ? "offline" : causeOf(why);
+  const read = why === "" ? "offline" : causeOf(why);
+  const cause: Cause = read === "unknown" && input.since !== undefined ? "offline" : read;
   const needsPerson = NEEDS_PERSON.has(cause);
   const age = input.since === undefined ? undefined : formatAge(input.since, input.now);
   const head =

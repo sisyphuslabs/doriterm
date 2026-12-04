@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { machineRow, STATE_BOUND_MS } from "./machine-switch.ts";
+import { MACHINE_NAME } from "./machine.ts";
+import { machineStateOf, STATE_BOUND_MS } from "./machine-switch.ts";
 import { resetMeshDocs } from "./mesh-reset.ts";
 
 // #3439: a mesh member's row says one calm line, keeps its raw words behind Details, and Disconnect asks before it
@@ -24,8 +25,7 @@ async function openMesh(page: Page): Promise<void> {
       },
     });
   });
-  await page.goto("/");
-  await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
+  await expect.poll(() => machineStateOf(MACHINE_NAME), { timeout: STATE_BOUND_MS }).toBe("connected");
   await page.goto("/settings");
   await page
     .getByRole("tab", { name: "Machines" })
