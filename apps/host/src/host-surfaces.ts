@@ -23,10 +23,12 @@ export interface SurfaceParts {
   readonly refreshMeshLines: () => Promise<void>;
   /** The Doriterm skill MCP sessions get as their manual. */
   readonly skill: readonly SkillFile[];
+  /** Starts the host's writers on its core once it is in a mesh, as the control socket's `mesh-join` does. */
+  readonly meshJoined: () => void;
 }
 
 /** What the gateway serves the app that runs the host and MCP clients: devices, the MCP stream and switch, pairing. */
-export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill }: SurfaceParts) {
+export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined }: SurfaceParts) {
   // A revoke from the app or an MCP client is the same act as `devices revoke` on the control socket: the file loses
   // the device, the sessions of its key close, and its push subscription goes.
   const deviceSurface =
@@ -95,6 +97,23 @@ export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLine
             agentWaiting: () => e2ee.hostMesh.pending.list().some((waiting) => waiting.kind === "agent"),
             relayUrl: options.relay?.url ?? DEFAULT_RELAY_URL,
           }),
+    // The app's own host joins another host's mesh as a machine: `mesh join --yes` with a one-line invite (#3416).
+    meshJoin:
+      e2ee === undefined
+        ? undefined
+        : {
+            join: async (link: string, name: string | undefined) => {
+              const joined = await e2ee.hostMesh.join({
+                target: link,
+                fingerprint: undefined,
+                name,
+                relay: undefined,
+                yes: true,
+              });
+              meshJoined();
+              return joined;
+            },
+          },
     devices: deviceSurface,
     mcpSurface:
       e2ee === undefined

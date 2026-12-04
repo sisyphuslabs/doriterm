@@ -83,7 +83,7 @@ done
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=mac ;;
-  *) fail "this installer covers Linux and macOS; on Windows, install the desktop app, which carries the host" ;;
+  *) fail "this installer covers Linux and macOS; on Windows, install the desktop app (it carries the host), open the invite there and choose Join this computer" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=x64 ;;

@@ -1,3 +1,5 @@
+import { parsePairingLink } from "@doriface/crypto";
+import { JoinRefused } from "@doriface/mesh/join";
 import { type Context, type Hono, type Next } from "hono";
 import { checkBearer } from "./auth.ts";
 import { AmbiguousDeviceError, type DeviceSurface, UnknownDeviceError } from "./device-surface.ts";
@@ -21,9 +23,40 @@ export type PairAnswer =
   | { readonly state: "expired" }
   | { readonly state: "none" };
 
+/** This computer's host joining another host's mesh as a machine, as `mesh join --yes` with a one-line invite does. */
+export interface MeshJoinRoute {
+  join(link: string, name: string | undefined): Promise<MeshJoinAnswer>;
+}
+
+export interface MeshJoinAnswer {
+  readonly meshId: string;
+  readonly hostId: string;
+  readonly withdrewOffer: boolean;
+}
+
+/** Far above a real invite link (about 250 characters). */
+const MAX_LINK_LENGTH = 2048;
+
+/** The machine invite in a join request's body, or why it is not one: only a mesh link (`m=1`) joins this host. */
+export function machineInviteOf(
+  body: unknown,
+): { readonly link: string; readonly name?: string } | { readonly error: string } {
+  const link = typeof body === "object" && body !== null ? Reflect.get(body, "link") : undefined;
+  const name = typeof body === "object" && body !== null ? Reflect.get(body, "name") : undefined;
+  if (typeof link !== "string" || link.length > MAX_LINK_LENGTH) return { error: "link must be a mesh invite link" };
+  if (name !== undefined && typeof name !== "string") return { error: "name must be a string" };
+  try {
+    if (parsePairingLink(link).mesh !== true) return { error: "this invite adds a device, not a machine" };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+  return name === undefined ? { link } : { link, name };
+}
+
 export interface OwnerRoutes {
   readonly token: string;
   readonly pair?: PairRoute | undefined;
+  readonly meshJoin?: MeshJoinRoute | undefined;
   readonly devices?: DeviceSurface | undefined;
   readonly mcpSurface?: McpSurface | undefined;
 }
@@ -32,8 +65,8 @@ export interface OwnerRoutes {
  * The app-that-runs-the-host routes on the loopback listener (`/v1/pair`, `/v1/mcp`, `/v1/devices`), each behind the
  * same per-launch token as `/v1/hc`; never mounted on the LAN listener.
  */
-export function mountOwnerRoutes(app: Hono, { token, pair, devices, mcpSurface }: OwnerRoutes): void {
-  if (pair === undefined && devices === undefined && mcpSurface === undefined) return;
+export function mountOwnerRoutes(app: Hono, { token, pair, meshJoin, devices, mcpSurface }: OwnerRoutes): void {
+  if (pair === undefined && meshJoin === undefined && devices === undefined && mcpSurface === undefined) return;
   const pairGate = async (c: Context, next: Next) => {
     if (!checkBearer(c.req.header("authorization"), token)) return c.text("missing or wrong doriface token", 401);
     await next();
@@ -47,6 +80,20 @@ export function mountOwnerRoutes(app: Hono, { token, pair, devices, mcpSurface }
         return c.json(await pair.open(c.req.query("agent") === "1"));
       } catch (error) {
         if (error instanceof LocalOnlyError) return c.json({ error: error.message }, 409);
+        throw error;
+      }
+    });
+  }
+  if (meshJoin !== undefined) {
+    // The desktop app joins its own host to another host's mesh with an invite pasted or opened there (#3416).
+    app.post("/v1/mesh/join", pairGate, async (c) => {
+      const invite = machineInviteOf(await c.req.json().catch(() => undefined));
+      if ("error" in invite) return c.json({ error: invite.error }, 400);
+      try {
+        return c.json(await meshJoin.join(invite.link, invite.name));
+      } catch (error) {
+        if (error instanceof JoinRefused || error instanceof LocalOnlyError)
+          return c.json({ error: error.message }, 409);
         throw error;
       }
     });

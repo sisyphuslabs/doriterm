@@ -17,7 +17,7 @@ export function setupOs(platform: NodeJS.Platform): SetupOs {
   if (platform === "darwin") return "mac";
   throw new SetupError(
     "unsupported-os",
-    `this skill sets up Linux and macOS; on ${platform}, install the desktop app, which carries the host`,
+    `this skill sets up Linux and macOS; on ${platform}, install the desktop app (it carries the host), open the invite there and choose Join this computer`,
   );
 }
 

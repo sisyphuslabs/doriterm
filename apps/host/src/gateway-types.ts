@@ -9,7 +9,7 @@ import type { LiveSessions } from "./e2ee/sessions.ts";
 import type { SpeculativeHello } from "./e2ee/speculative-hello.ts";
 import type { Link } from "./link.ts";
 import type { McpSurface } from "./mcp-surface.ts";
-import type { PairRoute } from "./owner-routes.ts";
+import type { MeshJoinRoute, PairRoute } from "./owner-routes.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { RunTokens } from "./resume/run-tokens.ts";
 
@@ -55,6 +55,11 @@ export interface GatewayOptions {
    * reports it, behind the same token as `/v1/hc` and never on the LAN listener. Without it both routes are absent.
    */
   readonly pair?: PairRoute | undefined;
+  /**
+   * This computer's host joining another host's mesh as a machine: `POST /v1/mesh/join` with `{"link": <m=1 invite>}`,
+   * behind the same token as `/v1/hc` and never on the LAN listener (#3416). Without it the route is absent.
+   */
+  readonly meshJoin?: MeshJoinRoute | undefined;
   /**
    * This computer's paired devices for the app that runs the host: `GET /v1/devices` lists them and
    * `DELETE /v1/devices/<id>` revokes one, behind the same token as `/v1/hc` and never on the LAN listener. Without it

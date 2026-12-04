@@ -12,7 +12,7 @@ Run this on each machine the user wants to reach, as the user (never root, never
 - Never print, paste or echo a join link, a pairing link or code, a key, or the contents of the state dir. The script writes invite links to a 0600 file and prints only fingerprints; keep it that way when you report.
 - Never stop, kill or edit another host process, unit or plist. If `install` refuses because something else runs a host, report that and stop.
 - Never use `sudo`. If linger needs an admin, tell the user the one command to run.
-- Windows: stop and tell the user to install the desktop app, which carries the host.
+- Windows: stop and tell the user to install the desktop app, which carries the host, then open the machine invite in it and choose Join this computer.
 
 ## Steps
 

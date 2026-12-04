@@ -28,6 +28,10 @@ describe("parseDeepLink", () => {
     expect(parseDeepLink(relayUnescaped)).toEqual(pair);
   });
 
+  test("takes a machine invite (m=1), so a Windows PC can open its join in the app (#3416)", () => {
+    expect(parseDeepLink(`doriface://pair${FRAGMENT}&m=1`)).toEqual({ kind: "pair", fragment: `${FRAGMENT}&m=1` });
+  });
+
   test("takes a bare doriface:// as a request to bring the app forward", () => {
     expect(parseDeepLink("doriface://")).toEqual({ kind: "open" });
     expect(parseDeepLink("doriface:///")).toEqual({ kind: "open" });
@@ -47,6 +51,9 @@ describe("parseDeepLink", () => {
     ["an unknown key", `doriface://pair${FRAGMENT}&x=1`],
     ["a repeated key", `doriface://pair${FRAGMENT}&p=${params.get("p") ?? ""}`],
     ["an older host's code", `doriface://pair${FRAGMENT}&c=ABCDEFGH`],
+    ["a changed machine flag", `doriface://pair${FRAGMENT}&m=2`],
+    ["a repeated machine flag", `doriface://pair${FRAGMENT}&m=1&m=1`],
+    ["an agent flag", `doriface://pair${FRAGMENT}&a=1`],
     ["a missing key", `doriface://pair#${FRAGMENT.slice(1).replace(/&r=[^&]*/, "")}`],
     ["a short link secret", `doriface://pair${fragmentWith("p", "A".repeat(42))}`],
     ["a hostId of another key", `doriface://pair${fragmentWith("h", "a".repeat(26))}`],
