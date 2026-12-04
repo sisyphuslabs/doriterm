@@ -25,12 +25,19 @@ test("switching machines restores roots and opens the browsed machine's file bes
     await tree.getByRole("treeitem", { name: "app.ts", exact: true }).focus();
     await page.keyboard.press("Alt+ArrowUp");
     await expect(tree.getByRole("treeitem", { name: "src", exact: true })).toHaveAttribute("aria-selected", "true");
+    const src = tree.getByRole("treeitem", { name: "src", exact: true });
+    await expect(src.getByRole("button", { name: "Browse src folder", exact: true })).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(src).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Space");
+    await expect(src).toHaveAttribute("aria-expanded", "false");
     await tree.getByRole("treeitem", { name: "src", exact: true }).dblclick();
     await expect(tree.getByRole("treeitem", { name: "app.ts", exact: true })).toBeVisible();
     await page.keyboard.press("Alt+ArrowUp");
     await expect(tree.getByRole("treeitem", { name: "src", exact: true })).toBeFocused();
     await page.keyboard.press("Alt+ArrowDown");
     await expect(tree.getByRole("treeitem", { name: "app.ts", exact: true })).toBeVisible();
+    await expect(tree.getByRole("treeitem", { name: "app.ts", exact: true })).toBeFocused();
     await page.screenshot({ path: info.outputPath("keyboard-folder-entry.png"), animations: "disabled" });
     await pane.getByRole("option", { name: /, local$/ }).click();
     await expect(tree.getByRole("treeitem", { name: "README.md", exact: true })).toBeVisible();
@@ -49,9 +56,15 @@ test("switching machines restores roots and opens the browsed machine's file bes
     await page.screenshot({ path: info.outputPath("remote-viewer-beside.png"), animations: "disabled" });
     await tree.getByRole("treeitem", { name: "app.ts", exact: true }).focus();
     await page.keyboard.press("Alt+ArrowUp");
-    await pane.getByRole("button", { name: "Browse empty folder", exact: true }).click();
+    await tree.getByRole("treeitem", { name: "empty", exact: true }).focus();
+    await page.keyboard.press("Alt+ArrowDown");
     await expect(tree).toHaveAccessibleName("Files in empty");
     await expect(tree.getByRole("status")).toHaveCount(0);
+    await expect(tree).toBeFocused();
+    await expect(tree).toHaveCSS("outline-width", "2px");
+    await expect(tree).toHaveCSS("outline-style", "solid");
+    await expect(tree).toHaveCSS("outline-offset", "-2px");
+    await page.screenshot({ path: info.outputPath("empty-root-focus.png"), animations: "disabled" });
     await page.keyboard.press("Alt+ArrowUp");
     await expect(tree.getByRole("treeitem", { name: "empty", exact: true })).toBeFocused();
   } finally {

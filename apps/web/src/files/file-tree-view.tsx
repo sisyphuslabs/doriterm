@@ -108,6 +108,7 @@ export function FileTreeView({
         folder && !row.open ? tree.toggle(row.path) : folder ? move(entries[at + 1]?.path) : undefined,
       ArrowLeft: () => (folder && row.open ? tree.toggle(row.path) : move(parent)),
       Enter: () => (folder ? tree.toggle(row.path) : onOpen(row.path)),
+      " ": () => (folder ? tree.toggle(row.path) : onOpen(row.path)),
     };
     const run = keys[event.key];
     if (run === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -125,7 +126,11 @@ export function FileTreeView({
       tabIndex={-1}
       aria-label={`Files in ${rootName}`}
       data-slot="file-tree"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 [--tree-indent:1rem]"
+      className={cn(
+        "flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2 [--tree-indent:1rem]",
+        // Root navigation focuses across async remounts, where browsers can lose :focus-visible.
+        "focus:outline-2 focus:outline-solid focus:-outline-offset-2 focus:outline-ring",
+      )}
     >
       <div role="none" className={cn(ROW, "pointer-events-none")} style={indent(0)}>
         <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -166,36 +171,36 @@ export function FileTreeView({
         const letter = folder ? undefined : mark(row.path);
         const Icon = folder ? (row.open ? ChevronDown : ChevronRight) : iconOf(row.entry.name);
         return (
-          <div key={row.path} role="none" className="relative">
-            <button
-              type="button"
-              role="treeitem"
-              data-path={row.path}
-              aria-level={row.depth + 2}
-              aria-selected={row.path === selected}
-              aria-expanded={folder ? row.open : undefined}
-              aria-label={letter === undefined ? row.entry.name : `${row.entry.name}, ${MARK_WORDS[letter]}`}
-              tabIndex={row === stop ? 0 : -1}
-              className={cn(ROW, folder && onNavigateFolder !== undefined && "pr-9 coarse:pr-12")}
-              style={indent(row.depth + 1)}
-              onFocus={() => setFocus(row.path)}
-              onKeyDown={(event) => onKey(event, row)}
-              onClick={(event) => {
-                if (folder) return tree.toggle(row.path);
-                if (onSystemOpen !== undefined && opensWithSystem(event, onSystemOpen.mac))
-                  return onSystemOpen.open(row.path);
-                return onOpen(row.path);
-              }}
-              onDoubleClick={folder && onNavigateFolder !== undefined ? () => onNavigateFolder(row.path) : undefined}
-            >
-              <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{row.entry.name}</span>
-              {letter === undefined ? null : (
-                <span aria-hidden className="shrink-0 text-xs font-medium text-status-working-text">
-                  {letter}
-                </span>
-              )}
-            </button>
+          <div
+            key={row.path}
+            role="treeitem"
+            data-path={row.path}
+            aria-level={row.depth + 2}
+            aria-selected={row.path === selected}
+            aria-expanded={folder ? row.open : undefined}
+            aria-label={letter === undefined ? row.entry.name : `${row.entry.name}, ${MARK_WORDS[letter]}`}
+            tabIndex={row === stop ? 0 : -1}
+            className={cn(ROW, "relative", folder && onNavigateFolder !== undefined && "pr-9 coarse:pr-12")}
+            style={indent(row.depth + 1)}
+            onFocus={() => setFocus(row.path)}
+            onKeyDown={(event) => {
+              if (event.target === event.currentTarget) onKey(event, row);
+            }}
+            onClick={(event) => {
+              if (folder) return tree.toggle(row.path);
+              if (onSystemOpen !== undefined && opensWithSystem(event, onSystemOpen.mac))
+                return onSystemOpen.open(row.path);
+              return onOpen(row.path);
+            }}
+            onDoubleClick={folder && onNavigateFolder !== undefined ? () => onNavigateFolder(row.path) : undefined}
+          >
+            <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate">{row.entry.name}</span>
+            {letter === undefined ? null : (
+              <span aria-hidden className="shrink-0 text-xs font-medium text-status-working-text">
+                {letter}
+              </span>
+            )}
             {folder && onNavigateFolder !== undefined ? (
               <IconButton
                 label={`Browse ${row.entry.name} folder`}
@@ -203,7 +208,10 @@ export function FileTreeView({
                 icon={<FolderInput aria-hidden className="size-3.5" />}
                 tabIndex={-1}
                 className="absolute top-0 right-0 size-7 text-muted-foreground coarse:size-11"
-                onClick={() => onNavigateFolder(row.path)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onNavigateFolder(row.path);
+                }}
               />
             ) : null}
           </div>
