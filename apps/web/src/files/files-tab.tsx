@@ -1,20 +1,21 @@
 import type { HcConnection } from "@doriface/client";
-import { LOCAL_MACHINE } from "@doriface/protocol/panels";
+import type { FilesState } from "@doriface/protocol/panels";
 import { EmptyState } from "@doriface/ui";
 import { FolderX, Unplug } from "lucide-react";
 import { useConnection } from "../connection/store.ts";
 import type { InspectorContext, InspectorTabSpec } from "../inspector/inspector-registry.ts";
+import { resolveInspectorFiles } from "./files-state.ts";
 import { FilesView } from "./files-view.tsx";
 
 interface FilesTabProps {
   readonly context: InspectorContext;
   readonly folder: string;
+  readonly on: string | null;
+  readonly saved: FilesState | undefined;
   readonly connection: HcConnection;
 }
 
-function FilesTab({ context, folder, connection }: FilesTabProps) {
-  const on = context.machine === LOCAL_MACHINE ? null : context.machine;
-  const saved = context.state.files?.folder === folder ? context.state.files : undefined;
+function FilesTab({ context, folder, on, saved, connection }: FilesTabProps) {
   return (
     <FilesView
       connection={connection}
@@ -31,7 +32,7 @@ function FilesTab({ context, folder, connection }: FilesTabProps) {
 function FilesTabBody({ context }: { readonly context: InspectorContext }) {
   const state = useConnection();
   const connection = state.phase === "open" ? state.connection : state.phase === "connecting" ? state.stale : null;
-  const folder = context.folder ?? context.state.files?.folder ?? null;
+  const resolved = resolveInspectorFiles(context.folder, context.machine, context.state.files);
   if (connection === null) {
     return (
       <EmptyState
@@ -41,7 +42,7 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
       />
     );
   }
-  if (folder === null) {
+  if (resolved.folder === null) {
     return (
       <EmptyState
         icon={<FolderX aria-hidden />}
@@ -50,7 +51,16 @@ function FilesTabBody({ context }: { readonly context: InspectorContext }) {
       />
     );
   }
-  return <FilesTab key={`${context.machine}:${folder}`} context={context} folder={folder} connection={connection} />;
+  return (
+    <FilesTab
+      key={`${context.machine}:${context.space}`}
+      context={context}
+      folder={resolved.folder}
+      on={resolved.on}
+      saved={resolved.saved}
+      connection={connection}
+    />
+  );
 }
 
 /** The inspector's Files tab (design, screen 1), registered by the shell that draws the column. */

@@ -164,13 +164,13 @@ const files: PaneKind = {
     const folder = saved?.folder ?? "";
     return (
       <FilesView
-        key={`${saved?.on ?? ""}:${folder}`}
+        key={`${ctx.tab}:${ctx.pane}`}
         connection={ctx.connection}
         folder={folder}
         on={saved?.on ?? null}
         saved={saved}
         // Props merge into the block, so a field the state leaves out is written empty (read as absent), not kept.
-        save={(next) => setProps(ctx)({ expanded: [], selected: [], filter: "", ...next })}
+        save={(next) => setProps(ctx)({ on: "", expanded: [], selected: [], filter: "", ...next })}
         openPanel={ctx.actions.openPanel}
       />
     );

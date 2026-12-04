@@ -16,4 +16,9 @@ describe("panelOn: the machine a panel reads its file on (#3393)", () => {
     expect(panelOn({ path: "/a" }, null)).toBeNull();
     expect(panelOn({ path: "/a", on: 3 }, null)).toBeNull();
   });
+
+  test("an explicit empty target selects this core even in another machine's window (#3421)", () => {
+    expect(panelOn({ path: "/a", on: "" }, "build")).toBeNull();
+    expect(panelOn({ path: "/a", on: "" }, null)).toBeNull();
+  });
 });
