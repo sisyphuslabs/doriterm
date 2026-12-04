@@ -89,6 +89,7 @@ test.each([
   ["https://doriterm.com/docs/mcp/?ref=x#top", "https://terminal.dori.bot/docs/mcp/?ref=x"],
   ["https://www.doriterm.com/og.png?v=1", "https://terminal.dori.bot/og.png?v=1"],
   ["https://doriterm.com/healthz", "https://terminal.dori.bot/healthz"],
+  ["https://doriterm.com/llms.txt", "https://terminal.dori.bot/llms.txt"],
 ])("%s answers 301 to %s without reaching the assets", async (from, to) => {
   const a = assets();
   const response = await worker.fetch(new Request(from), a.env);
