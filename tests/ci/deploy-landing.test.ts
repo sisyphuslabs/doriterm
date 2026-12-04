@@ -9,7 +9,7 @@ type Workflow = {
   jobs: Record<string, Job>;
 };
 type Route = { pattern: string; custom_domain?: boolean; zone_id?: string };
-type Assets = { directory: string; binding?: string; html_handling?: string; run_worker_first?: string[] };
+type Assets = { directory: string; binding?: string; html_handling?: string; run_worker_first?: string[] | boolean };
 type Wrangler = {
   main?: string;
   assets: Assets;
@@ -48,12 +48,16 @@ test("production deploys only after app.doriterm.com, where every Open the app b
   const deploy = steps.indexOf('bunx "$WRANGLER" deploy --env ""');
   expect(guard).toBeGreaterThanOrEqual(0);
   expect(deploy).toBeGreaterThan(guard);
-  expect(steps.at(-1)).toBe("bun .github/scripts/probe-landing.ts https://doriterm.com");
+  const probe = steps.indexOf("bun .github/scripts/probe-landing.ts https://terminal.dori.bot");
+  expect(probe).toBeGreaterThan(deploy);
+  // #3446: the old hosts answer 301 to terminal.dori.bot once production is live.
+  expect(steps.at(-1)).toContain("301 https://terminal.dori.bot/");
 });
 
-test("the apex and www serve the landing and staging.doriterm.com its staging copy, each pinned to the zone", () => {
+test("terminal.dori.bot, the apex and www go to production and staging.doriterm.com to staging, each pinned to its zone", () => {
   const zone_id = "79ae74d5937b2858a42f6261887e436e";
   expect(wrangler.routes).toEqual([
+    { pattern: "terminal.dori.bot", custom_domain: true, zone_id: "091ef8834071a48a530b820d0bd3c17e" },
     { pattern: "doriterm.com", custom_domain: true, zone_id },
     { pattern: "www.doriterm.com", custom_domain: true, zone_id },
   ]);
@@ -61,13 +65,13 @@ test("the apex and www serve the landing and staging.doriterm.com its staging co
 });
 
 // #3043: the uptime check reads /healthz, which must be the Worker's answer, not an asset or a 404. #3098: the pages run
-// it first too, so their HTML goes gzipped; the rest of the assets (hashed, already compressed) do not.
-test("/healthz and the pages run the Worker before the assets, on production and staging", () => {
+// it first too, so their HTML goes gzipped; on staging the rest of the assets (hashed, already compressed) do not.
+// #3446: production runs it for every path, so the old doriterm.com hosts redirect wherever they are asked.
+test("/healthz and the pages run the Worker before the assets on staging, and every path does on production", () => {
   expect(wrangler.main).toBe("src/worker.ts");
-  for (const assets of [wrangler.assets, wrangler.env.staging.assets]) {
-    expect(assets.binding).toBe("ASSETS");
-    expect(assets.run_worker_first).toEqual(["/healthz", "/", "/docs/*"]);
-  }
+  expect([wrangler.assets.binding, wrangler.env.staging.assets.binding]).toEqual(["ASSETS", "ASSETS"]);
+  expect(wrangler.assets.run_worker_first).toBe(true);
+  expect(wrangler.env.staging.assets.run_worker_first).toEqual(["/healthz", "/", "/docs/*"]);
 });
 
 test("the page frames the mockup at its folder index, which the host serves without a redirect", () => {
