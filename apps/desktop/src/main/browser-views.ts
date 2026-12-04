@@ -162,8 +162,9 @@ export class BrowserViews {
       contents.findInPage(command.text, { forward: command.forward, findNext: !command.next });
     else if (command.kind === "find" || command.kind === "find-stop") contents.stopFindInPage("keepSelection");
     else if (command.kind === "focus" && command.on === "page") contents.focus();
-    // The keyboard goes back to the app's page only from this page: another pane's page that took it meanwhile keeps it.
-    else if (command.kind === "focus" && contents.isFocused()) this.#window()?.webContents.focus();
+    // Only the focused pane's own keys ask this. On macOS `isFocused` is false whenever the window is not key, so it is
+    // no guard: the app's page takes the keyboard back for the address or find field the pane's key asked for.
+    else if (command.kind === "focus") this.#window()?.webContents.focus();
   }
 
   /** Closes every view, as the window that holds them goes. */

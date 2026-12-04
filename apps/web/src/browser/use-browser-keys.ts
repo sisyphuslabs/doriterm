@@ -52,6 +52,8 @@ export function useBrowserKeys(
   const address = useRef<HTMLInputElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const [find, setFind] = useState<PageFind | null>(null);
+  // Each ⌘F asks for the find field once it is drawn: the bar it sits in may only now be opening.
+  const [findAsked, setFindAsked] = useState(0);
   const page = live ? browser : null;
   useEffect(
     () =>
@@ -70,6 +72,9 @@ export function useBrowserKeys(
       },
       () => undefined,
     );
+  useEffect(() => {
+    if (findAsked > 0) select(findInput);
+  }, [findAsked]); // eslint-disable-line react-hooks/exhaustive-deps
   const search = (query: string): void => {
     setFind({ query, found: null });
     void page?.command(id, { kind: "find", text: query, forward: true, next: false });
@@ -88,7 +93,7 @@ export function useBrowserKeys(
     if (page === null) return;
     if (key === "find") {
       setFind((open) => open ?? { query: "", found: null });
-      return select(findInput);
+      return setFindAsked((asked) => asked + 1);
     }
     if (key === "find-next" || key === "find-previous") return step(key === "find-next");
     if (key === "zoom-in" || key === "zoom-out" || key === "zoom-reset") return onZoom(steppedZoom(zoom ?? 1, key));
