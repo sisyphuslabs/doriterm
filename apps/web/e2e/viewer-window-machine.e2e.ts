@@ -10,6 +10,7 @@ import { clearLayouts, LAYOUT_DOC } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { machineRow } from "./machine-switch.ts";
 import { rows } from "./sidebar-measure.ts";
+import { atRest } from "./at-rest.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 
@@ -133,5 +134,6 @@ test("a genuine remote miss reads local bytes and names local without rewriting 
   await page.getByRole("region", { name: "Tabs" }).getByRole("button").first().click();
   await expect(viewer).toContainText("local fallback content");
   await expect(viewer.locator('[data-slot="viewer-machine"]')).toHaveText("Read-only · local");
+  await atRest(page);
   await page.screenshot({ path: info.outputPath("fallback-390.png") });
 });
