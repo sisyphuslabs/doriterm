@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scratchHcSession } from "./hc-session.ts";
+import { clickInside, INSIDE, pressInside, shownPaths, viewBounds } from "./browser-views-drive.ts";
 import { launchOptions } from "./launch.ts";
 
 const page = (title: string): string =>
@@ -23,81 +24,6 @@ const KEYS = mac
   ? { left: "Meta+Alt+ArrowLeft", right: "Meta+Alt+ArrowRight", close: "Meta+Shift+w" }
   : { left: "Alt+h", right: "Alt+l", close: "Control+Shift+X" };
 const SPLIT_RIGHT = mac ? "Meta+d" : "Control+Shift+O";
-
-/** The pages laid over the window, by path, sorted: a hidden view is off the window's content view. */
-const shownPaths = async (app: ElectronApplication): Promise<string[]> =>
-  (
-    await app.evaluate(({ BrowserWindow, WebContentsView }) =>
-      (BrowserWindow.getAllWindows()[0]?.contentView.children ?? []).flatMap((view) =>
-        view instanceof WebContentsView ? [view.webContents.getURL()] : [],
-      ),
-    )
-  )
-    .map((url) => new URL(url).pathname)
-    .toSorted();
-
-/** The view of the page at `path`, as the window lays it out; null while it is off the window. */
-const viewBounds = (app: ElectronApplication, path: string) =>
-  app.evaluate(({ BrowserWindow, WebContentsView }, wanted) => {
-    const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
-      (each) => each instanceof WebContentsView && new URL(each.webContents.getURL()).pathname === wanted,
-    );
-    return view === undefined ? null : view.getBounds();
-  }, path);
-
-/**
- * A click inside the page at `path`, as the person makes it: the mouse press goes to the native view, and the system
- * gives that view the focus; the app's page sees neither.
- */
-const clickInside = (app: ElectronApplication, path: string): Promise<void> =>
-  app.evaluate(({ BrowserWindow, WebContentsView }, wanted) => {
-    const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
-      (each) => each instanceof WebContentsView && new URL(each.webContents.getURL()).pathname === wanted,
-    );
-    if (!(view instanceof WebContentsView)) throw new Error(`no view shows ${wanted}`);
-    const press = { x: 30, y: 30, button: "left", clickCount: 1 } as const;
-    view.webContents.focus();
-    view.webContents.sendInputEvent({ type: "mouseDown", ...press });
-    view.webContents.sendInputEvent({ type: "mouseUp", ...press });
-  }, path);
-
-/**
- * A key pressed while the page at `path` holds the keyboard: it goes to the native view, as the person's key does, never
- * to the app's page. `key` is Electron's key code, `modifiers` its modifier names.
- */
-const pressInside = (
-  app: ElectronApplication,
-  path: string,
-  key: string,
-  modifiers: readonly string[],
-): Promise<void> =>
-  app.evaluate(
-    ({ BrowserWindow, WebContentsView }, [wanted, keyCode, mods]) => {
-      const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(
-        (each) => each instanceof WebContentsView && new URL(each.webContents.getURL()).pathname === wanted,
-      );
-      if (!(view instanceof WebContentsView)) throw new Error(`no view shows ${wanted}`);
-      const held = [...mods] as ("control" | "alt" | "shift" | "meta")[];
-      view.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers: held });
-      view.webContents.sendInputEvent({ type: "keyUp", keyCode, modifiers: held });
-    },
-    [path, key, modifiers] as const,
-  );
-
-/** The app's pane keys as Electron key codes and modifiers, for a key pressed inside a page (#3356). */
-const INSIDE = mac
-  ? {
-      right: ["Right", ["meta", "alt"]],
-      close: ["W", ["meta", "shift"]],
-      split: ["D", ["meta"]],
-      zoom: ["Enter", ["meta", "shift"]],
-    }
-  : {
-      right: ["L", ["alt"]],
-      close: ["X", ["control", "shift"]],
-      split: ["O", ["control", "shift"]],
-      zoom: ["Z", ["control", "shift"]],
-    };
 
 const frameOf = (window: Page, title: string) =>
   window.locator('[data-pane-kind="browser"]', { has: window.getByRole("region", { name: `${title} browser` }) });
@@ -303,7 +229,8 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         await pressInside(app, "/b", INSIDE.close[0] as string, INSIDE.close[1] as string[]);
         await expect(frameOf(window, "Page B")).toHaveCount(0, { timeout: 30_000 });
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).not.toContain("/b");
-        // A, in its own tab: split it so it has a header, then close it by its x.
+        // A, in its own tab: split it beside a terminal, then close it by the tab.close key (Cmd+W) from inside its
+        // page, which closes the focused page's pane, never the terminal beside it (#3419).
         await window.getByRole("tablist", { name: "Tabs" }).getByRole("tab").last().click();
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a"]);
         await clickInside(app, "/a");
@@ -311,9 +238,12 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         await expect(window.locator('[role="tabpanel"]:not([hidden]) [data-pane-kind]')).toHaveCount(2, {
           timeout: 30_000,
         });
-        await frameOf(window, "Page A").getByRole("button", { name: "Close pane" }).click();
+        await clickInside(app, "/a");
+        await focused(window, "Page A");
+        await pressInside(app, "/a", INSIDE.closeTab[0] as string, INSIDE.closeTab[1] as string[]);
         await expect(frameOf(window, "Page A")).toHaveCount(0, { timeout: 30_000 });
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual([]);
+        await expect(window.locator('[role="tabpanel"]:not([hidden]) [data-terminal]')).toHaveCount(1);
       });
     } finally {
       await app.close();

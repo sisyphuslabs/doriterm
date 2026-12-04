@@ -82,6 +82,8 @@ const KINDS: readonly Kind[] = [
     title: "spec.pdf",
     block: (pane, dir) => mod(pane, "doriterm.pdf", { path: `${dir}/spec.pdf` }),
   },
+  // Titled by its folder, a fresh temporary one per spec.
+  { name: "files", frame: "files", title: null, block: (pane, dir) => mod(pane, "doriterm.files", { folder: dir }) },
   {
     name: "diff",
     frame: "diff",
@@ -219,6 +221,19 @@ for (const kind of KINDS) {
       await expect(sibling).toBeVisible();
       await expect.poll(() => savedTab("tb-two")).toMatch(ONLY_SIBLING);
     });
+
+    // Cmd+W (tab.close) follows the keyboard too: a focused panel goes alone; a terminal's key closes its tab (#3419).
+    if (kind.name !== "terminal")
+      test("closes on the tab.close key once focused, and the terminal beside it stays", async ({ page }) => {
+        const { subject, sibling } = await splitTab(page, kind);
+        await clickBody(sibling);
+        await clickBody(subject);
+        await expect(subject).toHaveAttribute("data-focused", "true");
+        await pressShortcut(page, "tab.close");
+        await expect(subject).toHaveCount(0);
+        await expect(sibling).toBeVisible();
+        await expect.poll(() => savedTab("tb-two")).toMatch(ONLY_SIBLING);
+      });
 
     test("splits a terminal in beside it from its header", async ({ page }) => {
       const { subject } = await splitTab(page, kind);

@@ -44,7 +44,7 @@ describe("a page hands the app's keys to the app (#3356)", () => {
         ),
       );
       const bound = (action: string) => [...keymap].filter(([, id]) => id === action).map(([trigger]) => trigger);
-      for (const action of ["pane.close", "pane.split:right", "pane.zoom", "pane.go:left", "app.palette"])
+      for (const action of ["tab.close", "pane.close", "pane.split:right", "pane.zoom", "pane.go:left", "app.palette"])
         for (const trigger of bound(action)) expect(handed.has(trigger)).toBe(true);
       for (const action of ["app.zoom_in", "tab.move:left"])
         for (const trigger of bound(action)) expect(handed.has(trigger)).toBe(false);

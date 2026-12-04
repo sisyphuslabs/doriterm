@@ -7,6 +7,7 @@ import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
 import { PANEL_MODS } from "@doriface/protocol/panels";
 import type { Layout, PaneTarget } from "./use-layout.ts";
 import { steppedAgents } from "./agent-order.ts";
+import { closeFocused, closeTabKey } from "./close-keys.ts";
 import { nextNeedingYou } from "./attention.ts";
 import { FONT_DELTA, isTextSize, stepTerminalFont } from "./terminal-text-size.ts";
 
@@ -133,15 +134,6 @@ function selectTab(layout: Layout, key: string | null): boolean {
   return true;
 }
 
-/** Closes the focused pane, whatever it shows: a terminal asks first whether its session keeps running, a panel just goes. */
-function closeFocused(layout: Layout, onClosePane: (address: string) => void): boolean {
-  const { focused, active } = layout;
-  if (focused === null || active === null) return false;
-  if (focused.address !== null) onClosePane(focused.address);
-  else void layout.closePanel(active.key, focused.id);
-  return true;
-}
-
 const isDirection = (value: string): value is Direction =>
   value === "left" || value === "right" || value === "up" || value === "down";
 
@@ -208,7 +200,7 @@ export function desktopActions(
         onNew();
         return true;
       case "tab.close":
-        return active === null ? false : (onCloseTab(active), true);
+        return closeTabKey(layout, onCloseTab, onClosePane);
       case "tab.next":
         return selectTab(layout, neighbour(keys, active, 1));
       case "tab.prev":
