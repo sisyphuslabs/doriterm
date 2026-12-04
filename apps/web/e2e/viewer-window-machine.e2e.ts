@@ -125,5 +125,13 @@ test("a genuine remote miss reads local bytes and names local without rewriting 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: info.outputPath("fallback-1440.png") });
   await page.setViewportSize({ width: 390, height: 900 });
+  await page.getByRole("navigation").getByRole("button", { name: "Spaces", exact: true }).click();
+  await page
+    .getByRole("button", { name: /^fallback\b/ })
+    .first()
+    .click();
+  await page.getByRole("region", { name: "Tabs" }).getByRole("button").first().click();
+  await expect(viewer).toContainText("local fallback content");
+  await expect(viewer.locator('[data-slot="viewer-machine"]')).toHaveText("Read-only · local");
   await page.screenshot({ path: info.outputPath("fallback-390.png") });
 });
