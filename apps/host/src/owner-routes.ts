@@ -4,6 +4,7 @@ import { type Context, type Hono, type Next } from "hono";
 import { checkBearer } from "./auth.ts";
 import { AmbiguousDeviceError, type DeviceSurface, UnknownDeviceError } from "./device-surface.ts";
 import type { McpSurface } from "./mcp-surface.ts";
+import type { RevokeReply } from "./mesh/command-replies.ts";
 import { LocalOnlyError } from "./mesh/local-only.ts";
 import type { PairingOfferView } from "./pair-offer.ts";
 
@@ -26,6 +27,25 @@ export type PairAnswer =
 /** This computer's host joining another host's mesh as a machine, as `mesh join --yes` with a one-line invite does. */
 export interface MeshJoinRoute {
   join(link: string, name: string | undefined): Promise<MeshJoinAnswer>;
+}
+
+/** A mesh member's revoke from the app that runs the host: the preview first, then the write it showed (design 6.1). */
+export interface MeshRevokeRoute {
+  preview(member: string): Promise<RevokeReply | null>;
+  revoke(member: string, expect: readonly string[]): Promise<RevokeReply | null>;
+}
+
+/** The member and, for a write, the hostIds its preview named; anything else is refused before the mesh is read. */
+export function revokeAskOf(
+  body: unknown,
+): { readonly member: string; readonly expect?: readonly string[] } | { readonly error: string } {
+  const member = typeof body === "object" && body !== null ? Reflect.get(body, "member") : undefined;
+  const expect = typeof body === "object" && body !== null ? Reflect.get(body, "expect") : undefined;
+  if (typeof member !== "string" || member === "" || member.length > 128) return { error: "member must be a name" };
+  if (expect === undefined) return { member };
+  if (!Array.isArray(expect) || !expect.every((id): id is string => typeof id === "string"))
+    return { error: "expect must list the hostIds the preview named" };
+  return { member, expect };
 }
 
 export interface MeshJoinAnswer {
@@ -57,6 +77,7 @@ export interface OwnerRoutes {
   readonly token: string;
   readonly pair?: PairRoute | undefined;
   readonly meshJoin?: MeshJoinRoute | undefined;
+  readonly meshRevoke?: MeshRevokeRoute | undefined;
   readonly devices?: DeviceSurface | undefined;
   readonly mcpSurface?: McpSurface | undefined;
 }
@@ -65,8 +86,11 @@ export interface OwnerRoutes {
  * The app-that-runs-the-host routes on the loopback listener (`/v1/pair`, `/v1/mcp`, `/v1/devices`), each behind the
  * same per-launch token as `/v1/hc`; never mounted on the LAN listener.
  */
-export function mountOwnerRoutes(app: Hono, { token, pair, meshJoin, devices, mcpSurface }: OwnerRoutes): void {
-  if (pair === undefined && meshJoin === undefined && devices === undefined && mcpSurface === undefined) return;
+export function mountOwnerRoutes(
+  app: Hono,
+  { token, pair, meshJoin, meshRevoke, devices, mcpSurface }: OwnerRoutes,
+): void {
+  if ([pair, meshJoin, meshRevoke, devices, mcpSurface].every((route) => route === undefined)) return;
   const pairGate = async (c: Context, next: Next) => {
     if (!checkBearer(c.req.header("authorization"), token)) return c.text("missing or wrong doriface token", 401);
     await next();
@@ -95,6 +119,22 @@ export function mountOwnerRoutes(app: Hono, { token, pair, meshJoin, devices, mc
         if (error instanceof JoinRefused || error instanceof LocalOnlyError)
           return c.json({ error: error.message }, 409);
         throw error;
+      }
+    });
+  }
+  if (meshRevoke !== undefined) {
+    // #3439: Disconnect in the app is `mesh revoke`: a preview names who leaves, and only that plan is written.
+    app.post("/v1/mesh/revoke", pairGate, async (c) => {
+      const ask = revokeAskOf(await c.req.json().catch(() => undefined));
+      if ("error" in ask) return c.json({ error: ask.error }, 400);
+      try {
+        const reply =
+          ask.expect === undefined
+            ? await meshRevoke.preview(ask.member)
+            : await meshRevoke.revoke(ask.member, ask.expect);
+        return reply === null ? c.json({ error: "this host is in no mesh" }, 409) : c.json(reply);
+      } catch (error) {
+        return c.json({ error: error instanceof Error ? error.message : String(error) }, 409);
       }
     });
   }

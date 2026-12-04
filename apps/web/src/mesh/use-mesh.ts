@@ -11,6 +11,8 @@ export interface Mesh {
   readonly read: MeshRead;
   /** Answers on the machine that holds the join; settles once the documents, read again after the write, are shown. */
   readonly answer: (request: JoinRequest, verdict: Verdict) => Promise<void>;
+  /** Reads the documents again now: after a Disconnect, so the row leaves before the next change event (#3439). */
+  readonly refresh: () => void;
 }
 
 const MESH_DOCS: ReadonlySet<string> = new Set([MESH_STATUS_DOC, MESH_APPROVAL_DOC, SOLO_JOINS_DOC]);
@@ -58,5 +60,6 @@ export function useMesh(connection: HcConnection): Mesh {
     };
   }, [reader, roster]);
   const answer = useCallback((request: JoinRequest, verdict: Verdict) => reader.answer(request, verdict), [reader]);
-  return { read, answer };
+  const refresh = useCallback(() => void reader.refresh(), [reader]);
+  return { read, answer, refresh };
 }

@@ -1,6 +1,6 @@
 import { markAt } from "@doriface/protocol";
 import type { ChangeStatus } from "@doriface/protocol/panels";
-import { Button, cn, DelayedSpinner, IconButton } from "@doriface/ui";
+import { Button, cn, DelayedSpinner, IconButton, TechnicalDetails } from "@doriface/ui";
 import { ChevronDown, ChevronRight, File, FileText, FolderInput, Image } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { opensWithSystem } from "../desktop/open-path.ts";
@@ -158,8 +158,11 @@ export function FileTreeView({
                 </span>
               ) : row.read.phase === "failed" ? (
                 <>
-                  <span className="min-w-0 truncate">Can't list this folder: {row.read.reason}</span>
-                  <Button size="sm" variant="ghost" onClick={() => tree.retry(row.path)}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">Can't list this folder</span>
+                    <TechnicalDetails details={row.read.reason} label={`listing ${row.path}`} />
+                  </span>
+                  <Button size="sm" variant="ghost" className="self-start" onClick={() => tree.retry(row.path)}>
                     Retry
                   </Button>
                 </>

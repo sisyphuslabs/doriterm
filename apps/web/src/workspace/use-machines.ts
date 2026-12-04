@@ -48,6 +48,8 @@ export interface Machines {
   readonly retry: (machine: string) => Promise<void>;
   /** Takes an added machine off the core's machine list (`machine.rm`), so it leaves every device's lists (#2456). */
   readonly remove: (machine: string) => Promise<void>;
+  /** Reads machine.list again now: after a Disconnect, so the machine's row leaves at once (#3439). */
+  readonly refresh: () => void;
   /**
    * Moves a machine (by its permanent core id) to index `to` of `entries` and saves the order for every device;
    * resolves true once saved, false when the move no longer applies or was not saved (the person was told why).
@@ -71,6 +73,7 @@ export const MachinesContext = createContext<Machines>({
   views: [],
   retry: async () => {},
   remove: async () => {},
+  refresh: () => {},
   moveMachine: async () => false,
 });
 

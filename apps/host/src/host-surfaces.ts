@@ -114,6 +114,16 @@ export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLine
               return joined;
             },
           },
+    // Disconnect in the app (#3439): the same signed revoke `mesh revoke` and MCP's mesh_revoke write.
+    meshRevoke:
+      e2ee === undefined
+        ? undefined
+        : {
+            preview: (member: string) =>
+              e2ee.meshCommands.revoke({ member, compromised: false, yes: false, preview: true }),
+            revoke: (member: string, expect: readonly string[]) =>
+              e2ee.meshCommands.revoke({ member, compromised: false, yes: true, expect }),
+          },
     devices: deviceSurface,
     mcpSurface:
       e2ee === undefined

@@ -13,7 +13,10 @@ import { machineCounts } from "./machine-counts.ts";
 import { useMachineCounts } from "./use-machine-counts.ts";
 import { deviceRows, machineRows, STATE_LABEL } from "./devices-model.ts";
 import { DevicesMap } from "./devices-map.tsx";
-import { MachineActionButton } from "./machine-action.tsx";
+import { MachineRowActions } from "./machine-row-actions.tsx";
+import { DisconnectMachineDialog } from "../mesh/disconnect-machine.tsx";
+import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
+import type { MachineRow } from "./devices-model.ts";
 import { MACHINE_TONE } from "./machine-tone.ts";
 import { machineIcon } from "./map-detail.tsx";
 
@@ -53,6 +56,8 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
   const now = useNow(60_000);
   const paired = usePairedDevices();
   const [view, setView] = useHubView();
+  const revoke = useMeshRevoke();
+  const [leaving, setLeaving] = useState<MachineRow | null>(null);
   const counted = useMemo(
     () => machineCounts(spaces, (address) => live?.get(address)?.state === "live"),
     [spaces, live],
@@ -92,7 +97,11 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
             machines={rows}
             devices={devices}
             stored={(id) => listed.find((device) => device.id === id) ?? null}
-            actions={{ addMachine: () => machines.openConnect("computer"), revoke: (device) => paired.ask(device) }}
+            actions={{
+              addMachine: () => machines.openConnect("computer"),
+              revoke: (device) => paired.ask(device),
+              disconnect: revoke === null ? null : setLeaving,
+            }}
           />
         ) : (
           <>
@@ -109,7 +118,8 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
                       {STATE_LABEL[row.state]}
                     </Badge>
                   }
-                  action={<MachineActionButton row={row} />}
+                  details={row.problem?.details ?? null}
+                  action={<MachineRowActions row={row} revoke={revoke} onDisconnect={setLeaving} />}
                 />
               ))}
             </Section>
@@ -118,6 +128,15 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
         )}
       </div>
       <RevokeDeviceDialog paired={paired} />
+      {revoke === null ? null : (
+        <DisconnectMachineDialog
+          name={leaving?.name ?? null}
+          member={leaving?.member}
+          revoke={revoke}
+          onClose={() => setLeaving(null)}
+          onDone={() => machines.refresh()}
+        />
+      )}
     </section>
   );
 }

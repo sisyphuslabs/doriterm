@@ -141,6 +141,7 @@ export {
 } from "./components/status.tsx";
 export { StatusBar, StatusBarItem, type StatusBarProps } from "./components/status-bar.tsx";
 export { Switch, type SwitchProps } from "./components/switch.tsx";
+export { TechnicalDetails, type TechnicalDetailsProps } from "./components/technical-details.tsx";
 export {
   TabBar,
   type TabBarProps,

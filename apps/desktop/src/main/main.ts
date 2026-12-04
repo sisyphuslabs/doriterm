@@ -36,6 +36,7 @@ import { registerIpc } from "./ipc.ts";
 import { registerVaultIpc } from "./ipc-vault.ts";
 import { registerLocalFilesIpc } from "./ipc-local-files.ts";
 import { registerMeshJoinIpc } from "./ipc-mesh-join.ts";
+import { registerMeshRevokeIpc } from "./ipc-mesh-revoke.ts";
 import { registerOpenPathIpc } from "./ipc-open-path.ts";
 import { openVaultKey } from "./vault-key.ts";
 import { localKeyholder, serveKeyholder } from "@doriface/vault";
@@ -317,6 +318,11 @@ function ready(): void {
     takeGesture: (contentsId) => gestures.take(contentsId),
     localHost: () => localHost.start(),
     keepRunning: () => saveRunInBackground(backgroundFile(), true),
+  });
+  registerMeshRevokeIpc({
+    origin,
+    takeGesture: (contentsId) => gestures.take(contentsId),
+    localHost: () => localHost.start(),
   });
   registerIpc({
     origin,

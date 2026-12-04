@@ -1,4 +1,4 @@
-import { Button, Notice, SettingRow, cn } from "@doriface/ui";
+import { Button, Notice, SettingRow, TechnicalDetails, cn } from "@doriface/ui";
 import { Monitor, Server } from "lucide-react";
 import type { ReactNode } from "react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
@@ -62,8 +62,12 @@ function stateLine(entry: MemberEntry): ReactNode {
   return (
     <>
       <span className={cn(problem && "text-status-blocked-text")}>{WORDS[state.phase]}</span>
-      {state.phase === "failed" ? <span className="block">{state.error.message}</span> : null}
-      {state.phase === "host-failed" ? <span className="block">{state.failure.details}</span> : null}
+      {state.phase === "failed" ? (
+        <TechnicalDetails details={state.error.message} label={entry.target.hostName || entry.target.hostId} />
+      ) : null}
+      {state.phase === "host-failed" ? (
+        <TechnicalDetails details={state.failure.details} label={entry.target.hostName || entry.target.hostId} />
+      ) : null}
     </>
   );
 }

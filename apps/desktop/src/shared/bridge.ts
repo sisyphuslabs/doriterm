@@ -4,6 +4,7 @@ import type { NoticeContext } from "@doriface/protocol";
 import type { PasteInviteAnswer } from "./paste-invite.ts";
 import type { LocalFilesBridge } from "./local-files.ts";
 import type { MeshJoinBridge } from "./mesh-join.ts";
+import type { MeshRevokeBridge } from "./mesh-revoke.ts";
 import type { OpenPathBridge } from "./open-path.ts";
 
 /** IPC channels between the preload and the main process. */
@@ -422,7 +423,7 @@ export interface LocalHostStartFailed {
 }
 
 /** What the desktop shell exposes to the renderer as `window.doriface`. */
-export interface DorifaceBridge extends LocalFilesBridge, OpenPathBridge, MeshJoinBridge {
+export interface DorifaceBridge extends LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
   readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };

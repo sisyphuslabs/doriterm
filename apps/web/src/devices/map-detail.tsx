@@ -1,4 +1,4 @@
-import { Badge, Button, Sheet } from "@doriface/ui";
+import { Badge, Button, Sheet, TechnicalDetails } from "@doriface/ui";
 import { Globe, Lock, Monitor, Server, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
@@ -16,6 +16,8 @@ export type MapSubject =
 export interface DetailActions {
   readonly addMachine: () => void;
   readonly revoke: (device: DesktopPairedDevice) => void;
+  /** Asks before a mesh member leaves the mesh (#3439); null where this page can reach no revoke. */
+  readonly disconnect: ((row: MachineRow) => void) | null;
 }
 
 /** How the selection is reached, drawn as three stops: this device, the relay or a direct line, then the node. */
@@ -84,7 +86,23 @@ function DetailBody({ subject, actions }: { readonly subject: MapSubject; readon
                 {STATE_LABEL[subject.row.state]}
               </Badge>
             ),
-            action: <MachineActionButton row={subject.row} verb variant="primary" />,
+            details: subject.row.problem?.details ?? null,
+            action: (
+              <span className="flex flex-wrap justify-end gap-2">
+                {actions.disconnect !== null && subject.row.member !== undefined ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive"
+                    aria-label={`Disconnect ${subject.row.name}\u2026`}
+                    onClick={() => actions.disconnect?.(subject.row)}
+                  >
+                    Disconnect…
+                  </Button>
+                ) : null}
+                <MachineActionButton row={subject.row} verb variant="primary" />
+              </span>
+            ),
           }
         : {
             icon: deviceIcon(subject.row),
@@ -122,6 +140,7 @@ function DetailBody({ subject, actions }: { readonly subject: MapSubject; readon
             {parts.chip}
           </span>
           <span className="text-sm text-muted-foreground [text-wrap:pretty]">{parts.line}</span>
+          {"details" in parts ? <TechnicalDetails details={parts.details ?? null} label={parts.name} /> : null}
         </span>
       </div>
       <RouteTrace subject={subject} />

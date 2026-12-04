@@ -1,4 +1,4 @@
-import { Button, cn } from "@doriface/ui";
+import { Button, TechnicalDetails, cn } from "@doriface/ui";
 import { Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -8,7 +8,7 @@ export const CHIP = "h-6 rounded-full px-2.5 text-sm font-medium";
 /** One row's five columns; under 36rem of width the detail joins the subline and the chip sits under the name. */
 const ROW = cn(
   "grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-1.5",
-  "@xl/hub:grid-cols-[auto_minmax(0,1fr)_10.5rem_7.5rem_5.5rem] @xl/hub:gap-x-4",
+  "@xl/hub:grid-cols-[auto_minmax(0,1fr)_10.5rem_7.5rem_8rem] @xl/hub:gap-x-4",
 );
 
 export function Section({
@@ -41,6 +41,7 @@ export function Row({
   detail,
   chip,
   action,
+  details = null,
 }: {
   readonly icon: ReactNode;
   readonly name: string;
@@ -48,6 +49,8 @@ export function Row({
   readonly detail: string;
   readonly chip: ReactNode;
   readonly action: ReactNode;
+  /** The raw diagnostics behind the row's calm line, under a Details disclosure (#3439). */
+  readonly details?: string | null;
 }) {
   return (
     <li className={ROW}>
@@ -64,10 +67,11 @@ export function Row({
           {chip}
           <span className="text-sm text-muted-foreground">{detail}</span>
         </span>
+        <TechnicalDetails details={details} label={name} />
       </span>
       <span className="hidden truncate text-sm text-muted-foreground @xl/hub:block">{detail}</span>
       <span className="hidden @xl/hub:block">{chip}</span>
-      <span className="flex justify-end @xl/hub:[&>button]:w-full">{action}</span>
+      <span className="flex justify-end">{action}</span>
     </li>
   );
 }

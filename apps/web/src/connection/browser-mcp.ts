@@ -35,7 +35,7 @@ export async function openBrowserMcp(settings: ConnectionSettings, signal: Abort
 }
 
 /** The host's one MCP tool (apps/host/src/mcp/one-tool.ts): hc's own words in `args`, `{ exitCode, stdout, stderr }` back. */
-const HOST_TOOL = "doriterm";
+export const HOST_TOOL = "doriterm";
 
 /** The addresses in `hc ls --json` output; anything else is not a terminal list. */
 function terminalAddresses(stdout: string): readonly string[] {
@@ -48,10 +48,12 @@ function terminalAddresses(stdout: string): readonly string[] {
   });
 }
 
-/** This one-shot probe issues one request at a time: a read-only `hc ls`, never a command the host names. */
-export async function listBrowserMcpTerminals(link: ByteLink, signal: AbortSignal): Promise<readonly string[]> {
+export type McpRequest = (method: string, params: object) => Promise<unknown>;
+
+/** One request at a time over an MCP link: each answer is the result of the reply with its id, or the error it failed with. */
+export function mcpRequester(link: ByteLink, signal: AbortSignal): McpRequest {
   let id = 0;
-  const request = (method: string, params: object) =>
+  return (method, params) =>
     new Promise<unknown>((resolve, reject) => {
       const decoder = new TextDecoder("utf-8", { fatal: true });
       let line = "";
@@ -95,6 +97,11 @@ export async function listBrowserMcpTerminals(link: ByteLink, signal: AbortSigna
         end(undefined, error);
       }
     });
+}
+
+/** This one-shot probe asks for a read-only `hc ls`, never a command the host names. */
+export async function listBrowserMcpTerminals(link: ByteLink, signal: AbortSignal): Promise<readonly string[]> {
+  const request = mcpRequester(link, signal);
   try {
     const discovery = await request("server/discover", {});
     if (
