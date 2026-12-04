@@ -1,10 +1,15 @@
 ---
 name: doriterm-ultimate
 description: "Use for Doriterm and herdr-core (CLI hc): sub-agents, talking to or coordinating other agents, background tasks or servers, long-running commands, reading or controlling terminals, and commands or files on another machine; orchestrating several agents through to verified, cleaned-up results; installing the Doriterm host, pairing devices, mesh work (status, invite, join, enroll a machine that only has ssh, revoke) and relay status; and tidying the Doriterm window (show or hide terminals as tabs, move sessions or tabs between workspaces, rename or sync tab names, sort lanes into project-dori spaces, undo and redo). Load it before reaching for your own sub-agent tool, shell '&', nohup or tmux. Triggers: doriterm, doriface-host, hc, herdr-core, mesh, relay, workspace, tabs."
+metadata:
+  version: "unreleased"
 ---
-Install: copy or link this folder (`skills/doriterm-ultimate` in the doriterm repository) to
-`~/.agents/skills/doriterm-ultimate`; every path below is relative to that folder, and examples
-spell it out from `$HOME`. Installed elsewhere, replace that prefix with the folder you chose.
+Install: the Doriterm host installs this skill beside `doriterm` (Settings > Machines > Install, or
+`doriface-host skill install`) into `~/.agents/skills/doriterm-ultimate`, and updates it with the app.
+`metadata.version` above is the release that wrote this copy. A copy you change by hand, or one you
+copied or linked here yourself, is never updated: the host leaves it as it is and the app says so.
+Every path below is relative to this folder, and examples spell it out from `$HOME`; installed
+elsewhere, replace that prefix with the folder you chose.
 
 Doriterm shows the terminals and coding agents on your machines in one window. Two programs do
 the work behind that window, and this skill's SDK drives both:
