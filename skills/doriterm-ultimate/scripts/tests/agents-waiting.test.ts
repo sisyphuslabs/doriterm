@@ -1,6 +1,6 @@
 // dt.agents.waiting / dt.agents.answer on an omo session read from its record (#93).
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DoritermError } from "../src/errors.ts";
 import { answerMessage } from "../src/question-records.ts";
@@ -79,6 +79,37 @@ describe("telling a stale request from a current one", () => {
     expect(failed).toEqual([
       expect.objectContaining({ machine: "local", code: "threads_unlisted" }),
     ]);
+  });
+});
+
+describe("a row handed back to answer", () => {
+  test("a person's session whose record is older than the default window is still refused when the copy says agent", async () => {
+    using box = waitingMachine([
+      { address: "t1", name: "opened-aa", status: { state: "working" } },
+    ]);
+    const old = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    utimesSync(box.record, old, old);
+    const [row] = (await box.api.waiting({ days: 60 })).rows;
+    if (row === undefined) throw new Error("nothing waits");
+    expect(row.opener).toBe("person");
+
+    expect(
+      await codeOf(box.api.answer({ ...row, opener: "agent", protected: false }, "Retire it")),
+    ).toBe("protected");
+    expect(box.sdkSends()).toBe("");
+  });
+});
+
+describe("a machine with session records but no omo runtime", () => {
+  test("its failed row carries the hint: omo is needed, why, ask first, references/omo.md", async () => {
+    using box = waitingMachine();
+    rmSync(join(box.home, ".omo", "binary-runtime"), { recursive: true, force: true });
+
+    const { failed } = await box.api.waiting();
+
+    expect(failed).toEqual([expect.objectContaining({ code: "threads_unlisted" })]);
+    expect(failed[0]?.hint).toContain("this needs omo");
+    expect(failed[0]?.hint).toContain("references/omo.md");
   });
 });
 

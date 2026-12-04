@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## v0.1.36 - 2026-12-04
+
+### Terminal
+
+- Resizing a terminal, or opening one on a phone, with a full-screen program running draws the program's new screen
+  in one go, instead of row by row from the top with the lower part of the view still blank. (#3432)
+
+### Workspace
+
+- Cmd+W (Close tab) with a Files, file, browser or other non-terminal pane focused beside a terminal closes that
+  pane, as its own Close does, and leaves the terminal running; with a terminal focused it still closes the tab.
+  This holds in the desktop app while a browser pane's page holds the keyboard too. (#3422)
+- New tabs open at the end of their space, keeping the existing tabs in order. (#3428)
+
+### Joining a mesh
+
+- A Windows PC joins a mesh as a machine from the desktop app: Connect a device > Computer has a Windows choice that
+  hands over the invite, and opening or pasting it in Doriterm on the PC offers Join this computer, which names the
+  inviting host and its key first and keeps the app running in the background afterwards. (#3416)
+
+### Fixed
+
+- File links from a terminal try its machine first, then the same local path only when the remote file is missing, and show which machine served the file. (#3427)
+
 ## v0.1.35 - 2026-12-03
 
 ### Terminal

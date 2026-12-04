@@ -34,6 +34,23 @@ describe("blocked terminals", () => {
     expect(box.typed).toEqual(["t1:yes"]);
   });
 
+  test("a row passed back with its opener changed is still refused: who opened it is read again", async () => {
+    using box = waitingMachine([
+      {
+        address: "t1",
+        name: "opened-aa",
+        status: { state: "blocked", kind: "question", msg: "Go?" },
+      },
+    ]);
+    const [row] = (await box.api.waiting()).rows;
+    if (row === undefined) throw new Error("no waiting row");
+
+    expect(await codeOf(box.api.answer({ ...row, opener: "agent", protected: false }, "yes"))).toBe(
+      "protected",
+    );
+    expect(box.typed).toEqual([]);
+  });
+
   test("a target nothing waits on is unknown_target", async () => {
     using box = waitingMachine();
 
