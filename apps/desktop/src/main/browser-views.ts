@@ -2,8 +2,11 @@ import { session, WebContentsView, type BrowserWindow, type WebContents } from "
 import {
   browsableUrl,
   chordKey,
+  EDITING_SCRIPT,
+  pageKeyStep,
   type BrowserBounds,
   type BrowserCommand,
+  type BrowserFound,
   type BrowserState,
   type KeyChord,
 } from "../shared/browser.ts";
@@ -52,6 +55,9 @@ export class BrowserViews {
   readonly #focused: (id: string) => void;
   readonly #keyed: (id: string, chord: KeyChord) => void;
   readonly #driven: (id: string) => boolean;
+  readonly #found: (id: string, found: BrowserFound) => void;
+  /** A key handed back to a page whose text field holds the caret (`ask`), by pane: it passes once, untouched. */
+  readonly #replay = new Map<string, string>();
   /** The keys the app binds to its own actions (`chordKey`): a page holding the keyboard hands them to the app. */
   #keys: ReadonlySet<string> = new Set();
   /** Each pane's page zoom (#3272), kept here so a page that navigates, or a view made after it, still takes it. */
@@ -69,6 +75,7 @@ export class BrowserViews {
     focused: (id: string) => void = () => {},
     keyed: (id: string, chord: KeyChord) => void = () => {},
     driven: (id: string) => boolean = () => false,
+    found: (id: string, found: BrowserFound) => void = () => {},
   ) {
     this.#window = window;
     this.#report = report;
@@ -76,6 +83,7 @@ export class BrowserViews {
     this.#focused = focused;
     this.#keyed = keyed;
     this.#driven = driven;
+    this.#found = found;
   }
 
   /** The keys the app's page binds to its own actions, as it last sent them. */
@@ -147,8 +155,15 @@ export class BrowserViews {
     else if (command.kind === "back" && history.canGoBack()) history.goBack();
     else if (command.kind === "forward" && history.canGoForward()) history.goForward();
     else if (command.kind === "reload") contents.reload();
+    else if (command.kind === "hard-reload") contents.reloadIgnoringCache();
     else if (command.kind === "stop") contents.stop();
     else if (command.kind === "zoom") contents.setZoomFactor(command.factor);
+    else if (command.kind === "find" && command.text !== "")
+      contents.findInPage(command.text, { forward: command.forward, findNext: !command.next });
+    else if (command.kind === "find" || command.kind === "find-stop") contents.stopFindInPage("keepSelection");
+    else if (command.kind === "focus" && command.on === "page") contents.focus();
+    // The keyboard goes back to the app's page only from this page: another pane's page that took it meanwhile keeps it.
+    else if (command.kind === "focus" && contents.isFocused()) this.#window()?.webContents.focus();
   }
 
   /** Closes every view, as the window that holds them goes. */
@@ -197,14 +212,35 @@ export class BrowserViews {
     contents.on("input-event", (_event, input) => {
       if (input.type === "mouseDown") this.#focused(id);
     });
-    // A key the app binds (a pane key, the palette) goes to the app before the page sees it, as from any other pane.
-    // While an agent drives the page (#3207) nothing is handed over: a key the agent sends never drives the app.
+    contents.on("found-in-page", (_event, result) =>
+      this.#found(id, { active: result.activeMatchOrdinal, total: result.matches }),
+    );
+    // A key the app binds (a pane key, the palette, a browser key such as ⌘L or F5) goes to the app before the page sees
+    // it, as from any other pane (#3356, #3449). While an agent drives the page (#3207) nothing is handed over: a key the
+    // agent sends never drives the app.
     contents.on("before-input-event", (event, input) => {
       if (input.type !== "keyDown" || this.#driven(id)) return;
       const chord = { code: input.code, control: input.control, alt: input.alt, shift: input.shift, meta: input.meta };
-      if (!this.#keys.has(chordKey(chord))) return;
+      const key = chordKey(chord);
+      if (this.#replay.get(id) === key) return void this.#replay.delete(id);
+      const step = pageKeyStep(chord, this.#keys.has(key), contents.isLoading());
+      if (step === "page") return;
+      if (step === "stop") return void contents.stop();
       event.preventDefault();
-      this.#keyed(id, chord);
+      if (step === "app") return void this.#keyed(id, chord);
+      // ⌘←/→ move the caret in a text field and go back or forward elsewhere: the page says which.
+      void contents.executeJavaScript(EDITING_SCRIPT).then(
+        (editing: unknown) => {
+          if (editing !== true) return this.#keyed(id, chord);
+          this.#replay.set(id, key);
+          return contents.sendInputEvent({
+            type: "keyDown",
+            keyCode: chord.code === "ArrowLeft" ? "Left" : "Right",
+            modifiers: ["meta"],
+          });
+        },
+        () => this.#keyed(id, chord),
+      );
     });
     this.#views.set(id, view);
     return view;

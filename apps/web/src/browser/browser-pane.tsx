@@ -10,6 +10,8 @@ import { useAgentGrant, type PaneGrant } from "./use-agent-grant.ts";
 import { isPaneResizing, onPaneResizing, usePaneResizing } from "../layout/pane-resizing.ts";
 import { placementOf, ViewPlacer } from "./view-placement.ts";
 import { usePageKeys } from "./use-page-keys.ts";
+import { useBrowserKeys } from "./use-browser-keys.ts";
+import { PageFindBar } from "./page-find-bar.tsx";
 
 /** The page as it looked when a drag began, at the box width it was captured at. */
 interface Still {
@@ -125,6 +127,7 @@ export function BrowserPane({
   shown,
   onNavigated,
   onFocus = () => {},
+  onZoom = () => {},
   grant = null,
   onGranted = () => {},
 }: {
@@ -136,6 +139,8 @@ export function BrowserPane({
   readonly shown: boolean;
   readonly onNavigated: (url: string) => void;
   readonly onFocus?: () => void;
+  /** The page zoom a zoom key asks for (#3449), kept in the pane's props as `zoom`. */
+  readonly onZoom?: (factor: number) => void;
   /** An agent's request to drive this page (#3207): the pane answers it; its frame says who drives it, as for any pane. */
   readonly grant?: PaneGrant | null;
   readonly onGranted?: (key: string, endpoint: BrowserEndpoint) => void;
@@ -164,7 +169,8 @@ export function BrowserPane({
   const focus = useRef(onFocus);
   focus.current = onFocus;
   useEffect(() => browser?.onFocus?.((focused) => (focused === id ? focus.current() : undefined)), [browser, id]);
-  usePageKeys(browser, id, onFocus);
+  const keys = useBrowserKeys(browser, id, loads, zoom, onZoom);
+  usePageKeys(loads ? browser : null, id, onFocus, keys.run);
   useEffect(() => () => void browser?.close(id), [browser, id]);
   const go = (event: FormEvent): void => {
     event.preventDefault();
@@ -178,6 +184,8 @@ export function BrowserPane({
     <section
       aria-label={`${page?.title || shownAddress(current) || "New page"} browser`}
       data-slot="browser"
+      data-browser-keys=""
+      onKeyDown={keys.onKeyDown}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
     >
       <BrowserBar
@@ -188,10 +196,20 @@ export function BrowserPane({
         canGoBack={page?.canGoBack === true}
         canGoForward={page?.canGoForward === true}
         focusAddress={url === ""}
+        addressRef={keys.address}
         onAddress={setTyped}
         onSubmit={go}
         onCommand={(kind) => void browser?.command(id, { kind })}
       />
+      {keys.find === null ? null : (
+        <PageFindBar
+          inputRef={keys.findInput}
+          find={keys.find}
+          onQueryChange={keys.search}
+          onStep={keys.step}
+          onClose={keys.closeFind}
+        />
+      )}
       {body.kind === "needs-forward" ? (
         <EmptyState
           icon={<Unplug aria-hidden />}

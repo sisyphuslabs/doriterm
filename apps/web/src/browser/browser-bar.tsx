@@ -1,6 +1,6 @@
 import { IconButton, cn, inputClass } from "@doriface/ui";
 import { ChevronLeft, ChevronRight, RotateCw, X } from "lucide-react";
-import type { FormEvent } from "react";
+import type { FormEvent, Ref } from "react";
 import type { BrowserCommand } from "./browser-bridge.ts";
 
 type PageCommand = Extract<BrowserCommand["kind"], "back" | "forward" | "reload" | "stop">;
@@ -17,6 +17,7 @@ export function BrowserBar({
   canGoBack,
   canGoForward,
   focusAddress = false,
+  addressRef,
   onAddress,
   onSubmit,
   onCommand,
@@ -29,6 +30,8 @@ export function BrowserBar({
   readonly canGoForward: boolean;
   /** A pane opened with no address takes the keyboard in its address field. */
   readonly focusAddress?: boolean;
+  /** The address field, which ⌘L (Ctrl+L, Alt+D, F6) focuses and selects (#3449). */
+  readonly addressRef?: Ref<HTMLInputElement>;
   readonly onAddress: (typed: string) => void;
   readonly onSubmit: (event: FormEvent) => void;
   readonly onCommand: (kind: PageCommand) => void;
@@ -61,6 +64,7 @@ export function BrowserBar({
         )}
       >
         <input
+          ref={addressRef}
           aria-label="Address"
           placeholder="Enter an address"
           autoFocus={focusAddress}

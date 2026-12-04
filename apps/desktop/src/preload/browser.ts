@@ -1,6 +1,8 @@
 import { ipcRenderer } from "electron";
 import { BrowserChannel, isBrowserState, parseKeyChords, type BrowserBridge } from "../shared/browser.ts";
 
+const count = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
+
 /** Browser panes (#3091): a web page in a view the main process lays over the pane's box. */
 export const browser: BrowserBridge = {
   show: async (id, url, bounds) => void (await ipcRenderer.invoke(BrowserChannel.show, id, url, bounds)),
@@ -25,6 +27,15 @@ export const browser: BrowserBridge = {
     };
     ipcRenderer.on(BrowserChannel.key, take);
     return () => void ipcRenderer.removeListener(BrowserChannel.key, take);
+  },
+  onFound(listener) {
+    const take = (_event: unknown, id: unknown, found: unknown): void => {
+      const active: unknown = Reflect.get(Object(found), "active");
+      const total: unknown = Reflect.get(Object(found), "total");
+      if (typeof id === "string" && count(active) && count(total)) listener(id, { active, total });
+    };
+    ipcRenderer.on(BrowserChannel.found, take);
+    return () => void ipcRenderer.removeListener(BrowserChannel.found, take);
   },
   onState(listener) {
     const take = (_event: unknown, state: unknown): void => {

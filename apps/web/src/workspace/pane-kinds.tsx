@@ -190,6 +190,7 @@ const browser: PaneKind = {
       zoom={readBrowserZoom(ctx.props?.["zoom"])}
       shown={ctx.shown}
       onNavigated={(url) => setProps(ctx)({ url })}
+      onZoom={(factor) => setProps(ctx)({ zoom: factor })}
       {...(ctx.focus === undefined ? {} : { onFocus: ctx.focus })}
       grant={ctx.grant}
       onGranted={(key, endpoint) => ctx.actions.answerGrant(ctx.tab, ctx.pane, key, endpoint)}
