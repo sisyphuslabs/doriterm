@@ -104,4 +104,12 @@ describe("foldBreadcrumbs width-based folding (#3421)", () => {
     expect(tight.folded.map((s) => s.label)).toEqual(["~", "alpha", "beta", "gamma"]);
     expect(tight.tail.map((s) => s.label)).toEqual(["current"]);
   });
+
+  test("a two-segment path can fold its root when the current folder needs the width", () => {
+    const segments = pathSegments("~/current", []);
+    const tight = foldBreadcrumbs(segments, [40, 90], 10, 24, 125);
+    expect(tight.root).toBeNull();
+    expect(tight.folded.map((segment) => segment.label)).toEqual(["~"]);
+    expect(tight.tail.map((segment) => segment.label)).toEqual(["current"]);
+  });
 });

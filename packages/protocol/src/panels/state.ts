@@ -140,9 +140,12 @@ const one = <T extends string>(props: JsonObject, key: string, allowed: readonly
 const placesOf = (props: JsonObject, key: string): Readonly<Record<string, string>> | undefined => {
   const value = props[key];
   if (!isJsonObject(value)) return undefined;
-  const entries = Object.entries(value);
-  if (!entries.every(([, folder]) => typeof folder === "string" && folder !== "")) return undefined;
-  return Object.fromEntries(entries) as Record<string, string>;
+  const entries: [string, string][] = [];
+  for (const [machine, folder] of Object.entries(value)) {
+    if (typeof folder !== "string" || folder === "") return undefined;
+    entries.push([machine, folder]);
+  }
+  return Object.fromEntries(entries);
 };
 
 /** Keeps only the fields that are present: the result never carries an explicit `undefined`. */

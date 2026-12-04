@@ -96,6 +96,12 @@ Where they are drawn: `apps/web/src/workspace/pane-slot.tsx` routes each kind; w
 **Layout brief.** `FilesView` (shared by the inspector's Files tab and the `doriterm.files` pane) prioritizes machine
 identity, current path, and the file tree with no extra cards or dashboards:
 
+Layout: multi-machine Files - a machine rail beside a path toolbar, filter, and lazy tree; scroll owners:
+`[data-slot=file-tree]` for files and `[data-slot=files-machine-rail] [role=listbox]` for machines. Below 480 px the
+rail becomes a toolbar chip. Only an irreducibly long current folder scrolls horizontally within the path bar.
+Anti-patterns: the toolbar scrolling away, a second vertical scroller around the tree, clipped current folders,
+or horizontal overflow of the pane.
+
 - **Responsive machine navigation (pane width via `ResizeObserver`, not global viewport).** At pane width `>= 480 px`, a
   left machine rail (`w-44`, 28 px desktop rows / 12 px labels, 44 px targets on coarse pointers) lists
   `useMachinesContext().entries` (this core first, then added machines in roster order) with state dot + label and

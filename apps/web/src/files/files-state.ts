@@ -46,12 +46,11 @@ export function switchMachineState(current: FilesState, nextOn: string | null): 
     ...current.places,
     [oldKey]: current.folder,
   };
-  const nextFolder = remembered[nextKey] ?? "~";
-  remembered[nextKey] = nextFolder;
+  const nextFolder = Object.hasOwn(remembered, nextKey) ? (remembered[nextKey] ?? "~") : "~";
   return {
     ...targetOf(nextOn),
     folder: nextFolder,
-    places: remembered,
+    places: { ...remembered, [nextKey]: nextFolder },
   };
 }
 

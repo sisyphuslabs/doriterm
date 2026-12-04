@@ -1,5 +1,5 @@
 import { cn, IconButton, Menu, MenuItem } from "@doriface/ui";
-import { Home } from "lucide-react";
+import { ChevronRight, Home } from "lucide-react";
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type BreadcrumbSegment, foldBreadcrumbs, type FoldedBreadcrumbs, pathSegments } from "./files-path.ts";
 
@@ -12,7 +12,7 @@ const SEGMENT_BUTTON = cn(
 const CURRENT_SEGMENT =
   "inline-flex h-7 shrink-0 items-center px-1.5 text-xs font-medium text-foreground whitespace-nowrap coarse:min-h-11";
 
-const SEPARATOR = "shrink-0 px-0.5 text-xs text-muted-foreground/70 select-none";
+const SEPARATOR = "flex shrink-0 items-center px-0.5 text-muted-foreground/70 select-none";
 
 const sameFold = (a: FoldedBreadcrumbs, b: FoldedBreadcrumbs): boolean =>
   a.root?.path === b.root?.path &&
@@ -83,12 +83,12 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
         ref={navRef}
         aria-label="Path"
         data-slot="files-breadcrumbs"
-        className="relative flex min-w-0 flex-1 items-center overflow-hidden"
+        className="relative flex min-w-0 flex-1 items-center overflow-x-auto"
       >
         <div
           ref={measureRef}
           aria-hidden="true"
-          className="pointer-events-none invisible absolute top-0 left-0 flex items-center whitespace-nowrap"
+          className="pointer-events-none invisible absolute top-0 left-0 flex w-0 items-center overflow-hidden whitespace-nowrap"
         >
           {segments.map((segment, index) => (
             <span
@@ -100,7 +100,7 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
             </span>
           ))}
           <span data-measure-sep className={SEPARATOR}>
-            /
+            <ChevronRight aria-hidden className="size-3" />
           </span>
           <span data-measure-ellipsis className={SEGMENT_BUTTON}>
             …
@@ -119,7 +119,7 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
                 {root.label}
               </button>
               <span aria-hidden className={SEPARATOR}>
-                /
+                <ChevronRight className="size-3" />
               </span>
             </li>
           )}
@@ -146,7 +146,7 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
                 ))}
               </Menu>
               <span aria-hidden className={SEPARATOR}>
-                /
+                <ChevronRight className="size-3" />
               </span>
             </li>
           )}
@@ -171,7 +171,7 @@ export function FilesPathBar({ folder, homes, onHome, onNavigate, leading }: Fil
                         {segment.label}
                       </button>
                       <span aria-hidden className={SEPARATOR}>
-                        /
+                        <ChevronRight className="size-3" />
                       </span>
                     </>
                   )}

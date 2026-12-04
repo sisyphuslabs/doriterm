@@ -5,6 +5,7 @@ import { MACHINE_NAME } from "./machine.ts";
 import { atRest } from "./at-rest.ts";
 import { machineRow } from "./machine-switch.ts";
 import { rows } from "./sidebar-measure.ts";
+import { mkdirSync } from "node:fs";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 
@@ -149,6 +150,35 @@ test.describe("phone navigation", () => {
       await expect(pane.locator('[data-slot="files-breadcrumb-current"]')).toHaveText("~");
       await expect(pane.getByRole("tree", { name: "Files in ~", exact: true })).toBeVisible();
       await page.screenshot({ path: info.outputPath("phone-home.png"), animations: "disabled" });
+    } finally {
+      files.dispose();
+    }
+  });
+
+  test("an irreducibly long current folder remains fully scrollable without widening the pane (#3421)", async ({
+    page,
+  }, info) => {
+    const files = explorerFiles();
+    try {
+      const name = "quarterly-financial-reports-".repeat(6);
+      const folder = `${files.folder}/${name}`;
+      mkdirSync(folder);
+      seedExplorer(folder);
+      await page.goto("/?v=spaces&s=space%3Aspc-explorer");
+      await page.locator("[data-tab-map]").getByRole("button", { name: /Files/ }).first().tap();
+      const pane = page.locator('section[data-pane-kind="files"]:visible');
+      const path = pane.getByRole("navigation", { name: "Path" });
+      await expect(path.locator('[aria-current="page"]')).toHaveText(name);
+      await page.screenshot({ path: info.outputPath("long-folder-start.png"), animations: "disabled" });
+      await expect(path).toHaveCSS("overflow-x", "auto");
+      const widths = await pane.evaluate((el) => ({ visible: el.clientWidth, content: el.scrollWidth }));
+      expect(widths.content).toBeLessThanOrEqual(widths.visible);
+      const offset = await path.evaluate((el) => {
+        el.scrollLeft = el.scrollWidth;
+        return el.scrollLeft;
+      });
+      expect(offset).toBeGreaterThan(0);
+      await page.screenshot({ path: info.outputPath("long-folder-end.png"), animations: "disabled" });
     } finally {
       files.dispose();
     }

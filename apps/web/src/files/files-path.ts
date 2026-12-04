@@ -128,7 +128,7 @@ export function foldBreadcrumbs(
   const last = segments[count - 1];
   if (first === undefined || last === undefined) return { root: null, folded: [], tail: [] };
   if (count === 1) return { root: null, folded: [], tail: [first] };
-  if (count === 2 || availableWidth <= 0) return { root: first, folded: [], tail: segments.slice(1) };
+  if (availableWidth <= 0) return { root: first, folded: [], tail: segments.slice(1) };
 
   const fullWidth = sum(widths, 0) + (count - 1) * sepWidth;
   if (fullWidth <= availableWidth) return { root: first, folded: [], tail: segments.slice(1) };

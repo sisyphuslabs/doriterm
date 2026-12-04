@@ -11,6 +11,17 @@ import {
 } from "./files-state.ts";
 
 describe("multi-machine FilesState transitions (#3421)", () => {
+  test("prototype-shaped machine names are ordinary own place keys", () => {
+    for (const machine of ["constructor", "__proto__", "toString"]) {
+      const switched = switchMachineState({ folder: "/local" }, machine);
+      expect(switched.folder).toBe("~");
+      expect(Object.hasOwn(switched.places ?? {}, machine)).toBe(true);
+      const navigated = navigateFolderState(switched, "/remote");
+      const local = switchMachineState(navigated, null);
+      expect(switchMachineState(local, machine).folder).toBe("/remote");
+    }
+  });
+
   test("switching machines remembers the old folder, restores the next machine's place or ~, and resets tree state", () => {
     const start: FilesState = {
       folder: "/work/app",
