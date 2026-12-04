@@ -59,7 +59,6 @@ const placedDoc = newTabWrite(
   "t1",
   { id: "tb1", name: "", root: terminalRow("tb1", "p1", "t1") },
   { id: "spc1", folder: "" },
-  undefined,
   null,
 ).doc;
 

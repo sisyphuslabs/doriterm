@@ -50,7 +50,7 @@ export interface OpenPanelOptions {
 export interface Panels {
   /**
    * Shows the panel `mod` with these props: its tab when the document has one for the same target, else a new tab
-   * named `name` after the selected tab of this machine's space in view, else in its first space.
+   * named `name` at the end of this machine's space in view, else at the end of its first space.
    */
   readonly openPanel: (mod: string, name: string, props?: JsonObject, options?: OpenPanelOptions) => Promise<unknown>;
   /** Takes a panel pane (no program runs in it) out of its tab; the tab goes with it when it was the tab's only pane. */
@@ -137,7 +137,7 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
       const near = active !== null && !active.transient && active.machine === null ? active : null;
       const first = layout.doc === null ? undefined : docSpaces(layout.doc)[0];
       const space = { id: near?.space ?? first?.id ?? freshId("spc"), folder: first?.folder ?? "" };
-      const saving = layout.edit((doc) => addTab(doc, space, tab, near?.id, layout.pins));
+      const saving = layout.edit((doc) => addTab(doc, space, tab));
       show(tabKey(layout.machineId, id), paneId);
       return saving;
     },

@@ -52,7 +52,7 @@ export interface Layout extends PaneMoves, TerminalDrops {
   readonly selectTab: (key: string) => void;
   readonly focusPane: (tab: string, pane: string) => void;
   /**
-   * Focuses the pane that shows the terminal, or opens it in a new tab: in the selected space, after its tab in view,
+   * Focuses the pane that shows the terminal, or appends a new tab to the selected space,
    * when the terminal is on that space's machine; else, or with `newSpace`, as the first tab of a new space. With `space`
    * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select.
    */

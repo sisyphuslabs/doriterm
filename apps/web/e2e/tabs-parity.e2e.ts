@@ -1,4 +1,4 @@
-// The #404 parity list, one test per item that is testable on one machine: tabs belong to a space as in herdr-app. Items
+// The #404 parity list; #3424 supersedes insert-after with append for new tabs. Other items
 // an existing spec already proves are named there instead of repeated here:
 // - 3: split-tree.e2e.ts (an unlimited nested row/column tree, kept across a reload; focus moves between panes).
 // - 5: tab-reorder.e2e.ts (a drag persists across a reload). Dragging a pane onto a tab is not a herdr-app move (ruling
@@ -173,7 +173,7 @@ test("1: the strip shows only the selected space's tabs, and a space comes back 
   await expect(selected(page)).toHaveText(/b-two/);
 });
 
-test('2: the New tab chord and "+" add a focused tab after the active one, in the space\'s folder, ready for typing', async ({
+test('2: the New tab chord and "+" append a focused tab, in the space\'s folder, ready for typing', async ({
   page,
 }) => {
   const { beta, shells } = twoSpaces();
@@ -191,7 +191,7 @@ test('2: the New tab chord and "+" add a focused tab after the active one, in th
   await expect(selected(page)).toHaveAttribute("aria-selected", "true");
   await expect.poll(savedSpaces, { timeout: 15_000 }).toEqual([
     ["alpha", ["a-one", "a-two"]],
-    ["beta", ["b-one", "", "b-two"]],
+    ["beta", ["b-one", "b-two", ""]],
   ]);
 
   await pressNewTab(page.getByRole("button", { name: "New tab" }));
@@ -201,9 +201,9 @@ test('2: the New tab chord and "+" add a focused tab after the active one, in th
   await expect(focusedTerminal(page)).toContainText(`at-${beta}-plus`, { timeout: 15_000 });
   await expect.poll(savedSpaces, { timeout: 15_000 }).toEqual([
     ["alpha", ["a-one", "a-two"]],
-    ["beta", ["b-one", "", "", "b-two"]],
+    ["beta", ["b-one", "b-two", "", ""]],
   ]);
-  await expect(tabBar(page).nth(2)).toHaveAttribute("aria-selected", "true");
+  await expect(tabBar(page).nth(3)).toHaveAttribute("aria-selected", "true");
 });
 
 test("3: the split chords split only the current tab, nested, and a tab whose last pane ends closes", async ({
