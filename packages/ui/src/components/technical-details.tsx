@@ -42,7 +42,7 @@ export function TechnicalDetails({ details, label, className }: TechnicalDetails
       .then(() => setState("copied"), select);
   };
   return (
-    <details data-slot="technical-details" className={cn("group mt-1 text-sm", className)}>
+    <details data-slot="technical-details" className={cn("group mt-1", className)}>
       <summary className="w-fit cursor-pointer text-muted-foreground select-none hover:text-foreground">
         Details
       </summary>
