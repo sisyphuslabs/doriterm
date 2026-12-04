@@ -9,14 +9,12 @@ import { useScreenAwake } from "../device/keep-awake.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
 import { isBrowsing, useBrowseMode } from "./browse-mode.ts";
 import { PasteDialog } from "./paste-dialog.tsx";
-import { type Point } from "./long-press.ts";
 import { KittyPngTranscoder } from "./kitty-png.ts";
 import { OutputPacer } from "./output-pacer.ts";
 import { useDarkScheme } from "./use-dark-scheme.ts";
 import { useTerminalPalette } from "./use-terminal-palette.ts";
 import { useBehaviors, type PendingPaste } from "./use-behaviors.ts";
 import { useFocusAfterSelect } from "./use-focus-after-select.ts";
-import { useLongPressSelect } from "./use-long-press-select.ts";
 import { useTouchWheel } from "./touch-wheel.ts";
 import { useWheelScroll } from "./use-wheel-scroll.ts";
 import { useSelectionCells } from "./use-selection-cells.ts";
@@ -45,7 +43,7 @@ import { PredictorView } from "./prediction-view.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 import { wideGlyphScaler } from "./face-scales.ts";
 import { GlyphWarmup } from "./glyph-warmup.ts";
-import { SelectionMenu } from "./selection-menu.tsx";
+import { TerminalMenus } from "./terminal-menus.tsx";
 import { useTerminalCore } from "./use-terminal-core.ts";
 import { useTerminalInput } from "./use-terminal-input.ts";
 import { usePaneVisibility } from "./use-pane-visibility.ts";
@@ -78,8 +76,6 @@ export function TerminalView(props: TerminalViewProps) {
   const dark = useDarkScheme();
   useScreenAwake();
   const [paste, setPaste] = useState<PendingPaste | null>(null);
-  /** Where a held touch lifted, while its menu of Copy and Paste is open. */
-  const [selectAt, setSelectAt] = useState<Point | null>(null);
   /** The find bar's open count while it is open (each ask selects its query again), null while closed. */
   const [finding, setFinding] = useState<number | null>(null);
   const openFind = useCallback(() => setFinding((count) => (count ?? 0) + 1), []);
@@ -207,17 +203,12 @@ export function TerminalView(props: TerminalViewProps) {
   const shown = usePaneVisibility(wt, pacer);
   useTerminalActions(wt, input, focused, shown, openFind);
   useFocusAfterSelect(wt, options.trimCopy);
-  useLongPressSelect(wt, setSelectAt);
   useTouchWheel(wt);
   useWheelScroll(wt, options.scrollMultiplier, browsing);
   useShiftDragSelect(wt);
   useSelectionCells(wt);
   useBrowseMode(wt, browsing);
   useSharedScreen(address, wt, pacer);
-  const closeSelectionMenu = useCallback((): void => {
-    setSelectAt(null);
-    if (!browsing) handle.current?.focus();
-  }, [browsing]);
   const attachment = useTerminalAttach({
     connection,
     address,
@@ -357,13 +348,12 @@ export function TerminalView(props: TerminalViewProps) {
             handle.current?.focus();
           }}
         />
-        <SelectionMenu
-          at={selectAt}
+        <TerminalMenus
+          wt={wt}
           handle={handle}
           trimCopy={options.trimCopy}
           pasteFiles={pasteFiles}
-          onClose={closeSelectionMenu}
-          readOnly={browsing}
+          browsing={browsing}
         />
       </div>
       {answer.held ? (

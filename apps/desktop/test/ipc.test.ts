@@ -172,6 +172,7 @@ describe("IPC sender gate", () => {
         expect(handlers.forwardDirect(event)).rejects.toThrow("refused IPC"),
         expect(handlers.cancelDirectForward(event, "ws://127.0.0.1:1/cap")).rejects.toThrow("refused IPC"),
         expect(handlers.pasteInvite(event)).rejects.toThrow("refused IPC"),
+        expect(handlers.pasteText(event)).rejects.toThrow("refused IPC"),
       ]),
     );
     expect(notices).toEqual([]);

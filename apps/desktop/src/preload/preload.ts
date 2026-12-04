@@ -22,7 +22,7 @@ import {
   type DorifaceBridge,
 } from "../shared/bridge.ts";
 import { isUpdateChannel, isUpdateStatus } from "../shared/update.ts";
-import { isPasteInviteAnswer } from "../shared/paste-invite.ts";
+import { isPasteInviteAnswer, isPasteTextAnswer } from "../shared/paste-invite.ts";
 import { VaultChannel } from "../shared/vault.ts";
 import { browser } from "./browser.ts";
 import { localFiles } from "./local-files.ts";
@@ -234,6 +234,10 @@ const bridge: DorifaceBridge = {
   async pasteInvite() {
     const answer: unknown = await ipcRenderer.invoke(Channel.pasteInvite);
     return isPasteInviteAnswer(answer) ? answer : { refused: "not-invite" };
+  },
+  async pasteText() {
+    const answer: unknown = await ipcRenderer.invoke(Channel.pasteText);
+    return isPasteTextAnswer(answer) ? answer : { refused: "gesture" };
   },
 };
 

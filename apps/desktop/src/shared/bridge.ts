@@ -1,7 +1,7 @@
 import type { UpdateChannel, UpdateStatus } from "./update.ts";
 import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
-import type { PasteInviteAnswer } from "./paste-invite.ts";
+import type { PasteInviteAnswer, PasteTextAnswer } from "./paste-invite.ts";
 import type { LocalFilesBridge } from "./local-files.ts";
 import type { MeshJoinBridge } from "./mesh-join.ts";
 import type { MeshRevokeBridge } from "./mesh-revoke.ts";
@@ -87,6 +87,8 @@ export const Channel = {
   dictationEvent: "doriface:dictation-event",
   /** Renderer to main: Paste invite, the clipboard's invite link read by the shell on the person's click (#2656). */
   pasteInvite: "doriface:paste-invite",
+  /** Renderer to main: the terminal menu's Paste, the clipboard's text read by the shell on the person's click. */
+  pasteText: "doriface:paste-text",
 } as const;
 
 /** The main process hands the app version to the sandboxed preload through this argv entry. */
@@ -512,6 +514,8 @@ export interface DorifaceBridge extends LocalFilesBridge, OpenPathBridge, MeshJo
    * and answers only an invite link; the page holds no clipboard read permission (#2656).
    */
   pasteInvite(): Promise<PasteInviteAnswer>;
+  /** The terminal menu's Paste: the shell reads the clipboard's text only right after the person's own click. */
+  pasteText(): Promise<PasteTextAnswer>;
 }
 
 export function parsePlatform(value: string): DesktopPlatform {
