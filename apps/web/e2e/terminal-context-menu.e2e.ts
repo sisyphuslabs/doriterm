@@ -32,7 +32,8 @@ test("a right-click opens the terminal's menu; Copy waits for a selection, and E
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   await terminal.click({ button: "right", position: { x: 40, y: 40 } });
-  await expect(menu(page).getByRole("menuitem")).toHaveText([
+  // Each row's text is its label followed by its shortcut's key chips.
+  const labels = [
     "Copy",
     "Paste",
     "Select all",
@@ -42,7 +43,8 @@ test("a right-click opens the terminal's menu; Copy waits for a selection, and E
     "Split down",
     "New tab",
     "Close pane",
-  ]);
+  ];
+  await expect(menu(page).getByRole("menuitem")).toHaveText(labels.map((label) => new RegExp(`^${label}`)));
   await expect(menu(page).getByRole("menuitem", { name: "Copy" })).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");
   await expect(menu(page)).toBeHidden();
