@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## v0.1.37 - 2026-12-04
+
+### Workspace
+
+- Files browses this machine and added machines with remembered folders, a compact breadcrumb path, and viewers opened on the selected machine. (#3436)
+
+### Desktop updates
+
+- The agent skills the app installs now carry their version, and update with the app. A skill you changed by hand,
+  or copied in yourself, is left as it is, and a notice says what was updated and what was not, and why. (#3440)
+- A skill with a file linked into it by hand, or installed into a folder named with `skill install --dir`, is
+  now kept or updated with the app as it should be, and an update notice never shows twice. (#3443)
+
+### Settings
+
+- Machines shows each agent skill on its own line, including the SDK skill and a copy changed by hand. (#3440)
+
+### Devices
+
+- A machine that is offline or refused now reads as one short line, such as "Offline for 12h · Retrying in 4m", with
+  the full reason, fingerprint and machine ID behind Details and a Copy button. (#3441)
+- Disconnect… on a mesh machine's row asks first, then removes it from the mesh with the host's signed revoke; it has to
+  be paired again to reconnect. (#3441)
+
 ## v0.1.36 - 2026-12-04
 
 ### Terminal
