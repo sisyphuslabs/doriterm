@@ -194,6 +194,24 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
         await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a", "/b"]);
       });
 
+      await test.step("a browser's own keys act on the pane from inside its page (#3449)", async () => {
+        // ⌘L / Ctrl+L inside A's page selects A's address, never B's and never the page's own field.
+        await clickInside(app, "/a");
+        await focused(window, "Page A");
+        await pressInside(app, "/a", INSIDE.address[0] as string, INSIDE.address[1] as string[]);
+        await expect(frameOf(window, "Page A").getByRole("textbox", { name: "Address" })).toBeFocused({
+          timeout: 30_000,
+        });
+        // ⌘F / Ctrl+F opens A's find bar with its field focused; Escape closes it.
+        await clickInside(app, "/a");
+        await pressInside(app, "/a", INSIDE.find[0] as string, INSIDE.find[1] as string[]);
+        const find = frameOf(window, "Page A").getByRole("searchbox");
+        await expect(find).toBeFocused({ timeout: 30_000 });
+        await window.keyboard.press("Escape");
+        await expect(find).toHaveCount(0, { timeout: 30_000 });
+        await expect.poll(() => shownPaths(app), { timeout: 30_000 }).toEqual(["/a", "/b"]);
+      });
+
       await test.step("move out to a tab of its own by its header", async () => {
         const tabs = window.getByRole("tablist", { name: "Tabs" }).getByRole("tab");
         const count = await tabs.count();

@@ -64,7 +64,7 @@ export const pressInside = (
     [path, key, modifiers] as const,
   );
 
-/** The app's pane keys as Electron key codes and modifiers, for a key pressed inside a page (#3356). */
+/** The app's pane keys and a browser's own keys (#3449) as Electron key codes and modifiers, pressed inside a page (#3356). */
 export const INSIDE = mac
   ? {
       right: ["Right", ["meta", "alt"]],
@@ -72,6 +72,8 @@ export const INSIDE = mac
       split: ["D", ["meta"]],
       zoom: ["Enter", ["meta", "shift"]],
       closeTab: ["W", ["meta"]],
+      address: ["L", ["meta"]],
+      find: ["F", ["meta"]],
     }
   : {
       right: ["L", ["alt"]],
@@ -79,4 +81,6 @@ export const INSIDE = mac
       split: ["O", ["control", "shift"]],
       zoom: ["Z", ["control", "shift"]],
       closeTab: ["W", ["control", "shift"]],
+      address: ["L", ["control"]],
+      find: ["F", ["control"]],
     };
