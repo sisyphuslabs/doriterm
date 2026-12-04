@@ -42,7 +42,16 @@ export const answerApi = (
   const sleep = deps.sleep ?? Bun.sleep;
 
   const resolve = async (target: string | WaitingRow): Promise<WaitingRow> => {
-    if (typeof target !== "string") return target;
+    // A row may be stale: who opened it is read again from the current list. A row no longer
+    // listed goes on as given, and the still-open check below refuses it before anything is sent.
+    if (typeof target !== "string") {
+      const { rows } = await waiting();
+      const same = (row: WaitingRow) =>
+        target.requestId !== undefined
+          ? row.requestId === target.requestId
+          : row.terminal !== undefined && row.terminal === target.terminal;
+      return rows.find(same) ?? target;
+    }
     const { rows } = await waiting();
     const found = rows.filter(
       (row) =>

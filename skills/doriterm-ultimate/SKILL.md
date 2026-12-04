@@ -1,11 +1,10 @@
 ---
-
-Install: copy or link this folder (`skills/doriterm-ultimate` in the doriterm repository) to
-`~/.agents/skills/doriterm-ultimate`; every path below is relative to that folder, and examples
-spell it out from `$HOME`. Installed elsewhere, replace that prefix with the folder you chose.
 name: doriterm-ultimate
 description: "Use for Doriterm and herdr-core (CLI hc): sub-agents, talking to or coordinating other agents, background tasks or servers, long-running commands, reading or controlling terminals, and commands or files on another machine; orchestrating several agents through to verified, cleaned-up results; installing the Doriterm host, pairing devices, mesh work (status, invite, join, enroll a machine that only has ssh, revoke) and relay status; and tidying the Doriterm window (show or hide terminals as tabs, move sessions or tabs between workspaces, rename or sync tab names, sort lanes into project-dori spaces, undo and redo). Load it before reaching for your own sub-agent tool, shell '&', nohup or tmux. Triggers: doriterm, doriface-host, hc, herdr-core, mesh, relay, workspace, tabs."
 ---
+Install: copy or link this folder (`skills/doriterm-ultimate` in the doriterm repository) to
+`~/.agents/skills/doriterm-ultimate`; every path below is relative to that folder, and examples
+spell it out from `$HOME`. Installed elsewhere, replace that prefix with the folder you chose.
 
 Doriterm shows the terminals and coding agents on your machines in one window. Two programs do
 the work behind that window, and this skill's SDK drives both:
@@ -115,7 +114,7 @@ its section 0 rules. Its three load-bearing rules:
 ## Workspaces: `<project>-dori`
 
 A lane, meaning an agent session the person may open and follow in the window, belongs to the
-space named `<project>-dori` (`home-dori` for `~`, `api-dori`, `doriterm-dori`). Short-lived
+space named `<project>-dori` (`api-dori`, `doriterm-dori`). Short-lived
 children and background programs get no space and no label. Take the project from the
 repository's name (`sisyphuslabs/doriterm` is `doriterm-dori`), else from the ask link or the
 brief, then get that space or create it on the machine the lane runs on:

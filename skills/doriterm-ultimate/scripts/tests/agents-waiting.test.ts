@@ -1,6 +1,6 @@
 // dt.agents.waiting / dt.agents.answer on an omo session read from its record (#93).
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DoritermError } from "../src/errors.ts";
 import { answerMessage } from "../src/question-records.ts";
@@ -79,6 +79,19 @@ describe("telling a stale request from a current one", () => {
     expect(failed).toEqual([
       expect.objectContaining({ machine: "local", code: "threads_unlisted" }),
     ]);
+  });
+});
+
+describe("a machine with session records but no omo runtime", () => {
+  test("its failed row carries the hint: omo is needed, why, ask first, references/omo.md", async () => {
+    using box = waitingMachine();
+    rmSync(join(box.home, ".omo", "binary-runtime"), { recursive: true, force: true });
+
+    const { failed } = await box.api.waiting();
+
+    expect(failed).toEqual([expect.objectContaining({ code: "threads_unlisted" })]);
+    expect(failed[0]?.hint).toContain("this needs omo");
+    expect(failed[0]?.hint).toContain("references/omo.md");
   });
 });
 

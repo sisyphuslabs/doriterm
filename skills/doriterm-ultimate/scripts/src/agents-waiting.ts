@@ -41,6 +41,8 @@ export type WaitingRow = {
   readonly holds: readonly string[];
 };
 export type WaitingFailure = {
+  /** What to do next, from the error itself (`this needs omo ...` on a machine without omo). */
+  readonly hint?: string;
   readonly machine: string;
   readonly code: string;
   readonly message: string;
@@ -94,6 +96,7 @@ export const waitingApi = (rpc: Rpc, caller: string | undefined, deps: WaitingDe
           machine,
           code,
           message: error instanceof Error ? error.message : String(error),
+          ...(error instanceof DoritermError && error.hint ? { hint: error.hint } : {}),
         });
         return undefined;
       }
@@ -112,6 +115,7 @@ export const waitingApi = (rpc: Rpc, caller: string | undefined, deps: WaitingDe
               machine,
               code,
               message: error instanceof Error ? error.message : String(error),
+              ...(error instanceof DoritermError && error.hint ? { hint: error.hint } : {}),
             });
             return { machine, reads: [], threads: undefined };
           },
