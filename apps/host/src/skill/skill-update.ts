@@ -64,5 +64,5 @@ export function updateOf(
   const kept = reasoned("edited", "edited").concat(reasoned("foreign", "unmanaged"));
   const newVersion = previous?.version !== version;
   if (updated.length === 0 && !(newVersion && kept.length > 0)) return undefined;
-  return { id: `${version}@${now.toISOString()}`, version, updated, kept };
+  return { id: `${version}@${now.toISOString()}`, at: now.toISOString(), version, updated, kept };
 }

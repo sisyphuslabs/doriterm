@@ -22,6 +22,7 @@ describe("a skill status across host versions", () => {
       ],
       update: {
         id: "u1",
+        at: "2026-12-04T00:00:00.000Z",
         version: "0.1.37",
         updated: [],
         kept: [{ skill: "doriterm", dir: "~/.agents/skills", kept: "edited" }],

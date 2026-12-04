@@ -38,6 +38,8 @@ export type SkillUpdateEntry = { readonly skill: string; readonly dir: string };
  */
 export type SkillUpdate = {
   readonly id: string;
+  /** When the host made it (ISO 8601): a client shows only a recent one, not one a newly paired device never saw happen. */
+  readonly at: string;
   readonly version: string;
   readonly updated: readonly SkillUpdateEntry[];
   readonly kept: readonly (SkillUpdateEntry & { readonly kept: SkillKept })[];
@@ -100,16 +102,16 @@ function parseEntry(value: JsonValue): SkillUpdateEntry | undefined {
 /** A skill update as a host wrote it, or undefined for any other shape; an entry it cannot read is dropped. */
 export function parseSkillUpdate(value: JsonValue | undefined): SkillUpdate | undefined {
   if (value === undefined || !isJsonObject(value)) return undefined;
-  const { id, version, updated, kept } = value;
-  if (typeof id !== "string" || typeof version !== "string" || !Array.isArray(updated) || !Array.isArray(kept))
-    return undefined;
+  const { id, at, version, updated, kept } = value;
+  if (typeof id !== "string" || typeof at !== "string" || typeof version !== "string") return undefined;
+  if (!Array.isArray(updated) || !Array.isArray(kept)) return undefined;
   const done = updated.map(parseEntry).filter((entry) => entry !== undefined);
   const left = kept.flatMap((each) => {
     const entry = parseEntry(each);
     const why = isJsonObject(each) ? each["kept"] : undefined;
     return entry === undefined || !isKept(why) ? [] : [{ ...entry, kept: why }];
   });
-  return { id, version, updated: done, kept: left };
+  return { id, at, version, updated: done, kept: left };
 }
 
 /** A skill status as a host wrote it, or undefined for any other shape; a malformed `skills` or `update` is dropped. */

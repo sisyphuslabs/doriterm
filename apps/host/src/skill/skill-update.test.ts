@@ -49,6 +49,7 @@ describe("an update after the app updated", () => {
     expect(readFileSync(join(root, "clone", "SKILL.md"), "utf8")).toContain("from git");
     expect((await host.status()).update).toEqual({
       id: "0.1.37@2026-12-04T00:00:00.000Z",
+      at: "2026-12-04T00:00:00.000Z",
       version: "0.1.37",
       updated: [{ skill: "doriterm", dir: "~/.agents/skills" }],
       kept: [
@@ -96,7 +97,7 @@ describe("an update after the app updated", () => {
 describe("what counts as a new update", () => {
   const updated = { skill: "doriterm", results: [{ dir: "~/.agents/skills", action: "updated" as const }] };
   const kept = { skill: "doriterm", results: [{ dir: "~/.agents/skills", action: "foreign" as const }] };
-  const previous = { id: "0.1.37@x", version: "0.1.37", updated: [], kept: [] };
+  const previous = { id: "0.1.37@x", at: "2026-12-03T00:00:00.000Z", version: "0.1.37", updated: [], kept: [] };
 
   test("an updated copy is always new", () => {
     expect(updateOf([updated], "0.1.37", previous, clock())?.updated).toEqual([
