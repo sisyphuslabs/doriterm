@@ -97,7 +97,7 @@ jobs:
     # typecheck, lint, format, size, docs and its tests. Not a required check.
     name: Skill (doriterm-ultimate)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-skill-doriterm-ultimate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     defaults:
       run:

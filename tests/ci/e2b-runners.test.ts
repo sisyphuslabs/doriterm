@@ -13,6 +13,7 @@ const ci = Bun.YAML.parse(
 // Each Linux job of ci.yml and the name its E2B runner and sandbox carry (doriterm#3257).
 const ROUTED: Record<string, (shard: number | undefined) => string> = {
   check: () => "check",
+  "skill-doriterm-ultimate": () => "skill-doriterm-ultimate",
   "install-linux": () => "install-linux",
   "macos-scope": () => "macos-scope",
   "shard-plan": () => "shard-plan",
