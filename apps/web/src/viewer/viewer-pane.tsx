@@ -4,24 +4,24 @@ import { ExternalLink, FileWarning, FolderOpen } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ImageView } from "./image-view.tsx";
 import { PdfView } from "./pdf-view.tsx";
-import { readFile, tooLargeMessage, type FileRead } from "./read-file.ts";
+import { readFile, readViewerFile, tooLargeMessage, type FileRead } from "./read-file.ts";
 import { TextView } from "./text-view.tsx";
 import { type SystemOpen, useSystemOpen } from "./use-system-open.ts";
 import type { ViewerControl } from "./viewer-control.ts";
-import { ViewerHeader, type ViewerPlace } from "./viewer-header.tsx";
+import { ViewerHeader, ViewerMachine, type ViewerPlace } from "./viewer-header.tsx";
 import { fileName, formatSize, imageType, looksBinary, type ViewerKind } from "./viewer-kind.ts";
 
 type Shown =
   | { readonly phase: "reading" }
-  | ({ readonly phase: "done" } & FileRead)
+  | ({ readonly phase: "done"; readonly on: string | null } & FileRead)
   | { readonly phase: "failed"; readonly reason: string };
 
-function useFile(connection: HcConnection, path: string, on: string | null, attempt: number): Shown {
+function useFile(connection: HcConnection, path: string, on: string | null, attempt: number, fallback: boolean): Shown {
   const [shown, setShown] = useState<Shown>({ phase: "reading" });
   useEffect(() => {
     let current = true;
     setShown({ phase: "reading" });
-    readFile(connection, path, on).then(
+    readViewerFile(connection, path, on, fallback).then(
       (read) => current && setShown({ phase: "done", ...read }),
       (error: unknown) =>
         current && setShown({ phase: "failed", reason: error instanceof Error ? error.message : String(error) }),
@@ -29,7 +29,7 @@ function useFile(connection: HcConnection, path: string, on: string | null, atte
     return () => {
       current = false;
     };
-  }, [connection, path, on, attempt]);
+  }, [connection, path, on, attempt, fallback]);
   return shown;
 }
 
@@ -145,64 +145,70 @@ export function ViewerPane({
   readonly control: ViewerControl;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const shown = useFile(connection, path, on, attempt);
-  const system = useSystemOpen(connection, on);
-  const where = on === null ? path : `${on}:${path}`;
+  const shown = useFile(connection, path, on, attempt, control.state?.root === undefined);
+  const effectiveOn = shown.phase === "done" ? shown.on : on;
+  const system = useSystemOpen(connection, effectiveOn);
+  const where = `${effectiveOn ?? "local"}:${path}`;
   return (
-    <section
-      aria-label={`${fileName(path)} viewer`}
-      data-slot="viewer"
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card outline-none"
-    >
-      {shown.phase === "done" && shown.kind === "read" ? null : (
-        <ViewerHeader
-          kind={kind}
-          path={path}
-          where={where}
-          meta={shown.phase === "done" && shown.kind === "too-large" ? formatSize(shown.size) : null}
-          place={placeOf(kind, control)}
-        />
-      )}
-      {shown.phase === "reading" ? (
-        <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-          <Spinner /> Reading {fileName(path)}…
-        </p>
-      ) : shown.phase === "failed" || shown.kind === "refused" || shown.kind === "too-large" ? (
-        <EmptyState
-          icon={<FileWarning aria-hidden />}
-          title={
-            shown.phase === "done" && shown.kind === "too-large"
-              ? "Too large to preview"
-              : `Can't read ${fileName(path)}`
-          }
-          description={
-            shown.phase === "failed"
-              ? shown.reason
-              : shown.kind === "too-large"
-                ? tooLargeMessage(fileName(path), shown.size)
-                : shown.reason
-          }
-          actions={
-            shown.phase === "done" && shown.kind === "too-large" ? (
-              <SystemActions path={path} on={on} system={system} />
-            ) : (
-              <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
-            )
-          }
-        />
-      ) : (
-        <Body
-          connection={connection}
-          on={on}
-          kind={kind}
-          path={path}
-          where={where}
-          size={shown.size}
-          data={shown.data}
-          control={control}
-          system={system}
-        />
-      )}
-    </section>
+    <ViewerMachine value={effectiveOn ?? "local"}>
+      <section
+        aria-label={`${fileName(path)} viewer`}
+        data-slot="viewer"
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card outline-none"
+      >
+        {shown.phase === "done" && shown.kind === "read" ? null : (
+          <ViewerHeader
+            kind={kind}
+            path={path}
+            where={where}
+            meta={shown.phase === "done" && shown.kind === "too-large" ? formatSize(shown.size) : null}
+            place={placeOf(kind, control)}
+          />
+        )}
+        {shown.phase === "reading" ? (
+          <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+            <Spinner /> Reading {fileName(path)}…
+          </p>
+        ) : shown.phase === "failed" ||
+          shown.kind === "refused" ||
+          shown.kind === "not-found" ||
+          shown.kind === "too-large" ? (
+          <EmptyState
+            icon={<FileWarning aria-hidden />}
+            title={
+              shown.phase === "done" && shown.kind === "too-large"
+                ? "Too large to preview"
+                : `Can't read ${fileName(path)}`
+            }
+            description={
+              shown.phase === "failed"
+                ? shown.reason
+                : shown.kind === "too-large"
+                  ? tooLargeMessage(fileName(path), shown.size)
+                  : shown.reason
+            }
+            actions={
+              shown.phase === "done" && shown.kind === "too-large" ? (
+                <SystemActions path={path} on={effectiveOn} system={system} />
+              ) : (
+                <Button onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
+              )
+            }
+          />
+        ) : (
+          <Body
+            connection={connection}
+            on={effectiveOn}
+            kind={kind}
+            path={path}
+            where={where}
+            size={shown.size}
+            data={shown.data}
+            control={control}
+            system={system}
+          />
+        )}
+      </section>
+    </ViewerMachine>
   );
 }
