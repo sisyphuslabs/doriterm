@@ -46,7 +46,7 @@ index 67c54bff1d5dac142e242fe8b673f20f24fe0042..d564639df50b5175f9faa6012eae0efd
      destroy(): void;
  }
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b373bfbe44d76ab13c4e9a7e53000e9537da..085b248b24da76675191745e817eddbc6c4de5ce 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2b17ee67afe1d32a37ae8291a31c32c084314570 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -31,6 +31,8 @@ uniform vec2 cellSize;
@@ -318,7 +318,19 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..085b248b24da76675191745e817eddbc
              const gl = this.ctx.gl;
              gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
              gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
-@@ -515,7 +601,8 @@ export class GpuGrid {
+@@ -488,6 +574,11 @@ export class GpuGrid {
+             const cell = core.getCell(row, col);
+             data[o] = col | (row << 16);
+             if (cell.width === 0) {
++                // A wide glyph's second cell draws nothing of its own: its slot and decorations are cleared with its span,
++                // or the glyph pass (whose quad reaches glyphPad past a cell, #3405) draws the glyph a narrow cell held
++                // there before over the wide one's right half (#3423).
++                data[o + 3] = 0;
++                data[o + 4] = 0;
+                 data[o + 5] = 0;
+                 continue;
+             }
+@@ -515,7 +606,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -328,7 +340,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..085b248b24da76675191745e817eddbc
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -545,6 +632,26 @@ export class GpuGrid {
+@@ -545,6 +637,26 @@ export class GpuGrid {
      setCursor(cursor) {
          this.cursor = cursor;
      }
@@ -355,7 +367,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..085b248b24da76675191745e817eddbc
      draw() {
          const ctx = this.ctx;
          if (ctx.contextLost || !this.metrics || !this.atlas)
-@@ -563,8 +670,9 @@ export class GpuGrid {
+@@ -563,8 +675,9 @@ export class GpuGrid {
          gl.uniform1i(ctx.uniforms.atlas, 0);
          gl.uniform2f(ctx.uniforms.cellSize, m.charWidth * this.dpr, m.rowHeight * this.dpr);
          gl.uniform2f(ctx.uniforms.viewSize, width, height);
@@ -366,7 +378,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..085b248b24da76675191745e817eddbc
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,28 +681,43 @@ export class GpuGrid {
+@@ -573,28 +686,43 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
