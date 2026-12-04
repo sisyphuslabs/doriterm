@@ -141,15 +141,8 @@ async function serve(
   started("speculative hello", () => speculative.stop());
   // The skill reaches MCP sessions as their manual; it is loaded here, as the skill command loads it, not at import.
   const skill = (await import("./commands/skill.ts")).BUNDLED_SKILL.files;
-  const surfaces = ownerSurfaces({
-    options,
-    e2ee,
-    push,
-    meshStatus,
-    refreshMeshLines,
-    skill,
-    meshJoined: writers.startIfInMesh,
-  });
+  const meshJoined = writers.startIfInMesh;
+  const surfaces = ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined });
   const gateway = createGateway({
     e2ee,
     speculative,
