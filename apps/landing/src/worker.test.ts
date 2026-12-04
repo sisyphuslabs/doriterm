@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { gunzipSync } from "node:zlib";
 import worker, { type Env } from "./worker.ts";
 
-const ORIGIN = "https://doriterm.com";
+const ORIGIN = "https://terminal.dori.bot";
 
 function assets(): { env: Env; seen: Request[]; shell: Response } {
   const seen: Request[] = [];
@@ -82,3 +82,29 @@ test("what is not HTML, already encoded, or for a browser without gzip passes th
   );
   expect([plain.headers.get("content-encoding"), await plain.text()]).toEqual([null, page]);
 });
+
+test.each([
+  ["https://doriterm.com/", "https://terminal.dori.bot/"],
+  ["https://www.doriterm.com/", "https://terminal.dori.bot/"],
+  ["https://doriterm.com/docs/mcp/?ref=x#top", "https://terminal.dori.bot/docs/mcp/?ref=x"],
+  ["https://www.doriterm.com/og.png?v=1", "https://terminal.dori.bot/og.png?v=1"],
+  ["https://doriterm.com/healthz", "https://terminal.dori.bot/healthz"],
+])("%s answers 301 to %s without reaching the assets", async (from, to) => {
+  const a = assets();
+  const response = await worker.fetch(new Request(from), a.env);
+  expect([response.status, response.headers.get("location"), response.headers.get("cache-control")]).toEqual([
+    301,
+    to,
+    "public, max-age=300",
+  ]);
+  expect(a.seen).toEqual([]);
+});
+
+test.each(["https://terminal.dori.bot", "https://staging.doriterm.com"])(
+  "%s serves the assets and /healthz",
+  async (origin) => {
+    const a = assets();
+    expect(await worker.fetch(new Request(`${origin}/`), a.env)).toBe(a.shell);
+    expect((await worker.fetch(new Request(`${origin}/healthz`), a.env)).status).toBe(200);
+  },
+);

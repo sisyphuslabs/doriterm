@@ -2,7 +2,8 @@
  * The Worker in front of the landing's static assets (apps/landing/wrangler.jsonc, #3043). It answers /healthz itself: a
  * constant liveness answer for the uptime check, with no env, secret or other service read. The assets also run it first
  * for the pages (run_worker_first): their HTML comes back gzipped when the browser takes gzip (htmlCompressed). Anything
- * else goes to the assets unchanged.
+ * else goes to the assets unchanged. The old hosts (doriterm.com, www.doriterm.com) answer every path with a 301 to the
+ * same path on terminal.dori.bot; production runs the Worker first for every path so none of them is served there.
  */
 
 interface Assets {
@@ -20,6 +21,16 @@ interface WorkersResponseInit extends ResponseInit {
 
 export const HEALTH_PATH = "/healthz";
 const HEALTH_BODY = JSON.stringify({ ok: true, service: "doriterm-landing" });
+
+export const CANONICAL_ORIGIN = "https://terminal.dori.bot";
+const REDIRECTED_HOSTS: ReadonlySet<string> = new Set(["doriterm.com", "www.doriterm.com"]);
+
+function redirect(url: URL): Response {
+  return new Response(null, {
+    status: 301,
+    headers: { Location: `${CANONICAL_ORIGIN}${url.pathname}${url.search}`, "Cache-Control": "public, max-age=300" },
+  });
+}
 
 function health(method: string): Response {
   if (method !== "GET" && method !== "HEAD") {
@@ -55,7 +66,9 @@ export function htmlCompressed(request: Request, response: Response): Response {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (new URL(request.url).pathname === HEALTH_PATH) return health(request.method);
+    const url = new URL(request.url);
+    if (REDIRECTED_HOSTS.has(url.hostname)) return redirect(url);
+    if (url.pathname === HEALTH_PATH) return health(request.method);
     return htmlCompressed(request, await env.ASSETS.fetch(request));
   },
 };
