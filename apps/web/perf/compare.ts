@@ -11,6 +11,10 @@ export const METRICS = [
   "inpMs",
   "longFrames",
   "heapMB",
+  "keyP50Ms",
+  "keyP95Ms",
+  "echoP50Ms",
+  "echoP95Ms",
 ] as const;
 export type Metric = (typeof METRICS)[number];
 

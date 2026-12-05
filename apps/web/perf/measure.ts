@@ -2,6 +2,7 @@ import type { CDPSession, Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type FrameMetrics, frameMetrics } from "./frame-metrics.ts";
+import { percentile } from "./key-probe.ts";
 import { nextPaint, type ProbeRecord, recording } from "./probe.ts";
 import { type TraceEvent, summarizeTrace } from "./trace-summary.ts";
 
@@ -15,6 +16,18 @@ export interface ScenarioRun extends FrameMetrics {
   readonly restyled: number | null;
   readonly forced: number | null;
   readonly heapMB: number | null;
+  /** Key -> painted glyph, median and p95 over the scenario's keys (typing scenarios only, else null). */
+  readonly keyP50Ms: number | null;
+  readonly keyP95Ms: number | null;
+  /** Key -> the host's echo on the grid (not a prediction), median and p95, where the scenario reports it. */
+  readonly echoP50Ms: number | null;
+  readonly echoP95Ms: number | null;
+}
+
+/** What a typing scenario's action hands back: each key's time to its painted glyph, in ms. */
+export interface TypedKeys {
+  readonly keyMs: readonly number[];
+  readonly echoMs?: readonly number[];
 }
 
 const BUILD = process.env["PERF_BUILD"] ?? "candidate";
@@ -67,7 +80,11 @@ async function heapAfterGc(cdp: CDPSession): Promise<number> {
  * and returns them. Chromium traces the action (CPU ms, restyled elements, forced passes) and reads the heap after a
  * full collection; every engine records frames, long frames and INP through the in-page probe.
  */
-export async function measure(page: Page, scenario: string, action: () => Promise<void>): Promise<ScenarioRun> {
+export async function measure(
+  page: Page,
+  scenario: string,
+  action: () => Promise<void | TypedKeys>,
+): Promise<ScenarioRun> {
   const engine = engineOf(page);
   const cdp = await cdpOf(page);
   await nextPaint(page);
@@ -78,9 +95,10 @@ export async function measure(page: Page, scenario: string, action: () => Promis
     });
   let events: TraceEvent[] | null = null;
   let record: ProbeRecord;
+  let typed: TypedKeys | void = undefined;
   try {
     await recording(page, true);
-    await action();
+    typed = await action();
     await nextPaint(page);
   } finally {
     // A scenario that throws still ends its trace (tracing is browser-wide, and the next scenario starts its own) and
@@ -100,6 +118,10 @@ export async function measure(page: Page, scenario: string, action: () => Promis
     restyled: trace?.restyled ?? null,
     forced: trace?.forced ?? null,
     heapMB: cdp === null ? null : await heapAfterGc(cdp),
+    keyP50Ms: typed ? percentile(typed.keyMs, 50) : null,
+    keyP95Ms: typed ? percentile(typed.keyMs, 95) : null,
+    echoP50Ms: typed?.echoMs ? percentile(typed.echoMs, 50) : null,
+    echoP95Ms: typed?.echoMs ? percentile(typed.echoMs, 95) : null,
   };
   mkdirSync(OUT, { recursive: true });
   writeFileSync(join(OUT, `${BUILD}-${engine}-${scenario}-${ROUND}.json`), `${JSON.stringify(run, null, 2)}\n`);

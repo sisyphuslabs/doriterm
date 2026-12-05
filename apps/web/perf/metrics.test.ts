@@ -83,6 +83,10 @@ const run = (build: string, cpuMs: number): ScenarioRun => ({
   missed120: 0,
   longFrames: 0,
   inpMs: null,
+  keyP50Ms: null,
+  keyP95Ms: null,
+  echoP50Ms: null,
+  echoP95Ms: null,
 });
 
 describe("compareRuns", () => {
