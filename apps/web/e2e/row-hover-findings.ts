@@ -11,11 +11,6 @@ const BUTTON_HALO = "Button's after:-inset-1 halo (packages/ui/src/components/bu
 const BUTTON_PRESS = "Button's active:scale-[0.97] on the target (packages/ui/src/components/button.tsx:16)";
 const BUTTON_EASE = "Button eases every state over --duration-press (packages/ui/src/components/button.tsx:11)";
 const SNAPS_OUT = "no transition on the row, so its hover wash snaps off instead of easing over --duration-micro";
-const SETTINGS_NAV = {
-  hit: { why: `${BUTTON_HALO}: the next row takes the bottom 4 px (#3474), fixed by #3476` },
-  press: { why: `${BUTTON_PRESS}: the 199 px row shrinks 6 px (#3474), fixed by #3476` },
-  timing: { why: `${BUTTON_EASE}; after #3476 (plain button, no transition) the hover-out snaps instead` },
-} as const;
 export const KNOWN: Readonly<Record<string, Partial<Record<Rule, { readonly why: string }>>>> = {
   "sidebar space row": { timing: { why: `${SNAPS_OUT} (packages/ui/src/components/space-row.tsx:107)` } },
   "sidebar space row (selected)": {
@@ -43,11 +38,8 @@ export const KNOWN: Readonly<Record<string, Partial<Record<Rule, { readonly why:
     },
   },
   "menu item": { timing: { why: `${SNAPS_OUT} (data-highlighted:bg-hover, packages/ui/src/components/menu.tsx:213)` } },
-  "settings nav row": SETTINGS_NAV,
-  "settings nav row (selected)": {
-    ...SETTINGS_NAV,
-    selected: { why: "hover:bg-hover (0,2,0) beats bg-selected (0,1,0) on Button (#3474), fixed by #3476" },
-  },
+  // #3476 fixed its hit box, its press and selected-over-hover; its plain button has no transition, so hover-out snaps.
+  "settings nav row": { timing: { why: `${SNAPS_OUT} (apps/web/src/settings/settings-nav.tsx:52)` } },
   "tab bar tab": {
     hit: { why: "after:-inset-x-[2.5px] fills half the gap to the next tab by design (tab-item.tsx:177)" },
     timing: { why: `${SNAPS_OUT} (packages/ui/src/components/tab-item.tsx:161)` },
