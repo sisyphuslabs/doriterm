@@ -10,6 +10,7 @@ import { type MeshOfferService, serveMeshOffers } from "./mesh/offer-doc.ts";
 import { publishMeshStatusOnCore, type MeshStatusPublisher } from "./mesh/status-publisher.ts";
 import { pairingArtifact } from "./pair-link.ts";
 import { skillHooks } from "./skill/skill-host.ts";
+import type { PendingPairing } from "./state/pairing.ts";
 
 type E2ee = ReturnType<typeof e2eeDeps>;
 
@@ -44,6 +45,14 @@ export async function stopWriter(
   }
 }
 
+/** Why a client's invite request is refused while an owner's device offer is open (#3520). */
+export const DEVICE_OFFER_OPEN =
+  "A device is being paired with this computer: this device is added once that offer is used or expires.";
+
+/** Whether a live device offer (not a mesh one) is pending, which a client's own invite request must not replace. */
+export const deviceOfferOpen = (pending: PendingPairing | undefined, now: number): boolean =>
+  pending !== undefined && !pending.mesh && now < pending.expiresAt;
+
 const pids = (killed: readonly number[] | undefined): string[] => (killed ?? []).map((pid) => `hc connect pid ${pid}`);
 
 /**
@@ -62,6 +71,9 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
   // A one-line join command (Connect a device > Computer, #668, #2949): a client asks for a mesh offer through a core document, and the host answers it.
   const meshOffer = async (client: boolean) => {
     if (e2ee === undefined) throw new Error("this host keeps no state, so it cannot open a mesh offer");
+    // A client's own invite (the desktop app taking itself into this mesh, #3260) asks again on its own; the device
+    // offer an owner opened in Pair a device is the one a person is reading, so it is never replaced (#3520).
+    if (client && deviceOfferOpen(e2ee.pairing.read(), Date.now())) throw new Error(DEVICE_OFFER_OPEN);
     const offer = await e2ee.hostMesh.pair(!client);
     const keys = e2ee.identity;
     const link = pairingArtifact(
