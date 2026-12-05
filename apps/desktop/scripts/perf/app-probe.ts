@@ -32,7 +32,9 @@ const { values } = parseArgs({
     "force-scale": { type: "boolean", default: false },
     phases: { type: "string", default: "launch,memory,typing,shot,bench" },
     "bench-rounds": { type: "string", default: "2" },
-    panes: { type: "string", default: "1,15,50" },
+    // A hosted Windows runner's session runs out of desktop heap with 50 live terminals (each pane's console host), and
+    // every later process start fails (0xC0000142); there the bench stops at 15 panes.
+    panes: { type: "string", default: process.platform === "win32" ? "1,15" : "1,15,50" },
     keys: { type: "string", default: "40" },
   },
 });

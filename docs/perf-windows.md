@@ -16,12 +16,14 @@ Per runner, all in one job on one VM:
 | GPU path           | `app-probe.ts`                               | Chromium's `SystemInfo.getInfo` (devices, feature status, driver workarounds), the WebGL2 renderer name with and without `failIfMajorPerformanceCaveat`, and what the terminals drew with (`webgl` or `dom`, `apps/web/src/terminal/renderer-choice.ts`) |
 | Memory             | `process-memory.ts`                          | working set and private bytes of every Electron process, the host, and the hc core with its shells, idle with 1 and with 15 terminals                                                                                                                    |
 | Typing             | `page-probes.ts`                             | key to glyph in the page: keydown timestamp to the first frame whose terminal text changed (B2)                                                                                                                                                          |
-| Render bench       | `render-in-app.ts`                           | the render bench (#670) inside the app at 1/15/50 panes: frame p95, main-thread busy, long tasks, hidden-tab busy, drawn MiB/s, heap                                                                                                                     |
+| Render bench       | `render-in-app.ts`                           | the render bench (#670) inside the app at 1/15/50 panes (1/15 on Windows, below): frame p95, main-thread busy, long tasks, hidden-tab busy, drawn MiB/s, heap                                                                                            |
 | Text at each scale | `app-probe.ts`                               | a screenshot of the restored terminal (a fixed sample with Hangul, CJK, box drawing and SGR styles) at 100 / 125 / 150 / 175%                                                                                                                            |
 
 Each display scale is first set for real (`dpi.ps1`: the Settings app's logical DPI override, read back from a
 per-monitor-aware process). Where the runner does not take it, the app is launched with
 `--force-device-scale-factor` and the table says so.
+
+On a hosted Windows runner the bench stops at 15 panes. With 50 live terminals, one console host per pane, the runner's service session ran out of resources, and every later process start failed with 0xC0000142 (DLL init failed). That reads as the non-interactive desktop heap. A signed-in desktop has a much larger one, so this says nothing about 50 panes on a user's machine.
 
 App launches keep off the release relay as the e2e launches do (#2399): `relay-guard.ts` starts `e2e/host-rig.ts`'s
 stand-in relay and hands the app a compiled guard wrapper as its host. That wrapper is one extra process start before

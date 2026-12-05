@@ -40,8 +40,9 @@ const allShow = async (page: Page, addresses: readonly string[], text: string): 
   await page
     .waitForFunction(
       ({ list, wanted }) => {
+        // Whitespace removed on both sides: a narrow pane wraps the line, and each row is padded to the pane's width.
         const read = Reflect.get(window, "benchPaneText") as (address: string) => string;
-        return list.every((address) => read(address).includes(wanted));
+        return list.every((address) => read(address).replace(/\s/g, "").includes(wanted.replace(/\s/g, "")));
       },
       showing,
       { polling: 50, timeout: 180_000 },
@@ -50,9 +51,10 @@ const allShow = async (page: Page, addresses: readonly string[], text: string): 
       const seen = await page.evaluate(({ list, wanted }) => {
         const read = Reflect.get(window, "benchPaneText") as (address: string) => string;
         const mounted = list.filter((address) => document.querySelector(`[data-terminal="${address}"]`) !== null);
-        const missing = list.find((address) => !read(address).includes(wanted)) ?? "";
+        const has = (address: string): boolean => read(address).replace(/\s/g, "").includes(wanted.replace(/\s/g, ""));
+        const missing = list.find((address) => !has(address)) ?? "";
         return {
-          showing: list.filter((address) => read(address).includes(wanted)).length,
+          showing: list.filter(has).length,
           mounted: mounted.length,
           viewport: `${innerWidth}x${innerHeight}`,
           firstMissing: read(missing).slice(-160),
@@ -190,8 +192,23 @@ export async function benchInApp(page: Page, setup: BenchSetup, build: string, p
       unpaced: { drawnBytesPerSec: bytes / ((drawn - flood) / 1000) },
     };
   } finally {
-    writeLayout(setup.core, setup.restore);
-    for (const address of started) killTerminal(setup.core, address);
+    // The terminals go first, each on its own: a machine out of resources (Windows' desktop heap with every pane's
+    // console host live) fails the next process start, and a failed layout write must not leave them running.
+    const failures: unknown[] = [];
+    for (const address of started) {
+      try {
+        killTerminal(setup.core, address);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    try {
+      writeLayout(setup.core, setup.restore);
+    } catch (error) {
+      failures.push(error);
+    }
     rmSync(dir, { recursive: true, force: true });
+    if (failures.length > 0)
+      console.error(`render-in-app: cleanup failed ${failures.length} times: ${String(failures[0])}`);
   }
 }
