@@ -1,6 +1,5 @@
-import type { Locator, Page } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { gridSize } from "./core-size.ts";
-import { expect, test } from "./fixtures.ts";
 import { fakeSoftKeyboard, key, PHONE } from "./phone-key-bar.ts";
 import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./relay-route.ts";
 
@@ -8,6 +7,8 @@ import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./re
 // its resume window with its `hc connect` still attached. That viewer had resized the pty (the soft keyboard was up), so
 // the core kept it the size leader over the new view, which only attaches, and the reopened terminal drew at the old,
 // shorter grid with the rest of the pane blank until the first input. Opened again, it must fill its pane at once.
+// Playwright's own `test`: the fixtures' page writes the loopback connection before every load, so a reload would leave
+// the relay host it paired with.
 test.use({ ...PHONE, serviceWorkers: "block" });
 // A relay host and core of its own, a pairing, then a reload.
 test.setTimeout(180_000);
@@ -44,7 +45,7 @@ async function sizes(host: FakeRelayHost, address: string, terminal: Locator): P
 async function openShell(page: Page): Promise<{ readonly terminal: Locator; readonly address: string }> {
   const terminal = page.locator("[data-terminal]:visible").first();
   const listed = page.getByRole("button", { name: /existing/ }).first();
-  await expect(terminal.or(listed)).toBeVisible({ timeout: 60_000 });
+  await expect(terminal.or(listed).first()).toBeVisible({ timeout: 60_000 });
   if (!(await terminal.isVisible())) await listed.click();
   await expect(terminal).toContainText("$", { timeout: 30_000 });
   const address = await terminal.getAttribute("data-terminal");
