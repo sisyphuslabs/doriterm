@@ -55,24 +55,24 @@ describe("summarizeTrace", () => {
   });
 });
 
-describe("compareRuns", () => {
-  const run = (build: string, cpuMs: number): ScenarioRun => ({
-    scenario: "agents-fling",
-    build,
-    engine: "chromium",
-    round: 0,
-    cpuMs,
-    restyled: 10,
-    forced: 1,
-    heapMB: 12,
-    frames: 60,
-    worstFrameMs: 16.7,
-    missed60: 0,
-    missed120: 0,
-    longFrames: 0,
-    inpMs: null,
-  });
+const run = (build: string, cpuMs: number): ScenarioRun => ({
+  scenario: "agents-fling",
+  build,
+  engine: "chromium",
+  round: 0,
+  cpuMs,
+  restyled: 10,
+  forced: 1,
+  heapMB: 12,
+  frames: 60,
+  worstFrameMs: 16.7,
+  missed60: 0,
+  missed120: 0,
+  longFrames: 0,
+  inpMs: null,
+});
 
+describe("compareRuns", () => {
   test("a median past max(ratio x base, base + floor) regresses; within it, or ungated, passes", () => {
     const base = [run("base", 300), run("base", 320), run("base", 310)];
     const gates = { cpuMs: { ratio: 1.25, floor: 100 } };

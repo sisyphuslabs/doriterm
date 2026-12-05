@@ -39,9 +39,10 @@ export async function fling(page: Page, { px = 2400, frames = 40, flings = 4 } =
       const scroller = document.querySelector(`[${mark}]`);
       if (scroller === null) throw new Error("no marked scroller: call markScroller first");
       const vertical = scroller.getAttribute(mark) === "y";
+      // oxlint-disable-next-line unicorn/consistent-function-scoping -- evaluate sends this function as source, so its helpers live inside it
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-      for (let fling = 0; fling < times; fling++) {
-        const sign = fling % 2 === 0 ? 1 : -1;
+      for (let at = 0; at < times; at++) {
+        const sign = at % 2 === 0 ? 1 : -1;
         for (let step = 0; step < steps; step++) {
           const delta = sign * ((2 * distance) / steps) * (1 - step / steps);
           if (vertical) scroller.scrollTop += delta;
