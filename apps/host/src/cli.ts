@@ -194,7 +194,6 @@ async function serve(args: readonly string[]): Promise<void> {
   const binary = updatableBinary(process.execPath);
   if (autoUpdate !== undefined && binary === undefined) log(`--auto-update: ${notUpdatable(process.execPath)}`);
   if (autoUpdate !== undefined && binary !== undefined) {
-    const stateDir = values["state-dir"] ?? defaultStateDir();
     scheduleSelfUpdate({
       check: () =>
         selfUpdate({
