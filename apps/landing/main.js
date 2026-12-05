@@ -15,7 +15,7 @@ function readMotionPaused() {
 
 /**
  * The loops move only while motion is allowed: the system does not ask for less, and the reader has not paused them with
- * the nav's control (WCAG 2.2.2, #928). A paused loop holds its still frame; `onMotionChange` re-syncs a loop on either.
+ * the Pause animations button under the hero (WCAG 2.2.2, #928). A paused loop holds its still frame; `onMotionChange` re-syncs a loop on either.
  */
 const motion = new EventTarget();
 let motionPaused = readMotionPaused();
@@ -137,10 +137,12 @@ function setupLive() {
 
 function setupMotion() {
   const button = document.querySelector("[data-motion-toggle]");
-  button.setAttribute("aria-pressed", String(motionPaused));
+  // The button says what a press does next, so its name and its visible words stay the same.
+  const label = () => (button.textContent = motionPaused ? "Play animations" : "Pause animations");
+  label();
   button.addEventListener("click", () => {
     motionPaused = !motionPaused;
-    button.setAttribute("aria-pressed", String(motionPaused));
+    label();
     try {
       if (motionPaused) localStorage.setItem(MOTION_KEY, "paused");
       else localStorage.removeItem(MOTION_KEY);
