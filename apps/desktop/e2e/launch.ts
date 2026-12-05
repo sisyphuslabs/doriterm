@@ -95,6 +95,9 @@ export async function guardedEnv(env: Record<string, string> = {}): Promise<Reco
   for (const [key, value] of Object.entries(rig.env)) {
     if (guarded[key] === undefined || guarded[key] === "") guarded[key] = value;
   }
+  if (guarded["DORIFACE_RELAY_TRAFFIC"] === undefined || guarded["DORIFACE_RELAY_TRAFFIC"] === "") {
+    guarded["DORIFACE_RELAY_TRAFFIC"] = "test";
+  }
   return guarded;
 }
 

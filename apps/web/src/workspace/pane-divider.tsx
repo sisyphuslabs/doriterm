@@ -50,14 +50,30 @@ export function PaneDivider(props: PaneDividerProps) {
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (start.current !== null) onPreview(delta(event));
   };
-  const finish = (event: PointerEvent<HTMLDivElement>, commit: boolean): void => {
-    if (start.current === null) return;
-    const moved = delta(event);
+  /** Ends the drag: `moved` drops the line there, null puts it back where the drag began. */
+  const end = (moved: number | null): void => {
     start.current = null;
     setDragging(false);
     setPaneResizing(false);
-    if (commit && moved !== 0) onDrop(moved);
+    if (moved !== null && moved !== 0) onDrop(moved);
     else onPreview(null);
+  };
+  const cancel = useRef(end);
+  cancel.current = end;
+  // Escape during a drag puts the line back, and goes no further: the terminal under the pointer never reads it.
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const onEscape = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== "Escape" || start.current === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel.current(null);
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [dragging]);
+  const finish = (event: PointerEvent<HTMLDivElement>, commit: boolean): void => {
+    if (start.current !== null) end(commit ? delta(event) : null);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const keys: Readonly<Record<string, number>> = row

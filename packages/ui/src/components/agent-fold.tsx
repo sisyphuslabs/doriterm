@@ -77,13 +77,19 @@ export function AgentFold({
         labeled
           ? "h-5 gap-1 rounded-full border border-border/70 bg-selected/65 px-2 text-[11px] leading-none font-medium"
           : "h-(--row) w-[18px] rounded-md",
-        "transition-[background-color,color,opacity,transform] duration-(--duration-micro) ease-out",
+        // Hover and press come on at once and fade over --duration-micro; a press scales what the button shows, never the
+        // button, so its hit box holds still under the pointer (DESIGN.md 6).
+        "transition-[background-color,color,opacity] duration-(--duration-micro) ease-out hover:duration-0 active:duration-0",
+        "[&>*]:transition-[scale] [&>*]:duration-(--duration-press) [&>*]:ease-out active:[&>*]:duration-0",
         !disabled &&
-          (labeled ? "hover:bg-selected active:scale-[0.97] active:opacity-75" : "hover:bg-hover active:scale-[0.97]"),
+          (labeled
+            ? "hover:bg-selected active:opacity-75 active:[&>*]:scale-[0.97]"
+            : "hover:bg-hover active:[&>*]:scale-90"),
+        "motion-reduce:active:[&>*]:scale-none",
         "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         labeled
           ? "after:absolute after:-inset-x-3 after:-inset-y-[13px]"
-          : "after:absolute after:inset-y-0 after:-right-1 after:-left-1 coarse:after:inset-y-[min(0px,calc(50%-1.375rem))] coarse:after:-right-0.5 coarse:after:left-[min(-0.25rem,calc(100%-2.75rem+0.125rem))] coarse:after:min-h-11",
+          : "after:absolute after:inset-0 coarse:after:inset-y-[min(0px,calc(50%-1.375rem))] coarse:after:-right-0.5 coarse:after:left-[min(-0.25rem,calc(100%-2.75rem+0.125rem))] coarse:after:min-h-11",
         disabled
           ? "cursor-default text-disabled-glyph"
           : folded && !labeled

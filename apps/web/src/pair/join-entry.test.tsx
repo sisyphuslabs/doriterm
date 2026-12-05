@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FirstRun } from "./first-run.tsx";
+import { JoinLanding } from "./join-landing.tsx";
 import { type StorageMark, storageMarkStore } from "../storage/storage-mark.ts";
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
 
@@ -11,7 +11,7 @@ test("a stranger with empty storage is offered Join a mesh and Paste invite", ()
   });
   const html = renderToStaticMarkup(
     <RouterContextProvider router={router}>
-      <FirstRun />
+      <JoinLanding />
     </RouterContextProvider>,
   );
   expect(html).toContain("Join a mesh");
@@ -26,7 +26,7 @@ function render(): string {
   });
   return renderToStaticMarkup(
     <RouterContextProvider router={router}>
-      <FirstRun />
+      <JoinLanding />
     </RouterContextProvider>,
   );
 }

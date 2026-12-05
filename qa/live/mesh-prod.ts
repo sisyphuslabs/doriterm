@@ -27,6 +27,8 @@ if (absent.length > 0) {
 }
 
 const relayUrl = values.relay ?? DEFAULT_RELAY_URL;
+// Mark throwaway live-QA hosts and their mesh dials as test traffic (#3463).
+process.env["DORIFACE_RELAY_TRAFFIC"] ??= "test";
 const starting: Promise<Mesh> = startMesh({ relayUrl });
 let teardown: Promise<void> | undefined;
 /** Waits for a mesh that is still starting, so a Ctrl-C during the start leaves nothing behind either. */
