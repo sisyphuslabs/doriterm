@@ -12,6 +12,7 @@ import { MCP_USAGE, mcpCommand } from "./commands/mcp.ts";
 import { MESH_JOIN_USAGE, meshJoinCommand } from "./commands/mesh-join.ts";
 import { MESH_USAGE, meshCommand } from "./commands/mesh.ts";
 import { PAIR_USAGE, pairCommand } from "./commands/pair.ts";
+import { relayCommand } from "./commands/relay.ts";
 import { hostAgentSkill, SKILL_USAGE, skillCommand } from "./commands/skill.ts";
 import { TELEMETRY_USAGE, telemetryCommand } from "./commands/telemetry.ts";
 import { installHerdrCore } from "./commands/install-hc.ts";
@@ -61,6 +62,7 @@ async function main(args: readonly string[]): Promise<void> {
     devices: (given) => devicesCommand(given, out),
     mcp: (given) => mcpCommand(given, out),
     mesh: (given) => meshCommand(given, out),
+    relay: (given) => relayCommand(given, out),
     update: (given) => updateCommand(given, out),
     skill: (given) => skillCommand(given, out, {}),
     telemetry: (given) => telemetryCommand(given, out),

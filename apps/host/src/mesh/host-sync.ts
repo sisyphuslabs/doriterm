@@ -18,6 +18,7 @@ import {
   type WakeClock,
 } from "@doriface/relay-client";
 import { withPassRetry } from "../relay/pass-retry.ts";
+import type { RelayUsage } from "../relay/relay-usage.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import { type Clock, monotonicClock, type Random } from "./clock.ts";
@@ -54,6 +55,7 @@ export interface HostSyncOptions {
     /** The clocks a member dial's wake watch reads (#3485); tests pass fake time. */
     readonly wakeClock?: WakeClock | undefined;
     readonly traffic?: TrafficClass | undefined;
+    readonly usage?: Pick<RelayUsage, "metered"> | undefined;
   };
   /** This host's own herdr core, and the pinned `via` (section 7.2): its program and state dir. */
   readonly hc: HcTarget;
@@ -291,7 +293,7 @@ export class HostSync {
         ...(relay.traffic === undefined ? {} : { traffic: relay.traffic }),
       }),
     );
-    return secureLink(link, {
+    return secureLink(relay.usage?.metered(link, { peer: member.noisePub, kind: stream }) ?? link, {
       role: "initiator",
       hostId: member.hostId,
       staticKey: rawStaticKey(identity.noise),

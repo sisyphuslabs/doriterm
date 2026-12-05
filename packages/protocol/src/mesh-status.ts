@@ -1,6 +1,7 @@
 // The `doriface-mesh` herdr document: what a mesh host publishes about its mesh (contract v1.5, design section 8.6).
 // Any client can overwrite a herdr document, so readers treat it as advisory and never base a security decision on it.
 // The shapes are type aliases, not interfaces, so a status is a JsonValue and goes into doc.set as it is.
+import type { MeshRelayUsage } from "./relay-usage.ts";
 
 /** The document a mesh host writes its status to. */
 export const MESH_STATUS_DOC = "doriface-mesh";
@@ -271,6 +272,8 @@ export type MeshStatus = {
   readonly uplink?: MeshUplink;
   /** Absent from hosts that predate it. */
   readonly records?: MeshRecordsHead;
+  /** What this host passed through its relay; absent from a host with no uplink and from hosts that predate it. */
+  readonly relayUsage?: MeshRelayUsage;
 };
 
 export type SoloJoins = {

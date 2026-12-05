@@ -3,6 +3,7 @@ import type { RelayProofs } from "@doriface/relay-client";
 import { policyFromEnv } from "@doriface/policy";
 import { LiveSessions } from "./e2ee/sessions.ts";
 import type { HostOptions } from "./host-types.ts";
+import type { RelayUsage } from "./relay/relay-usage.ts";
 import { meshDeps } from "./mesh/host-deps.ts";
 import { type PairingSlotRegistrar, PairingSlots } from "./pairing-slots.ts";
 import { DeviceStore } from "./state/devices.ts";
@@ -16,6 +17,7 @@ export function e2eeDeps(
   registrar: PairingSlotRegistrar | undefined,
   options: HostOptions,
   proofs: RelayProofs | undefined,
+  usage?: RelayUsage,
 ) {
   const devices = new DeviceStore(stateDir);
   const mcp = new McpSwitch(stateDir);
@@ -47,6 +49,7 @@ export function e2eeDeps(
       proofs,
       traffic: options.relay?.traffic,
       localOnly: options.localOnly,
+      usage,
     },
     program: options.meshProgram,
     hooks: options.meshHooks,

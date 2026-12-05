@@ -7,7 +7,13 @@ import { MAX_ROWS_PER_DAY, USAGE_FILE, UsageStore } from "./usage-store.ts";
 let stateDir: string;
 let lines: string[];
 const store = (): UsageStore => new UsageStore(stateDir, (line) => lines.push(line));
-const row = (peer: string, received: number) => ({ peer, kind: "hc", relay: "https://relay.example", received, sent: 0 });
+const row = (peer: string, received: number) => ({
+  peer,
+  kind: "hc",
+  relay: "https://relay.example",
+  received,
+  sent: 0,
+});
 
 beforeEach(() => {
   stateDir = mkdtempSync(join(tmpdir(), "dh-usage-store-"));

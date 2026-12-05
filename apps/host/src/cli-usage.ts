@@ -9,6 +9,7 @@ export const USAGE = `usage: doriface-host [options]
        doriface-host connect <hostId | pairing link | code>
        doriface-host mesh pair | mesh join <mesh link | code> | mesh join --from-file <file>
        doriface-host mesh status [--json] | mesh revoke [--compromised] <member> | mesh rename <member> <name> | mesh leave
+       doriface-host relay usage [--json]   (what this computer passed through the relay, counted here only)
        doriface-host update [--channel stable|beta] | verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>
        doriface-host skill install [--dir <dir>]... | skill status [--json] | skill uninstall
        doriface-host telemetry status|enable|disable|forget [--json] [--state-dir <dir>]
