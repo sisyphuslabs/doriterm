@@ -79,7 +79,10 @@ async function open(page: Page) {
   ]);
   await page.addInitScript(RECORD_PANE_MOVES);
   await page.goto("/");
-  await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab", { name: /motion/ }).click();
+  await page
+    .getByRole("tablist", { name: "Tabs" })
+    .getByRole("tab", { name: /motion/ })
+    .click();
   const terminal = page.locator(`[data-terminal="${logger.address}"]`);
   await expect.poll(() => sizesAgree(logger.address, terminal), { timeout: 15_000 }).toBe("agree");
   await atRest(page);
@@ -157,7 +160,8 @@ test("a zoom pressed again mid-move turns the pane around where it is drawn, and
   });
   await pane.getByRole("button", { name: "Zoom pane" }).click();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  await pane.getByRole("button", { name: "Show every pane" }).click();
+  // Pressed while the pane still moves: a click() would wait for the moving button to come to rest first.
+  await pane.getByRole("button", { name: "Show every pane" }).dispatchEvent("click");
   await atRest(page);
   const edges = await page.evaluate(() => Reflect.get(window, "__edges") as number[]);
   const steps = edges.slice(1).map((edge, at) => Math.abs(edge - (edges[at] ?? edge)));
