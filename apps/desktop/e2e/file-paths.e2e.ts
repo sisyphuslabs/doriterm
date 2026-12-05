@@ -146,7 +146,7 @@ test("a file copied as Finder copies it and pasted with the app's own paste is p
   const page = await launched.firstWindow();
   const terminal = await localTerminal(page);
   const held = bigFile("copied one.bin");
-  console.log(`DIAG before write: ${diagRun(DIAG_DUMP)} front=${String(spawnSync("lsappinfo", ["front"], { encoding: "utf8" }).stdout).trim()}`);
+  console.log(`DIAG before first write, pboard: ${String(spawnSync("/bin/sh", ["-c", "pgrep -lx pboard || echo NOT-RUNNING"], { encoding: "utf8" }).stdout).trim()}`);
   copyAsFinder(held.path);
   console.log(`DIAG real test after write: ${diagRun(DIAG_DUMP)}`);
   // The paste reads the pasteboard when it runs, so it waits until the pasteboard holds the file (#3354).
@@ -168,4 +168,25 @@ test("a file copied as Finder copies it and pasted with the app's own paste is p
   // macOS may name the temp folder through /private; the bytes read at the pasted path are what count.
   await expect(terminal).toContainText(held.sha, { timeout: 30_000 });
   await expect(page.getByText(/Sending copied one\.bin/)).toHaveCount(0);
+});
+
+test("DIAG #3386 a write right after pboard (re)starts", async () => {
+  test.skip(process.platform !== "darwin", "mac only");
+  test.setTimeout(300_000);
+  const held = bigFile("diag one.bin");
+  const sh = (cmd: string) => String(spawnSync("/bin/sh", ["-c", cmd], { encoding: "utf8" }).stdout).trim();
+  console.log(`DIAG env: ${sh("sw_vers -productVersion; uname -m; pgrep -lx pboard; launchctl print gui/$(id -u)/com.apple.pboard 2>&1 | grep -E 'state|pid' | head -3")}`);
+  for (const [label, pause] of [["no pause", 0], ["50ms", 50], ["500ms", 500], ["2s", 2_000]] as const) {
+    let bad = 0;
+    for (let i = 1; i <= 10; i += 1) {
+      sh("killall pboard; for n in 1 2 3 4 5 6 7 8 9 10; do pgrep -x pboard >/dev/null || break; sleep 0.05; done");
+      if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
+      const w = diagRun(DIAG_CURRENT, held.path);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const d = diagRun(DIAG_DUMP);
+      if (!d.includes("read=1")) bad += 1;
+      if (i <= 2 || !d.includes("read=1")) console.log(`DIAG [kill+${label} #${i}] write=${w} | +0.3s: ${d} | pboard=${sh("pgrep -x pboard || echo none")}`);
+    }
+    console.log(`DIAG === kill then write after ${label}: bad=${bad}/10`);
+  }
 });
