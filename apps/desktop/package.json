@@ -16,7 +16,7 @@
     "dev": "bun scripts/dev.ts",
     "pack": "bun run build:web && bun run build && bun run build:host && electron-builder --dir",
     "dist": "bun run build:web && bun run build && bun run build:host all && electron-builder",
-    "test:e2e": "playwright test e2e/file-paths.e2e.ts"
+    "test:e2e": "sh e2e/diag-run.sh"
   },
   "devDependencies": {
     "@doriface/crypto": "workspace:*",
