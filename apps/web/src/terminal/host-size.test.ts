@@ -80,6 +80,32 @@ test("while a pinch holds the size, the grid's refits stay here and only the las
   expect(stream.frames).toEqual(["resize 40x30", "resize 48x33"]);
 });
 
+test("a divider drag holds the size beside a pinch: the host hears one size once both have ended (U5)", () => {
+  const size = new HostSize(false);
+  const stream = recorder();
+  size.resize(stream, 40, 30);
+  size.hold("drag");
+  size.resize(stream, 44, 31);
+  size.hold("pinch");
+  size.resize(stream, 48, 33);
+  size.release(stream, "pinch");
+  expect(stream.frames).toEqual(["resize 40x30"]);
+  size.resize(stream, 52, 33);
+  size.release(stream, "drag");
+  expect(stream.frames).toEqual(["resize 40x30", "resize 52x33"]);
+});
+
+test("a drag cancelled back to the size it started at sends nothing (U5)", () => {
+  const size = new HostSize(false);
+  const stream = recorder();
+  size.resize(stream, 40, 30);
+  size.hold("drag");
+  size.resize(stream, 36, 30);
+  size.resize(stream, 40, 30);
+  size.release(stream, "drag");
+  expect(stream.frames).toEqual(["resize 40x30"]);
+});
+
 test("a blur reaches the host even while watching, and an input with no stream yet is remembered", () => {
   const size = new HostSize(true);
   const stream = recorder();
