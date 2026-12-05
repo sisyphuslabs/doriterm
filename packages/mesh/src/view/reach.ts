@@ -42,7 +42,7 @@ export class Reach {
   readonly #rows: Bits[] = [];
   #words = 8;
   readonly #emptyPast = new PastBits(this, EMPTY_BITS);
-  #lastOf = "";
+  #lastOf: string | undefined;
   #lastAt = -1;
   #lastRow: Bits | undefined;
 
@@ -56,7 +56,9 @@ export class Reach {
 
   /** Adds a record whose prev records were all appended before it; a prev that was not is a broken caller. */
   append(id: string, prev: readonly string[]): number {
-    this.#lastOf = "";
+    this.#lastOf = undefined;
+    this.#lastAt = -1;
+    this.#lastRow = undefined;
     const i = this.#rows.length;
     if (i >= this.#words * 32) this.#words *= 2;
     const rowWords = i === 0 ? 0 : ((i - 1) >>> 5) + 1;
