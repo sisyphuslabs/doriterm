@@ -23,6 +23,11 @@ export const FrameKind = {
   Facts: 5,
   /** Bytes the viewer's terminal generated itself (query answers), never human typing. */
   AutomaticInput: 6,
+  /**
+   * Core to viewer, after every paint on a stream that asked for `positions`: where in the terminal's output the DATA
+   * after it starts (herdrdev/herdr-core#233).
+   */
+  Position: 7,
 } as const;
 export type KnownFrameKind = (typeof FrameKind)[keyof typeof FrameKind];
 
@@ -129,6 +134,24 @@ export class FrameDecoder {
 export function readCredit(payload: Uint8Array): number {
   if (payload.byteLength !== 4) throw new FrameError(`credit payload must be 4 bytes, got ${payload.byteLength}`);
   return new DataView(payload.buffer, payload.byteOffset, 4).getUint32(0, true);
+}
+
+/** A place in a terminal's output: `epoch` names one screen's life (a core or program restart starts another). */
+export interface OutputPosition {
+  readonly epoch: number;
+  readonly offset: number;
+}
+
+/** A POSITION payload: epoch then offset, each u64 little-endian; both stay below 2^53, so they are exact numbers. */
+export function readPosition(payload: Uint8Array): OutputPosition {
+  if (payload.byteLength !== 16) throw new FrameError(`position payload must be 16 bytes, got ${payload.byteLength}`);
+  const view = new DataView(payload.buffer, payload.byteOffset, 16);
+  const exact = (at: number): number => {
+    const value = view.getBigUint64(at, true);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new FrameError(`position word ${value} is past 2^53`);
+    return Number(value);
+  };
+  return { epoch: exact(0), offset: exact(8) };
 }
 
 export function readResize(payload: Uint8Array): { cols: number; rows: number } {

@@ -26,6 +26,7 @@ import type { ByteLink } from "./link.ts";
 import type { Unsubscribe } from "./listeners.ts";
 import { EventFeed } from "./event-feed.ts";
 import { RttEstimator, type RttEstimate } from "./rtt.ts";
+import { attachParamsFor, type ResumeParams } from "./resume-position.ts";
 import { TerminalStream } from "./terminal-stream.ts";
 import { isStreamChannel, Wire } from "./wire.ts";
 
@@ -156,8 +157,8 @@ export class HcConnection {
   }
 
   /** Attaches as a viewer. Kind 6 is used only when both the core and this attach path offer it. */
-  attach(params: TerminalAttachParams, options: AttachOptions = {}): Promise<TerminalStream> {
-    return this.#request("terminal.attach", params, options, (result) => {
+  attach(params: TerminalAttachParams & ResumeParams, options: AttachOptions = {}): Promise<TerminalStream> {
+    return this.#request("terminal.attach", attachParamsFor(this.features, params), options, (result) => {
       if (!isStreamChannel(result.channel) || !isTerminal(result.terminal)) {
         throw new HcProtocolError("terminal.attach replied without a stream channel and terminal");
       }

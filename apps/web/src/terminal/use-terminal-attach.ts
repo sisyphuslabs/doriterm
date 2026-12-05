@@ -1,4 +1,5 @@
-import type { HcConnection, TerminalStream } from "@doriface/client";
+import { type HcConnection, resumeOf, type TerminalStream } from "@doriface/client";
+import type { OutputPosition } from "@doriface/protocol";
 import { useToastManager } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -144,6 +145,8 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
   const attachedBefore = useRef(false);
   /** The view the core last painted: a reattach to it keeps its history, a new one (Try again) has none to keep. */
   const paintedView = useRef<WTerm | null>(null);
+  /** Where the last stream left off in the terminal's output, on a core that counts positions; null on any other. */
+  const leftAt = useRef<OutputPosition | null>(null);
   const program = useRef(pid);
   // A restarted program keeps its terminal, so the note stays with it (unsent-notice.ts); an ended one has no terminal
   // left to say it beside, so a toast says it.
@@ -257,8 +260,14 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? viewHistoryLines(ready) : null;
     // A reattach after a reconnect keeps its screen and has the connection's own status; only a first attach says so.
     if (!attachedBefore.current) setOpening(true);
+    // A core that counts positions (herdrdev/herdr-core#233) is told where this view left off, and sends exactly the
+    // output since when it still holds it; an older core never sees these fields (attachParamsFor).
+    const since = keepsHistory && leftAt.current !== null ? { since: leftAt.current } : {};
     const attachOwn = () =>
-      connection.attach({ terminal: address, cols, rows, history, display, ...resumed }, { autoCredit: false });
+      connection.attach(
+        { terminal: address, cols, rows, history, display, ...resumed, positions: true, ...since },
+        { autoCredit: false },
+      );
     // A view gone while it waited sends no attach of its own, which would only resize the pty to its size (#2496
     // review). An attach sent ahead with the terminal's run is still taken and closed: left open, it holds the core's
     // viewer at the gone view's size, the very bug above.
@@ -298,7 +307,10 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           if (found.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
           countReattach(found);
         };
-        if (attachedBefore.current && keepsHistory && leftOff !== null)
+        // An exact resume (a core that counts positions, herdrdev/herdr-core#233) continues the old stream byte for byte:
+        // nothing is read back, cleared or dropped.
+        const exact = attachedBefore.current && keepsHistory && resumeOf(attached.attachResult) === "exact";
+        if (attachedBefore.current && keepsHistory && leftOff !== null && !exact)
           catchingUp = catchUp(connection, address, leftOff).then(writeBack);
         // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the core's size
         // events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach
@@ -320,14 +332,19 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           // The repaint's first write would follow the output down: a reader who is away stays away until they scroll
           // or type.
           if (fromEnd > 0) ready.holdScrollAway();
-          pacer.drop();
-          output.reset();
+          // An exact resume continues the old stream byte for byte: what the old one delivered, written or still paced,
+          // is all counted in the position it named, so none of it is dropped and nothing is cleared or read back.
+          if (!exact) {
+            pacer.drop();
+            output.reset();
+          }
           // What scrolled off the core's screen meanwhile goes into the kept history before the repaint (#2033); only a
           // range the core no longer holds is said to be missing. The core's history is read once the attach is
           // answered: by then the core has taken this view's size (a core with no viewer runs at its own, taller one),
           // so what its history holds is exactly what the repaint leaves out. The repaint and anything after it wait,
           // with the old screen still drawn, until the history is written.
-          if (keepsHistory && leftOff === null) ready.write(reattachClear(repaintingCore.current));
+          if (exact) countReattach({ kind: "none" });
+          else if (keepsHistory && leftOff === null) ready.write(reattachClear(repaintingCore.current));
           // The repaint lands where the reader was: at the end for one who was following, in history for one who was not.
           endHold.current?.stop();
           // Only the reader's own input lets go early: on the terminal or what overlays it, its scrollbar included.
@@ -387,6 +404,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           for (const bytes of waiting.splice(0)) deliver(bytes);
         });
         attached.onClose((close) => {
+          leftAt.current = attached.position;
           if (stream.current === attached) {
             stream.current = null;
             // A core paint this stream was bringing will not close now: it is drawn as it stands (#2794).
