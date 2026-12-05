@@ -3,7 +3,7 @@ import { atRest } from "./at-rest.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { importConfig } from "./ghostty-config.ts";
 import { key, openPhoneTerminal, PHONE, settledGrid } from "./phone-key-bar.ts";
-import { type Cells, drawWithWebgl as forceWebgl, type Ink, inkOf } from "./preedit-ink.ts";
+import { type Cells, drawWithWebgl, type Ink, inkOf } from "./preedit-ink.ts";
 import { Touch } from "./touch.ts";
 
 /**
@@ -18,14 +18,14 @@ const LINES = "printf 'MMMMWWWW gjpqy\\n\\n\\n\\n\\n\\n\\n\\n\\nselect me across
 const STILL = "MMMMWWWW";
 
 /**
- * Draws with WebGL (see {@link forceWebgl}) under a steady cursor. A headless browser's WebGL is software GL, from which
+ * Imports a steady cursor before a desktop test draws with WebGL. A headless browser's WebGL is software GL, from which
  * wterm copies every presented frame back to the terminal's canvas (its GpuContext.flush), and a blinking cursor
  * presents a frame every 500 ms for as long as the terminal has focus: on a loaded runner those copies took the page's
  * main thread for most of the test's budget (#3385). The app never draws with WebGL on a software rasterizer
- * (renderer-choice.ts); only these tests force it, and none of them measures the cursor.
+ * (renderer-choice.ts); only these tests force it, and none of them measures the cursor. A phone's terminal is not
+ * focused until a key bar or a finger asks, so its cursor does not blink and its tests need none.
  */
-async function drawWithWebgl(page: Page): Promise<void> {
-  await forceWebgl(page);
+async function steadyCursor(page: Page): Promise<void> {
   await importConfig(page, "cursor-style-blink = false\n");
 }
 
@@ -109,6 +109,7 @@ test.describe("a drag selects without moving a glyph", () => {
 
   test("desktop 1440, drawn with WebGL", async ({ page }) => {
     await drawWithWebgl(page);
+    await steadyCursor(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     const terminal = await openNewTerminal(page);
@@ -210,7 +211,10 @@ for (const renderer of ["webgl", "dom"] as const)
       test("selected cells are a block that stands out 3:1, held after the release and after output", async ({
         page,
       }) => {
-        if (renderer === "webgl") await drawWithWebgl(page);
+        if (renderer === "webgl") {
+          await drawWithWebgl(page);
+          await steadyCursor(page);
+        }
         await page.setViewportSize({ width: 1440, height: 900 });
         await useTheme(page, scheme);
         await page.goto("/");
