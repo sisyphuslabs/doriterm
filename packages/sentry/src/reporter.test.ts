@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { type CrashReporter, type CrashReportingState, createCrashReporter, type SentryBuild } from "./reporter.ts";
+import {
+  type CrashReporter,
+  type CrashReportingState,
+  createCrashReporter,
+  fatalExceptionHandlers,
+  type SentryBuild,
+} from "./reporter.ts";
+import { EventEmitter } from "node:events";
 
 const DSN = "https://publickey@o1.ingest.us.sentry.io/42";
 const BUILD: SentryBuild = {
@@ -156,5 +163,34 @@ describe("zero network after opt-out", () => {
     target.apply({ featureEnabled: true, sentryAllowed: false });
     expect(installs).toEqual(["install", "uninstall"]);
     expect(sent.length).toBe(1);
+  });
+});
+
+describe("fatalExceptionHandlers", () => {
+  test("a second exception during the flush is logged only: one report, one exit, after the first report ends", async () => {
+    const events = new EventEmitter();
+    const reports: unknown[] = [];
+    const exits: number[] = [];
+    const logged: unknown[] = [];
+    const { promise: pending, resolve: finish } = Promise.withResolvers<void>();
+    const uninstall = fatalExceptionHandlers(
+      events,
+      (code) => exits.push(code),
+      (error) => logged.push(error),
+    )((error) => {
+      reports.push(error);
+      return pending;
+    });
+    events.emit("uncaughtException", new Error("first"));
+    events.emit("uncaughtException", new Error("during the flush"));
+    expect(reports.map(String)).toEqual(["Error: first"]);
+    expect(logged.map(String)).toEqual(["Error: first", "Error: during the flush"]);
+    expect(exits).toEqual([]);
+    finish();
+    await pending;
+    await Promise.resolve();
+    expect(exits).toEqual([1]);
+    uninstall();
+    expect(events.listenerCount("uncaughtException")).toBe(0);
   });
 });

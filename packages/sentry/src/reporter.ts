@@ -57,8 +57,12 @@ export function fatalExceptionHandlers(
   log: (error: unknown) => void = (error) => console.error(error),
 ): CrashHandlers {
   return (report) => {
+    let exiting = false;
     const onFatal = async (fatal: Error): Promise<void> => {
       log(fatal);
+      // A second error thrown while the first report flushes is printed only: one report, one exit.
+      if (exiting) return;
+      exiting = true;
       try {
         await report(fatal);
       } finally {
