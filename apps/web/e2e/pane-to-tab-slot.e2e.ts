@@ -1,3 +1,4 @@
+import { DURATION, EASE } from "@doriface/ui";
 import type { Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
@@ -91,6 +92,33 @@ test("a pane carried to the strip shows a hollow tab where it will land, and lan
   await expect(selected(page, "tb-split")).toHaveAttribute("aria-selected", "true");
   await expect(paneOf(page, left)).toHaveAttribute("data-focused", "true");
   await expect(paneOf(page, right)).toBeHidden();
+});
+
+test("the pane's new tab travels in from the pane over --duration-split on --ease-enter, in a production build too", async ({
+  page,
+}) => {
+  const { right } = await openSplit(page);
+  // Every script motion a tab starts, with the timing it was given: the arrival reads its tokens from the stylesheet, which
+  // a production build minifies (240ms is written .24s), so a unit-blind read played it in a quarter of a millisecond.
+  await page.evaluate(() => {
+    const seen: { duration: unknown; easing: unknown }[] = [];
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function watched(this: Element, ...args: Parameters<Element["animate"]>) {
+      const [, timing] = args;
+      if (this.hasAttribute("data-tab-id") && typeof timing === "object")
+        seen.push({ duration: timing.duration, easing: timing.easing });
+      return animate.apply(this, args);
+    };
+    Object.assign(window, { tabArrivals: seen });
+  });
+
+  await carryToStrip(page, right);
+  await expect(page.locator("[data-tab-drop-slot]")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByText("Moved to a new tab")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { tabArrivals: unknown[] }).tabArrivals))
+    .toEqual([{ duration: DURATION.split, easing: EASE.enter }]);
 });
 
 test("a focused pane carried to the strip takes focus with it into its new tab", async ({ page }) => {

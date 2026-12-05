@@ -89,6 +89,10 @@ jobs:
       - run: bun run test
       - name: Build apps/web
         run: bun run --cwd apps/web build
+      # The bundle budget (B10, #3459): the gzip size of the initial JS + CSS graph of that build against
+      # apps/web/perf/budgets.json. Over the limit it fails with the table of the largest files, also on the run summary.
+      - name: Bundle budget (apps/web)
+        run: bun apps/web/perf/bundle-budget.ts
       - name: Build apps/landing
         run: bun run --cwd apps/landing build
 

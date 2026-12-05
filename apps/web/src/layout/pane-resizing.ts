@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { HoldSignal } from "../terminal/grid-hold.ts";
 
 /**
  * Whether a pane divider is being dragged (#3395). Panes whose work does not scale with a frame (a browser pane's
@@ -21,3 +22,6 @@ export function onPaneResizing(listener: () => void): () => void {
 }
 
 export const usePaneResizing = (): boolean => useSyncExternalStore(onPaneResizing, isPaneResizing);
+
+/** A divider drag as a terminal's grid hold (terminal/grid-hold.ts): the grid and the host size wait for its end. */
+export const DIVIDER_DRAG: HoldSignal = { kind: "span", active: isPaneResizing, subscribe: onPaneResizing };

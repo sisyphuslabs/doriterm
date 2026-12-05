@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "test:e2e:two-runs": "bun scripts/e2e-two-runs.ts",
     "capture:readme": "CAPTURE=1 CAPTURE_PRESET=4k playwright test e2e/capture.e2e.ts --grep \"(workspace 1440 (day|night)|agents-attention 1440 day)$\" --workers=1",
-    "bench:render": "bun bench/run.ts"
+    "bench:render": "bun bench/run.ts",
+    "evidence": "bun perf/evidence/record.ts"
   },
   "dependencies": {
     "@capacitor/core": "8.6.0",

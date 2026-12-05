@@ -1,0 +1,16 @@
+{
+  "about": "Budgets B1-B18 of the perf/feel design (#3459). Each budget names its target, the value measured now, the surfaces it covers, the gate that checks it, and the A/A evidence its limit rests on. A ratio gate's limit is max(ratio x baseline, floor) with the floor from an A/A run on the same box, as bench/thresholds.json does; a deterministic gate holds a fixed limit.",
+  "budgets": {
+    "B10": {
+      "name": "Initial JS + CSS graph",
+      "unit": "KB gzip",
+      "target": 380,
+      "now": 471.0,
+      "limit": 480,
+      "surfaces": ["web", "pwa"],
+      "gate": "perf/bundle-budget.ts, ci.yml Check job on every pull request",
+      "aa": "Deterministic: two builds of one tree give the same bytes, so the A/A floor is 0. 471.0 KB measured on dev c24a3ff3 (9 files: index.html, the entry, 6 modulepreloads, 1 stylesheet; gzip at zlib's default level, the figure Vite prints). #3459's baseline at d6180b2c was 468.2 KB.",
+      "why": "The limit is 9 KB (2%) above today's graph: a +50 KB initial import fails, and a few small features fit before anyone has to look. Lower it as the graph shrinks (#3465 removes about 19 KB, S2 aims at 380 KB)."
+    }
+  }
+}
