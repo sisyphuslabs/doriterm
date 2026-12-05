@@ -4,6 +4,9 @@ import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHeldGrid } from "./use-held-grid.ts";
+import { useGridHold } from "./grid-hold.ts";
+import { DIVIDER_DRAG } from "../layout/pane-resizing.ts";
+import { LAYOUT_MOVE } from "../workspace/layout-motion.ts";
 import { handBack } from "./hand-back.ts";
 import { useScreenAwake } from "../device/keep-awake.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
@@ -55,6 +58,9 @@ import { usePtySize } from "./use-pty-size.ts";
 import { useCursor } from "./use-cursor.ts";
 import { useTerminalSizing } from "./use-terminal-sizing.ts";
 
+/** What moves a terminal's box while its grid and host size wait (grid-hold.ts). */
+const MOVES = [DIVIDER_DRAG, LAYOUT_MOVE] as const;
+
 /** One libghostty terminal attached to one hc channel; output credit returns once it is written. */
 export function TerminalView(props: TerminalViewProps) {
   const { connection, address, pid, live, focused, label, className, transformInput, onPort, onEnd } = props;
@@ -72,6 +78,7 @@ export function TerminalView(props: TerminalViewProps) {
   const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
   const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
+  useGridHold(wt, pane, hostSize, stream, MOVES);
   const options = useMemo(() => rendererOptions(config), [config]);
   const dark = useDarkScheme();
   useScreenAwake();
@@ -262,7 +269,8 @@ export function TerminalView(props: TerminalViewProps) {
       {/* The scrollbar and the jump button overlay the terminal: neither takes room from the grid. */}
       <div
         ref={pane}
-        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", answer.held && "overflow-hidden")}
+        // The terminal's background: a grid a divider drag holds narrower than its pane (grid-hold.ts) shows no gap beside it.
+        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col bg-term-bg", answer.held && "overflow-hidden")}
         aria-busy={attachment.opening}
         data-held-grid={answer.held ? "" : undefined}
       >

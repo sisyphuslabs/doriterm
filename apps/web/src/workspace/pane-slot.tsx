@@ -175,7 +175,10 @@ export interface PlacedPaneProps extends PaneSlotProps {
 export const PlacedPane = memo(function PlacedPane(props: PlacedPaneProps) {
   const { x, y, width, height, frame, grow, bump, hidden, ...slot } = props;
   const ref = useRef<HTMLDivElement>(null);
-  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump });
+  // Its tab is in view: a tab not in view is laid out unzoomed (split-panes.tsx), so only a zoom in the tab in view hides
+  // a pane.
+  const tabShown = slot.shown || hidden;
+  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump, tabShown });
   return (
     <div ref={ref} hidden={hidden} className="absolute flex" style={{ left: x, top: y, width, height }}>
       <PaneSlot {...slot} />

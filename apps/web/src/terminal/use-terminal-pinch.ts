@@ -54,7 +54,7 @@ export function useTerminalPinch(
           clearPreview();
           applyFontMetrics(element);
           fitGrid(wt);
-          host.size.release(host.stream.current);
+          host.size.release(host.stream.current, "pinch");
         });
       });
     };
@@ -62,7 +62,7 @@ export function useTerminalPinch(
       current: () => size.current,
       preview: (next) => {
         cancelAnimationFrame(frame);
-        host.size.hold();
+        host.size.hold("pinch");
         const pixels = fontPixels(next, navigator.platform);
         element.style.setProperty("--term-font-size", `${next}pt`);
         element.style.setProperty("--term-font-pixels", `${pixels}px`);
@@ -78,7 +78,7 @@ export function useTerminalPinch(
         if (!reduced()) element.animate([{ opacity: 0.85 }, { opacity: 1 }], MOTION.settle);
       },
       reset: () => {
-        host.size.hold();
+        host.size.hold("pinch");
         void pinchFontStore.clear();
         settle();
       },
@@ -87,7 +87,7 @@ export function useTerminalPinch(
       detach();
       cancelAnimationFrame(frame);
       clearPreview();
-      host.size.release(host.stream.current);
+      host.size.release(host.stream.current, "pinch");
     };
   }, [wt, address, host.size, host.stream]);
 }
