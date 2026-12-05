@@ -269,7 +269,8 @@ export function TerminalView(props: TerminalViewProps) {
       {/* The scrollbar and the jump button overlay the terminal: neither takes room from the grid. */}
       <div
         ref={pane}
-        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", answer.held && "overflow-hidden")}
+        // The terminal's background: a grid a divider drag holds narrower than its pane (grid-hold.ts) shows no gap beside it.
+        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col bg-term-bg", answer.held && "overflow-hidden")}
         aria-busy={attachment.opening}
         data-held-grid={answer.held ? "" : undefined}
       >

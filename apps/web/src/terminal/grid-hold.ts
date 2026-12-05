@@ -12,7 +12,6 @@ export interface GridHoldParts {
   readonly hold: () => void;
   readonly release: () => void;
   readonly frame: (run: () => void) => void;
-  readonly after: (ms: number, run: () => void) => void;
 }
 
 /**
@@ -58,18 +57,6 @@ export class GridHold {
     });
   }
 
-  /**
-   * One step of a gesture with no end event (an iPad Split View width drag): the hold starts or goes on, and the move ends
-   * once `quietMs` pass with no further step. Each step is a new generation, so only the last step's wait ends it.
-   */
-  holdUntilQuiet(quietMs: number): void {
-    this.start();
-    const generation = this.#generation;
-    this.#parts.after(quietMs, () => {
-      if (generation === this.#generation) this.end();
-    });
-  }
-
   /** The terminal goes while a hold is on: what the hold changed goes back now, and no settle that was due runs. */
   dispose(): void {
     this.#generation += 1;
@@ -95,18 +82,12 @@ interface Box {
   readonly height: string;
 }
 
-/**
- * What moves a terminal's box. `span`: a move with a start and an end, on while `active()` (a divider drag,
- * pane-resizing.ts). `quiet`: each notification is one step of a move with no end event, over once `quietMs` pass with
- * no step (an iPad Split View resize).
- */
-export type HoldSignal =
-  | {
-      readonly kind: "span";
-      readonly active: () => boolean;
-      readonly subscribe: (listener: () => void) => () => void;
-    }
-  | { readonly kind: "quiet"; readonly quietMs: number; readonly subscribe: (listener: () => void) => () => void };
+/** What moves a terminal's box: a move with a start and an end, on while `active()` (a divider drag, pane-resizing.ts). */
+export interface HoldSignal {
+  readonly kind: "span";
+  readonly active: () => boolean;
+  readonly subscribe: (listener: () => void) => () => void;
+}
 
 /**
  * Holds this terminal's grid and its host size while any of `signals` moves its box, and settles them once when the
@@ -129,7 +110,10 @@ export function useGridHold(
     const observer = new ResizeObserver(([entry]) => {
       const size = entry?.borderBoxSize[0];
       if (size !== undefined)
-        seen = size.inlineSize > 0 && size.blockSize > 0 ? { width: `${size.inlineSize}px`, height: `${size.blockSize}px` } : null;
+        seen =
+          size.inlineSize > 0 && size.blockSize > 0
+            ? { width: `${size.inlineSize}px`, height: `${size.blockSize}px` }
+            : null;
     });
     observer.observe(element);
     let pinned: { readonly to: Box; readonly from: Box & { readonly flex: string; readonly overflow: string } } | null =
@@ -139,9 +123,11 @@ export function useGridHold(
         // A terminal in a tab that is not shown has no box to keep.
         if (seen === null) return;
         const { style } = element;
-        pinned = { to: seen, from: { width: style.width, height: style.height, flex: style.flex, overflow: clip.style.overflow } };
+        const from = { width: style.width, height: style.height, flex: style.flex, overflow: clip.style.overflow };
         Object.assign(style, { width: seen.width, height: seen.height, flex: "none" });
         clip.style.overflow = "hidden";
+        // Read back, not the px written: the style keeps a fractional box rounded (686.796875px reads 686.797px).
+        pinned = { to: { width: style.width, height: style.height }, from };
       },
       unpin: () => {
         if (pinned === null) return;
@@ -157,10 +143,8 @@ export function useGridHold(
       hold: () => host.hold("move"),
       release: () => host.release(stream.current, "move"),
       frame: (run) => void requestAnimationFrame(run),
-      after: (ms, run) => void setTimeout(run, ms),
     });
     const stops = signals.map((signal) => {
-      if (signal.kind === "quiet") return signal.subscribe(() => hold.holdUntilQuiet(signal.quietMs));
       if (signal.active()) hold.start();
       return signal.subscribe(() => (signal.active() ? hold.start() : hold.end()));
     });
