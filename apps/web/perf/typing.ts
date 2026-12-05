@@ -134,8 +134,8 @@ export async function preeditLatencies(terminal: Locator, cdp: CDPSession): Prom
     }
   }
   await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
-  const updates = await terminal.evaluate(
-    () => (Reflect.get(window, "__preeditProbe") as () => { data: string; t0: number; painted: number | null }[])(),
+  const updates = await terminal.evaluate(() =>
+    (Reflect.get(window, "__preeditProbe") as () => { data: string; t0: number; painted: number | null }[])(),
   );
   const shown = updates.filter((update) => update.data !== "");
   const lost = shown.filter((update) => update.painted === null || update.painted < 0);
@@ -161,7 +161,10 @@ export async function pasteBlock(page: Page, terminal: Locator): Promise<TypedKe
     const done = new Promise<number>((resolve, reject) => {
       let t0: number | null = null;
       const onClick = (event: Event): void => {
-        if (event.target instanceof Element && event.target.closest("[role='dialog'] button")?.textContent?.trim() === "Paste")
+        if (
+          event.target instanceof Element &&
+          event.target.closest("[role='dialog'] button")?.textContent?.trim() === "Paste"
+        )
           t0 = event.timeStamp;
       };
       window.addEventListener("click", onClick, true);

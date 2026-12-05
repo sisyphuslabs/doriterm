@@ -129,7 +129,8 @@ export function percentile(values: readonly number[], p: number): number | null 
 export function glyphLatencies(timings: readonly KeyTiming[], layer: "glyph" | "echo" = "glyph"): number[] {
   return timings.map((key, index) => {
     const at = key[layer];
-    if (at === null || at < 0) throw new Error(`key ${index} (${JSON.stringify(key.text)}) was never painted (${layer})`);
+    if (at === null || at < 0)
+      throw new Error(`key ${index} (${JSON.stringify(key.text)}) was never painted (${layer})`);
     return at - key.t0;
   });
 }

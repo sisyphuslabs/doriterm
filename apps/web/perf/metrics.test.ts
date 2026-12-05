@@ -103,7 +103,16 @@ describe("compareRuns", () => {
 
   test("a box that slows down round by round fails neither an A/A pair nor hides a real regression", () => {
     const drift = [440, 460, 590, 820, 740];
-    expect(compareRuns(rounds("a", drift), rounds("b", drift.map((cpu) => cpu * 1.08)), gates).regressions).toEqual([]);
+    expect(
+      compareRuns(
+        rounds("a", drift),
+        rounds(
+          "b",
+          drift.map((cpu) => cpu * 1.08),
+        ),
+        gates,
+      ).regressions,
+    ).toEqual([]);
     const slower = drift.map((cpu) => cpu * 1.5);
     expect(compareRuns(rounds("a", drift), rounds("b", slower), gates).regressions.map((row) => row.metric)).toEqual([
       "cpuMs",
