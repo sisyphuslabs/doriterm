@@ -19,7 +19,18 @@ import { addProbe, keyToGlyph, rendererInfo, waitForFocusedText } from "./page-p
 import { census, memoryOf } from "./process-memory.ts";
 import { startRelayGuard } from "./relay-guard.ts";
 import { benchInApp } from "./render-in-app.ts";
-import { type Label, PROMPT, SHELL_ARGV, WINDOWS, appArgs, attach, labelState, quit, seed } from "./app-session.ts";
+import {
+  type Label,
+  PROMPT,
+  SHELL_ARGV,
+  WINDOWS,
+  appArgs,
+  attach,
+  labelState,
+  quit,
+  seed,
+  showSample,
+} from "./app-session.ts";
 
 const { values } = parseArgs({
   options: {
@@ -110,6 +121,7 @@ async function measure(label: Label, round: number, browserOf: (browser: Browser
   const pid = app.child.pid ?? 0;
   if (phases.has("shot") && round < 2) {
     const path = join(out, "shots", `${label.label}-${tag}-r${round}.png`);
+    await showSample(page, label);
     await page.locator("[data-focused='true'] [data-terminal]").screenshot({ path });
     record["shot"] = path;
   }

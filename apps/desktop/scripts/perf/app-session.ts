@@ -117,6 +117,36 @@ async function pressNewTab(page: Page): Promise<void> {
   }
 }
 
+let samples = 0;
+
+/**
+ * Clears the focused terminal and prints the text sample in it, so every screenshot shows the same text whatever the
+ * earlier phases (typing, the 15-terminal layout, a resize) left on screen. Resolves once a marker printed after the
+ * sample is on screen; the marker is split in the typed command, so the command's own echo cannot match it.
+ */
+export async function showSample(page: Page, label: Label): Promise<void> {
+  samples += 1;
+  const mark = `w1-sample-${samples}`;
+  const sample = join(label.dir, "sample.txt");
+  const terminal = page.locator("[data-focused='true'] [data-terminal]");
+  await terminal.getByRole("textbox").focus({ timeout: 30_000 });
+  // The app's own shell on Windows is PowerShell: in it `&` would start a background job.
+  await page.keyboard.type(
+    WINDOWS
+      ? `Clear-Host; Get-Content -Raw -Encoding utf8 '${sample}'; 'w1-sample-' + '${samples}'`
+      : `clear; cat '${sample}'; echo w1-sample-''${samples}`,
+  );
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    (wanted) =>
+      Array.from(document.querySelectorAll("[data-focused='true'] [data-terminal] .term-row"), (row) => row.textContent)
+        .join("")
+        .includes(wanted),
+    mark,
+    { polling: 50, timeout: 30_000 },
+  );
+}
+
 /** First run on this label's state: Use this computer, one terminal, the sample printed in it. */
 export async function seed(label: Label, scale: number, forceScale: boolean): Promise<void> {
   const marker = join(label.dir, "seeded");
@@ -163,11 +193,7 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
           },
         );
       });
-    const sample = join(label.dir, "sample.txt");
-    // The app's own shell on Windows is PowerShell: in it `&` would start a background job.
-    await page.keyboard.type(WINDOWS ? `Get-Content -Raw -Encoding utf8 '${sample}'` : `cat '${sample}'`);
-    await page.keyboard.press("Enter");
-    await terminal.getByText("lazy dog").first().waitFor({ timeout: 30_000 });
+    await showSample(page, label);
     if (liveTerminals(label.core).length === 0) throw new Error("the seed left no live terminal in the core");
     writeFileSync(marker, new Date().toISOString());
   } finally {
