@@ -73,4 +73,11 @@ export const MAX_BODY_BYTES = 2048;
 export const MAX_PREV = 64;
 export const MAX_REVOKE_SUBJECTS = 16;
 export const MAX_RECORDS = 4096;
+/**
+ * Records of any kind fit below this; the last 256 slots up to MAX_RECORDS take only the removal of another member
+ * (a `revoke` for `revoke` or `compromised`), so a member whose key was taken cannot fill the log and stay in.
+ */
+export const MAX_OPEN_RECORDS = MAX_RECORDS - 256;
+/** A healthy mesh stays far below this; past it, status warns that the log is filling. */
+export const LOG_WARN_RECORDS = MAX_RECORDS / 2;
 export const MAX_DANGLING = 256;
