@@ -44,7 +44,7 @@ const CYCLE_MS = 1800;
  */
 function leadOnMount(element: HTMLElement | null): void {
   if (element === null) return;
-  element.style.animationDelay = `${-(Number(document.timeline.currentTime ?? 0) % CYCLE_MS)}ms`;
+  element.style.animationDelay = `${-(Number(document.timeline?.currentTime ?? 0) % CYCLE_MS)}ms`;
 }
 
 const starting = new Set<HTMLElement>();

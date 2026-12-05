@@ -59,14 +59,15 @@ function paint(screen: HTMLElement, swipe: Swipe): void {
 
 /**
  * A swipe that starts while the last one's spring still plays takes the screen where it is drawn, not where the finger
- * is: it follows the finger from there, and the last swipe's end no longer hides the screen under it.
+ * is: it follows the finger from there, and the last swipe's end no longer hides the screen under it. From the claim on,
+ * the finger at `fingerX` is anchored to the screen where it is drawn, so the claiming move itself moves it nowhere.
  */
-function grab(screen: HTMLElement, swipe: Swipe): void {
+function grab(screen: HTMLElement, swipe: Swipe, fingerX: number): void {
   const moves = motionsOf(screen);
   moves.retarget();
   const drawn = new DOMMatrixReadOnly(getComputedStyle(screen).transform).m41;
   moves.rest();
-  if (drawn > 0) swipe.x0 -= drawn;
+  if (drawn > 0) swipe.x0 = fingerX - drawn;
 }
 
 /** The screen under the finger is the finger's from now on: a spring of the last swipe that still plays on it stops. */
@@ -168,14 +169,15 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
         cancelling = true;
         swipe.target?.dispatchEvent(new TouchEvent("touchcancel", { bubbles: true }));
         cancelling = false;
-        grab(screen, swipe);
+        grab(screen, swipe, touch.clientX);
         swipe.under = peek.current?.show() ?? null;
         if (swipe.under !== null) takeUnder(swipe.under);
         screen.style.transition = "none";
       }
       event.preventDefault();
       event.stopPropagation();
-      swipe.x = Math.max(0, dx);
+      // Read again: a claim that grabbed a moving screen has just anchored x0 to where it is drawn.
+      swipe.x = Math.max(0, touch.clientX - swipe.x0);
       swipe.samples.push({ x: touch.clientX, t: event.timeStamp });
       paint(screen, swipe);
     };
