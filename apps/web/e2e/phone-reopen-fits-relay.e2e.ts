@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { gridSize } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
-import { fakeSoftKeyboard, PHONE } from "./phone-key-bar.ts";
+import { fakeSoftKeyboard, key, PHONE } from "./phone-key-bar.ts";
 import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./relay-route.ts";
 
 // #3483: a phone whose page iOS ended (or that reloaded) opens a new E2EE session, while the host keeps the old one for
@@ -55,7 +55,7 @@ async function openShell(page: Page): Promise<{ readonly terminal: Locator; read
 test("a phone that reopens a terminal after its page was ended draws it at its own pane at once (#3483)", async ({
   page,
 }) => {
-  await fakeSoftKeyboard(page, { raiseOnFocus: false });
+  await fakeSoftKeyboard(page);
   const sockets = relaySockets();
   const host = await startFakeRelayHost({ terminal: true });
   try {
@@ -74,7 +74,7 @@ test("a phone that reopens a terminal after its page was ended draws it at its o
     const pane = await gridSize(first.terminal);
 
     // The keyboard comes up: the grid shrinks to the rows above it, and the phone gives the pty that size.
-    await page.getByRole("button", { name: "Show keyboard", exact: true }).click();
+    await key(page, "Show keyboard").tap();
     await expect
       .poll(async () => {
         const now = await sizes(host, first.address, first.terminal);
