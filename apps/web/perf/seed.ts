@@ -11,11 +11,11 @@ const STATES = ["working", "blocked", "done", "idle"] as const;
 /** Enough agent rows that the Agents list scrolls several screens on a 393x852 phone. */
 export const AGENTS = 60;
 
-/** A seeded agent's card in the Agents list (not its row's More menu, whose label names it too). */
+/** A seeded agent's card in the Agents list, by its accessible name (its row's More menu names the agent too). */
 export const agentCard = (page: Page, at: number) =>
   page
     .locator("[data-agent-card]")
-    .filter({ hasText: new RegExp(`\\bagent-${String(at).padStart(2, "0")}\\b`) })
+    .and(page.getByRole("button", { name: new RegExp(`\\bagent-${String(at).padStart(2, "0")}\\b`) }))
     .first();
 
 export interface Seeded {
