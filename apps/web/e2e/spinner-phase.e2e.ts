@@ -101,9 +101,7 @@ test("with Animation Off a working spinner stays visible and does not turn", asy
     const turn = page.locator('[data-slot="spinner-turn"]:visible').first();
     await expect(turn).toBeVisible();
     await expect
-      .poll(() =>
-        turn.evaluate((el) => el.getAnimations().map((a) => (a as CSSAnimation).animationName)),
-      )
+      .poll(() => turn.evaluate((el) => el.getAnimations().map((a) => (a as CSSAnimation).animationName)))
       .toEqual(["progress-opacity"]);
     expect(await turn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
   } finally {
