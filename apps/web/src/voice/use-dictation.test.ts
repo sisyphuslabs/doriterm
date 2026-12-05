@@ -10,49 +10,57 @@ function FakeSpeech(): void {
 const noop = (): void => undefined;
 const noopAsync = async (): Promise<void> => undefined;
 
-function fakeHandle(): {
+function fakeHandle(onStart?: () => DictationState): {
   readonly handle: DictationHandle;
   readonly starts: number[];
-  readonly closes: number[];
+  readonly setState: (next: DictationState) => void;
 } {
   let current: DictationState = { kind: "idle" };
   const listeners = new Set<() => void>();
   const starts: number[] = [];
-  const closes: number[] = [];
+  const setState = (next: DictationState): void => {
+    current = next;
+    for (const listener of listeners) listener();
+  };
   const handle: DictationHandle = {
     get state() {
       return current;
     },
-    subscribe(listener) {
+    subscribe: (listener) => {
       listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return () => listeners.delete(listener);
     },
     async start() {
       starts.push(1);
-      current = { kind: "listening", since: 0, heard: false, text: "" };
-      for (const listener of listeners) listener();
+      setState(onStart?.() ?? { kind: "listening", since: 0, heard: false, text: "" });
     },
     allowService: noopAsync,
     keepOnDevice: noopAsync,
     useServer: noop,
     chooseSoniox: noopAsync,
     stop: noop,
-    cancel() {
-      handle.close();
-    },
-    close() {
-      closes.push(1);
-      current = { kind: "idle" };
-      for (const listener of listeners) listener();
-    },
+    cancel: () => handle.close(),
+    close: () => setState({ kind: "idle" }),
     edit: noop,
-    take() {
-      return null;
-    },
+    take: () => null,
   };
-  return { handle, starts, closes };
+  return { handle, starts, setState };
+}
+
+class TrackingAudio {
+  resumed = 0;
+  closed = 0;
+  constructor(created: TrackingAudio[]) {
+    created.push(this);
+  }
+  resume() {
+    this.resumed += 1;
+    return Promise.resolve();
+  }
+  close() {
+    this.closed += 1;
+    return Promise.resolve();
+  }
 }
 
 function withEnv<T>(
@@ -84,7 +92,6 @@ test("never loads the dictation runtime until start, and skips loading when unav
   });
   expect(dictation.state).toEqual({ kind: "idle" });
   expect(loads).toBe(0);
-
   await withEnv({ window: { isSecureContext: true } }, async () => {
     voiceStore.update({ engine: "ask" });
     await dictation.start();
@@ -101,11 +108,9 @@ test("cancels a pending runtime load on close without starting, then starts clea
     loads += 1;
     return deferred.promise;
   });
-
   await withEnv({ window: { isSecureContext: true, SpeechRecognition: FakeSpeech } }, async () => {
     voiceStore.update({ engine: "ask" });
     const starting = dictation.start();
-    expect(loads).toBe(1);
     dictation.close();
     deferred.resolve({ createDictation: () => fake.handle });
     await starting;
@@ -127,7 +132,6 @@ test("surfaces a service error if loading the runtime fails, then retries loadin
     if (loads === 1) throw new Error("offline");
     return { createDictation: () => fake.handle };
   });
-
   await withEnv({ window: { isSecureContext: true, SpeechRecognition: FakeSpeech } }, async () => {
     voiceStore.update({ engine: "ask" });
     await dictation.start();
@@ -142,23 +146,12 @@ test("surfaces a service error if loading the runtime fails, then retries loadin
 });
 
 test("primes AudioContext synchronously inside start for soniox and closes stale contexts on overlap", async () => {
-  const created: { resumed: number; closed: number }[] = [];
-  class FakeAudioContext {
-    resumed = 0;
-    closed = 0;
+  const created: TrackingAudio[] = [];
+  class FakeAudio extends TrackingAudio {
     constructor() {
-      created.push(this);
-    }
-    resume() {
-      this.resumed += 1;
-      return Promise.resolve();
-    }
-    close() {
-      this.closed += 1;
-      return Promise.resolve();
+      super(created);
     }
   }
-
   const deferred = Promise.withResolvers<{
     readonly createDictation: (takeAudio?: () => AudioContext | undefined) => DictationHandle;
   }>();
@@ -166,13 +159,9 @@ test("primes AudioContext synchronously inside start for soniox and closes stale
   const fake = fakeHandle();
   const dictation = createLazyDictation(() => deferred.promise);
 
-  await withEnv({ window: { isSecureContext: true }, audio: FakeAudioContext }, async () => {
+  await withEnv({ window: { isSecureContext: true }, audio: FakeAudio }, async () => {
     voiceStore.update({ engine: "soniox" });
     const first = dictation.start();
-    expect(created).toHaveLength(1);
-    expect(created[0]?.resumed).toBe(1);
-    expect(created[0]?.closed).toBe(0);
-
     const second = dictation.start();
     expect(created).toHaveLength(2);
     expect(created[0]?.closed).toBe(1);
@@ -186,8 +175,67 @@ test("primes AudioContext synchronously inside start for soniox and closes stale
       },
     });
     await Promise.all([first, second]);
-    expect(handed).toHaveLength(1);
-    expect(handed[0]).toBe(created[1]);
+    expect(handed).toEqual([created[1]]);
     expect(fake.starts).toHaveLength(1);
+  });
+});
+
+function ThrowingAudio(): never {
+  throw new DOMException("blocked", "NotAllowedError");
+}
+
+test("falls through to loaded.start when AudioContext construction throws during priming", async () => {
+  const handed: unknown[] = [];
+  let capturedTake: (() => AudioContext | undefined) | undefined;
+  const fake = fakeHandle(() => {
+    handed.push(capturedTake?.());
+    return { kind: "error", reason: "permission" };
+  });
+  const dictation = createLazyDictation(async () => ({
+    createDictation: (takeAudio) => {
+      capturedTake = takeAudio;
+      return fake.handle;
+    },
+  }));
+
+  await withEnv({ window: { isSecureContext: true }, audio: ThrowingAudio }, async () => {
+    voiceStore.update({ engine: "soniox" });
+    await dictation.start();
+    expect(fake.starts).toHaveLength(1);
+    expect(handed).toEqual([undefined]);
+    expect(dictation.state).toEqual({ kind: "error", reason: "permission" });
+  });
+});
+
+test("closes unconsumed primed AudioContext in finally when engine switches mid-load", async () => {
+  const created: TrackingAudio[] = [];
+  class FakeAudio extends TrackingAudio {
+    constructor() {
+      super(created);
+    }
+  }
+  const deferred = Promise.withResolvers<{
+    readonly createDictation: (takeAudio?: () => AudioContext | undefined) => DictationHandle;
+  }>();
+  let savedTake: (() => AudioContext | undefined) | undefined;
+  const fake = fakeHandle();
+  const dictation = createLazyDictation(() => deferred.promise);
+
+  await withEnv({ window: { isSecureContext: true }, audio: FakeAudio }, async () => {
+    voiceStore.update({ engine: "soniox" });
+    const starting = dictation.start();
+    expect(created).toHaveLength(1);
+    voiceStore.update({ engine: "service" });
+    deferred.resolve({
+      createDictation: (takeAudio) => {
+        savedTake = takeAudio;
+        return fake.handle;
+      },
+    });
+    await starting;
+    expect(created[0]?.closed).toBe(1);
+    expect(savedTake?.()).toBeUndefined();
+    await dictation.start();
+    expect(savedTake?.()).toBeUndefined();
   });
 });

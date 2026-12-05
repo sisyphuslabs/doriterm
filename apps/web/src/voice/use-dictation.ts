@@ -101,24 +101,30 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
       let myAudio: AudioContext | undefined;
       if (voiceStore.value.engine === "soniox" && window.isSecureContext && typeof AudioContext === "function") {
         releaseAudio();
-        myAudio = new AudioContext();
-        void myAudio.resume();
-        primedAudio = myAudio;
+        let created: AudioContext | undefined;
+        try {
+          created = new AudioContext();
+          void Promise.resolve(created.resume()).catch(() => undefined);
+          myAudio = created;
+          primedAudio = created;
+        } catch {
+          closeAudio(created);
+          myAudio = undefined;
+        }
       }
       try {
         const loaded = await ensureLoaded();
-        if (myTurn !== turn) {
-          if (primedAudio === myAudio) primedAudio = undefined;
-          closeAudio(myAudio);
-          return undefined;
-        }
+        if (myTurn !== turn) return undefined;
         localState = IDLE;
         return await loaded.start();
       } catch {
-        if (primedAudio === myAudio) primedAudio = undefined;
-        closeAudio(myAudio);
         if (myTurn === turn && real === null) setLocal({ kind: "error", reason: "service" });
         return undefined;
+      } finally {
+        if (myAudio !== undefined && primedAudio === myAudio) {
+          primedAudio = undefined;
+          closeAudio(myAudio);
+        }
       }
     },
     allowService: async (): Promise<void> => real?.allowService(),
