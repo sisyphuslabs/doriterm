@@ -207,6 +207,27 @@
   }
 }
 
+/* The Animation style Off (Settings > Appearance, #3459 U8): the rules above, under the person's pick instead of the
+   system's. The system's Reduce Motion keeps working on its own above, with no script, from the first paint. */
+:root[data-motion="off"] {
+  &,
+  & *,
+  & ::before,
+  & ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, background-color, color, border-color !important;
+  }
+
+  & .motion-push {
+    --arrive-opacity: 0;
+  }
+
+  & [data-slot="spinner-turn"] {
+    animation: progress-opacity 1.8s ease-in-out infinite !important;
+  }
+}
+
 @keyframes progress-opacity {
   0%,
   100% {

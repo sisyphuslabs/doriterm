@@ -1,8 +1,9 @@
-import { themeVariables } from "@doriface/ui";
+import { applyMotionTokens, STYLE_TOKENS, themeVariables } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { themeChoices } from "./choices.ts";
 import { activePaletteKey, activeThemeId, parseAppearance, terminalThemeId, type Appearance } from "./stored.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
+import { motionVariables } from "./motion-style.ts";
 
 export { themeChoices } from "./choices.ts";
 export { activePaletteKey } from "./stored.ts";
@@ -26,7 +27,8 @@ const systemDark = (): boolean => matchMedia(DARK_QUERY).matches;
 
 /**
  * Writes the theme on screen as variables onto <html>, so the UI and every terminal re-theme without a reload, and the
- * density as `data-ui-density`, which tokens.css turns into row heights. The terminals' `--term-*` variables and their
+ * density as `data-ui-density`, which tokens.css turns into row heights, and the Animation style as `data-motion` (Off:
+ * base.css stops travel as under Reduce Motion) with its durations for CSS and its tokens for scripts. The terminals' `--term-*` variables and their
  * `--term-scheme` come from the terminal's own theme, which is the dark pick while they stay dark under a light app.
  */
 export function applyAppearance(
@@ -35,7 +37,10 @@ export function applyAppearance(
   dark: boolean = systemDark(),
 ): void {
   root.dataset["uiDensity"] = appearance.density;
+  root.dataset["motion"] = appearance.motion;
   for (const name of Array.from(root.style)) if (name.startsWith("--")) root.style.removeProperty(name);
+  for (const [name, value] of Object.entries(motionVariables(appearance.motion))) root.style.setProperty(name, value);
+  applyMotionTokens(STYLE_TOKENS[appearance.motion]);
   root.style.removeProperty("color-scheme");
   const choices = themeChoices(appearance.custom);
   const choice = choices.get(activeThemeId(appearance, dark));
