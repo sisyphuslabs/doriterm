@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { browserKeyAt } from "../browser/browser-keys.ts";
 import { actionFor, type Scope } from "./actions.ts";
 import { resolveKeymap } from "./keymap.ts";
 import { useOverrides } from "./keymap-store.ts";
@@ -108,6 +109,18 @@ function inReorderableRow(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-reorder-keys]") !== null;
 }
 
+/** A focused image or PDF viewer (`data-viewer-keys`) zooms its own content with the text-size keys, as Preview does. */
+const VIEWER_KEEPS = new Set(["app.zoom_in", "app.zoom_out", "app.zoom_reset"]);
+
+function inViewer(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-viewer-keys]") !== null;
+}
+
+/** A focused browser pane (`data-browser-keys`) runs the browser's own keys (⌘L, F5, ⌘F) as a browser does (#3449). */
+function inBrowserPane(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-browser-keys]") !== null;
+}
+
 export function useKeymapDispatcher(): void {
   const overrides = useOverrides();
   const keymap = useMemo(() => resolveKeymap(currentPlatform(), overrides), [overrides]);
@@ -116,6 +129,10 @@ export function useKeymapDispatcher(): void {
       if (event.defaultPrevented || event.isComposing) return;
       const trigger = triggerFromEvent(event);
       if (trigger === null) return;
+      // A browser key in a focused browser pane is the pane's own (its onKeyDown runs it); everywhere else, a terminal
+      // included, the keymap keeps the chord.
+      const where = { inBrowserPane: inBrowserPane(event.target), editing: inTextField(event.target) };
+      if (browserKeyAt(trigger, currentPlatform(), where) !== null) return;
       const id = keymap.get(trigger);
       if (id === undefined) return;
       const action = actionFor(id);
@@ -129,6 +146,7 @@ export function useKeymapDispatcher(): void {
         return;
       // The tab move keys stay with a text field (they select text) and with a reorderable row (they move the row).
       if (TEXT_FIELD_KEEPS.has(id) && (inTextField(event.target) || inReorderableRow(event.target))) return;
+      if (VIEWER_KEEPS.has(id) && inViewer(event.target)) return;
       // A terminal's input stops at any Meta chord (Cmd on macOS, the Super key elsewhere) without sending bytes, so a
       // Meta key an action does not take would run the browser's or the desktop's own shortcut instead (#1172, #1850).
       const programReceives = !event.metaKey;

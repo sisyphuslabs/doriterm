@@ -13,14 +13,28 @@ const WEB_OUT = join(RUN_DIR, `doriface-web-e2e-${E2E_WEB_PORT}-dist`);
  */
 const WINDOW = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 };
 
+/**
+ * WebKit on Linux reads navigator.onLine from GLib's network monitor, which asks NetworkManager when it runs. A host whose
+ * interface NetworkManager does not manage (systemd-networkd brings it up) reports "disconnected", so every page reads
+ * offline and the connection store dials nothing (#636): a joined browser never reconnects after a reload (#3163).
+ * The netlink monitor answers from the kernel's routes instead, and Playwright's offline emulation still overrides it.
+ */
+const WEBKIT_ENV = { ...process.env, GIO_USE_NETWORK_MONITOR: "netlink" };
+
 const e2eProjects = (): { name: string; use: Record<string, unknown> }[] => {
   const chromium = { name: "chromium", use: { ...devices["Desktop Chrome"], ...WINDOW } };
   if ((process.env["E2E_BROWSERS"] ?? "") !== "all") return [chromium];
   return [
     chromium,
     { name: "firefox", use: { ...devices["Desktop Firefox"], ...WINDOW } },
-    { name: "webkit", use: { ...devices["Desktop Safari"], ...WINDOW } },
+    { name: "webkit", use: { ...devices["Desktop Safari"], ...WINDOW, launchOptions: { env: WEBKIT_ENV } } },
   ];
+};
+
+// A CI shard's per-file times (scripts/e2e-shards.ts record), which plan the next run's shards.
+const jsonReport = (): ["json", { outputFile: string }][] => {
+  const outputFile = process.env["E2E_JSON_REPORT"];
+  return outputFile === undefined ? [] : [["json", { outputFile }]];
 };
 
 // Playwright stops its web servers and workers (and with them every e2e host and core) on SIGINT, not on SIGTERM, which
@@ -44,7 +58,7 @@ export default defineConfig({
   // Where this run's hosts and scratch sessions keep their files; the teardown stops any hc process still holding one.
   metadata: { runDir: RUN_DIR },
   forbidOnly: Boolean(process.env["CI"]),
-  reporter: process.env["CI"] ? [["list"], ["html", { open: "never" }]] : "list",
+  reporter: process.env["CI"] ? [["list"], ["html", { open: "never" }], ...jsonReport()] : "list",
   // The window and the pixel ratio are pinned here rather than inherited from a device preset (#862): every spec that
   // measures layout has to measure the same boxes on a Linux runner and on a developer's Mac, and a preset that moves
   // between Playwright releases would move them silently. e2eProjects() carries the same pin into every engine.
@@ -66,7 +80,8 @@ export default defineConfig({
     },
     {
       // E2E_WEB_MODE=development serves a dev build (import.meta.env.DEV), for specs that differ by build (#458).
-      command: `${process.env["E2E_WEB_MODE"] === "development" ? "NODE_ENV=development " : ""}bunx --bun vite build --outDir ${WEB_OUT} --emptyOutDir && bunx --bun vite preview --outDir ${WEB_OUT} --host 127.0.0.1 --port ${E2E_WEB_PORT} --strictPort`,
+      // The restore specs stand up their own restore route, so this build offers passkey restore (passkey.ts).
+      command: `${process.env["E2E_WEB_MODE"] === "development" ? "NODE_ENV=development " : ""}VITE_PASSKEY_RESTORE=1 bunx --bun vite build --outDir ${WEB_OUT} --emptyOutDir && bunx --bun vite preview --outDir ${WEB_OUT} --host 127.0.0.1 --port ${E2E_WEB_PORT} --strictPort`,
       url: `http://127.0.0.1:${E2E_WEB_PORT}`,
       reuseExistingServer: false,
       timeout: 120_000,

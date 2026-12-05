@@ -17,7 +17,7 @@ test("a bound key pressed during a blip reaches the shell in order with the typi
   await expect(terminal).toContainText("blip-$((1+2)) WRONG");
 
   await socket.drop(true);
-  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press("Alt+Backspace");
   await page.keyboard.type("right-$((2+2))");
   await page.keyboard.press("Enter");

@@ -167,9 +167,11 @@ describe("a space screen's subtitle", () => {
   test("says where it runs, its running tabs and how many need the person", () => {
     const blocked = { id: "a", name: "deploy", status: "blocked" } as const;
     const done = { id: "b", name: "tests", status: "done" } as const;
-    expect(spaceSummary("studio", [blocked, done])).toBe("studio · 2 tabs · 1 needs you");
-    expect(spaceSummary("studio", [done])).toBe("studio · 1 tab");
-    expect(spaceSummary("studio", [blocked, { ...blocked, id: "c" }])).toBe("studio · 2 tabs · 2 need you");
-    expect(spaceSummary("build-box", [])).toBe("build-box · no running tabs");
+    expect(spaceSummary("studio", 2, [blocked, done])).toBe("studio · 2 tabs · 1 needs you");
+    expect(spaceSummary("studio", 1, [done])).toBe("studio · 1 tab");
+    // A tab that shows a file, a page or Devices counts among the tabs the screen lists (#3171).
+    expect(spaceSummary("studio", 3, [done])).toBe("studio · 3 tabs");
+    expect(spaceSummary("studio", 2, [blocked, { ...blocked, id: "c" }])).toBe("studio · 2 tabs · 2 need you");
+    expect(spaceSummary("build-box", 0, [])).toBe("build-box · no running tabs");
   });
 });

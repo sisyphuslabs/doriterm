@@ -1,7 +1,10 @@
-import { Pin } from "lucide-react";
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
+import { AgentMark } from "./agent-mark.tsx";
+import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress, todoLabel } from "./agent-row-parts.tsx";
+import { AgentTreeGutter, guideCells, type AgentTreeGuide } from "./agent-tree-guides.tsx";
 import { useRowFloors } from "./row-floors.ts";
+import type { AvatarColor } from "./space-avatar.tsx";
 import { STATUS_LABEL, StatusChip, StatusIndicator, type AgentStatus } from "./status.tsx";
 
 export interface Agent {
@@ -10,19 +13,31 @@ export interface Agent {
   readonly status: AgentStatus;
   /** The tab name or the agent's title, after a middle dot. */
   readonly detail?: string;
+  /** The space the agent's terminal is in: the phone card's last line, beside the machine. */
+  readonly space?: string;
+  /** The colour of that space's avatar, as the spaces list draws it: the phone card leads with that tile. */
+  readonly spaceColor?: AvatarColor;
   /** Shown for agents on another machine. */
   readonly machine?: string;
   /** Pre-formatted age: "<1m", "4m", "2h". */
   readonly age?: string;
   readonly icon?: ReactNode;
+  /** The key of the mark drawn for what the agent runs. */
+  readonly kind?: string;
   readonly pinned?: boolean;
   /** How far the agent's own todo list has got, when it draws one: `done` of `total`. */
   readonly todo?: { readonly done: number; readonly total: number };
+  /** How deep the row sits under the agent that started it; absent or 0 for a top-level row. */
+  readonly depth?: number;
+  /** One cell per level above the row, as the list it is drawn in shapes them. */
+  readonly guides?: readonly AgentTreeGuide[];
+  /** The rows of the agent's subtree in the list it is drawn in: what a folded row counts. */
+  readonly descendants?: number;
+  /** The most urgent of the agent and its live sub-agents, a sub-agent's done read as idle. */
+  readonly urgency?: AgentStatus;
+  /** The agent that started it ended or went away: it runs on with no owner until someone closes it. */
+  readonly ownerless?: boolean;
 }
-
-/** The todo progress in words, for the label and the tooltip. */
-export const todoLabel = (todo: { readonly done: number; readonly total: number }): string =>
-  `${todo.done} of ${todo.total} tasks done`;
 
 export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect" | "children" | "className"> {
   readonly agent: Agent;
@@ -32,6 +47,17 @@ export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect"
   readonly onSelect?: (id: string) => void;
   /** The sidebar is an icon rail: the status glyph alone, the name and state as its label and tooltip. */
   readonly rail?: boolean;
+  /** Maximum number of indented guide levels to draw (3 on desktop, 2 on phone). */
+  readonly depthCap?: number;
+  /** Reserve the 18 px disclosure column for the fold control. */
+  readonly disclosure?: boolean;
+  /** Name of the immediate parent agent, announced visually hidden after the name. */
+  readonly parentName?: string;
+  /**
+   * The compact row a touch tablet's sidebar draws (the design photo, #3319): this short name in a chip, the agent's
+   * name, and its age at the end ("now" under a minute); no detail. The state is spoken, and drawn by its group.
+   */
+  readonly chip?: string;
   readonly className?: string;
 }
 
@@ -47,20 +73,75 @@ export function AgentRow({
   compactBlocked = false,
   onSelect,
   rail = false,
+  depthCap = 3,
+  disclosure = false,
+  parentName,
+  chip,
   className,
   ref,
   ...props
 }: AgentRowProps) {
   const quiet = agent.status === "idle" && !selected;
   const row = useRef<HTMLButtonElement | null>(null);
-  // The age is in the key too: a wider age (59m after <1m) leaves less room for the parts.
+  const cells = guideCells(agent.guides, agent.depth, depthCap);
+  const drawn = cells.length;
+  // The age and tree indent are in the key too: wider ages or deeper indents leave less room for the parts.
+  const shownAge = agent.age === "<1m" ? undefined : agent.age;
+  const brandKind = brandKindOf(agent.kind);
   const todo = agent.todo === undefined ? undefined : `${agent.todo.done}/${agent.todo.total}`;
-  useRowFloors(row, [agent.name, agent.detail, agent.machine, agent.age, todo].join("\u0000"));
+  useRowFloors(
+    row,
+    [
+      agent.name,
+      agent.detail,
+      agent.machine,
+      shownAge,
+      brandKind,
+      todo,
+      agent.ownerless === true ? "ownerless" : "",
+      drawn,
+      disclosure ? "1" : "0",
+      cells.join(""),
+    ].join("\u0000"),
+  );
+  if (chip !== undefined) {
+    return (
+      <button
+        {...props}
+        ref={ref}
+        type="button"
+        aria-current={selected ? "true" : undefined}
+        onClick={() => onSelect?.(agent.id)}
+        className={cn(
+          "flex h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left text-base outline-none",
+          "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          selected && "bg-selected",
+          className,
+        )}
+      >
+        <span className="sr-only">{STATUS_LABEL[agent.status]}, </span>
+        <span
+          aria-hidden
+          className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-selected px-1 font-mono text-2xs text-muted-foreground"
+        >
+          {chip}
+        </span>
+        <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
+          {agent.name}
+        </span>
+        {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
+        <time data-numeric className="shrink-0 text-sm text-muted-foreground">
+          {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
+        </time>
+      </button>
+    );
+  }
   if (rail) {
     const label = [
       agent.name,
       STATUS_LABEL[agent.status],
       ...(agent.todo === undefined ? [] : [todoLabel(agent.todo)]),
+      ...(agent.ownerless === true ? ["ownerless"] : []),
     ].join(", ");
     return (
       <button
@@ -101,6 +182,7 @@ export function AgentRow({
         className,
       )}
     >
+      <AgentTreeGutter cells={cells} disclosure={disclosure} className="-mr-1.5" />
       <span className="flex size-4 shrink-0 items-center justify-center">
         {agent.status === "blocked" && !compactBlocked ? (
           <StatusIndicator status="blocked" decorative />
@@ -108,7 +190,13 @@ export function AgentRow({
           <StatusIndicator status={agent.status} />
         )}
       </span>
-      {agent.icon}
+      {agent.icon ??
+        (brandKind !== undefined ? (
+          // 14 px, held 2 px after the status glyph rather than the row's 10 px gap: the glyph draws inside its 16 px box, so
+          // the two read as one cluster, and the mark costs the row's texts 16 px, which a narrow row with a long machine
+          // name can give and still keep five characters of each (#2746).
+          <AgentMark kind={brandKind} size={14} className="-ml-2 text-muted-foreground" />
+        ) : null)}
       <span
         title={agent.name}
         data-floor="name"
@@ -116,6 +204,7 @@ export function AgentRow({
       >
         {agent.name}
       </span>
+      {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
       {agent.detail === undefined ? null : (
         <>
           <span aria-hidden className="-mx-1.5 shrink-0 text-muted-foreground">
@@ -141,27 +230,13 @@ export function AgentRow({
           {agent.machine}
         </span>
       )}
-      {agent.todo === undefined ? null : (
-        <span
-          role="img"
-          aria-label={todoLabel(agent.todo)}
-          title={todoLabel(agent.todo)}
-          data-numeric
-          data-row-meta
-          data-todo
-          className="shrink-0 text-xs text-muted-foreground tabular-nums"
-        >
-          {todo}
-        </span>
-      )}
+      {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
+      {agent.ownerless === true ? <OwnerlessMark /> : null}
       {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
-      {agent.pinned === true ? (
-        // The same 14 px as the row's Unpin action that takes its place on hover, so the pin never jumps in size (#1562).
-        <Pin role="img" aria-label="Pinned" data-row-meta className="size-3.5 shrink-0 text-muted-foreground" />
-      ) : null}
-      {agent.age === undefined ? null : (
+      {agent.pinned === true ? <PinnedMark /> : null}
+      {shownAge === undefined ? null : (
         <time data-numeric data-row-meta className="min-w-7 shrink-0 text-right text-xs text-muted-foreground">
-          {agent.age}
+          {shownAge}
         </time>
       )}
     </button>

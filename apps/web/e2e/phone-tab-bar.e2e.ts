@@ -52,7 +52,8 @@ const param = (page: Page, name: string): string | null => new URL(page.url()).s
 const bar = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 const agentsTab = (page: Page) => bar(page).getByRole("button", { name: /^Agents\b/ });
 const spacesTab = (page: Page) => bar(page).getByRole("button", { name: "Spaces", exact: true });
-const settingsTab = (page: Page) => bar(page).getByRole("link", { name: /^Settings\b/ });
+// Settings is the round gear at the header's end; the bar holds Agents and Spaces alone (D3, phone redesign P1).
+const settingsTab = (page: Page) => page.locator("header[data-titlebar]").getByRole("link", { name: /^Settings\b/ });
 const title = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 /** The router's place of the entry in view in this tab's history (@tanstack/history). */
 const entry = (page: Page): Promise<unknown> => page.evaluate(() => Reflect.get(history.state ?? {}, "__TSR_index"));
@@ -143,7 +144,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       }
     });
 
-    test("a space row opens its screen keeping v=spaces, with no bar there, and its Back returns to Spaces", async ({
+    test("a space row opens its screen keeping v=spaces, under the space's own bar, and its Back returns to Spaces", async ({
       page,
     }) => {
       const seeded = seed();
@@ -155,7 +156,9 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await expect(title(page, "website")).toBeVisible({ timeout: 10_000 });
         expect(param(page, "v")).toBe("spaces");
         expect(param(page, "s")).not.toBeNull();
+        // Inside the space its own bar takes the foot (#3197): the lists' bar is not shown with it.
         await expect(bar(page)).toHaveCount(0);
+        await expect(page.getByRole("navigation", { name: "This space" })).toBeVisible();
 
         await page.getByRole("button", { name: "Back to spaces" }).click();
         await expect(title(page, "Spaces")).toBeVisible();
@@ -233,7 +236,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       }
     });
 
-    test("the Settings tab opens Settings", async ({ page }) => {
+    test("the header's Settings gear opens Settings", async ({ page }) => {
       const seeded = seed();
       try {
         await openAgents(page);

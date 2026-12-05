@@ -62,7 +62,7 @@ for (const scheme of ["light", "dark"] as const) {
       if (address === null) throw new Error("no terminal address");
       await page.setViewportSize({ width: 390, height: 844 });
       const terminal = page.locator(`[data-terminal="${address}"]`);
-      const agents = page.locator("button:has([data-floor='name']):has(time)");
+      const agents = page.locator("button:has(:is([data-floor='name'], [data-card-name])):has(time)");
       await expect(terminal.or(agents).first()).toBeVisible({ timeout: 20_000 });
       // A narrow window may list the agents instead of showing the terminal; its row opens it again.
       if (!(await terminal.isVisible())) await agents.first().click();

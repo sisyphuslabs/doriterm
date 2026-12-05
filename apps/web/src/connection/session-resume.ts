@@ -9,13 +9,21 @@ export interface ResumableSession {
 }
 
 /**
- * How long a detached session is dialed for before the store gives it up and opens a new one. Under the host's own
- * 120 s window after it noticed the drop, which may itself come up to 90 s after the socket died (the relay's silence
- * reaper), so a resume that can succeed does within this; past it the session is most likely gone on the host too.
+ * How long a visible page dials a detached session, from the drop or from its latest wake, before the store gives it up
+ * and opens a new one. A phone that drops in the background dials while it can, and no one is waiting on it there: a
+ * hidden page never gives the session up, and a wake gives the budget back whole (#2853). Whether the session is still
+ * there is the host's to say (its own window after it noticed the drop, docs/transport.md).
  */
 export const RESUME_BUDGET_MS = 60_000;
-/** The waits between resume dials: short, since each dial is itself bounded, and cut short by a wake. */
-export const RESUME_BACKOFF_MS = [500, 1_000, 2_000, 5_000] as const;
+/**
+ * The waits between resume dials: short, since each dial is itself bounded, and cut short by a wake. The first second is
+ * dialed at 250, 500 and 1000 ms, so a link back from a sub-second blip is found before the page says anything about it
+ * (#2853). No wait is longer than 3 s, so a link back after a longer outage is found within 3 s and the reason the page
+ * shows clears with it (#2928). What a dial costs the relay is bounded across the page by relay-dial-budget.ts.
+ */
+export const RESUME_BACKOFF_MS = [250, 250, 500, 1_000, 2_000, 3_000] as const;
+/** The ladder's last step, the wait every later dial keeps. */
+const [, , , , , LONGEST_WAIT_MS] = RESUME_BACKOFF_MS;
 
 export interface ResumeHooks {
   /** The session is being carried on (true) or is carried on or given up (false). */
@@ -24,7 +32,12 @@ export interface ResumeHooks {
   readonly failed?: ((error: Error) => void) | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly now?: (() => number) | undefined;
+  /** Whether the page is in the background now; the document's own visibility unless a test passes another. */
+  readonly hidden?: (() => boolean) | undefined;
 }
+
+/** The running page's visibility: no document under a test runner or a worker, so never hidden there. */
+const pageHidden = (): boolean => typeof document !== "undefined" && document.visibilityState === "hidden";
 
 /**
  * Why a connection dropped after its session could not be carried on: the store reconnects as before, and the
@@ -67,6 +80,8 @@ export class SessionResumer {
   #wake: (() => void) | null = null;
   #running = false;
   #stopped = false;
+  /** When the budget started: the drop, or the page's latest wake. */
+  #since = 0;
 
   constructor(session: ResumableSession, hooks: ResumeHooks, budgetMs = RESUME_BUDGET_MS) {
     this.#session = session;
@@ -87,9 +102,13 @@ export class SessionResumer {
     void this.#run(reason);
   }
 
-  /** The page can work again: a wait between dials ends now, and a dial in flight is replaced by a fresh one. */
+  /**
+   * The page can work again: a wait between dials ends now, a dial in flight is replaced by a fresh one, and the budget
+   * starts again, since the time the page could not work was not the resume's to spend.
+   */
   now(): void {
     if (!this.#running) return;
+    this.#since = (this.#hooks.now ?? Date.now)();
     this.#wake?.();
     this.#abort?.abort(WOKE);
   }
@@ -104,7 +123,7 @@ export class SessionResumer {
 
   async #run(reason: Error): Promise<void> {
     const now = this.#hooks.now ?? Date.now;
-    const startedAt = now();
+    this.#since = now();
     let last: unknown = reason;
     for (let attempt = 0; !this.#stopped; attempt += 1) {
       const secure = this.#session.secure;
@@ -127,11 +146,13 @@ export class SessionResumer {
         // A dial the wake replaced is no failure: the next one goes at once.
         if (error === WOKE) continue;
         last = error;
-        if (isFinal(error) || now() - startedAt >= this.#budgetMs) break;
+        if (isFinal(error)) break;
+        // Only a page someone is looking at spends the budget; a hidden one keeps dialing until it wakes.
+        if (!(this.#hooks.hidden ?? pageHidden)() && now() - this.#since >= this.#budgetMs) break;
         this.#hooks.log?.(`resume attempt ${attempt + 1} failed: ${message(error)}`);
         this.#hooks.failed?.(error instanceof Error ? error : new Error(String(error)));
         // oxlint-disable-next-line no-await-in-loop -- dials run one after another, each after its backoff
-        await this.#wait(RESUME_BACKOFF_MS[Math.min(attempt, RESUME_BACKOFF_MS.length - 1)] ?? 5_000);
+        await this.#wait(RESUME_BACKOFF_MS[Math.min(attempt, RESUME_BACKOFF_MS.length - 1)] ?? LONGEST_WAIT_MS);
       } finally {
         if (this.#abort === abort) this.#abort = null;
       }

@@ -1,5 +1,6 @@
 import { cn } from "@doriface/ui";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { setPaneResizing } from "../layout/pane-resizing.ts";
 import type { Divider, Rect } from "../layout/rects.ts";
 import type { LinePosition } from "./line-position.ts";
 import { RESIZE_STEP } from "./use-pane-moves.ts";
@@ -16,6 +17,8 @@ export interface PaneDividerProps {
   readonly onDrop: (delta: number) => void;
   /** One arrow key step, or Home and End. */
   readonly onResize: (delta: number) => void;
+  /** A double-click: the two sides share the line's row or column evenly. */
+  readonly onEqualize: () => void;
 }
 
 /** Hit area beyond the gap's own width on each side, so the line is easy to catch without covering the panes. */
@@ -23,13 +26,17 @@ const REACH = 4;
 
 /**
  * The line between two panes, a WAI-ARIA window splitter: drag it, or focus it and press the arrow keys along its
- * axis (one step each, Home and End for the ends), as Ghostty's resize keys move it from inside a pane.
+ * axis (one step each, Home and End for the ends), as Ghostty's resize keys move it from inside a pane. A double-click
+ * puts it halfway between its two sides' outer edges.
  */
-export function PaneDivider({ divider, container, position, onPreview, onDrop, onResize }: PaneDividerProps) {
+export function PaneDivider(props: PaneDividerProps) {
+  const { divider, container, position, onPreview, onDrop, onResize, onEqualize } = props;
   const row = divider.axis === "row";
   const length = row ? container.width : container.height;
   const start = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A line unmounted mid-drag (its tab closed) ends the drag it held.
+  useEffect(() => () => void (start.current !== null && setPaneResizing(false)), []);
   const delta = (event: PointerEvent): number =>
     length <= 0 || start.current === null ? 0 : ((row ? event.clientX : event.clientY) - start.current) / length;
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
@@ -38,6 +45,7 @@ export function PaneDivider({ divider, container, position, onPreview, onDrop, o
     event.currentTarget.setPointerCapture(event.pointerId);
     start.current = row ? event.clientX : event.clientY;
     setDragging(true);
+    setPaneResizing(true);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (start.current !== null) onPreview(delta(event));
@@ -47,6 +55,7 @@ export function PaneDivider({ divider, container, position, onPreview, onDrop, o
     const moved = delta(event);
     start.current = null;
     setDragging(false);
+    setPaneResizing(false);
     if (commit && moved !== 0) onDrop(moved);
     else onPreview(null);
   };
@@ -75,6 +84,7 @@ export function PaneDivider({ divider, container, position, onPreview, onDrop, o
       onPointerUp={(event) => finish(event, true)}
       onPointerCancel={(event) => finish(event, false)}
       onLostPointerCapture={(event) => finish(event, false)}
+      onDoubleClick={onEqualize}
       onKeyDown={onKeyDown}
       style={
         row

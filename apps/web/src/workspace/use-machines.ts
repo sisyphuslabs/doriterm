@@ -2,6 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal, TerminalRunParams } from "@doriface/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { MACHINE_REFRESH_MS } from "../roster/roster.ts";
+import type { ConnectDeviceTab } from "./connect-device-dialog.tsx";
 import { useRoster } from "../roster/use-roster.ts";
 import { graceEnds, graceViews } from "./machine-grace.ts";
 import { machineEntries, type MachineEntry } from "./machines.ts";
@@ -27,8 +28,17 @@ export interface Machines {
   readonly start: (params: TerminalRunParams) => void;
   /** Why the last machine.list failed, until one succeeds. */
   readonly listError: string | undefined;
-  /** Shows how to add a machine (the pairing commands). */
-  readonly openAddMachine: () => void;
+  /** Opens Connect a device on that kind (default Phone or browser): a phone or browser invite, or a computer's one-line command. */
+  readonly openConnect: (tab?: ConnectDeviceTab) => void;
+  /** Shows the Devices hub: its tab in this machine's layout, added when there is none (#3091). */
+  readonly openDevices: () => void;
+  /**
+   * Opens a file of a machine (null: this one) in a viewer pane, or shows the pane already open on it; with a line (from
+   * 1), the viewer opens there (`scroll.line` of its state).
+   */
+  readonly openFile: (path: string, on: string | null, line?: number) => void;
+  /** Opens a web page of a machine (null: this one) in a browser pane (desktop app), or shows the pane already on it. */
+  readonly openUrl: (url: string, on: string | null) => void;
   /**
    * The added machines as the page shows them: as machine.list last said (state, `why`, since when), except a machine
    * whose line hc is redialing, which reads reconnecting for `OFFLINE_GRACE_MS` (#904).
@@ -38,6 +48,8 @@ export interface Machines {
   readonly retry: (machine: string) => Promise<void>;
   /** Takes an added machine off the core's machine list (`machine.rm`), so it leaves every device's lists (#2456). */
   readonly remove: (machine: string) => Promise<void>;
+  /** Reads machine.list again now: after a Disconnect, so the machine's row leaves at once (#3439). */
+  readonly refresh: () => void;
   /**
    * Moves a machine (by its permanent core id) to index `to` of `entries` and saves the order for every device;
    * resolves true once saved, false when the move no longer applies or was not saved (the person was told why).
@@ -54,10 +66,14 @@ export const MachinesContext = createContext<Machines>({
   newTerminalOn: () => {},
   start: () => {},
   listError: undefined,
-  openAddMachine: () => {},
+  openConnect: () => {},
+  openDevices: () => {},
+  openFile: () => {},
+  openUrl: () => {},
   views: [],
   retry: async () => {},
   remove: async () => {},
+  refresh: () => {},
   moveMachine: async () => false,
 });
 

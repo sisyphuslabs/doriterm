@@ -1,6 +1,11 @@
 import type { UpdateChannel, UpdateStatus } from "./update.ts";
+import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
-import type { PasteInviteAnswer } from "./paste-invite.ts";
+import type { PasteInviteAnswer, PasteTextAnswer } from "./paste-invite.ts";
+import type { LocalFilesBridge } from "./local-files.ts";
+import type { MeshJoinBridge } from "./mesh-join.ts";
+import type { MeshRevokeBridge } from "./mesh-revoke.ts";
+import type { OpenPathBridge } from "./open-path.ts";
 
 /** IPC channels between the preload and the main process. */
 export const Channel = {
@@ -8,6 +13,8 @@ export const Channel = {
   /** A link a terminal printed, opened in the system browser (http, https, mailto). */
   openLink: "doriface:open-link",
   startLocalHost: "doriface:start-local-host",
+  /** Renderer to main: end this computer's doriface-host; the page's next retry starts a new one (#2378). */
+  restartLocalHost: "doriface:restart-local-host",
   setWindowBackground: "doriface:set-window-background",
   closeWindow: "doriface:close-window",
   /** Renderer to main: whether Keep running in the background is on (#1500). */
@@ -57,15 +64,20 @@ export const Channel = {
   pairedDevices: "doriface:paired-devices",
   /** Renderer to main: revoke one paired device by its short id. */
   revokeDevice: "doriface:revoke-device",
+  /** Renderer to main: this computer's MCP switch and connected clients (`state` reads, `on` and `off` set). */
+  mcp: "doriface:mcp",
   /** Renderer to main: the Direct address the page saved, checked by the shell before it forwards anything (chosen). */
   setDirectTarget: "doriface:set-direct-target",
   /** Renderer to main: one capability to forward bytes to the saved Direct address, or why not (#449). */
   directForward: "doriface:direct-forward",
   /** Renderer to main: the page gave up on a capability, so its late upgrade is refused. */
   cancelDirectForward: "doriface:cancel-direct-forward",
-  /** Renderer to main: whether this Mac recognizes a language on the device (#726). */
+  /** Renderer to main: where this Mac recognizes a language: on the device, only on Apple's servers, or nowhere. */
   dictationAvailable: "doriface:dictation-available",
-  /** Renderer to main: start one dictation session in the system recognizer, after the system's own prompts. */
+  /**
+   * Renderer to main: start one dictation session in the system recognizer, after the system's own prompts; on Apple's
+   * servers only when the page passes the person's yes and the language has no on-device recognizer.
+   */
   dictationStart: "doriface:dictation-start",
   /** Renderer to main: end the session's audio; its last words still arrive. */
   dictationStop: "doriface:dictation-stop",
@@ -75,6 +87,8 @@ export const Channel = {
   dictationEvent: "doriface:dictation-event",
   /** Renderer to main: Paste invite, the clipboard's invite link read by the shell on the person's click (#2656). */
   pasteInvite: "doriface:paste-invite",
+  /** Renderer to main: the terminal menu's Paste, the clipboard's text read by the shell on the person's click. */
+  pasteText: "doriface:paste-text",
 } as const;
 
 /** The main process hands the app version to the sandboxed preload through this argv entry. */
@@ -97,11 +111,24 @@ export type DictationRefusal = (typeof DICTATION_REFUSALS)[number];
 
 export type DictationStartAnswer = { readonly session: number } | { readonly refused: DictationRefusal };
 
-/** One event of a dictation session, as the system recognizer reports it. Never carries audio. */
+/** Where macOS can recognize a language: on this Mac, only on Apple's servers (no on-device download), or nowhere. */
+export const DICTATION_REACHES = ["device", "server", "none"] as const;
+export type DictationReach = (typeof DICTATION_REACHES)[number];
+export const isDictationReach = (value: unknown): value is DictationReach =>
+  DICTATION_REACHES.some((known) => known === value);
+
+/**
+ * One event of a dictation session, as the system recognizer reports it. Never carries audio. An error's `detail` is
+ * the system's own error domain and code (`kAFAssistantErrorDomain 1101`), shown when the code names no reason.
+ */
 export type DictationEvent =
   | { readonly session: number; readonly kind: "speechstart" | "speechend" | "end" }
   | { readonly session: number; readonly kind: "result"; readonly text: string; readonly final: boolean }
-  | { readonly session: number; readonly kind: "error"; readonly code: string };
+  | { readonly session: number; readonly kind: "error"; readonly code: string; readonly detail?: string };
+
+/** An error domain and code: letters, digits, dots, dashes and underscores, a space, then a number. */
+export const isDictationDetail = (value: unknown): value is string =>
+  typeof value === "string" && value.length < 96 && /^[A-Za-z0-9._-]+ -?\d{1,20}$/.test(value);
 
 /** A BCP 47 tag of the shape the recognizer takes (`en-US`, `ko-KR`, `zh-Hant-TW`); nothing else reaches native code. */
 export const isDictationLanguage = (value: unknown): value is string =>
@@ -125,7 +152,10 @@ export function isDictationEvent(value: unknown): value is DictationEvent {
   }
   if (kind === "error") {
     const code: unknown = Reflect.get(value, "code");
-    return typeof code === "string" && /^[a-z-]{1,32}$/.test(code);
+    const detail: unknown = Reflect.get(value, "detail");
+    return (
+      typeof code === "string" && /^[a-z-]{1,32}$/.test(code) && (detail === undefined || isDictationDetail(detail))
+    );
   }
   return false;
 }
@@ -224,9 +254,14 @@ export interface PairedDevice {
 export type PairOfferAnswer =
   | { readonly state: "pending"; readonly offer: PairOffer }
   | { readonly state: "paired"; readonly device: PairedDevice | null }
+  /** An agent redeemed an agent offer and waits for an owner's approval (#2939). */
+  | { readonly state: "approval" }
   | { readonly state: "expired" }
   | { readonly state: "none" }
   | { readonly state: "unavailable"; readonly reason: string };
+
+/** `open` replaces a pending offer, `open-agent` opens one whose device waits for approval, `state` reads it. */
+export type PairOfferRequest = "open" | "open-agent" | "state";
 
 /**
  * What `pairedDevices` answers: every device this computer has stored, or why this app cannot ask its host.
@@ -240,6 +275,38 @@ export type RevokeDeviceAnswer =
   | { readonly state: "revoked"; readonly device: PairedDevice; readonly devices: readonly PairedDevice[] }
   | { readonly state: "not-found"; readonly devices: readonly PairedDevice[] }
   | { readonly state: "unavailable"; readonly reason: string };
+
+/** One MCP client connected to this computer now; `name` is null for a mesh client this computer did not pair. */
+export interface McpClient {
+  readonly id: string;
+  readonly name: string | null;
+}
+
+export type McpRequest = "state" | "on" | "off";
+
+/** What `mcp` answers: the switch and who is connected through it, or why this app cannot ask its host. */
+export type McpAnswer =
+  | { readonly state: "read"; readonly enabled: boolean; readonly clients: readonly McpClient[] }
+  | { readonly state: "unavailable"; readonly reason: string };
+
+export function isMcpClient(value: unknown): value is McpClient {
+  if (typeof value !== "object" || value === null) return false;
+  const name: unknown = Reflect.get(value, "name");
+  return typeof Reflect.get(value, "id") === "string" && (name === null || typeof name === "string");
+}
+
+export function isMcpAnswer(value: unknown): value is McpAnswer {
+  if (typeof value !== "object" || value === null) return false;
+  const state: unknown = Reflect.get(value, "state");
+  if (state === "unavailable") return typeof Reflect.get(value, "reason") === "string";
+  const clients: unknown = Reflect.get(value, "clients");
+  return (
+    state === "read" &&
+    typeof Reflect.get(value, "enabled") === "boolean" &&
+    Array.isArray(clients) &&
+    clients.every(isMcpClient)
+  );
+}
 
 export function isPairedDevice(value: unknown): value is PairedDevice {
   return (
@@ -358,8 +425,12 @@ export interface LocalHostStartFailed {
 }
 
 /** What the desktop shell exposes to the renderer as `window.doriface`. */
-export interface DorifaceBridge {
+export interface DorifaceBridge extends LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge {
   readonly version: string;
+  /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
+  readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };
+  /** Browser panes; absent in a shell built before them. */
+  readonly browser?: BrowserBridge;
   readonly platform: DesktopPlatform;
   /** Opens an allowlisted https link in the system browser; resolves false when the link is refused. */
   openExternal(url: string): Promise<boolean>;
@@ -368,13 +439,20 @@ export interface DorifaceBridge {
   /** Starts (or reuses) doriface-host + hc on this machine; resolves with why it did not start otherwise. */
   startLocalHost(): Promise<LocalHostEndpoint | LocalHostStartFailed>;
   /**
+   * Ends this computer's doriface-host once it has exited: the page's link to it drops, and its retry starts a new host
+   * and reattaches (#515), so a host the mesh cannot reach gets a fresh uplink (#2378).
+   */
+  restartLocalHost(): Promise<void>;
+  /**
    * This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. Never throws; a host that
    * cannot answer is an `unavailable` answer.
    */
-  pairOffer(request: "open" | "state"): Promise<PairOfferAnswer>;
+  pairOffer(request: PairOfferRequest): Promise<PairOfferAnswer>;
   /** This computer's paired devices; revoking one from here closes its sessions on the host. */
   pairedDevices(): Promise<PairedDevicesAnswer>;
   revokeDevice(id: string): Promise<RevokeDeviceAnswer>;
+  /** This computer's MCP switch: `state` reads it with the connected clients; `on` and `off` set it. Never throws. */
+  mcp(request: McpRequest): Promise<McpAnswer>;
   /** Calls `listener` with an app path to show, e.g. `/settings` from the app menu. */
   onNavigate(listener: (path: string) => void): void;
   /** Paints the window, now and at the next launch, with the in-app theme's background (`#rrggbb`). */
@@ -424,8 +502,9 @@ export interface DorifaceBridge {
   /** Tells the shell the page gave up on a capability, so no socket is opened for it later. */
   cancelDirectForward(url: string): Promise<boolean>;
   /** Dictation through the system recognizer: present only on a Mac build where it loaded (#726). */
-  dictationAvailable?(lang: string): Promise<boolean>;
-  dictationStart?(lang: string): Promise<DictationStartAnswer>;
+  dictationAvailable?(lang: string): Promise<DictationReach>;
+  /** `server`: the person said yes to Apple's servers for this language. */
+  dictationStart?(lang: string, server: boolean): Promise<DictationStartAnswer>;
   dictationStop?(session: number): Promise<boolean>;
   dictationAbort?(session: number): Promise<boolean>;
   /** Calls `listener` with every event of the sessions this page started. */
@@ -435,6 +514,8 @@ export interface DorifaceBridge {
    * and answers only an invite link; the page holds no clipboard read permission (#2656).
    */
   pasteInvite(): Promise<PasteInviteAnswer>;
+  /** The terminal menu's Paste: the shell reads the clipboard's text only right after the person's own click. */
+  pasteText(): Promise<PasteTextAnswer>;
 }
 
 export function parsePlatform(value: string): DesktopPlatform {

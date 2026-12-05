@@ -1,9 +1,10 @@
 import type { Terminal } from "@doriface/protocol";
 import { AgentsGroup } from "./agents-group.tsx";
-import { SidebarSplit } from "./sidebar-split.tsx";
+import { RAIL_PAD, SidebarSplit } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 import { SpacesGroup } from "./spaces-group.tsx";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
+import { useCoarsePointer } from "../layout/width-tier.ts";
 
 export interface AgentListsProps {
   readonly terminals: readonly Terminal[];
@@ -18,7 +19,7 @@ export interface AgentListsProps {
 }
 
 /** The phone's Agents list: the agents its screen is titled for; the spaces have their own tab. */
-export function AgentLists({ terminals, active, onOpen, rail = false, heading = true }: AgentListsProps) {
+export function AgentLists({ terminals, active, onOpen, rail = false, heading = true, query = "" }: AgentListsProps) {
   // Nothing until the terminal list is in: the agents then draw in their final place, so nothing already drawn moves.
   const { terminalsLoaded, terminalsError, retryTerminals } = useMachinesContext();
   if (!terminalsLoaded && terminalsError !== null)
@@ -26,7 +27,7 @@ export function AgentLists({ terminals, active, onOpen, rail = false, heading = 
   if (!terminalsLoaded) return <div aria-busy="true" className="px-2 pb-3" />;
   return (
     <div className="flex flex-col gap-4 px-2 pb-3">
-      <AgentsGroup terminals={terminals} active={active} onOpen={onOpen} rail={rail} heading={heading} />
+      <AgentsGroup terminals={terminals} active={active} onOpen={onOpen} rail={rail} heading={heading} query={query} />
     </div>
   );
 }
@@ -53,7 +54,10 @@ export function SidebarLists({
   query = "",
 }: Omit<AgentListsProps, "heading">) {
   const { terminalsLoaded, terminalsError, retryTerminals } = useMachinesContext();
-  const pad = "px-2 pb-3";
+  // A touch tablet lists the agents first (the design photo, #3319).
+  const coarse = useCoarsePointer();
+  // On the rail the end of a list is a row's end, so a list scrolled to its end still shows whole rows (#3001).
+  const pad = rail ? RAIL_PAD : "px-2 pb-3";
   // A first answer that failed is said once, in place of the lists, not as a load that never ends (#819).
   const waiting =
     terminalsError === null ? (
@@ -63,6 +67,8 @@ export function SidebarLists({
     );
   return (
     <SidebarSplit
+      rail={rail}
+      agentsFirst={coarse}
       spaces={
         terminalsLoaded ? (
           <div className={pad}>
@@ -75,7 +81,14 @@ export function SidebarLists({
       agents={
         terminalsLoaded ? (
           <div className={pad}>
-            <AgentsGroup terminals={terminals} active={active} onOpen={onOpen} rail={rail} query={query} />
+            <AgentsGroup
+              terminals={terminals}
+              active={active}
+              onOpen={onOpen}
+              rail={rail}
+              query={query}
+              compact={coarse}
+            />
           </div>
         ) : (
           <div aria-busy="true" className={pad} />

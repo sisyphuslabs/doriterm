@@ -3,6 +3,7 @@ import type { PlanPolicy } from "@doriface/policy";
 import type { CreateSocket, RelayProofs } from "@doriface/relay-client";
 import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
+import { RestoreService } from "../restore/service.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { monotonicClock } from "./clock.ts";
 import { MeshCommands } from "./commands.ts";
@@ -12,7 +13,7 @@ import { HostMesh } from "./host-mesh.ts";
 import { HostSync } from "./host-sync.ts";
 import type { HcTarget } from "./hc-machines.ts";
 import { meshProgram } from "./program.ts";
-import { storedMeshStatus } from "./status-store.ts";
+import { storedMeshStatus, storedSoloJoins } from "./status-store.ts";
 import { syncHooks } from "./sync-hooks.ts";
 
 export interface MeshDepsOptions {
@@ -28,6 +29,7 @@ export interface MeshDepsOptions {
     readonly url: string | undefined;
     readonly createSocket?: CreateSocket | undefined;
     readonly proofs?: RelayProofs | undefined;
+    readonly localOnly?: boolean | undefined;
   };
   /** The program mesh lines' `via` names; defaults to this executable or a launcher of this entry point. */
   readonly program?: string | undefined;
@@ -75,16 +77,22 @@ export function meshDeps(options: MeshDepsOptions) {
     }));
   const hooks = options.hooks ?? syncHooks(sync, monotonicClock, pending);
   hostMesh.sweepRoster();
+  const restore = new RestoreService({ stateDir, identity, mesh, sessions, sync });
   return {
+    restore,
+    restoreOwner: (secure: SecureLink) => restore.owner(secure),
+    restoreTouch: (secure: SecureLink) => restore.touch(secure),
     hooks,
     hostMesh,
     resumeKey: (key: string) => hostMesh.resumeKey(key),
     sync,
     meshStream: (secure: SecureLink) => hostMesh.serve(secure),
     rosterStream: (secure: SecureLink) => hostMesh.roster(secure),
+    attachedStream: (secure: SecureLink) => sync.attached(secure),
     meshPresence: (secure: SecureLink) => sync.presence(secure),
     meshCommands: new MeshCommands({ store: mesh, stateDir, identity, closeRevoked, hooks, log }),
     meshStatus: () => storedMeshStatus(mesh, identity, hooks),
+    soloJoins: () => storedSoloJoins(mesh, identity, hooks),
     refreshMeshLines: () => hooks.refreshLines(),
   };
 }

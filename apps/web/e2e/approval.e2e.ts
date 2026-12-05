@@ -34,19 +34,17 @@ const cancel = (page: Page) => banner(page).locator("[data-cancel]");
 async function openAsking(page: Page): Promise<void> {
   await expect(agentRow(page, name, false)).toBeVisible({ timeout: 20_000 });
   await agentRow(page, name, false).click();
-  await expect(banner(page)).toContainText("Claude Code", { timeout: 15_000 });
+  await expect(banner(page).getByRole("region", { name: /^Claude Code / })).toBeVisible({ timeout: 15_000 });
   await expect(banner(page)).toContainText("touch probe-a.txt");
   await expect(yes(page)).toBeEnabled();
   await expect(yes(page)).toHaveText(/Yes$/);
 }
 
-test("Yes presses the agent's own key once, and the card says it was answered from here", async ({ page }) => {
+test("Yes presses the agent's own key once, and the card goes as the agent moves on (#3269)", async ({ page }) => {
   ask();
   await page.goto("/");
   await openAsking(page);
   await yes(page).click();
-  await expect(banner(page)).toContainText("from this device", { timeout: 10_000 });
-  await expect(banner(page)).toContainText("Yes");
   await expect.poll(agent.keys, { timeout: 10_000 }).toEqual(["1"]);
   await expect(page.locator(`[data-terminal="${agent.address}"]`)).toContainText("Allowed", { timeout: 10_000 });
   const [record] = agent.records();
@@ -59,17 +57,18 @@ test("Yes presses the agent's own key once, and the card says it was answered fr
   await expect(banner(page)).toHaveCount(0, { timeout: 10_000 });
 });
 
-test("Cancel presses Esc, for an agent that starts asking while the page is open", async ({ page }) => {
+test("the agent's own No row declines, for an agent that starts asking while the page is open", async ({ page }) => {
   // Known only from events, this terminal has no status_ms on the page (hc's status event carries none).
   await page.goto("/");
   await expect(page.getByRole("contentinfo")).toContainText(/\d+ terminals?/, { timeout: 20_000 });
   ask();
   await openAsking(page);
-  await cancel(page).click();
-  await expect(banner(page)).toContainText("Cancel", { timeout: 10_000 });
-  await expect(banner(page)).toContainText("from this device");
-  await expect.poll(agent.keys, { timeout: 10_000 }).toEqual(["\u001B"]);
-  expect(agent.records()).toMatchObject([{ answer: "deny", choice: "Cancel", outcome: "sent" }]);
+  // Mockup P4 has no Cancel button: the dialog's own No row is the decline (#3269).
+  await expect(cancel(page)).toHaveCount(0);
+  await banner(page).locator('[data-option="4"]').click();
+  await expect(banner(page)).toHaveCount(0, { timeout: 10_000 });
+  await expect.poll(agent.keys, { timeout: 10_000 }).toEqual(["4"]);
+  expect(agent.records()).toMatchObject([{ answer: "deny", outcome: "sent" }]);
 });
 
 test("stale: answered in the terminal before the status caught up, so the banner sends nothing", async ({ page }) => {
@@ -108,7 +107,7 @@ test("two clients racing on one prompt: exactly one answer reaches the agent, th
   await yes(slow).click();
   await expect(banner(slow)).toContainText("Checking the prompt is still on screen");
   await yes(fast).click();
-  await expect(banner(fast)).toContainText("from this device", { timeout: 10_000 });
+  await expect(banner(fast)).toHaveCount(0, { timeout: 10_000 });
   release();
   await expect(banner(slow)).toContainText("Answered on another device (", { timeout: 10_000 });
 
@@ -142,7 +141,7 @@ test("a link that drops between the claim and the key press shows the failure, p
   link.restore();
   await expect.poll(link.opened, { timeout: 20_000 }).toBeGreaterThan(sockets);
   await banner(page).getByRole("button", { name: "Try again" }).click();
-  await expect(banner(page)).toContainText("from this device", { timeout: 15_000 });
+  await expect(banner(page)).toHaveCount(0, { timeout: 15_000 });
   await expect.poll(agent.keys, { timeout: 10_000 }).toEqual(["1"]);
   expect(agent.records()).toMatchObject([{ answer: "allow", outcome: "sent", by: expect.stringContaining("Chrome") }]);
 });

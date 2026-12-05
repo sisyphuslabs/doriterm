@@ -41,7 +41,7 @@ test.beforeAll(async ({}, testInfo) => {
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   );
-  app = await electron.launch({ ...launchOptions([`--user-data-dir=${profile}`]), env });
+  app = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
   page = await app.firstWindow();
   const started = page.getByRole("button", { name: "Use this computer" });
   const workspace = page
@@ -82,7 +82,7 @@ async function take({ width, height, mode }: Shot): Promise<void> {
   await page
     .getByRole("navigation", { name: "Settings", exact: true })
     .getByRole("button", { name: "This device", exact: true })
-    .or(page.getByRole("tab", { name: "This device", exact: true }))
+    .or(page.locator("[data-settings-list]").getByRole("button", { name: "This device", exact: true }))
     .filter({ visible: true })
     .click();
   await page.getByRole("button", { name: "Pair a device", exact: true }).click();

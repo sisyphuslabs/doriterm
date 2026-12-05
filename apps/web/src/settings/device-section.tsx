@@ -3,10 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { desktopBackgroundSetting } from "../desktop/bridge.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
-import { install, useInstallOffer } from "../device/install.ts";
+import { install, isIos, useInstallOffer } from "../device/install.ts";
 import { keepAwakeStore, screenWakeLock, useKeepAwake } from "../device/keep-awake.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { BackgroundRow } from "./background-row.tsx";
+import { StorageRow } from "./storage-row.tsx";
+import { setEdgeProbe, useEdgeProbe } from "../pwa/edge-probe.ts";
 import { desktopUpdateSetting } from "../desktop/update-setting.ts";
 import { UpdateChannelRow } from "./update-channel-row.tsx";
 import type { DisplayMode } from "../terminal/prediction-display.ts";
@@ -19,6 +21,13 @@ const PREDICT_MODES = [
 ] as const;
 import { BrowserInvite } from "./browser-invite.tsx";
 
+/** The bundle this app runs: its version and, for a deployed build, its commit, so a Home Screen app can be told apart. */
+function buildStamp(): string {
+  const sha = String(import.meta.env["VITE_BUILD_SHA"] ?? "");
+  const version = String(import.meta.env["VITE_BUILD_VERSION"] ?? "");
+  return sha === "" ? `Doriterm ${version}, local build` : `Doriterm ${version} (${sha.slice(0, 7)})`;
+}
+
 /** Settings that belong to this browser or device rather than to an account: the screen, and installing the app. */
 export function DeviceSection() {
   const keepAwake = useKeepAwake();
@@ -27,7 +36,9 @@ export function DeviceSection() {
   const mesh = useBrowserMembership();
   const [background] = useState(() => desktopBackgroundSetting());
   const [updates] = useState(() => desktopUpdateSetting());
+  const edgeProbe = useEdgeProbe();
   const rows = [
+    <StorageRow key="storage" />,
     background === null ? null : <BackgroundRow key="background" setting={background} />,
     updates === null ? null : <UpdateChannelRow key="update-channel" setting={updates} />,
     screenWakeLock() === null ? null : (
@@ -64,14 +75,10 @@ export function DeviceSection() {
         inline
         title="Install Doriterm"
         description="Opens in its own window, from the Dock or the home screen."
-        control={
-          <Button size="sm" onClick={() => void install(offer.prompt)}>
-            Install
-          </Button>
-        }
+        control={<Button onClick={() => void install(offer.prompt)}>Install</Button>}
       />
     ) : offer?.kind === "ios" && mesh.phase === "joined" ? (
-      <BrowserInvite key="install" install />
+      <BrowserInvite key="install" />
     ) : offer?.kind === "ios" ? (
       <SettingRow
         key="install"
@@ -80,17 +87,42 @@ export function DeviceSection() {
         control={null}
       />
     ) : null,
+    // The top-edge readout (#2867), reachable from a Home Screen app, which has no address bar for ?edgeprobe=1. It
+    // describes iOS's top-edge blur, so only an iPhone or iPad shows the row.
+    !isIos() ? null : (
+      <SettingRow
+        key="edge-probe"
+        inline
+        title="Show the top-edge readout"
+        description="A line at the bottom of the screen that says what iOS finds at the top edge, for a screenshot when the top of the app looks blurred."
+        control={
+          <Switch
+            aria-label="Show the top-edge readout"
+            checked={edgeProbe}
+            onCheckedChange={(on) => setEdgeProbe(on)}
+          />
+        }
+      />
+    ),
     <SettingRow
       key="guide"
       inline
       title="Getting started"
       description="The first-run steps: start an agent and find it in the agents list."
       control={
-        <Button size="sm" render={<Link to="/" />} onClick={() => guideStore.start()}>
+        <Button render={<Link to="/" />} onClick={() => guideStore.start()}>
           Show again
         </Button>
       }
     />,
+    <SettingRow
+      key="timings"
+      inline
+      title="Timings on this device"
+      description="How long taps, terminals and loads took here, by build, to copy into a report. Kept on this device only."
+      control={<Button render={<Link to="/perf" />}>Open</Button>}
+    />,
+    <SettingRow key="build" title="Build" description={buildStamp()} control={null} />,
   ].filter((row) => row !== null);
   return <div className="flex flex-col">{rows}</div>;
 }

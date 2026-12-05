@@ -1,4 +1,5 @@
 import type { Page, WebSocketRoute } from "@playwright/test";
+import { type HostHold, holdOf, type Needle } from "./host-holds.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { MACHINE_NAME } from "./machine.ts";
 
@@ -37,6 +38,8 @@ export interface HcSocket {
   readonly refused: () => number;
   /** Every frame the page has sent, in order, as text (the RPC JSON inside a frame reads as latin1). */
   readonly sent: () => readonly string[];
+  /** The hc frames in the page's binary messages, one each, in order: a text message is none. */
+  readonly sentFrames: () => readonly Buffer[];
   /** Holds every later frame from the host `ms`, in order, as a relay round trip does. */
   readonly delay: (ms: number) => void;
   /** Hands later frames from the host over at most `bytesPerSecond`, as a slow link does; Infinity lifts the limit. */
@@ -57,11 +60,11 @@ export interface HcSocket {
    */
   readonly messages: () => number;
   /**
-   * Holds hc frames from the host that contain any of these texts (others pass, even from the same message) until the
-   * returned release delivers them, in order; holds are independent. Hold a channel's whole stream, not one event in
-   * it: the feed drops an event older than one it has seen.
+   * Holds hc frames from the host that contain any of these texts, or that a test function picks (one answer by its
+   * id), until the returned release delivers them, in order; others pass, even from the same message, and holds are
+   * independent. Hold a channel's whole stream, not one event in it: the feed drops an event older than one it has seen.
    */
-  readonly holdFromHost: (...needles: string[]) => () => void;
+  readonly holdFromHost: (...needles: Needle[]) => () => void;
   /** Delivers a frame to the page as if the host had sent it, on every open connection. */
   readonly sendFromHost: (frame: Buffer) => void;
   /**
@@ -71,9 +74,16 @@ export interface HcSocket {
   readonly staleWrites: (on: boolean) => void;
 }
 
-interface HostHold {
-  readonly needles: readonly string[];
-  readonly parked: (() => void)[];
+/**
+ * Ends a routed connection as a lost network does, on both sides: the host sees its socket close, closes that
+ * connection's `hc connect`, and the core lets go of the viewers it carried. Playwright closes the host's end from inside
+ * the page, with the browser's own WebSocket, which accepts no close code below 3000 but 1000: given 1011 it threw, the
+ * host's end stayed open, and the core kept the dropped viewers as the most recently active ones (#2390). The page's end
+ * gets the relay's code, as a page sees it.
+ */
+export async function loseConnection(page: WebSocketRoute, host: WebSocketRoute): Promise<void> {
+  await host.close({ code: 1000, reason: "relay blip" });
+  await page.close({ code: 1011, reason: "relay blip" });
 }
 
 /** hc's wire frame header: channel (u32), kind (u8), payload length (u32), little-endian. */
@@ -117,8 +127,10 @@ export async function routeHcSocket(
   page: Page,
   observe?: { readonly sent?: (frame: string) => void; readonly received?: (frame: string) => void },
 ): Promise<HcSocket> {
-  const live = new Set<WebSocketRoute>();
+  /** Each open connection: the page's end, and the end the route opened to the host. */
+  const live = new Map<WebSocketRoute, WebSocketRoute>();
   const sent: string[] = [];
+  const sentFrames: Buffer[] = [];
   let down = false;
   let opened = 0;
   let refused = 0;
@@ -147,6 +159,7 @@ export async function routeHcSocket(
       const frame = stale && typeof message !== "string" ? Buffer.concat(hcFrames(message).map(staleWrite)) : message;
       const text = typeof frame === "string" ? frame : frame.toString("latin1");
       sent.push(text);
+      if (typeof frame !== "string") sentFrames.push(...hcFrames(frame));
       observe?.sent?.(text);
       const method = held.find((name) => text.includes(`"method":"${name}"`));
       if (method === undefined) host.send(frame);
@@ -197,7 +210,7 @@ export async function routeHcSocket(
       };
       for (const frame of typeof message === "string" ? [message] : hcFrames(message)) {
         const text = typeof frame === "string" ? frame : frame.toString("latin1");
-        const hold = [...hostHolds].find((entry) => entry.needles.some((needle) => text.includes(needle)));
+        const hold = holdOf(hostHolds, text);
         if (hold !== undefined) {
           pass();
           hold.parked.push(() => deliverOne(frame, text));
@@ -218,20 +231,21 @@ export async function routeHcSocket(
       }
       pass();
     });
-    live.add(socket);
+    live.set(socket, host);
     opened += 1;
   });
   return {
     opened: () => opened,
     refused: () => refused,
     sent: () => sent,
+    sentFrames: () => sentFrames,
     delay: (ms) => void (delay = ms),
     throttle: (bytesPerSecond) => void (rate = bytesPerSecond),
     drop: async (stayDown) => {
       down = stayDown;
-      const closing = [...live].map((socket) => socket.close({ code: 1011, reason: "relay blip" }));
+      const ends = [...live];
       live.clear();
-      await Promise.all(closing);
+      await Promise.all(ends.map(([socket, host]) => loseConnection(socket, host)));
     },
     restore: () => {
       down = false;
@@ -247,7 +261,7 @@ export async function routeHcSocket(
       };
     },
     sendFromHost: (frame) => {
-      for (const socket of live) socket.send(frame);
+      for (const socket of live.keys()) socket.send(frame);
     },
     staleWrites: (on) => void (stale = on),
     hold: (...methods) => {

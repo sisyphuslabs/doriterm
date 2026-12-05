@@ -1,0 +1,156 @@
+import { Badge, Button, cn, IconButton, skipMenuHandler, skipTouchMenu } from "@doriface/ui";
+import { Columns2, Maximize2, Minimize2, Rows2, X } from "lucide-react";
+import type { Axis } from "@doriface/protocol/layout";
+import {
+  memo,
+  type FocusEvent as ReactFocusEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { useActionKeys } from "../keys/use-action-keys.ts";
+
+/** What every pane does in its tab, whatever it shows: the frame's header and keys call these. */
+export interface PaneFrameActions {
+  readonly zoomed: boolean;
+  readonly onSplit: (axis: Axis) => void;
+  readonly onZoom: () => void;
+  readonly onClose: () => void;
+  /** Starts dragging this pane by its header to another place in the tab; absent where the pane cannot move. */
+  readonly onGrab?: ((event: ReactPointerEvent<HTMLElement>) => void) | undefined;
+}
+
+/**
+ * herdr-app's pane header buttons, each with its shortcut in the tooltip; a title change leaves them as drawn (#2607).
+ */
+const PaneButtons = memo(function PaneButtons({
+  zoomed,
+  onSplit,
+  onZoom,
+  onClose,
+}: Pick<PaneFrameActions, "zoomed" | "onSplit" | "onZoom" | "onClose">) {
+  const right = useActionKeys("pane.split:right");
+  const down = useActionKeys("pane.split:down");
+  const zoom = useActionKeys("pane.zoom");
+  const close = useActionKeys("pane.close");
+  const small = "size-6 [&_svg:not([data-slot=spinner])]:size-3.5";
+  return (
+    <span className="ml-auto flex shrink-0 items-center">
+      <IconButton
+        label="Split right"
+        icon={<Columns2 />}
+        className={small}
+        {...(right === undefined ? {} : { keys: right })}
+        onClick={() => onSplit("row")}
+      />
+      <IconButton
+        label="Split down"
+        icon={<Rows2 />}
+        className={small}
+        {...(down === undefined ? {} : { keys: down })}
+        onClick={() => onSplit("column")}
+      />
+      <IconButton
+        label={zoomed ? "Show every pane" : "Zoom pane"}
+        icon={zoomed ? <Minimize2 /> : <Maximize2 />}
+        className={small}
+        pressed={zoomed}
+        {...(zoom === undefined ? {} : { keys: zoom })}
+        onClick={onZoom}
+      />
+      <IconButton
+        label="Close pane"
+        icon={<X />}
+        className={small}
+        {...(close === undefined ? {} : { keys: close })}
+        onClick={onClose}
+      />
+    </span>
+  );
+});
+
+/** An agent driving a pane: what it is called, and the person taking the pane back. */
+export interface PaneDriver {
+  readonly name: string;
+  readonly onTakeBack: () => void;
+}
+
+export interface PaneFrameProps extends PaneFrameActions {
+  /** The pane kind (`terminal`, `viewer`, `browser`, ...), for styles and specs. */
+  readonly kind: string;
+  readonly title: string;
+  readonly icon?: ReactNode;
+  readonly focused: boolean;
+  /** True when the tab holds more than one pane: only then does the pane get a header, as herdr-app frames panes. */
+  readonly split: boolean;
+  /** The frame's accessible name; a kind whose body names itself leaves it out. */
+  readonly label?: string;
+  readonly onFocusCapture?: (event: ReactFocusEvent<HTMLElement>) => void;
+  readonly onPointerDownCapture?: (event: ReactPointerEvent<HTMLElement>) => void;
+  /**
+   * The agent driving this pane, as its machine's `doriterm.ui` holds it, with the person's Take back; the header then
+   * shows on a tab's only pane too, so who drives a pane is always in view, the same way for every kind.
+   */
+  readonly driver?: PaneDriver | null;
+  /** Wraps the header, e.g. in the terminal's session context menu. */
+  readonly header?: (header: ReactElement) => ReactNode;
+  readonly className?: string;
+  readonly children: ReactNode;
+}
+
+/**
+ * The card every pane of a tab is drawn in, whatever it shows: a terminal, a file, a page, the Devices hub. A tab's only
+ * pane has no title bar (its tab names it and closes it); inside a split each pane gets the same slim header, its icon and
+ * title, the drag grip and Split right, Split down, Zoom and Close. The kind draws only its body.
+ */
+export function PaneFrame(props: PaneFrameProps) {
+  const { kind, title, icon, focused, split, label, zoomed, onSplit, onZoom, onClose, onGrab, children } = props;
+  const driver = props.driver ?? null;
+  const header = (
+    <header
+      onPointerDown={onGrab}
+      // A held touch stays the header's drag, not a context menu's long press.
+      onTouchStart={skipMenuHandler}
+      onContextMenu={skipTouchMenu}
+      data-pane-grab={onGrab === undefined ? undefined : ""}
+      className={cn(
+        "flex h-7 shrink-0 items-center gap-1.5 border-b border-border pr-0.5 pl-2.5 text-xs transition-colors duration-(--duration-color)",
+        focused ? "bg-raised text-foreground" : "text-muted-foreground",
+        onGrab !== undefined && "cursor-grab select-none",
+      )}
+    >
+      {icon}
+      <h2 title={title} className="min-w-0 truncate">
+        {title}
+      </h2>
+      {driver === null ? null : (
+        <span role="status" data-slot="pane-driver" className="flex min-w-0 items-center gap-1.5">
+          <Badge tone="working">Agent</Badge>
+          <span className="min-w-0 truncate">{`${driver.name} is driving this pane`}</span>
+          <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" onClick={driver.onTakeBack}>
+            Take back
+          </Button>
+        </span>
+      )}
+      <PaneButtons zoomed={zoomed} onSplit={onSplit} onZoom={onZoom} onClose={onClose} />
+    </header>
+  );
+  return (
+    <section
+      aria-label={label}
+      data-pane-kind={kind}
+      data-split={split}
+      data-focused={focused}
+      data-agent={driver === null ? undefined : "driving"}
+      onFocusCapture={props.onFocusCapture}
+      onPointerDownCapture={props.onPointerDownCapture}
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-card data-agent:border-status-working",
+        props.className,
+      )}
+    >
+      {split || driver !== null ? (props.header === undefined ? header : props.header(header)) : null}
+      {children}
+    </section>
+  );
+}

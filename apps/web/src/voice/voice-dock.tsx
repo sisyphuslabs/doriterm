@@ -62,6 +62,8 @@ export function VoiceDock({ voice, target, onType, onClose, className, style }: 
       onRetry={() => void dictation.start()}
       onAllow={() => void dictation.allowService()}
       onDevice={() => void dictation.keepOnDevice()}
+      onServer={() => dictation.useServer()}
+      onSoniox={() => void dictation.chooseSoniox()}
       onEdit={(transcript) => dictation.edit(transcript)}
       onType={() => {
         const text = dictation.take();

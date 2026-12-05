@@ -55,7 +55,7 @@ test("retryNow makes the waiting attempt at once, and its back-off timer makes n
   const failed = reached("failed");
   store.start();
   await failed;
-  expect(store.state).toMatchObject({ phase: "failed", retryInMs: 1_000 });
+  expect(store.state).toMatchObject({ phase: "failed", retryInMs: 250 });
 
   const open = reached("open");
   store.retryNow();
@@ -408,6 +408,19 @@ test("one host stopping moves the attempt to the next member of the roster (#942
   await second;
   store.stop();
   expect(asked).toContain("b");
+});
+
+test("a redial keeps why the attempt before it failed, and a first attempt has none (#3084)", async () => {
+  const refusal = Object.assign(new Error("host not connected"), { code: 4404 });
+  const store = new ConnectionStore(RELAY_SETTINGS, () => Promise.reject(refusal));
+  const first = untilAttempt(store, 0);
+  store.start();
+  await first;
+  expect(store.state).toEqual({ phase: "connecting", attempt: 0, stale: null });
+  await untilPhase(store, "failed");
+  await untilAttempt(store, 1);
+  expect(store.state).toMatchObject({ phase: "connecting", attempt: 1, lastFailure: refusal });
+  store.stop();
 });
 
 test("a single member is never rotated away from, so one host behaves as it always did", async () => {

@@ -59,7 +59,7 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
   let offers: MeshOfferService | undefined;
   const skill = options.skill === undefined ? undefined : skillHooks(options.skill, () => info?.refresh(), options.log);
   void skill?.refreshOutdated();
-  // A one-line Add a machine (#668): a client asks for a mesh offer through a core document, and the host answers it.
+  // A one-line join command (Connect a device > Computer, #668, #2949): a client asks for a mesh offer through a core document, and the host answers it.
   const meshOffer = async (client: boolean) => {
     if (e2ee === undefined) throw new Error("this host keeps no state, so it cannot open a mesh offer");
     const offer = await e2ee.hostMesh.pair(!client);
@@ -112,6 +112,7 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
             undefined,
             undefined,
             refreshMeshLines,
+            e2ee.soloJoins,
           );
     if (e2ee === undefined) return;
     const pending = e2ee.hostMesh.pending;
@@ -126,17 +127,29 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
       skill?.answer,
     );
   };
+  /** Starts them when this host is in a mesh: its reconciler has its core up already. */
+  const startIfInMesh = (): void => {
+    if (e2ee?.mesh.read() !== undefined) start();
+  };
   return {
     start,
-    /** Starts them when this host is in a mesh: its reconciler has its core up already. */
-    startIfInMesh: (): void => {
-      if (e2ee?.mesh.read() !== undefined) start();
+    startIfInMesh,
+    /**
+     * A state file changed on disk: the host's own reaction, then the writers, should mesh.json now name a mesh, and the
+     * status at once, so a member merged or admitted here reaches every client without waiting for the tick (#3271).
+     */
+    stateChanged: (): void => {
+      e2ee?.stateChanged();
+      startIfInMesh();
+      void meshDoc?.tick();
     },
     started: (): boolean => info !== undefined,
     skillChanged: skill?.changed,
     hostInfoSettled: () => info?.settled ?? Promise.resolve(),
     gitFactsSettled: () => git?.settled() ?? Promise.resolve(),
     meshStatusSettled: () => meshDoc?.settled() ?? Promise.resolve(),
+    /** Publishes the status now rather than at the next tick: a client must not read a gone uplink as up for 10 s. */
+    meshStatusChanged: (): void => void meshDoc?.tick(),
     stopMeshDoc: () => stopWriter(meshDoc),
     stopOthers: () => Promise.all([stopWriter(info), stopWriter(git), stopWriter(offers)]),
   };

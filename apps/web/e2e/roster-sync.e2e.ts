@@ -9,6 +9,7 @@ import { expect, test } from "./fixtures.ts";
 import { viaCommand } from "./machine.ts";
 import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
+import { pressShortcut } from "./platform-keys.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { rows } from "./sidebar-measure.ts";
 
@@ -64,8 +65,8 @@ test("a space opened on one device is listed on the other at once, with nothing 
   await expect(ownSpaceRows(other)).toHaveCount(0);
   await capture(other, "space-device-b-before");
 
-  await page.getByRole("button", { name: "New tab", exact: true }).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "New space" }).click();
+  // New space is the sidebar's (and its key's), no longer the tab strip's + (#3201).
+  await pressShortcut(page, "space.new");
   await expect(page.getByRole("tablist", { name: "Tabs" }).getByRole("tab")).toHaveCount(1, { timeout: 15_000 });
 
   await expect(ownSpaceRows(other)).toHaveCount(1, { timeout: THROUGH_THE_FEED_MS });
@@ -88,7 +89,8 @@ test("a machine added to the core is listed on another device at once, before an
     XDG_STATE_HOME: join(root, "state"),
     XDG_RUNTIME_DIR: join(root, "run"),
     HC_SOCKET: join(root, "c.sock"),
-    PATH: `${dirname(hc)}:${env["PATH"] ?? "/usr/bin:/bin"}`,
+    // The dial runs the socket bridge with bun (#2525), so the machine's PATH is this process's.
+    PATH: `${dirname(hc)}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
   };
   const stopCore = (): void => {
     const call = '{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n';
@@ -106,6 +108,8 @@ test("a machine added to the core is listed on another device at once, before an
     await capture(other, "machine-device-b-before");
 
     const spec = { name, dir: join(root, "switch-dir"), seeds: [] };
+    // The dial only attaches to a running core (#2525), so this machine's core is started before it is added.
+    execFileSync(hc, ["server", "start"], { env: { ...process.env, ...env, ...own }, stdio: "pipe" });
     hcOn("host", ["machine", "add", "--via", viaCommand(own, spec), "--name", name]);
 
     await expect(machineRow(other, name)).toBeVisible({ timeout: THROUGH_THE_FEED_MS });

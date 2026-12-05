@@ -1,5 +1,6 @@
 import { devices, type Page } from "@playwright/test";
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { fakeSoftKeyboard, key, keysBar, openShortcutPacks, showKeyboard } from "./phone-key-bar.ts";
@@ -15,6 +16,8 @@ async function openTerminal(page: Page) {
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
   const terminal = page.locator("[data-terminal]");
   await expect(terminal).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
   return { input: page.locator("[data-terminal] textarea") };
 }
 
@@ -56,8 +59,8 @@ test("opening a terminal raises no keyboard on its own: it stays down until the 
 test("a session picked from Switch session raises no keyboard: only the keyboard button does, then and after the system Back", async ({
   page,
 }) => {
-  const first = startShell("host", "pickone");
-  const second = startShell("host", "picktwo");
+  const first = startIdleShell("host", "pickone");
+  const second = startIdleShell("host", "picktwo");
   try {
     await fakeSoftKeyboard(page);
     await page.goto("/");
@@ -99,7 +102,11 @@ test("Show keyboard on a field focused for typing outside a tap still asks for t
   page,
 }) => {
   // A program that asks for focus reports (mode 1004) and shows what it is sent: `cat -v` writes a focus-out as ^[[O.
-  const report = "printf 'reporting\\n\\033[?1004h'; exec cat -v";
+  // The terminal's own echo is off, so the grid holds only what the program heard: with it on, the line discipline draws
+  // each typed line (focus reports included, as ^[[O) before cat writes it, and a count taken between the two reads the
+  // echo's copy alone and the later one twice (#2891). It reports idle over OSC 7501 first, so the phone's Agents list
+  // lists it (#3408), and keeps its -c argv in front with no exec, as startAgent does (#2710).
+  const report = "stty -echo; printf '\\033]7501;state=idle\\033\\\\reporting\\n\\033[?1004h'; cat -v";
   const out = hcOn("host", ["run", "--bg", "--name", "keysfocus", "--label", "space=api", "--", "sh", "-c", report]);
   const address = String((JSON.parse(out) as { address: string }).address);
   try {
@@ -199,11 +206,12 @@ test.describe("a finger on a phone", () => {
     await expect(input).toHaveAttribute("inputmode", "text");
     await expectUp(page);
 
-    // The Type field rides on the keys bar, so it is on the page only while the keyboard is up (the #1409 spec checks it
-    // goes with the keyboard): there is no down state to raise the keyboard from. What a tap on it can prove is that the
-    // focus leaves the terminal for a field that asks for a keyboard: this fake lowers the keyboard on any focus move that
-    // does not land on a textarea without `inputmode="none"` (phone-key-bar.ts), so the keyboard is up after the move only
-    // because the Type field is such a textarea. (`getAttribute`, since `inputMode` is not on `HTMLElement | SVGElement`.)
+    // The Type field lives in the Input card above the keys row (#2778), opened by "Type in a field". Opening the card
+    // and tapping the field proves focus leaves the terminal for a field that asks for a keyboard: this fake lowers the
+    // keyboard on any focus move that does not land on a textarea without `inputmode="none"` (phone-key-bar.ts), so the
+    // keyboard stays up only because the Type field is such a textarea. (`getAttribute`, since `inputMode` is not on
+    // `HTMLElement | SVGElement`.)
+    await key(page, "Type in a field").tap();
     const field = page.getByLabel("Type into the terminal");
     await field.tap();
     await expect(field).toBeFocused();

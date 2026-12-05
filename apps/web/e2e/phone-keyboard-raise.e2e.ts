@@ -1,11 +1,14 @@
 import type { Page } from "@playwright/test";
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
 
 // A phone raises its soft keyboard only for a focus made inside the tap itself: a focus a frame later, or one that
 // lands after the tap's task has ended, leaves the keyboard down. So each check reads the focus in the same task as the
-// tap's click, after the app's own handlers have run, not after Playwright's next round trip.
+// tap's click, after the app's own handlers have run, not after Playwright's next round trip. The keys ride the keyboard
+// up and down (useRideMotion), so a key is tapped only once that ride has landed: a tap mid-ride lands where the key
+// was, on the terminal under it, which takes the focus with no keyboard (#3058).
 test.use({ serviceWorkers: "block", ...PHONE });
 
 interface Focus {
@@ -62,7 +65,7 @@ for (const buttonsTakeFocus of [true, false]) {
   test(`${engine}: a tap on the terminal, then the keyboard button, raises the keyboard in that tap`, async ({
     page,
   }) => {
-    const shell = startShell("host", "kbdtap");
+    const shell = startIdleShell("host", "kbdtap");
     try {
       await fakeSoftKeyboard(page);
       await recordFocusAfterTaps(page, { buttonsTakeFocus });
@@ -76,10 +79,12 @@ for (const buttonsTakeFocus of [true, false]) {
       await key(page, "Show keyboard").tap();
       expect(await lastFocus(page)).toEqual(RAISED);
       await expect(keysBar(page)).toBeVisible();
+      await atRest(page);
 
       // Put down and asked for again: the second ask raises it the same way.
       await key(page, "Hide keyboard").tap();
       await expect(key(page, "Show keyboard")).toBeVisible();
+      await atRest(page);
       await key(page, "Show keyboard").tap();
       expect(await lastFocus(page)).toEqual(RAISED);
     } finally {
@@ -91,13 +96,14 @@ for (const buttonsTakeFocus of [true, false]) {
 test("closing Switch session gives the terminal the focus inside the closing tap, so the keyboard stays up", async ({
   page,
 }) => {
-  const shell = startShell("host", "kbdmenu");
+  const shell = startIdleShell("host", "kbdmenu");
   try {
     await fakeSoftKeyboard(page);
     await recordFocusAfterTaps(page, { buttonsTakeFocus: true });
     await openTerminal(page, /kbdmenu/);
     await key(page, "Show keyboard").tap();
     await expect(keysBar(page)).toBeVisible();
+    await atRest(page);
 
     await key(page, "Switch session").tap();
     const current = page.getByRole("menu").locator('[role="menuitem"][aria-current="true"]');
@@ -110,26 +116,27 @@ test("closing Switch session gives the terminal the focus inside the closing tap
   }
 });
 
-test("the keyboard stays down under the keys and their Type field until the keyboard button is tapped, which raises it focused", async ({
+test("the keyboard stays down under the keys row until the keyboard button is tapped, which raises it focused", async ({
   page,
 }) => {
-  const shell = startShell("host", "kbdfresh");
+  const shell = startIdleShell("host", "kbdfresh");
   try {
     await fakeSoftKeyboard(page);
     await recordFocusAfterTaps(page, { buttonsTakeFocus: true });
     await openTerminal(page, /kbdfresh/);
     const field = page.getByLabel("Type into the terminal");
-    // The panel is there with the keyboard down (#2499), its field unfocused.
+    // The row is there with the keyboard down (#2499), the input card closed until its toggle asks for it (#2778).
     await expect(keysBar(page)).toBeVisible();
-    await expect(field).toBeVisible();
-    await expect(field).not.toBeFocused();
+    await expect(key(page, "Type in a field")).toHaveAttribute("aria-pressed", "false");
+    await expect(field).toHaveCount(0);
     await expect(key(page, "Hide keyboard")).toHaveCount(0);
     await expect(page.locator("[data-terminal] textarea")).not.toBeFocused();
 
     await key(page, "Show keyboard").tap();
     expect(await lastFocus(page)).toEqual(RAISED);
     await expect(keysBar(page)).toBeVisible();
-    await expect(field).toBeVisible();
+    await expect(key(page, "Hide keyboard")).toBeVisible();
+    await expect(field).toHaveCount(0);
   } finally {
     endAgent("host", shell);
   }
@@ -138,13 +145,14 @@ test("the keyboard stays down under the keys and their Type field until the keyb
 test("a session picked from Switch session opens with the keyboard down: only the keyboard button raises it", async ({
   page,
 }) => {
-  const first = startShell("host", "kbdone");
-  const second = startShell("host", "kbdtwo");
+  const first = startIdleShell("host", "kbdone");
+  const second = startIdleShell("host", "kbdtwo");
   try {
     await fakeSoftKeyboard(page);
     await openTerminal(page, /kbdone/);
     await key(page, "Show keyboard").tap();
     await expect(keysBar(page)).toBeVisible();
+    await atRest(page);
 
     await key(page, "Switch session").tap();
     await page

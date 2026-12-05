@@ -1,6 +1,6 @@
 // herdr-app's tab strip (herdrdev/herdr-app 4ed0efd3, defaults/mods/tabs/main.js), the #466 round-3 items 5, 7, 8 and 9.
 import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startAgent } from "./agents.ts";
+import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { openFour, selectedIndex, strip, tabOf, tabs } from "./tab-strip.ts";
@@ -12,15 +12,14 @@ test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 const newTab = (page: Page) => page.getByRole("button", { name: "New tab", exact: true });
 
 test("5: + sits outside the scrolling tabs, so with 22 tabs it stays in view and the tabs scroll", async ({ page }) => {
-  test.setTimeout(240_000);
+  // Seed the space on the core, then wait for adoption to show it before adding the tab whose scroll we check.
+  const seeded = 21;
+  Array.from({ length: seeded }, (_, index) => startShell("host", `strip-shell-${index + 1}`));
   await page.goto("/");
+  await tabs(page)
+    .nth(seeded - 1)
+    .waitFor();
   await openNewTerminal(page);
-  const missing = 22 - (await tabs(page).count());
-  // One at a time: openNewTerminal waits for each new tab to take focus before the next.
-  await Array.from({ length: missing }).reduce<Promise<unknown>>(
-    (previous) => previous.then(() => openNewTerminal(page)),
-    Promise.resolve(),
-  );
   await expect(tabs(page)).toHaveCount(22);
 
   const plus = newTab(page);
@@ -58,7 +57,7 @@ test("5: + sits outside the scrolling tabs, so with 22 tabs it stays in view and
   });
 });
 
-test("7: + opens the new menu (a terminal, the agents hc can start, a new space); Ctrl+Shift+T stays a new tab", async ({
+test("7: + opens the new menu (a terminal, the agents hc can start under it, a file); Ctrl+Shift+T stays a new tab", async ({
   page,
 }) => {
   await page.goto("/");
@@ -66,20 +65,17 @@ test("7: + opens the new menu (a terminal, the agents hc can start, a new space)
   const before = await tabs(page).count();
 
   await newTab(page).click();
-  const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: /^Terminal/ })).toBeVisible();
-  await expect(menu.getByText("Start an agent")).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "New space" })).toBeVisible();
+  const terminal = page.getByRole("menu").getByRole("menuitem", { name: /^Terminal/ });
+  await terminal.hover();
+  const agents = page.getByRole("menu").filter({ hasText: "Start an agent" });
+  await expect(agents).toBeVisible();
   // The agents come from hc's templates; this host's list has loaded once Checking is gone.
-  await expect(menu.getByText("Checking installed agents…")).toHaveCount(0);
+  await expect(agents.getByText("Checking installed agents…")).toHaveCount(0);
   await expect(tabs(page)).toHaveCount(before);
 
-  await menu.getByRole("menuitem", { name: /^Terminal/ }).click();
+  await terminal.click();
   await expect(tabs(page)).toHaveCount(before + 1);
-
-  await newTab(page).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "New space" }).click();
-  await expect(tabs(page)).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByRole("menu")).toHaveCount(0);
 });
 
 test("8: the wheel over the strip wraps at the ends, as tab.next and tab.prev", async ({ page }) => {

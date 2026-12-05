@@ -20,12 +20,46 @@ export interface DesktopPairedDevice {
   readonly name: string;
   readonly id: string;
   readonly pairedAt: string;
+  /** The browser it runs in ("Safari", "Chrome"); absent from a host that does not report it. */
+  readonly client?: string;
+  /** The web origin it opened Doriterm from ("app.doriterm.com"). */
+  readonly origin?: string;
+  /** Whether it holds a live session to this computer now. */
+  readonly online?: boolean;
+  /** "control" types into lanes; "read" only watches. */
+  readonly access?: "control" | "read";
 }
+
+/** A paired device the shell relayed, checked here because the page reads the bridge as an untrusted boundary. */
+export function pairedDeviceOf(value: unknown): DesktopPairedDevice | undefined {
+  const name = text(value, "name");
+  const id = text(value, "id");
+  const pairedAt = text(value, "pairedAt");
+  if (name === undefined || id === undefined || pairedAt === undefined) return undefined;
+  const client = text(value, "client") || undefined;
+  const origin = text(value, "origin") || undefined;
+  const online: unknown = typeof value === "object" && value !== null ? Reflect.get(value, "online") : undefined;
+  const access = text(value, "access");
+  return {
+    name,
+    id,
+    pairedAt,
+    ...(client === undefined ? {} : { client }),
+    ...(origin === undefined ? {} : { origin }),
+    ...(typeof online === "boolean" ? { online } : {}),
+    ...(access === "control" || access === "read" ? { access } : {}),
+  };
+}
+
+/** `open` replaces a pending offer, `open-agent` opens one whose device waits for approval, `state` reads it. */
+export type PairOfferRequest = "open" | "open-agent" | "state";
 
 /** What the shell's `pairOffer` answers; `unavailable` says why this app cannot ask its host at all. */
 export type DesktopPairAnswer =
   | { readonly state: "pending"; readonly offer: DesktopPairOffer }
   | { readonly state: "paired"; readonly device: DesktopPairedDevice | null }
+  /** An agent redeemed an agent offer and waits for an owner's approval (#2939); no device is stored yet. */
+  | { readonly state: "approval" }
   | { readonly state: "expired" }
   | { readonly state: "none" }
   | { readonly state: "unavailable"; readonly reason: string };
@@ -56,18 +90,14 @@ function offerOf(value: unknown): DesktopPairOffer | undefined {
 }
 
 function deviceOf(value: unknown): DesktopPairedDevice | null | undefined {
-  if (value === null) return null;
-  const name = text(value, "name");
-  const id = text(value, "id");
-  const pairedAt = text(value, "pairedAt");
-  return name === undefined || id === undefined || pairedAt === undefined ? undefined : { name, id, pairedAt };
+  return value === null ? null : pairedDeviceOf(value);
 }
 
 /** The answer the shell relayed, checked here because the page reads the bridge as an untrusted boundary. */
 export function pairAnswer(value: unknown): DesktopPairAnswer | undefined {
   const state = text(value, "state");
   if (state === undefined || typeof value !== "object" || value === null) return undefined;
-  if (state === "none" || state === "expired") return { state };
+  if (state === "none" || state === "expired" || state === "approval") return { state };
   if (state === "unavailable") {
     const reason = text(value, "reason");
     return reason === undefined ? undefined : { state, reason };
@@ -87,7 +117,7 @@ export function pairAnswer(value: unknown): DesktopPairAnswer | undefined {
  */
 export function desktopPairOffer(
   scope: object = globalThis,
-): ((request: "open" | "state") => Promise<DesktopPairAnswer>) | null {
+): ((request: PairOfferRequest) => Promise<DesktopPairAnswer>) | null {
   const pair = bridgeMethod("pairOffer", scope);
   if (pair === null) return null;
   return async (request) => {

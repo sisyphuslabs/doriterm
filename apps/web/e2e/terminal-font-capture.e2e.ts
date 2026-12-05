@@ -1,7 +1,11 @@
 import { join } from "node:path";
-import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
+import { expect, test } from "./fixtures.ts";
+import { endOwnTerminals } from "./own-terminals.ts";
+import { showAges } from "./sidebar-measure.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+endOwnTerminals();
 // Each case goes through Settings, types a printf and takes a DPR 2 full-page screenshot: no single step hangs, but on a
 // loaded runner the whole case passes 60 s. A real hang still fails, at three times that.
 test.slow();
@@ -20,9 +24,14 @@ for (const colorScheme of ["light", "dark"] as const) {
   for (const width of [1440, 390]) {
     test(`configured Nerd Font at 16 points, ${colorScheme} ${width}`, async ({ page }, testInfo) => {
       await page.emulateMedia({ colorScheme });
+      // The phone list finds the row by its age, which a row younger than a minute does not draw (#2864).
+      await showAges(page);
+      // An idle agent, so the phone's Agents list lists it, unlike a New tab shell (#3408).
+      const name = `font-${colorScheme}-${width}`;
+      const address = startIdleShell("host", name);
       await page.goto("/");
-      const opened = await openNewTerminal(page);
-      const address = (await opened.getAttribute("data-terminal")) ?? "";
+      await agentRow(page, name, false).click({ timeout: 20_000 });
+      await expect(page.locator(`[data-terminal="${address}"]`)).toContainText("$", { timeout: 15_000 });
       await page.getByRole("link", { name: "Settings" }).first().click();
       await page
         .getByRole("tab", { name: "Terminal", exact: true })
@@ -41,11 +50,13 @@ for (const colorScheme of ["light", "dark"] as const) {
       if (width === 390) {
         // Only the phone shell renders this container (phone-shell.tsx, ScrollArea slot="agents-list" -> data-slot), so the
         // wide sidebar's identical AgentRows can never satisfy the count (#527: they did, before the phone had mounted).
-        const agents = page.locator("[data-slot='agents-list'] button:has([data-floor='name']):has(time)");
-        // Wait for the narrow layout's own switch: the query apps/web/src/workspace/use-narrow.ts:3 reads, which commits the
+        const agents = page.locator(
+          "[data-slot='agents-list'] button:has(:is([data-floor='name'], [data-card-name])):has(time)",
+        );
+        // Wait for the compact tier's own switch: the width apps/web/src/layout/width-tier.ts reads, which commits the
         // phone tree a frame or more after setViewportSize resolves (and after Close settings' history.back() lands). The old
         // isVisible() read the screen before that commit, skipped the click and left the phone on the terminal (#527).
-        await page.waitForFunction(() => matchMedia("(max-width: 767.98px)").matches);
+        await page.waitForFunction(() => window.innerWidth < 600);
         await expect(agents, "the phone lists the one terminal this test opened").toHaveCount(1, { timeout: 30_000 });
         await agents.click();
       }

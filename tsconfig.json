@@ -5,6 +5,7 @@
     { "path": "packages/crypto" },
     { "path": "packages/mesh" },
     { "path": "packages/policy" },
+    { "path": "packages/vault" },
     { "path": "packages/client" },
     { "path": "packages/relay-client" },
     { "path": "apps/host" },
@@ -20,6 +21,7 @@
     { "path": "tests/relay" },
     { "path": "qa/live" },
     { "path": "tests/relay-fetch" },
-    { "path": "tests/ci" }
+    { "path": "tests/ci" },
+    { "path": ".github/e2b" }
   ]
 }

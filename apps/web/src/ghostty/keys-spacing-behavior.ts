@@ -34,6 +34,16 @@ export const SPACING_KEYS: readonly KeyDef[] = [
 
 export const BEHAVIOR_KEYS: readonly KeyDef[] = [
   {
+    key: "mouse-scroll-multiplier",
+    label: "Scroll sensitivity",
+    group: "behavior",
+    kind: { type: "number", min: 0.25, max: 5, step: 0.25 },
+    repeatable: false,
+    defaults: ["1"],
+    description: "How far the mouse wheel or trackpad moves through terminal history. 1 keeps the usual speed.",
+    support: LIVE,
+  },
+  {
     key: "scrollback-limit",
     group: "behavior",
     kind: { type: "integer", min: 0, max: 4_000_000_000 },

@@ -2,7 +2,16 @@ import type { JsonObject } from "@doriface/protocol";
 import { docSpaces, panesOf, tabsOf, terminalBlock } from "@doriface/protocol/layout";
 import { describe, expect, test } from "bun:test";
 import { NO_VIEW } from "../layout/view.ts";
-import { apartWrite, newTabWrite, splitWrite, terminalRow, transientSplitWrite, viewInstead } from "./pane-writes.ts";
+import type { LayoutTab } from "./layout-model.ts";
+import {
+  apartWrite,
+  newTabWrite,
+  splitWrite,
+  stillInView,
+  terminalRow,
+  transientSplitWrite,
+  viewInstead,
+} from "./pane-writes.ts";
 
 /** A layout document of one space whose tabs are rows of terminal panes (local addresses). */
 const docOf = (tabs: readonly (readonly string[])[]): JsonObject => ({
@@ -54,32 +63,32 @@ describe("every write that adds a pane checks the document first (#2146)", () =>
   test("a new tab writes the tab it keeps beside it, unless the document already shows that tab's terminal", () => {
     const tab = { id: "tb-new", name: "", root: rowOf("tb-new", "p-new", "t2").root };
     const kept = { terminal: "t1", tab: rowOf("tb-kept", "p-kept", "t1"), follows: true };
-    expect(shown(newTabWrite(null, "t2", tab, space, undefined, kept).doc)).toEqual([["t1"], ["t2"]]);
-    const adopted = newTabWrite(docOf([["t1"]]), "t2", tab, space, undefined, kept);
+    expect(shown(newTabWrite(null, "t2", tab, space, kept).doc)).toEqual([["t1"], ["t2"]]);
+    const adopted = newTabWrite(docOf([["t1"]]), "t2", tab, space, kept);
     expect(shown(adopted.doc)).toEqual([["t1"], ["t2"]]);
     expect(adopted.instead).toBeNull();
     // The new tab's own terminal already shown: nothing is written, and the view goes where it is.
-    const both = newTabWrite(docOf([["t1"], ["t2"]]), "t2", tab, space, undefined, kept);
+    const both = newTabWrite(docOf([["t1"], ["t2"]]), "t2", tab, space, kept);
     expect(both).toEqual({ doc: null, instead: { tab: "tb1", pane: "p1-0" } });
   });
 
-  test("a new tab whose kept tab was adopted while it waited goes right after the adopting tab, in its space (#2231)", () => {
+  test("a new tab whose kept tab was adopted while it waited appends to the adopting space (#2231, #3424)", () => {
     const tab = { id: "tb-new", name: "", root: rowOf("tb-new", "p-new", "t2").root };
     const kept = { terminal: "t1", tab: rowOf("tb-kept", "p-kept", "t1"), follows: true };
     // t1, the terminal the transient tab showed, was adopted into tb0 of space spc while this write waited.
-    const written = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, space, undefined, kept).doc;
-    expect(spacesOf(written)).toEqual([["spc", ["tb0", "tb-new", "tb1"]]]);
+    const written = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, space, kept).doc;
+    expect(spacesOf(written)).toEqual([["spc", ["tb0", "tb1", "tb-new"]]]);
   });
 
   test("a new tab asked for in a new space or in a named space goes there, even when its kept tab was adopted (#2231)", () => {
     const tab = { id: "tb-new", name: "", root: rowOf("tb-new", "p-new", "t2").root };
     const kept = { terminal: "t1", tab: rowOf("tb-kept", "p-kept", "t1"), follows: false };
-    const fresh = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, space, undefined, kept).doc;
+    const fresh = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, space, kept).doc;
     expect(spacesOf(fresh)).toEqual([
       ["spc", ["tb0", "tb1"]],
       ["spc-new", ["tb-new"]],
     ]);
-    const named = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, { id: "spc", folder: "" }, undefined, kept).doc;
+    const named = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, { id: "spc", folder: "" }, kept).doc;
     expect(spacesOf(named)).toEqual([["spc", ["tb0", "tb1", "tb-new"]]]);
   });
 
@@ -131,6 +140,37 @@ describe("viewInstead (#2146)", () => {
     const view = { ...NO_VIEW, active: "tab-c", focused: { "tab-a": "p-new" } };
     expect(viewInstead(view, asked, at, "p-a")).toEqual({ ...view, focused: { "tab-a": "p-a" } });
     expect(viewInstead(view, asked, at, null)).toBe(view);
+  });
+});
+
+/** A tab showing `addresses`, one pane each. */
+const tab = (key: string, addresses: readonly string[], transient = false): LayoutTab => ({
+  key,
+  id: key,
+  space: "spc",
+  spaceKey: "spc",
+  machine: null,
+  name: "",
+  root: terminalRow(key, "p", addresses[0] ?? ""),
+  pinned: false,
+  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null, props: null })),
+  readOnly: null,
+  transient,
+});
+
+describe("stillInView (#2891)", () => {
+  test("the tab a split was asked from is still in view while it is the one selected", () => {
+    expect(stillInView(tab("tb1", ["t1"]), tab("tb1", ["t1"]))).toBe(true);
+  });
+
+  test("a tab of no document saved meanwhile is still the one in view: its document tab shows the same terminal", () => {
+    expect(stillInView(tab("transient", ["t1"], true), tab("tb1", ["t1"]))).toBe(true);
+  });
+
+  test("another tab picked meanwhile is not, saved or not (#1539)", () => {
+    expect(stillInView(tab("transient", ["t1"], true), tab("tb2", ["t2"]))).toBe(false);
+    expect(stillInView(tab("tb1", ["t1"]), tab("tb2", ["t1"]))).toBe(false);
+    expect(stillInView(tab("tb1", ["t1"]), null)).toBe(false);
   });
 });
 

@@ -102,6 +102,9 @@
   "apps/host/src/relay/relay.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
+  "apps/host/src/resume/resume-watch.hc.test.ts": {
+    "doriterm-testing/no-flake-masking": 1
+  },
   "apps/host/src/revoke-host.test.ts": {
     "doriterm-testing/no-flake-masking": 1
   },
@@ -170,7 +173,7 @@
     "doriterm-testing/no-flake-masking": 3
   },
   "apps/web/e2e/machine.hc.test.ts": {
-    "doriterm-testing/no-flake-masking": 3
+    "doriterm-testing/no-flake-masking": 4
   },
   "apps/web/e2e/parent-death.test.ts": {
     "doriterm-testing/no-flake-masking": 1

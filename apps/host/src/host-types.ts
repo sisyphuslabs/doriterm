@@ -34,7 +34,7 @@ export interface HostOptions {
   readonly rekeyInterval?: number | undefined;
   /** For tests: the direct-path idle close (default 90 s). */
   readonly directIdleMs?: number | undefined;
-  /** For tests: how long a detached hc session waits for its client's resume (default RESUME_GRACE_MS, 120 s). */
+  /** For tests: how long a detached hc session waits for its client's resume (default RESUME_GRACE_MS, 10 minutes). */
   readonly resumeGraceMs?: number | undefined;
   /**
    * For tests: how long the hello of an `hc connect` the host's own writers start (the end sweeper, the OS write, the
@@ -47,6 +47,11 @@ export interface HostOptions {
   readonly pairingSlots?: PairingSlotRegistrar | undefined;
   /** Keeps an authenticated uplink to this relay and answers E2EE sessions through it; needs `stateDir`. */
   readonly relay?: { readonly url: string; readonly createSocket?: CreateSocket | undefined } | undefined;
+  /**
+   * `--local-only`: with no `relay`, this computer alone reaches the host. Every pairing or mesh offer and every mesh
+   * join is refused, so nothing hands out or dials a relay.
+   */
+  readonly localOnly?: boolean | undefined;
   /** The mesh status `mesh status` asks for; undefined while this host is in no mesh. Defaults to mesh.json's. */
   readonly meshStatus?: (() => MeshStatus | undefined) | undefined;
   /** For tests: the program mesh lines' `via` names; defaults to this executable or a launcher of this entry point. */
@@ -65,6 +70,11 @@ export interface HostOptions {
    * an older host wrote are updated at start. Unset (tests), the host leaves agent skills alone.
    */
   readonly skill?: AgentSkill | undefined;
+  /**
+   * Program resume (OSC 7577, docs/program-resume.md): terminals clients start get a token, and programs that report
+   * come back after a core restart or a reboot. Needs `stateDir`; never on Windows or as root. On unless false.
+   */
+  readonly resume?: boolean | undefined;
 }
 
 export interface E2eeEndpoint {

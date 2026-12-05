@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseMeshStatus } from "./mesh-status-parse.ts";
+import { parseMeshStatus, parseSoloJoins } from "./mesh-status-parse.ts";
 import { parseMeshOfferDoc } from "./mesh-status.ts";
 
 test("a browser invite request preserves the requirement to ask", () => {
@@ -155,6 +155,20 @@ describe("parseMeshStatus", () => {
     expect(parseMeshStatus({ ...listed, members: [{ ...self, line: "connected" }, member] })).toBeUndefined();
   });
 
+  test("reads what a member joined as; a kind a newer host adds reads as none, a kind that is no string refuses (#2939)", () => {
+    expect(parseMeshStatus(memberAt(1, { kind: "client" }))?.members[1]?.kind).toBe("client");
+    expect(parseMeshStatus(memberAt(1, { kind: "machine" }))?.members[1]?.kind).toBe("machine");
+    const added = parseMeshStatus(memberAt(1, { kind: "robot" }))?.members[1];
+    expect(added === undefined ? "refused" : "kind" in added).toBe(false);
+    expect(parseMeshStatus(memberAt(1, { kind: 7 }))).toBeUndefined();
+    const { kind: _kind, ...older } = status.members[1] ?? {};
+    const kindless = parseMeshStatus({
+      ...status,
+      members: status.members.map((entry, at) => (at === 1 ? older : entry)),
+    });
+    expect(kindless?.members[1] === undefined ? "refused" : "kind" in kindless.members[1]).toBe(false);
+  });
+
   test.each(["name", "localName", "fingerprint"])("refuses a member within the cap without its %s", (key) => {
     expect(parseMeshStatus(memberAt(1, { [key]: null }))).toBeUndefined();
   });
@@ -258,4 +272,36 @@ describe("parseMeshStatus", () => {
     expect(read).toBeDefined();
     expect(JSON.stringify(read)).not.toContain(key);
   });
+});
+
+test("the host's relay uplink is read when present, a newer state as unknown, and a broken one refuses the document (#2378)", () => {
+  const uplink = { state: "reconnecting", since: "2026-11-30T09:00:00.000Z", reason: "4408: idle" } as const;
+  expect(parseMeshStatus(status)?.uplink).toBeUndefined();
+  expect(parseMeshStatus({ ...status, uplink })?.uplink).toEqual(uplink);
+  expect(parseMeshStatus({ ...status, uplink: { ...uplink, state: "paused" } })?.uplink?.state).toBe("unknown");
+  expect(parseMeshStatus({ ...status, uplink: { ...uplink, since: 5 } })).toBeUndefined();
+});
+
+test("the record set's head is read when present, with the uplink beside it, and a broken one refuses the document (#3271)", () => {
+  const records = { count: 7, digest: "A".repeat(43) };
+  const uplink = { state: "up", since: "2026-11-30T09:00:00.000Z", reason: null } as const;
+  expect(parseMeshStatus(status)?.records).toBeUndefined();
+  expect(parseMeshStatus({ ...status, records, uplink })).toMatchObject({ records, uplink });
+  expect(parseMeshStatus({ ...status, records: { ...records, digest: "short" } })).toBeUndefined();
+  expect(parseMeshStatus({ ...status, records: { ...records, count: -1 } })).toBeUndefined();
+});
+
+test("a solo host's joins document is read forward compatibly, and refused in another version (#2939)", () => {
+  const fixtureJoin = status.pending[0];
+  if (fixtureJoin === undefined) throw new Error("the status fixture has a pending join");
+  const join = { ...fixtureJoin, kind: "agent" as const, code: "123 456", joinerConfirmed: true };
+  const doc = {
+    v: 1,
+    self: status.self,
+    pending: [join, { ...join, nonce: "bmV3ZXIta2luZA", kind: "robot" }],
+    extra: 1,
+  };
+  expect(parseSoloJoins(doc)).toEqual({ v: 1, self: status.self, pending: [join] });
+  expect(parseSoloJoins({ ...doc, v: 2 })).toBeUndefined();
+  expect(parseSoloJoins(null)).toBeUndefined();
 });

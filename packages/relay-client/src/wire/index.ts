@@ -31,6 +31,7 @@ export {
   encodeCredit,
   encodeData,
   encodeOpen,
+  encodeRestoreOpen,
   encodePassRequest,
   MUX_HEADER_BYTES,
   MuxError,

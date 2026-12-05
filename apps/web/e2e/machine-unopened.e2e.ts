@@ -1,6 +1,6 @@
 // Opening a session whose machine dropped before the page heard: the attach fails, and the pane says why in plain
 // words with Try again, instead of hc's error text.
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell, startShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { MACHINE_NAME } from "./machine.ts";
@@ -36,7 +36,7 @@ test("a session on a machine that just dropped shows the didn't-open screen, and
   await expect(page.locator(`[data-terminal="${MACHINE_NAME}/${anchor}"]`)).toHaveAttribute("data-ready", "true", {
     timeout: 20_000,
   });
-  remote = startShell("machine", "fin");
+  remote = startIdleShell("machine", "fin");
   await expect(agentRow(page, "fin", true)).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(`[data-terminal="${MACHINE_NAME}/${remote}"]`)).toHaveCount(0);
   // The page keeps its last machine.list (connected), so the pane tries to attach instead of showing the machine offline.
@@ -52,11 +52,17 @@ test("a session on a machine that just dropped shows the didn't-open screen, and
 
   reconnect();
   release();
+  // Let the reattach and input run before the core saves the tab that takes over this loose one.
+  const saveLayout = socket.hold("doc.set");
   await expect.poll(() => hcOn("host", ["machine", "ls"]), { timeout: 25_000 }).not.toContain("unreachable");
+  const looseTab = page.locator('[data-tab-id^="loose:"]');
+  await expect(looseTab).toBeVisible({ timeout: 15_000 });
   await pane.getByRole("button", { name: "Try again" }).click();
   const terminal = pane.locator(`[data-terminal="${MACHINE_NAME}/${remote}"]`);
   await expect(terminal).toContainText("$", { timeout: 15_000 });
   await terminal.click();
   await page.keyboard.type("echo again-$((40+2))\r");
+  saveLayout();
+  await expect(looseTab).toHaveCount(0, { timeout: 15_000 });
   await expect(terminal).toContainText("again-42", { timeout: 15_000 });
 });

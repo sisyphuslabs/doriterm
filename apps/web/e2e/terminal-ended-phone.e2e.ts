@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { removeTerminal, stateOn } from "./ended-terminal.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
@@ -22,7 +22,7 @@ test("on a phone, a session that ended while its machine was offline shows as en
   page,
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
-  const local = startShell("machine", "ended-phone");
+  const local = startIdleShell("machine", "ended-phone");
   try {
     // The keys bar shows on a touch phone only while the soft keyboard is up.
     await fakeSoftKeyboard(page);
@@ -41,9 +41,10 @@ test("on a phone, a session that ended while its machine was offline shows as en
     await key(page, "Show keyboard").click();
     await expect(keys).toBeVisible();
 
-    // The line to the machine drops and the view unmounts; the program ends meanwhile, then the machine is back.
+    // The line to the machine drops: the view keeps its screen (#2033) and its keys bar goes, with nothing to type into
+    // while the machine is offline; the program ends meanwhile, then the machine is back.
     switchTo("drop");
-    await expect(terminal).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    await expect(keys).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
     hcOn("machine", ["kill", local]);
     await expect.poll(() => stateOn("machine", local), { timeout: 15_000 }).toBe("finished");
     reconnect();

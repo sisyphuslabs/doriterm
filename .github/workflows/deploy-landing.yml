@@ -3,7 +3,7 @@ name: Deploy landing
 # Serves apps/landing (doriterm.com) with Workers static assets (apps/landing/wrangler.jsonc). A push on dev that touches
 # the landing build deploys staging (https://staging.doriterm.com) and probes it (.github/scripts/probe-landing.ts). A
 # pull request from this repository labelled deploy-staging deploys its head to staging only. Production
-# (https://doriterm.com) runs only from a manual run on dev, after staging passes, and refuses while
+# (https://terminal.dori.bot; doriterm.com and www.doriterm.com 301 there) runs only from a manual run on dev, after staging passes, and refuses while
 # https://app.doriterm.com, where every "Open the app" button points, does not answer. The secrets CLOUDFLARE_API_TOKEN
 # and CLOUDFLARE_ACCOUNT_ID are the account deploy-web.yml uses; that account must hold the doriterm.com zone.
 on:
@@ -18,7 +18,8 @@ on:
       - .github/workflows/deploy-landing.yml
   # The deploy-staging label is shared with deploy-web.yml: the path filter keeps a web-only PR off staging.doriterm.com.
   pull_request:
-    types: [labeled, synchronize]
+    # A labelled draft deploys nothing; ready_for_review deploys it once it leaves draft.
+    types: [labeled, synchronize, ready_for_review]
     paths:
       - apps/landing/**
       - packages/ui/**
@@ -36,9 +37,12 @@ on:
 permissions:
   contents: read
 
+# Every run deploys the one staging site, so all take turns; queue: max keeps each waiting run, where the default
+# single slot let a labelled pull request or a newer push replace a dev deploy still waiting (#2361, #868).
 concurrency:
   group: deploy-landing
   cancel-in-progress: false
+  queue: max
 
 env:
   BUN_VERSION: 1.4.4
@@ -54,7 +58,8 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
       (github.event_name == 'pull_request' &&
       contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -106,7 +111,7 @@ jobs:
           name: landing-dist
           path: apps/landing/dist
       - name: Production deploys to production only
-        run: bun .github/scripts/deploy-target.ts apps/landing/wrangler.jsonc "" doriterm-landing doriterm.com www.doriterm.com
+        run: bun .github/scripts/deploy-target.ts apps/landing/wrangler.jsonc "" doriterm-landing terminal.dori.bot doriterm.com www.doriterm.com
       - name: Deploy production
         working-directory: apps/landing
         env:
@@ -114,4 +119,11 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: bunx "$WRANGLER" deploy --env ""
       - name: Probe production
-        run: bun .github/scripts/probe-landing.ts https://doriterm.com
+        run: bun .github/scripts/probe-landing.ts https://terminal.dori.bot
+      - name: The old hosts redirect to terminal.dori.bot
+        run: |
+          for host in doriterm.com www.doriterm.com; do
+            answer=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code} %{redirect_url}' "https://$host/")
+            echo "$host: $answer"
+            test "$answer" = "301 https://terminal.dori.bot/"
+          done

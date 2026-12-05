@@ -23,6 +23,12 @@ function oneTab(name: string): string {
   return terminal;
 }
 
+function renamedInHc(address: string): unknown {
+  const got: unknown = JSON.parse(hcOn("host", ["get", address, "--json"]));
+  const labels = typeof got === "object" && got !== null ? Reflect.get(got, "labels") : undefined;
+  return typeof labels === "object" && labels !== null ? Reflect.get(labels, "herdr.name") : undefined;
+}
+
 /** doriface's own rename chord (#702), the one besides F2 that each platform binds to tab.rename. */
 const renameChord = (platform: "mac" | "other"): string =>
   chordOf(triggersFor(platform, "tab.rename").find((trigger) => trigger !== "f2") ?? "");
@@ -31,6 +37,17 @@ const PLATFORMS = [
   { platform: "MacIntel", chord: renameChord("mac") },
   { platform: "Linux x86_64", chord: renameChord("other") },
 ] as const;
+
+test("a rename another client makes on a one-pane tab's terminal names that tab here, over its saved name", async ({
+  page,
+}) => {
+  const terminal = oneTab("named-here");
+  await page.goto("/");
+  await expect(tabBar(page)).toHaveText([/named-here/], { timeout: 20_000 });
+  // herdr-app, hc or a phone writes a rename as the terminal's herdr.name label; the layout keeps the old tab name.
+  hcOn("host", ["label", terminal, "herdr.name=named-elsewhere"]);
+  await expect(tabBar(page)).toHaveText([/named-elsewhere/], { timeout: 20_000 });
+});
 
 for (const { platform, chord } of PLATFORMS) {
   test(`${chord} on ${platform} opens the tab's rename question from its terminal, and the page stays`, async ({
@@ -56,5 +73,7 @@ for (const { platform, chord } of PLATFORMS) {
     await page.keyboard.press("Enter");
     await expect(question).toHaveCount(0);
     await expect(tabBar(page)).toHaveText([new RegExp(`${name}-renamed`)]);
+    // A tab of one terminal is renamed where every client reads a rename: the terminal's herdr.name label.
+    await expect.poll(() => renamedInHc(terminal)).toBe(`${name}-renamed`);
   });
 }

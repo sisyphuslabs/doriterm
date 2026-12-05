@@ -90,8 +90,12 @@ export function terminalCss(config: TerminalConfig): string {
   const cursorBase = cursor === "" ? "var(--doriface-theme-cursor)" : cellColor(cursor, "var(--doriface-theme-cursor)");
   vars["--term-cursor"] =
     opacity >= 1 ? cursorBase : `color-mix(in srgb, ${cursorBase} ${opacity * 100}%, transparent)`;
+  // A configured selection replaces the theme's; a background alone keeps the text's own colour, as in Ghostty.
   const selection = single(config, "selection-background");
+  const selectionText = single(config, "selection-foreground");
   if (selection !== "") vars["--term-selection-bg"] = cellColor(selection, "");
+  if (selectionText !== "") vars["--term-selection-fg"] = cellColor(selectionText, "");
+  else if (selection !== "") vars["--term-selection-fg"] = "var(--term-fg)";
   const bgOpacity = Number(single(config, "background-opacity"));
   if (bgOpacity < 1) vars["background-color"] = `color-mix(in srgb, var(--term-bg) ${bgOpacity * 100}%, transparent)`;
   const [left = 2, right = left] = parsePadding(single(config, "window-padding-x")) ?? [];
@@ -174,10 +178,14 @@ function selectionRules(config: TerminalConfig): string[] {
     }).replace(/\n$/, " }\n"),
     // Inside rows the selected cells are painted whole by use-selection-cells.ts, as Ghostty does; the browser's
     // highlight would follow each glyph's box instead (#410). A cell with a background of its own is drawn over that
-    // layer, so it keeps the browser's highlight.
-    block(`${T} .term-row ::selection`, { "background-color": "transparent" }),
-    block(`${T} .term-row [style*="--term-cell-bg"]::selection, ${T} .term-row [style*="--term-cell-bg"] ::selection`, {
-      "background-color": "var(--term-selection-bg)",
-    }),
+    // layer, so it keeps the browser's highlight. The text takes the selection's foreground, from the document's
+    // selection while a drag makes it and from the held range's highlight once the press has ended.
+    // One rule per pseudo-element: an engine without ::highlight drops a whole selector list that names it.
+    ...["::selection", "::highlight(term-selection)"].flatMap((pseudo) => [
+      block(`${T} .term-row ${pseudo}`, { "background-color": "transparent", color: "var(--term-selection-fg)" }),
+      block(`${T} .term-row [style*="--term-cell-bg"]${pseudo}, ${T} .term-row [style*="--term-cell-bg"] ${pseudo}`, {
+        "background-color": "var(--term-selection-bg)",
+      }),
+    ]),
   ];
 }

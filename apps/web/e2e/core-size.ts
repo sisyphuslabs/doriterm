@@ -21,3 +21,13 @@ export const gridSize = (terminal: Locator): Promise<string> =>
     const rows = element.querySelectorAll(".term-row:not(.term-scrollback-row)");
     return `${rows.length} ${rows[rows.length - 1]?.textContent?.length ?? 0}`;
   });
+
+/**
+ * "agree" once the core's pty size is the grid the view renders, both read afresh on each call; otherwise both sizes, so
+ * a poll that runs out says what differed. A grid read once is not the size to wait for: a view's rows can still be
+ * settling (its row height, its box) when a spec reads it, and the core holds the size the view sent once it settled.
+ */
+export async function sizesAgree(address: string, terminal: Locator): Promise<string> {
+  const [core, grid] = [coreSize(address), await gridSize(terminal)];
+  return core === grid ? "agree" : `core ${core}, grid ${grid}`;
+}

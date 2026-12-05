@@ -43,6 +43,7 @@ describe("install.sh on Linux", () => {
     );
     expect(unit).toContain(`Environment="PATH=${bin}:${bin}:${r.stubs}:/usr/bin:/bin" "SHELL=/bin/zsh"`);
     expect(unit).toContain("Restart=always");
+    expect(unit).toContain("WorkingDirectory=~");
     expect(unit).toContain("CPUWeight=10000");
     expect(unit).toContain("IOWeight=10000");
     expect(unit).not.toMatch(/^Nice=/m);

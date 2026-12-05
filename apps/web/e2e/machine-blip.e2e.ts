@@ -119,7 +119,9 @@ test.describe("a machine whose line blips (#904)", () => {
     await expect(machineRow(page)).toContainText("offline", { timeout: OFFLINE_BOUND_MS });
     // The page counts the grace from hc's own drop time, moved back at most one 10 s read, so it never ends early.
     expect(Date.now() - dropped).toBeGreaterThanOrEqual(OFFLINE_GRACE_MS - 10_000);
-    await expect(page.locator(`[data-terminal="${terminal}"]`)).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "Offline" })).toBeVisible();
+    // The terminal keeps the screen it had (nothing a person can do brings the machine back sooner), and the status bar
+    // says the machine is offline, outside it (#2033).
+    await expect(page.locator(`[data-terminal="${terminal}"]`)).toBeVisible();
+    await expect(page.locator("[data-machine-offline]")).toContainText(`${MACHINE_NAME} is offline`);
   });
 });

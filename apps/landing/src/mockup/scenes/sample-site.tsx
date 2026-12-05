@@ -1,0 +1,45 @@
+import { NARROW } from "../narrow.ts";
+
+const LINKS = NARROW ? [] : (["Ultrawork", "Mass ulw", "Models", "Skills", "Docs"] as const);
+
+/**
+ * The page the browser pane shows: omo.dev's own hero as its dev server serves it on localhost, in its look (dark
+ * ground, dot field, two-tone headline, one solid button). It is a page inside the app, so it keeps its own colours in
+ * both of the landing's themes.
+ */
+export function SampleSite() {
+  return (
+    <div
+      className="relative flex h-full min-h-0 flex-col overflow-hidden bg-[#0d0d0c] font-sans text-[#eeeeef]"
+      style={{
+        backgroundImage: "radial-gradient(rgb(255 255 255 / 0.09) 1px, transparent 1px)",
+        backgroundSize: "18px 18px",
+      }}
+    >
+      <nav className="mx-auto mt-4 flex w-[88%] items-center gap-5 rounded-full border border-white/10 bg-[#141412] px-4 py-2 text-[0.6rem] tracking-[0.08em] text-[#a8a49b] uppercase">
+        <span className="text-[0.8rem] font-semibold tracking-normal text-[#eeeeef] normal-case">omo</span>
+        {LINKS.map((link) => (
+          <span key={link}>{link}</span>
+        ))}
+        <span className="ml-auto rounded-full bg-[#eeeeef] px-3 py-1 tracking-normal text-[#0d0d0c] normal-case">
+          Install
+        </span>
+      </nav>
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
+        <h1 className={`${NARROW ? "text-[1.9rem]" : "text-[2.6rem]"} leading-[0.98] font-[560] tracking-[-0.04em]`}>
+          Your tool for real work.
+          <br />
+          <span className="text-[#8fa6e0]">But it&rsquo;s an agent.</span>
+        </h1>
+        <p className="max-w-[30rem] text-[0.82rem] leading-relaxed text-[#a8a49b]">
+          Turn your tokens into results that matter: research across ten thousand sources, a deck people actually get,
+          backends, frontends and code.
+        </p>
+        <div className="flex gap-2 text-[0.75rem]">
+          <span className="rounded-[4px] bg-[#eeeeef] px-4 py-2 font-medium text-[#0d0d0c]">Get started</span>
+          <span className="rounded-[4px] border border-white/15 px-4 py-2 text-[#eeeeef]">Download for desktop →</span>
+        </div>
+      </div>
+    </div>
+  );
+}

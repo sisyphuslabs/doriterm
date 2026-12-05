@@ -27,6 +27,25 @@ export const WAITING_KEYS = [
   { key: "down", label: "↓", name: "Arrow down" },
 ] as const;
 
+/** How far above the cursor a prompt's words may sit (a `read` that put the cursor on the line under its question). */
+const PROMPT_REACH = 2;
+/** Longer than this, a line is output, not a prompt. */
+const PROMPT_MAX = 160;
+
+/**
+ * The line a waiting agent asks on (#3269): the cursor's row, or the nearest non-blank one just above it, trimmed.
+ * None when the screen has no cursor, those rows are blank, or the line is too long to be a question.
+ */
+export function promptLine(screen: string, cursorRow: number | undefined): string | undefined {
+  if (cursorRow === undefined) return undefined;
+  const rows = screen.split("\n");
+  for (let row = cursorRow; row >= Math.max(0, cursorRow - PROMPT_REACH); row -= 1) {
+    const line = rows[row]?.trim() ?? "";
+    if (line !== "") return line.length > PROMPT_MAX ? undefined : line;
+  }
+  return undefined;
+}
+
 /**
  * Reports whether the latest press failed (#1555): each press clears the failure, and a press that settles after a later
  * one was made says nothing, so a failure never stays up over a press that went through.

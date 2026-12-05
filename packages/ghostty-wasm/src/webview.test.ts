@@ -49,6 +49,9 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // Disposing a view closes only its page: every WebView in a process shares one browser, which only closeAll shuts
+  // down, and left running it outlives the file and fails the run (#3231).
+  await Bun.WebView.closeAll();
   await server?.stop(true);
 });
 

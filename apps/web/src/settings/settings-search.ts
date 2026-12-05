@@ -6,6 +6,7 @@ import type { SectionId } from "./settings-sections.tsx";
  * as well, so it is not repeated here. Keep a section's words next to its rows when they change.
  */
 const SECTION_WORDS: Readonly<Record<SectionId, readonly string[]>> = {
+  links: ["web links", "email addresses", "hyperlink", "url", "open in", "browser", "mailto", "copy link"],
   device: [
     "host",
     "this device",
@@ -22,7 +23,6 @@ const SECTION_WORDS: Readonly<Record<SectionId, readonly string[]>> = {
     "advanced connection",
     "connect through",
     "relay",
-    "direct",
     "loopback",
   ],
   machines: [
@@ -44,9 +44,23 @@ const SECTION_WORDS: Readonly<Record<SectionId, readonly string[]>> = {
     "qr",
   ],
   terminal: ["font", "font size", "cursor", "scrollback", "ghostty", "config", "colors", "padding", "opacity", "bell"],
-  keyboard: ["key bar", "keys bar", "your keys", "packs", "extra keys", "phone keys", "ctrl chords"],
+  keyboard: ["keyboard", "key bar", "keys bar", "your keys", "packs", "extra keys", "phone keys", "ctrl chords"],
   notifications: ["alerts", "push", "test notification", "following"],
-  appearance: ["theme", "dark", "light", "night", "day", "density", "text size", "font size", "herdr-app theme"],
+  appearance: [
+    "theme",
+    "dark",
+    "light",
+    "night",
+    "day",
+    "density",
+    "text size",
+    "font size",
+    "show app name",
+    "doriterm",
+    "wordmark",
+    "logo",
+    "herdr-app theme",
+  ],
   keybindings: ["shortcuts", "shortcut", "bindings", "import keybindings"],
   voice: ["dictation", "dictate", "speech recognition", "microphone", "language"],
 };

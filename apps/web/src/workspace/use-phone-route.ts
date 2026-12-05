@@ -5,6 +5,7 @@ import { hasLaunchNotice, hasPendingNotice, useLaunchTapPending } from "../push/
 import { keepsPlace, loadPhonePlace, placeStart, savePhonePlace } from "./phone-place.ts";
 import {
   PHONE_LIST,
+  type PanelPlace,
   type PhoneRoute,
   type PhoneSection,
   phoneHref,
@@ -13,6 +14,7 @@ import {
   phoneRoute,
   rememberOpenKey,
 } from "./phone-route.ts";
+import type { SpaceTab } from "./space-tab-bar.tsx";
 import { type MachineIds, tabAddress, tabKey } from "./tab-keys.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
@@ -29,6 +31,22 @@ export interface PhoneNavigation {
   readonly show: (address: string) => void;
   /** Opens a space's screen, one entry over the list. */
   readonly showSpace: (key: string) => void;
+  /** The Files folder shown over the space screen (`/` for the space's own folder); null when Files is not open. */
+  readonly folder: string | null;
+  /** The file shown over Files, from the space's folder; null when none is open. */
+  readonly file: string | null;
+  /** Whether the space's Changes screen is open over it (design screen 10). */
+  readonly changes: boolean;
+  /** The pane that shows no terminal open over the space in view; null when none is. */
+  readonly panel: PanelPlace | null;
+  /** Opens a pane that shows no terminal over the space in view, one entry over it. */
+  readonly showPanel: (tab: string, pane: string) => void;
+  /** The space bar's tabs (Terminals, Files, Changes, Devices) for the space in view. */
+  readonly showSpaceTab: (tab: SpaceTab) => void;
+  /** Opens Files at a folder of the space in view, one entry over the screen it is opened from. */
+  readonly showFolder: (folder: string) => void;
+  /** Opens a file of the Files folder in view as its own screen, one entry over Files. */
+  readonly showFile: (path: string) => void;
   /** One level up: the screen under this one, never out of the app. */
   readonly back: () => void;
   /** The space screen's Back: to the list, also when the address still names a terminal that has gone. */
@@ -40,6 +58,8 @@ export interface PhoneNavigation {
    * terminal's entry (the terminal went away) was not pushed, whichever way the last move went.
    */
   readonly pushed: boolean;
+  /** Whether the open terminal was reached by a push (from the list or a space): only then does its screen slide in. */
+  readonly terminalPushed: boolean;
   /**
    * Leaves the open terminal, whose tab has closed: to `next` in its place (a switch, replacing its entry), else up to
    * the screen it was opened from (#1478).
@@ -103,12 +123,16 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   const index = useRouterState({ select: (state) => state.location.state[ENTRY_INDEX] });
   const under = useRouterState({ select: (state) => state.location.state.phoneUnder ?? null });
   landed ??= index;
-  // The direction of the last move between entries: a push raises the index, a pop or a Back lowers it.
+  // Whether the last move pushed an entry: a push raises the index; a pop or a Back lowers it, and a replace (a switch
+  // inside an open terminal) moves to another place at the same index, so neither slides a screen in.
+  const href = useRouterState({ select: (state) => state.location.href });
   const lastIndex = useRef(index);
+  const lastHref = useRef(href);
   const forward = useRef(false);
-  if (index !== lastIndex.current) {
+  if (href !== lastHref.current) {
     forward.current = index > lastIndex.current;
     lastIndex.current = index;
+    lastHref.current = href;
   }
   const route = phoneRoute(search);
   const listed = path === "/" ? route : PHONE_LIST;
@@ -194,6 +218,44 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     (spaceKey: string) => go({ section: listed.section, space: spaceKey, terminal: null, sheet: false }, false),
     [go, listed.section],
   );
+  const showFolder = useCallback(
+    (folder: string) => {
+      if (listed.space === null || listed.terminal !== null) return;
+      go({ section: listed.section, space: listed.space, terminal: null, sheet: false, folder }, false);
+    },
+    [go, listed.section, listed.space, listed.terminal],
+  );
+  // Files and Changes are each one entry over the space, so Back from either is the space; one replaces the other, and
+  // Terminals is that Back. Devices leaves the space for the lists' own Devices.
+  const showSpaceTab = useCallback(
+    (tab: SpaceTab) => {
+      if (listed.space === null || listed.terminal !== null) return;
+      const over = listed.changes === true || listed.folder !== undefined;
+      const inSpace = { section: listed.section, space: listed.space, terminal: null, sheet: false };
+      if (tab === "terminals") {
+        if (over) back();
+        return;
+      }
+      if (tab === "files" && listed.folder !== "/") go({ ...inSpace, folder: "/" }, over);
+      if (tab === "changes" && listed.changes !== true) go({ ...inSpace, changes: true }, over);
+      if (tab === "devices") go({ section: "devices", space: null, terminal: null, sheet: false }, false);
+    },
+    [back, go, listed],
+  );
+  const showPanel = useCallback(
+    (tab: string, pane: string) => {
+      if (listed.space === null || listed.terminal !== null) return;
+      go({ section: listed.section, space: listed.space, terminal: null, sheet: false, panel: { tab, pane } }, false);
+    },
+    [go, listed.section, listed.space, listed.terminal],
+  );
+  const showFile = useCallback(
+    (file: string) => {
+      if (listed.folder === undefined || listed.file !== undefined) return;
+      go({ ...listed, file }, false);
+    },
+    [go, listed],
+  );
   const showSection = useCallback(
     (section: PhoneSection) => {
       const atRoot = listed.space === null && listed.terminal === null;
@@ -203,15 +265,15 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
       // Agents list below it, so that one is replaced by the agents in place.
       // After a reload `spacesOverAgents` is gone, but the entry's own record of what is under it is not (#1695).
       const overAgents = spacesOverAgents === index || under === phoneHref(PHONE_LIST);
-      if (section === "agents" && listed.section === "spaces" && atRoot && overAgents) {
+      if (section === "agents" && listed.section !== "agents" && atRoot && overAgents) {
         spacesOverAgents = null;
         router.history.back();
         return;
       }
       if (section === "agents") return go(PHONE_LIST, true);
-      // From the agents, Spaces is entered (one entry); within Spaces, its tab goes back to its own list in place.
-      if (listed.section !== "spaces") spacesOverAgents = index + 1;
-      return go({ section: "spaces", space: null, terminal: null, sheet: false }, listed.section === "spaces");
+      // From the agents, Spaces or Devices is entered (one entry); from either of those the other replaces it in place.
+      if (listed.section === "agents") spacesOverAgents = index + 1;
+      return go({ section, space: null, terminal: null, sheet: false }, listed.section !== "agents");
     },
     [go, index, listed, router, under],
   );
@@ -295,11 +357,20 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     section,
     show,
     showSpace,
+    folder: narrow ? (listed.folder ?? null) : null,
+    file: narrow ? (listed.file ?? null) : null,
+    changes: narrow && listed.changes === true,
+    panel: narrow ? (listed.panel ?? null) : null,
+    showPanel,
+    showSpaceTab,
+    showFolder,
+    showFile,
     showSection,
     back,
     backFromSpace,
     dropSpace,
     pushed: forward.current && listed.terminal === null,
+    terminalPushed: forward.current,
     leave,
     sheet: sheetOn,
     showSheet,

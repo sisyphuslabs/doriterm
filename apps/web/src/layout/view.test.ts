@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadView, NO_VIEW, rememberSeen, saveView, type View } from "./view.ts";
+import { loadView, NO_VIEW, rememberSeen, saveView, spaceIdOfKey, spaceKey, type View } from "./view.ts";
 
 /** A storage holding one raw value for core "c", as a page would have left it. */
 const holding = (raw: string | null): Pick<Storage, "getItem"> => ({
@@ -77,4 +77,9 @@ describe("saveView", () => {
     };
     expect(saveView("c", { ...NO_VIEW, active: "a" }, full)).toBe("the quota has been exceeded");
   });
+});
+
+test("a space's key gives back its id in the document, on this core and on a machine (#3197)", () => {
+  expect(spaceIdOfKey(spaceKey(null, "spc-web"))).toBe("spc-web");
+  expect(spaceIdOfKey(spaceKey("machine:build-box", "spc-web"))).toBe("spc-web");
 });

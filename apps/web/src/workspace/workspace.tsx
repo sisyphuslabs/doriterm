@@ -1,7 +1,10 @@
 import type { TerminalRunParams } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { useToastManager } from "@doriface/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { inspectorOf, readUiDoc, withInspector } from "@doriface/protocol/panels";
+import { phoneInspectorView } from "../inspector/phone-inspector.tsx";
+import { spaceIdOfKey } from "../layout/view.ts";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { useActionHandler } from "../keys/dispatcher.ts";
 import { ShortcutsHelp } from "../keys/shortcuts-dialog.tsx";
@@ -9,11 +12,15 @@ import type { Axis } from "@doriface/protocol/layout";
 import { closesTab, type TerminalEnd } from "../terminal/terminal-end.ts";
 import { CloseTabDialog } from "./close-tab-dialog.tsx";
 import { stillClosing } from "./close-set.ts";
-import { AddMachineDialog } from "./add-machine-dialog.tsx";
+import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dialog.tsx";
+import { useShareFocusedPanel } from "./focused-panel.ts";
+import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
+import { AgentFocusNotice } from "./agent-focus-notice.tsx";
 import { DesktopShell } from "./desktop-shell.tsx";
-import { Palette } from "./palette.tsx";
+import { Palette, type PaletteMode } from "./palette.tsx";
+import { fileRootOf } from "./palette-files.ts";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
 import { SessionDialogs } from "./session-dialogs.tsx";
 import { SpaceClose } from "./space-close-dialog.tsx";
@@ -21,27 +28,31 @@ import { SpaceRename } from "./space-rename-dialog.tsx";
 import { availableActions } from "./shell-actions.ts";
 import { someoneElseNeedsYou } from "./attention.ts";
 import { PhoneShell } from "./phone-shell.tsx";
+import { usePanelActions } from "./use-pane-actions.ts";
 import { phoneSpaces } from "./phone-space-rows.ts";
 import type { SessionVerb } from "./use-app-actions.ts";
 import { useMachineRuns } from "./use-machine-runs.ts";
 import { PIN_LABEL, spacesInOrder } from "./sidebar-model.ts";
 import { PinContext, type PinTerminal } from "./use-pin.ts";
 import { MachinesContext, useMachines } from "./use-machines.ts";
-import { runParamsFor } from "./new-terminal.ts";
-import { useNarrow } from "./use-narrow.ts";
+import { runParamsFor, type StartSpace } from "./new-terminal.ts";
+import { useWidthTier } from "../layout/width-tier.ts";
 import { machineIds } from "./tab-keys.ts";
-import { findTerminal, type LayoutTab } from "./layout-model.ts";
+import { findTerminal } from "./layout-model.ts";
 import { useLayout, withoutClaim, type PaneTarget } from "./use-layout.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
-import { afterEnd } from "./session-actions.ts";
+import { afterEnd, renameTerminalAndTab, sessionCalls } from "./session-actions.ts";
 import { afterGrace, useDeadPanes } from "./use-dead-panes.ts";
 import { useDropOnce } from "./use-drop-once.ts";
 import { useLayoutDocs } from "./use-layout-docs.ts";
 import { GitFactsContext, useGitFacts } from "./git-facts.ts";
+import { HostInfoContext, useHostInfos } from "./host-facts.ts";
+import { useSkillUpdateToasts } from "./skill-update-toast.ts";
 import { TodoProgressContext, useTodoProgress } from "./todo-progress.ts";
-import { layoutSpaces, liveTabs, phoneTabTitle, spaceOfAddress } from "./model.ts";
+import { layoutSpaces, liveTabs, phoneTabTitle, spaceOfAddress, tabName } from "./model.ts";
 import { nextAfterClosing } from "./phone-space-rows.ts";
 import { SpaceSelectionContext } from "./space-selection.ts";
+import { CountsReadContext } from "../devices/use-machine-counts.ts";
 import { useSpaceMove } from "./space-order.ts";
 import { useAdoptLoose } from "./use-adopt-loose.ts";
 import { useAttention } from "./use-attention.ts";
@@ -50,14 +61,20 @@ import { useMachineOrder } from "./use-machine-order.ts";
 import { useTerminals } from "./use-terminals.ts";
 import { LiveTerminalsContext } from "./use-shown.ts";
 import { rosterFor } from "../roster/roster.ts";
-import { useForgetEndedHistoryGaps } from "../terminal/history-gap-notice.ts";
+import { historyGaps } from "../terminal/history-gap-notice.ts";
+import { useForgetEndedNotes } from "../terminal/terminal-notes.ts";
+import { unsentInput } from "../terminal/unsent-notice.ts";
+
+/** The terminals' own notes, dropped with the terminal they were raised for (#2292). */
+const TERMINAL_NOTES = [historyGaps, unsentInput];
 import { useResumeEnds } from "./resume-ends.ts";
-import { useRedrawNotice } from "./use-redraw-notice.ts";
 import { useSteady } from "./steady.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
+import { useOpenPanes } from "./use-open-panes.ts";
 import { useNoticeOpen } from "../push/notice-open.ts";
 import { usePushPresence } from "../push/use-push-presence.ts";
 import { PromptAnswerBanner } from "../push/prompt-answer-banner.tsx";
+import { useTabClosing } from "./use-tab-closing.ts";
 import { CATCHER_ATTRIBUTES, type DropReason, useTypeAhead } from "./use-type-ahead.ts";
 
 export interface WorkspaceProps {
@@ -75,10 +92,12 @@ export function Workspace({ connection }: WorkspaceProps) {
   );
 }
 
+/** A machine's key in the set of read layouts (null: this machine); never empty, and prefixed so no hc name can equal it. */
+const readKey = (machine: string | null): string => (machine === null ? "local" : `machine:${machine}`);
+
 function WorkspaceScreen({ connection }: WorkspaceProps) {
   const fed = useTerminals(connection);
-  useRedrawNotice(connection);
-  useForgetEndedHistoryGaps(fed.loaded, fed.terminals);
+  useForgetEndedNotes(TERMINAL_NOTES, fed.loaded, fed.terminals);
   const {
     entries: listed,
     terminals,
@@ -93,6 +112,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // Opened and re-read on what hc said: a document read while its line was down is read again once the line is back.
   const { layouts } = useLayoutDocs(connection, heardMachines, views);
   const gitOf = useGitFacts(connection, views);
+  const hostOf = useHostInfos(connection, views);
+  useSkillUpdateToasts(connection.hello.core.id, hostOf, views);
   const todoOf = useTodoProgress(connection, fed.terminals);
   const order = useMachineOrder(connection, listed);
   const entries = order.entries;
@@ -117,19 +138,17 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     },
     [saveMove, toasts],
   );
-  // A write the link dropped under is lost with the link, which the connection notice already names: the toast says what
-  // to do, as a failed New terminal does, never the closed link's raw cause (#698).
+  // A write the link dropped under is made again once it is back (use-layout.ts), so only a write refused on a live link
+  // says it failed.
   const failed = useCallback(
-    (message: string) =>
-      toasts.add({
-        type: "error",
-        title: "The layout was not saved",
-        description: connection.closed
-          ? `Reconnecting to ${connection.hello.core.name}; make the change again once it is back.`
-          : message,
-      }),
-    [connection, toasts],
+    (message: string) => toasts.add({ type: "error", title: "The layout was not saved", description: message }),
+    [toasts],
   );
+  // Only whether the session is up: a state change that leaves it so (a round trip measured) draws nothing here (#2607).
+  const linkUp = useSyncExternalStore(connectionStore.subscribe, () => {
+    const state = connectionStore.state;
+    return state.phase === "open" && state.resuming !== true && !connection.closed;
+  });
   const told = useCallback((message: string) => toasts.add({ type: "info", title: message }), [toasts]);
   const unsaved = useCallback(
     (message: string) =>
@@ -145,20 +164,26 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     layouts,
     fed.loaded ? terminals : [],
     failed,
+    linkUp,
     told,
     unsaved,
     machineReads > 0,
   );
   // A session that ends is dropped from the layout once; a refused drop keeps the pane, showing the ended session.
-  const { dropEnded, closing: closingSessions, kept } = useDropOnce(terminals, layout.dropPane);
+  const inDocument = useStableCallback((address: string): boolean => {
+    const found = findTerminal(layout.tabs, address);
+    return found !== null && !found.tab.transient;
+  });
+  const { dropEnded, dropClosed, closing: closingSessions, kept } = useDropOnce(terminals, layout.dropPane, inDocument);
   useAdoptLoose(connection, layouts, fed.loaded ? terminals : null, failed);
-  const narrow = useNarrow();
+  const narrow = useWidthTier() === "compact";
   const ids = useMemo(() => machineIds(views), [views]);
   // New tab starts its terminal on the machine of the tab in view: offered disabled while that tab's layout takes no
   // edits (use-layout-docs.ts, which also reads a machine past its reconnect grace), never offered and then refused
   // (#2455).
   const newDisabled = (layout.active?.readOnly ?? null) !== null;
   const phone = usePhoneRoute(narrow, ids);
+  const panelActions = usePanelActions(layout);
   const { open: phoneOpen, show: showOnPhone } = phone;
   const phoneTab = phoneOpen === null ? null : findTerminal(layout.tabs, phoneOpen);
   const phonePanes = phoneTab?.tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])) ?? [];
@@ -166,26 +191,26 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);
   // A pane is asked about only on what hc said: a machine held connected through a redial may have no terminals listed.
   useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, machineReads, dropDead);
-  const [palette, setPalette] = useState(false);
+  const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
   const [spaceClosing, setSpaceClosing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [connectTab, setConnectTab] = useState<ConnectDeviceTab>("phone");
   useActionHandler("app", (action) => {
     if (action !== "app.palette") return false;
-    setPalette((shown) => !shown);
+    setPalette((shown) => (shown === null ? "all" : null));
     return true;
   });
   const { openTerminal: openInLayout } = layout;
   const opened = useCallback(
-    (address: string): void => {
-      openInLayout(address);
+    (address: string): Promise<unknown> => {
+      const saving = openInLayout(address);
       showOnPhone(address);
+      return saving;
     },
     [openInLayout, showOnPhone],
   );
-  const [closingTab, setClosingTab] = useState<string | null>(null);
-  const [closingSet, setClosingSet] = useState<readonly string[]>([]);
   const notSent = useCallback(
     (reason: DropReason) =>
       toasts.add({
@@ -203,6 +228,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [splits] = useState(() => new SplitChain());
   // A split key reads focus from the last render; the chain hands a landed split's pane on until this render shows it.
   const shownTab = layout.active?.key;
+  useShareFocusedPanel(layout.focused?.mod ?? null);
   const shownPane = layout.focused?.id;
   useEffect(() => {
     if (shownTab !== undefined && shownPane !== undefined) splits.shown(shownTab, shownPane);
@@ -214,14 +240,14 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       {
         ...runParamsFor(
           terminals.find((terminal) => terminal.address === inView),
-          spaces.find((space) => space.id === layout.active?.spaceKey),
+          startSpace(layout.active?.spaceKey),
         ),
         ...(template === undefined ? {} : { argv: [template], name: template }),
       },
       // The first run's agent step completes once the terminal really started, not when it was asked for (#668).
       (address) => {
         guideStore.opened(address, ids);
-        opened(address);
+        return opened(address);
       },
     );
   };
@@ -232,19 +258,27 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   };
   // The latest `opened`, into a named space: a tab started from a space screen goes after that space's selected tab once
   // it is the selected one (addTab's `near`), and into that space even when it has no tab to select.
-  const openInSpace = useRef<(address: string, key: string) => void>(() => undefined);
+  const openInSpace = useRef<(address: string, key: string) => Promise<unknown>>(() => Promise.resolve());
   openInSpace.current = (address, key) => {
-    openInLayout(address, false, key);
+    const saving = openInLayout(address, false, key);
     showOnPhone(address);
+    return saving;
+  };
+  // The listed space a new terminal is started for, with its id in its machine's document (a tab of it names that).
+  const startSpace = (key: string | undefined): StartSpace | undefined => {
+    const shown = spaces.find((each) => each.id === key);
+    if (shown === undefined) return undefined;
+    const docId = layout.tabs.find((tab) => tab.spaceKey === key && !tab.transient)?.space;
+    return { ...shown, ...(docId === undefined ? {} : { space: docId }) };
   };
   const newTabIn = (key: string): void => {
     const space = spaces.find((each) => each.id === key);
     const near = terminals.find((terminal) => terminal.state === "live" && space?.addresses.includes(terminal.address));
     // The terminal being started holds the keyboard (use-type-ahead): the space's tab in view must not claim it.
     withoutClaim(() => layout.selectSpace(key));
-    runs.start(runParamsFor(near, space), (address) => {
+    runs.start(runParamsFor(near, startSpace(key)), (address) => {
       guideStore.opened(address, ids);
-      openInSpace.current(address, key);
+      return openInSpace.current(address, key);
     });
   };
   const split = (axis: Axis, target?: PaneTarget): void => {
@@ -265,50 +299,33 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       (address, pane, made) => layout.split(axis, address, { tab: tab.key, pane }, made),
     );
   };
-  // A space's last tab takes the space with it, as herdr-app's tab.close: that always asks first (CloseTabDialog).
-  const lastOfSpace = (tab: LayoutTab | undefined): boolean =>
-    tab !== undefined && !tab.transient && layout.tabs.filter((each) => each.spaceKey === tab.spaceKey).length === 1;
-  // What a close of this tab does once it is confirmed, not while it asks and not when it is cancelled: the phone
-  // leaving the tab it is showing (#1478).
-  const afterClose = useRef<{ readonly key: string; readonly leave: () => void } | null>(null);
-  const closed = (key: string): void => {
-    const after = afterClose.current;
-    if (after?.key !== key) return;
-    afterClose.current = null;
-    after.leave();
+  // The phone header's split: a new terminal under the open one, in the pane's own tab.
+  const splitBelow = (address: string): void => {
+    const tab = layout.tabs.find((each) => each.panes.some((pane) => pane.address === address));
+    const pane = tab?.panes.find((each) => each.address === address);
+    if (tab !== undefined && pane !== undefined) split("column", { tab: tab.key, pane: pane.id });
   };
-  const closeTab = (key: string): void => {
-    const tab = layout.tabs.find((each) => each.key === key);
-    if (lastOfSpace(tab)) return setClosingTab(key);
-    const shown = tab?.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])) ?? [];
-    const [only] = shown;
-    if (shown.length === 1 && only !== undefined) setAsk({ kind: "close", address: only });
-    else if (shown.length > 1) setClosingTab(key);
-    else {
-      closed(key);
-      layout.closeTab(key);
-    }
-  };
-  // "Close tabs to the right" and "Close other tabs" (#1561): at once when nothing runs in them, else one question for
-  // all of them, as closing one tab of several panes asks once.
-  const closeTabs = (keys: readonly string[]): void => {
-    const closing = layout.tabs.filter((tab) => keys.includes(tab.key));
-    const running = closing.some((tab) => tab.panes.some((pane) => pane.address !== null));
-    if (running) setClosingSet(closing.map((tab) => tab.key));
-    else for (const tab of closing) layout.closeTab(tab.key);
-  };
+  const {
+    closingTab,
+    setClosingTab,
+    closingSet,
+    setClosingSet,
+    afterClose,
+    lastOfSpace,
+    closed,
+    closeTab,
+    closeTabs,
+    closePane,
+    holding,
+  } = useTabClosing(layout, terminals, setAsk, runs.opening);
   const onEnd = (address: string, end: TerminalEnd): void => {
     // An End of this session drops its pane only once it has removed the terminal (see afterEnd), and a program that
     // ended in its first seconds keeps its pane for the just-born grace, so its failure shows (afterGrace).
     if (!closesTab(end)) return;
+    // The person closed the view that said it ended: its pane goes now, whatever an earlier drop met (#2986).
+    if (end === "closed") return dropClosed(address);
     const created = terminals.find((terminal) => terminal.address === address)?.created_ms;
     afterGrace(created, () => afterEnd(address, () => dropEnded(address)));
-  };
-  // A tab's only pane closes as its tab, as herdr-app's pane.close does.
-  const closePane = (address: string): void => {
-    const found = findTerminal(layout.tabs, address);
-    if (found !== null && found.tab.panes.length === 1) closeTab(found.tab.key);
-    else setAsk({ kind: "close", address });
   };
   const closing = layout.tabs.find((tab) => tab.key === closingTab);
   // The tabs a close-to-the-right or close-others takes, as one tab of all their panes for the one question it asks.
@@ -316,13 +333,22 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [firstClosing] = closingTabs;
   const closingSetTab =
     firstClosing === undefined ? undefined : { ...firstClosing, panes: closingTabs.flatMap((tab) => tab.panes) };
-  const phoneTitle = phoneTab === null ? null : phoneTabTitle(phoneTab.tab.name);
+  const phoneSole = phoneTab?.tab.panes.length === 1 ? phoneTab.tab.panes[0]?.address : undefined;
+  const phoneTitle =
+    phoneTab === null
+      ? null
+      : phoneTabTitle(
+          tabName(
+            phoneTab.tab.name,
+            terminals.find((terminal) => terminal.address === phoneSole),
+          ),
+        );
   usePushPresence(inView);
   useNoticeOpen(connectionStore.settings.mode === "relay" ? connectionStore.settings.hostId : undefined, opened);
   // What this screen reads for attention: a finish it has looked at reads idle here, and only here (#611).
   const sessions = useAttention(terminals, layout, narrow ? phoneOpen : null);
   const spaces = useSteady(useMemo(() => layoutSpaces(layouts, sessions, gitOf), [layouts, sessions, gitOf]));
-  const onPalette = (): void => setPalette(true);
+  const onPalette = (): void => setPalette("all");
   const onSession: SessionVerb = (verb) => {
     const space = inView === null ? undefined : spaceOfAddress(spaces, inView);
     if (inView === null || (verb === "rename-space" && space === undefined)) return false;
@@ -346,7 +372,11 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     [connection, toasts],
   );
 
-  const openAddMachine = useCallback(() => setAdding(true), []);
+  const openConnect = useCallback((tab: ConnectDeviceTab = "phone") => {
+    setConnectTab(tab);
+    setAdding(true);
+  }, []);
+  const { openDevices, openUrl, openFile, openFileTab, openDiffTab } = useOpenPanes(layout);
   const terminalsLoaded = fed.loaded;
   const terminalsError = fed.loaded ? null : fed.error;
   const retryTerminals = fed.retry;
@@ -354,9 +384,10 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   useResumeEnds(connection, machinesListed ? views : undefined);
   // The sidebar's runs are its New space buttons: each terminal they start is the first tab of a new space (#404).
   const inNewSpace = useCallback(
-    (address: string): void => {
-      openInLayout(address, true);
+    (address: string): Promise<unknown> => {
+      const saving = openInLayout(address, true);
       showOnPhone(address);
+      return saving;
     },
     [openInLayout, showOnPhone],
   );
@@ -372,10 +403,14 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       retryTerminals,
       machinesListed,
       listError,
-      openAddMachine,
+      openConnect,
+      openDevices,
+      openFile,
+      openUrl,
       views,
       retry,
       remove,
+      refresh,
       moveMachine,
       start: (params: TerminalRunParams) => runs.start(params, inNewSpaceNow.current),
       newTerminalOn: (machine: string) => runs.start({ on: machine }, inNewSpaceNow.current),
@@ -387,10 +422,14 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       retryTerminals,
       machinesListed,
       listError,
-      openAddMachine,
+      openConnect,
+      openDevices,
+      openFile,
+      openUrl,
       views,
       retry,
       remove,
+      refresh,
       moveMachine,
       runs,
     ],
@@ -416,8 +455,45 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   );
   // A space is known once the terminals and every layout document are read; until then its screen says it is loading.
   const spacesRead = fed.loaded && layout.restored;
+  // Which machines' layouts the page has read, so the Devices hub tells a machine with no spaces from one not read (#3226).
+  // Kept as one string, so the context changes only when what is read does; every key is non-empty, so this machine
+  // read alone is never the empty string that means none is read.
+  const readLayouts = layouts.flatMap((each) => (each.loaded ? [readKey(each.machine)] : [])).join("\n");
+  const coreId = connection.hello.core.id;
+  const countsRead = useMemo(() => {
+    const read = new Set(readLayouts === "" ? [] : readLayouts.split("\n"));
+    return { core: coreId, layout: (machine: string | null) => read.has(readKey(machine)), terminals: fed.loaded };
+  }, [coreId, readLayouts, fed.loaded]);
   const listedSpace = phone.space === null ? undefined : spaces.find((each) => each.id === phone.space);
   const phoneSpace = phone.space === null ? null : (listedSpace ?? (spacesRead ? null : "loading"));
+  // The space's Files state is its inspector's (the doriterm.ui doc), shared with the desktop and every other device:
+  // a file opened here is the one the list's card shows next, there and here (mockup 09).
+  const phoneUi = listedSpace === undefined ? undefined : layout.layoutOf(listedSpace.machine ?? null);
+  const phoneFiles =
+    listedSpace === undefined || phoneUi?.ui === undefined
+      ? undefined
+      : inspectorOf(phoneUi.ui, spaceIdOfKey(listedSpace.id)).files;
+  const phoneRecent =
+    listedSpace !== undefined && phoneFiles?.folder === listedSpace.dir ? (phoneFiles.selected?.[0] ?? null) : null;
+  const { showFile } = phone;
+  const editPhoneUi = phoneUi?.editUi;
+  const openOnPhone = useCallback(
+    (path: string) => {
+      showFile(path);
+      if (listedSpace === undefined || editPhoneUi === undefined) return;
+      // Filed under the space's own id, as the desktop column files it, so the two share the file last opened.
+      const id = spaceIdOfKey(listedSpace.id);
+      const { dir } = listedSpace;
+      void editPhoneUi((doc) => {
+        const read = readUiDoc(doc);
+        const files = inspectorOf(read, id).files;
+        return withInspector(read, id, {
+          files: { ...(files?.folder === dir ? files : {}), folder: dir, selected: [path] },
+        });
+      });
+    },
+    [editPhoneUi, listedSpace, showFile],
+  );
   const { dropSpace } = phone;
   const spaceGone = phone.space !== null && listedSpace === undefined && spacesRead;
   useEffect(() => {
@@ -425,202 +501,246 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   }, [spaceGone, dropSpace]);
   return (
     <MachinesContext value={machines}>
-      <GitFactsContext value={gitOf}>
-        <TodoProgressContext value={todoOf}>
-          <SpaceSelectionContext value={spaceSelection}>
-            <PinContext value={pin}>
-              <SessionContext value={setAsk}>
-                <SpaceRename
+      <HostInfoContext value={hostOf}>
+        <GitFactsContext value={gitOf}>
+          <TodoProgressContext value={todoOf}>
+            <SpaceSelectionContext value={spaceSelection}>
+              <CountsReadContext value={countsRead}>
+                <PinContext value={pin}>
+                  <SessionContext value={setAsk}>
+                    <SpaceRename
+                      connection={connection}
+                      terminals={terminals}
+                      layouts={layouts}
+                      spaces={spaces}
+                      ask={spaceAsk}
+                      onAsk={setSpaceAsk}
+                    >
+                      <SpaceClose
+                        connection={connection}
+                        terminals={terminals}
+                        layouts={layouts}
+                        spaces={spaces}
+                        ask={spaceClosing}
+                        onAsk={setSpaceClosing}
+                        drops={{ closing: closingSessions, kept }}
+                        phone={narrow}
+                      >
+                        {narrow ? (
+                          <PhoneShell
+                            connection={connection}
+                            terminals={sessions}
+                            ids={ids}
+                            open={phoneOpen}
+                            space={phoneSpace}
+                            panes={phonePanes}
+                            tabTitle={phoneTitle}
+                            // Back says where it goes: the space it was opened from, by name once the spaces are read (the chevron alone until then),
+                            // else the Spaces list when it was opened from there.
+                            backTo={
+                              phone.space === null
+                                ? phone.section === "spaces"
+                                  ? "Spaces"
+                                  : null
+                                : (listedSpace?.name ?? "")
+                            }
+                            onOpen={showOnPhone}
+                            onBack={phone.back}
+                            onLeave={() => phone.leave(null)}
+                            onSpaceBack={phone.backFromSpace}
+                            pushed={phone.pushed}
+                            terminalPushed={phone.terminalPushed}
+                            section={phone.section}
+                            onSection={phone.showSection}
+                            onNew={newTab}
+                            newDisabled={newDisabled}
+                            onNewInSpace={newTabIn}
+                            onCloseTab={(address) => {
+                              const found = findTerminal(layout.tabs, address);
+                              if (found === null) return;
+                              // Closing the tab the phone shows moves the phone on once the close goes ahead: to the tab
+                              // that takes its place in the space, else up to the screen it came from (#1478).
+                              const open = found.tab.panes.some((pane) => pane.address === phoneOpen)
+                                ? phoneOpen
+                                : null;
+                              afterClose.current = null;
+                              if (open !== null) {
+                                // By every pane of the closing tab, not just the one in view: a split tab whose shown pane
+                                // finished is still listed, under a live sibling's address.
+                                const closingPanes = found.tab.panes.flatMap((pane) =>
+                                  pane.address === null ? [] : [pane.address],
+                                );
+                                const space = spaceOfAddress(spaces, open);
+                                const next =
+                                  space === undefined
+                                    ? null
+                                    : nextAfterClosing(liveTabs(space, sessions), closingPanes);
+                                afterClose.current = { key: found.tab.key, leave: () => phone.leave(next) };
+                              }
+                              closeTab(found.tab.key);
+                            }}
+                            sheet={phone.sheet}
+                            onSheet={phone.showSheet}
+                            folder={phone.folder}
+                            file={phone.file}
+                            onFolder={phone.showFolder}
+                            onFile={openOnPhone}
+                            recent={phoneRecent}
+                            changes={phone.changes}
+                            panel={phone.panel}
+                            onOpenPanel={phone.showPanel}
+                            layout={layout}
+                            panelActions={panelActions}
+                            onSpaceTab={phone.showSpaceTab}
+                            onSplit={splitBelow}
+                            changesView={phoneInspectorView({
+                              tab: "changes",
+                              space: listedSpace,
+                              machine: phoneUi,
+                              connection,
+                              openPanel: layout.openPanel,
+                              onBack: phone.back,
+                            })}
+                            onPalette={onPalette}
+                            onSession={onSession}
+                          />
+                        ) : (
+                          <DesktopShell
+                            connection={connection}
+                            terminals={sessions}
+                            ids={ids}
+                            loaded={fed.loaded}
+                            layout={layout}
+                            spaceKeys={spaceKeys}
+                            onSelectSpace={selectSpace}
+                            onNew={newTab}
+                            newDisabled={newDisabled}
+                            onNewAgent={(template) => newTerminal(template)}
+                            onNewSpace={() => runs.start({}, inNewSpace)}
+                            onSplit={split}
+                            onCloseTab={closeTab}
+                            onCloseTabs={closeTabs}
+                            onClosePane={closePane}
+                            closeWaiting={holding}
+                            onEnd={onEnd}
+                            onPalette={onPalette}
+                            // Asked from the palette's own Open file row, the palette closes as that row runs: files mode follows it.
+                            onQuickOpen={(mode) => queueMicrotask(() => setPalette(mode))}
+                            onSession={onSession}
+                          />
+                        )}
+                      </SpaceClose>
+                    </SpaceRename>
+                  </SessionContext>
+                </PinContext>
+                <PromptAnswerBanner />
+                <textarea
+                  ref={typeAhead.catcher}
+                  {...CATCHER_ATTRIBUTES}
+                  aria-label="New terminal starting: what you type goes to it"
+                  tabIndex={-1}
+                  className="sr-only"
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+                <ConnectDeviceDialog
+                  open={adding}
+                  tab={connectTab}
+                  onClose={() => setAdding(false)}
                   connection={connection}
+                  machines={entries}
+                />
+                <SessionDialogs
+                  connection={connection}
+                  views={views}
                   terminals={terminals}
-                  layouts={layouts}
-                  spaces={spaces}
-                  ask={spaceAsk}
-                  onAsk={setSpaceAsk}
-                >
-                  <SpaceClose
+                  ask={ask}
+                  rename={(address, name) => renameTerminalAndTab(sessionCalls(connection), layout, address, name)}
+                  onDone={done}
+                  onDrop={(address) => {
+                    // A tab's only pane closes as its tab (closeTab), so its drop is that tab's close going ahead.
+                    const found = findTerminal(layout.tabs, address);
+                    if (found !== null && found.tab.panes.length === 1) closed(found.tab.key);
+                    dropClosed(address);
+                  }}
+                  onKept={kept}
+                />
+                {closing === undefined ? null : (
+                  <CloseTabDialog
+                    key={closing.key}
                     connection={connection}
+                    views={views}
                     terminals={terminals}
-                    layouts={layouts}
-                    spaces={spaces}
-                    ask={spaceClosing}
-                    onAsk={setSpaceClosing}
-                    drops={{ closing: closingSessions, kept }}
-                    phone={narrow}
-                  >
-                    {narrow ? (
-                      <PhoneShell
-                        connection={connection}
-                        terminals={sessions}
-                        ids={ids}
-                        open={phoneOpen}
-                        space={phoneSpace}
-                        panes={phonePanes}
-                        tabTitle={phoneTitle}
-                        // Back says where it goes: the space it was opened from, by name once the spaces are read (the chevron alone until then),
-                        // else the Spaces list when it was opened from there.
-                        backTo={
-                          phone.space === null
-                            ? phone.section === "spaces"
-                              ? "Spaces"
-                              : null
-                            : (listedSpace?.name ?? "")
-                        }
-                        onOpen={showOnPhone}
-                        onBack={phone.back}
-                        onLeave={() => phone.leave(null)}
-                        onSpaceBack={phone.backFromSpace}
-                        pushed={phone.pushed}
-                        section={phone.section}
-                        onSection={phone.showSection}
-                        onNew={newTab}
-                        newDisabled={newDisabled}
-                        onNewInSpace={newTabIn}
-                        onCloseTab={(address) => {
-                          const found = findTerminal(layout.tabs, address);
-                          if (found === null) return;
-                          // Closing the tab the phone shows moves the phone on once the close goes ahead: to the tab
-                          // that takes its place in the space, else up to the screen it came from (#1478).
-                          const open = found.tab.panes.some((pane) => pane.address === phoneOpen) ? phoneOpen : null;
-                          afterClose.current = null;
-                          if (open !== null) {
-                            // By every pane of the closing tab, not just the one in view: a split tab whose shown pane
-                            // finished is still listed, under a live sibling's address.
-                            const closingPanes = found.tab.panes.flatMap((pane) =>
-                              pane.address === null ? [] : [pane.address],
-                            );
-                            const space = spaceOfAddress(spaces, open);
-                            const next =
-                              space === undefined ? null : nextAfterClosing(liveTabs(space, sessions), closingPanes);
-                            afterClose.current = { key: found.tab.key, leave: () => phone.leave(next) };
-                          }
-                          closeTab(found.tab.key);
-                        }}
-                        sheet={phone.sheet}
-                        onSheet={phone.showSheet}
-                        onPalette={onPalette}
-                        onSession={onSession}
-                      />
-                    ) : (
-                      <DesktopShell
-                        connection={connection}
-                        terminals={sessions}
-                        ids={ids}
-                        loaded={fed.loaded}
-                        layout={layout}
-                        spaceKeys={spaceKeys}
-                        onSelectSpace={selectSpace}
-                        onNew={newTab}
-                        newDisabled={newDisabled}
-                        onNewAgent={(template) => newTerminal(template)}
-                        onNewSpace={() => runs.start({}, inNewSpace)}
-                        onSplit={split}
-                        onCloseTab={closeTab}
-                        onCloseTabs={closeTabs}
-                        onClosePane={closePane}
-                        onEnd={onEnd}
-                        onPalette={onPalette}
-                        onSession={onSession}
-                      />
-                    )}
-                  </SpaceClose>
-                </SpaceRename>
-              </SessionContext>
-            </PinContext>
-            <PromptAnswerBanner />
-            <textarea
-              ref={typeAhead.catcher}
-              {...CATCHER_ATTRIBUTES}
-              aria-label="New terminal starting: what you type goes to it"
-              tabIndex={-1}
-              className="sr-only"
-              autoCapitalize="off"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-            />
-            <AddMachineDialog
-              open={adding}
-              onClose={() => setAdding(false)}
-              connection={connection}
-              machines={entries}
-            />
-            <SessionDialogs
-              connection={connection}
-              views={views}
-              terminals={terminals}
-              ask={ask}
-              onDone={done}
-              onDrop={(address) => {
-                // A tab's only pane closes as its tab (closeTab), so its drop is that tab's close going ahead.
-                const found = findTerminal(layout.tabs, address);
-                if (found !== null && found.tab.panes.length === 1) closed(found.tab.key);
-                dropEnded(address);
-              }}
-              onKept={kept}
-            />
-            {closing === undefined ? null : (
-              <CloseTabDialog
-                key={closing.key}
-                connection={connection}
-                views={views}
-                terminals={terminals}
-                tab={closing}
-                {...(lastOfSpace(closing)
-                  ? { space: { name: spaces.find((space) => space.id === closing.spaceKey)?.name ?? "Space" } }
-                  : {})}
-                onClosed={() => {
-                  closed(closing.key);
-                  closingSessions(closing.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])));
-                  layout.closeTab(closing.key);
-                }}
-                onDone={() => {
-                  afterClose.current = null;
-                  setClosingTab(null);
-                }}
-                onKept={kept}
-              />
-            )}
-            {closingTabs.length === 0 || closingSetTab === undefined ? null : (
-              <CloseTabDialog
-                key={closingSet.join(" ")}
-                connection={connection}
-                views={views}
-                terminals={terminals}
-                tab={closingSetTab}
-                tabs={closingTabs.length}
-                onClosed={() => {
-                  closingSessions(closingSetTab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])));
-                  for (const tab of closingTabs) layout.closeTab(tab.key);
-                }}
-                onDone={() => setClosingSet([])}
-                onKept={kept}
-              />
-            )}
-            {palette ? (
-              <Palette
-                terminals={sessions}
-                spaces={spaces}
-                host={connection.hello.core.name}
-                route={connectionStore.settings.mode === "relay" ? "relay" : "loopback"}
-                actions={availableActions(
-                  narrow ? "phone" : "desktop",
-                  inView !== null,
-                  layout.active?.readOnly ?? null,
-                  {
-                    keys: layout.shown.map((tab) => tab.key),
-                    active: layout.active?.key ?? null,
-                  },
-                  someoneElseNeedsYou(sessions, inView),
+                    tab={closing}
+                    {...(lastOfSpace(closing)
+                      ? { space: { name: spaces.find((space) => space.id === closing.spaceKey)?.name ?? "Space" } }
+                      : {})}
+                    onClosed={() => {
+                      closed(closing.key);
+                      closingSessions(closing.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])));
+                      layout.closeTab(closing.key);
+                    }}
+                    onDone={() => {
+                      afterClose.current = null;
+                      setClosingTab(null);
+                    }}
+                    onKept={kept}
+                  />
                 )}
-                onOpenTerminal={opened}
-                onClose={() => setPalette(false)}
-              />
-            ) : null}
-            <ShortcutsHelp />
-          </SpaceSelectionContext>
-        </TodoProgressContext>
-      </GitFactsContext>
+                {closingTabs.length === 0 || closingSetTab === undefined ? null : (
+                  <CloseTabDialog
+                    key={closingSet.join(" ")}
+                    connection={connection}
+                    views={views}
+                    terminals={terminals}
+                    tab={closingSetTab}
+                    tabs={closingTabs.length}
+                    onClosed={() => {
+                      closingSessions(
+                        closingSetTab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])),
+                      );
+                      for (const tab of closingTabs) layout.closeTab(tab.key);
+                    }}
+                    onDone={() => setClosingSet([])}
+                    onKept={kept}
+                  />
+                )}
+                {palette !== null ? (
+                  <Palette
+                    key={palette}
+                    mode={palette}
+                    terminals={sessions}
+                    spaces={spaces}
+                    host={connection.hello.core.name}
+                    connection={connection}
+                    fileRoot={fileRootOf(spaces, layout.active?.spaceKey)}
+                    onOpenFile={openFileTab}
+                    onOpenDiff={openDiffTab}
+                    route={connectionStore.settings.mode === "relay" ? "relay" : "loopback"}
+                    actions={availableActions(
+                      narrow ? "phone" : "desktop",
+                      inView !== null,
+                      layout.active?.readOnly ?? null,
+                      {
+                        keys: layout.shown.map((tab) => tab.key),
+                        active: layout.active?.key ?? null,
+                      },
+                      someoneElseNeedsYou(sessions, inView),
+                      desktopBrowser() !== null,
+                    )}
+                    onOpenTerminal={opened}
+                    onClose={() => setPalette(null)}
+                  />
+                ) : null}
+                <ShortcutsHelp />
+                <AgentFocusNotice layout={layout} />
+              </CountsReadContext>
+            </SpaceSelectionContext>
+          </TodoProgressContext>
+        </GitFactsContext>
+      </HostInfoContext>
     </MachinesContext>
   );
 }

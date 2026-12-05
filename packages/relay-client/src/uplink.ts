@@ -1,5 +1,5 @@
 import { redialDelay } from "./backoff.ts";
-import { AckCounter, keepAlive } from "./flow-control.ts";
+import { AckCounter, keepAlive, readDeadline } from "./flow-control.ts";
 import { rethrowAfter } from "./inbox.ts";
 import { LinkClosedError } from "./link.ts";
 import { PairSlotMalformedError, type PairSlotResult, PairSlotRequests } from "./pair-requests.ts";
@@ -35,7 +35,8 @@ export type UplinkState =
   | { readonly state: "answered" }
   /** The uplink closed and redials; `reason` is the close frame's text, empty when the socket died without one. */
   | { readonly state: "waiting"; readonly code: number; readonly reason: string; readonly retryInMs: number }
-  | { readonly state: "stopped"; readonly code: number };
+  /** The uplink stopped for good; `reason` is the final close frame's text, or the host's own for `stop()`. */
+  | { readonly state: "stopped"; readonly code: number; readonly reason: string };
 
 /**
  * A session the uplink refused with CLOSE 4429 because a contract cap was full: an OPEN while 8 sessions wait for the
@@ -64,24 +65,35 @@ export interface UplinkOptions {
   readonly createSocket?: CreateSocket;
   readonly random?: () => number;
   readonly pingIntervalMs?: number;
+  /** How long the uplink may hear nothing, not even a `pong`, before it counts as lost; default {@link UPLINK_SILENCE_MS}. */
+  readonly silenceMs?: number;
   /** Ask the relay for session credit (contract v1.4); default true. */
   readonly credit?: boolean;
   /** The host's relay passes (contract v1.6): with them the uplink asks for passes and presents proofs. */
   readonly proofs?: RelayProofs | undefined;
 }
 
-/** Reconnecting cannot fix these: the key is wrong, or another uplink for this host took over. */
-const FINAL_CODES: ReadonlySet<number> = new Set([CloseCode.RelayAuthFailed, CloseCode.UplinkReplaced]);
+/**
+ * Reconnecting cannot fix these: another uplink for this host took over. A 4403 is not one of them: the relay sends it
+ * for an answer that came too late as well as for a wrong key, and this host's key never changes while it runs, so a
+ * redial with backoff answers a fresh challenge instead of leaving the host off the relay until a restart (#2669).
+ */
+const FINAL_CODES: ReadonlySet<number> = new Set([CloseCode.UplinkReplaced]);
 const CONNECTING = 0;
 /** How long a pair-slot request waits for the relay's reply; a host's stop waits this long to release its slot. */
 export const PAIR_SLOT_REPLY_TIMEOUT_MS = 10_000;
 /** An uplink that stayed up this long after answering redials within one backoff floor, then backs off from the bottom. */
 const STABLE_MS = 30_000;
+/**
+ * Two missed `pong`s and some slack: the relay answers every 30 s `ping` at once, and reaps an uplink it has not heard
+ * from for 90 s, so a host that hears nothing for 75 s redials before the relay's reap has been in effect for long (#2378).
+ */
+export const UPLINK_SILENCE_MS = 75_000;
 
 /** The host's one connection to the relay, carrying every client session multiplexed by sessionId. */
 export class Uplink {
   readonly hostId: string;
-  /** Resolves with the close code once the uplink stops for good: `stop()`, 4403 or 4409. */
+  /** Resolves with the close code once the uplink stops for good: `stop()` or 4409. */
   readonly stopped: Promise<number>;
   readonly #options: UplinkOptions;
   readonly #url: string;
@@ -92,6 +104,7 @@ export class Uplink {
   readonly #passes: UplinkPasses | undefined;
   #socket: WebSocket | undefined;
   #stopPings: (() => void) | undefined;
+  #stopDeadline: (() => void) | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #attempt = 0;
   /** The backoff step for the next failure; a stable uplink's quick redial does not use one up. */
@@ -193,7 +206,7 @@ export class Uplink {
 
   /** Closes the uplink and every session on it, and stops reconnecting. */
   stop(): void {
-    this.#finish(CloseCode.Normal);
+    this.#finish(CloseCode.Normal, "host stopping");
   }
 
   #connect(): void {
@@ -212,6 +225,13 @@ export class Uplink {
       if (ack !== undefined && isOpen(ws)) ws.send(ack);
     };
     this.#stopPings = keepAlive(ws, this.#options.pingIntervalMs ?? PING_INTERVAL_MS);
+    const silenceMs = this.#options.silenceMs ?? UPLINK_SILENCE_MS;
+    // A half-open socket never fires close: the uplink drops it and redials as if the relay had closed it (#2378).
+    this.#stopDeadline = readDeadline(ws, silenceMs, () => {
+      this.#stopPings?.();
+      closeSocket(ws, CloseCode.IdleTimeout, "no answer from the relay");
+      this.#lost(ws, CloseCode.IdleTimeout, `no answer from the relay for ${Math.ceil(silenceMs / 1000)} s`);
+    });
     ws.addEventListener("message", (event: MessageEvent<unknown>) => {
       if (event.data === PONG) return;
       if (!(event.data instanceof ArrayBuffer))
@@ -272,19 +292,24 @@ export class Uplink {
       ws.send(encodeClose(frame.sessionId, CloseCode.RateLimited));
       return this.#options.onRefused?.({ sessionId: frame.sessionId, reason: "pending_cap" });
     }
-    const link = new SessionLink(frame.sessionId, frame.pairSlot, {
-      sendFrame: (out) => {
-        if (!isOpen(ws)) return false;
-        ws.send(out);
-        return true;
+    const link = new SessionLink(
+      frame.sessionId,
+      frame.pairSlot,
+      {
+        sendFrame: (out) => {
+          if (!isOpen(ws)) return false;
+          ws.send(out);
+          return true;
+        },
+        release: (sessionId) => this.#sessions.delete(sessionId),
+        answer: (sessionId) => {
+          if (this.#active() < MAX_ACTIVE_SESSIONS) return true;
+          this.#options.onRefused?.({ sessionId, reason: "active_cap" });
+          return false;
+        },
       },
-      release: (sessionId) => this.#sessions.delete(sessionId),
-      answer: (sessionId) => {
-        if (this.#active() < MAX_ACTIVE_SESSIONS) return true;
-        this.#options.onRefused?.({ sessionId, reason: "active_cap" });
-        return false;
-      },
-    });
+      frame.restore,
+    );
     this.#sessions.set(frame.sessionId, link);
     this.#options.onSession(link);
   }
@@ -300,8 +325,13 @@ export class Uplink {
     if (ws !== this.#socket) return;
     this.#socket = undefined;
     this.#pairSlots.failAll(`the uplink closed with ${code} before the relay answered`);
-    if (FINAL_CODES.has(code)) return this.#finish(code);
-    const stable = this.#answeredAt !== undefined && Date.now() - this.#answeredAt >= STABLE_MS;
+    if (FINAL_CODES.has(code)) return this.#finish(code, reason);
+    // A 4403 refused the answer, so the uplink never authenticated and was never stable, however long ago it answered:
+    // a key the relay keeps refusing climbs the backoff to 30 s instead of earning the quick redial (#2669).
+    const stable =
+      code !== CloseCode.RelayAuthFailed &&
+      this.#answeredAt !== undefined &&
+      Date.now() - this.#answeredAt >= STABLE_MS;
     if (stable) {
       this.#attempt = 0;
       this.#step = 0;
@@ -324,7 +354,7 @@ export class Uplink {
     rethrowAfter(sessions.map((session) => () => session.ended(sessionCode)));
   }
 
-  #finish(code: number): void {
+  #finish(code: number, reason: string): void {
     if (this.#done) return;
     this.#done = true;
     clearTimeout(this.#timer);
@@ -332,10 +362,11 @@ export class Uplink {
     const ws = this.#socket;
     this.#socket = undefined;
     this.#stopPings?.();
+    this.#stopDeadline?.();
     this.#pairSlots.failAll("the uplink stopped");
     // A socket still connecting is closed too; otherwise it could authenticate after the stop.
     if (ws !== undefined && (ws.readyState === CONNECTING || isOpen(ws))) ws.close(CloseCode.Normal, "host stopping");
-    this.#options.onState?.({ state: "stopped", code });
+    this.#options.onState?.({ state: "stopped", code, reason });
     this.#stop.resolve(code);
     this.#endSessions(code);
   }

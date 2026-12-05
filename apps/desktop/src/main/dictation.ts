@@ -1,20 +1,27 @@
 import {
   Channel,
   type DictationEvent,
+  type DictationReach,
+  type DictationRefusal,
   type DictationStartAnswer,
   isDictationEvent,
   isDictationLanguage,
 } from "../shared/bridge.ts";
 
-/** The native addon: macOS Speech or Windows SAPI, on the device only, in this process. */
+/** The native addon: macOS Speech or Windows SAPI, in this process; on the device unless the person allowed otherwise. */
 export interface SpeechAddon {
   /** Whether this app's Info.plist carries both usage strings; without them macOS would end the app on a request. */
   ready(): boolean;
   speechStatus(): string;
   requestSpeech(): Promise<string>;
   supportsOnDevice(lang: string): boolean;
-  /** Starts the one session (ending any other) and answers its id; its events arrive through `onEvent`. */
-  start(lang: string, onEvent: (event: unknown) => void): number;
+  /** macOS only: whether Apple's servers can recognize `lang` (SFSpeechRecognizer.isAvailable). */
+  supportsServer?(lang: string): boolean;
+  /**
+   * Starts the one session (ending any other) and answers its id; its events arrive through `onEvent`. `server` runs it
+   * on Apple's servers (requiresOnDeviceRecognition off); otherwise it runs on this computer only.
+   */
+  start(lang: string, onEvent: (event: unknown) => void, server?: boolean): number;
   stop(session: number): void;
   abort(session: number): void;
 }
@@ -31,6 +38,9 @@ export interface DictationOwner {
   isDestroyed(): boolean;
   send(channel: string, ...args: unknown[]): void;
 }
+
+/** Why a start is refused, or where it runs: on Apple's servers only with the person's yes and no on-device recognizer. */
+type Permit = { readonly refused: DictationRefusal } | { readonly onServer: boolean };
 
 interface Current {
   readonly session: number;
@@ -56,30 +66,37 @@ export class DictationHost {
     this.#platform = platform;
   }
 
-  available(lang: unknown): boolean {
-    return isDictationLanguage(lang) && this.#addon.supportsOnDevice(lang);
+  /** On this computer when it can; on Apple's servers only where macOS has no on-device recognizer for `lang`. */
+  reach(lang: unknown): DictationReach {
+    if (!isDictationLanguage(lang)) return "none";
+    if (this.#addon.supportsOnDevice(lang)) return "device";
+    return this.#addon.supportsServer?.(lang) === true ? "server" : "none";
   }
 
-  async start(owner: DictationOwner, lang: unknown): Promise<DictationStartAnswer> {
+  /**
+   * `server` is the page's word that the person allowed Apple's servers for `lang`; it is used only while the language
+   * has no on-device recognizer, so a language macOS has since downloaded goes back on the device on its own.
+   */
+  async start(owner: DictationOwner, lang: unknown, server: unknown = false): Promise<DictationStartAnswer> {
     if (!isDictationLanguage(lang)) return { refused: "service" };
     if (this.#pending !== null) return { refused: "busy" };
     if (this.#current !== null && this.#current.owner.id !== owner.id) return { refused: "busy" };
     const pending = { ownerId: owner.id, dropped: false };
     this.#pending = pending;
-    let refusal: DictationStartAnswer | null;
+    let permit: Permit;
     try {
-      refusal = await this.#permitted(lang);
+      permit = await this.#permitted(lang, server === true);
     } finally {
       this.#pending = null;
     }
-    if (refusal !== null) return refusal;
+    if ("refused" in permit) return permit;
     // The page that asked is gone (reloaded, navigated, closed or quit) while the prompt was open: start nothing.
     if (pending.dropped || owner.isDestroyed()) return { refused: "service" };
     if (this.#current !== null && this.#current.owner.id !== owner.id) return { refused: "busy" };
     // The same page starting again ends its own session first; the addon runs one at a time.
     this.#end();
     try {
-      const session = this.#addon.start(lang, (event) => this.#deliver(event));
+      const session = this.#addon.start(lang, (event) => this.#deliver(event), permit.onServer);
       this.#current = { session, owner };
       return { session };
     } catch (error) {
@@ -112,14 +129,14 @@ export class DictationHost {
     this.#end();
   }
 
-  async #permitted(lang: string): Promise<DictationStartAnswer | null> {
+  async #permitted(lang: string, server: boolean): Promise<Permit> {
     const microphone = this.#microphone.status();
     if (this.#platform === "win32") {
       // Windows has a global desktop-app microphone setting, not a per-app prompt or SAPI speech permission.
       // Read it again on every start so Try again works after Settings changes without restarting the app.
       if (microphone !== "granted") return { refused: "mic-windows" };
       if (!this.#addon.supportsOnDevice(lang)) return { refused: "device-windows" };
-      return null;
+      return { onServer: false };
     }
     if (microphone === "not-determined") {
       if (!(await this.#microphone.ask())) return { refused: "mic-system" };
@@ -127,8 +144,10 @@ export class DictationHost {
     let speech = this.#addon.speechStatus();
     if (speech === "not-determined") speech = await this.#addon.requestSpeech();
     if (speech !== "granted") return { refused: "speech-system" };
-    if (!this.#addon.supportsOnDevice(lang)) return { refused: "device-mac" };
-    return null;
+    const reach = this.reach(lang);
+    if (reach === "device") return { onServer: false };
+    if (reach === "server" && server) return { onServer: true };
+    return { refused: "device-mac" };
   }
 
   #owned(owner: DictationOwner, session: unknown): Current | null {
@@ -154,6 +173,9 @@ export class DictationHost {
 /** Only the fields an event has, so nothing else the addon put on the object reaches the page. */
 function copyEvent(event: DictationEvent): DictationEvent {
   if (event.kind === "result") return { session: event.session, kind: "result", text: event.text, final: event.final };
-  if (event.kind === "error") return { session: event.session, kind: "error", code: event.code };
+  if (event.kind === "error") {
+    const { session, code, detail } = event;
+    return detail === undefined ? { session, kind: "error", code } : { session, kind: "error", code, detail };
+  }
   return { session: event.session, kind: event.kind };
 }

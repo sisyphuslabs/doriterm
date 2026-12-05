@@ -21,6 +21,10 @@ export function openControl(
         e2ee.hostMesh.sweepRoster();
         push?.prune();
         return e2ee.sessions.closeRevoked();
+      case "mcp-changed":
+        return e2ee.sessions.closeRevoked();
+      case "mcp-status":
+        return { sessions: e2ee.sessions.mcpSessions() };
       case "mesh-changed":
         e2ee.sync.changed();
         meshJoined?.();
@@ -39,8 +43,10 @@ export function openControl(
         meshJoined?.();
         return joined;
       }
-      case "mesh-status":
-        return (await meshStatus?.()) ?? null;
+      case "mesh-status": {
+        const unreadable = e2ee.mesh.unreadable();
+        return (await meshStatus?.()) ?? (unreadable === undefined ? null : { unreadable });
+      }
       case "mesh-revoke":
         return e2ee.meshCommands.revoke(request);
       case "mesh-rename":

@@ -6,6 +6,7 @@ import {
   Menu,
   nativeTheme,
   Notification,
+  safeStorage,
   screen,
   session,
   shell,
@@ -30,8 +31,15 @@ import { DictationHost } from "./dictation.ts";
 import { DirectForwarder } from "./direct-forward.ts";
 import { applyDevCsp, hardenContents, lockPermissions } from "./harden.ts";
 import { InputGestures } from "./paste-invite.ts";
-import { findHc, hostCommand, type HostContext, saveHc, savedHc, usualHcDirs } from "./host-command.ts";
+import { findHc, hostChildEnv, hostCommand, type HostContext, saveHc, savedHc, usualHcDirs } from "./host-command.ts";
 import { registerIpc } from "./ipc.ts";
+import { registerVaultIpc } from "./ipc-vault.ts";
+import { registerLocalFilesIpc } from "./ipc-local-files.ts";
+import { registerMeshJoinIpc } from "./ipc-mesh-join.ts";
+import { registerMeshRevokeIpc } from "./ipc-mesh-revoke.ts";
+import { registerOpenPathIpc } from "./ipc-open-path.ts";
+import { openVaultKey } from "./vault-key.ts";
+import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
 import { menuTemplate } from "./menu.ts";
 import { showNotice } from "./notice.ts";
@@ -40,6 +48,7 @@ import { loadNoticeAuthorization } from "./notice-addon.ts";
 import { NoticeRequest, noticesSupported } from "./notice-request.ts";
 import { requestPairOffer } from "./pair-offer.ts";
 import { requestPairedDevices, revokePairedDevice } from "./devices.ts";
+import { requestMcp } from "./mcp.ts";
 import { loadSpeech, speechAddonPath } from "./speech.ts";
 import { registerAppScheme, serveApp } from "./protocol.ts";
 import { applyMacTitlebar } from "./titlebar.ts";
@@ -47,6 +56,9 @@ import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved 
 import { revealWhenReady } from "./window-reveal.ts";
 import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
+import { registerBrowserIpc } from "./ipc-browser.ts";
+import { isPanePage } from "./browser-views.ts";
+import { browserPanes } from "./browser-panes.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
 const platform = parsePlatform(process.platform);
@@ -103,6 +115,8 @@ const backgroundFile = (): string => savedFile("run-in-background.json");
 
 const liveWindow = (): BrowserWindow | undefined =>
   mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined;
+
+const { views: browserViews, agents: paneCdp } = browserPanes(liveWindow);
 
 /** The app has one window: brings it back when it exists and creates it, at `path`, only when it does not. */
 function showWindow(path = "/"): BrowserWindow {
@@ -193,7 +207,10 @@ function createWindow(path: string): BrowserWindow {
   };
   window.webContents.on("did-start-loading", dropForwards);
   window.webContents.on("render-process-gone", dropForwards);
+  // A page reload or crash drops the panes it drew; their views go with them.
+  window.webContents.on("did-start-loading", () => browserViews.closeAll());
   window.on("closed", () => {
+    browserViews.closeAll();
     dropForwards();
     if (mainWindow === window) mainWindow = undefined;
   });
@@ -216,18 +233,20 @@ const revealWindow = () => (app.isReady() ? showWindow().webContents : undefined
 
 function ready(): void {
   const context = hostContext();
+  const hc = () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json")));
   const localHost = new LocalHost({
     command: hostCommand(context),
-    hc: () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json"))),
+    hc,
     searched: () => usualHcDirs(context),
     // A new terminal with no directory opens in the home folder, not where the app was launched from (#2047).
     cwd: context.home,
-    env: process.env,
+    env: hostChildEnv(context),
     log: (line) => console.log(line),
   });
   app.on("will-quit", () => void localHost.stop());
   forwarder = new DirectForwarder({ origin });
   app.on("will-quit", () => void forwarder?.stop());
+  app.on("will-quit", () => void paneCdp.stop());
   dictation =
     speech === undefined
       ? undefined
@@ -259,6 +278,7 @@ function ready(): void {
       openSettings();
     };
   }
+  registerBrowserIpc(origin, browserViews, paneCdp);
   registerUpdateIpc({
     origin,
     status: () => updates?.status ?? null,
@@ -275,9 +295,39 @@ function ready(): void {
   if (devUrl === undefined) serveApp(webRoot(), csp);
   else applyDevCsp(session.defaultSession, origin, csp);
   showMenu(new Map());
+  let vaultServe: Promise<(request: unknown) => Promise<unknown>> | undefined;
+  registerVaultIpc({
+    origin,
+    serve: () => {
+      vaultServe ??= openVaultKey(app.getPath("userData"), {
+        available: () => safeStorage.isEncryptionAvailable(),
+        backend: () => (process.platform === "linux" ? safeStorage.getSelectedStorageBackend() : "os"),
+        encrypt: (text) => safeStorage.encryptString(text),
+        decrypt: (data) => safeStorage.decryptString(data),
+      }).then((key) => serveKeyholder(localKeyholder(key)));
+      vaultServe.catch(() => {
+        vaultServe = undefined;
+      });
+      return vaultServe;
+    },
+  });
+  registerLocalFilesIpc({ origin, hc, env: hostChildEnv(context) });
+  registerOpenPathIpc({ origin, takeGesture: (contentsId) => gestures.take(contentsId) });
+  registerMeshJoinIpc({
+    origin,
+    takeGesture: (contentsId) => gestures.take(contentsId),
+    localHost: () => localHost.start(),
+    keepRunning: () => saveRunInBackground(backgroundFile(), true),
+  });
+  registerMeshRevokeIpc({
+    origin,
+    takeGesture: (contentsId) => gestures.take(contentsId),
+    localHost: () => localHost.start(),
+  });
   registerIpc({
     origin,
     startLocalHost: () => localHost.start(),
+    restartLocalHost: () => localHost.stop(),
     pairOffer: async (request) => {
       try {
         return await requestPairOffer(await localHost.start(), request);
@@ -295,6 +345,13 @@ function ready(): void {
     revokeDevice: async (id) => {
       try {
         return await revokePairedDevice(await localHost.start(), id);
+      } catch (error) {
+        return { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    mcp: async (request) => {
+      try {
+        return await requestMcp(await localHost.start(), request);
       } catch (error) {
         return { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
       }
@@ -359,7 +416,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("web-contents-created", (_event, contents) => {
-    hardenContents(contents, origin, navigate);
+    if (!isPanePage(contents)) hardenContents(contents, origin, navigate);
     const id = contents.id;
     contents.on("input-event", (_input, input) => gestures.note(id, input.type));
     contents.once("destroyed", () => gestures.forget(id));

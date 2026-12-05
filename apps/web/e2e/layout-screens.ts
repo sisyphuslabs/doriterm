@@ -7,6 +7,7 @@ import { expect } from "./fixtures.ts";
 import { setCoreDoc } from "./core-doc.ts";
 import { LAYOUT_DOC, treeNode } from "./layout-doc.ts";
 import { LAYOUT_MACHINE, LAYOUT_TERMINALS, UNBROKEN } from "./layout-seed.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 /** A title as a regular expression that matches it literally. */
 const literal = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -60,15 +61,17 @@ async function workspace(page: Page, narrow: boolean): Promise<void> {
   await expect(row(page, "remote-terraform-plan-runner-001")).toBeVisible({ timeout: 20_000 });
 }
 
-async function section(page: Page, narrow: boolean, label: string): Promise<void> {
+async function section(page: Page, label: string): Promise<void> {
   await page.goto("/settings");
-  if (narrow) await page.getByRole("tab", { name: label }).click();
-  else await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: label }).click();
+  // A phone opens on the list of sections (#2914); wide, the section is a button in the navigation.
+  await openSettingsSection(page, label);
 }
 
-async function choose(page: Page, button: string, text: string): Promise<void> {
+// The import dialog by its own title: wide, Settings is a dialog too, so a bare dialog role is already visible before
+// the file is read and the import dialog opens.
+async function choose(page: Page, button: string, title: string, text: string): Promise<void> {
   await pickFile(page, button, "config", text);
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: title })).toBeVisible();
 }
 
 const LONG_VALUE = `${UNBROKEN}${UNBROKEN}`;
@@ -109,7 +112,7 @@ export const SCREENS: readonly Screen[] = [
   {
     name: "unreachable-settings",
     start: "unreachable",
-    open: (page, narrow) => section(page, narrow, "This device"),
+    open: (page) => section(page, "This device"),
   },
   { name: "workspace", start: "layout", open: workspace },
   {
@@ -120,8 +123,8 @@ export const SCREENS: readonly Screen[] = [
       // Every seeded terminal open as a tab, written to the layout documents before the page loads, the way another
       // device would have left them: opening each by a click mounts a terminal and writes the document on a page that
       // can be starved for seconds. The layout host starts its terminals in order on a fresh core (runSeeds), so they
-      // are t1, t2, ... there and on its added machine. An unnamed tab reads its agent's title, else its number
-      // (#1541), and a title cut short carries the whole of it as a tooltip.
+      // are t1, t2, ... there and on its added machine. An unnamed tab reads its agent's title or its command's given
+      // name, else its number (#1541, #2670), and a title cut short carries the whole of it as a tooltip.
       const local = LAYOUT_TERMINALS.map((_, index) => layoutTab(`tb-${index + 1}`, `t${index + 1}`));
       setCoreDoc(LAYOUT_DOC, layoutDoc(local), undefined, "layout");
       setCoreDoc(LAYOUT_DOC, layoutDoc([layoutTab("tb-remote", "t1")]), LAYOUT_MACHINE, "layout");
@@ -130,10 +133,11 @@ export const SCREENS: readonly Screen[] = [
       // in a space of its own.
       const tabs = page.getByRole("tablist", { name: "Tabs" }).getByRole("tab");
       await expect(tabs).toHaveCount(LAYOUT_TERMINALS.length, { timeout: 20_000 });
-      // An unnamed tab reads its agent's title, else its place (#1541): an agent is a terminal that reports OSC 7501.
+      // An unnamed tab reads its agent's title (#1541), else the name its command was started with (#2670), else its
+      // place: an agent is a terminal that reports OSC 7501.
       await expect(tabs).toHaveText(
         LAYOUT_TERMINALS.map((each, index) =>
-          each.seed.argv.join(" ").includes("7501")
+          each.seed.argv.join(" ").includes("7501") || each.seed.args.includes("--name")
             ? new RegExp(`^${literal(each.title)}`)
             : new RegExp(`^${index + 1}(?!\\d)`),
         ),
@@ -174,26 +178,27 @@ export const SCREENS: readonly Screen[] = [
     (label): Screen => ({
       name: `settings-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
       start: "layout",
-      open: (page, narrow) => section(page, narrow, label),
+      open: (page) => section(page, label),
     }),
   ),
   {
     name: "settings-storage-error",
     start: "layout",
     storageFails: true,
-    open: async (page, narrow) => {
-      await section(page, narrow, "Keybindings");
+    open: async (page) => {
+      await section(page, "Keybindings");
       await expect(page.getByRole("alert").first()).toBeVisible();
     },
   },
   {
     name: "dialog-import-config",
     start: "layout",
-    open: async (page, narrow) => {
-      await section(page, narrow, "Terminal");
+    open: async (page) => {
+      await section(page, "Terminal");
       await choose(
         page,
         "Import Ghostty config…",
+        "Import this Ghostty config?",
         `font-family = ${LONG_VALUE}\n${UNBROKEN} = 1\ncursor-style = ${UNBROKEN}\n`,
       );
     },
@@ -201,9 +206,14 @@ export const SCREENS: readonly Screen[] = [
   {
     name: "dialog-import-keybinds",
     start: "layout",
-    open: async (page, narrow) => {
-      await section(page, narrow, "Keybindings");
-      await choose(page, "Import keybinds…", `keybind = ctrl+shift+t=new_tab\nkeybind = ${LONG_VALUE}\n`);
+    open: async (page) => {
+      await section(page, "Keybindings");
+      await choose(
+        page,
+        "Import keybinds…",
+        "Import these keybindings?",
+        `keybind = ctrl+shift+t=new_tab\nkeybind = ${LONG_VALUE}\n`,
+      );
     },
   },
 ];

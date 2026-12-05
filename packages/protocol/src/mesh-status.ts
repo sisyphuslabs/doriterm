@@ -49,6 +49,15 @@ export function parseMeshOfferDoc(value: unknown): MeshOfferDoc | undefined {
 export const MESH_STATUS_VERSION = 1;
 
 /**
+ * The document a host in no mesh writes the joins waiting on it to (#2939): an AI agent's first connection waits for
+ * approval on a single computer too. It says nothing about a mesh, and a host in a mesh leaves it null, since its
+ * `doriface-mesh` document carries its joins.
+ */
+export const SOLO_JOINS_DOC = "doriface-joins";
+
+export const SOLO_JOINS_VERSION = 1;
+
+/**
  * A member's herdr line as this host's machine.list and the reconciler see it (design section 8.1); `self` is this
  * host, `absent` is not added (yet). `hc_missing` and `incompatible` are herdr's refusals to add or dial it.
  */
@@ -118,6 +127,11 @@ export type MeshMemberStatus = {
   readonly hostId: string;
   /** Last recorded admitted client session here; writes may be throttled. Absent for machines or no saved observation. */
   readonly lastSessionAt?: number;
+  /**
+   * What it joined as: a machine (dialed over a mesh line) or a client (a browser or phone, never dialed). Absent from
+   * hosts that predate it (#2939), where a reader takes it for a machine.
+   */
+  readonly kind?: "machine" | "client";
   /** The mesh name in the view; null only from an older host's over-cap member (see `overCap`). */
   readonly name: string | null;
   /** The name this host's core gives the machine, which differs after a name fallback; null as for `name`. */
@@ -196,7 +210,7 @@ export type MeshPendingJoin = {
   readonly fingerprint: string;
   readonly expiresAt: string;
   /** What it joins as: approving a client grants control of every machine it can reach. */
-  readonly kind: "machine" | "client";
+  readonly kind: "machine" | "client" | "agent";
   /** Absent only in documents from hosts predating committed joins. */
   readonly code?: string;
   readonly joinerConfirmed?: boolean;
@@ -207,6 +221,28 @@ export type MeshBudget = {
   readonly waiting: number;
   /** A 4429 halved the budget until then; null when it is whole. */
   readonly halvedUntil: string | null;
+};
+
+/**
+ * This host's own link to the relay, which every other member reaches it through: while it is not `up`, the others see
+ * this host offline, whatever a client on its loopback or LAN listener sees (#2378). `unknown` is a state a newer host
+ * wrote that this reader does not know.
+ */
+export type MeshUplink = {
+  readonly state: "up" | "reconnecting" | "stopped" | "unknown";
+  /** When it entered the state. */
+  readonly since: string;
+  /** Why it is not up, as the host's log says it (`4408: no answer from the relay for 75 s`); null while up. */
+  readonly reason: string | null;
+};
+
+/**
+ * The version of the record set the status was computed from (`recordsHead` in `@doriface/mesh`): a client whose own
+ * record set has another digest is behind or ahead of this host, and asks it for the roster (#3271).
+ */
+export type MeshRecordsHead = {
+  readonly count: number;
+  readonly digest: string;
 };
 
 export type MeshStatus = {
@@ -225,4 +261,15 @@ export type MeshStatus = {
   readonly notices: readonly MeshNotice[];
   readonly pending: readonly MeshPendingJoin[];
   readonly budget: MeshBudget;
+  /** Absent from a host with no relay uplink (`--local-only`, no relay) and from hosts that predate it. */
+  readonly uplink?: MeshUplink;
+  /** Absent from hosts that predate it. */
+  readonly records?: MeshRecordsHead;
+};
+
+export type SoloJoins = {
+  readonly v: typeof SOLO_JOINS_VERSION;
+  /** This host. */
+  readonly self: string;
+  readonly pending: readonly MeshPendingJoin[];
 };

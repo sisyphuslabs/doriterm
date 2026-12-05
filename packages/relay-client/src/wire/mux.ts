@@ -2,7 +2,8 @@ import { PAIR_SLOT_LENGTH, PAIR_SLOT_PATTERN } from "./pair-code.ts";
 
 /**
  * Relay <-> host multiplexing frame: `[type u8][sessionId u32 LE][payload]`.
- * OPEN has no payload, or the 3 slot characters for a pairing session; DATA carries opaque bytes; CLOSE carries a u16
+ * OPEN has no payload, the 3 slot characters for a pairing session, or the single byte `01` for an anonymous restore
+ * session the relay accepted on its source-budgeted `/v1/restore` route; DATA carries opaque bytes; CLOSE carries a u16
  * LE close code. PAIR_SLOT and PAIR_SLOT_ACK are control frames on sessionId 0; their payloads are in pair-slot.ts.
  * CREDIT carries a u32 LE count of session bytes the peer consumed (credit.ts); only peers that opted in see it.
  * PASS (sessionId 0) carries the relay's clock and a pass relay to host, and is empty host to relay (a request); only
@@ -15,7 +16,12 @@ export type MuxType = (typeof MuxType)[keyof typeof MuxType];
 export const MUX_HEADER_BYTES = 5;
 
 export type MuxFrame =
-  | { readonly type: typeof MuxType.Open; readonly sessionId: number; readonly pairSlot?: string }
+  | {
+      readonly type: typeof MuxType.Open;
+      readonly sessionId: number;
+      readonly pairSlot?: string;
+      readonly restore?: true;
+    }
   | { readonly type: typeof MuxType.Data; readonly sessionId: number; readonly payload: Uint8Array }
   | { readonly type: typeof MuxType.Close; readonly sessionId: number; readonly code: number }
   | { readonly type: typeof MuxType.PairSlot; readonly sessionId: number; readonly payload: Uint8Array }
@@ -47,6 +53,13 @@ export function encodeOpen(sessionId: number, pairSlot?: string): Uint8Array<Arr
   return out;
 }
 
+/** The relay emits this only for a source-budgeted `/v1/restore` upgrade. It is not client data. */
+export function encodeRestoreOpen(sessionId: number): Uint8Array<ArrayBuffer> {
+  const out = muxHeader(MuxType.Open, sessionId, 1);
+  out[MUX_HEADER_BYTES] = 1;
+  return out;
+}
+
 export function encodeData(sessionId: number, payload: Uint8Array): Uint8Array<ArrayBuffer> {
   const out = muxHeader(MuxType.Data, sessionId, payload.byteLength);
   out.set(payload, MUX_HEADER_BYTES);
@@ -72,6 +85,7 @@ export function encodeCredit(sessionId: number, bytes: number): Uint8Array<Array
 
 function decodeOpen(sessionId: number, payload: Uint8Array): MuxFrame {
   if (payload.byteLength === 0) return { type: MuxType.Open, sessionId };
+  if (payload.byteLength === 1 && payload[0] === 1) return { type: MuxType.Open, sessionId, restore: true };
   const pairSlot = payload.byteLength === PAIR_SLOT_LENGTH ? new TextDecoder().decode(payload) : "";
   if (!PAIR_SLOT_PATTERN.test(pairSlot))
     throw new MuxError(`OPEN carries ${payload.byteLength} bytes that are not a slot`);

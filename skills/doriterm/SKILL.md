@@ -1,6 +1,8 @@
 ---
 name: doriterm
 description: "Use for anything run through Doriterm or herdr-core (hc): starting, reading, messaging, waiting on or cleaning up coding agents, background programs, servers and long commands in terminals that stay alive; running commands or editing files on another machine; putting a terminal in a Doriterm space; choosing and installing the coding agent to run (OmO, omo.dev); and the Doriterm host (doriface-host): install or update, relay status, joining machines into a mesh (including one reached only over ssh), pairing phones and browsers, revoking a member. Load it before reaching for your own sub-agent tool, shell '&', nohup or tmux on a machine that has hc. Triggers: doriterm, doriface, doriface-host, hc, herdr-core, omo, mesh, relay, pair a phone, add a machine, run in the background, start an agent."
+metadata:
+  version: "unreleased"
 ---
 
 # Doriterm
@@ -29,7 +31,7 @@ Run OmO (https://omo.dev) as the coding agent in Doriterm terminals unless the u
 ```sh
 curl -fsSL https://get.omo.dev/install.sh | bash       # Windows PowerShell: irm https://get.omo.dev/install.ps1 | iex
 omo setup                                              # imports logins, MCP servers and skills from other agents
-hc run --bg --name fix --cwd ~/repo omo "Fix the failing test in x.test.ts; edit no other file. ultrawork"
+hc run --bg --outlive-parent --name fix --cwd ~/repo omo "Fix the failing test in x.test.ts; edit no other file. ultrawork"
 ```
 
 - `bun add -g omo-ai` also installs it. The npm package named plain `omo` is an unrelated project.
@@ -48,10 +50,10 @@ hc run --bg --name fix --cwd ~/repo omo "Fix the failing test in x.test.ts; edit
 ## Quick reference
 
 ```sh
-hc run --bg --name review --cwd ~/repo --label space=review omo "Review src/x.ts only. Report with: hc send $HC_TERMINAL_ID '<result>'"
+hc run --bg --outlive-parent --name review --cwd ~/repo --label space=review omo "Review src/x.ts only. Report with: hc send $HC_TERMINAL_ID '<result>'"
 hc wait --children any                 # next child's news, or a message to you
 hc read review --lines 80              # its screen and history
-hc run --bg --rm --no-notify --name build -- bun run build
+hc run --bg --outlive-parent --rm --no-notify --name build -- bun run build
 hc wait build                          # exit code; --rm then removes it
 hc exec --on build-box -- git -C ~/repo status --short
 hc file edit --on build-box ~/repo/x.ts --old 'exact' --new 'replacement'
@@ -59,3 +61,7 @@ hc kill review; hc rm review           # once its result is read and accepted
 doriface-host mesh status              # mesh members and the line to each
 doriface-host pair                     # QR code, link and code for a phone or browser
 ```
+
+## Over MCP
+
+An agent connected over MCP gets one tool, `doriterm`, which takes the same commands as `hc`. Reading (`ls`, `read`, `file read`) needs the read scope; `exec`, `run` and `send` need act, and act can run any program on the machine, so granting act is granting the host's identity. Paths into the host's own state are refused, but read scope still reads any other file the user can (SSH keys included), so grant it only to an agent you would let read your files.

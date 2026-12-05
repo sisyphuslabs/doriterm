@@ -26,22 +26,21 @@ export function skillParts(
   const line = read === null ? null : skillLine(read.skill);
   if (line === null) return NONE;
   const label = line.action === "update" ? "Update" : "Install";
+  // One request installs and updates every skill the host carries, so the button names them all.
   return {
     line: (
       <>
-        <span className="block">{line.text}</span>
+        {line.lines.map((text) => (
+          <span key={text} className="block">
+            {text}
+          </span>
+        ))}
         {error === undefined ? null : <span className="block text-status-blocked-text">{error}</span>}
       </>
     ),
     action:
       line.action === null ? null : (
-        <Button
-          size="sm"
-          variant="secondary"
-          loading={busy}
-          aria-label={`${label} agent skill on ${name}`}
-          onClick={onInstall}
-        >
+        <Button variant="secondary" loading={busy} aria-label={`${label} agent skill on ${name}`} onClick={onInstall}>
           {label}
         </Button>
       ),

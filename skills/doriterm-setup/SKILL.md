@@ -12,7 +12,7 @@ Run this on each machine the user wants to reach, as the user (never root, never
 - Never print, paste or echo a join link, a pairing link or code, a key, or the contents of the state dir. The script writes invite links to a 0600 file and prints only fingerprints; keep it that way when you report.
 - Never stop, kill or edit another host process, unit or plist. If `install` refuses because something else runs a host, report that and stop.
 - Never use `sudo`. If linger needs an admin, tell the user the one command to run.
-- Windows: stop and tell the user to install the desktop app, which carries the host.
+- Windows: stop and tell the user to install the desktop app, which carries the host, then open the machine invite in it and choose Join this computer.
 
 ## Steps
 
@@ -35,3 +35,5 @@ Tell the user, per machine: the OS, `install` result, the `relay` line, and the 
 ## Options
 
 `--state-dir`, `--src`, `--label`, `--listen` and `--session` (an hc session, a separate core) override the defaults (state dir `~/.local/state/doriface-host-mesh`, label `com.sisyphuslabs.doriface-host` on macOS and unit `doriface-host` on Linux, listener `127.0.0.1:7766`). Once a service is installed, later runs reuse its state dir, and its `--listen` and `--session`; `--listen default` or `--session default` puts it back on the default. `--ref <branch>` installs another branch. `$SETUP uninstall` removes the service and keeps keys, devices, mesh and checkout.
+
+`--profile <name>` (or `$DORITERM_PROFILE`) installs a separate host for a second mesh beside the default one: unit `doriface-host-<name>`, state dir `~/.local/state/doriface-host-profiles/<name>`, hc session `doriterm-<name>`, any free port. Pass the same `--profile` to every later command for that host; as with the default host, later runs reuse what the installed profile service runs with, and `--listen default` or `--session default` puts it back on the profile's own port and session. Profiles share the OS user, so they are not a security boundary between meshes.

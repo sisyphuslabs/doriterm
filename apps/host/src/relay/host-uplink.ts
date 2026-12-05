@@ -9,6 +9,7 @@ import {
   Uplink,
   type UplinkState,
 } from "@doriface/relay-client";
+import type { MeshUplink } from "@doriface/protocol";
 import type { PairingSlotRegistrar } from "../pairing-slots.ts";
 
 export interface HostUplinkOptions {
@@ -26,12 +27,13 @@ export interface UplinkHandlers {
   readonly onConnected: () => void;
   /** The uplink closed and will reconnect. */
   readonly onDropped?: () => void;
-  /** The uplink stopped for good with a final close (4403, 4409); it will not reconnect. */
+  /** The uplink stopped for good with a final close (4409); it will not reconnect. */
   readonly onFinalClose?: () => void;
+  /** {@link HostUplink.status} changed: mesh status publishes it, so the other members' view and this host's agree. */
+  readonly onStatus?: () => void;
 }
 
 const FINAL_REASONS: Readonly<Record<number, string>> = {
-  4403: "the relay refused this host's key",
   4409: "another doriface-host with this identity took over the uplink",
 };
 
@@ -40,8 +42,13 @@ const FINAL_REASONS: Readonly<Record<number, string>> = {
  * an idle timeout from a relay that ran too far ahead of this host. The reason is the relay's text, so only its
  * printable ASCII reaches the log.
  */
+const printable = (text: string): string => text.replaceAll(/[^\x20-\x7e]/g, "?");
 const closeOf = (code: number, reason: string): string =>
-  reason === "" ? String(code) : `${code}: ${reason.replaceAll(/[^\x20-\x7e]/g, "?")}`;
+  reason === "" ? String(code) : `${code}: ${printable(reason)}`;
+
+/** Why a final close ends the uplink: the known meaning of its code, else the relay's own text. */
+const finalReason = ({ code, reason }: { readonly code: number; readonly reason: string }): string =>
+  FINAL_REASONS[code] ?? (reason === "" ? "gave up" : printable(reason));
 
 const REFUSALS: Readonly<Record<SessionRefusal["reason"], string>> = {
   pending_cap: "8 sessions were already waiting for the host's answer",
@@ -53,9 +60,15 @@ export class HostUplink implements PairingSlotRegistrar {
   readonly #options: HostUplinkOptions;
   #uplink: Uplink | undefined;
   #releasing: Promise<void> = Promise.resolve();
+  #status: MeshUplink = { state: "reconnecting", since: new Date().toISOString(), reason: null };
 
   constructor(options: HostUplinkOptions) {
     this.#options = options;
+  }
+
+  /** Whether the relay holds this host's uplink now, which is whether the other members can reach it (#2378). */
+  get status(): MeshUplink {
+    return this.#status;
   }
 
   async start(handlers: UplinkHandlers): Promise<void> {
@@ -78,6 +91,7 @@ export class HostUplink implements PairingSlotRegistrar {
       onState: (state) => {
         if (state.state === "answered") told = new Set();
         this.#report(state);
+        if (this.#track(state)) handlers.onStatus?.();
         if (state.state === "answered") handlers.onConnected();
         if (state.state === "waiting") handlers.onDropped?.();
         if (state.state === "stopped" && state.code !== 1000) handlers.onFinalClose?.();
@@ -108,6 +122,33 @@ export class HostUplink implements PairingSlotRegistrar {
     this.#uplink?.stop();
   }
 
+  /** Moves {@link status} along with the uplink; true when it changed. A redial keeps the time the uplink went down. */
+  #track(state: UplinkState): boolean {
+    const now = new Date().toISOString();
+    const was = this.#status;
+    switch (state.state) {
+      case "connecting":
+        return false;
+      case "answered":
+        this.#status = { state: "up", since: now, reason: null };
+        return true;
+      case "waiting": {
+        const reason = closeOf(state.code, state.reason);
+        if (was.state === "reconnecting" && was.reason === reason) return false;
+        this.#status = { state: "reconnecting", since: was.state === "up" ? now : was.since, reason };
+        return true;
+      }
+      case "stopped":
+        if (state.code === 1000) return false;
+        this.#status = {
+          state: "stopped",
+          since: now,
+          reason: `${state.code}: ${finalReason(state)}`,
+        };
+        return true;
+    }
+  }
+
   #report(state: UplinkState): void {
     const { log, relayUrl } = this.#options;
     switch (state.state) {
@@ -122,7 +163,7 @@ export class HostUplink implements PairingSlotRegistrar {
         );
       case "stopped":
         if (state.code !== 1000)
-          log(`relay: uplink stopped (${state.code}): ${FINAL_REASONS[state.code] ?? "gave up"}`);
+          log(`relay: uplink stopped (${closeOf(state.code, state.reason)}): ${finalReason(state)}`);
         return;
     }
   }

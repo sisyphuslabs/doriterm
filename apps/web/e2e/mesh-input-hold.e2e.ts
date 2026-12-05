@@ -117,8 +117,12 @@ test("keys held past the limit are dropped and said to be not sent, and later ke
   await ask("STOP");
   await expect(notice()).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("x");
-  await expect(page.getByText(`Typed input was not sent because ${machine} did not reconnect within 10 s`)).toBeVisible(
-    { timeout: 20_000 },
+  // The note sits in the status bar with the reason as its detail, outside the terminal (#2257, #2033).
+  const unsent = page.locator("[data-unsent-input]");
+  await expect(unsent).toContainText("Typed input was not sent", { timeout: 20_000 });
+  await expect(unsent).toHaveAttribute(
+    "title",
+    `Typed input was not sent because ${machine} did not reconnect within 10 s. Type it again.`,
   );
   await ask("START");
   await expect(notice()).toHaveCount(0, { timeout: 15_000 });
