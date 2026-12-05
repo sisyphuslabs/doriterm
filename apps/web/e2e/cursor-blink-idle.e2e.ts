@@ -185,6 +185,7 @@ function markWhen(terminal: Locator, watch: Watch, key: string): Promise<void> {
 const readMark = (terminal: Locator, key: string): Promise<number> =>
   terminal.evaluate((element, name) => Reflect.get(element, name) as Promise<number>, key);
 
+test("an idle focused block cursor blinks on the compositor, off to the cell as it is", async ({ page }) => {
   await page.goto("/");
   const terminal = await focusedTerminal(page);
   const blink = await readBlink(terminal);
