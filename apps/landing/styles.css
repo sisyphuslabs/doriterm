@@ -292,7 +292,9 @@ pre kbd {
   max-width: 1080px;
   height: 56px;
   margin-inline: auto;
-  padding-inline: var(--space-4) var(--space-2);
+  /* The end inset matches the 10 px above and below the 34 px controls, so the last one sits concentric in the pill's
+     rounded end instead of pressing into its curve. */
+  padding-inline: var(--space-4) 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
@@ -355,6 +357,43 @@ pre kbd {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* The repository, as a mark beside Open the app; it stays when the section links fold away on narrow screens. */
+.nav__github {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-2);
+  transition:
+    background-color var(--dur-ui) var(--ease-standard),
+    color var(--dur-ui) var(--ease-standard);
+}
+
+.nav__github:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.nav__github:focus-visible {
+  border-radius: var(--radius-pill);
+}
+
+.nav__github svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The nav's own call to action is a pill inside the pill, with room for the label on both sides. */
+.nav .btn--sm {
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+}
+
+.nav .btn--sm:focus-visible {
+  border-radius: var(--radius-pill);
 }
 
 /* 3.2 Theme switch: System, Light, Dark */
