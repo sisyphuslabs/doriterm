@@ -105,13 +105,19 @@ export function createGateway(options: GatewayOptions): Gateway {
       return;
     }
     if (isResumeRequest(first)) {
-      const allows = (session: SecureLink): boolean => e2ee.sessions.allows(session);
+      let resumed: SecureLink | undefined;
+      const allows = (session: SecureLink): boolean => {
+        resumed = session;
+        return e2ee.sessions.allows(session);
+      };
       if (!resumes.accept(wire, first, wire.drain(), allows))
         wire.close(CloseCode.ResumeRefused, "cannot resume this session");
+      else if (resumed !== undefined) raw.peerKnown?.(resumed);
       return;
     }
     const secure = await acceptE2ee(wire, { ...e2ee, speculative: options.speculative }, transport);
     if (secure === undefined) return;
+    raw.peerKnown?.(secure);
     e2ee.restoreTouch?.(secure);
     e2ee.meshPresence?.(secure);
     if (secure.stream === "mesh") return serveMesh(secure);
