@@ -139,9 +139,11 @@ export function useGridHold(
         // A terminal in a tab that is not shown has no box to keep.
         if (seen === null) return;
         const { style } = element;
-        pinned = { to: seen, from: { width: style.width, height: style.height, flex: style.flex, overflow: clip.style.overflow } };
+        const from = { width: style.width, height: style.height, flex: style.flex, overflow: clip.style.overflow };
         Object.assign(style, { width: seen.width, height: seen.height, flex: "none" });
         clip.style.overflow = "hidden";
+        // Read back, not the px written: the style keeps a fractional box rounded (686.796875px reads 686.797px).
+        pinned = { to: { width: style.width, height: style.height }, from };
       },
       unpin: () => {
         if (pinned === null) return;

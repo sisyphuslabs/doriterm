@@ -35,8 +35,9 @@ async function openSplit(page: Page): Promise<Split> {
     {
       id: "tb-drag",
       root: [
-        { pane: "p-l", terminal: addresses[0], weight: 0.5 },
-        { pane: "p-r", terminal: addresses[1], weight: 0.5 },
+        // Uneven, so the panes' boxes are fractional pixels, as most real splits are.
+        { pane: "p-l", terminal: addresses[0], weight: 0.6 },
+        { pane: "p-r", terminal: addresses[1], weight: 0.4 },
       ],
     },
   ]);
