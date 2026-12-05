@@ -3,7 +3,7 @@ import type { ConnectionState } from "./store.ts";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import type { LocalHostStarter } from "./store.ts";
 import type { ConnectionSettings, MemberTarget, Saver } from "./settings.ts";
-import { normalizeSettings, saveSettings } from "./settings.ts";
+import { lockRelay, normalizeSettings, saveSettings } from "./settings.ts";
 import { sameTarget, scopedSettings, shownSettings } from "./member-scope.ts";
 
 /**
@@ -156,7 +156,11 @@ export class MeshConnections {
         directUrl: settings.directUrl,
       },
     ];
-    this.#apply({ ...settings, hostName: "", members: roster }, opened);
+    // The store runs on the relay this build may dial (#452); a session the pairing proved on another relay is not one it
+    // could carry on after a drop, so it is closed and the machine dialled once on its own relay instead (#3458).
+    const carried = lockRelay(settings).relayUrl === settings.relayUrl ? opened : undefined;
+    if (carried === undefined) opened?.connection.close();
+    this.#apply({ ...settings, hostName: "", members: roster }, carried);
   }
 
   /** `opened` is a session to the selected member that pairing already proved: its store runs on it instead of dialing. */
@@ -310,10 +314,13 @@ export class MeshConnections {
     adoption();
   }
 
-  /** One member's settings: the shared ones, with that member's own address and a roster of just itself. */
+  /**
+   * One member's settings as its store holds them: the shared ones, with that member's own address and a roster of just
+   * itself, on the relay this build may dial. Comparing a store with anything else would see a change on every sync.
+   */
   #scoped(member: MemberTarget): ConnectionSettings {
     const learned = !this.#pairedRoster().some((paired) => paired.hostId === member.hostId);
-    return scopedSettings(this.#settings, member, learned);
+    return lockRelay(scopedSettings(this.#settings, member, learned));
   }
 
   /** `adopting`: the store is about to take a proved session, so it is not started. */
