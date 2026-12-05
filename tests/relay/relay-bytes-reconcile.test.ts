@@ -65,6 +65,7 @@ function relayTotals(): RelayTotals {
 
 const DOWN = [1, 3, 512, 4096, 70_000, 200_001];
 const UP = [1, 7, 1024, 65_536, 300_000];
+const sum = (sizes: readonly number[]): number => sizes.reduce((total, size) => total + size, 0);
 
 describe("relay byte totals reconcile with the host's own count (#3492, #3489)", () => {
   test("fixed payloads both ways leave a 0-byte difference between the relay's totals and the host's meter", async () => {
@@ -75,7 +76,11 @@ describe("relay byte totals reconcile with the host's own count (#3492, #3489)",
 
     const ip = testIp();
     const host = await startTestHost(relay.url, ip);
-    const client = await connectRelayClient({ relayUrl: relay.url, hostId: host.uplink.hostId, createSocket: socketFrom(ip) });
+    const client = await connectRelayClient({
+      relayUrl: relay.url,
+      hostId: host.uplink.hostId,
+      createSocket: socketFrom(ip),
+    });
     defer(() => client.close());
     const metered = new MeteredLink(await host.sessions.take(), meter.tap({ peer: "reconcile", kind: "hc" }));
     const atHost = new AsyncQueue<Uint8Array>();
@@ -93,11 +98,12 @@ describe("relay byte totals reconcile with the host's own count (#3492, #3489)",
     });
 
     const after = relayTotals();
-    const counted = meter.snapshot().days.reduce(
-      (sum, day) => ({ received: sum.received + day.received, sent: sum.sent + day.sent }),
-      { received: 0, sent: 0 },
-    );
-    const sum = (sizes: readonly number[]): number => sizes.reduce((total, size) => total + size, 0);
+    const counted = meter
+      .snapshot()
+      .days.reduce((sum, day) => ({ received: sum.received + day.received, sent: sum.sent + day.sent }), {
+        received: 0,
+        sent: 0,
+      });
     expect(counted).toEqual({ received: sum(UP), sent: sum(DOWN) });
     expect(after.toHost - before.toHost - counted.received).toBe(0);
     expect(after.toClient - before.toClient - counted.sent).toBe(0);
