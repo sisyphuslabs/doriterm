@@ -72,31 +72,34 @@ export interface BottomTab<T extends string> {
 function usePill<T extends string>(bar: string, values: readonly T[], current: T) {
   const nav = useRef<HTMLElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
-  // A route that is none of the bar's tabs (Sessions) has no pill.
-  const placed = values.includes(current);
-  // Measured when the bar is laid out and when its width changes, so a press itself reads no layout.
+  // Measured by the bar's ResizeObserver, which reports after the browser's own layout and before paint: reading the
+  // tabs' offsets there forces no layout, where a layout effect on a screen just built forced one on every mount (#3507).
+  // A press itself reads no layout either: it uses these slots.
   const slots = useRef<readonly PillSlot[]>([]);
+  // The pill shows only once it has a place: not before the bar is measured, and not on a route that is none of the bar's
+  // tabs (Sessions). Its class hides it; placing it shows it.
   const place = (animate: boolean): void => {
+    const element = pill.current;
+    if (element === null) return;
     const slot = slots.current[values.indexOf(current)];
-    if (pill.current !== null && slot !== undefined) movePill(bar, pill.current, slot, animate);
+    element.style.visibility = slot === undefined ? "" : "visible";
+    if (slot !== undefined) movePill(bar, element, slot, animate);
   };
   const latest = useRef(place);
   latest.current = place;
 
   useLayoutEffect(() => {
     const element = pill.current;
-    const measure = (): void => {
-      if (nav.current !== null && element !== null) slots.current = slotsOf(nav.current, element);
-    };
-    measure();
-    let width = nav.current?.offsetWidth ?? 0;
-    // A new width (rotation, a split screen) moves the tabs: the pill follows without travel.
-    const resized = new ResizeObserver(() => {
-      const now = nav.current?.offsetWidth ?? 0;
-      if (now === width) return;
+    let width: number | null = null;
+    const resized = new ResizeObserver(([entry]) => {
+      const now = entry?.contentRect.width ?? 0;
+      if (now === width || nav.current === null || element === null) return;
+      // The first report places the pill (carrying on a move the bar this one replaces drew); a new width (rotation, a
+      // split screen) moves the tabs, and the pill follows without travel.
+      const first = width === null;
       width = now;
-      measure();
-      latest.current(false);
+      slots.current = slotsOf(nav.current, element);
+      latest.current(first);
     });
     if (nav.current !== null) resized.observe(nav.current);
     return () => {
@@ -104,9 +107,11 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
       if (element !== null) leavePill(bar, element);
     };
   }, [bar]);
-  useLayoutEffect(() => latest.current(true), [current]);
+  useLayoutEffect(() => {
+    if (slots.current.length > 0) latest.current(true);
+  }, [current]);
 
-  return { nav, pill, placed };
+  return { nav, pill };
 }
 
 /**
@@ -124,7 +129,7 @@ export function BottomBar<T extends string>({
   readonly current: T;
   readonly onTab: (tab: T) => void;
 }) {
-  const { nav, pill, placed } = usePill(
+  const { nav, pill } = usePill(
     label,
     tabs.map((tab) => tab.value),
     current,
@@ -140,11 +145,8 @@ export function BottomBar<T extends string>({
         ref={pill}
         aria-hidden
         data-slot="tab-pill"
-        // Hidden, not removed: its box is still measured for the tab a press will put it under.
-        className={cn(
-          "pointer-events-none absolute top-0 left-0 h-8 w-14 rounded-full bg-selected",
-          !placed && "invisible",
-        )}
+        // Hidden, not removed, until placed: its box is measured to put it under a tab (usePill).
+        className="pointer-events-none invisible absolute top-0 left-0 h-8 w-14 rounded-full bg-selected"
       />
       {tabs.map((tab) => (
         <button
