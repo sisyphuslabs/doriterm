@@ -32,13 +32,13 @@ test("ime-preedit", async ({ page, browserName }) => {
   const terminal = await openPhoneTerminal(page, 393);
   const cdp = await cdpOf(page);
   if (cdp === null) throw new Error("no CDP session on Chromium");
-  await measure(page, "ime-preedit", () => preeditLatencies(page, terminal, cdp));
+  await measure(page, "ime-preedit", () => preeditLatencies(terminal, cdp));
 });
 
 test("paste-10k", async ({ page }) => {
   const terminal = await openPhoneTerminal(page, 393);
   await measure(page, "paste-10k", async () => {
-    const pasted = await pasteBlock(terminal);
+    const pasted = await pasteBlock(page, terminal);
     await atRest(page);
     return pasted;
   });

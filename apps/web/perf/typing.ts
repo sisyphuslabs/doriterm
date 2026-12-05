@@ -83,7 +83,7 @@ export async function typeHangul(page: Page, terminal: Locator, cdp: CDPSession 
  * compositionupdate to the painted frame whose preedit shows that text (B4). The composition is cancelled at the end,
  * so nothing reaches the shell.
  */
-export async function preeditLatencies(page: Page, terminal: Locator, cdp: CDPSession): Promise<TypedKeys> {
+export async function preeditLatencies(terminal: Locator, cdp: CDPSession): Promise<TypedKeys> {
   await terminal.evaluate((root) => {
     const updates: { data: string; t0: number; painted: number | null }[] = [];
     const onUpdate = (event: Event): void => {
@@ -151,35 +151,43 @@ export const PASTE = Array.from(
 const PASTE_END = "PASTE-END";
 
 /**
- * Pastes PASTE plus a final `echo PASTE-END` into the terminal's field as a clipboard paste, and returns the time from
- * the paste event to the painted frame that shows the marker the shell printed.
+ * Pastes PASTE plus a final `echo PASTE-END` into the terminal's field as a clipboard paste. Several lines without
+ * bracketed paste open the "Paste N lines?" dialog (clipboard-paste-protection), so the scenario presses its Paste
+ * button as a person does and returns the time from that click to the painted frame showing the marker the shell printed.
  */
-export async function pasteBlock(terminal: Locator): Promise<TypedKeys> {
-  const field = terminal.getByRole("textbox");
-  const elapsed = await field.evaluate(
-    (element, { text, end }) =>
-      new Promise<number>((resolve, reject) => {
-        const root = element.closest("[data-terminal]") ?? element;
-        const data = new DataTransfer();
-        data.setData("text/plain", `${text}\necho ${end}\n`);
-        const event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
-        const t0 = performance.now();
-        const deadline = t0 + 30_000;
-        const look = (): void => {
-          const lines = (root.textContent ?? "").split(end).length - 1;
-          // The echoed command line holds the marker once; the printed output is its second appearance.
-          if (lines >= 2) {
-            const channel = new MessageChannel();
-            channel.port1.addEventListener("message", () => resolve(performance.now() - t0), { once: true });
-            channel.port1.start();
-            channel.port2.postMessage(null);
-          } else if (performance.now() > deadline) reject(new Error(`the terminal never printed ${end}`));
-          else requestAnimationFrame(look);
-        };
-        element.dispatchEvent(event);
-        requestAnimationFrame(look);
-      }),
-    { text: PASTE, end: PASTE_END },
-  );
+export async function pasteBlock(page: Page, terminal: Locator): Promise<TypedKeys> {
+  const root = terminal;
+  await root.evaluate((element, end) => {
+    const done = new Promise<number>((resolve, reject) => {
+      let t0: number | null = null;
+      const onClick = (event: Event): void => {
+        if (event.target instanceof Element && event.target.closest("[role='dialog'] button")?.textContent?.trim() === "Paste")
+          t0 = event.timeStamp;
+      };
+      window.addEventListener("click", onClick, true);
+      const deadline = performance.now() + 60_000;
+      const look = (): void => {
+        // The echoed command line holds the marker once; the printed output is its second appearance.
+        if (t0 !== null && (element.textContent ?? "").split(end).length - 1 >= 2) {
+          window.removeEventListener("click", onClick, true);
+          const start = t0;
+          const channel = new MessageChannel();
+          channel.port1.addEventListener("message", () => resolve(performance.now() - start), { once: true });
+          channel.port1.start();
+          channel.port2.postMessage(null);
+        } else if (performance.now() > deadline) reject(new Error(`the terminal never printed ${end}`));
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    Reflect.set(window, "__pasteDone", done);
+  }, PASTE_END);
+  await terminal.getByRole("textbox").evaluate((field, text) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, `${PASTE}\necho ${PASTE_END}\n`);
+  await page.getByRole("dialog").getByRole("button", { name: "Paste", exact: true }).click();
+  const elapsed = await page.evaluate(() => Reflect.get(window, "__pasteDone") as Promise<number>);
   return { keyMs: [elapsed] };
 }
