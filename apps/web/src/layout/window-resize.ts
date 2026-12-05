@@ -8,8 +8,11 @@ export const WINDOW_SETTLE_MS = 150;
 
 export interface WindowResizeDeps {
   readonly width: () => number;
-  /** Whether the page is out of view: a resize then is no gesture anyone watches. */
-  readonly hidden: () => boolean;
+  /**
+   * Whether the page is out of view, or came back into view a moment ago: a resize then is no gesture anyone watches.
+   * WebKit delivers the resize of a box changed while away after the page is visible again.
+   */
+  readonly away: () => boolean;
   readonly after: (ms: number, run: () => void) => void;
   readonly frame: (run: () => void) => void;
 }
@@ -44,7 +47,7 @@ export class WindowResize {
   /** The window fired `resize`. */
   resized(): void {
     const width = this.#deps.width();
-    if (!this.#moving && (width === this.#width || this.#deps.hidden())) {
+    if (!this.#moving && (width === this.#width || this.#deps.away())) {
       this.#width = width;
       for (const listener of this.#immediate) listener();
       return;
@@ -106,9 +109,13 @@ let shared: WindowResize | null = null;
 /** The page's window, watched from the first ask. */
 export function windowResize(): WindowResize {
   if (shared !== null) return shared;
+  let shownAt = Number.NEGATIVE_INFINITY;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") shownAt = performance.now();
+  });
   const made = new WindowResize({
     width: () => window.innerWidth,
-    hidden: () => document.visibilityState === "hidden",
+    away: () => document.visibilityState === "hidden" || performance.now() - shownAt < WINDOW_SETTLE_MS,
     after: (ms, run) => void setTimeout(run, ms),
     frame: (run) => void requestAnimationFrame(run),
   });

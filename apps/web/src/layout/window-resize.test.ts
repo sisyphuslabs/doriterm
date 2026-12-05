@@ -9,7 +9,7 @@ function rig(start: number) {
   const frames: (() => void)[] = [];
   const resize = new WindowResize({
     width: () => width,
-    hidden: () => hidden,
+    away: () => hidden,
     after: (ms, run) => void due.push({ ms, run }),
     frame: (run) => void frames.push(run),
   });
