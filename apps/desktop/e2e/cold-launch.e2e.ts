@@ -14,17 +14,19 @@ import { processTree, treeMemory, type TreeMemory } from "./process-memory.ts";
 // The cold launch, step by step (#3459 S5): the packaged app is started the way a person starts it (no debugger
 // attached) on a profile that already has a terminal, and the app's own launch trace says when each step happened.
 // DORITERM_COLD_LAUNCH_AB names more executables (path-delimited) to launch in turn, A B A B, for an A/B on one box;
-// _ROUNDS sets the rounds, _TERMINALS the terminals the profile holds, _IDLE_MS a wait before reading the memory of
-// every process, _GPU=on keeps the GPU process on Linux, _ARGS more app arguments (space-separated), and _OUT a file
-// that gets one JSON line per launch.
+// _ROUNDS sets the rounds (5), _CACHE=cold drops the compiled code before each launch, _TERMINALS the terminals the
+// profile holds, _IDLE_MS a wait before reading the memory of every process, _GPU=on keeps the GPU process on Linux,
+// _ARGS more app arguments (space-separated), and _OUT a file that gets one JSON line per launch.
 test.skip(packagedExecutable === undefined, "launches the packaged app");
 
 const env = (name: string): string | undefined => process.env[`DORITERM_COLD_LAUNCH_${name}`] || undefined;
 const PROMPT = "dt-cold-launch$ ";
-const ROUNDS = Number(env("ROUNDS") ?? "1");
+const ROUNDS = Number(env("ROUNDS") ?? "5");
 const TERMINALS = Number(env("TERMINALS") ?? "1");
 const IDLE_MS = Number(env("IDLE_MS") ?? "0");
 const GPU = env("GPU") === "on";
+// The first launch after an update finds no compiled code for the new build: _CACHE=cold launches every time that way.
+const COLD_CODE_CACHE = env("CACHE") === "cold";
 const LAUNCH_BOUND_MS = 60_000;
 const executables = (env("AB") ?? packagedExecutable ?? "").split(delimiter).filter((path) => path !== "");
 
@@ -73,6 +75,7 @@ async function launchOnce(
 ): Promise<Launch> {
   const traceFile = join(profile, "..", `trace-${round}.json`);
   rmSync(traceFile, { force: true });
+  if (COLD_CODE_CACHE) rmSync(join(profile, "Code Cache"), { recursive: true, force: true });
   // Without a GPU process on Linux, as every other e2e launch there (launch.ts); _GPU=on launches as a person does.
   const args = [
     `--user-data-dir=${profile}`,
