@@ -6,6 +6,7 @@ import {
   LinkClosedError,
   type SessionLink,
   type SessionRefusal,
+  type TrafficClass,
   Uplink,
   type UplinkState,
 } from "@doriface/relay-client";
@@ -19,6 +20,7 @@ export interface HostUplinkOptions {
   readonly createSocket?: CreateSocket | undefined;
   /** This host's relay passes (contract v1.6): the uplink asks for passes and presents proofs. */
   readonly proofs?: RelayProofs | undefined;
+  readonly traffic?: TrafficClass | undefined;
 }
 
 export interface UplinkHandlers {
@@ -72,7 +74,7 @@ export class HostUplink implements PairingSlotRegistrar {
   }
 
   async start(handlers: UplinkHandlers): Promise<void> {
-    const { relayUrl, identity, createSocket, proofs, log } = this.#options;
+    const { relayUrl, identity, createSocket, proofs, traffic, log } = this.#options;
     // One line per kind of refusal and uplink connection: a relay that floods OPENs cannot flood the log as well.
     let told = new Set<SessionRefusal["reason"]>();
     this.#uplink = await Uplink.start({
@@ -98,6 +100,7 @@ export class HostUplink implements PairingSlotRegistrar {
       },
       ...(createSocket === undefined ? {} : { createSocket }),
       ...(proofs === undefined ? {} : { proofs }),
+      ...(traffic === undefined ? {} : { traffic }),
     });
   }
 

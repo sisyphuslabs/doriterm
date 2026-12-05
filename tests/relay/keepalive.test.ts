@@ -21,11 +21,14 @@ const IDLE_TIMEOUT_MS = 2_000;
 const AUTH_TIMEOUT_MS = 1_000;
 const FAST_PING_MS = 300;
 const NO_PING_MS = 600_000;
+// A dial to a host that just left is held this long for its uplink before 4404 (relay #29); production holds 5 s.
+const HOLD_WINDOW_MS = 500;
 
 const relay = useLocalRelay({
   PENDING_TIMEOUT_MS: String(PENDING_TIMEOUT_MS),
   IDLE_TIMEOUT_MS: String(IDLE_TIMEOUT_MS),
   AUTH_TIMEOUT_MS: String(AUTH_TIMEOUT_MS),
+  HOLD_WINDOW_MS: String(HOLD_WINDOW_MS),
 });
 
 afterEach(runDeferred);

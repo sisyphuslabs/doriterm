@@ -31,6 +31,7 @@ import { selfUpdate } from "./self-update/self-update.ts";
 import { assertListenAllowed, parseListen } from "./listen.ts";
 import { asStartupError, STARTUP_EXIT_CODES, StartupError, startupErrorLine } from "./startup-error.ts";
 import { defaultStateDir } from "./state/files.ts";
+import { resolveRelayTraffic } from "./relay/traffic.ts";
 import { RESUME_EXEC, resumeExecCommand } from "./resume/resume-exec.ts";
 import { TOKEN_VAR } from "./resume/run-tokens.ts";
 import { hostProfile, serveDefaults } from "./state/profile.ts";
@@ -108,6 +109,7 @@ async function serve(args: readonly string[]): Promise<void> {
       "lan-listen": { type: "string" },
       "state-dir": { type: "string" },
       relay: { type: "string" },
+      "relay-traffic": { type: "string" },
       "no-relay": { type: "boolean", default: false },
       "local-only": { type: "boolean", default: false },
       "push-test-origin": { type: "string", multiple: true },
@@ -137,6 +139,8 @@ async function serve(args: readonly string[]): Promise<void> {
   }
   const relayUrl = values.relay ?? DEFAULT_RELAY_URL;
   if (!URL.canParse(relayUrl)) throw new Error(`--relay wants a URL, got ${JSON.stringify(relayUrl)}`);
+  const stateDir = values["state-dir"] ?? defaultStateDir();
+  const relayTraffic = resolveRelayTraffic({ cli: values["relay-traffic"], env: process.env, stateDir });
   const autoUpdate = values["auto-update"] === "off" ? undefined : parseChannel(values["auto-update"], "--auto-update");
   const origin = updateOrigin(process.env);
   const given = values.token ?? process.env["DORIFACE_HOST_TOKEN"] ?? "";
@@ -147,7 +151,6 @@ async function serve(args: readonly string[]): Promise<void> {
   // A terminal's token is its own (OSC 7577): one this host inherited never reaches the core or what it starts.
   delete process.env[TOKEN_VAR];
   // Past this point the command line was accepted: a failure is the host's, never a reason to print the usage.
-  const stateDir = values["state-dir"] ?? defaultStateDir();
   const host = await startHost({
     listen,
     token,
@@ -156,7 +159,7 @@ async function serve(args: readonly string[]): Promise<void> {
     unsafeListen: values["unsafe-listen"],
     lanListen: values["lan-listen"] === undefined ? undefined : parseListen(values["lan-listen"], "--lan-listen"),
     stateDir,
-    relay: values["no-relay"] || localOnly ? undefined : { url: relayUrl },
+    relay: values["no-relay"] || localOnly ? undefined : { url: relayUrl, traffic: relayTraffic },
     localOnly,
     pushTestOrigins: values["push-test-origin"]?.map(pushOrigin),
     skill: hostAgentSkill(stateDir),

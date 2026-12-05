@@ -28,6 +28,7 @@ concurrency:
 
 env:
   RELAY_URL: https://relay-doriface.omo.dev
+  DORIFACE_RELAY_TRAFFIC: test
   SOAK_MINUTES: ${{ inputs.minutes || '30' }}
   # Minutes between forced link drops with a Settings round-trip.
   SOAK_DROP_EVERY_MIN: "5"

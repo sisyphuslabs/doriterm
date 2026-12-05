@@ -25,6 +25,7 @@ export const USAGE = `usage: doriface-host [options]
   --state-dir <dir>     host keys and paired devices (default $DORIFACE_HOST_STATE_DIR, else $XDG_STATE_HOME/doriface-host,
                         or $XDG_STATE_HOME/doriface-host-profiles/<profile>)
   --relay <url>         the relay this host keeps an encrypted-only uplink to (default ${DEFAULT_RELAY_URL})
+  --relay-traffic <c>   optional traffic bucket for tests or opt-in internal hosts: test or internal (default $DORIFACE_RELAY_TRAFFIC)
   --local-only          run with no relay at all: only this computer reaches the host (the desktop app and terminals
                         here); pairing a device and joining or offering a mesh are refused. Not with --relay or --lan-listen
   --no-relay            for tests: keep no relay uplink, so only this computer and a --lan-listen test reach the host

@@ -11,6 +11,8 @@ import {
   PING_INTERVAL_MS,
   PROOF_QUERY,
   relayOriginOf,
+  TRAFFIC_QUERY,
+  type TrafficClass,
 } from "./wire/index.ts";
 
 export interface ClientConnectOptions {
@@ -38,6 +40,8 @@ export interface ClientConnectOptions {
    * the relay charges each upgrade of those to a per-slot or per-key budget.
    */
   readonly bestOf?: number | undefined;
+  /** Optional traffic bucket (`?traffic=test` or `?traffic=internal`); omitted for normal end-user sessions. */
+  readonly traffic?: TrafficClass | undefined;
 }
 
 export const RELAY_BEST_OF = 3;
@@ -133,6 +137,7 @@ function openSocket(
   const relayOrigin = relayOriginOf(relaySocketUrl(options.relayUrl, "/"));
   const proof = options.proofs?.proof("client", hostId, relayOrigin);
   if (proof !== undefined) query.set(PROOF_QUERY, proof);
+  if (options.traffic !== undefined) query.set(TRAFFIC_QUERY, options.traffic);
   const url = relaySocketUrl(relayUrl, `/v1/client/${hostId}?${query.toString()}`);
   const ws = (options.createSocket ?? defaultCreateSocket)(url);
   const link = new WebSocketLink(ws, options.pingIntervalMs ?? PING_INTERVAL_MS, { credit: true });

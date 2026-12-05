@@ -10,6 +10,7 @@ import { CrashScreen } from "./crash/crash-screen.tsx";
 import { RenderBoundary } from "./crash/render-boundary.tsx";
 import { DIRECT_PATH_ENABLED } from "./connection/direct-switch.ts";
 import { bootState } from "./connection/boot-state.ts";
+import { captureRelayTraffic } from "./connection/relay-traffic.ts";
 import { connectionStore } from "./connection/store.ts";
 import {
   closeDesktopWindow,
@@ -53,6 +54,7 @@ startAppearance();
 captureInstallPrompt();
 // Hover and layout motion follow the input of each event, not the device's primary pointer (#3459 P1).
 watchPointerKind(document.documentElement);
+captureRelayTraffic(location.search);
 startEdgeProbe(location.search);
 watchInteractions(
   String(import.meta.env["VITE_BUILD_SHA"] ?? "").slice(0, 9) ||

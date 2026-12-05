@@ -97,6 +97,9 @@ export const VERSION_ARG = "--doriface-app-version=";
 /** Present only when this build's system recognizer loaded (macOS), so the preload offers dictation (#726). */
 export const DICTATION_ARG = "--doriface-dictation";
 
+/** Present only when DORIFACE_RELAY_TRAFFIC=test|internal is set in the main process (#3463). */
+export const RELAY_TRAFFIC_ARG = "--doriface-relay-traffic=";
+
 /** Why a dictation did not start: a system setting, no on-device model, another session or prompt, or anything else. */
 export const DICTATION_REFUSALS = [
   "mic-system",
@@ -432,6 +435,8 @@ export interface DorifaceBridge extends LocalFilesBridge, OpenPathBridge, MeshJo
   /** Browser panes; absent in a shell built before them. */
   readonly browser?: BrowserBridge;
   readonly platform: DesktopPlatform;
+  /** Optional relay traffic bucket from DORIFACE_RELAY_TRAFFIC (`test` or `internal`); absent for normal users. */
+  readonly relayTraffic?: "test" | "internal";
   /** Opens an allowlisted https link in the system browser; resolves false when the link is refused. */
   openExternal(url: string): Promise<boolean>;
   /** Opens a link a terminal printed in the system browser; resolves false when its scheme may not open. */
