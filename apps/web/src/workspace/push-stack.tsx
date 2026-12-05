@@ -215,7 +215,7 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       if (element === undefined || layer.role === "current" || element.dataset["moving"] !== undefined) return [];
       const focused = element.ownerDocument.activeElement;
       if (focused instanceof HTMLElement && element.contains(focused)) blurs.push(focused);
-      const arrival = layer.role === "leaving" && move === "pop" && from !== null ? readArrival(element) : null;
+      const arrival = layer.role === "leaving" && move === "pop" ? readArrival(element) : null;
       const swipeAnims =
         layer.role === "leaving" && move === "swipe"
           ? [...element.getAnimations(), ...pushScreensOf(element).flatMap((s) => s.getAnimations())]
