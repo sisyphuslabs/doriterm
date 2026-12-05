@@ -102,7 +102,11 @@ export const SNAPPY = {
 export type MotionStyle = "snappy" | "natural" | "off";
 
 /** The tokens each style moves on; Off keeps Natural's for the cross-fades it still plays. */
-export const STYLE_TOKENS: Readonly<Record<MotionStyle, MotionTokens>> = { snappy: SNAPPY, natural: NATURAL, off: NATURAL };
+export const STYLE_TOKENS: Readonly<Record<MotionStyle, MotionTokens>> = {
+  snappy: SNAPPY,
+  natural: NATURAL,
+  off: NATURAL,
+};
 
 let active: MotionTokens = NATURAL;
 

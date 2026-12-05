@@ -24,7 +24,9 @@ const rootVariable = (page: Page, name: string) =>
 test("Snappy retimes the CSS motion tokens to its own, and the pick survives a reload", async ({ page }) => {
   await choose(page, "Snappy");
   await expect(page.locator("html")).toHaveAttribute("data-motion", "snappy");
-  expect(await rootVariable(page, "--duration-spring-screen")).toBe(`${STYLE_TOKENS.snappy.duration["spring-screen"]}ms`);
+  expect(await rootVariable(page, "--duration-spring-screen")).toBe(
+    `${STYLE_TOKENS.snappy.duration["spring-screen"]}ms`,
+  );
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-motion", "snappy");
   expect(await rootVariable(page, "--duration-card")).toBe(`${STYLE_TOKENS.snappy.duration.card}ms`);

@@ -154,17 +154,17 @@ for (const style of MOVING)
   for (const { ease, duration, px, what } of TRAVEL) {
     const ms = STYLE_TOKENS[style].duration[duration];
     test(`${style}: --ease-${ease} over ${px} px in ${ms} ms (${what}) moves without a pop at 60 and 120 Hz (B16)`, () => {
-    // B16 is defined at 60 Hz. A 120 Hz display holds the same limits: every curve meets them there with room (launch
-    // 0.96 at most, dead tail 0.11 at most), and the --ease-enter before #3490 missed them there too (launch 2.1-2.2).
-    for (const hz of [60, 120]) {
-      const drawn = spacing(ease, ms, px, hz);
-      if (px < 24) expect(drawn.largestStep).toBeLessThanOrEqual(4);
-      else {
-        expect(drawn.launchRatio).toBeLessThanOrEqual(1.3);
-        expect(drawn.deadTail).toBeLessThanOrEqual(1 / 3);
+      // B16 is defined at 60 Hz. A 120 Hz display holds the same limits: every curve meets them there with room (launch
+      // 0.96 at most, dead tail 0.11 at most), and the --ease-enter before #3490 missed them there too (launch 2.1-2.2).
+      for (const hz of [60, 120]) {
+        const drawn = spacing(ease, ms, px, hz);
+        if (px < 24) expect(drawn.largestStep).toBeLessThanOrEqual(4);
+        else {
+          expect(drawn.launchRatio).toBeLessThanOrEqual(1.3);
+          expect(drawn.deadTail).toBeLessThanOrEqual(1 / 3);
+        }
       }
-    }
-  });
+    });
   }
 
 const realMatchMedia = globalThis.matchMedia;
@@ -184,7 +184,11 @@ test("reducedMotion is also on when the person picked Off, with the system's mot
   const realDocument = globalThis.document;
   globalThis.matchMedia = () => ({ matches: false }) as MediaQueryList;
   try {
-    for (const [motion, reduced] of [["off", true], ["snappy", false], [undefined, false]] as const) {
+    for (const [motion, reduced] of [
+      ["off", true],
+      ["snappy", false],
+      [undefined, false],
+    ] as const) {
       const dataset: Record<string, string> = motion === undefined ? {} : { motion };
       Object.assign(globalThis, { document: { documentElement: { dataset } } });
       expect(reducedMotion()).toBe(reduced);
