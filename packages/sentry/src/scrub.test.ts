@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Breadcrumb, ErrorEvent } from "@sentry/core";
-import { scrubBreadcrumb, scrubEvent, scrubText } from "./scrub.ts";
+import { scrubBreadcrumb, scrubEvent, scrubFrameText, scrubText } from "./scrub.ts";
 
 const SECRETS = {
   ptyOutput: "\u001b[1;32muser@box\u001b[0m:~$ cat notes.txt\r\nmy-plan-for-world-domination\u001b]0;title\u0007",
@@ -144,6 +144,75 @@ describe("scrubEvent", () => {
     expect(event.request).toBeUndefined();
     expect(event.server_name).toBeUndefined();
     expect(event.breadcrumbs).toEqual([]);
+  });
+});
+
+describe("Windows line endings", () => {
+  test("a multi-line error with CRLF is ordinary text, not terminal output", () => {
+    expect(scrubText("TypeError: x is undefined\r\n    at render (app.js:1:2)")).toBe(
+      "TypeError: x is undefined\r\n    at render (app.js:1:2)",
+    );
+  });
+
+  test("an ANSI sequence still marks the whole string as terminal output", () => {
+    expect(scrubText("ok\r\n\u001b[31mred\u001b[0m")).toBe("[terminal output]");
+  });
+});
+
+describe("stack frames", () => {
+  const HASHED = "https://app.doriterm.com/assets/terminal-pane-AbCdEfGhIjKlMnOpQrStUvWxYz012345.js";
+  const LONG_NAME = "handleRelaySessionResumeAfterUplinkReplacement";
+
+  test("keep hashed asset names and long function names", () => {
+    expect(scrubFrameText(HASHED)).toBe(HASHED);
+    expect(scrubFrameText(LONG_NAME)).toBe(LONG_NAME);
+    const event = scrubEvent(
+      {
+        type: undefined,
+        exception: {
+          values: [{ type: "Error", value: "x", stacktrace: { frames: [{ filename: HASHED, function: LONG_NAME }] } }],
+        },
+      },
+      "web",
+    );
+    expect(event.exception?.values?.[0]?.stacktrace?.frames).toEqual([{ filename: HASHED, function: LONG_NAME }]);
+  });
+
+  test("still scrub home paths, queries, fragments, URL credentials and tokens", () => {
+    expect(scrubFrameText("/home/bob/doriterm/apps/host/src/pair.ts")).toBe("/home/~/doriterm/apps/host/src/pair.ts");
+    expect(scrubFrameText("C:\\Users\\carol\\Doriterm\\main.js")).toBe("C:\\Users\\~\\Doriterm\\main.js");
+    expect(scrubFrameText("https://u:p@app.doriterm.com/assets/a.js?token=abc#k=secret")).toBe(
+      "https://app.doriterm.com/assets/a.js",
+    );
+    expect(
+      leaksIn(scrubFrameText("at ghp_abcdefghijklmnopqrstuvwxyz0123456789 eyJhbGciOiJIUzI1NiJ9.eyJ4IjoxfQ")),
+    ).toEqual([]);
+  });
+});
+
+describe("debug_meta", () => {
+  test("keeps only source-map images, so injected debug ids still match the uploaded maps", () => {
+    const event = scrubEvent(
+      {
+        type: undefined,
+        debug_meta: {
+          images: [
+            {
+              type: "sourcemap",
+              debug_id: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              code_file: "/Users/alice/app/main.js",
+            },
+            { type: "macho", debug_id: "x", image_addr: "0x0", code_file: "/Users/alice/lib.dylib" },
+          ],
+        },
+      },
+      "desktop-main",
+    );
+    expect(event.debug_meta).toEqual({
+      images: [
+        { type: "sourcemap", debug_id: "3fa85f64-5717-4562-b3fc-2c963f66afa6", code_file: "/Users/~/app/main.js" },
+      ],
+    });
   });
 });
 

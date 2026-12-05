@@ -36,7 +36,39 @@ export interface CrashReportingState {
 type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
 /** Installs the surface's crash hooks (window error events, the process's uncaught exceptions) and returns their removal. */
-export type CrashHandlers = (capture: (error: unknown) => void) => () => void;
+export type CrashHandlers = (report: (error: unknown) => Promise<void>) => () => void;
+
+/** How long a fatal error waits for its report to leave before the process exits anyway. */
+export const FATAL_FLUSH_MS = 2_000;
+
+export interface FatalTarget {
+  on(event: "uncaughtException", listener: (error: Error) => void): unknown;
+  off(event: "uncaughtException", listener: (error: Error) => void): unknown;
+}
+
+/**
+ * For a process that exits on an uncaught exception (the host): while reporting runs, the error is printed as the
+ * runtime would, its report is sent and flushed for at most FATAL_FLUSH_MS, and the process then exits with 1, as it
+ * would have without the hook. A report started from `uncaughtExceptionMonitor` would die with the process unsent.
+ */
+export function fatalExceptionHandlers(
+  target: FatalTarget,
+  exit: (code: number) => void,
+  log: (error: unknown) => void = (error) => console.error(error),
+): CrashHandlers {
+  return (report) => {
+    const onFatal = async (fatal: Error): Promise<void> => {
+      log(fatal);
+      try {
+        await report(fatal);
+      } finally {
+        exit(1);
+      }
+    };
+    target.on("uncaughtException", onFatal);
+    return () => target.off("uncaughtException", onFatal);
+  };
+}
 
 export interface CrashReporterOptions {
   readonly build: SentryBuild;
@@ -139,6 +171,13 @@ export function createCrashReporter(options: CrashReporterOptions): CrashReporte
     client?.captureException(error);
   };
 
+  const report = async (error: unknown): Promise<void> => {
+    const current = client;
+    if (current === undefined) return;
+    current.captureException(error);
+    await current.flush(FATAL_FLUSH_MS);
+  };
+
   const halt = (): ErrorOnlyClient | undefined => {
     const stopped = client;
     client = undefined;
@@ -159,7 +198,7 @@ export function createCrashReporter(options: CrashReporterOptions): CrashReporte
       if (client !== undefined) return;
       client = ErrorOnlyClient.create(clientOptions(options.build, fetchTransport(fetchImpl)));
       client.init();
-      uninstall = options.handlers?.(capture);
+      uninstall = options.handlers?.(report);
     },
     capture,
     async flush() {

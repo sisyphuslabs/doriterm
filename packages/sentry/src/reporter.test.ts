@@ -143,9 +143,9 @@ describe("zero network after opt-out", () => {
       build: BUILD,
       env: {},
       fetch: spyFetch,
-      handlers: (capture) => {
+      handlers: (report) => {
         installs.push("install");
-        capture(new Error("from a handler"));
+        void report(new Error("from a handler"));
         return () => installs.push("uninstall");
       },
     });

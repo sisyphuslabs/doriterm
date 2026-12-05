@@ -5,17 +5,29 @@ export type SentrySurface = "desktop-main" | "desktop-renderer" | "web" | "mobil
 const REDACTED = "[redacted]";
 
 /**
- * Ordered rewrites applied to every string that can leave a device. Terminal output is recognised by its control
- * characters and replaced whole: no part of a screen is worth the risk of sending the rest of it.
+ * Rewrites safe for any string, stack frames included: credentials and queries in URLs, tokens recognisable by their
+ * shape or prefix, and home-directory user names. A frame keeps its file basename and function names.
+ */
+const LOCATION_RULES: readonly (readonly [RegExp, string])[] = [
+  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@"'<>]*@/gi, "$1"],
+  [/\b([a-z][a-z0-9+.-]*:\/\/[^\s?#"'<>()]*)[?#][^\s"'<>()]*/gi, "$1"],
+  [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g, REDACTED],
+  [/\b(?:gh[pousr]_|github_pat_|xox[abprs]-|sk-|pk_|rk_|AKIA)[\w-]{8,}/g, REDACTED],
+  [/(\/Users\/|\/home\/)[^/\s'"]+/g, "$1~"],
+  [/([A-Za-z]:\\(?:Users|Documents and Settings)\\)[^\\\s'"]+/gi, "$1~"],
+];
+
+/**
+ * Rewrites for free text (messages, exception values, breadcrumbs) on top of LOCATION_RULES: commands, env and vault
+ * values, ids (room, session, UUID, long hex or base64url), pairing codes and addresses. These would also match hashed
+ * asset names and long identifiers, so they never touch stack frames.
  */
 const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
   [/Command failed:.*/gs, "Command failed: [command]"],
-  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@"'<>]*@/gi, "$1"],
-  [/\b([a-z][a-z0-9+.-]*:\/\/[^\s?#"'<>()]*)[?#][^\s"'<>()]*/gi, "$1"],
+  ...LOCATION_RULES.slice(0, 2),
   [/\b(?:bearer|basic|token)\s+[\w.~+/=-]{8,}/gi, REDACTED],
   [/\b(?:authorization|cookie|set-cookie|x-[\w-]*(?:key|token))\s*[:=]\s*[^\n]*/gi, REDACTED],
-  [/\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g, REDACTED],
-  [/\b(?:gh[pousr]_|github_pat_|xox[abprs]-|sk-|pk_|rk_|AKIA)[\w-]{8,}/g, REDACTED],
+  ...LOCATION_RULES.slice(2, 4),
   [/\b([A-Z][A-Z0-9_]{2,})=\S+/g, `$1=${REDACTED}`],
   [
     /\b(?:vault|secret|password|passphrase|api[_-]?key|private[_-]?key)\b(\s*(?:value)?\s*[:=]\s*)\S+(?:-\S+)*/gi,
@@ -28,24 +40,36 @@ const TEXT_RULES: readonly (readonly [RegExp, string])[] = [
   [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, REDACTED],
   [/\[?\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b\]?/gi, REDACTED],
   [/\[?(?:\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*\b)?\]?/gi, REDACTED],
-  [/(\/Users\/|\/home\/)[^/\s'"]+/g, "$1~"],
-  [/([A-Za-z]:\\(?:Users|Documents and Settings)\\)[^\\\s'"]+/gi, "$1~"],
+  ...LOCATION_RULES.slice(4),
 ];
 
+/**
+ * Terminal output is recognised by its control characters (C0 controls other than tab, line feed and carriage return,
+ * ESC-led ANSI/CSI/OSC sequences, DEL, C1 CSI) and replaced whole: no part of a screen is worth the risk of sending the
+ * rest of it. A Windows line ending alone is ordinary multi-line text.
+ */
 // eslint-disable-next-line no-control-regex -- terminal output is exactly what carries these characters
-const TERMINAL_OUTPUT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u009b]|\r\n/;
+const TERMINAL_OUTPUT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u009b]/;
+
+const rewrite = (text: string, rules: readonly (readonly [RegExp, string])[]): string =>
+  rules.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text);
+
+/** Scrubs a frame's filename, path, module or function: locations and tokens only, identifiers kept. */
+export function scrubFrameText(text: string): string {
+  return rewrite(text, LOCATION_RULES);
+}
 
 export function scrubText(text: string): string {
   if (TERMINAL_OUTPUT.test(text)) return "[terminal output]";
-  return TEXT_RULES.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text);
+  return rewrite(text, TEXT_RULES);
 }
 
 function scrubFrame(frame: StackFrame): StackFrame {
   const kept: StackFrame = {};
-  if (frame.filename !== undefined) kept.filename = scrubText(frame.filename);
-  if (frame.abs_path !== undefined) kept.abs_path = scrubText(frame.abs_path);
-  if (frame.module !== undefined) kept.module = scrubText(frame.module);
-  if (frame.function !== undefined) kept.function = scrubText(frame.function);
+  if (frame.filename !== undefined) kept.filename = scrubFrameText(frame.filename);
+  if (frame.abs_path !== undefined) kept.abs_path = scrubFrameText(frame.abs_path);
+  if (frame.module !== undefined) kept.module = scrubFrameText(frame.module);
+  if (frame.function !== undefined) kept.function = scrubFrameText(frame.function);
   if (frame.lineno !== undefined) kept.lineno = frame.lineno;
   if (frame.colno !== undefined) kept.colno = frame.colno;
   if (frame.in_app !== undefined) kept.in_app = frame.in_app;
@@ -89,6 +113,12 @@ export function scrubEvent(event: ErrorEvent, surface: SentrySurface): ErrorEven
     const version = typeof os["version"] === "string" ? os["version"] : undefined;
     kept.contexts = { os: { ...(name === undefined ? {} : { name }), ...(version === undefined ? {} : { version }) } };
   }
+  const images = (event.debug_meta?.images ?? []).flatMap((image) =>
+    image.type === "sourcemap"
+      ? [{ type: "sourcemap" as const, debug_id: image.debug_id, code_file: scrubFrameText(image.code_file) }]
+      : [],
+  );
+  if (images.length > 0) kept.debug_meta = { images };
   const values = event.exception?.values;
   if (values !== undefined) kept.exception = { values: values.map(scrubException) };
   return kept;

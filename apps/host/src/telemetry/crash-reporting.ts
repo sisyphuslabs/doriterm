@@ -1,4 +1,10 @@
-import { type CrashReporter, createCrashReporter, type SentryBuild } from "@doriface/sentry";
+import {
+  type CrashReporter,
+  createCrashReporter,
+  type FatalTarget,
+  fatalExceptionHandlers,
+  type SentryBuild,
+} from "@doriface/sentry";
 import type { TelemetryEnv } from "@doriface/telemetry";
 import { HOST_VERSION } from "../host-types.ts";
 import type { HostTelemetrySurface } from "./host-telemetry.ts";
@@ -15,39 +21,45 @@ export const HOST_SENTRY_BUILD: SentryBuild = {
   surface: "host",
 };
 
-/** The process's uncaught-exception hook; the running process unless a test passes its own emitter. */
-export interface CrashHookTarget {
-  on(event: "uncaughtExceptionMonitor", listener: (error: Error) => void): unknown;
-  off(event: "uncaughtExceptionMonitor", listener: (error: Error) => void): unknown;
-}
-
 export interface HostCrashReportingOptions {
-  readonly telemetry: HostTelemetrySurface;
+  readonly telemetry: Pick<HostTelemetrySurface, "status" | "onStatus">;
   readonly env: TelemetryEnv;
   readonly build?: SentryBuild | undefined;
   readonly fetch?: ((input: string, init: RequestInit) => Promise<Response>) | undefined;
-  readonly process?: CrashHookTarget | undefined;
+  readonly process?: FatalTarget | undefined;
+  readonly exit?: ((code: number) => void) | undefined;
+  readonly log?: ((error: unknown) => void) | undefined;
 }
 
 /**
  * Crash reports for the host, following its telemetry preferences: nothing is reported until crash reports are turned
  * on (Settings through the Desktop app, or `doriface-host telemetry enable`), and turning them off stops the client and
- * removes its hook. Uncaught exceptions are watched through `uncaughtExceptionMonitor`, which leaves the process's own
- * crash behaviour unchanged.
+ * removes its hook. `stop()` also stops following the preferences, so a later change cannot start it again. An
+ * uncaught exception is reported and flushed before the host exits with 1 (fatalExceptionHandlers).
  */
 export function startHostCrashReporting(options: HostCrashReportingOptions): CrashReporter {
-  const target = options.process ?? process;
   const reporter = createCrashReporter({
     build: options.build ?? HOST_SENTRY_BUILD,
     env: options.env,
     fetch: options.fetch,
-    handlers: (capture) => {
-      const monitor = (error: Error): void => capture(error);
-      target.on("uncaughtExceptionMonitor", monitor);
-      return () => target.off("uncaughtExceptionMonitor", monitor);
-    },
+    handlers: fatalExceptionHandlers(
+      options.process ?? process,
+      options.exit ?? ((code) => process.exit(code)),
+      options.log,
+    ),
   });
   reporter.apply(options.telemetry.status());
-  options.telemetry.onStatus((status) => reporter.apply(status));
-  return reporter;
+  const unfollow = options.telemetry.onStatus((status) => reporter.apply(status));
+  return {
+    get running() {
+      return reporter.running;
+    },
+    apply: (state) => reporter.apply(state),
+    capture: (error) => reporter.capture(error),
+    flush: () => reporter.flush(),
+    async stop() {
+      unfollow();
+      await reporter.stop();
+    },
+  };
 }
