@@ -16,7 +16,8 @@ endOwnTerminals();
 interface Frame {
   readonly terminal: number;
   readonly list: number;
-  readonly peek: boolean;
+  /** Which peek layer is mounted under the screen (each element its own number), 0 for none. */
+  readonly peek: number;
   readonly finger: number;
 }
 
@@ -24,6 +25,7 @@ interface Frame {
 async function recordFrames(page: Page): Promise<void> {
   await page.evaluate(() => {
     const frames: Frame[] = [];
+    const peeks = new WeakMap<Element, number>();
     let finger = Number.NaN;
     Reflect.set(window, "__frames", frames);
     document.addEventListener("touchmove", (event) => (finger = event.touches[0]?.clientX ?? Number.NaN), {
@@ -40,7 +42,11 @@ async function recordFrames(page: Page): Promise<void> {
             ?.querySelector(".motion-push")
             ?.getBoundingClientRect().left ?? Number.NaN,
         list: document.querySelector("h1")?.closest("[data-push-layer]")?.getBoundingClientRect().left ?? Number.NaN,
-        peek: document.querySelector('[data-push-layer="peek"]') !== null,
+        peek: ((layer) => {
+          if (layer === null) return 0;
+          if (!peeks.has(layer)) peeks.set(layer, peeks.size + 1);
+          return peeks.get(layer) ?? 0;
+        })(document.querySelector('[data-push-layer="peek"]')),
         finger,
       });
       requestAnimationFrame(sample);
@@ -155,12 +161,14 @@ test("a swipe that starts while the last one still springs back follows the fing
   await atRest(page);
   expect(edge, "the screen was still springing back when the finger landed").toBeGreaterThan(40);
   const frames = (await framesOf(page)).slice(from);
-  // From the move that claims the swipe on (10 px of travel), the screen is the finger's.
-  const dragged = frames.filter((frame) => !Number.isNaN(frame.finger) && frame.finger > edge + 4 + 12);
+  // From the move that claims the swipe on (10 px of travel), that move's own frame included, the screen is the finger's.
+  const dragged = frames.filter((frame) => !Number.isNaN(frame.finger) && frame.finger >= edge + 4 + 10);
   expect(dragged.length).toBeGreaterThan(5);
   // Under the finger the screen keeps the distance it had to it when the finger landed, and the list stays under it.
   const first = dragged[0];
   if (first === undefined) throw new Error("no dragged frame");
   expect(dragged.filter((frame) => Math.abs(gap(frame) - gap(first)) > 24).map(gap)).toEqual([]);
-  expect(dragged.filter((frame) => !frame.peek).length).toBe(0);
+  expect(dragged.filter((frame) => frame.peek === 0).length).toBe(0);
+  // The screen under the finger is the one the first swipe uncovered, not a new mount of it.
+  expect(new Set(frames.map((frame) => frame.peek).filter((peek) => peek !== 0)).size).toBe(1);
 });
