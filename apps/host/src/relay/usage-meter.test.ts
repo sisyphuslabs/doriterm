@@ -46,9 +46,23 @@ describe("the relay usage meter", () => {
     const tap = meter.tap();
     tap.received(7);
     tap.end();
-    tap.received(5);
+    tap.label({ peer: "late", kind: "hc" });
     expect(meter.snapshot().recent).toEqual([
       { peer: "unknown", name: null, kind: "handshake", relay: RELAY, received: 7, sent: 0 },
+    ]);
+  });
+
+  test("bytes a session sent before it ended, counted once the link took them, are not dropped", () => {
+    const meter = meterAt();
+    const named = meter.tap({ peer: "phone-key", kind: "hc" });
+    named.end();
+    named.sent(30);
+    const unnamed = meter.tap();
+    unnamed.end();
+    unnamed.sent(4);
+    expect(meter.snapshot().recent).toEqual([
+      { peer: "phone-key", name: null, kind: "hc", relay: RELAY, received: 0, sent: 30 },
+      { peer: "unknown", name: null, kind: "handshake", relay: RELAY, received: 0, sent: 4 },
     ]);
   });
 
