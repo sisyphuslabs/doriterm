@@ -15,6 +15,15 @@ import { Touch } from "./touch.ts";
 // The measured row sits well above the pressed one: a press held on a touch device opens the selection's menu beside it.
 const LINES = "printf 'MMMMWWWW gjpqy\\n\\n\\n\\n\\n\\n\\n\\n\\nselect me across here\\n'";
 const STILL = "MMMMWWWW";
+
+/**
+ * Runs a shell line as one inserted text and an Enter. Typed a key at a time, the line's seventy-odd keystrokes each wait
+ * for a software-WebGL redraw, which on a loaded runner took 13 s of the test's budget before the drag began (#3385).
+ */
+async function runLine(page: Page, line: string): Promise<void> {
+  await page.keyboard.insertText(line);
+  await page.keyboard.press("Enter");
+}
 const PICKED = "select me across";
 
 /** The cells of `text` at the start of the row that begins with it. */
@@ -56,7 +65,7 @@ function moved(rest: Ink, ink: Ink): string {
  * select on a held finger, not a mouse drag, so only a desktop's drag must leave a selection.
  */
 async function dragKeepsGlyphs(page: Page, terminal: Locator, selects: boolean): Promise<void> {
-  await page.keyboard.type(`clear; ${LINES}\r`);
+  await runLine(page, `clear; ${LINES}`);
   await laidOut(terminal, PICKED);
   await expect(gpuCanvas(terminal)).toHaveCount(1);
   // Measured where the screen comes to rest: a phone's screen still slides in for a moment after it opens.
@@ -105,7 +114,7 @@ test.describe("a drag selects without moving a glyph", () => {
       test.skip(browserName !== "chromium", "a finger is sent through CDP");
       await drawWithWebgl(page);
       const terminal = await openPhoneTerminal(page, 390);
-      await page.keyboard.type(`clear; ${LINES}\r`);
+      await runLine(page, `clear; ${LINES}`);
       await laidOut(terminal, PICKED);
       // With the keyboard down already, the hold resizes nothing: the grid it selects in is the one it is drawn on.
       await key(page, "Hide keyboard").click();
@@ -196,7 +205,7 @@ for (const renderer of ["webgl", "dom"] as const)
         await terminal.click();
         // Output that lands after the release, at the top right, as an agent's footer redraws: the frame that used to
         // put the canvas back over the selection.
-        await page.keyboard.type(`clear; ${LINES}; (sleep 2; printf '\\033[s\\033[1;60Htick\\033[u') &\r`);
+        await runLine(page, `clear; ${LINES}; (sleep 2; printf '\\033[s\\033[1;60Htick\\033[u') &`);
         const still = await laidOut(terminal, STILL);
         const picked = await laidOut(terminal, PICKED);
         const plain = await ground(page, still);
