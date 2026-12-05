@@ -28,7 +28,9 @@ export async function buildRef(label: string, ref: string, out: string): Promise
   const stamp = join(dist, STAMP);
   if (existsSync(stamp) && readFileSync(stamp, "utf8").trim() === sha) return dist;
   const tree = join(out, `tree-${label}`);
-  await run(["git", "worktree", "remove", "--force", tree], REPO).catch(() => rmSync(tree, { recursive: true, force: true }));
+  await run(["git", "worktree", "remove", "--force", tree], REPO).catch(() =>
+    rmSync(tree, { recursive: true, force: true }),
+  );
   await run(["git", "worktree", "prune"], REPO);
   await run(["git", "worktree", "add", "--detach", tree, sha], REPO);
   try {

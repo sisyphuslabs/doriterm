@@ -56,7 +56,10 @@ export async function addProbe(page: Page): Promise<void> {
       new PerformanceObserver((list) => {
         if (!probe.recording) return;
         for (const entry of list.getEntries())
-          probe.events.push({ interaction: Number(Reflect.get(entry, "interactionId") ?? 0), duration: entry.duration });
+          probe.events.push({
+            interaction: Number(Reflect.get(entry, "interactionId") ?? 0),
+            duration: entry.duration,
+          });
       }).observe({ type: "event", durationThreshold: 16 } as PerformanceObserverInit);
     }
   });

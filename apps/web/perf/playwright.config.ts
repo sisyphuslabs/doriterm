@@ -42,7 +42,10 @@ export default defineConfig({
     { name: "webkit-phone", use: { browserName: "webkit", ...PHONE, launchOptions: { env: WEBKIT_ENV } } },
   ],
   webServer: {
-    command: PREBUILT === undefined ? `bunx --bun vite build --outDir ${JSON.stringify(OUT)} --emptyOutDir && ${PREVIEW}` : PREVIEW,
+    command:
+      PREBUILT === undefined
+        ? `bunx --bun vite build --outDir ${JSON.stringify(OUT)} --emptyOutDir && ${PREVIEW}`
+        : PREVIEW,
     cwd: WEB,
     url: `http://127.0.0.1:${E2E_WEB_PORT}`,
     reuseExistingServer: false,

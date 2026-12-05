@@ -48,7 +48,8 @@ const refs = values.ref.map((spec) => pair(spec, "--ref"));
 const prebuilt = values.build.map((spec) => pair(spec, "--build"));
 const labels = [...refs, ...prebuilt].map(([label]) => label);
 if (labels.length === 0) throw new Error("name at least one build: --ref LABEL=GITREF or --build LABEL=WEB_DIST");
-for (const label of labels) if (!/^[\w.-]+$/.test(label)) throw new Error(`build label ${JSON.stringify(label)} must match [A-Za-z0-9_.-]+`);
+for (const label of labels)
+  if (!/^[\w.-]+$/.test(label)) throw new Error(`build label ${JSON.stringify(label)} must match [A-Za-z0-9_.-]+`);
 const repeated = labels.filter((label, at) => labels.indexOf(label) !== at);
 if (repeated.length > 0) throw new Error(`build labels must be unique; repeated: ${[...new Set(repeated)].join(", ")}`);
 if (values.compare !== undefined && !labels.includes(values.compare))
@@ -112,7 +113,8 @@ if (values.compare !== undefined) {
       gates,
     );
     regressed ||= verdict.regressions.length > 0;
-    for (const unmatched of verdict.unmatched) failures.push(`${label}: ${unmatched} has no ${values.compare} run to compare with`);
+    for (const unmatched of verdict.unmatched)
+      failures.push(`${label}: ${unmatched} has no ${values.compare} run to compare with`);
     sections.push(
       `## ${label} against ${values.compare} (medians of ${rounds} rounds)\n\n${renderVerdict(verdict.rows, values.compare, label)}`,
     );
