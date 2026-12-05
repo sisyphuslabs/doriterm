@@ -97,7 +97,8 @@ export function processTree(root: number): ProcessMemory[] {
 }
 
 /** The host and herdr-core are the app's children but not Electron's; they are counted apart. */
-const notElectron = /doriface-host|^(hc|herdr-core|bun)(\.exe)?$/i;
+// Matched on the last path part: macOS ps prints `comm` as the executable's whole path.
+const notElectron = /(?:^|[/\\])(?:doriface-host[^/\\]*|(?:hc|herdr-core|bun)(?:\.exe)?)$/i;
 
 export interface TreeMemory {
   readonly electronRssKiB: number;

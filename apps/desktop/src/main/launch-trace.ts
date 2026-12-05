@@ -1,5 +1,5 @@
 import { app, type BrowserWindow } from "electron";
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 import {
   LAUNCH_TRACE_ENV,
   LAUNCH_TRACE_PROMPT_ENV,
@@ -9,10 +9,10 @@ import {
   watchFirstPrompt,
 } from "../shared/launch-trace.ts";
 
-/** Records the launch steps for the trace file (../shared/launch-trace.ts) when DORITERM_LAUNCH_TRACE names one. */
 const PROMPT_TIMEOUT_MS = 30_000;
 const now = (): number => performance.timeOrigin + performance.now();
 
+/** Records the launch steps for the trace file (../shared/launch-trace.ts) when DORITERM_LAUNCH_TRACE names one. */
 function traceLaunch(file: string, prompt: string | undefined): void {
   const steps: Partial<Record<LaunchStep, number>> = { mainStart: now() };
   const mark = (step: LaunchStep): void => {
@@ -31,7 +31,10 @@ function traceLaunch(file: string, prompt: string | undefined): void {
       platform: process.platform,
       arch: process.arch,
     };
-    writeFileSync(file, JSON.stringify(trace));
+    // Written beside it and renamed, so a reader that sees the file never reads half of it.
+    const partial = `${file}.${String(process.pid)}.tmp`;
+    writeFileSync(partial, JSON.stringify(trace));
+    renameSync(partial, file);
   };
   // After the whole main module (every import and its top level) has run.
   setImmediate(() => mark("mainLoaded"));

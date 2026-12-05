@@ -1,6 +1,16 @@
 import { _electron as electron, expect, test } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -117,6 +127,10 @@ async function launchOnce(
       memory: IDLE_MS > 0 ? memory : undefined,
     };
   } finally {
+    // A launch that failed before its memory was read is listed now, before its children lose their parent.
+    if (tree.length === 0 && child.pid !== undefined && child.exitCode === null) {
+      tree = processTree(child.pid).map((entry) => entry.pid);
+    }
     child.kill("SIGTERM");
     await Promise.race([exited, delay(15_000)]);
     // The single-instance lock and the host go with the main process; anything it left is stopped by pid.
@@ -131,13 +145,15 @@ async function launchOnce(
 }
 
 test("a cold launch of the packaged app reaches its first prompt, each step in order", async () => {
-  test.setTimeout(120_000 + ROUNDS * executables.length * (LAUNCH_BOUND_MS + 20_000));
+  test.setTimeout(120_000 + ROUNDS * executables.length * (LAUNCH_BOUND_MS + IDLE_MS + 20_000));
   const dir = mkdtempSync(join(tmpdir(), "dd-cold-launch-"));
   const hc = scratchHcSession();
   const shellHome = join(dir, "home");
   const profile = join(dir, "profile");
   try {
     writeFileSync(join(dir, "clean-shell"), "#!/bin/sh\nexec /bin/bash --noprofile --norc -i\n", { mode: 0o755 });
+    // The host starts in HOME (main.ts), so it must exist.
+    mkdirSync(shellHome);
     const launchEnv = await guardedEnv(
       Object.fromEntries(
         Object.entries({
