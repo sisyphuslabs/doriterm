@@ -1,7 +1,9 @@
 import type { CDPSession } from "@playwright/test";
 
 interface SnapshotJson {
-  readonly snapshot: { readonly meta: { readonly node_fields: string[]; readonly node_types: [string[], ...unknown[]] } };
+  readonly snapshot: {
+    readonly meta: { readonly node_fields: string[]; readonly node_types: [string[], ...unknown[]] };
+  };
   readonly nodes: number[];
 }
 

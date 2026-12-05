@@ -94,18 +94,23 @@ test.describe("a phone's push and Back", () => {
         },
       ]);
       await page.goto("/?v=spaces");
-      const row = page.getByRole("main").getByRole("button", { name: /^website\b/ }).first();
+      const row = page
+        .getByRole("main")
+        .getByRole("button", { name: /^website\b/ })
+        .first();
       await expect(row).toBeVisible({ timeout: 20_000 });
       const cdp = await cdpFor(page, browserName);
       const series = [await sample(page, cdp)];
-      for (let cycle = 0; cycle < 20; cycle += 1) {
+      const cycle = async (): Promise<Sample> => {
         await row.click();
         await expect(page.getByRole("heading", { level: 1, name: "website", exact: true })).toBeVisible();
         await page.getByRole("button", { name: "Back to spaces" }).click();
         await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible();
         await expect(page.locator("[data-push-layer]")).toHaveCount(1);
-        series.push(await sample(page, cdp));
-      }
+        return sample(page, cdp);
+      };
+      // oxlint-disable-next-line no-await-in-loop -- each cycle navigates the one page the last one left
+      for (let n = 0; n < 20; n += 1) series.push(await cycle());
       await report(testInfo, "push-back", series);
       expectWithinBudget(series);
     } finally {
@@ -117,10 +122,7 @@ test.describe("a phone's push and Back", () => {
 test.describe("Settings opened and closed", () => {
   test.use({ serviceWorkers: "block" });
 
-  test("fifteen openings of Settings, each closed again, keep no memory", async ({
-    page,
-    browserName,
-  }, testInfo) => {
+  test("fifteen openings of Settings, each closed again, keep no memory", async ({ page, browserName }, testInfo) => {
     test.setTimeout(180_000);
     await page.goto("/");
     await terminalCount(page);
@@ -128,15 +130,17 @@ test.describe("Settings opened and closed", () => {
     await expect(link).toBeVisible();
     const cdp = await cdpFor(page, browserName);
     const series = [await sample(page, cdp)];
-    for (let cycle = 0; cycle < 15; cycle += 1) {
+    const cycle = async (): Promise<Sample> => {
       await link.click();
       await expect(page).toHaveURL(/\/settings$/);
       await expect(page.getByRole("button", { name: "Close settings" }).first()).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page).toHaveURL(/\/$/);
       await expect(page.getByRole("complementary", { name: "Workspace" })).toBeVisible();
-      series.push(await sample(page, cdp));
-    }
+      return sample(page, cdp);
+    };
+    // oxlint-disable-next-line no-await-in-loop -- each cycle navigates the one page the last one left
+    for (let n = 0; n < 15; n += 1) series.push(await cycle());
     await report(testInfo, "settings", series);
     expectWithinBudget(series);
   });
