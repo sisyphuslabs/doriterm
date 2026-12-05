@@ -45,11 +45,11 @@ export async function stopWriter(
   }
 }
 
-/** Why a client's invite request is refused while an owner's device offer is open (#3520). */
+/** Why the desktop app's own invite request is refused while an owner's device offer is open (#3520). */
 export const DEVICE_OFFER_OPEN =
   "A device is being paired with this computer: this device is added once that offer is used or expires.";
 
-/** Whether a live device offer (not a mesh one) is pending, which a client's own invite request must not replace. */
+/** Whether a live device offer (not a mesh one) is pending, which the app's own invite request must not replace. */
 export const deviceOfferOpen = (pending: PendingPairing | undefined, now: number): boolean =>
   pending !== undefined && !pending.mesh && now < pending.expiresAt;
 
@@ -69,11 +69,11 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
   const skill = options.skill === undefined ? undefined : skillHooks(options.skill, () => info?.refresh(), options.log);
   void skill?.refreshOutdated();
   // A one-line join command (Connect a device > Computer, #668, #2949): a client asks for a mesh offer through a core document, and the host answers it.
-  const meshOffer = async (client: boolean) => {
+  const meshOffer = async ({ client, own }: { readonly client: boolean; readonly own: boolean }) => {
     if (e2ee === undefined) throw new Error("this host keeps no state, so it cannot open a mesh offer");
-    // A client's own invite (the desktop app taking itself into this mesh, #3260) asks again on its own; the device
-    // offer an owner opened in Pair a device is the one a person is reading, so it is never replaced (#3520).
-    if (client && deviceOfferOpen(e2ee.pairing.read(), Date.now())) throw new Error(DEVICE_OFFER_OPEN);
+    // The desktop app's own request to join this mesh (#3260) asks again on its own; the device offer an owner opened in
+    // Pair a device is the one a person is reading, so that request never replaces it (#3520).
+    if (own && deviceOfferOpen(e2ee.pairing.read(), Date.now())) throw new Error(DEVICE_OFFER_OPEN);
     const offer = await e2ee.hostMesh.pair(!client);
     const keys = e2ee.identity;
     const link = pairingArtifact(

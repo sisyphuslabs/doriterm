@@ -17,7 +17,11 @@ export const MESH_APPROVAL_DOC = "doriface-mesh-approve";
 export const MESH_OFFER_DOC = "doriface-mesh-offer";
 
 export type MeshOfferDoc =
-  | { readonly request: string; readonly client?: boolean }
+  /**
+   * `own`: the desktop app asking to be taken into its own computer's mesh (#3260). The host answers it only while no
+   * device offer is open, so it never replaces the offer an owner is showing in Pair a device (#3520).
+   */
+  | { readonly request: string; readonly client?: boolean; readonly own?: boolean }
   | { readonly request: string; readonly link: string; readonly expiresAt: number }
   | { readonly request: string; readonly error: string }
   | { readonly request: string; readonly expired: true }
@@ -42,7 +46,9 @@ export function parseMeshOfferDoc(value: unknown): MeshOfferDoc | undefined {
   }
   const client: unknown = Reflect.get(value, "client");
   if (client !== undefined && typeof client !== "boolean") return undefined;
-  return { request, ...(client === undefined ? {} : { client }) };
+  const own: unknown = Reflect.get(value, "own");
+  if (own !== undefined && typeof own !== "boolean") return undefined;
+  return { request, ...(client === undefined ? {} : { client }), ...(own === undefined ? {} : { own }) };
 }
 
 /** The `v` of the status document; a reader refuses any other value. */
