@@ -73,6 +73,20 @@ test("code still loading draws the fallback, then the component once it loads", 
   expect(drawn.at(-1)).toBe("workspace");
 });
 
+test("code that fails to load stays failed, as React.lazy's: a retry rethrows it and requests nothing new", async () => {
+  // The error boundary shows the failure and a page reload loads again, so a chunk that cannot load is never fetched in a
+  // loop by React's retries.
+  let loads = 0;
+  const workspace = preloadable(async (): Promise<() => null> => {
+    loads += 1;
+    throw new Error("chunk failed");
+  });
+  await expect(workspace.preload()).rejects.toThrow("chunk failed");
+  await expect(workspace.preload()).rejects.toThrow("chunk failed");
+  expect(workspace.preload()).toBe(workspace.preload());
+  expect(loads).toBe(1);
+});
+
 test("the code is loaded once, however often it is preloaded and drawn", async () => {
   const { Fallback, Loaded } = drawing();
   let loads = 0;

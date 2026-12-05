@@ -2,7 +2,10 @@ import { use, type ComponentType, type JSX } from "react";
 
 /** A component whose code can start loading before it is first drawn (#3459 S5). */
 export interface Preloadable<P extends object> {
-  /** Starts loading the code (once; later calls return the same promise). */
+  /**
+   * Starts loading the code (once; later calls return the same promise). A load that fails stays failed, as React.lazy's
+   * does: the error boundary shows it and a reload loads again, so a chunk that cannot load is not requested in a loop.
+   */
   readonly preload: () => Promise<ComponentType<P>>;
   /** Draws the component, suspending only while its code is still loading. */
   readonly Component: (props: P) => JSX.Element;
@@ -14,9 +17,11 @@ export interface Preloadable<P extends object> {
  * status is stamped on the promise as it settles.
  */
 function settling<T>(promise: Promise<T>): Promise<T> {
+  // The handlers return nothing: returning the promise itself would make the derived promise adopt a rejection that
+  // nobody handles.
   promise.then(
-    (value) => Object.assign(promise, { status: "fulfilled", value }),
-    (reason: unknown) => Object.assign(promise, { status: "rejected", reason }),
+    (value) => void Object.assign(promise, { status: "fulfilled", value }),
+    (reason: unknown) => void Object.assign(promise, { status: "rejected", reason }),
   );
   return promise;
 }
