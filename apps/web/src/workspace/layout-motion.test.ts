@@ -21,7 +21,10 @@ const turns = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 
 test("a fine pointer opens, closes, zooms and moves panes over 200 ms on the desktop layout curve", () => {
   expect(layoutMotion(media())).toEqual({ duration: 200, easing: "cubic-bezier(0.22, 0.61, 0.12, 1)" });
-  expect(layoutMotion(media("(any-hover: hover)"))).toEqual({ duration: 200, easing: "cubic-bezier(0.22, 0.61, 0.12, 1)" });
+  expect(layoutMotion(media("(any-hover: hover)"))).toEqual({
+    duration: 200,
+    easing: "cubic-bezier(0.22, 0.61, 0.12, 1)",
+  });
 });
 
 test("a touch screen opens and moves panes over 240 ms on the standard curve", () => {

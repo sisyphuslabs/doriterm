@@ -61,7 +61,12 @@ async function open(page: Page) {
  * Waits for the move to land and for the program to have heard `sizes` sizes in all, then checks it still has two frames
  * on: the grid hold sends its one size two frames after the last move ends (grid-hold.ts), so a second would be there.
  */
-async function landed(page: Page, logger: ReturnType<typeof sizeLogger>, terminal: Locator, sizes: number): Promise<void> {
+async function landed(
+  page: Page,
+  logger: ReturnType<typeof sizeLogger>,
+  terminal: Locator,
+  sizes: number,
+): Promise<void> {
   await atRest(page);
   await expect.poll(() => sizesAgree(logger.address, terminal), { timeout: 15_000 }).toBe("agree");
   await expect.poll(() => logger.sizes().length, { timeout: 15_000 }).toBe(sizes);

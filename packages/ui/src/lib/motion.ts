@@ -36,7 +36,7 @@ export const DURATION = {
   handle: 150,
   card: 240,
   settle: 120,
-  /** A desktop split, close, zoom or pane move (ticket U2 of #3459; nothing plays it yet). */
+  /** A desktop split, close, zoom or pane move (pane-motion.ts, #3459 U2). */
   layout: 200,
   "spring-screen": SCREEN.duration,
   "spring-sheet": SHEET.duration,
