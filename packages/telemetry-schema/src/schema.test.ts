@@ -46,6 +46,10 @@ describe("closed telemetry schema artifact", () => {
     expect(TELEMETRY_SCHEMA.sha256).toBe(await artifactSha256(TELEMETRY_SCHEMA));
   });
 
+  test("DORITERM_EVENTS names exactly the artifact's events, both ways", () => {
+    expect(Object.keys(TELEMETRY_SCHEMA.events).toSorted()).toEqual([...DORITERM_EVENTS].toSorted());
+  });
+
   test("resource and every event declare ci, surface, and traffic separation fields", () => {
     expect(TELEMETRY_SCHEMA.resource["omo.ci"]?.required).toBe(true);
     expect(TELEMETRY_SCHEMA.resource["omo.surface"]?.required).toBe(true);
