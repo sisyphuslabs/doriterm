@@ -1,6 +1,7 @@
 import { STYLE_TOKENS } from "@doriface/ui";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { inserted, ready } from "./motion-watch.ts";
 
 // Settings > Appearance > Animation (#3459 U8): Snappy, Natural or Off, with the system's Reduce Motion forcing Off.
 
@@ -56,26 +57,22 @@ test("the system's Reduce Motion stops travel before any script runs", async ({ 
   await context.close();
 });
 
-test("Settings closed right after picking Snappy leaves on Snappy's timing, not the one it opened with", async ({ page }) => {
-  await choose(page, "Natural");
-  await choose(page, "Snappy");
-  // The leaving picture of the dialog (leave-motion.ts), as it is inserted: every motion it plays, with its duration.
-  const leaving = await page.evaluateHandle(
-    () =>
-      new Promise<number[]>((resolve) => {
-        new MutationObserver((records, observer) => {
-          for (const node of records.flatMap((record) => [...record.addedNodes])) {
-            if (!(node instanceof HTMLElement) || !node.hasAttribute("data-leaving")) continue;
-            observer.disconnect();
-            resolve(node.getAnimations().map((motion) => Number(motion.effect?.getTiming().duration)));
-          }
-        }).observe(document.body, { childList: true });
-      }),
-  );
+test("Settings closed right after picking Snappy leaves on Snappy's timing, not the one it opened with", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await ready(page);
+  // Opened from the workspace, as a person opens it: only then does closing it leave as a picture (leave-motion.ts).
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Appearance" }).click();
+  await animation(page).getByRole("button", { name: "Snappy" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "snappy");
+
+  const closing = await inserted(page, "[data-leaving]:has(*)");
   await page.keyboard.press("Escape");
-  const durations = await leaving.evaluate((seen) => seen);
-  expect(durations.length).toBeGreaterThan(0);
-  for (const duration of durations) expect(duration).toBe(STYLE_TOKENS.snappy.duration["spring-screen"]);
+  expect((await closing()).motions).toEqual([
+    { what: "opacity,transform", duration: STYLE_TOKENS.snappy.duration["spring-screen"] },
+  ]);
 });
 
 test("the system's Reduce Motion turns a saved Snappy off while it is on, and Snappy comes back when it goes", async ({
