@@ -19,18 +19,7 @@ import { addProbe, keyToGlyph, rendererInfo, waitForFocusedText } from "./page-p
 import { memoryOf } from "./process-memory.ts";
 import { startRelayGuard } from "./relay-guard.ts";
 import { benchInApp } from "./render-in-app.ts";
-import {
-  type Label,
-  PROMPT,
-  SHELL_ARGV,
-  WINDOWS,
-  appArgs,
-  attach,
-  labelState,
-  maximize,
-  quit,
-  seed,
-} from "./app-session.ts";
+import { type Label, PROMPT, SHELL_ARGV, WINDOWS, appArgs, attach, labelState, quit, seed } from "./app-session.ts";
 
 const { values } = parseArgs({
   options: {
@@ -82,7 +71,7 @@ async function gpuInfo(browserWs: string): Promise<unknown> {
   }
 }
 
-const records: unknown[] = [];
+const records: Record<string, unknown>[] = [];
 const benches: unknown[] = [];
 const gpu: Record<string, unknown> = {};
 
@@ -98,7 +87,7 @@ async function memoryWith15(page: Page, label: Label, pid: number, core: number 
       timeout: 60_000,
     });
     await idle(5000);
-    return memoryOf(pid, core);
+    return memoryOf(pid, core, label.core.session);
   } finally {
     writeLayout(label.core, before);
     for (const address of extra) killTerminal(label.core, address);
@@ -111,7 +100,6 @@ async function measure(label: Label, round: number, browserOf: (browser: Browser
   gpu[label.label] ??= await gpuInfo(app.browserWs);
   const { browser, page } = await attach(app);
   browserOf(browser);
-  record["window"] = await maximize(page);
   await addProbe(page);
   await page.reload();
   await waitForFocusedText(page, PROMPT);
@@ -125,7 +113,7 @@ async function measure(label: Label, round: number, browserOf: (browser: Browser
   }
   if (phases.has("memory")) {
     await idle(5000);
-    record["memory1"] = memoryOf(pid, core);
+    record["memory1"] = memoryOf(pid, core, label.core.session);
   }
   if (phases.has("typing")) record["keyMs"] = await keyToGlyph(page, Number(values.keys));
   if (phases.has("memory")) record["memory15"] = await memoryWith15(page, label, pid, core);

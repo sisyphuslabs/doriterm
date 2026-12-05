@@ -35,14 +35,13 @@ const LABELS = values.labels.split(",").filter((label) => label !== "");
 const MIB = Number(values.mib);
 const KEYS = Number(values.keys);
 const STEP_MS = 60_000;
-const END = "FLOOD-END";
 
 const scratch = mkdtempSync(join(tmpdir(), "pty-probe-"));
 const payload = join(scratch, "payload.txt");
 // Printable lines of 79 columns, so no line wraps on the 120-column terminal and nothing is a control sequence.
-const line = `${"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(2).slice(0, 77)}\r\n`;
-writeFileSync(payload, line.repeat(Math.ceil((MIB * 1024 * 1024) / line.length)));
-const payloadBytes = Math.ceil((MIB * 1024 * 1024) / line.length) * line.length;
+const payloadLine = `${"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(2).slice(0, 77)}\r\n`;
+writeFileSync(payload, payloadLine.repeat(Math.ceil((MIB * 1024 * 1024) / payloadLine.length)));
+const payloadBytes = Math.ceil((MIB * 1024 * 1024) / payloadLine.length) * payloadLine.length;
 
 const env: Record<string, string> = {
   ...Object.fromEntries(
@@ -58,10 +57,31 @@ if (!WINDOWS) env["HC_SOCKET"] = join(scratch, "s.sock");
 const child = Bun.spawn([values.hc, "connect"], { cwd: scratch, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
 const connection = await HcConnection.open(new ProcessLink(child));
 
-const flood = (file: string | undefined): string[] => {
-  if (WINDOWS) return ["cmd.exe", "/d", "/c", file === undefined ? `echo ${END}` : `type "${file}" & echo ${END}`];
-  return ["/bin/sh", "-c", file === undefined ? `echo ${END}` : `cat '${file}'; echo ${END}`];
+/** Typed into the shell so the end line is written by the program only, not by the echo of the command. */
+const floodLine = (file: string | undefined, n: number): { line: string; end: string } => {
+  const end = `FLOOD-${n}-END`;
+  if (WINDOWS) return { line: `${file === undefined ? "" : `type "${file}" & `}echo FLOOD^-${n}-END\r`, end };
+  return { line: `${file === undefined ? "" : `cat '${file}'; `}echo FLOOD-''${n}-END\r`, end };
 };
+
+/**
+ * Listens until `settle` says done. A stream hands output it held before the first listener to that listener at once,
+ * inside `onData`, so the unsubscribe can be called only once `onData` has returned it.
+ */
+function listen(stream: TerminalStream, settle: (chunk: Uint8Array) => boolean): () => void {
+  let done = false;
+  let stop: (() => void) | undefined;
+  stop = stream.onData((chunk) => {
+    if (done) return;
+    done = settle(chunk);
+    if (done) stop?.();
+  });
+  if (done) stop();
+  return () => {
+    done = true;
+    stop?.();
+  };
+}
 
 /** Resolves once `text` has arrived on the stream, with the stream's byte count by then. */
 function arrival(stream: TerminalStream, text: string): Promise<number> {
@@ -69,53 +89,53 @@ function arrival(stream: TerminalStream, text: string): Promise<number> {
   let tail = "";
   let bytes = 0;
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${text} did not arrive within ${STEP_MS} ms`)), STEP_MS);
-    stream.onData((chunk) => {
+    const timer = setTimeout(() => {
+      cancel();
+      reject(new Error(`${text} did not arrive within ${STEP_MS} ms`));
+    }, STEP_MS);
+    const cancel = listen(stream, (chunk) => {
       bytes += chunk.byteLength;
       tail = (tail + decoder.decode(chunk, { stream: true })).slice(-256);
-      if (tail.includes(text)) {
-        clearTimeout(timer);
-        resolve(bytes);
-      }
+      if (!tail.includes(text)) return false;
+      clearTimeout(timer);
+      resolve(bytes);
+      return true;
     });
   });
 }
 
-async function floodOnce(file: string | undefined): Promise<{ ms: number; streamBytes: number }> {
-  const started = performance.now();
-  const run = await connection.call(
-    "terminal.run",
-    { argv: flood(file), cwd: scratch, env: {} },
-    { timeoutMs: STEP_MS },
-  );
-  const stream = await connection.attach({ terminal: run.address, cols: 120, rows: 40 });
-  const streamBytes = await arrival(stream, END);
-  const ms = performance.now() - started;
-  await connection.call("terminal.kill", { terminal: run.address }, { timeoutMs: STEP_MS }).catch(() => undefined);
-  return { ms, streamBytes };
-}
-
+/** Resolves once the stream has sent nothing for `ms`. */
 const quiet = (stream: TerminalStream, ms: number): Promise<void> =>
   new Promise((resolve) => {
-    let timer = setTimeout(resolve, ms);
-    const stop = stream.onData(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancel = listen(stream, () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        stop();
-        resolve();
-      }, ms);
+      timer = setTimeout(done, ms);
+      return false;
     });
+    const done = (): void => {
+      cancel();
+      resolve();
+    };
+    clearTimeout(timer);
+    timer = setTimeout(done, ms);
   });
 
-async function echoOnce(): Promise<{ shell: string; keyMs: number[] }> {
-  const argv = WINDOWS ? ["cmd.exe", "/d", "/k", "prompt", "$G"] : ["/bin/sh"];
-  const run = await connection.call(
-    "terminal.run",
-    { argv, cwd: scratch, env: WINDOWS ? {} : { PS1: "$ ", HOME: scratch } },
-    { timeoutMs: STEP_MS },
-  );
-  const stream = await connection.attach({ terminal: run.address, cols: 120, rows: 40 });
-  await arrival(stream, WINDOWS ? ">" : "$ ");
+let marks = 0;
+async function floodOnce(
+  stream: TerminalStream,
+  file: string | undefined,
+): Promise<{ ms: number; streamBytes: number }> {
+  await quiet(stream, 200);
+  marks += 1;
+  const { line, end } = floodLine(file, marks);
+  const started = performance.now();
+  stream.write(line);
+  const streamBytes = await arrival(stream, end);
+  return { ms: performance.now() - started, streamBytes };
+}
+
+async function echoOnce(stream: TerminalStream): Promise<number[]> {
   await quiet(stream, 300);
   const keyMs: number[] = [];
   for (let key = 0; key < KEYS; key += 1) {
@@ -123,9 +143,9 @@ async function echoOnce(): Promise<{ shell: string; keyMs: number[] }> {
     // oxlint-disable-next-line no-await-in-loop -- one key at a time, each on a quiet line
     const ms = await new Promise<number>((resolve) => {
       const sent = performance.now();
-      const stop = stream.onData(() => {
-        stop();
+      listen(stream, () => {
         resolve(performance.now() - sent);
+        return true;
       });
       stream.write(char);
     });
@@ -133,8 +153,23 @@ async function echoOnce(): Promise<{ shell: string; keyMs: number[] }> {
     // oxlint-disable-next-line no-await-in-loop -- the echo's own trailing output settles before the next key
     await quiet(stream, 40);
   }
-  await connection.call("terminal.kill", { terminal: run.address }, { timeoutMs: STEP_MS }).catch(() => undefined);
-  return { shell: argv.join(" "), keyMs };
+  // Escape clears cmd's line; Ctrl+U clears sh's.
+  stream.write(WINDOWS ? "\u001b" : "\u0015");
+  return keyMs;
+}
+
+const SHELL = WINDOWS ? ["cmd.exe", "/d", "/k", "prompt", "$G"] : ["/bin/sh"];
+
+/** A bare shell attached at 120x40, past its first prompt. */
+async function shell(): Promise<{ address: string; stream: TerminalStream }> {
+  const run = await connection.call(
+    "terminal.run",
+    { argv: SHELL, cwd: scratch, env: WINDOWS ? {} : { PS1: "$ ", HOME: scratch } },
+    { timeoutMs: STEP_MS },
+  );
+  const stream = await connection.attach({ terminal: run.address, cols: 120, rows: 40 });
+  await arrival(stream, WINDOWS ? ">" : "$ ");
+  return { address: run.address, stream };
 }
 
 interface Sample {
@@ -148,30 +183,39 @@ interface Sample {
   readonly shell: string;
 }
 
+async function measure(label: string, round: number): Promise<Sample> {
+  const { address, stream } = await shell();
+  try {
+    const echo = await echoOnce(stream);
+    const base = await floodOnce(stream, undefined);
+    const full = await floodOnce(stream, payload);
+    const net = Math.max(1, full.ms - base.ms);
+    return {
+      label,
+      round,
+      floodMs: full.ms,
+      baseMs: base.ms,
+      mibPerSec: payloadBytes / 1024 / 1024 / (net / 1000),
+      streamBytes: full.streamBytes,
+      echo,
+      shell: SHELL.join(" "),
+    };
+  } finally {
+    await connection.call("terminal.kill", { terminal: address }, { timeoutMs: STEP_MS }).catch(() => undefined);
+  }
+}
+
 const samples: Sample[] = [];
 try {
-  // One run of each before the rounds: the first process start and the first attach pay for cold caches.
-  await floodOnce(undefined);
-  await floodOnce(payload);
+  const warm = await shell();
+  // One run of each before the rounds: the first program start and the first big write pay for cold caches.
+  await floodOnce(warm.stream, undefined);
+  await floodOnce(warm.stream, payload);
+  await connection.call("terminal.kill", { terminal: warm.address }, { timeoutMs: STEP_MS });
   for (let round = 0; round < ROUNDS; round += 1) {
     for (const label of round % 2 === 0 ? LABELS : LABELS.toReversed()) {
       // oxlint-disable-next-line no-await-in-loop -- one measurement at a time on the runner
-      const base = await floodOnce(undefined);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const full = await floodOnce(payload);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const echo = await echoOnce();
-      const net = Math.max(1, full.ms - base.ms);
-      const sample: Sample = {
-        label,
-        round,
-        floodMs: full.ms,
-        baseMs: base.ms,
-        mibPerSec: payloadBytes / 1024 / 1024 / (net / 1000),
-        streamBytes: full.streamBytes,
-        echo: echo.keyMs,
-        shell: echo.shell,
-      };
+      const sample = await measure(label, round);
       samples.push(sample);
       console.log(`pty-probe ${JSON.stringify({ ...sample, echo: undefined })}`);
     }

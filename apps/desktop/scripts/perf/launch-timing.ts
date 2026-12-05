@@ -34,7 +34,8 @@ export interface RunningApp {
 }
 
 const DEVTOOLS = /DevTools listening on (ws:\/\/127\.0\.0\.1:(\d+)\/\S+)/;
-const HOST_READY = /listening on ws:\/\//;
+/** doriface-host's ready line (local-host.ts READY_LINE); Chromium's own "DevTools listening on" line is not it. */
+const HOST_READY = /listening on ws:\/\/\S+\/v1\/hc/;
 const STEP_MS = 90_000;
 
 export function startApp(exe: string, args: readonly string[], env: Record<string, string>): Promise<RunningApp> {
@@ -131,7 +132,8 @@ const STATE = `JSON.stringify((() => {
   const paints = Object.fromEntries(performance.getEntriesByType("paint").map((e) => [e.name, e.startTime]));
   const terminal = document.querySelector("[data-focused='true'] [data-terminal]") ?? document.querySelector("[data-terminal]");
   return { origin: performance.timeOrigin, now: performance.now(), paints, root: document.querySelector("#root > *") !== null,
-    terminal: terminal !== null, text: (terminal?.textContent ?? "").slice(-4000) };
+    terminal: terminal !== null,
+    text: Array.from(terminal?.querySelectorAll(".term-row") ?? [], (row) => row.textContent ?? "").join("\\n").trimEnd().slice(-4000) };
 })())`;
 
 /** Reads the page every 10 ms until `prompt` shows in its terminal (or `untilRoot`: until the app has mounted). */

@@ -84,8 +84,11 @@ const HOST = /doriface-host/i;
 const GUARD = /host-wrapper/i;
 const TYPE = /--type=([\w-]+)/;
 
-/** The app rooted at `appPid` and the core at `corePid` (none when the core named no pid). */
-export function memoryOf(appPid: number, corePid: number | null): Memory {
+/**
+ * The app rooted at `appPid`, and the core at `corePid` (none when the core named no pid) with its session's
+ * terminal holders (`hc hold --socket <session>.holder...`), which run the shells.
+ */
+export function memoryOf(appPid: number, corePid: number | null, session: string): Memory {
   const all = process.platform === "win32" ? windowsProcesses() : linuxProcesses();
   const app = tree(all, appPid);
   const hostRoots = app.filter((proc) => HOST.test(proc.name) || GUARD.test(proc.name));
@@ -93,7 +96,10 @@ export function memoryOf(appPid: number, corePid: number | null): Memory {
   const hostPids = new Set(hostTree.map((proc) => proc.pid));
   const host = hostTree.filter((proc) => !GUARD.test(proc.name));
   const electron = app.filter((proc) => !hostPids.has(proc.pid));
-  const core = corePid === null ? [] : tree(all, corePid);
+  const holders = all.filter((proc) => proc.name.includes(`${session}.holder`));
+  const core = [...(corePid === null ? [] : [corePid]), ...holders.map((proc) => proc.pid)].flatMap((pid) =>
+    tree(all, pid),
+  );
   const byType: Record<string, number> = {};
   for (const proc of electron) {
     const type = TYPE.exec(proc.name)?.[1] ?? "browser";

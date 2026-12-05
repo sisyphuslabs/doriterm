@@ -13,7 +13,9 @@ export async function addProbe(page: Page): Promise<void> {
     const probe = { recording: false, frames: [] as number[], longTasks: [] as number[], keydown: 0 };
     const screens: Record<string, () => string> = {};
     const paneText = (address: string): string => {
-      const shown = document.querySelector(`[data-terminal="${address}"]`)?.textContent ?? "";
+      // The screen's rows only: the terminal element also holds an accessibility hint and a measuring glyph.
+      const element = document.querySelector(`[data-terminal="${address}"]`);
+      const shown = Array.from(element?.querySelectorAll(".term-row") ?? [], (row) => row.textContent ?? "").join("\n");
       const screen = screens[address];
       return screen === undefined ? shown : `${shown}\n${screen()}`;
     };
@@ -41,7 +43,8 @@ export const focusedText = (page: Page): Promise<string> =>
 
 export async function waitForFocusedText(page: Page, pattern: RegExp, timeout = 60_000): Promise<void> {
   await page.waitForFunction(
-    ({ source, flags }) => new RegExp(source, flags).test((Reflect.get(window, "probeFocusedText") as () => string)()),
+    ({ source, flags }) =>
+      new RegExp(source, flags).test((Reflect.get(window, "probeFocusedText") as () => string)().trimEnd()),
     { source: pattern.source, flags: pattern.flags },
     { polling: 50, timeout },
   );
@@ -64,9 +67,9 @@ export const rendererInfo = (page: Page): Promise<RendererInfo> =>
     const drawnWith =
       terminal === null
         ? ("none" as const)
-        : terminal.querySelector("canvas") !== null
-          ? ("webgl" as const)
-          : ("dom" as const);
+        : terminal.querySelector(".term-row") !== null
+          ? ("dom" as const)
+          : ("webgl" as const);
     // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page; nothing outside it exists there
     const read = (caveat: boolean): { renderer: string; vendor: string } | null => {
       const gl = new OffscreenCanvas(1, 1).getContext("webgl2", { failIfMajorPerformanceCaveat: caveat });

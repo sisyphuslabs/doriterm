@@ -9,12 +9,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Core, liveTerminals } from "./core-rpc.ts";
-import { cdpSocket, type RunningApp, startApp } from "./launch-timing.ts";
+import { cdpSocket, launchTiming, type RunningApp, startApp } from "./launch-timing.ts";
 import { treePids } from "./process-memory.ts";
 
 export const WINDOWS = process.platform === "win32";
-/** cmd's prompt is `dori>` through PROMPT; bash's through PS1. A PowerShell default would print `PS ...>`. */
-export const PROMPT = /dori>|PS [^\r\n]*>/;
+/**
+ * A shell waiting for input: the screen's text ends in a prompt (`dori>` from the wrapper below, cmd's `C:\\...>`,
+ * PowerShell's `PS ...>`, bash's `$`), only padding after it. The core does not pass PS1 or PROMPT through, so the
+ * prompt's wording cannot be relied on.
+ */
+export const PROMPT = /[>$]\s*$/;
 export const SHELL_ARGV = WINDOWS ? ["cmd.exe", "/d", "/k"] : ["bash", "--noprofile", "--norc", "-i"];
 
 const SAMPLE = [
@@ -47,7 +51,9 @@ export function labelState(label: string, exe: string, stateRoot: string, hc: st
     PS1: "dori> ",
   };
   if (!WINDOWS) {
-    writeFileSync(join(home, "clean-shell"), "#!/bin/sh\nexec /bin/bash --noprofile --norc -i\n", { mode: 0o755 });
+    writeFileSync(join(home, "clean-shell"), "#!/bin/sh\nPS1='dori> ' exec /bin/bash --noprofile --norc -i\n", {
+      mode: 0o755,
+    });
     Object.assign(env, { SHELL: "clean-shell", PATH: `${home}:${env["PATH"] ?? ""}`, HOME: home });
   }
   writeFileSync(join(dir, "sample.txt"), `${SAMPLE}\r\n`);
@@ -70,19 +76,6 @@ export async function attach(app: RunningApp): Promise<{ browser: Browser; page:
     .find((candidate) => candidate.url().startsWith("app://"));
   if (page === undefined) throw new Error("no app:// page to attach to");
   return { browser, page };
-}
-
-/** The window as large as the screen it is on, so 50 panes keep some text each; reports whether it took. */
-export async function maximize(page: Page): Promise<string> {
-  try {
-    const session = await page.context().newCDPSession(page);
-    const { windowId } = await session.send("Browser.getWindowForTarget");
-    await session.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "maximized" } });
-    await session.detach();
-    return "maximized";
-  } catch (error) {
-    return `not maximized: ${String(error).slice(0, 120)}`;
-  }
 }
 
 /** Quits through CDP, then ends whatever of the app's tree is left (a hidden app kept for background work, its host). */
@@ -130,22 +123,43 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
   const app = await startApp(label.exe, appArgs(label, scale, forceScale), label.env);
   let browser: Browser | undefined;
   try {
+    // Attached before the first navigation has committed, a CDP session waits forever (#13).
+    await launchTiming(app, PROMPT, true);
     const attached = await attach(app);
     browser = attached.browser;
     const { page } = attached;
     await page.waitForSelector("#root > *", { timeout: 60_000 });
-    await maximize(page);
     const use = page.getByRole("button", { name: "Use this computer" });
     if (await use.isVisible({ timeout: 30_000 }).catch(() => false)) await use.click();
     await pressNewTab(page);
     const terminal = page.locator("[data-focused='true'] [data-terminal]");
     await terminal.getByRole("textbox").focus({ timeout: 60_000 });
-    await page.waitForFunction(
-      (source) =>
-        new RegExp(source).test(document.querySelector("[data-focused='true'] [data-terminal]")?.textContent ?? ""),
-      PROMPT.source,
-      { timeout: 60_000, polling: 100 },
-    );
+    await page
+      .waitForFunction(
+        (source) =>
+          new RegExp(source).test(
+            Array.from(
+              document.querySelectorAll("[data-focused='true'] [data-terminal] .term-row"),
+              (row) => row.textContent ?? "",
+            )
+              .join("\n")
+              .trimEnd(),
+          ),
+        PROMPT.source,
+        { timeout: 60_000, polling: 100 },
+      )
+      .catch(async (error: unknown) => {
+        const shown = await terminal
+          .locator(".term-row")
+          .allTextContents()
+          .catch(() => []);
+        throw new Error(
+          `no prompt matching ${PROMPT.source}; the terminal shows ${JSON.stringify(shown.join("\n").trimEnd())}`,
+          {
+            cause: error,
+          },
+        );
+      });
     const sample = join(label.dir, "sample.txt");
     await page.keyboard.type(WINDOWS ? `chcp 65001>nul & type "${sample}"` : `cat '${sample}'`);
     await page.keyboard.press("Enter");
