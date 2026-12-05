@@ -1,5 +1,5 @@
-// The phone's long lists (#3459 A3): the Agents list and four Settings sections, each flung four times while the
-// harness records. These are the scenarios Wave 1's ScrollArea and kept-scroll work moved most (agents-fling 1889 ms,
+// The phone's long lists (#3459 A3): the Agents list and four Settings sections, each flung once (40 frames) while the
+// harness records, the gesture size #3459's restyle counts imply. These are the scenarios Wave 1's ScrollArea and kept-scroll work moved most (agents-fling 1889 ms,
 // settings-Keybindings-scroll 2772 ms at the baseline).
 import { atRest } from "../e2e/at-rest.ts";
 import { endOwnTerminals } from "../e2e/own-terminals.ts";
@@ -18,7 +18,7 @@ test("agents-fling", async ({ page }) => {
   await expect.poll(() => page.locator("[data-agent-card]").count(), { timeout: 30_000 }).toBeGreaterThan(30);
   await atRest(page);
   await markScroller(list, "y");
-  await measure(page, "agents-fling", () => fling(page));
+  await measure(page, "agents-fling", () => fling(page, { flings: 1 }));
 });
 
 for (const section of ["Keybindings", "Terminal", "Appearance", "Machines"]) {
@@ -30,6 +30,6 @@ for (const section of ["Keybindings", "Terminal", "Appearance", "Machines"]) {
     await sheet.getByRole("button", { name: section, exact: true }).first().click();
     await atRest(page);
     await markScroller(sheet, "y");
-    await measure(page, `settings-${section}-scroll`, () => fling(page, { px: 1600 }));
+    await measure(page, `settings-${section}-scroll`, () => fling(page, { px: 1600, flings: 1 }));
   });
 }

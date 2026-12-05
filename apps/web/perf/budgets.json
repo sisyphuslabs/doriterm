@@ -7,10 +7,25 @@
       "target": 380,
       "now": 471.0,
       "limit": 480,
-      "surfaces": ["web", "pwa"],
+      "surfaces": [
+        "web",
+        "pwa"
+      ],
       "gate": "perf/bundle-budget.ts, ci.yml Check job on every pull request",
       "aa": "Deterministic: two builds of one tree give the same bytes, so the A/A floor is 0. 471.0 KB measured on dev c24a3ff3 (9 files: index.html, the entry, 6 modulepreloads, 1 stylesheet; gzip at zlib's default level, the figure Vite prints). #3459's baseline at d6180b2c was 468.2 KB.",
       "why": "The limit is 9 KB (2%) above today's graph: a +50 KB initial import fails, and a few small features fit before anyone has to look. Lower it as the graph shrinks (#3465 removes about 19 KB, S2 aims at 380 KB)."
+    }
+  },
+  "gates": {
+    "cpuMs": {
+      "ratio": 1.3,
+      "floor": 50,
+      "why": "A/A (dev d4b10921 built once, two labels, 5 interleaved rounds, 4 vCPU box, Chromium 4x): medians moved -9.1% to +21.0% (settings-Appearance-scroll); 1.3x passes that and fails a 2x regression"
+    },
+    "restyled": {
+      "ratio": 1.1,
+      "floor": 200,
+      "why": "A/A medians moved at most 2.8% (space-tab-open, 3981 vs 4091); a deliberate 2x restyle fails"
     }
   }
 }
