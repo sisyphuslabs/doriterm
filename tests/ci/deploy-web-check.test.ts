@@ -97,15 +97,23 @@ test("an Actions API error fails the check job instead of passing or skipping si
 });
 
 const NEWER = "3333333333333333333333333333333333333333";
+const named = (name: string, jobStatus: string, conclusion: string | null = null) => ({
+  name,
+  status: jobStatus,
+  conclusion,
+});
 const DISPATCH = "https://api.github.com/repos/o/r/actions/workflows/deploy-web.yml/dispatches";
 interface DeployRun {
+  readonly id: number;
   readonly event: string;
   readonly status: string;
   readonly conclusion: string | null;
+  readonly jobs: readonly { name: string; status: string; conclusion: string | null }[];
 }
 /**
  * dev's head is `head` (status and body as given); the head's CI run has a Check in `headCheck`'s state; Deploy web's
- * runs for the head commit are `deployRuns`, and a dispatch answers `dispatched`.
+ * runs for the head commit are `deployRuns` (the API filters them by the event asked for), and a dispatch answers
+ * `dispatched`.
  */
 function devAt(
   head: { status: number; body: string } | Error,
@@ -119,7 +127,12 @@ function devAt(
         if (head instanceof Error) throw head;
         return undefined;
       }
-      if (url.includes("/workflows/deploy-web.yml/runs?")) return { workflow_runs: deployRuns };
+      if (url.includes("/workflows/deploy-web.yml/runs?")) {
+        const event = new URL(url).searchParams.get("event");
+        return { workflow_runs: deployRuns.filter((run) => event === null || run.event === event) };
+      }
+      const deployRun = deployRuns.find((run) => url.includes(`/actions/runs/${run.id}/jobs?`));
+      if (deployRun !== undefined) return { jobs: deployRun.jobs };
       if (headCheck instanceof Error) throw headCheck;
       return url.includes("/workflows/ci.yml/runs?")
         ? { workflow_runs: [{ id: 92, status: "in_progress", conclusion: null }] }
@@ -171,33 +184,63 @@ test("a run that steps aside for the head makes sure a production run for the he
   const target = { repository: "o/r", token: "t", runId: "77", sha: HEAD };
   const pass = { kind: "pass", reason: "CI's Check job passed" } as const;
   const passed = job("completed", "success");
-  const pushCancelled = { event: "push", status: "completed", conclusion: "cancelled" };
   const devHead = { status: 200, body: NEWER };
+  const pushCancelled: DeployRun = {
+    id: 501,
+    event: "push",
+    status: "completed",
+    conclusion: "cancelled",
+    jobs: [named("Gate", "completed", "success"), named("Staging", "completed", "cancelled")],
+  };
+  const manual = (runStatus: string, conclusion: string | null, jobs: DeployRun["jobs"]): DeployRun => ({
+    id: 502,
+    event: "workflow_dispatch",
+    status: runStatus,
+    conclusion,
+    jobs,
+  });
+  const covers = async (run: DeployRun) => {
+    const { io, posts } = devAt(devHead, passed, [pushCancelled, run]);
+    return { kind: (await headVerdict(io, target, pass)).kind, posts: posts.length };
+  };
 
   // The observed sequence: no live production run for the head, so this run starts one on dev and steps aside.
   const orphan = devAt(devHead, passed, [pushCancelled]);
   expect((await headVerdict(orphan.io, target, pass)).kind).toBe("fail");
   expect(orphan.posts).toEqual([{ url: DISPATCH, body: { ref: "dev", inputs: { production: "true" } } }]);
 
-  // A manual or handed-off run for the head is already queued, running or done: nothing more is started.
-  const covered = await Promise.all(
-    ["queued", "in_progress", "waiting"].map(async (live) => {
-      const { io, posts } = devAt(devHead, passed, [
-        pushCancelled,
-        { event: "workflow_dispatch", status: live, conclusion: null },
-      ]);
-      return { kind: (await headVerdict(io, target, pass)).kind, posts };
-    }),
+  // A manual run for the head that is still on its way to production, or deployed it: nothing more is started.
+  const live = await Promise.all(
+    [
+      manual("queued", null, []),
+      manual("in_progress", null, [named("Gate", "in_progress")]),
+      manual("waiting", null, [named("CI's Check", "completed", "success"), named("Production", "waiting")]),
+      manual("completed", "success", [
+        named("CI's Check", "completed", "success"),
+        named("Production", "completed", "success"),
+      ]),
+    ].map(covers),
   );
-  for (const run of covered) expect(run).toEqual({ kind: "fail", posts: [] });
-  const done = devAt(devHead, passed, [{ event: "workflow_dispatch", status: "completed", conclusion: "success" }]);
-  expect((await headVerdict(done.io, target, pass)).kind).toBe("fail");
-  expect(done.posts).toEqual([]);
+  for (const run of live) expect(run).toEqual({ kind: "fail", posts: 0 });
 
-  // A cancelled or failed dispatch does not count: a new one starts.
-  const dead = devAt(devHead, passed, [{ event: "workflow_dispatch", status: "completed", conclusion: "cancelled" }]);
-  expect((await headVerdict(dead.io, target, pass)).kind).toBe("fail");
-  expect(dead.posts).toHaveLength(1);
+  // A manual run that does not deploy production does not count, whatever its run conclusion: a new one starts.
+  const skipped = [named("CI's Check", "completed", "skipped"), named("Production", "completed", "skipped")];
+  const dead = await Promise.all(
+    [
+      // Staging only, still deploying staging: the gate already skipped Check and Production.
+      manual("in_progress", null, [named("Staging", "in_progress"), ...skipped]),
+      // Staging only, done: success with Production skipped.
+      manual("completed", "success", [named("Staging", "completed", "success"), ...skipped]),
+      // Its Check gave up (passed=false): success with Production skipped.
+      manual("completed", "success", [
+        named("CI's Check", "completed", "success"),
+        named("Production", "completed", "skipped"),
+      ]),
+      manual("completed", "cancelled", [named("Production", "completed", "cancelled")]),
+      manual("completed", "failure", [named("Production", "completed", "failure")]),
+    ].map(covers),
+  );
+  for (const run of dead) expect(run).toEqual({ kind: "fail", posts: 1 });
 
   // When no run can be started for the head, this commit deploys after all rather than leave production behind.
   const refused = devAt(devHead, passed, [pushCancelled], 403);
