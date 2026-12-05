@@ -156,7 +156,11 @@ export class MeshConnections {
         directUrl: settings.directUrl,
       },
     ];
-    this.#apply({ ...settings, hostName: "", members: roster }, opened);
+    // The store runs on the relay this build may dial (#452); a session the pairing proved on another relay is not one it
+    // could carry on after a drop, so it is closed and the machine dialled once on its own relay instead (#3458).
+    const carried = lockRelay(settings).relayUrl === settings.relayUrl ? opened : undefined;
+    if (carried === undefined) opened?.connection.close();
+    this.#apply({ ...settings, hostName: "", members: roster }, carried);
   }
 
   /** `opened` is a session to the selected member that pairing already proved: its store runs on it instead of dialing. */
