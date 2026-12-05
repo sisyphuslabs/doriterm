@@ -64,7 +64,7 @@ export async function relayCommand(args: readonly string[], out: (text: string) 
   const stateDir = values["state-dir"] ?? defaultStateDir();
   const reply = await requestControl(stateDir, { op: "relay-usage" });
   if (reply === null) {
-    out("this host keeps no relay uplink, so nothing passes through a relay\n");
+    out(values.json ? "null\n" : "this host keeps no relay uplink, so nothing passes through a relay\n");
     return 0;
   }
   const live = reply === undefined ? undefined : readRelayUsage(reply);

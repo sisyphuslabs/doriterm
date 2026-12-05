@@ -52,13 +52,36 @@ const readRow = objectOf<MeshRelayUsageRow>({
   sent: readCount,
 });
 
-/** The usage in its form, or undefined: a broken count is left out of the status rather than refusing it. */
+/** The usage in its form, or undefined when it has another. */
 export const readRelayUsage: Reader<MeshRelayUsage> = objectOf<MeshRelayUsage>({
   since: readTime,
   recent: listOf(readRow),
   quarters: listOf(objectOf<MeshRelayUsageQuarter>({ at: readTime, received: readCount, sent: readCount })),
   days: listOf(objectOf<MeshRelayUsageDay>({ day: readDay, received: readCount, sent: readCount })),
 });
+
+/**
+ * The document each host writes on its own core with what it passed through its relay, in a mesh or not: `usage` is
+ * null on a host that keeps no uplink (`--local-only`, no relay). A host that predates it writes none, which reads as
+ * no document. Any client can overwrite a herdr document, so a reader shows it and decides nothing on it.
+ */
+export const RELAY_USAGE_DOC = "doriface-relay-usage";
+
+export type RelayUsageDoc = {
+  readonly v: 1;
+  /** The hostId of the host that wrote it. */
+  readonly self: string;
+  readonly usage: MeshRelayUsage | null;
+};
+
+const readRelayUsageDoc = objectOf<RelayUsageDoc>({
+  v: when((value): value is 1 => value === 1),
+  self: readString,
+  usage: nullable(readRelayUsage),
+});
+
+/** The document in its form, or undefined for none, another version, or another form. */
+export const parseRelayUsageDoc = (value: unknown): RelayUsageDoc | undefined => readRelayUsageDoc(value);
 
 const KIND_WORDS: Readonly<Record<string, string>> = {
   hc: "Terminal",

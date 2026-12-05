@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { formatBytes, type MeshRelayUsage, relayUsageKindWord } from "@doriface/protocol";
 import { Notice, SettingRow } from "@doriface/ui";
 import { useConnection } from "../connection/store.ts";
-import { useRelayUsage } from "../mesh/use-mesh-uplink.ts";
+import { type RelayUsageState as UsageState, useRelayUsage } from "../mesh/use-relay-usage.ts";
 
 const both = (count: { readonly received: number; readonly sent: number }): string =>
   `${formatBytes(count.received)} received · ${formatBytes(count.sent)} sent`;
@@ -14,7 +14,12 @@ const sumOf = (counts: readonly { readonly received: number; readonly sent: numb
 
 const relayHost = (origin: string): string => (URL.canParse(origin) ? new URL(origin).host : origin);
 
+const Detail = ({ children }: { readonly children: string }) => (
+  <p className="py-3 text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">{children}</p>
+);
+
 export function RelayUsageRows({ usage }: { readonly usage: MeshRelayUsage }) {
+  if (usage.days.length === 0) return <Detail>Nothing has passed through the relay yet.</Detail>;
   const days = sumOf(usage.days);
   return (
     <ul aria-label="Relay usage" className="flex flex-col divide-y divide-border">
@@ -48,15 +53,22 @@ export function RelayUsageRows({ usage }: { readonly usage: MeshRelayUsage }) {
   );
 }
 
+/** One of the host's count states: the numbers, or a line saying why there are none. */
+export function RelayUsageState({ state }: { readonly state: UsageState }) {
+  switch (state.kind) {
+    case "counted":
+      return <RelayUsageRows usage={state.usage} />;
+    case "loading":
+      return <Detail>Reading this host's count…</Detail>;
+    case "no-uplink":
+      return <Detail>This host keeps no relay uplink, so nothing passes through a relay.</Detail>;
+    case "older-host":
+      return <Detail>This host does not count its relay traffic yet. Update it to see the numbers here.</Detail>;
+  }
+}
+
 function HostRelayUsage({ connection }: { readonly connection: HcConnection }) {
-  const usage = useRelayUsage(connection);
-  if (usage === undefined)
-    return (
-      <p className="py-3 text-(length:--settings-row-detail) leading-5 text-pretty text-muted-foreground">
-        This host does not count its relay traffic yet. Update it to see the numbers here.
-      </p>
-    );
-  return <RelayUsageRows usage={usage} />;
+  return <RelayUsageState state={useRelayUsage(connection)} />;
 }
 
 /**

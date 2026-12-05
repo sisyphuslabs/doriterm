@@ -20,7 +20,7 @@ import { assertListenAllowed, formatHost } from "./listen.ts";
 import { HostUplink } from "./relay/host-uplink.ts";
 import { openRelayPasses } from "./relay/relay-passes.ts";
 import { RelaySessionWire } from "./relay/session-wire.ts";
-import { openRelayUsage } from "./relay/relay-usage.ts";
+import { openHostRelayUsage } from "./relay/relay-usage.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { hostPushOf } from "./push/host-push.ts";
 import { ownerSurfaces } from "./host-surfaces.ts";
@@ -83,11 +83,7 @@ async function serve(
           identity,
           log: options.log,
         });
-  const usage =
-    stateDir === undefined || options.relay === undefined
-      ? undefined
-      : openRelayUsage(stateDir, options.relay.url, options.log);
-  if (usage !== undefined) started("relay usage", () => usage.stop());
+  const usage = openHostRelayUsage(stateDir, options.relay, options.log, started);
   const e2ee =
     stateDir === undefined || identity === undefined
       ? undefined
@@ -134,11 +130,11 @@ async function serve(
       ? meshOnly
       : () => {
           const status = meshOnly();
-          return status === undefined ? undefined : { ...status, uplink: uplink.status, ...usage?.statusField(e2ee) };
+          return status === undefined ? undefined : { ...status, uplink: uplink.status };
         };
   // Both read herdr's machine list again first, bounded, so a line herdr connected since the last reconcile reads so (#754).
   const refreshMeshLines = (): Promise<void> => e2ee?.refreshMeshLines() ?? Promise.resolve();
-  const writers = coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines, started });
+  const writers = coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines, usage, started });
   // An early hello is answered only once a client has been admitted and the host's own services run (#1271): before
   // that, an `hc connect` could start the session's core, and nothing a replayed message 1 reaches may start anything.
   const speculative = new SpeculativeHello({
@@ -187,20 +183,16 @@ async function serve(
   if (uplink !== undefined) started("relay uplink", () => uplink.stop());
   await uplink?.start({
     onSession: (session) => {
+      const link = usage?.counted(session) ?? session;
       if (session.restore) {
         if (e2ee === undefined) session.close();
         else
           // anonymous() prunes before it serves, which can throw before its promise exists.
-          void Promise.try(() => e2ee.restore.anonymous(usage?.anonymous(session) ?? session)).catch(() =>
-            session.close(),
-          );
+          void Promise.try(() => e2ee.restore.anonymous(link)).catch(() => session.close());
         return;
       }
       gateway
-        .serveE2ee(new RelaySessionWire(usage?.metered(session) ?? session), {
-          kind: "relay",
-          openSlot: session.pairSlot,
-        })
+        .serveE2ee(new RelaySessionWire(link), { kind: "relay", openSlot: session.pairSlot })
         .catch((error: unknown) => {
           options.log(`relay session ${session.sessionId} failed: ${String(error)}`);
           session.close(1011, "internal error");

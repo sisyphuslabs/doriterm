@@ -30,6 +30,7 @@ import { sweepRoster } from "./roster-admits.ts";
 import { finishJoin, JoinResumes } from "./join-resumes.ts";
 import { LocalOnlyError } from "./local-only.ts";
 import { spendMeshOffer } from "../e2ee/accept.ts";
+import type { RelayUsage } from "../relay/relay-usage.ts";
 
 export interface HostMeshOptions {
   readonly stateDir: string;
@@ -49,6 +50,7 @@ export interface HostMeshOptions {
     readonly traffic?: TrafficClass | undefined;
     /** `--local-only`: every offer and join is refused, instead of handing out or dialing a default relay. */
     readonly localOnly?: boolean | undefined;
+    readonly usage?: Pick<RelayUsage, "metered"> | undefined;
   };
   /**
    * The sync layer (section 5, PR 5): receives every authorized mesh session that is not a join, and the session a
@@ -242,6 +244,7 @@ export class HostMesh {
       createSocket: relay.createSocket,
       proofs: relay.proofs,
       traffic: relay.traffic,
+      usage: relay.usage,
       offerWithdrawn: () => this.offerWithdrawn(),
       log,
     });

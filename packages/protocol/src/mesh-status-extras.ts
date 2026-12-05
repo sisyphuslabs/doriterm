@@ -10,13 +10,9 @@ import {
   when,
 } from "./mesh-status-guards.ts";
 import type { MeshRecordsHead, MeshStatus, MeshUplink } from "./mesh-status.ts";
-import { readRelayUsage } from "./relay-usage.ts";
 
-/**
- * The status fields newer hosts added: each may be absent, and a present one of another form refuses the document, but
- * for the relay usage, which only informs and is left out instead.
- */
-export type MeshStatusExtras = Pick<MeshStatus, "uplink" | "records" | "relayUsage">;
+/** The status fields newer hosts added: each may be absent, and a present one of another form refuses the document. */
+export type MeshStatusExtras = Pick<MeshStatus, "uplink" | "records">;
 
 const readUplink = objectOf<MeshUplink>({
   state: oneOfOrUnknown("up", "reconnecting", "stopped"),
@@ -37,10 +33,5 @@ export function readStatusExtras(value: unknown): MeshStatusExtras | undefined {
   const uplink = optional(readUplink, value["uplink"]);
   const records = optional(readRecordsHead, value["records"]);
   if (uplink === REFUSED || records === REFUSED) return undefined;
-  const relayUsage = readRelayUsage(value["relayUsage"]);
-  return {
-    ...(uplink === undefined ? {} : { uplink }),
-    ...(records === undefined ? {} : { records }),
-    ...(relayUsage === undefined ? {} : { relayUsage }),
-  };
+  return { ...(uplink === undefined ? {} : { uplink }), ...(records === undefined ? {} : { records }) };
 }

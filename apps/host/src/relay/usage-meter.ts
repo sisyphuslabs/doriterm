@@ -41,7 +41,7 @@ export interface UsageTap {
   received(bytes: number): void;
   sent(bytes: number): void;
   label(peer: UsagePeer): void;
-  /** The session closed: still unnamed, its bytes count as a handshake with an unknown peer. */
+  /** The session closed: still unnamed, it counts as a handshake with an unknown peer; bytes it sent still count. */
   end(): void;
 }
 
@@ -119,17 +119,15 @@ export class UsageMeter {
   tap(peer?: UsagePeer, relay: string = this.#relay): UsageTap {
     let named = peer;
     let id = peer === undefined ? "" : keyOf(peer, relay);
-    let ended = false;
     const held = { received: 0, sent: 0 };
     const count = (received: number, sent: number): void => {
-      if (ended) return;
       if (named === undefined) {
         held.received += received;
         held.sent += sent;
       } else this.#add(id, named, relay, received, sent);
     };
     const label = (by: UsagePeer): void => {
-      if (ended || named !== undefined) return;
+      if (named !== undefined) return;
       named = by;
       id = keyOf(by, relay);
       if (held.received + held.sent > 0) this.#add(id, by, relay, held.received, held.sent);
@@ -138,10 +136,7 @@ export class UsageMeter {
       received: (bytes) => count(bytes, 0),
       sent: (bytes) => count(0, bytes),
       label,
-      end: () => {
-        label(UNKNOWN);
-        ended = true;
-      },
+      end: () => label(UNKNOWN),
     };
   }
 

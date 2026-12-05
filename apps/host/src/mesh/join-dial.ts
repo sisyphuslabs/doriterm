@@ -16,6 +16,7 @@ import {
   type TrafficClass,
 } from "@doriface/relay-client";
 import { withPassRetry } from "../relay/pass-retry.ts";
+import type { RelayUsage } from "../relay/relay-usage.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { confirmFingerprint, fingerprintGiven } from "../connect/dial.ts";
@@ -48,6 +49,8 @@ export interface JoinOptions {
   /** This host's relay passes (contract v1.6): the pairing dial to the inviter carries a proof. */
   readonly proofs?: RelayProofs | undefined;
   readonly traffic?: TrafficClass | undefined;
+  /** Counts the join's bytes through the inviter's relay with this host's own relay usage (#3489). */
+  readonly usage?: Pick<RelayUsage, "metered"> | undefined;
   /** The join withdrew this host's own mesh offer: the running host expires its pending joins and frees its slot. */
   readonly offerWithdrawn?: (() => void) | undefined;
   readonly log: (line: string) => void;
@@ -165,7 +168,8 @@ async function dialAndJoin(
       // One socket: the join ceremony closes once the welcome is stored (#1418).
       bestOf: 1,
     });
-    return secureLink(link, {
+    const joinPeer = { peer: base64urlEncode(inviter.hostKey), kind: "mesh" };
+    return secureLink(options.usage?.metered(link, joinPeer, inviter.relayUrl) ?? link, {
       role: "initiator",
       hostId: inviter.hostId,
       staticKey: rawStaticKey(options.identity.noise),
