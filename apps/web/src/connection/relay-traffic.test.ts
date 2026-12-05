@@ -34,9 +34,9 @@ describe("web client relay traffic opt-in (#3463)", () => {
     const storage = memoryStorage();
     storage.setItem(RELAY_TRAFFIC_STORAGE_KEY, "internal");
     expect(resolveRelayTraffic({ location: { search: "?traffic=test" } }, storage)).toBe("test");
-    expect(resolveRelayTraffic({ doriface: { relayTraffic: "internal" }, location: { search: "?traffic=test" } }, storage)).toBe(
-      "internal",
-    );
+    expect(
+      resolveRelayTraffic({ doriface: { relayTraffic: "internal" }, location: { search: "?traffic=test" } }, storage),
+    ).toBe("internal");
   });
 
   test("ignores unrecognized values", () => {

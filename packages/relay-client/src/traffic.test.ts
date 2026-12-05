@@ -11,7 +11,7 @@ class RecordingSocket extends EventTarget {
   static readonly CLOSED = 3;
   readonly url: string;
   readyState = RecordingSocket.CONNECTING;
-  binaryType: BinaryType = "arraybuffer";
+  binaryType = "arraybuffer";
 
   constructor(url: string) {
     super();
@@ -77,7 +77,7 @@ describe("relay traffic query parameter (#3463)", () => {
   });
 
   test("connectRelayClient omits traffic by default and appends ?traffic= when configured", async () => {
-    const hostId = await hostIdOf(generateSigningKey().subarray(0, 32));
+    const hostId = await hostIdOf(ed25519Signer(generateSigningKey()).publicKey);
     const urls: string[] = [];
     const createSocket = (url: string) => {
       urls.push(url);

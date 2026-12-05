@@ -29,9 +29,7 @@ import { browser } from "./browser.ts";
 import { localFiles } from "./local-files.ts";
 
 const version = process.argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? "0.0.0";
-const rawRelayTraffic = process.argv
-  .find((arg) => arg.startsWith(RELAY_TRAFFIC_ARG))
-  ?.slice(RELAY_TRAFFIC_ARG.length);
+const rawRelayTraffic = process.argv.find((arg) => arg.startsWith(RELAY_TRAFFIC_ARG))?.slice(RELAY_TRAFFIC_ARG.length);
 const relayTraffic = rawRelayTraffic === "test" || rawRelayTraffic === "internal" ? rawRelayTraffic : undefined;
 
 /** Dictation through the system recognizer, offered only when the main process loaded it (#726). */

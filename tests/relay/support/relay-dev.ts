@@ -23,7 +23,7 @@ export interface LocalRelay {
   /** e.g. `http://127.0.0.1:40123`. */
   readonly url: string;
   /** The wrangler `--persist-to` directory holding Durable Object state. */
-  readonly stateDir: string;
+  readonly stateDir?: string;
   /** Everything wrangler printed so far, for failure messages. */
   output(): string;
   stop(): Promise<void>;

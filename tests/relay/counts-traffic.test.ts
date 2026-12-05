@@ -19,9 +19,11 @@ afterAll(() => relay?.stop(), RELAY_STOP_MS);
 afterEach(runDeferred);
 
 function sketchRows(prefix: string): number {
+  const dir = relay.stateDir;
+  if (dir === undefined) throw new Error("relay.stateDir is required to inspect Counts SQLite state");
   let count = 0;
-  for (const file of new Bun.Glob("**/*Counts*/*.sqlite").scanSync(relay.stateDir)) {
-    const db = new Database(`${relay.stateDir}/${file}`, { readonly: true });
+  for (const file of new Bun.Glob("**/*Counts*/*.sqlite").scanSync(dir)) {
+    const db = new Database(`${dir}/${file}`, { readonly: true });
     try {
       db.run("PRAGMA busy_timeout = 10000");
       const rows = db
