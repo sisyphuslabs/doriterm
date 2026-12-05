@@ -154,13 +154,14 @@ test.describe("desktop, fine pointer", () => {
     const selected = strip.getByRole("tab", { selected: true });
     const other = strip.getByRole("tab", { selected: false }).last();
     await check(page, browserName, [
-      { row: "tab bar tab", target: other, drawn: "[data-tab-id]", scope: "[data-tab-id]" },
+      { row: "tab bar tab", target: other, drawn: "[data-tab-id]", scope: "[data-tab-id]", gapFill: "[data-tab-id]" },
       {
         row: "tab bar tab (selected)",
         target: selected,
         drawn: "[data-tab-id]",
         scope: "[data-tab-id]",
         selected: true,
+        gapFill: "[data-tab-id]",
       },
       { row: "tab close button", target: page.locator("[data-tab-close]").first() },
     ]);
@@ -212,8 +213,17 @@ test.describe("desktop, fine pointer", () => {
       await check(page, browserName, [
         { row: "changed file row", target: list.getByRole("button").last() },
         { row: "changed file row (selected)", target: first, selected: true },
-        { row: "inspector tab", target: inspectorTabs.getByRole("tab", { selected: false }).first() },
-        { row: "inspector tab (selected)", target: page.getByRole("tab", { name: "Changes" }), selected: true },
+        {
+          row: "inspector tab",
+          target: inspectorTabs.getByRole("tab", { selected: false }).first(),
+          gapFill: '[role="tab"]',
+        },
+        {
+          row: "inspector tab (selected)",
+          target: page.getByRole("tab", { name: "Changes" }),
+          selected: true,
+          gapFill: '[role="tab"]',
+        },
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
