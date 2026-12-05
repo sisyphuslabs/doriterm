@@ -203,6 +203,10 @@
         "@noble/curves": "2.4.0",
       },
     },
+    "packages/telemetry-schema": {
+      "name": "@doriface/telemetry-schema",
+      "version": "0.0.0",
+    },
     "packages/ui": {
       "name": "@doriface/ui",
       "version": "0.1.0",
@@ -497,6 +501,8 @@
     "@doriface/relay-client": ["@doriface/relay-client@workspace:packages/relay-client"],
 
     "@doriface/relay-tests": ["@doriface/relay-tests@workspace:tests/relay"],
+
+    "@doriface/telemetry-schema": ["@doriface/telemetry-schema@workspace:packages/telemetry-schema"],
 
     "@doriface/ui": ["@doriface/ui@workspace:packages/ui"],
 
