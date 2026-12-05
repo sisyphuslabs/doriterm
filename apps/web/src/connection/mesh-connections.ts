@@ -3,7 +3,7 @@ import type { ConnectionState } from "./store.ts";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import type { LocalHostStarter } from "./store.ts";
 import type { ConnectionSettings, MemberTarget, Saver } from "./settings.ts";
-import { normalizeSettings, saveSettings } from "./settings.ts";
+import { lockRelay, normalizeSettings, saveSettings } from "./settings.ts";
 import { sameTarget, scopedSettings, shownSettings } from "./member-scope.ts";
 
 /**
@@ -310,10 +310,13 @@ export class MeshConnections {
     adoption();
   }
 
-  /** One member's settings: the shared ones, with that member's own address and a roster of just itself. */
+  /**
+   * One member's settings as its store holds them: the shared ones, with that member's own address and a roster of just
+   * itself, on the relay this build may dial. Comparing a store with anything else would see a change on every sync.
+   */
   #scoped(member: MemberTarget): ConnectionSettings {
     const learned = !this.#pairedRoster().some((paired) => paired.hostId === member.hostId);
-    return scopedSettings(this.#settings, member, learned);
+    return lockRelay(scopedSettings(this.#settings, member, learned));
   }
 
   /** `adopting`: the store is about to take a proved session, so it is not started. */
