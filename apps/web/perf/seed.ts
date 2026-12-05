@@ -4,12 +4,35 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startAgent } from "../e2e/agents.ts";
 import { seedSpaces } from "../e2e/layout-doc.ts";
+import { hcOn } from "../e2e/machine-switch.ts";
 
 /** The spaces the seeded agents live in, as a working phone has a handful of projects. */
 export const SPACES = ["website", "infra", "mobile", "research"] as const;
 const STATES = ["working", "blocked", "done", "idle"] as const;
-/** Enough agent rows that the Agents list scrolls several screens on a 393x852 phone. */
-export const AGENTS = 60;
+/**
+ * The Agents list's length. #3459's fixture is not in the repo; 78 rows is what its agents-fling restyle count (85,220
+ * for one fling) implies: 60 rows restyled 65,779, and the count grows with the rows the list lays out.
+ */
+export const AGENTS = 78;
+
+/** Ten lines of build-log-like output, a few in colour: the render bench's chunk (bench/render.bench.ts). */
+const CHUNK = Array.from({ length: 10 }, (_, line) => {
+  const tag = line % 4 === 0 ? "\u001b[32mINFO\u001b[0m" : line % 4 === 1 ? "\u001b[33mWARN\u001b[0m" : "info";
+  return `${tag} compiling packages/module-${line}/src/index.ts ${"=".repeat(24)} ${String(line * 37).padStart(4, "0")}`;
+}).join("\\n");
+
+/**
+ * An agent that is working and streaming: it reports `state=working`, then prints CHUNK every 100 ms (100 lines a
+ * second, the render bench's paced workload) for ten minutes, so a scenario that opens its tab opens a terminal whose
+ * output is live, as an agent's is.
+ */
+function startStreamingAgent(name: string, space: string): string {
+  const program = `printf '\\033]7501;state=working\\033\\\\'; i=0; while [ "$i" -lt 6000 ]; do printf '${CHUNK}\\n'; sleep 0.1; i=$((i+1)); done; sleep 600; :`;
+  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", "sh", "-c", program]);
+  const started: unknown = JSON.parse(out);
+  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
+  return String(started.address);
+}
 
 /** A seeded agent's card in the Agents list, by its accessible name (its row's More menu names the agent too). */
 export const agentCard = (page: Page, at: number) =>
@@ -24,11 +47,16 @@ export interface Seeded {
   readonly tabs: Readonly<Record<string, readonly string[]>>;
 }
 
-/** Starts `count` agents on the e2e core, spread over SPACES and states, and lays the spaces out with two tabs each. */
-export function seedPhone(count = AGENTS): Seeded {
+/**
+ * Starts `count` agents on the e2e core, spread over SPACES and states, and lays the spaces out with two tabs each.
+ * With `streaming`, agent-00 (the first tab of `website`) streams output for the whole scenario.
+ */
+export function seedPhone({ count = AGENTS, streaming = false } = {}): Seeded {
   const agents = Array.from({ length: count }, (_, at) => {
     const space = SPACES[at % SPACES.length] ?? "website";
-    return startAgent("host", `agent-${String(at).padStart(2, "0")}`, STATES[at % STATES.length] ?? "idle", space);
+    const name = `agent-${String(at).padStart(2, "0")}`;
+    if (at === 0 && streaming) return startStreamingAgent(name, space);
+    return startAgent("host", name, STATES[at % STATES.length] ?? "idle", space);
   });
   const root = mkdtempSync(join(tmpdir(), "perf-seed-"));
   const tabs: Record<string, string[]> = {};

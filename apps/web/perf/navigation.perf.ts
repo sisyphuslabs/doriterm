@@ -55,7 +55,7 @@ test("edge-swipe-back", async ({ page, browserName }) => {
 });
 
 test("space-tab-open", async ({ page }) => {
-  const seeded = seedPhone();
+  const seeded = seedPhone({ streaming: true });
   await page.goto("/?v=spaces");
   await page
     .getByRole("main")
