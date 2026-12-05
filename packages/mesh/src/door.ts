@@ -160,7 +160,11 @@ function cardCheck(body: RecordBody, meshId: string, nonces: ReadonlyMap<string,
 
 /** Whether `body` removes other members: the only record the slots from MAX_OPEN_RECORDS to MAX_RECORDS take. */
 export const isRemoval = (body: RecordBody): boolean =>
-  body.type === "revoke" && body.subject !== undefined && "reason" in body.subject && body.subject.reason !== "leave";
+  body.type === "revoke" &&
+  body.subject !== undefined &&
+  "reason" in body.subject &&
+  body.subject.reason !== "leave" &&
+  body.subject.signPubs.some((key) => key !== body.by);
 
 /** The size and the signature's shape are checked before the body is parsed, so an oversize record costs nothing. */
 export function door(record: Signed, stored: readonly Signed[]): DoorResult {

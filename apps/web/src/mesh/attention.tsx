@@ -3,6 +3,7 @@ import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
 import { rowValueClass } from "../settings/settings-layout.tsx";
 import { formatAge } from "../workspace/model.ts";
 import { type Disagreement, type PendingAnswer, approvalConsequence, pendingAnswer } from "./groups.ts";
+import { logFullText } from "./log-capacity.ts";
 import { LogFillingBanner } from "./log-filling.tsx";
 import { Command, type NameOf } from "./mesh-rows.tsx";
 import type { Answered } from "./mesh-reader.ts";
@@ -196,7 +197,7 @@ function stuckText(reason: MeshStuckReason, nameOf: NameOf): string {
     case "removed_undecidable":
       return "This host was removed by a revoke this mesh cannot decide.";
     case "log_full":
-      return `The mesh log is full (${reason.records} records). Only removing a machine still fits.`;
+      return logFullText(reason.records);
     case "counter_behind":
       return `Its record counter is behind (file ${reason.file}, mesh ${reason.mesh}); it syncs before it signs.`;
     case "unknown":

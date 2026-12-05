@@ -33,11 +33,25 @@ describe("the last 256 slots of the mesh log take only removals", () => {
     expect(reason(revoke("leave", A.pub), log)).toBe("mesh log full");
   });
 
+  test("a revoke that names only its own signer is no removal, whatever its reason", () => {
+    const log = logOf(MAX_OPEN_RECORDS);
+    expect(reason(revoke("revoke", A.pub), log)).toBe("mesh log full");
+    expect(reason(revoke("compromised", A.pub), log)).toBe("mesh log full");
+  });
+
   test("a removal of another member still fits up to the last slot", () => {
     for (const size of [MAX_OPEN_RECORDS, MAX_RECORDS - 1]) {
       expect(reason(revoke("revoke"), logOf(size))).toBeUndefined();
       expect(reason(revoke("compromised"), logOf(size))).toBeUndefined();
     }
+    const alsoSelf = record({
+      type: "revoke",
+      by: A.pub,
+      n: 3,
+      prev,
+      subject: { signPubs: [A.pub, B.pub], reason: "compromised" },
+    });
+    expect(reason(alsoSelf, logOf(MAX_OPEN_RECORDS))).toBeUndefined();
   });
 
   test("a full log refuses a removal too", () => {

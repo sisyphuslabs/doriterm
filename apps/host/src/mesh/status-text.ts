@@ -24,7 +24,9 @@ function stuckLine(reason: MeshStuckReason, nameOf: (hostId: string) => string):
     case "removed_undecidable":
       return "removed by an undecidable revoke";
     case "log_full":
-      return `mesh log full (${reason.records}): only removals of other members still fit`;
+      return reason.records < MAX_RECORDS
+        ? `mesh log full (${reason.records}): only removals of other members still fit`
+        : `mesh log full (${reason.records}): no record fits any more, removals included`;
     case "counter_behind":
       return `counter behind its records (file ${reason.file}, mesh ${reason.mesh}): syncing before signing`;
     case "unknown":
