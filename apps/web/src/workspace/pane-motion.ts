@@ -25,6 +25,11 @@ export interface PaneMotion {
   /** How the pane arrived: grown out of the pane it split (`row`: from the left edge, `column`: from the top), or null. */
   readonly grow: "row" | "column" | null;
   readonly bump: Bump | null;
+  /**
+   * Whether the pane's tab is the one in view. Every tab stays mounted, hidden: a hidden tab's layout changes (its zoom
+   * is let go while it is left, a background split) move nothing, and a tab shown again shows its panes where they are.
+   */
+  readonly tabShown: boolean;
 }
 
 interface Size {
@@ -78,9 +83,10 @@ function sizeBox(element: HTMLElement, held: Size | null, laidOut: Size): void {
  */
 export function usePaneMotion(
   ref: RefObject<HTMLElement | null>,
-  { rect: placed, frame, grow, bump }: PaneMotion,
+  { rect: placed, frame, grow, bump, tabShown }: PaneMotion,
 ): void {
   const last = useRef<Rect | null>(null);
+  const lastShown = useRef(tabShown);
   /** The size a shrinking move holds the pane's box at, until it lands. */
   const held = useRef<Size | null>(null);
   const lastFrame = useRef(frame);
@@ -93,8 +99,10 @@ export function usePaneMotion(
     const element = ref.current;
     const before = last.current;
     const resized = lastFrame.current !== frame;
+    const appeared = tabShown && !lastShown.current;
     last.current = rect;
     lastFrame.current = frame;
+    lastShown.current = tabShown;
     if (element === null) return;
     const moves = motionsOf(element);
     const release = (): void => {
@@ -102,8 +110,9 @@ export function usePaneMotion(
       held.current = null;
       sizeBox(element, null, rect);
     };
-    // A layout that plays no motion puts the pane where it is laid out at once, even mid-move.
-    if (rect.width === 0 || rect.height === 0 || resized || isPaneResizing()) {
+    // A layout that plays no motion puts the pane where it is laid out at once, even mid-move: a pane hidden by a zoom, a
+    // window resize, a divider drag (the pane follows the pointer), and a tab not in view or just brought into view.
+    if (rect.width === 0 || rect.height === 0 || resized || isPaneResizing() || !tabShown || appeared) {
       moves.stop();
       release();
       return;
@@ -116,8 +125,8 @@ export function usePaneMotion(
       if (before === null && grow !== null) moves.play(element.animate([{ opacity: 0 }, { opacity: 1 }], timing));
       return;
     }
-    const play = (keyframes: Keyframe[]): Animation => {
-      const move = moves.play(element.animate(keyframes, timing));
+    const play = (keyframes: Keyframe[], fill: FillMode = "none"): Animation => {
+      const move = moves.play(element.animate(keyframes, { ...timing, fill }));
       layoutMoveStarted(move);
       return move;
     };
@@ -146,12 +155,27 @@ export function usePaneMotion(
     const box = { width: Math.max(from.width, rect.width), height: Math.max(from.height, rect.height) };
     held.current = box.width > rect.width + 0.5 || box.height > rect.height + 0.5 ? box : null;
     sizeBox(element, held.current, rect);
-    const move = play([
-      { transform: `translate(${dx}px, ${dy}px)`, clipPath: clipTo(box, from.width, from.height) },
-      { transform: "none", clipPath: clipTo(box, rect.width, rect.height) },
-    ]);
-    if (held.current !== null) moves.whenDone(generation, [move], release);
-  }, [ref, x, y, width, height, frame, grow]);
+    // A move that holds the box keeps its last clip until the box is given back, so no frame paints the held box whole.
+    const move = play(
+      [
+        { transform: `translate(${dx}px, ${dy}px)`, clipPath: clipTo(box, from.width, from.height) },
+        { transform: "none", clipPath: clipTo(box, rect.width, rect.height) },
+      ],
+      held.current === null ? "none" : "forwards",
+    );
+    if (held.current !== null)
+      moves.whenDone(generation, [move], () => {
+        release();
+        moves.stop();
+      });
+  }, [ref, x, y, width, height, frame, grow, tabShown]);
+  // A pane that goes mid-move (its tab closed) ends its move at once: the terminals' grid hold does not wait on it.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    return () => {
+      if (element !== null) motionsOf(element).stop();
+    };
+  }, [ref]);
   useLayoutEffect(() => {
     const element = ref.current;
     if (bump === null || bump.seq === bumped.current || element === null) return;
