@@ -57,6 +57,9 @@ if (builds.length === 0) throw new Error("name at least one build: --ref LABEL=G
 const runsDir = join(out, "runs");
 rmSync(runsDir, { recursive: true, force: true });
 mkdirSync(runsDir, { recursive: true });
+// A failed round is reported at the end instead of ending the run: its scenarios that did finish still count, and the
+// other rounds are not thrown away. Any failure still makes the run exit 1.
+const failures: string[] = [];
 for (let round = 0; round < rounds; round += 1) {
   const order = round % 2 === 0 ? builds : builds.toReversed();
   for (const build of order) {
@@ -76,7 +79,7 @@ for (let round = 0; round < rounds; round += 1) {
       },
       stdio: ["inherit", "inherit", "inherit"],
     }).exited;
-    if (code !== 0) throw new Error(`the scenarios failed for ${build.label} in round ${round + 1} (exit ${code})`);
+    if (code !== 0) failures.push(`${build.label} round ${round + 1} (exit ${code})`);
   }
 }
 
@@ -87,7 +90,7 @@ const runs = readdirSync(runsDir)
 const sections = [`## Scenario runs\n\n${renderRuns(runs)}`];
 let regressed = false;
 if (values.compare !== undefined) {
-  const { gates } = JSON.parse(readFileSync(values.budgets, "utf8")) as { gates: Gates };
+  const { gates = {} } = JSON.parse(readFileSync(values.budgets, "utf8")) as { gates?: Gates };
   const baseline = runs.filter((run) => run.build === values.compare);
   for (const label of new Set(runs.map((run) => run.build).filter((build) => build !== values.compare))) {
     const verdict = compareRuns(
@@ -101,10 +104,15 @@ if (values.compare !== undefined) {
     );
   }
 }
+if (failures.length > 0) sections.push(`## Failed rounds\n\n${failures.map((line) => `- ${line}`).join("\n")}`);
 const report = sections.join("\n\n");
 writeFileSync(join(out, "perf.json"), `${JSON.stringify(runs, null, 2)}\n`);
 writeFileSync(join(out, "perf.md"), `${report}\n`);
 console.log(report);
+if (failures.length > 0) {
+  console.error(`perf: ${failures.length} round(s) had a failing scenario: ${failures.join(", ")}`);
+  process.exit(1);
+}
 if (regressed) {
   console.error("perf: a gated metric regressed past its limit (perf/budgets.json gates)");
   process.exit(1);
