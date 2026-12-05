@@ -77,6 +77,7 @@ async function serve(
           relayUrl: options.relay.url,
           createSocket: options.relay.createSocket,
           proofs,
+          traffic: options.relay.traffic,
           identity,
           log: options.log,
         });

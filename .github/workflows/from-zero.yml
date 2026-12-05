@@ -112,6 +112,7 @@ jobs:
         env:
           DORIFACE_E2E_EXECUTABLE: ${{ github.workspace }}/apps/desktop/dist/release/linux-unpacked/Doriterm
           DORIFACE_HOSTED_RELAY_SMOKE: "1"
+          DORIFACE_RELAY_TRAFFIC: test
         run: xvfb-run --auto-servernum bun run test:e2e e2e/hosted-relay-pair.e2e.ts
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
