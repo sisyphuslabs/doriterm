@@ -1,0 +1,14 @@
+{
+  "name": "@doriface/telemetry",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "files": [
+    "src"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  }
+}
