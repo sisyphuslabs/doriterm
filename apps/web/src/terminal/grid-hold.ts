@@ -110,7 +110,10 @@ export function useGridHold(
     const observer = new ResizeObserver(([entry]) => {
       const size = entry?.borderBoxSize[0];
       if (size !== undefined)
-        seen = size.inlineSize > 0 && size.blockSize > 0 ? { width: `${size.inlineSize}px`, height: `${size.blockSize}px` } : null;
+        seen =
+          size.inlineSize > 0 && size.blockSize > 0
+            ? { width: `${size.inlineSize}px`, height: `${size.blockSize}px` }
+            : null;
     });
     observer.observe(element);
     let pinned: { readonly to: Box; readonly from: Box & { readonly flex: string; readonly overflow: string } } | null =
