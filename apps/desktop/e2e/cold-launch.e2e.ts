@@ -15,7 +15,8 @@ import { processTree, treeMemory, type TreeMemory } from "./process-memory.ts";
 // attached) on a profile that already has a terminal, and the app's own launch trace says when each step happened.
 // DORITERM_COLD_LAUNCH_AB names more executables (path-delimited) to launch in turn, A B A B, for an A/B on one box;
 // _ROUNDS sets the rounds, _TERMINALS the terminals the profile holds, _IDLE_MS a wait before reading the memory of
-// every process, _GPU=on keeps the GPU process on Linux, and _OUT a file that gets one JSON line per launch.
+// every process, _GPU=on keeps the GPU process on Linux, _ARGS more app arguments (space-separated), and _OUT a file
+// that gets one JSON line per launch.
 test.skip(packagedExecutable === undefined, "launches the packaged app");
 
 const env = (name: string): string | undefined => process.env[`DORITERM_COLD_LAUNCH_${name}`] || undefined;
@@ -73,7 +74,11 @@ async function launchOnce(
   const traceFile = join(profile, "..", `trace-${round}.json`);
   rmSync(traceFile, { force: true });
   // Without a GPU process on Linux, as every other e2e launch there (launch.ts); _GPU=on launches as a person does.
-  const args = [`--user-data-dir=${profile}`, ...(GPU || process.platform !== "linux" ? [] : ["--disable-gpu"])];
+  const args = [
+    `--user-data-dir=${profile}`,
+    ...(GPU || process.platform !== "linux" ? [] : ["--disable-gpu"]),
+    ...(env("ARGS")?.split(" ") ?? []),
+  ];
   const spawnedAt = Date.now();
   const child = spawn(executable, args, {
     env: { ...launchEnv, [LAUNCH_TRACE_ENV]: traceFile, [LAUNCH_TRACE_PROMPT_ENV]: PROMPT },
