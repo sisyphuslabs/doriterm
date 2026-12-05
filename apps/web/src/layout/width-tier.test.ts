@@ -52,8 +52,8 @@ describe("the three width tiers (design proposal section 4)", () => {
       screen: { value: { width: 390, height: 844 } },
     });
     const media = { matches: true, addEventListener: () => undefined };
-    const saved = { window: globalThis.window, matchMedia: globalThis.matchMedia };
-    Object.assign(globalThis, { window: fake, matchMedia: () => media });
+    const saved = { window: globalThis.window, document: globalThis.document, matchMedia: globalThis.matchMedia };
+    Object.assign(globalThis, { window: fake, document: new EventTarget(), matchMedia: () => media });
     try {
       const before = reads;
       expect([currentWidthTier(), currentWidthTier(), currentWidthTier()]).toEqual(["compact", "compact", "compact"]);
