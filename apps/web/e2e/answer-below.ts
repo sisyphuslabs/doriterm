@@ -45,6 +45,22 @@ const CONNECTION = JSON.stringify({
 });
 
 /**
+ * Waits until the terminal's own face has loaded, so its grid is fitted to the cells it keeps (#3354). The face swaps in
+ * (font-display: swap): on a slow runner the view first fits the fallback monospace (36 columns on a phone, not 37), the
+ * core takes that size and the views agree; when the face arrives the app refits on `loadingdone` and, leading the pty,
+ * sends the new size. This listener is added after the app's, so the refit has run when it returns.
+ */
+const faceLoaded = (terminal: Locator): Promise<void> =>
+  terminal.evaluate(async (element) => {
+    const style = getComputedStyle(element);
+    const font = `${style.fontSize} ${style.fontFamily}`;
+    while (!document.fonts.check(font, "W")) {
+      // oxlint-disable-next-line no-await-in-loop -- another face can finish first
+      await new Promise((resolve) => document.fonts.addEventListener("loadingdone", resolve, { once: true }));
+    }
+  });
+
+/**
  * A desk viewing the terminal, active after the phone, as when an agent runs on the computer and the phone checks on it:
  * the desk sizes the pty (D1) and the phone draws the desk's grid, wide enough for prompts whose readers want whole lines.
  */
@@ -92,6 +108,7 @@ export async function openThenAsk(
   // (D1), which is not the answer's doing. A view with a mouse sizes the pty as it attaches.
   const raise = page.getByRole("button", { name: "Show keyboard", exact: true });
   if (desk === undefined && (await raise.isVisible())) await raise.click();
+  await faceLoaded(view);
   await expect.poll(() => sizesAgree(asking.address, view), { timeout: 15_000 }).toBe("agree");
   await atRest(page);
   const before = resizesIn(socket.sentFrames());
