@@ -11,6 +11,7 @@ export const USAGE = `usage: doriface-host [options]
        doriface-host mesh status [--json] | mesh revoke [--compromised] <member> | mesh rename <member> <name> | mesh leave
        doriface-host update [--channel stable|beta] | verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>
        doriface-host skill install [--dir <dir>]... | skill status [--json] | skill uninstall
+       doriface-host telemetry status|enable|disable|forget [--json] [--state-dir <dir>]
        doriface-host resume-exec <launch file>   (typed into a terminal by the host to resume a program)
 
   --listen <host:port>  where to listen (default 127.0.0.1:7766, or any free port for a profile; loopback only)
