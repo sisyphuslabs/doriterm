@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -168,13 +168,21 @@ test("a cold launch of the packaged app reaches its first prompt, each step in o
       await seed.close();
     }
 
+    // Each executable keeps a copy of its own: one build's compiled code would be thrown away by the other's launch.
+    const profiles = new Map(
+      executables.map((executable, index) => {
+        const own = `${profile}-${String(index)}`;
+        cpSync(profile, own, { recursive: true });
+        return [executable, own] as const;
+      }),
+    );
     const launches: Launch[] = [];
     for (let round = 0; round < ROUNDS; round += 1) {
       // A B A B, and B A B A on odd rounds, so neither side always launches right after the other.
       const order = round % 2 === 0 ? executables : executables.toReversed();
       for (const executable of order) {
         // oxlint-disable-next-line no-await-in-loop -- one app at a time: the second would hand over to the first
-        const launch = await launchOnce(executable, round, profile, launchEnv);
+        const launch = await launchOnce(executable, round, profiles.get(executable) ?? profile, launchEnv);
         launches.push(launch);
         console.log(`cold-launch ${JSON.stringify(launch)}`);
         const out = env("OUT");
