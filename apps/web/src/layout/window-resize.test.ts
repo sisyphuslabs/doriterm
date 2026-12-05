@@ -1,0 +1,73 @@
+import { expect, test } from "bun:test";
+import { WINDOW_SETTLE_MS, WindowResize } from "./window-resize.ts";
+
+/** A window whose width the test sets, and timers the test runs. */
+function rig(start: number) {
+  let width = start;
+  let hidden = false;
+  const due: { readonly ms: number; readonly run: () => void }[] = [];
+  const resize = new WindowResize({
+    width: () => width,
+    hidden: () => hidden,
+    after: (ms, run) => void due.push({ ms, run }),
+  });
+  const seen: string[] = [];
+  resize.subscribe(() => seen.push(resize.moving ? "step" : "settled"));
+  resize.onImmediate(() => seen.push("immediate"));
+  return {
+    resize,
+    seen,
+    hide: (out: boolean) => {
+      hidden = out;
+    },
+    to: (next: number) => {
+      width = next;
+      resize.resized();
+    },
+    runTimers: () => {
+      for (const timer of due.splice(0)) {
+        expect(timer.ms).toBe(WINDOW_SETTLE_MS);
+        timer.run();
+      }
+    },
+  };
+}
+
+test("a sweep across widths is one gesture: every step is seen, and it settles once, after its last step", () => {
+  const window = rig(1180);
+  for (const width of [1100, 780, 586, 375]) window.to(width);
+  expect(window.resize.moving).toBe(true);
+  window.runTimers();
+  expect(window.seen).toEqual(["step", "step", "step", "step", "settled"]);
+  expect(window.resize.moving).toBe(false);
+});
+
+test("a settle overtaken by a later step does nothing: only the newest generation settles", () => {
+  const window = rig(1180);
+  window.to(780);
+  window.to(586);
+  // The first step's timer fires after the second step: it is stale and settles nothing.
+  window.runTimers();
+  expect(window.seen.filter((event) => event === "settled")).toHaveLength(1);
+  window.to(780);
+  window.runTimers();
+  expect(window.seen).toEqual(["step", "step", "settled", "step", "settled"]);
+});
+
+test("a change of height alone (a soft keyboard) is passed on at once, with no gesture", () => {
+  const window = rig(390);
+  window.to(390);
+  expect(window.seen).toEqual(["immediate"]);
+  expect(window.resize.moving).toBe(false);
+});
+
+test("a resize while the page is out of view is passed on at once: nobody watches it move (#2987)", () => {
+  const window = rig(390);
+  window.hide(true);
+  window.to(360);
+  expect(window.seen).toEqual(["immediate"]);
+  expect(window.resize.moving).toBe(false);
+  window.hide(false);
+  window.to(360);
+  expect(window.seen).toEqual(["immediate", "immediate"]);
+});

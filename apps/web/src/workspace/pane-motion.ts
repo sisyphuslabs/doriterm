@@ -2,6 +2,7 @@ import { MOTION, reducedMotion as reduced } from "@doriface/ui";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { Direction } from "../layout/neighbor.ts";
 import type { Rect } from "../layout/rects.ts";
+import { lastPointerKind } from "../layout/pointer-kind.ts";
 import { layoutMotion } from "./layout-motion.ts";
 import type { Bump } from "./use-pane-moves.ts";
 
@@ -56,7 +57,7 @@ export function usePaneMotion(
     last.current = rect;
     lastFrame.current = frame;
     if (element === null || rect.width === 0 || rect.height === 0 || resized) return;
-    const timing = layoutMotion((query) => matchMedia(query).matches);
+    const timing = layoutMotion(lastPointerKind(), (query) => matchMedia(query).matches);
     if (timing === null) return;
     if (before === null) {
       if (grow === null) return;

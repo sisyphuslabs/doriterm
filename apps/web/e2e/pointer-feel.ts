@@ -1,4 +1,4 @@
-// Hover and press by the input of each event, not the device (#3459 P1, design 3.2). Chromium's blink settings give a
+// Hover by the input of each event, not the device (#3459 P1, design 3.2). Chromium's blink settings give a
 // page the pointer media of a device Playwright cannot emulate (an iPad with a trackpad: a coarse primary pointer that
 // cannot hover, and a fine one beside it that can), and CDP touch events are a real finger's PointerEvents
 // (pointerType "touch"), with no touch emulation that would switch the mouse's hover off.
@@ -19,12 +19,12 @@ export const TOUCHSCREEN_LAPTOP = [
     `primaryHoverType=${HOVER.hover},availableHoverTypes=${HOVER.none | HOVER.hover}`,
 ];
 
-/** A box drawn with the app's own `hover:` and `active:` classes, from the built stylesheet. */
+/** A box drawn with the app's own `hover:` class, from the built stylesheet. */
 export async function addProbe(page: Page): Promise<void> {
   await page.evaluate(() => {
     const probe = document.createElement("button");
     probe.id = "pointer-probe";
-    probe.className = "fixed top-40 left-40 z-50 size-40 bg-background hover:bg-hover active:bg-selected";
+    probe.className = "fixed top-40 left-40 z-50 size-40 bg-background hover:bg-hover";
     document.body.append(probe);
   });
 }
@@ -45,19 +45,19 @@ export const fill = (page: Page): Promise<string> =>
       ),
   );
 
-/** The fills the probe can take: at rest, under a hovering pointer, while pressed. */
-export async function fills(page: Page): Promise<{ readonly rest: string; readonly hover: string; readonly press: string }> {
-  return page.evaluate(() => {
-    const colour = (name: string): string => {
+/** The fills the probe can take: at rest, and under a hovering pointer. */
+export async function fills(page: Page): Promise<{ readonly rest: string; readonly hover: string }> {
+  const [rest = "", hover = ""] = await page.evaluate(() =>
+    ["background", "hover"].map((name) => {
       const swatch = document.createElement("div");
       swatch.style.backgroundColor = `var(--${name})`;
       document.body.append(swatch);
       const value = getComputedStyle(swatch).backgroundColor;
       swatch.remove();
       return value;
-    };
-    return { rest: colour("background"), hover: colour("hover"), press: colour("selected") };
-  });
+    }),
+  );
+  return { rest, hover };
 }
 
 export const mouseOver = async (page: Page): Promise<void> => {
@@ -90,8 +90,8 @@ export async function expectFeelByInput(page: Page): Promise<void> {
   expect(await fill(page)).toBe(colours.hover);
   await mouseAway(page);
   expect(await fill(page)).toBe(colours.rest);
-  // A finger presses, and never hovers: not while it is down, not once it has lifted.
-  await fingerTap(page, async () => expect(await fill(page)).toBe(colours.press));
+  // A finger never hovers: not while it is down, not once it has lifted (its press is `active:`, the event's own state).
+  await fingerTap(page, async () => expect(await fill(page)).toBe(colours.rest));
   expect(await fill(page)).toBe(colours.rest);
   expect(await page.evaluate(() => document.documentElement.dataset["pointer"])).toBe("touch");
   // The trackpad again: hover comes back with it.

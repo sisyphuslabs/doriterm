@@ -53,10 +53,10 @@ for (const colorScheme of ["light", "dark"] as const) {
         const agents = page.locator(
           "[data-slot='agents-list'] button:has(:is([data-floor='name'], [data-card-name])):has(time)",
         );
-        // Wait for the compact tier's own switch: the width apps/web/src/layout/width-tier.ts reads, which commits the
-        // phone tree a frame or more after setViewportSize resolves (and after Close settings' history.back() lands). The old
-        // isVisible() read the screen before that commit, skipped the click and left the phone on the terminal (#527).
-        await page.waitForFunction(() => window.innerWidth < 600);
+        // Wait for the compact tier's own switch: the phone tree commits once the window's width has settled
+        // (apps/web/src/layout/window-resize.ts), after setViewportSize resolves (and after Close settings' history.back()
+        // lands); until then the desktop sidebar, whose rows match the same list, is still the one drawn (#527, #3459 P1).
+        await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible({ timeout: 30_000 });
         await expect(agents, "the phone lists the one terminal this test opened").toHaveCount(1, { timeout: 30_000 });
         await agents.click();
       }

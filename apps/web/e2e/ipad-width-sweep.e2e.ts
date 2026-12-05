@@ -5,8 +5,7 @@
 // The page's clock is paused through each drag, so "still" is a step of the test, not a race with a loaded machine.
 import type { Page } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
-/** The quiet period after which a live width change counts as settled. */
-const WINDOW_SETTLE_MS = 150;
+import { WINDOW_SETTLE_MS } from "../src/layout/window-resize.ts";
 import { startIdleShell } from "./agents.ts";
 import { sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
@@ -28,12 +27,12 @@ test.use({
 
 /** Counts every terminal view the page adds to the document: a view built again after a resize is one more. */
 const COUNT_VIEWS = `{
-  window.__viewsAdded = 0;
+  window.viewsAdded = 0;
   new MutationObserver((records) => {
     for (const record of records)
       for (const node of record.addedNodes)
         if (node instanceof Element)
-          window.__viewsAdded += (node.matches("[data-terminal]") ? 1 : 0) + node.querySelectorAll("[data-terminal]").length;
+          window.viewsAdded += (node.matches("[data-terminal]") ? 1 : 0) + node.querySelectorAll("[data-terminal]").length;
   }).observe(document, { subtree: true, childList: true });
 }`;
 
@@ -45,7 +44,7 @@ interface Counts {
 
 async function counts(page: Page, socket: HcSocket): Promise<Counts> {
   return {
-    views: await page.evaluate(() => (window as unknown as { __viewsAdded: number }).__viewsAdded),
+    views: await page.evaluate(() => (window as unknown as { viewsAdded: number }).viewsAdded),
     resizes: socket.sentFrames().filter((frame) => frame[4] === FrameKind.Resize).length,
     attaches: socket.sent().filter((text) => text.includes('"method":"terminal.attach"')).length,
   };
@@ -127,13 +126,13 @@ test("quick crossings back and forth settle at the last width only: no resize fo
 test("a sweep to Slide Over's width swaps to the phone shell once, at its end, and sends the host no resize", async ({
   page,
 }) => {
-  const { socket } = await openOnIpad(page);
+  const { socket, address } = await openOnIpad(page);
   const before = await counts(page, socket);
   const rail = page.locator("aside[data-rail]");
   await drag(page, [WIDTHS.full, WIDTHS.twoThirds, WIDTHS.half, WIDTHS.third]);
-  // Mid-gesture the desktop shell stays: the rail of the medium tier it passed through never appeared.
+  // Mid-gesture the wide desktop shell stays: its terminal still shown, and no rail of the medium tier it passed through.
   await expect(rail).toHaveCount(0);
-  await expect(page.getByRole("banner").getByRole("button", { name: "New tab" })).toBeVisible();
+  await expect(page.locator(`[data-terminal="${address}"]`)).toBeVisible();
   expect(since(await counts(page, socket), before)).toEqual({ views: 0, resizes: 0, attaches: 0 });
   await letGo(page);
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 15_000 });

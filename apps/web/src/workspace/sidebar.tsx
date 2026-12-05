@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { reachableMachines } from "../devices/devices-model.ts";
 import { MonitorSmartphone, PanelLeftOpen, Plus, Search, Settings } from "lucide-react";
 import { MOTION } from "@doriface/ui";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useAppearance } from "../appearance/appearance.ts";
 import { RegionBoundary } from "../crash/region-boundary.tsx";
 import { useActionKeys } from "../keys/use-action-keys.ts";
@@ -18,7 +18,7 @@ import { SidebarFilterField, useSidebarFilter } from "./sidebar-filter-field.tsx
 import { RAIL_STEP } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 import { useLeaveMotion } from "./leave-motion.ts";
-import { currentWidthTier, useCoarsePointer } from "../layout/width-tier.ts";
+import { currentWidthTier, useCoarsePointer, useWidthTier } from "../layout/width-tier.ts";
 
 /** Hidden by its toggle on a wide screen (no sidebar left, not a tier change): it slides out, iPadOS-style (#3032). */
 const hiddenByToggle = (): boolean =>
@@ -63,6 +63,13 @@ export function Sidebar({
   // The rail has no room for the field: its rows are not filtered either.
   const query = rail ? "" : filter.query;
   const [dragging, setDragging] = useState(false);
+  // A window resize plays no motion: the rail a tier change brings (an iPad's Split View, a window's edge) takes its width
+  // at once, so the terminal beside it refits once instead of following the width a frame at a time (#3459 P1). The
+  // person's own toggle still slides.
+  const tier = useWidthTier();
+  const [drawnTier, setDrawnTier] = useState(tier);
+  useEffect(() => setDrawnTier(tier), [tier]);
+  const tierChanging = drawnTier !== tier;
   const aside = useRef<HTMLElement | null>(null);
   useLeaveMotion(aside, SLIDE_OUT, () => !drawer && hiddenByToggle());
   const [railPx, setRailPx] = useState(RAIL_PX);
@@ -85,8 +92,9 @@ export function Sidebar({
           : rail
             ? cn("w-(--sidebar-rail-width)", RAIL_STEP)
             : "w-(--sidebar-width)",
-        // One transition list: the arrival's opacity and transform (motion-arrive) and, unless a drag is under way, the width.
-        dragging
+        // One transition list: the arrival's opacity and transform (motion-arrive) and, unless a drag or a tier change is
+        // under way, the width.
+        dragging || tierChanging
           ? "transition-[opacity,transform] duration-(--duration-standard) ease-out"
           : "transition-[width,opacity,transform] duration-(--duration-standard) ease-out",
         "motion-reduce:transition-none motion-reduce:duration-0",
