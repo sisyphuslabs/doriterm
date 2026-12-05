@@ -26,6 +26,12 @@ name: Deploy web
 #   job waits for that run's Check job (.github/scripts/deploy-web-check.ts); a Check that fails, or a run cancelled
 #   before its Check passed, deploys nothing, and the next run carries the commit. The completed event only picks up a
 #   run whose Check outlasted the wait.
+# - A passed commit that is no longer dev's head steps aside only when the head's Check has passed too, so its late run
+#   never replaces the head's waiting production job; it never waits on a head whose Check is pending (#3533). Before
+#   stepping aside it makes sure a production run for the head is live: CI's in_progress event may never come for the
+#   head, its push run deploys staging only, and CI's completed event waits for the whole CI run, so unless a manual
+#   run for the head is queued, running or done, the check job starts one on dev (production true). When none can be
+#   started, the commit deploys after all.
 # - The gate (.github/scripts/deploy-web-gate.ts) keeps production forward only: /build.json names the commit production
 #   serves, and a commit that does not descend from it is skipped; it also skips a commit with no web change since that
 #   one. The production job decides again under its lock, so the newest commit whose Check passed wins.
@@ -119,9 +125,10 @@ jobs:
     if: needs.gate.outputs.production == 'true'
     runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 35
+    # actions: write starts the production run for dev's head when this run steps aside for it (#3533).
     permissions:
       contents: read
-      actions: read
+      actions: write
     outputs:
       passed: ${{ steps.check.outputs.passed }}
     steps:
