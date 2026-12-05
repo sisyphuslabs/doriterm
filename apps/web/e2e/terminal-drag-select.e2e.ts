@@ -13,12 +13,15 @@ import { Touch } from "./touch.ts";
  */
 
 // The measured row sits well above the pressed one: a press held on a touch device opens the selection's menu beside it.
-const LINES = "printf 'MMMMWWWW gjpqy\\n\\n\\n\\n\\n\\n\\n\\n\\nselect me across here\\n'";
+// The cursor is made steady first (DECSCUSR 2): forced WebGL on a headless browser's software GL copies every presented
+// frame back from the GPU (wterm's GpuContext.flush), and a blinking cursor presents one every 500 ms for as long as
+// the terminal has focus, which starved the page of its main thread on a loaded runner (#3385).
+const LINES = "printf '\\033[2 q'; printf 'MMMMWWWW gjpqy\\n\\n\\n\\n\\n\\n\\n\\n\\nselect me across here\\n'";
 const STILL = "MMMMWWWW";
 
 /**
- * Runs a shell line as one inserted text and an Enter. Typed a key at a time, the line's seventy-odd keystrokes each wait
- * for a software-WebGL redraw, which on a loaded runner took 13 s of the test's budget before the drag began (#3385).
+ * Runs a shell line as one inserted text and an Enter. Typed a key at a time, each of the line's seventy-odd echoes is a
+ * frame copied back from software GL, which on a loaded runner took 13 s of the test's budget before the drag began (#3385).
  */
 async function runLine(page: Page, line: string): Promise<void> {
   await page.keyboard.insertText(line);
