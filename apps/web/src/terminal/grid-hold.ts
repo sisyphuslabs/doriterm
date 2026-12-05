@@ -1,0 +1,158 @@
+import type { TerminalStream } from "@doriface/client";
+import type { WTerm } from "@wterm/react";
+import { type RefObject, useEffect } from "react";
+import type { HostSize } from "./host-size.ts";
+
+/** What a hold does to one terminal, apart from when it does it. */
+export interface GridHoldParts {
+  /** Keeps the grid's element at the box it has now, so wterm fits no new grid; its pane clips what does not fit. */
+  readonly pin: () => void;
+  /** Gives the element its pane's box again: wterm's own resize observer fits the grid to it, once. */
+  readonly unpin: () => void;
+  readonly hold: () => void;
+  readonly release: () => void;
+  readonly frame: (run: () => void) => void;
+}
+
+/**
+ * One terminal through a move of its box (#3459, Rex's "hold the grid while it moves, settle once"): the grid keeps its
+ * columns and rows and the host hears nothing while the box moves, so the program draws no half-reflowed frames. Once it
+ * ends, the element takes its new box in the next frame, wterm refits the grid there, and the frame after that sends the
+ * host the one size it settled on, or nothing when the move ended where it began.
+ *
+ * Each source of a move (a divider drag, a window resize) starts and ends on its own, and the hold settles once none is
+ * moving: one that ends while another goes on settles nothing. Every start is a generation, and a settle runs only while
+ * no move has started since, so a second divider drag that starts before the first has settled (a double-click, a quick
+ * grab again) keeps the hold, and only its own end settles.
+ */
+export class GridHold {
+  readonly #parts: GridHoldParts;
+  readonly #moving = new Set<object>();
+  #generation = 0;
+  #pinned = false;
+  #held = false;
+
+  constructor(parts: GridHoldParts) {
+    this.#parts = parts;
+  }
+
+  start(source: object): void {
+    this.#moving.add(source);
+    this.#generation += 1;
+    if (!this.#held) {
+      this.#held = true;
+      this.#parts.hold();
+    }
+    if (!this.#pinned) {
+      this.#pinned = true;
+      this.#parts.pin();
+    }
+  }
+
+  end(source: object): void {
+    if (!this.#moving.delete(source) || this.#moving.size > 0) return;
+    const generation = this.#generation;
+    const current = (): boolean => generation === this.#generation;
+    this.#parts.frame(() => {
+      if (!current()) return;
+      this.#unpin();
+      this.#parts.frame(() => {
+        if (current()) this.#release();
+      });
+    });
+  }
+
+  /** The terminal goes while a hold is on: what the hold changed goes back now, and no settle that was due runs. */
+  dispose(): void {
+    this.#moving.clear();
+    this.#generation += 1;
+    this.#unpin();
+    this.#release();
+  }
+
+  #unpin(): void {
+    if (!this.#pinned) return;
+    this.#pinned = false;
+    this.#parts.unpin();
+  }
+
+  #release(): void {
+    if (!this.#held) return;
+    this.#held = false;
+    this.#parts.release();
+  }
+}
+
+/** The inline properties a pin sets: limits, which useHeldGrid (use-held-grid.ts) never writes, so neither undoes the other. */
+const PINNED = ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const;
+
+/** What moves a terminal's box: a move with a start and an end, on while `active()` (a divider drag, pane-resizing.ts). */
+export interface HoldSignal {
+  readonly kind: "span";
+  readonly active: () => boolean;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+/**
+ * Holds this terminal's grid and its host size while any of `signals` moves its box, and settles them once when every
+ * move is over: one hold per terminal, however many kinds of move drive it. Starting a hold reads the box the element's
+ * resize observer last saw, so it forces no layout however many terminals are open; only a terminal that mounts during a
+ * move, before its first observation, measures itself.
+ */
+export function useGridHold(
+  wt: WTerm | null,
+  pane: RefObject<HTMLDivElement | null>,
+  host: HostSize,
+  stream: RefObject<TerminalStream | null>,
+  signals: readonly HoldSignal[],
+): void {
+  useEffect(() => {
+    const clip = pane.current;
+    if (wt === null || clip === null) return undefined;
+    const element = wt.element;
+    let seen: { readonly width: number; readonly height: number } | null = null;
+    const observer = new ResizeObserver(([entry]) => {
+      const size = entry?.borderBoxSize[0];
+      if (size !== undefined) seen = { width: size.inlineSize, height: size.blockSize };
+    });
+    observer.observe(element);
+    let restore: (() => void) | null = null;
+    const hold = new GridHold({
+      pin: () => {
+        const { width, height } = seen ?? element.getBoundingClientRect();
+        // A terminal in a tab that is not shown has no box to keep.
+        if (width <= 0 || height <= 0) return;
+        const { style } = element;
+        const from = PINNED.map((property) => style[property]);
+        const overflow = clip.style.overflow;
+        Object.assign(style, {
+          minWidth: `${width}px`,
+          maxWidth: `${width}px`,
+          minHeight: `${height}px`,
+          maxHeight: `${height}px`,
+        });
+        clip.style.overflow = "hidden";
+        restore = () => {
+          for (const [index, property] of PINNED.entries()) style[property] = from[index] ?? "";
+          clip.style.overflow = overflow;
+        };
+      },
+      unpin: () => {
+        restore?.();
+        restore = null;
+      },
+      hold: () => host.hold("move"),
+      release: () => host.release(stream.current, "move"),
+      frame: (run) => void requestAnimationFrame(run),
+    });
+    const stops = signals.map((signal) => {
+      if (signal.active()) hold.start(signal);
+      return signal.subscribe(() => (signal.active() ? hold.start(signal) : hold.end(signal)));
+    });
+    return () => {
+      for (const stop of stops) stop();
+      observer.disconnect();
+      hold.dispose();
+    };
+  }, [wt, pane, host, stream, signals]);
+}

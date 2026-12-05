@@ -9,6 +9,7 @@
     { "path": "packages/vault" },
     { "path": "packages/client" },
     { "path": "packages/relay-client" },
+    { "path": "packages/telemetry" },
     { "path": "apps/host" },
     { "path": "apps/push-bridge" },
     { "path": "apps/get" },

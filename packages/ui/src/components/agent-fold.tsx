@@ -77,7 +77,7 @@ export function AgentFold({
         labeled
           ? "h-5 gap-1 rounded-full border border-border/70 bg-selected/65 px-2 text-[11px] leading-none font-medium"
           : "h-(--row) w-[18px] rounded-md",
-        "transition-[background-color,color,opacity,transform] duration-(--duration-micro) ease-out",
+        "transition-[background-color,color,opacity,transform,scale] duration-(--duration-micro) ease-out",
         !disabled &&
           (labeled ? "hover:bg-selected active:scale-[0.97] active:opacity-75" : "hover:bg-hover active:scale-[0.97]"),
         "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
