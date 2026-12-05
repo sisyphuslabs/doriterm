@@ -11,6 +11,8 @@ import {
   clampAttemptCount,
   clampDurationSeconds,
   clampLatencyMs,
+  meshOutcomeFromCloseCode,
+  pairErrorFromCloseCode,
   safeServiceVersion,
   sessionTransportOf,
 } from "./event-mapping.ts";
@@ -118,6 +120,15 @@ export function trackPairingAttempted(method: string, outcome: string, errorCode
     "omo.error_code": errorCode,
     ...(duration === undefined ? {} : { "omo.duration_ms": duration }),
   });
+}
+
+export function trackPairingFailed(method: string, closeCode: number | undefined, durationMs: number): void {
+  const { outcome, errorCode } = pairErrorFromCloseCode(closeCode);
+  trackPairingAttempted(method, outcome, errorCode, durationMs);
+}
+
+export function trackMeshJoinFailed(closeCode: number | undefined): void {
+  trackMeshAction("join", meshOutcomeFromCloseCode(closeCode));
 }
 
 export function trackMeshAction(action: string, outcome: string, memberCount?: number): void {

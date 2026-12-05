@@ -7,7 +7,7 @@ import type { OfferSecret, PairingOffer } from "./fragment.ts";
 import { pairAndOpen } from "./handshake.ts";
 import { guideStore } from "./first-run-guide.ts";
 import { Steps } from "./steps.tsx";
-import { trackPairingAttempted } from "../telemetry/runtime.ts";
+import { trackPairingAttempted } from "../telemetry/track.ts";
 
 type Outcome =
   | { readonly kind: "pending" }

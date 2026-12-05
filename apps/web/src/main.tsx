@@ -40,7 +40,7 @@ import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
 import { currentContainer, markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
-import { observeConnectionTelemetry, startTelemetry, trackAppLaunch } from "./telemetry/runtime.ts";
+import { startTelemetry } from "./telemetry/track.ts";
 import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
 import { takesTextSizeKey } from "./workspace/use-app-actions.ts";
 import { restoreMembership } from "./mesh/membership-lifecycle.ts";
@@ -50,9 +50,7 @@ import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
 // First: a browser below the baseline is told to update before the app starts or connects (#556).
 checkBaseline();
 startAppearance();
-startTelemetry();
-observeConnectionTelemetry(connectionStore);
-trackAppLaunch("cold");
+startTelemetry(connectionStore);
 captureInstallPrompt();
 startEdgeProbe(location.search);
 watchInteractions(

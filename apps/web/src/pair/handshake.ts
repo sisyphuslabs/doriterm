@@ -8,8 +8,7 @@ import { slotOf } from "./code.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
 import { usedInSafariHint } from "./invite-text.ts";
 import type { OfferSecret, PairingOffer } from "./fragment.ts";
-import { trackPairingAttempted } from "../telemetry/runtime.ts";
-import { pairErrorFromCloseCode } from "../telemetry/event-mapping.ts";
+import { trackPairingAttempted, trackPairingFailed } from "../telemetry/track.ts";
 
 const AGAIN = "Run doriface-host pair again.";
 
@@ -80,8 +79,7 @@ export async function pairWithHost(
     ...(secret.mode === "code" ? { pairSlot: slotOf(secret.code) } : {}),
   }).catch((error: unknown) => {
     const code = error instanceof Error ? closeCodeOf(error) : undefined;
-    const mapped = pairErrorFromCloseCode(code);
-    trackPairingAttempted(secret.mode, mapped.outcome, mapped.errorCode, Date.now() - startedAt);
+    trackPairingFailed(secret.mode, code, Date.now() - startedAt);
     const reason = pairingFailureReason(secret.mode, code);
     throw new PairingFailedError(reason ?? UNREACHABLE, { cause: error });
   });
@@ -102,8 +100,7 @@ export async function pairWithHost(
     return { connection, session: { secure, redial } };
   } catch (error) {
     const code = error instanceof Error ? closeCodeOf(error) : undefined;
-    const mapped = pairErrorFromCloseCode(code);
-    trackPairingAttempted(secret.mode, mapped.outcome, mapped.errorCode, Date.now() - startedAt);
+    trackPairingFailed(secret.mode, code, Date.now() - startedAt);
     const reason = pairingFailureReason(secret.mode, code);
     throw reason === undefined ? error : new PairingFailedError(reason, { cause: error });
   }
