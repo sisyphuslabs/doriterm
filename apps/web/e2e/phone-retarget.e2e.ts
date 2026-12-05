@@ -25,7 +25,7 @@ interface Frame {
 async function recordFrames(page: Page): Promise<void> {
   await page.evaluate(() => {
     const frames: Frame[] = [];
-    const peeks = new WeakMap<Element, number>();
+    const peeks = new Map<Element, number>();
     let finger = Number.NaN;
     Reflect.set(window, "__frames", frames);
     document.addEventListener("touchmove", (event) => (finger = event.touches[0]?.clientX ?? Number.NaN), {

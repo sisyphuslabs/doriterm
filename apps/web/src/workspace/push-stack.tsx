@@ -2,10 +2,18 @@ import { MOTION, reducedMotion } from "@doriface/ui";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { motionsOf } from "./motion-target.ts";
-import { COVERED_SHADE, coveredAt, finite, PARALLAX_X, pushScreensOf, readArrival, runMotion, shade } from "./push-motion.ts";
+import {
+  COVERED_SHADE,
+  coveredAt,
+  finite,
+  PARALLAX_X,
+  pushScreensOf,
+  readArrival,
+  runMotion,
+  shade,
+} from "./push-motion.ts";
 
 export { COVERED_SHADE, PARALLAX } from "./push-motion.ts";
-
 
 /** A phone screen: what it draws, the identity it keeps across renders, and the screen its Back returns to. */
 export interface PhoneScreen {
@@ -46,7 +54,6 @@ export const usePeekBack = (): PeekBack | null => useContext(PeekContext);
 /** Back's motion: it plays on touch screens only, as the push's own cover does on every screen. */
 const backMoves = (): boolean => matchMedia("(pointer: coarse)").matches && !reducedMotion();
 const motionReady = (): boolean => document.documentElement.hasAttribute("data-ready") && !reducedMotion();
-
 
 type Move = "push" | "pop" | "swipe" | "replace";
 
