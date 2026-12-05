@@ -224,26 +224,55 @@ try {
     }
   }
 } finally {
+  writeFileSync(
+    values.out,
+    `${JSON.stringify(
+      {
+        kind: "pty-probe",
+        platform: process.platform,
+        arch: process.arch,
+        hc: connection.hello.version,
+        payloadBytes,
+        samples,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  console.log(`pty-probe: ${samples.length} samples written to ${values.out}`);
+  await stopCore();
+}
+
+/** Alive by the OS's own answer: signal 0 tests without sending. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stops this probe's core and waits for it and its terminal holders to exit; any left after 20 s are ended by pid (they
+ * are this probe's own scratch core). Only then is the scratch folder free on Windows: it is their working folder.
+ */
+async function stopCore(): Promise<void> {
+  const status = (await connection.call("server.status", {}, { timeoutMs: STEP_MS }).catch(() => undefined)) as
+    | { pid?: number; holders?: readonly { pid: number }[] }
+    | undefined;
+  const pids = [status?.pid, ...(status?.holders ?? []).map((holder) => holder.pid)].filter(
+    (pid): pid is number => typeof pid === "number",
+  );
   await connection.call("server.stop", {}, { timeoutMs: STEP_MS }).catch(() => undefined);
   if (child.exitCode === null) child.kill();
   await child.exited;
-  // Windows holds the folder a moment after the core's holder exits (it was the holder's working folder).
+  const deadline = Date.now() + 20_000;
+  // oxlint-disable-next-line no-await-in-loop -- the core is not our child: only its exit says it is done
+  while (pids.some(alive) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+  const left = pids.filter(alive);
+  if (left.length > 0)
+    console.warn(`pty-probe: core processes ${left.join(", ")} outlived server.stop by 20 s; ending them`);
+  for (const pid of left) process.kill(pid, "SIGKILL");
   rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
-
-writeFileSync(
-  values.out,
-  `${JSON.stringify(
-    {
-      kind: "pty-probe",
-      platform: process.platform,
-      arch: process.arch,
-      hc: connection.hello.version,
-      payloadBytes,
-      samples,
-    },
-    null,
-    2,
-  )}\n`,
-);
-console.log(`pty-probe: ${samples.length} samples written to ${values.out}`);
