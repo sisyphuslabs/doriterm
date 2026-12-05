@@ -146,6 +146,7 @@ test("a file copied as Finder copies it and pasted with the app's own paste is p
   const page = await launched.firstWindow();
   const terminal = await localTerminal(page);
   const held = bigFile("copied one.bin");
+  console.log(`DIAG before write: ${diagRun(DIAG_DUMP)} front=${String(spawnSync("lsappinfo", ["front"], { encoding: "utf8" }).stdout).trim()}`);
   copyAsFinder(held.path);
   console.log(`DIAG real test after write: ${diagRun(DIAG_DUMP)}`);
   // The paste reads the pasteboard when it runs, so it waits until the pasteboard holds the file (#3354).
@@ -167,55 +168,4 @@ test("a file copied as Finder copies it and pasted with the app's own paste is p
   // macOS may name the temp folder through /private; the bytes read at the pasted path are what count.
   await expect(terminal).toContainText(held.sha, { timeout: 30_000 });
   await expect(page.getByText(/Sending copied one\.bin/)).toHaveCount(0);
-});
-
-test("DIAG #3386 a fresh app, its first terminal, then a Finder copy", async () => {
-  test.skip(process.platform !== "darwin", "mac only");
-  test.setTimeout(400_000);
-  if (scratch === undefined) throw new Error("no scratch");
-  const held = bigFile("diag one.bin");
-  const sh = (cmd: string) => spawnSync("/bin/sh", ["-c", cmd], { encoding: "utf8" });
-  console.log(`DIAG env: ${String(sh("sw_vers; uname -m; launchctl managername").stdout).replace(/\n/g, " | ")}`);
-  console.log(`DIAG pbcopy/pbpaste: ${String(sh("echo hello-pb | pbcopy; pbpaste").stdout).trim()}`);
-  let bad = 0;
-  for (let i = 1; i <= 15; i += 1) {
-    const hc = scratchHcSession();
-    const profile = mkdtempSync(join(tmpdir(), "dd-diag-"));
-    const env = Object.fromEntries(
-      Object.entries({
-        ...process.env,
-        ...hc.env,
-        SHELL: "clean-shell",
-        PATH: `${scratch.shellHome}:${process.env["PATH"] ?? ""}`,
-        HOME: scratch.shellHome,
-      }).filter((entry): entry is [string, string] => entry[1] !== undefined),
-    );
-    const app = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
-    try {
-      const page = await app.firstWindow();
-      await localTerminal(page);
-      const t0 = Date.now();
-      const w = diagRun(DIAG_CURRENT, held.path);
-      const seen: string[] = [`write=${w}`];
-      let ok = false;
-      while (Date.now() - t0 < 8_000) {
-        const d = diagRun(DIAG_DUMP);
-        seen.push(`+${Date.now() - t0}ms ${d}`);
-        if (d.includes("read=1")) {
-          ok = true;
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
-      await new Promise((resolve) => setTimeout(resolve, 2_000));
-      seen.push(`+2s after: ${diagRun(DIAG_DUMP)}`);
-      if (!ok) bad += 1;
-      console.log(`DIAG [launch #${i}] ${ok ? "OK" : "NO FILE"} :: ${seen.join(" || ")}`);
-    } finally {
-      await app.close();
-      await hc.dispose();
-      rmSync(profile, { recursive: true, force: true });
-    }
-  }
-  console.log(`DIAG === fresh launches: bad=${bad}/15`);
 });
