@@ -16,7 +16,7 @@ import type { Browser, Page } from "@playwright/test";
 import { corePids, killTerminal, layoutOf, liveTerminals, readLayout, runTerminal, writeLayout } from "./core-rpc.ts";
 import { cdpSocket, launchTiming, type RunningApp, startApp } from "./launch-timing.ts";
 import { addProbe, keyToGlyph, rendererInfo, waitForFocusedText } from "./page-probes.ts";
-import { memoryOf } from "./process-memory.ts";
+import { census, memoryOf } from "./process-memory.ts";
 import { startRelayGuard } from "./relay-guard.ts";
 import { benchInApp } from "./render-in-app.ts";
 import { type Label, PROMPT, SHELL_ARGV, WINDOWS, appArgs, attach, labelState, quit, seed } from "./app-session.ts";
@@ -167,6 +167,7 @@ for (let round = 0; round < Number(values.rounds); round += 1) {
     console.log(`app-probe ${tag}: round ${round + 1}/${values.rounds}, ${label.label}`);
     // oxlint-disable-next-line no-await-in-loop -- launches are sequential: two at once would share the machine
     const record = await launchAndMeasure(label, round);
+    record["census"] = census();
     records.push(record);
     console.log(`app-probe ${JSON.stringify({ ...record, appLog: undefined })}`);
   }

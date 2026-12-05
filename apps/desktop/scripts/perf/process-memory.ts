@@ -90,6 +90,17 @@ export function treePids(root: number, keep: readonly number[] = []): number[] {
   );
 }
 
+/** How many processes of each image run on this machine, the most first: what a probe run leaves behind. */
+export function census(top = 12): Record<string, number> {
+  const all = process.platform === "win32" ? windowsProcesses() : linuxProcesses();
+  const counts = new Map<string, number>();
+  for (const proc of all) {
+    const image = (proc.name.split(" ")[0] ?? "").split(/[\\/]/).at(-1) ?? "";
+    counts.set(image, (counts.get(image) ?? 0) + 1);
+  }
+  return Object.fromEntries([...counts].toSorted((a, b) => b[1] - a[1]).slice(0, top));
+}
+
 const HOST = /doriface-host/i;
 /** relay-guard.ts's wrapper: between the app and its host only in a probe run, so it is counted in no group. */
 const GUARD = /host-wrapper/i;

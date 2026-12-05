@@ -1,6 +1,8 @@
 // One render-bench pane's program, the same workload as apps/web/bench/render.bench.ts's `sh` program but in
 // JavaScript so it runs under ConPTY as well: says it is ready, then per phase waits for that phase's go file, writes
-// the chunk every 100 ms for 60 ticks (phase 3: 600 ticks with no pause), its end line and a done file.
+// the chunk every 100 ms for 60 ticks (phase 3: 600 ticks with no pause), its end line and a done file. It exits once
+// the bench removes its folder, whether it got that far or not, so no producer outlives its bench (a killed terminal
+// does not always end its program on Windows).
 //   bun producer.mjs <dir> <pane>
 /* oxlint-disable no-await-in-loop -- the workload is sequential by design: paced writes and polling for go files */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,10 +13,16 @@ const eol = process.platform === "win32" ? "\r\n" : "\n";
 const chunk = readFileSync(join(dir, "chunk"), "utf8").replaceAll("\n", eol);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const write = (text) => new Promise((resolve) => process.stdout.write(text, resolve));
+const waitFor = async (file) => {
+  while (!existsSync(join(dir, file))) {
+    if (!existsSync(dir)) process.exit(0);
+    await sleep(50);
+  }
+};
 
 await write(`bench-ready-${pane}${eol}`);
 for (const phase of ["1", "2", "3"]) {
-  while (!existsSync(join(dir, `go${phase}`))) await sleep(50);
+  await waitFor(`go${phase}`);
   const ticks = phase === "3" ? 600 : 60;
   for (let tick = 0; tick < ticks; tick += 1) {
     await write(`${chunk}${eol}`);
@@ -23,4 +31,4 @@ for (const phase of ["1", "2", "3"]) {
   await write(`bench-end-${phase}-${pane}${eol}`);
   writeFileSync(join(dir, `done${phase}-${pane}`), "");
 }
-await sleep(3_600_000);
+while (existsSync(dir)) await sleep(500);
