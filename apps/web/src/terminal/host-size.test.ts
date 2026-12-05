@@ -67,16 +67,16 @@ test("while a pinch holds the size, the grid's refits stay here and only the las
   const size = new HostSize(false);
   const stream = recorder();
   size.resize(stream, 40, 30);
-  size.hold();
+  size.hold("pinch");
   size.resize(stream, 44, 31);
   size.resize(stream, 48, 33);
   expect(stream.frames).toEqual(["resize 40x30"]);
-  size.release(stream);
+  size.release(stream, "pinch");
   expect(stream.frames).toEqual(["resize 40x30", "resize 48x33"]);
-  size.hold();
+  size.hold("pinch");
   size.resize(stream, 50, 34);
   size.resize(stream, 48, 33);
-  size.release(stream);
+  size.release(stream, "pinch");
   expect(stream.frames).toEqual(["resize 40x30", "resize 48x33"]);
 });
 
@@ -84,14 +84,14 @@ test("a divider drag holds the size beside a pinch: the host hears one size once
   const size = new HostSize(false);
   const stream = recorder();
   size.resize(stream, 40, 30);
-  size.hold("drag");
+  size.hold("move");
   size.resize(stream, 44, 31);
   size.hold("pinch");
   size.resize(stream, 48, 33);
   size.release(stream, "pinch");
   expect(stream.frames).toEqual(["resize 40x30"]);
   size.resize(stream, 52, 33);
-  size.release(stream, "drag");
+  size.release(stream, "move");
   expect(stream.frames).toEqual(["resize 40x30", "resize 52x33"]);
 });
 
@@ -99,10 +99,10 @@ test("a drag cancelled back to the size it started at sends nothing (U5)", () =>
   const size = new HostSize(false);
   const stream = recorder();
   size.resize(stream, 40, 30);
-  size.hold("drag");
+  size.hold("move");
   size.resize(stream, 36, 30);
   size.resize(stream, 40, 30);
-  size.release(stream, "drag");
+  size.release(stream, "move");
   expect(stream.frames).toEqual(["resize 40x30"]);
 });
 
