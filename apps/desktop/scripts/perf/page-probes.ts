@@ -1,0 +1,128 @@
+/**
+ * What the probe reads inside the app's page once it is attached: a probe added before the app's scripts (frames,
+ * long tasks, the last keydown, and the terminal screen hook use-terminal-attach.ts fills, #2810, so a WebGL build's
+ * text can be read), the renderer the terminals drew with, and key-to-glyph latency in the page.
+ *
+ * Key to glyph (B2): from the keydown event's own timestamp to the first animation frame in which the focused
+ * terminal's text differs from before the key. The page's clock throughout; the frame is the one that draws the change.
+ */
+import type { Page } from "@playwright/test";
+
+export async function addProbe(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const probe = { recording: false, frames: [] as number[], longTasks: [] as number[], keydown: 0 };
+    const screens: Record<string, () => string> = {};
+    const paneText = (address: string): string => {
+      const shown = document.querySelector(`[data-terminal="${address}"]`)?.textContent ?? "";
+      const screen = screens[address];
+      return screen === undefined ? shown : `${shown}\n${screen()}`;
+    };
+    const focusedText = (): string => {
+      const terminal = document.querySelector("[data-focused='true'] [data-terminal]");
+      const address = terminal?.getAttribute("data-terminal");
+      return address === null || address === undefined ? "" : paneText(address);
+    };
+    Object.assign(window, { benchProbe: probe, benchPaneText: paneText, probeFocusedText: focusedText });
+    Object.assign(window, { __dorifaceTerminalScreens: screens });
+    window.addEventListener("keydown", (event) => void (probe.keydown = event.timeStamp), { capture: true });
+    const tick = (stamp: number): void => {
+      if (probe.recording) probe.frames.push(stamp);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    new PerformanceObserver((list) => {
+      if (probe.recording) for (const entry of list.getEntries()) probe.longTasks.push(entry.duration);
+    }).observe({ type: "longtask" });
+  });
+}
+
+export const focusedText = (page: Page): Promise<string> =>
+  page.evaluate(() => (Reflect.get(window, "probeFocusedText") as () => string)());
+
+export async function waitForFocusedText(page: Page, pattern: RegExp, timeout = 60_000): Promise<void> {
+  await page.waitForFunction(
+    ({ source, flags }) => new RegExp(source, flags).test((Reflect.get(window, "probeFocusedText") as () => string)()),
+    { source: pattern.source, flags: pattern.flags },
+    { polling: 50, timeout },
+  );
+}
+
+export interface RendererInfo {
+  readonly drawnWith: "webgl" | "dom" | "none";
+  readonly webglRenderer: string;
+  readonly webglVendor: string;
+  readonly majorCaveat: boolean;
+  readonly devicePixelRatio: number;
+  readonly screen: string;
+  readonly viewport: string;
+  readonly userAgent: string;
+}
+
+export const rendererInfo = (page: Page): Promise<RendererInfo> =>
+  page.evaluate(() => {
+    const terminal = document.querySelector("[data-terminal]");
+    const drawnWith =
+      terminal === null
+        ? ("none" as const)
+        : terminal.querySelector("canvas") !== null
+          ? ("webgl" as const)
+          : ("dom" as const);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page; nothing outside it exists there
+    const read = (caveat: boolean): { renderer: string; vendor: string } | null => {
+      const gl = new OffscreenCanvas(1, 1).getContext("webgl2", { failIfMajorPerformanceCaveat: caveat });
+      if (gl === null) return null;
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      const renderer = info === null ? "" : String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+      const vendor = info === null ? "" : String(gl.getParameter(info.UNMASKED_VENDOR_WEBGL));
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      return { renderer, vendor };
+    };
+    const strict = read(true);
+    const any = strict ?? read(false);
+    return {
+      drawnWith,
+      webglRenderer: any?.renderer ?? "no WebGL2",
+      webglVendor: any?.vendor ?? "",
+      majorCaveat: strict === null && any !== null,
+      devicePixelRatio: window.devicePixelRatio,
+      screen: `${screen.width}x${screen.height}`,
+      viewport: `${innerWidth}x${innerHeight}`,
+      userAgent: navigator.userAgent,
+    };
+  });
+
+/** Types `keys` single characters into the focused terminal, one at a time on a settled screen; ms per key. */
+export async function keyToGlyph(page: Page, keys: number): Promise<number[]> {
+  const textbox = page.locator("[data-focused='true'] [data-terminal]").getByRole("textbox");
+  await textbox.focus();
+  const samples: number[] = [];
+  for (let key = 0; key < keys; key += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each key waits for the previous glyph
+    const before = await focusedText(page);
+    const char = String.fromCharCode(97 + (key % 26));
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await page.keyboard.press(char);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const ms = await page.evaluate(
+      (was) =>
+        new Promise<number>((resolve, reject) => {
+          const probe = Reflect.get(window, "benchProbe") as { keydown: number };
+          const read = Reflect.get(window, "probeFocusedText") as () => string;
+          const started = performance.now();
+          const check = (): void => {
+            if (read() !== was) resolve(performance.now() - probe.keydown);
+            else if (performance.now() - started > 5000) reject(new Error("the key was not echoed within 5 s"));
+            else requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+        }),
+      before,
+    );
+    samples.push(ms);
+    // oxlint-disable-next-line no-await-in-loop -- the echo's own redraws settle before the next key
+    await page.waitForTimeout(30);
+  }
+  // Escape clears cmd's line; Ctrl+U clears bash's.
+  await page.keyboard.press(process.platform === "win32" ? "Escape" : "Control+U");
+  return samples;
+}
