@@ -24,6 +24,8 @@ export interface FakeRelayHost {
    * presented when it paired, and the name it gave. A reload that presents another key is another device.
    */
   readonly devices: () => Promise<readonly PairedDevice[]>;
+  /** The pty's size the host's core holds for the terminal at `address`, as "rows cols" (core-size.ts's form). */
+  readonly ptySize: (address: string) => Promise<string>;
   readonly pendingJoin: () => Promise<{ readonly nonce: string; readonly code: string; readonly name: string }>;
   readonly answerJoin: (nonce: string, code: string, approve: boolean) => Promise<void>;
   /** The host's LAN listener, the address a person sets as the Direct address (#446); empty unless `direct` was asked. */
@@ -364,6 +366,12 @@ async function startDriver(options: Startup): Promise<FakeRelayHost> {
           throw new Error("the host did not report its paired devices");
         }
         return devices;
+      },
+      async ptySize(address) {
+        input.write(`size ${address}\n`);
+        const { size } = await protocol.next("the terminal's pty size");
+        if (typeof size !== "string") throw new Error("the fake relay host printed no pty size");
+        return size;
       },
       async pendingJoin() {
         input.write("pending\n");
