@@ -68,9 +68,10 @@ test("space-tab-open", async ({ page }) => {
   // The tab of agent-04, whose program streams output the whole time: opening it mounts a live terminal, as #3459's did.
   const streaming = seeded.tabs["website"]?.[1] ?? "";
   await measure(page, "space-tab-open", async () => {
+    // A row reads its name, then its pane count with no space between ("agent-041 pane").
     await tabs
       .getByRole("button")
-      .filter({ hasText: /\bagent-04\b/ })
+      .filter({ hasText: /^agent-04\d+ panes?/ })
       .first()
       .click();
     await expect(page.locator(`[data-terminal="${streaming}"]`)).toBeVisible({ timeout: 20_000 });
