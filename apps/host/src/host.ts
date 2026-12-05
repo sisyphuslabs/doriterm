@@ -23,6 +23,7 @@ import { RelaySessionWire } from "./relay/session-wire.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { hostPushOf } from "./push/host-push.ts";
 import { ownerSurfaces } from "./host-surfaces.ts";
+import { startHostCrashReporting } from "./telemetry/crash-reporting.ts";
 import { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 
 export { HOST_VERSION, type E2eeEndpoint, type Host, type HostOptions } from "./host-types.ts";
@@ -145,6 +146,10 @@ async function serve(
   const meshJoined = writers.startIfInMesh;
   const telemetry =
     stateDir === undefined ? undefined : new HostTelemetrySurface({ stateDir, env: options.env ?? process.env });
+  if (telemetry !== undefined) {
+    const crashes = startHostCrashReporting({ telemetry, env: options.env ?? process.env });
+    started("crash reports", () => crashes.stop());
+  }
   const surfaces = ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined, telemetry });
   const gateway = createGateway({
     e2ee,
