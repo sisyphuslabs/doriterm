@@ -164,7 +164,19 @@ jobs:
       - name: Build apps/web
         env:
           DORIFACE_BUILD_COMMIT: ${{ needs.gate.outputs.sha }}
+          # Crash reports stay off until a user turns them on; the DSN only lets a production build send once they do.
+          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
+          DORITERM_SENTRY_SOURCEMAPS: "1"
         run: bun run --cwd apps/web build
+      - name: Upload the source maps to Sentry and strip them from the build
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          version=$(bun -e 'console.log((await Bun.file("apps/desktop/package.json").json()).version)')
+          bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "doriterm-app@$version+${SHA::12}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-dist
