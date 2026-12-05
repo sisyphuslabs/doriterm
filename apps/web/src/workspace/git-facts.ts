@@ -101,11 +101,22 @@ export function useGitFacts(connection: HcConnection, machines: readonly Machine
         return same ? before : next;
       });
     };
-    void read();
-    const timer = setInterval(() => void read(), READ_MS);
+    // Read only while the page can be seen: a hidden page asked every machine every 5 s for rows nobody sees (#3459 S4).
+    // Coming back reads at once, so the rows are current the moment they show.
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const follow = (): void => {
+      clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState === "hidden") return;
+      void read();
+      timer = setInterval(() => void read(), READ_MS);
+    };
+    follow();
+    document.addEventListener("visibilitychange", follow);
     return () => {
       live = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", follow);
     };
   }, [connection, names]);
   return useCallback((machine, dir) => docs.get(machine ?? "")?.dirs[dir], [docs]);

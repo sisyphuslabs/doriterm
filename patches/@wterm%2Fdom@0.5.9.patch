@@ -1614,7 +1614,7 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..4db801d3575bab53e44ce92bef888d00
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1460,7 +1580,9 @@ export class Renderer {
+@@ -1460,8 +1580,12 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -1624,8 +1624,12 @@ index 077910eeb3822f38089dd3ad6a9f345ef2a2a38a..4db801d3575bab53e44ce92bef888d00
 +            visible: cursor.visible && !(host?.classList.contains("cursor-hidden") ?? false),
              focused,
          };
-         this._syncBlink(blinking);
-@@ -1534,6 +1656,9 @@ export class Renderer {
+-        this._syncBlink(blinking);
++        // A hidden cursor draws nothing, so it has nothing to blink: no WebGL frame every 500 ms for it (the host blinks
++        // its own on the compositor, cursor-hidden set), in a hidden window as well.
++        this._syncBlink(blinking && this.gpuCursor.visible);
+         this.gpu.setCursor(this._blinkedCursor(blinking));
+@@ -1534,6 +1658,9 @@ export class Renderer {
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
