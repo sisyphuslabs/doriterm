@@ -18,23 +18,23 @@ async function choose(page: Page, style: "Snappy" | "Natural" | "Off"): Promise<
   await expect(animation(page).getByRole("button", { name: style })).toHaveAttribute("aria-pressed", "true");
 }
 
-const rootVariable = (page: Page, name: string) =>
-  page.evaluate((property) => getComputedStyle(document.documentElement).getPropertyValue(property).trim(), name);
+/** A duration token on <html>, in ms: the production build writes tokens.css's 618ms as .618s. */
+const rootMs = (page: Page, name: string) =>
+  page.evaluate((property) => {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(property).trim();
+    return Number.parseFloat(value) * (value.endsWith("ms") ? 1 : 1000);
+  }, name);
 
 test("Snappy retimes the CSS motion tokens to its own, and the pick survives a reload", async ({ page }) => {
   await choose(page, "Snappy");
   await expect(page.locator("html")).toHaveAttribute("data-motion", "snappy");
-  expect(await rootVariable(page, "--duration-spring-screen")).toBe(
-    `${STYLE_TOKENS.snappy.duration["spring-screen"]}ms`,
-  );
+  expect(await rootMs(page, "--duration-spring-screen")).toBe(STYLE_TOKENS.snappy.duration["spring-screen"]);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-motion", "snappy");
-  expect(await rootVariable(page, "--duration-card")).toBe(`${STYLE_TOKENS.snappy.duration.card}ms`);
+  expect(await rootMs(page, "--duration-card")).toBe(STYLE_TOKENS.snappy.duration.card);
 
   await choose(page, "Natural");
-  expect(await rootVariable(page, "--duration-spring-screen")).toBe(
-    `${STYLE_TOKENS.natural.duration["spring-screen"]}ms`,
-  );
+  expect(await rootMs(page, "--duration-spring-screen")).toBe(STYLE_TOKENS.natural.duration["spring-screen"]);
 });
 
 test("Off keeps only colour and opacity transitions while the system's motion is on", async ({ page }) => {
