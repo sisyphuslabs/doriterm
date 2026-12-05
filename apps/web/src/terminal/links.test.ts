@@ -111,6 +111,40 @@ describe("linkAt", () => {
     }
   });
 
+  test("a URL wrapped from history onto the screen is one link, as a reattach replay leaves it (#3009)", () => {
+    // Rows 0-1 are history (offset 1 is the oldest), row 2 the screen's first: the URL wraps across all three.
+    const rows = ["x https://exa", "mple.com/long", "/end tail"];
+    const wraps = [true, true, false];
+    const history = 2;
+    const cell = (row: number, col: number) => ({ char: rows[row]?.codePointAt(col) ?? 32 });
+    const core: CellSource = {
+      getScrollbackCount: () => history,
+      getRows: () => 1,
+      getCols: () => 13,
+      getCell: (row, col) => cell(history + row, col),
+      getScrollbackCell: (offset, col) => cell(history - 1 - offset, col),
+      getScrollbackLineLen: (offset) => rows[history - 1 - offset]?.length ?? 0,
+      getRowMetadata: (row) => ({ wrapsToNext: wraps[history + row] ?? false, continuesPrevious: true }),
+      getScrollbackRowMetadata: (offset) => {
+        const row = history - 1 - offset;
+        return { wrapsToNext: wraps[row] ?? false, continuesPrevious: wraps[row - 1] ?? false };
+      },
+    };
+    for (const at of [
+      { row: 0, col: 4 },
+      { row: 1, col: 0 },
+      { row: 2, col: 2 },
+    ]) {
+      const link = linkAt(core, at);
+      expect(link?.href).toBe("https://example.com/long/end");
+      expect(link?.runs).toEqual([
+        { row: 0, start: 2, end: 13 },
+        { row: 1, start: 0, end: 13 },
+        { row: 2, start: 0, end: 4 },
+      ]);
+    }
+  });
+
   test("an OSC 8 link opens its own target, and says when its text is not that target", () => {
     const cells = Object.fromEntries([3, 4, 5, 6].map((col) => [`0:${col}`, "https://real.example/x"]));
     const core = screen(["go docs here"], 20, [], cells);
