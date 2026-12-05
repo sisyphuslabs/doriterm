@@ -259,6 +259,15 @@ export function DesktopShell(props: DesktopShellProps) {
   // nothing to type into, so a dictation under way ends (its recognizer aborted) and no mic or bound key starts one (#254, #258).
   const nothingToType =
     focusedTerminal === undefined || focusedTerminal.offline === true || showsEnded(focusedTerminal);
+  // The key bar belongs to the tab's layout. Focusing the PDF beside a terminal changes
+  // where keys can go, not how much room the split has.
+  const tabletTerminal = !coarse
+    ? undefined
+    : !nothingToType
+      ? focusedTerminal
+      : layout.active?.panes
+          .map(({ address }) => (address === null ? undefined : byAddress.get(address)))
+          .find((session) => session !== undefined && session.offline !== true && !showsEnded(session));
   useEffect(() => {
     if (nothingToType) dictation.close();
   }, [dictation, nothingToType]);
@@ -578,15 +587,16 @@ export function DesktopShell(props: DesktopShellProps) {
                 {inspector?.context.state.open === true ? <InspectorColumn inspector={inspector} /> : null}
               </div>
               {/* A touch tablet types with the phone's keys, under the panes (the design photo, #3319). */}
-              {coarse && focusedTerminal !== undefined && !nothingToType ? (
+              {tabletTerminal !== undefined ? (
                 <TabletKeys
                   connection={connection}
                   sends={sends}
-                  focused={focusedTerminal}
+                  terminal={tabletTerminal}
+                  active={!nothingToType}
                   terminals={terminals}
                   onOpen={openTerminal}
                   mic={
-                    <Titled terminal={focusedTerminal}>
+                    <Titled terminal={tabletTerminal}>
                       {(title) => <DictateButton voice={voice} target={title} ref={mic} className="text-foreground" />}
                     </Titled>
                   }

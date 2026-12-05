@@ -1,11 +1,15 @@
 // An iPad in landscape as the design photo draws it (#3319): the terminal keys under the panes, typing into the focused
 // pane, and the sidebar listing the agents (Needs you, Done, Working) above the spaces. A desktop keeps neither change.
 import type { Page } from "@playwright/test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { endAgent, startIdleShell } from "./agents.ts";
 import { hcOn } from "./machine-switch.ts";
-import { expect, laidOutBox, test } from "./fixtures.ts";
+import { expect, laidOutBox, openNewTerminal, test } from "./fixtures.ts";
 import { keysBar } from "./phone-key-bar.ts";
 import { stubSpeech } from "./speech-stub.ts";
+import { specPdf } from "./viewer-files.ts";
 
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Workspace" });
 const TAG = `tab-${Date.now().toString(36)}`;
@@ -34,6 +38,28 @@ const namedAgent = (name: string, app: string, state: string, space: string): st
 
 test.describe("an iPad in landscape, 1194x834", () => {
   test.use({ viewport: { width: 1194, height: 834 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+
+  test("focusing a PDF beside a terminal keeps the split's height and disarms the terminal keys", async ({ page }) => {
+    const folder = mkdtempSync(join(tmpdir(), "tablet-focus-"));
+    writeFileSync(join(folder, "spec.pdf"), specPdf(2));
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    await terminal.getByRole("textbox").focus();
+    await page.keyboard.type(`cd '${folder}'`);
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Show inspector" }).click();
+    await page.getByRole("treeitem", { name: /^spec\.pdf/ }).click();
+    const viewer = page.getByRole("region", { name: "spec.pdf viewer" });
+    await expect(viewer.locator("canvas").first()).toBeVisible();
+    await terminal.tap({ position: { x: 40, y: 50 } });
+    await expect(keysBar(page)).toBeVisible();
+    const before = await laidOutBox(viewer);
+    await viewer.locator('[data-slot="viewer-pdf"]').tap();
+    await expect(page.locator('[data-pane-kind="viewer"][data-focused="true"]')).toBeVisible();
+    expect(await laidOutBox(viewer)).toEqual(before);
+    await expect(page.getByRole("button", { name: "Control C", exact: true })).toHaveCount(0);
+  });
 
   test("the keys sit under the panes and type into the focused pane; the agents are listed above the spaces", async ({
     page,
