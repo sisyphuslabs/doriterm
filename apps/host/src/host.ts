@@ -130,7 +130,7 @@ async function serve(
       ? meshOnly
       : () => {
           const status = meshOnly();
-          return status === undefined ? undefined : { ...status, uplink: uplink.status };
+          return status === undefined ? undefined : { ...status, uplink: uplink.status, sessions: uplink.sessions };
         };
   // Both read herdr's machine list again first, bounded, so a line herdr connected since the last reconcile reads so (#754).
   const refreshMeshLines = (): Promise<void> => e2ee?.refreshMeshLines() ?? Promise.resolve();
@@ -192,7 +192,11 @@ async function serve(
         return;
       }
       gateway
-        .serveE2ee(new RelaySessionWire(link), { kind: "relay", openSlot: session.pairSlot })
+        .serveE2ee(new RelaySessionWire(link), {
+          kind: "relay",
+          openSlot: session.pairSlot,
+          classify: (sessionClass) => session.classify(sessionClass),
+        })
         .catch((error: unknown) => {
           options.log(`relay session ${session.sessionId} failed: ${String(error)}`);
           session.close(1011, "internal error");

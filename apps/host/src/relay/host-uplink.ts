@@ -10,7 +10,7 @@ import {
   Uplink,
   type UplinkState,
 } from "@doriface/relay-client";
-import type { MeshUplink } from "@doriface/protocol";
+import type { MeshRelaySessions, MeshUplink } from "@doriface/protocol";
 import type { PairingSlotRegistrar } from "../pairing-slots.ts";
 
 export interface HostUplinkOptions {
@@ -60,7 +60,7 @@ const finalReason = ({ code, reason }: { readonly code: number; readonly reason:
 export const UPLINK_BATCH_WINDOW_MS = 8;
 
 const REFUSALS: Readonly<Record<SessionRefusal["reason"], string>> = {
-  pending_cap: "8 sessions were already waiting for the host's answer",
+  pending_cap: "8 sessions were already waiting for the host's answer (the relay should not have opened it)",
   active_cap: "32 sessions were already active",
 };
 
@@ -80,6 +80,11 @@ export class HostUplink implements PairingSlotRegistrar {
     return this.#status;
   }
 
+  /** The relay sessions active on the uplink now, by who they serve (#3488); none before it starts. */
+  get sessions(): MeshRelaySessions {
+    return this.#uplink?.sessionCounts() ?? { devices: 0, peers: 0, other: 0 };
+  }
+
   async start(handlers: UplinkHandlers): Promise<void> {
     const { relayUrl, identity, createSocket, proofs, traffic, log } = this.#options;
     // One line per kind of refusal and uplink connection: a relay that floods OPENs cannot flood the log as well.
@@ -97,8 +102,10 @@ export class HostUplink implements PairingSlotRegistrar {
       onRefused: ({ sessionId, reason }) => {
         if (told.has(reason)) return;
         told.add(reason);
-        log(`relay: refused session ${sessionId} with 4429: ${REFUSALS[reason]} (the relay should not have opened it)`);
+        log(`relay: refused session ${sessionId} with 4429: ${REFUSALS[reason]}`);
       },
+      onEvicted: (sessionId) =>
+        log(`relay: closed mesh session ${sessionId} with 4429: 32 sessions were active and a device needed one`),
       onState: (state) => {
         if (state.state === "answered") told = new Set();
         this.#report(state);

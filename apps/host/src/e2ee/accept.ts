@@ -13,6 +13,7 @@ import {
   SessionKind,
 } from "@doriface/crypto";
 import { HELLO_REQUEST_LINE } from "@doriface/client";
+import type { SessionClass } from "@doriface/relay-client";
 import { type PlanPolicy, requireFeature, requireWithin } from "@doriface/policy";
 import type { AuthorizeIndex } from "../mesh/authorize-index.ts";
 import type { DeviceStore } from "../state/devices.ts";
@@ -21,12 +22,20 @@ import type { MeshStore } from "../state/mesh.ts";
 import { type ClaimRefusal, JOIN_ON_DEVICE_OFFER, type PairingClaim, type PairingStore } from "../state/pairing.ts";
 import { type Admission, type AgentApprovals, admitPairing, approveAgent } from "./admit.ts";
 import { authorizationOf, handshakeRefusalLine, sessionPeer } from "./authorize.ts";
+import { rememberClass, sessionClassOf } from "./session-class.ts";
 import type { SpeculativeHello } from "./speculative-hello.ts";
 
-/** Where a session arrived: the direct listener, or a relay session (`openSlot` is the slot a `?pair` session named). */
+/**
+ * Where a session arrived: the direct listener, or a relay session (`openSlot` is the slot a `?pair` session named).
+ * `classify` hears who a relay session serves before the host answers it, which its admission at the cap needs (#3488).
+ */
 export type E2eeTransport =
   | { readonly kind: "lan" }
-  | { readonly kind: "relay"; readonly openSlot?: string | undefined };
+  | {
+      readonly kind: "relay";
+      readonly openSlot?: string | undefined;
+      readonly classify?: ((sessionClass: SessionClass) => void) | undefined;
+    };
 
 export interface E2eeDeps {
   readonly identity: HostIdentity;
@@ -107,6 +116,11 @@ export async function acceptE2ee(
 ): Promise<SecureSession | undefined> {
   let claim: PairingClaim | undefined;
   let deviceName = "";
+  let sessionClass: SessionClass | undefined;
+  const classified = (found: SessionClass | undefined): void => {
+    sessionClass = found;
+    if (found !== undefined && transport.kind === "relay") transport.classify?.(found);
+  };
   const pairSession = transport.kind === "relay" && transport.openSlot !== undefined;
   const claimWith = (claimed: () => PairingClaim | ClaimRefusal): Authorization => {
     let result: PairingClaim | ClaimRefusal;
@@ -159,6 +173,7 @@ export async function acceptE2ee(
         deps.devices,
         mcp === undefined ? undefined : { enabled: () => mcp.enabled(), log: deps.log },
       );
+      classified(sessionClassOf(peer));
       if (
         hello.stream === "roster" &&
         peer.kind === "refused" &&
@@ -175,6 +190,8 @@ export async function acceptE2ee(
         return { accept: true };
       return authorizationOf(peer);
     }
+    // A device pairing is a person's device; a mesh join may become either kind, which its card decides later.
+    if (!mesh) classified("device");
     if (hello.kind === SessionKind.PairLink) {
       const room = pairingRoom(hello.remoteStatic, mesh);
       return room ?? claimWith(() => deps.pairing.claimLink(Date.now(), mesh));
@@ -249,6 +266,7 @@ export async function acceptE2ee(
     }
     deps.log(`paired device "${deviceName}"`);
   }
+  rememberClass(secure, sessionClass);
   return secure;
 }
 

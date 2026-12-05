@@ -21,6 +21,7 @@ import { type E2eeWire, plaintextLink, WsByteLink } from "./e2ee/links.ts";
 import { helloOnly } from "./e2ee/pairing-session.ts";
 import { PeekedWire } from "./e2ee/peeked-wire.ts";
 import { ResumableSessions } from "./e2ee/resumes.ts";
+import { classOfSession } from "./e2ee/session-class.ts";
 import { withoutFirstLine } from "./e2ee/speculative-hello.ts";
 import type { Link } from "./link.ts";
 import type { AuthorizeIndex } from "./mesh/authorize-index.ts";
@@ -113,8 +114,11 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     if (isResumeRequest(first)) {
       let resumed: SecureLink | undefined;
+      // A resume answers before any handshake, so its relay session is admitted as the session it names was (#3488).
       const allows = (session: SecureLink): boolean => {
         resumed = session;
+        const sessionClass = classOfSession(session);
+        if (transport.kind === "relay" && sessionClass !== undefined) transport.classify?.(sessionClass);
         return e2ee.sessions.allows(session);
       };
       if (!resumes.accept(wire, first, wire.drain(), allows))

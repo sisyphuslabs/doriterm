@@ -1,3 +1,4 @@
+import { admission, countSessions, type SessionCounts } from "./admission.ts";
 import { redialDelay } from "./backoff.ts";
 import { AckCounter, keepAlive, watchLiveness } from "./flow-control.ts";
 import { FrameBatcher } from "./frame-batcher.ts";
@@ -25,7 +26,6 @@ import {
   type MuxFrame,
   pairSlotStatement,
   hostIdOf,
-  MAX_ACTIVE_SESSIONS,
   MAX_PENDING_SESSIONS,
   MuxError,
   MuxType,
@@ -64,6 +64,8 @@ export interface UplinkOptions {
   readonly onState?: (state: UplinkState) => void;
   /** Called for every session refused over the session caps; the refused session allocates nothing. */
   readonly onRefused?: (refusal: SessionRefusal) => void;
+  /** Called for an active mesh line closed with 4429 to admit a device at the active cap (#3488). */
+  readonly onEvicted?: (sessionId: number) => void;
   /**
    * The relay refused this connection's signed PAIR_SLOT, so a slot went unsigned for that request (#22): told at most
    * once per connection. Clients of contract v1.9 refuse an unsigned slot, so this names an outdated relay.
@@ -353,7 +355,7 @@ export class Uplink {
     if (frame.type === MuxType.Close) return session?.ended(frame.code);
     if (session !== undefined)
       return closeSocket(ws, CloseCode.ProtocolError, `session ${frame.sessionId} is already open`);
-    if (this.#sessions.size - this.#active() >= MAX_PENDING_SESSIONS) {
+    if (this.#sessions.size - this.#activeSessions().length >= MAX_PENDING_SESSIONS) {
       wire.send(encodeClose(frame.sessionId, CloseCode.RateLimited));
       return this.#options.onRefused?.({ sessionId: frame.sessionId, reason: "pending_cap" });
     }
@@ -363,8 +365,10 @@ export class Uplink {
       {
         sendFrame: wire.send,
         release: (sessionId) => this.#sessions.delete(sessionId),
-        answer: (sessionId) => {
-          if (this.#active() < MAX_ACTIVE_SESSIONS) return true;
+        answer: (sessionId, sessionClass) => {
+          const verdict = admission(sessionClass, this.#activeSessions());
+          if (verdict.kind === "evict") this.#evict(verdict.session);
+          if (verdict.kind !== "refuse") return true;
           this.#options.onRefused?.({ sessionId, reason: "active_cap" });
           return false;
         },
@@ -375,11 +379,20 @@ export class Uplink {
     this.#options.onSession(link);
   }
 
-  /** Sessions the host has sent DATA on; the rest are pending (contract "Session admission"). */
-  #active(): number {
-    let active = 0;
-    for (const session of this.#sessions.values()) if (session.answered) active += 1;
-    return active;
+  /** Active sessions by class, for host status. */
+  sessionCounts(): SessionCounts {
+    return countSessions(this.#activeSessions());
+  }
+
+  /** Sessions the host has sent DATA on, oldest first; the rest are pending (contract "Session admission"). */
+  #activeSessions(): SessionLink[] {
+    return [...this.#sessions.values()].filter((session) => session.answered);
+  }
+
+  /** Its CLOSE goes out before the device's first DATA, so the relay has freed the slot when that DATA arrives. */
+  #evict(session: SessionLink): void {
+    session.close(CloseCode.RateLimited, "the host made room for a device");
+    this.#options.onEvicted?.(session.sessionId);
   }
 
   #lost(ws: WebSocket, code: number, reason: string): void {
