@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## v0.1.38 - 2026-12-05
+
+### Terminal
+
+- Right-clicking a terminal opens its own menu: Copy, Paste, Select all, Find, Clear screen, Split right, Split down,
+  New tab and Close pane, each with its shortcut. A program that tracks the mouse (tmux, vim, htop) still gets the
+  click; Shift+right-click opens the menu there. (#3448)
+
+### Workspace
+
+- Tapping a PDF or another viewer beside a terminal on a touch tablet no longer resizes the split. (#3454)
+
+### Keys
+
+- A focused browser pane takes a browser's standard keys, from its toolbar and from inside its page: ⌘L / Ctrl+L,
+  Alt+D, F6 select the address; ⌘R / Ctrl+R, F5 reload and ⇧⌘R / Ctrl+Shift+R, Ctrl+F5 reload past the cache;
+  ⌘[ ⌘] ⌘← ⌘→ / Alt+← Alt+→ go back and forward; ⌘F / Ctrl+F find in the page and ⌘G ⇧⌘G / F3 Shift+F3 step
+  through it; ⌘= ⌘- ⌘0 / Ctrl+= Ctrl+- Ctrl+0 zoom the page; Escape stops a loading page. Copy, paste, cut,
+  select all, undo and redo stay with the page, and a focused terminal keeps every key it had. (#3450)
+
+### Machine mesh
+
+- Disconnecting from an attached machine no longer interrupts commands on other connections through the same host. (#3456)
+
+### Website
+
+- The website now lives at terminal.dori.bot: doriterm.com and www.doriterm.com send every page there. (#3447)
+
+### Files
+
+- Source files in the hosted app show keywords, strings and comments in the selected theme's colours. (#3453)
+
 ## v0.1.37 - 2026-12-04
 
 ### Workspace
