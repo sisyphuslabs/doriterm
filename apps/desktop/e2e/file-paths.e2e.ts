@@ -128,7 +128,7 @@ const pasteboardFile = (): string => {
     `ObjC.import("AppKit"); function run() { const urls = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true })); return urls.count > 0 ? urls.objectAtIndex(0).path.js : ""; }`,
   );
   const path = String(read.stdout).trim();
-  if (!(read.status === 0 && path !== "")) console.log(`DIAG real poll miss: ${diagRun(DIAG_DUMP)}`);
+  if (!(read.status === 0 && path !== "")) console.log(`DIAG real poll miss: status=${String(read.status)} signal=${String(read.signal)} error=${String(read.error)} stdout=${JSON.stringify(read.stdout)} stderr=${JSON.stringify(read.stderr)} | ${diagRun(DIAG_DUMP)}`);
   return read.status === 0 && path !== "" ? path : `no file yet: ${String(read.stderr).trim() || "no file URL"}`;
 };
 
