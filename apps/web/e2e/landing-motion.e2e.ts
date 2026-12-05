@@ -104,17 +104,20 @@ test("pausing motion pauses the spinners in the hero's live mockups, and a reloa
   await page.goto(origin);
   await expectPlayState(page, "running");
 
-  const toggle = page.locator("[data-motion-toggle]");
+  // The control sits under the hero's live app, not in the nav, and says what a press does next.
+  const toggle = page.locator(".hero [data-motion-toggle]");
+  await expect(page.locator(".nav [data-motion-toggle]")).toHaveCount(0);
+  await expect(toggle).toHaveText("Pause animations");
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveText("Play animations");
   await expectPlayState(page, "paused");
 
   // The pause is remembered: frames that load after it start paused.
   await page.reload();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toHaveText("Play animations");
   await expectPlayState(page, "paused");
 
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toHaveText("Pause animations");
   await expectPlayState(page, "running");
 });
