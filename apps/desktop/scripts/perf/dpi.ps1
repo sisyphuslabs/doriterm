@@ -37,19 +37,28 @@ $x = 0; $y = 0
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($read))
 function Read-Effective { (powershell.exe -NoProfile -EncodedCommand $encoded | Select-Object -Last 1).Trim().Split(" ") }
 
-# The Settings app's scale steps. SPI_GETLOGICALDPIOVERRIDE answers the current scale as an offset from the
-# recommended one (current index - recommended index), so the recommended index is today's index less that offset.
+# The Settings app's scale steps. The override is an index relative to the recommended scale. SPI_GETLOGICALDPIOVERRIDE
+# answers 0 again after a set (measured on windows-2025), so the recommended index is worked out once, on the first
+# call, before anything was changed (today's index less the offset then), and kept for every later call.
 $steps = @(100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500)
 $target = [Array]::IndexOf($steps, $Percent)
 if ($target -lt 0) { throw "no Windows scale step of $Percent%" }
 $current = 0
 [void][W1Dpi]::SystemParametersInfo(0x009E, 0, [ref]$current, 1)
 $before = Read-Effective
-$currentIndex = [Array]::IndexOf($steps, [int][Math]::Round([int]$before[0] * 100 / 96))
-# A scale between the steps (a custom one) has no index: nothing is set, and the probe forces the scale instead.
+$kept = Join-Path $env:TEMP "w1-dpi-recommended.txt"
 $recommended = $null; $relative = $null; $set = $false
-if ($currentIndex -ge 0) {
-  $recommended = $currentIndex - $current
+if (Test-Path $kept) {
+  $recommended = [int](Get-Content $kept)
+} else {
+  $currentIndex = [Array]::IndexOf($steps, [int][Math]::Round([int]$before[0] * 100 / 96))
+  # A scale between the steps (a custom one) has no index: nothing is set, and the probe forces the scale instead.
+  if ($currentIndex -ge 0) {
+    $recommended = $currentIndex - $current
+    Set-Content -Path $kept -Value $recommended
+  }
+}
+if ($null -ne $recommended) {
   $relative = $target - $recommended
   $set = [W1Dpi]::SystemParametersInfoSet(0x009F, $relative, [IntPtr]::Zero, 1)
   Start-Sleep -Seconds 2
