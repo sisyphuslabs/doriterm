@@ -20,11 +20,14 @@ export interface GridHoldParts {
  * ends, the element takes its new box in the next frame, wterm refits the grid there, and the frame after that sends the
  * host the one size it settled on, or nothing when the move ended where it began.
  *
- * Every move is a generation: a settle runs only while no move has started since, so a second divider drag that starts
- * before the first has settled (a double-click, a quick grab again) keeps the hold, and only its own end settles.
+ * Each source of a move (a divider drag, a window resize) starts and ends on its own, and the hold settles once none is
+ * moving: one that ends while another goes on settles nothing. Every start is a generation, and a settle runs only while
+ * no move has started since, so a second divider drag that starts before the first has settled (a double-click, a quick
+ * grab again) keeps the hold, and only its own end settles.
  */
 export class GridHold {
   readonly #parts: GridHoldParts;
+  readonly #moving = new Set<object>();
   #generation = 0;
   #pinned = false;
   #held = false;
@@ -33,7 +36,8 @@ export class GridHold {
     this.#parts = parts;
   }
 
-  start(): void {
+  start(source: object): void {
+    this.#moving.add(source);
     this.#generation += 1;
     if (!this.#held) {
       this.#held = true;
@@ -45,7 +49,8 @@ export class GridHold {
     }
   }
 
-  end(): void {
+  end(source: object): void {
+    if (!this.#moving.delete(source) || this.#moving.size > 0) return;
     const generation = this.#generation;
     const current = (): boolean => generation === this.#generation;
     this.#parts.frame(() => {
@@ -59,6 +64,7 @@ export class GridHold {
 
   /** The terminal goes while a hold is on: what the hold changed goes back now, and no settle that was due runs. */
   dispose(): void {
+    this.#moving.clear();
     this.#generation += 1;
     this.#unpin();
     this.#release();
@@ -77,10 +83,8 @@ export class GridHold {
   }
 }
 
-interface Box {
-  readonly width: string;
-  readonly height: string;
-}
+/** The inline properties a pin sets: limits, which useHeldGrid (use-held-grid.ts) never writes, so neither undoes the other. */
+const PINNED = ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const;
 
 /** What moves a terminal's box: a move with a start and an end, on while `active()` (a divider drag, pane-resizing.ts). */
 export interface HoldSignal {
@@ -90,10 +94,10 @@ export interface HoldSignal {
 }
 
 /**
- * Holds this terminal's grid and its host size while any of `signals` moves its box, and settles them once when the
- * moves are over: one hold per terminal, however many kinds of move drive it. The
- * element's box is the one its resize observer last saw, so starting a hold reads no layout, however many terminals are
- * open.
+ * Holds this terminal's grid and its host size while any of `signals` moves its box, and settles them once when every
+ * move is over: one hold per terminal, however many kinds of move drive it. Starting a hold reads the box the element's
+ * resize observer last saw, so it forces no layout however many terminals are open; only a terminal that mounts during a
+ * move, before its first observation, measures itself.
  */
 export function useGridHold(
   wt: WTerm | null,
@@ -106,47 +110,39 @@ export function useGridHold(
     const clip = pane.current;
     if (wt === null || clip === null) return undefined;
     const element = wt.element;
-    let seen: Box | null = null;
+    let seen: { readonly width: number; readonly height: number } | null = null;
     const observer = new ResizeObserver(([entry]) => {
       const size = entry?.borderBoxSize[0];
-      if (size !== undefined)
-        seen =
-          size.inlineSize > 0 && size.blockSize > 0
-            ? { width: `${size.inlineSize}px`, height: `${size.blockSize}px` }
-            : null;
+      if (size !== undefined) seen = { width: size.inlineSize, height: size.blockSize };
     });
     observer.observe(element);
-    let pinned: { readonly to: Box; readonly from: Box & { readonly flex: string; readonly overflow: string } } | null =
-      null;
+    let restore: (() => void) | null = null;
     const hold = new GridHold({
       pin: () => {
+        const { width, height } = seen ?? element.getBoundingClientRect();
         // A terminal in a tab that is not shown has no box to keep.
-        if (seen === null) return;
+        if (width <= 0 || height <= 0) return;
         const { style } = element;
-        const from = { width: style.width, height: style.height, flex: style.flex, overflow: clip.style.overflow };
-        Object.assign(style, { width: seen.width, height: seen.height, flex: "none" });
+        const from = PINNED.map((property) => style[property]);
+        const overflow = clip.style.overflow;
+        Object.assign(style, { minWidth: `${width}px`, maxWidth: `${width}px`, minHeight: `${height}px`, maxHeight: `${height}px` });
         clip.style.overflow = "hidden";
-        // Read back, not the px written: the style keeps a fractional box rounded (686.796875px reads 686.797px).
-        pinned = { to: { width: style.width, height: style.height }, from };
+        restore = () => {
+          for (const [index, property] of PINNED.entries()) style[property] = from[index] ?? "";
+          clip.style.overflow = overflow;
+        };
       },
       unpin: () => {
-        if (pinned === null) return;
-        const { to, from } = pinned;
-        pinned = null;
-        const { style } = element;
-        // The held grid under an agent's answer (use-held-grid.ts) sets the height itself; a height it set is kept.
-        if (style.height === to.height) style.height = from.height;
-        if (style.width === to.width) style.width = from.width;
-        style.flex = from.flex;
-        clip.style.overflow = from.overflow;
+        restore?.();
+        restore = null;
       },
       hold: () => host.hold("move"),
       release: () => host.release(stream.current, "move"),
       frame: (run) => void requestAnimationFrame(run),
     });
     const stops = signals.map((signal) => {
-      if (signal.active()) hold.start();
-      return signal.subscribe(() => (signal.active() ? hold.start() : hold.end()));
+      if (signal.active()) hold.start(signal);
+      return signal.subscribe(() => (signal.active() ? hold.start(signal) : hold.end(signal)));
     });
     return () => {
       for (const stop of stops) stop();
