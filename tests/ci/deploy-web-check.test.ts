@@ -180,14 +180,16 @@ test("a run that steps aside for the head makes sure a production run for the he
   expect(orphan.posts).toEqual([{ url: DISPATCH, body: { ref: "dev", inputs: { production: "true" } } }]);
 
   // A manual or handed-off run for the head is already queued, running or done: nothing more is started.
-  for (const live of ["queued", "in_progress", "waiting"]) {
-    const covered = devAt(devHead, passed, [
-      pushCancelled,
-      { event: "workflow_dispatch", status: live, conclusion: null },
-    ]);
-    expect((await headVerdict(covered.io, target, pass)).kind).toBe("fail");
-    expect(covered.posts).toEqual([]);
-  }
+  const covered = await Promise.all(
+    ["queued", "in_progress", "waiting"].map(async (live) => {
+      const { io, posts } = devAt(devHead, passed, [
+        pushCancelled,
+        { event: "workflow_dispatch", status: live, conclusion: null },
+      ]);
+      return { kind: (await headVerdict(io, target, pass)).kind, posts };
+    }),
+  );
+  for (const run of covered) expect(run).toEqual({ kind: "fail", posts: [] });
   const done = devAt(devHead, passed, [{ event: "workflow_dispatch", status: "completed", conclusion: "success" }]);
   expect((await headVerdict(done.io, target, pass)).kind).toBe("fail");
   expect(done.posts).toEqual([]);

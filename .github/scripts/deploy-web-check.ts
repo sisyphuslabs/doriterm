@@ -5,10 +5,11 @@
  * wait for the e2e suites or the platform jobs (Desktop, macOS, Windows, Android, iOS); those run after the merge and a
  * red there is handled after the fact. #3103 (production served a commit no check had passed) stays covered: no Check,
  * no production. A Check that failed, or a CI run that ended before its Check passed, is a skip; the newest commit whose
- * Check passes wins.
+ * Check passes wins. A passed commit that steps aside for dev's head first makes sure a production run for the head is
+ * live, starting one on dev when none is (headVerdict).
  *
- * Env: HEAD_SHA, RUN_ID (the CI run of a workflow_run), GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_OUTPUT and
- * GITHUB_STEP_SUMMARY.
+ * Env: HEAD_SHA, RUN_ID (the CI run of a workflow_run), GITHUB_REPOSITORY, GITHUB_TOKEN (actions: write, to start
+ * that run), GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
  */
 import { env, field, type Io, output, poll, realIo, summary, type Timing } from "./deploy-web-gate.ts";
 
@@ -45,14 +46,17 @@ export interface CiTarget {
   readonly sha: string;
 }
 
-async function api(io: Io, target: CiTarget, path: string): Promise<unknown> {
+async function call(io: Io, target: CiTarget, path: string, body?: unknown): Promise<Response> {
   const url = `https://api.github.com/repos/${target.repository}/${path}`;
   const response = await io.fetch(url, {
     headers: { authorization: `Bearer ${target.token}`, accept: "application/vnd.github+json" },
+    ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
   });
   if (!response.ok) throw new Error(`deploy-web-check.ts: ${url} -> ${response.status} ${await response.text()}`);
-  return response.json();
+  return response;
 }
+
+const api = async (io: Io, target: CiTarget, path: string): Promise<unknown> => (await call(io, target, path)).json();
 
 const status = (value: unknown): { status: string; conclusion: string | null } => ({
   status: String(field(value, "status")),
@@ -105,10 +109,37 @@ async function devHead(io: Io, target: CiTarget): Promise<string | undefined> {
 }
 
 /**
+ * Makes sure a production run for dev's head is live, and says how; undefined when none is and none could be started.
+ * Only a manual run (workflow_dispatch) is known to be one: Actions files a CI-started run under dev's head at the time,
+ * whatever commit it deploys, and a push run deploys staging only. CI's in_progress event may never come for the head
+ * and its completed event waits for the whole CI run (#3533), so a run is started on dev unless one is queued, running
+ * or done. It deploys dev's head at that moment, after that commit's own Check, forward only, so a newer head is fine.
+ */
+async function headRun(io: Io, target: CiTarget, head: string): Promise<string | undefined> {
+  try {
+    const runs = await api(io, target, `actions/workflows/deploy-web.yml/runs?head_sha=${head}&per_page=100`);
+    const live = ((field(runs, "workflow_runs") ?? []) as unknown[]).find((run) => {
+      const { status: state, conclusion } = status(run);
+      return field(run, "event") === "workflow_dispatch" && (state !== "completed" || conclusion === "success");
+    });
+    if (live !== undefined) return `its run ${String(field(live, "id"))} deploys it`;
+    await call(io, target, "actions/workflows/deploy-web.yml/dispatches", {
+      ref: "dev",
+      inputs: { production: "true" },
+    });
+    return "no run deployed it, so this one started one on dev";
+  } catch (error) {
+    console.log(`::warning title=Deploy web check::no production run for ${head} could be started: ${String(error)}`);
+    return undefined;
+  }
+}
+
+/**
  * A passed candidate that is no longer dev's head steps aside only when the head's own Check has already passed:
  * production's group keeps one waiting job and the last to arrive wins, so an older commit's run arriving late would
- * replace the newest one's, and the head's own run deploys this commit with it. It never waits on a head whose Check
- * is pending (#3533): under a busy dev each green commit deferred to the next and production starved for 90 minutes.
+ * replace the newest one's, and the head's deploy carries this commit. It never waits on a head whose Check is pending
+ * (#3533): under a busy dev each green commit deferred to the next and production starved for 90 minutes. Stepping
+ * aside hands production to the head: a production run for it must be live (headRun), or this commit deploys after all.
  * A pending, failed or cancelled head Check, or a dev head or Check that cannot be read, lets the candidate go ahead;
  * the forward-only gate under the production lock still lets a newer green head replace it.
  */
@@ -118,9 +149,11 @@ export async function headVerdict(io: Io, target: CiTarget, passed: Verdict): Pr
   if (head === undefined || head === target.sha) return passed;
   const headCheck = await readCi(io, { ...target, runId: "", sha: head }).then(checkVerdict, () => undefined);
   if (headCheck?.kind !== "pass") return passed;
+  const handoff = await headRun(io, target, head);
+  if (handoff === undefined) return passed;
   return {
     kind: "fail",
-    reason: `CI's Check passed, but dev's head is now ${head} and its Check passed too; its own run deploys this commit with it`,
+    reason: `CI's Check passed, but dev's head is now ${head} and its Check passed too; ${handoff}, with this commit`,
   };
 }
 
