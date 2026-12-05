@@ -178,6 +178,12 @@ export class ConnectionStore {
     this.start();
   }
 
+  /** Takes settings for the link it already runs on (this computer's host id once learned): no new dial (#3381). */
+  relabel(settings: ConnectionSettings): void {
+    this.#settings = lockRelay(settings);
+    this.#save(this.#settings);
+  }
+
   /** Shows the connecting state while the desktop app restarts its local host before the first attempt. */
   restoring(): void {
     this.stop();

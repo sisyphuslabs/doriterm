@@ -81,6 +81,10 @@ class FakeConnection implements MemberConnection {
     this.settings = settings;
   }
 
+  relabel(settings: ConnectionSettings): void {
+    this.settings = settings;
+  }
+
   restoring(): void {
     this.stop();
     this.#state = { phase: "connecting", attempt: 0, stale: null };
@@ -371,6 +375,20 @@ describe("one connection per member", () => {
     const { mesh, made } = running({ ...DEFAULT_SETTINGS, mode: "loopback", loopbackUrl: "ws://127.0.0.1:7766/v1/hc" });
     expect(made).toHaveLength(1);
     expect(mesh.entries()).toHaveLength(1);
+  });
+
+  it("keeps this computer's loopback session when its host id is first recorded (#3381)", () => {
+    const { mesh, made } = running({ ...DEFAULT_SETTINGS, mode: "loopback", loopbackUrl: "ws://127.0.0.1:7766/v1/hc" });
+    const opened = made[0];
+    mesh.edit({ hostId: "this-computer", hostKey: "", directUrl: "" });
+    expect(made).toHaveLength(1);
+    expect(opened?.stopped).toBe(0);
+    expect(mesh.entries().map((entry) => entry.target.hostId)).toEqual(["this-computer"]);
+    expect(mesh.state.phase).toBe("open");
+    // A later settings change that does not concern it leaves it dialled as it is.
+    mesh.edit({});
+    expect(opened?.updates).toBe(0);
+    expect(opened?.stopped).toBe(0);
   });
 
   it("keeps the shown machine when it drops after it was reached, though another member is open (#2464)", () => {
