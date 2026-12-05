@@ -1,0 +1,91 @@
+import {
+  listOf,
+  nullable,
+  objectOf,
+  type Reader,
+  readCount,
+  readString,
+  readTime,
+  when,
+} from "./mesh-status-guards.ts";
+
+/**
+ * The bytes this host passed through a relay, as it counts them on its own: the ciphertext DATA payload of each relay
+ * session, the unit the relay's ACK and CREDIT count. Lengths only; the host never reads what the bytes carry, and the
+ * numbers stay on the host and the clients that read its status.
+ */
+export type MeshRelayUsageRow = {
+  /** The other end's Noise key (base64url), or `unknown` for a session that ended before its handshake named it. */
+  readonly peer: string;
+  /** The paired device's or mesh member's name as this host knows it now; null when it knows none. */
+  readonly name: string | null;
+  /** What the session was for: `hc`, `mesh`, `push`, `mcp`, `roster`, `attached`, `restore`, `pairing`, `handshake`. */
+  readonly kind: string;
+  readonly relay: string;
+  readonly received: number;
+  readonly sent: number;
+};
+
+/** One 15-minute quarter (`at` is its start) or one local day (`day`, YYYY-MM-DD) of every row added up. */
+export type MeshRelayUsageQuarter = { readonly at: string; readonly received: number; readonly sent: number };
+export type MeshRelayUsageDay = { readonly day: string; readonly received: number; readonly sent: number };
+
+export type MeshRelayUsage = {
+  /** When the oldest count it holds began. */
+  readonly since: string;
+  /** The last 24 hours by peer, stream and relay, the biggest first. */
+  readonly recent: readonly MeshRelayUsageRow[];
+  /** The last 24 hours by quarter, oldest first; quarters with nothing are left out. */
+  readonly quarters: readonly MeshRelayUsageQuarter[];
+  /** Up to the last 35 days, oldest first. */
+  readonly days: readonly MeshRelayUsageDay[];
+};
+
+const readDay = when((value): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+
+const readRow = objectOf<MeshRelayUsageRow>({
+  peer: readString,
+  name: nullable(readString),
+  kind: readString,
+  relay: readString,
+  received: readCount,
+  sent: readCount,
+});
+
+/** The usage in its form, or undefined: a broken count is left out of the status rather than refusing it. */
+export const readRelayUsage: Reader<MeshRelayUsage> = objectOf<MeshRelayUsage>({
+  since: readTime,
+  recent: listOf(readRow),
+  quarters: listOf(objectOf<MeshRelayUsageQuarter>({ at: readTime, received: readCount, sent: readCount })),
+  days: listOf(objectOf<MeshRelayUsageDay>({ day: readDay, received: readCount, sent: readCount })),
+});
+
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  hc: "Terminal",
+  mesh: "Mesh sync",
+  push: "Notifications",
+  mcp: "MCP",
+  roster: "Machine list",
+  attached: "Attached machine",
+  restore: "Restore",
+  pairing: "Pairing",
+  handshake: "Handshake",
+  other: "Other",
+};
+
+/** What a row was for, in words; a kind a newer host added reads as itself. */
+export const relayUsageKindWord = (kind: string): string => KIND_WORDS[kind] ?? kind;
+
+/** A byte count as people read it, in 1000s: `512 B`, `1.2 kB`, `34 MB`. */
+export function formatBytes(bytes: number): string {
+  const units = ["B", "kB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  const tenths = Math.round(value * 10) / 10;
+  const shown = unit === 0 || tenths >= 10 ? Math.round(value).toString() : tenths.toFixed(1);
+  return `${shown} ${units[unit]}`;
+}

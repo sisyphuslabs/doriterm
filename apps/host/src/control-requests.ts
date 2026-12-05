@@ -8,6 +8,7 @@ export type ControlRequest =
   | { readonly op: "mcp-status" }
   | { readonly op: "mesh-changed" }
   | { readonly op: "mesh-status" }
+  | { readonly op: "relay-usage" }
   | { readonly op: "skill-changed" }
   | { readonly op: "telemetry-changed" }
   | {
@@ -82,6 +83,7 @@ export function parseRequest(line: string): ControlRequest {
     case "mesh-changed":
     case "mesh-pending":
     case "mesh-status":
+    case "relay-usage":
     case "skill-changed":
     case "telemetry-changed":
       return { op };

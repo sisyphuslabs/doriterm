@@ -1,4 +1,4 @@
-import { base64urlEncode, generateX25519, rawStaticKey, secureLink } from "@doriface/crypto";
+import { base64urlEncode, generateX25519, rawStaticKey, relayOriginOf, secureLink } from "@doriface/crypto";
 import type { MeshRelayUsage } from "@doriface/protocol";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -86,13 +86,13 @@ describe("the bytes this host passes through the relay", () => {
 
     const usage = await usageNow();
     await uplinkDrained();
-    const forwarded = relay.forwarded(SESSION);
+    const forwarded = relay.forwarded.of(SESSION);
     const row = usage.recent.find((entry) => entry.peer === phoneKey);
     expect(row).toEqual({
       peer: phoneKey,
       name: "my phone",
       kind: "hc",
-      relay: new URL(relay.url).origin,
+      relay: relayOriginOf(relay.url),
       received: forwarded.toHost,
       sent: forwarded.fromHost,
     });

@@ -19,6 +19,15 @@ export * from "./notice-text.ts";
 export * from "./space-name.ts";
 export { isMeshName, meshRevokeCommand } from "./mesh-name.ts";
 export { parseMeshStatus, parseSoloJoins } from "./mesh-status-parse.ts";
+export {
+  formatBytes,
+  readRelayUsage,
+  relayUsageKindWord,
+  type MeshRelayUsage,
+  type MeshRelayUsageDay,
+  type MeshRelayUsageQuarter,
+  type MeshRelayUsageRow,
+} from "./relay-usage.ts";
 export { isTerminal } from "./event-guards.ts";
 export {
   hasPromptReader,

@@ -20,6 +20,7 @@ import { assertListenAllowed, formatHost } from "./listen.ts";
 import { HostUplink } from "./relay/host-uplink.ts";
 import { openRelayPasses } from "./relay/relay-passes.ts";
 import { RelaySessionWire } from "./relay/session-wire.ts";
+import { openRelayUsage } from "./relay/relay-usage.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { hostPushOf } from "./push/host-push.ts";
 import { ownerSurfaces } from "./host-surfaces.ts";
@@ -80,10 +81,15 @@ async function serve(
           identity,
           log: options.log,
         });
+  const usage =
+    stateDir === undefined || options.relay === undefined
+      ? undefined
+      : openRelayUsage(stateDir, options.relay.url, options.log);
+  if (usage !== undefined) started("relay usage", () => usage.stop());
   const e2ee =
     stateDir === undefined || identity === undefined
       ? undefined
-      : e2eeDeps(stateDir, identity, options.pairingSlots ?? uplink, options, proofs);
+      : e2eeDeps(stateDir, identity, options.pairingSlots ?? uplink, options, proofs, usage);
   if (e2ee !== undefined) started("mesh sync", () => e2ee.sync.stop());
   if (e2ee !== undefined && stateDir !== undefined)
     started(
@@ -126,7 +132,7 @@ async function serve(
       ? meshOnly
       : () => {
           const status = meshOnly();
-          return status === undefined ? undefined : { ...status, uplink: uplink.status };
+          return status === undefined ? undefined : { ...status, uplink: uplink.status, ...usage?.statusField(e2ee) };
         };
   // Both read herdr's machine list again first, bounded, so a line herdr connected since the last reconcile reads so (#754).
   const refreshMeshLines = (): Promise<void> => e2ee?.refreshMeshLines() ?? Promise.resolve();
@@ -173,11 +179,16 @@ async function serve(
         if (e2ee === undefined) session.close();
         else
           // anonymous() prunes before it serves, which can throw before its promise exists.
-          void Promise.try(() => e2ee.restore.anonymous(session)).catch(() => session.close());
+          void Promise.try(() => e2ee.restore.anonymous(usage?.anonymous(session) ?? session)).catch(() =>
+            session.close(),
+          );
         return;
       }
       gateway
-        .serveE2ee(new RelaySessionWire(session), { kind: "relay", openSlot: session.pairSlot })
+        .serveE2ee(new RelaySessionWire(usage?.metered(session) ?? session), {
+          kind: "relay",
+          openSlot: session.pairSlot,
+        })
         .catch((error: unknown) => {
           options.log(`relay session ${session.sessionId} failed: ${String(error)}`);
           session.close(1011, "internal error");
@@ -217,7 +228,16 @@ async function serve(
   if (lan !== undefined && lanServer !== undefined) {
     e2ee?.lanUrls.push(...lanUrlsFor(lan.hostname, lanServer.port ?? lan.port));
   }
-  const control = openHostControl(options.stateDir, e2ee, meshStatus, refreshMeshLines, push, writers, telemetry);
+  const control = openHostControl(
+    options.stateDir,
+    e2ee,
+    meshStatus,
+    refreshMeshLines,
+    push,
+    writers,
+    telemetry,
+    usage,
+  );
   e2ee?.slots.start();
   writers.startIfInMesh();
   const stopWatch = stateDir === undefined ? undefined : watchRevocations(stateDir, writers.stateChanged, options.log);

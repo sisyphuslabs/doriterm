@@ -2,6 +2,7 @@ import type { MeshStatus } from "@doriface/protocol";
 import { listenControl } from "./control.ts";
 import type { e2eeDeps } from "./host-e2ee.ts";
 import type { HostPush } from "./push/host-push.ts";
+import type { RelayUsage } from "./relay/relay-usage.ts";
 import { pendingToWire } from "./state/pairing.ts";
 import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 
@@ -17,6 +18,7 @@ export function openControl(
   meshJoined?: () => void,
   /** Reloads or forgets host telemetry state on demand over `host.sock`. */
   telemetry?: HostTelemetrySurface,
+  usage?: Pick<RelayUsage, "status">,
 ) {
   return listenControl(stateDir, async (request, closed, confirm) => {
     switch (request.op) {
@@ -46,6 +48,8 @@ export function openControl(
         meshJoined?.();
         return joined;
       }
+      case "relay-usage":
+        return usage?.status(e2ee) ?? null;
       case "mesh-status": {
         const unreadable = e2ee.mesh.unreadable();
         return (await meshStatus?.()) ?? (unreadable === undefined ? null : { unreadable });
@@ -85,6 +89,7 @@ export function openHostControl(
   push: HostPush | undefined,
   writers: { readonly skillChanged?: (() => void) | undefined; readonly startIfInMesh: () => void },
   telemetry?: HostTelemetrySurface,
+  usage?: Pick<RelayUsage, "status">,
 ): ReturnType<typeof openControl> | undefined {
   if (stateDir === undefined || e2ee === undefined) return undefined;
   const status =
@@ -95,7 +100,7 @@ export function openHostControl(
           return meshStatus();
         };
   try {
-    return openControl(stateDir, e2ee, status, push, writers.skillChanged, writers.startIfInMesh, telemetry);
+    return openControl(stateDir, e2ee, status, push, writers.skillChanged, writers.startIfInMesh, telemetry, usage);
   } catch (error) {
     throw new Error(`cannot open the control socket that devices revoke uses: ${String(error)}`, { cause: error });
   }
