@@ -1,17 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { voiceBlocked } from "../settings/voice-support.ts";
-import { desktopDictation, desktopRecognizer } from "./desktop-recognizer.ts";
-import { Dictation, type DictationOptions, type DictationState } from "./dictation.ts";
-import { meshVault } from "../vault/use-mesh-vault.ts";
-import { findRecognizer, type RecognizerClass, type Support, type Unavailable } from "./recognizer.ts";
-import { microphoneCapture } from "./microphone-capture.ts";
-import { sonioxRecognizer } from "./soniox-recognizer.ts";
-import { serverLanguages } from "./server-languages.ts";
-import { recognitionLanguage, recognitionLanguages } from "./voice-settings.ts";
+import type { DictationHandle, DictationState } from "./dictation.ts";
+import type { Unavailable } from "./recognizer.ts";
 import { voiceStore } from "./voice-store.ts";
 
 export interface Voice {
-  readonly dictation: Dictation;
+  readonly dictation: DictationHandle;
   readonly state: DictationState;
   /** Why the mic cannot listen in this browser at all, or null when it can. */
   readonly unavailable: Unavailable | null;
@@ -19,66 +13,135 @@ export interface Voice {
   readonly toggle: () => void;
 }
 
-const language = () => recognitionLanguage(voiceStore.value, navigator.language);
+export type RuntimeLoader = () => Promise<{
+  readonly createDictation: (takeAudio?: () => AudioContext | undefined) => DictationHandle;
+}>;
 
-/**
- * The shell's recognizer, made once per page: it subscribes to the shell's events once, however many surfaces mount and
- * unmount a dictation, so no listener piles up.
- */
-let shellRecognizer: RecognizerClass | null | undefined;
-function desktopShellRecognizer(): RecognizerClass | null {
-  if (shellRecognizer === undefined) {
-    const shell = desktopDictation();
-    shellRecognizer = shell === null ? null : desktopRecognizer(shell);
-  }
-  return shellRecognizer;
+const defaultRuntimeLoader: RuntimeLoader = () => import("./dictation-runtime.ts");
+
+const IDLE: DictationState = { kind: "idle" };
+
+function computeUnavailable(): Unavailable | null {
+  if (voiceStore.value.engine === "soniox" && window.isSecureContext) return null;
+  return voiceBlocked(window);
 }
 
-const soniox = sonioxRecognizer({
-  key: () => meshVault.sonioxKey(),
-  socket: (url, protocols) => new WebSocket(url, [...protocols]),
-  capture: microphoneCapture,
-  languages: () => recognitionLanguages(voiceStore.value, navigator.language),
-});
+function closeAudio(audio: AudioContext | undefined): void {
+  if (audio !== undefined) void audio.close().catch(() => undefined);
+}
 
 /**
- * How dictation runs on this page. The macOS desktop app uses the system recognizer, on this Mac wherever macOS has the
- * language here (#726); a language it has only on Apple's servers is asked about once per language, with Soniox as the
- * other answer. The browser engine's stored choice is neither read nor written there.
+ * Lazy dictation facade: stays free of speech recognizers, AudioWorklet capture and the mesh vault until dictation
+ * actually starts, while priming any Soniox AudioContext synchronously inside the user's tap or key gesture.
  */
-function dictationOptions(): DictationOptions {
-  const blocked = voiceBlocked(window);
-  // Soniox was chosen in Settings, which is the consent: it needs only a secure page, a microphone and the vault's key.
-  if (voiceStore.value.engine === "soniox" && window.isSecureContext) {
-    return {
-      support: { kind: "ok", recognizer: soniox },
-      language,
-      engine: () => "service",
-      remember: () => undefined,
-    };
-  }
-  const recognizer = blocked === null ? desktopShellRecognizer() : null;
-  if (recognizer !== null) {
-    return {
-      support: { kind: "ok", recognizer },
-      language,
-      engine: () => "device",
-      remember: () => undefined,
-      unavailableReason: desktopDictation()?.unavailableReason ?? "device-mac",
-      server: {
-        allowed: (lang) => serverLanguages.has(lang),
-        allow: (lang) => serverLanguages.allow(lang),
-        soniox: () => voiceStore.update({ engine: "soniox" }),
-      },
-    };
-  }
-  const support: Support = blocked === null ? findRecognizer(window) : { kind: "unavailable", why: blocked };
-  return {
-    support,
-    language,
-    engine: () => voiceStore.value.engine,
-    remember: (engine) => voiceStore.update({ engine }),
+export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeLoader): DictationHandle {
+  let real: DictationHandle | null = null;
+  let loading: Promise<DictationHandle> | null = null;
+  let localState: DictationState = IDLE;
+  let turn = 0;
+  let primedAudio: AudioContext | undefined;
+  const listeners = new Set<() => void>();
+
+  const notify = (): void => {
+    for (const listener of listeners) listener();
   };
+
+  const releaseAudio = (): void => {
+    const audio = primedAudio;
+    primedAudio = undefined;
+    closeAudio(audio);
+  };
+
+  const takeAudio = (): AudioContext | undefined => {
+    const audio = primedAudio;
+    primedAudio = undefined;
+    return audio;
+  };
+
+  const setLocal = (next: DictationState): void => {
+    localState = next;
+    notify();
+  };
+
+  const ensureLoaded = (): Promise<DictationHandle> => {
+    if (real !== null) return Promise.resolve(real);
+    loading ??= loadRuntime()
+      .then((module) => {
+        const created = module.createDictation(takeAudio);
+        real = created;
+        created.subscribe(notify);
+        return created;
+      })
+      .catch((cause: unknown) => {
+        loading = null;
+        throw cause;
+      });
+    return loading;
+  };
+
+  const handle: DictationHandle = {
+    get state(): DictationState {
+      return real !== null ? real.state : localState;
+    },
+    subscribe: (listener: () => void): (() => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    start: async (): Promise<void> => {
+      turn += 1;
+      const myTurn = turn;
+      if (real !== null) return real.start();
+      const blocked = computeUnavailable();
+      if (blocked !== null) {
+        setLocal({ kind: "unavailable", why: blocked });
+        return undefined;
+      }
+      let myAudio: AudioContext | undefined;
+      if (voiceStore.value.engine === "soniox" && window.isSecureContext && typeof AudioContext === "function") {
+        releaseAudio();
+        myAudio = new AudioContext();
+        void myAudio.resume();
+        primedAudio = myAudio;
+      }
+      try {
+        const loaded = await ensureLoaded();
+        if (myTurn !== turn) {
+          if (primedAudio === myAudio) primedAudio = undefined;
+          closeAudio(myAudio);
+          return undefined;
+        }
+        localState = IDLE;
+        return await loaded.start();
+      } catch {
+        if (primedAudio === myAudio) primedAudio = undefined;
+        closeAudio(myAudio);
+        if (myTurn === turn && real === null) setLocal({ kind: "error", reason: "service" });
+        return undefined;
+      }
+    },
+    allowService: async (): Promise<void> => real?.allowService(),
+    keepOnDevice: async (): Promise<void> => real?.keepOnDevice(),
+    useServer: (): void => real?.useServer(),
+    chooseSoniox: async (): Promise<void> => real?.chooseSoniox(),
+    stop: (): void => real?.stop(),
+    cancel: (): void => handle.close(),
+    close: (): void => {
+      turn += 1;
+      releaseAudio();
+      if (real !== null) {
+        localState = IDLE;
+        real.close();
+      } else if (localState.kind !== "idle") {
+        setLocal(IDLE);
+      }
+    },
+    edit: (transcript: string): void => real?.edit(transcript),
+    take: (): string | null => (real !== null ? real.take() : null),
+  };
+
+  return handle;
 }
 
 /**
@@ -87,12 +150,11 @@ function dictationOptions(): DictationOptions {
  */
 export function useDictation(): Voice {
   const [voice] = useState(() => {
-    const dictation = new Dictation(dictationOptions);
-    const { support } = dictationOptions();
-    return { dictation, unavailable: support.kind === "unavailable" ? support.why : null };
+    const dictation = createLazyDictation();
+    const toggle = (): void => (dictation.state.kind === "idle" ? void dictation.start() : dictation.close());
+    return { dictation, unavailable: computeUnavailable(), toggle };
   });
   const state = useSyncExternalStore(voice.dictation.subscribe, () => voice.dictation.state);
   useEffect(() => () => voice.dictation.close(), [voice]);
-  const toggle = () => (voice.dictation.state.kind === "idle" ? void voice.dictation.start() : voice.dictation.close());
-  return { ...voice, state, toggle };
+  return { ...voice, state };
 }

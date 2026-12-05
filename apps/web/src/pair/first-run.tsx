@@ -1,74 +1,11 @@
-import { Button, EmptyState } from "@doriface/ui";
-import { Link } from "@tanstack/react-router";
-import { Monitor } from "lucide-react";
-import { useState } from "react";
-import { connectionStore } from "../connection/store.ts";
-import { desktopBridge, type DesktopBridge, type HostStartFailure } from "../desktop/bridge.ts";
-import { startFailure, startThisComputer } from "../desktop/local-host.ts";
-import { HostStartNotice } from "./host-start-notice.tsx";
-import { JoinLanding } from "./join-landing.tsx";
+import { lazy, Suspense } from "react";
+import { desktopBridge } from "../desktop/bridge.ts";
+import { QuietBusy } from "../terminal/quiet-busy.tsx";
 
-/** Pairing reaches the relay, so offline it is shown, disabled, with why; nothing else here needs a network. */
-const PAIR_NEEDS_NETWORK = "Pairing a host needs a network.";
-
-function PairAHost({
-  offline,
-  primary,
-  label = "Pair a host",
-}: {
-  readonly offline: boolean;
-  readonly primary: boolean;
-  readonly label?: string;
-}) {
-  if (offline) {
-    return (
-      <Button size="lg" disabled aria-describedby="pair-offline">
-        {label}
-      </Button>
-    );
-  }
-  return (
-    <Button variant={primary ? "primary" : undefined} size="lg" render={<Link to="/pair" />}>
-      {label}
-    </Button>
-  );
-}
-
-function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; readonly offline: boolean }) {
-  const [starting, setStarting] = useState(false);
-  const [failure, setFailure] = useState<HostStartFailure | null>(null);
-  // The notice stays up while a retry runs, so its Retry button shows the attempt instead of vanishing.
-  const start = (): void => {
-    setStarting(true);
-    startThisComputer(bridge, connectionStore).catch((cause: unknown) => {
-      setStarting(false);
-      setFailure(startFailure(cause));
-    });
-  };
-  return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 px-4 py-10 md:px-6">
-      <EmptyState
-        icon={<Monitor />}
-        title="Use this computer or pair a host"
-        description="Doriterm can run the terminals and agents on this computer, or show the ones on another computer you pair."
-        actions={
-          <>
-            <Button variant="primary" size="lg" loading={starting} onClick={start}>
-              Use this computer
-            </Button>
-            <PairAHost offline={offline} primary={false} />
-          </>
-        }
-      />
-      {offline ? (
-        <p id="pair-offline" className="text-prose text-muted-foreground">
-          {PAIR_NEEDS_NETWORK}
-        </p>
-      ) : null}
-      {failure === null ? null : <HostStartNotice failure={failure} retrying={starting} onRetry={start} />}
-    </main>
-  );
-}
+const LocalFirstRun = lazy(() =>
+  import("./first-run-content.tsx").then((module) => ({ default: module.LocalFirstRun })),
+);
+const JoinLanding = lazy(() => import("./join-landing.tsx").then((module) => ({ default: module.JoinLanding })));
 
 /**
  * No host yet: in the desktop app, start one here (this computer needs no network, so being offline changes nothing);
@@ -76,8 +13,9 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
  */
 export function FirstRun({ offline = false }: { readonly offline?: boolean }) {
   const bridge = desktopBridge();
-  if (bridge !== null) return <LocalFirstRun bridge={bridge} offline={offline} />;
-  // An installed app has nothing special to do here: JoinEntry already serves both a fresh tab and an empty
-  // home-screen partition, and it says why the app is unpaired. Intercepting this route is what disagreed with it.
-  return <JoinLanding />;
+  return (
+    <Suspense fallback={<QuietBusy label="Opening setup" text="Opening setup…" className="h-dvh bg-background" />}>
+      {bridge !== null ? <LocalFirstRun bridge={bridge} offline={offline} /> : <JoinLanding />}
+    </Suspense>
+  );
 }
