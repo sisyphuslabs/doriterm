@@ -21,12 +21,15 @@ export { isMeshName, meshRevokeCommand } from "./mesh-name.ts";
 export { parseMeshStatus, parseSoloJoins } from "./mesh-status-parse.ts";
 export {
   formatBytes,
+  parseRelayUsageDoc,
   readRelayUsage,
+  RELAY_USAGE_DOC,
   relayUsageKindWord,
   type MeshRelayUsage,
   type MeshRelayUsageDay,
   type MeshRelayUsageQuarter,
   type MeshRelayUsageRow,
+  type RelayUsageDoc,
 } from "./relay-usage.ts";
 export { isTerminal } from "./event-guards.ts";
 export {

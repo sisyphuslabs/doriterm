@@ -13,14 +13,16 @@ export interface RelayLink {
 }
 
 /**
- * A relay link that adds each payload's length to a {@link UsageTap}: what it receives as each chunk reaches its reader,
- * what it sends once the link took it. It reads no byte, holds none, and changes nothing that is sent. Only the first
- * reader counts, so a chunk with two readers counts once.
+ * A relay link that adds each payload's length to a {@link UsageTap}: what it receives as each chunk reaches its readers,
+ * what it sends once the link took it. It reads no byte, holds none, and changes nothing that is sent. Its readers share
+ * one subscription on the link while there is any, so a chunk counts once however many read it, and a link with none
+ * left holds its chunks as it would unmetered (a restore request reads its two messages one reader after another).
  */
 export class MeteredLink implements RelayLink {
   readonly #link: RelayLink;
   readonly #tap: UsageTap;
-  #counting = true;
+  readonly #readers = new Set<DataListener>();
+  #release: Unsubscribe | undefined;
 
   constructor(link: RelayLink, tap: UsageTap) {
     this.#link = link;
@@ -28,19 +30,36 @@ export class MeteredLink implements RelayLink {
     link.onClose(() => tap.end());
   }
 
+  /** A link that took the bytes at once counts them at once; one that takes them later counts them when it has. */
   send(bytes: Uint8Array): Promise<void> {
     const length = bytes.byteLength;
-    return Promise.resolve(this.#link.send(bytes)).then(() => this.#tap.sent(length));
+    const taking = this.#link.send(bytes);
+    if (taking === undefined) {
+      this.#tap.sent(length);
+      return Promise.resolve();
+    }
+    return taking.then(() => this.#tap.sent(length));
   }
 
   onData(listener: DataListener): Unsubscribe {
-    if (!this.#counting) return this.#link.onData(listener);
-    this.#counting = false;
-    const tap = this.#tap;
-    return this.#link.onData((bytes) => {
-      tap.received(bytes.byteLength);
-      return listener(bytes);
-    });
+    this.#readers.add(listener);
+    this.#release ??= this.#link.onData((bytes) => this.#deliver(bytes));
+    return () => {
+      if (!this.#readers.delete(listener) || this.#readers.size > 0) return;
+      this.#release?.();
+      this.#release = undefined;
+    };
+  }
+
+  #deliver(bytes: Uint8Array): void | Promise<void> {
+    this.#tap.received(bytes.byteLength);
+    const waits: Promise<void>[] = [];
+    for (const reader of Array.from(this.#readers)) {
+      const wait = reader(bytes);
+      if (wait !== undefined) waits.push(wait);
+    }
+    if (waits.length === 0) return undefined;
+    return Promise.all(waits).then(() => undefined);
   }
 
   onClose(listener: CloseListener): Unsubscribe {

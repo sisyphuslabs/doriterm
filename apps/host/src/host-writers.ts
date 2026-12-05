@@ -9,6 +9,7 @@ import { HC_STOP_GRACE_MS, type HcTarget } from "./mesh/hc-machines.ts";
 import { type MeshOfferService, serveMeshOffers } from "./mesh/offer-doc.ts";
 import { publishMeshStatusOnCore, type MeshStatusPublisher } from "./mesh/status-publisher.ts";
 import { pairingArtifact } from "./pair-link.ts";
+import { type RelayUsage, relayUsageDoc } from "./relay/relay-usage.ts";
 import { skillHooks } from "./skill/skill-host.ts";
 
 type E2ee = ReturnType<typeof e2eeDeps>;
@@ -19,6 +20,8 @@ export interface WriterParts {
   readonly e2ee: E2ee | undefined;
   readonly meshStatus: (() => MeshStatus | undefined) | undefined;
   readonly refreshMeshLines: () => Promise<void>;
+  /** What this host passed through its relay, written beside its mesh status, in a mesh or not; none without an uplink. */
+  readonly usage?: RelayUsage | undefined;
   readonly started: (name: string, stop: () => unknown, kill?: () => readonly string[]) => void;
 }
 
@@ -52,7 +55,7 @@ const pids = (killed: readonly number[] | undefined): string[] => (killed ?? [])
  * core when none runs and a host that no one uses must not start one (#306), so they start only once the core is up:
  * with the first pipe a client opens, or with the mesh, whose reconciler keeps this core's machine list.
  */
-export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines, started }: WriterParts) {
+export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines, usage, started }: WriterParts) {
   let info: HostInfoPublisher | undefined;
   let git: GitFactsPublisher | undefined;
   let meshDoc: MeshStatusPublisher | undefined;
@@ -113,6 +116,7 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
             undefined,
             refreshMeshLines,
             e2ee.soloJoins,
+            () => relayUsageDoc(e2ee.identity.hostId, usage, e2ee),
           );
     if (e2ee === undefined) return;
     const pending = e2ee.hostMesh.pending;

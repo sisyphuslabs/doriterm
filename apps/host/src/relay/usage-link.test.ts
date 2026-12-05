@@ -39,11 +39,11 @@ function fakeLink(send: "async" | "sync" = "async") {
       return () => closes.delete(listener);
     },
     close: () => {
-      for (const close of [...closes]) close(undefined);
+      for (const close of Array.from(closes)) close(undefined);
     },
   };
   const deliver = (length: number): void => {
-    for (const reader of [...readers]) void reader(new Uint8Array(length));
+    for (const reader of Array.from(readers)) void reader(new Uint8Array(length));
   };
   return { link, pending, deliver, readers };
 }

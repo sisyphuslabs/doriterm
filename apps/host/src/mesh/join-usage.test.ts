@@ -16,7 +16,7 @@ test("a join's relay socket to the inviter is counted as mesh traffic with the i
   });
   const inviter = side("inviter");
   const joiner = side("joiner");
-  const relayUrl = `http://127.0.0.1:${relay.port}`;
+  const relayUrl = `ws://127.0.0.1:${relay.port}`;
   const metered: { readonly peer: UsagePeer | undefined; readonly relayUrl: string | undefined }[] = [];
   try {
     const link = buildPairingUrl({
