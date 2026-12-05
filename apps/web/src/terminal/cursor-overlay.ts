@@ -116,6 +116,18 @@ export class CursorOverlay {
     this.place();
   });
   #origin: Origin | null = null;
+  // A hidden page runs no blink: Chromium stops a hidden tab's animations itself, and this stops it wherever the page
+  // is only told it is hidden. Coming back starts it on, as a cursor just shown is.
+  readonly #onVisibility = (): void => {
+    const hidden = this.#view.element.ownerDocument.visibilityState === "hidden";
+    for (const animation of this.#layer.getAnimations()) {
+      if (hidden) animation.pause();
+      else {
+        animation.currentTime = 0;
+        animation.play();
+      }
+    }
+  };
   #stopGpu: (() => void) | null = null;
   #kind: CursorKind | null = null;
   /** What the layer draws now: where it is and in which shape, and the cell it is on (whose change restarts it). */
@@ -179,6 +191,7 @@ export class CursorOverlay {
     if (this.#layer.parentElement !== element) {
       element.appendChild(this.#layer);
       this.#layer.animate([{ opacity: 1 }, { opacity: 0 }], BLINK);
+      this.#onVisibility();
     }
     if (moved) this.#restart();
   }
@@ -214,12 +227,14 @@ export class CursorOverlay {
       this.#stopGpu = this.#view.onGpuDrawn(() => this.place());
       this.#resized.observe(element);
       this.#resized.observe(this.#grid);
+      element.ownerDocument.addEventListener("visibilitychange", this.#onVisibility);
       return;
     }
     this.#drawn.disconnect();
     this.#stopGpu?.();
     this.#stopGpu = null;
     this.#resized.disconnect();
+    element.ownerDocument.removeEventListener("visibilitychange", this.#onVisibility);
     this.#origin = null;
   }
 }

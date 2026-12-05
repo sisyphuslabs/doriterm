@@ -109,8 +109,8 @@ for (const renderer of ["dom", "webgl"] as const) {
   });
 }
 
-test("a hidden page asks its host nothing while it is hidden", async ({ page }) => {
-  const { cdp } = await quietTerminal(page);
+test("a hidden page asks its host nothing and blinks no cursor while it is hidden", async ({ page }) => {
+  const { terminal, cdp } = await quietTerminal(page);
   await cdp.send("Network.enable");
   // Every call the page makes (a JSON-RPC request, after the frame's binary header); a stream's credit for output
   // already drawn is an answer, not a call, and may still be on its way as the page hides.
@@ -129,4 +129,15 @@ test("a hidden page asks its host nothing while it is hidden", async ({ page }) 
   // Longer than every periodic read the page makes while it is shown (git facts every 5 s).
   await page.waitForTimeout(2 * WINDOW_MS);
   expect(asked).toEqual([]);
+  const blink = (): Promise<string[]> =>
+    terminal.evaluate((element) =>
+      (element.querySelector(".term-cursor-blink")?.getAnimations() ?? []).map((animation) => animation.playState),
+    );
+  expect(await blink(), "the blink waits for the page to show").toEqual(["paused"]);
+  await page.evaluate(() => {
+    Object.defineProperty(Document.prototype, "visibilityState", { get: () => "visible", configurable: true });
+    Object.defineProperty(Document.prototype, "hidden", { get: () => false, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await blink(), "and runs again once it shows").toEqual(["running"]);
 });
