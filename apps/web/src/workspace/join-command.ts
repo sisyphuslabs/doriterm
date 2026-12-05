@@ -45,7 +45,7 @@ export type JoinOffer =
 
 interface OfferCalls {
   get(): Promise<{ value: unknown; version: number }>;
-  set(value: { request: string; client?: true }, version: number): Promise<unknown>;
+  set(value: { request: string; client?: true; own?: true }, version: number): Promise<unknown>;
 }
 
 const callsOf = (connection: HcConnection): OfferCalls => ({
