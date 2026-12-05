@@ -17,6 +17,7 @@ import {
   type CreateSocket,
   lookupPairSlot,
   pairSlotOf,
+  systemWakeClock,
   type WebSocketLink,
 } from "@doriface/relay-client";
 import { HeldLink } from "./pipe.ts";
@@ -67,7 +68,12 @@ export async function dial(target: ConnectTarget, options: DialOptions): Promise
   const host = await resolveHost(target, options);
   const relayUrl = options.relayUrl ?? host.relayUrl;
   try {
-    const link = await connectRelayClient({ relayUrl, hostId: host.hostId, ...socketOf(options) });
+    const link = await connectRelayClient({
+      relayUrl,
+      hostId: host.hostId,
+      ...socketOf(options),
+      wakeClock: systemWakeClock,
+    });
     try {
       const held = new HeldLink(link);
       const session = initiator(host, options.device);

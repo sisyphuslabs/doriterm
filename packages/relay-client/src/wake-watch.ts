@@ -51,7 +51,10 @@ export function watchWake(
   let cancelProbe: (() => void) | undefined;
   let answered = false;
   const heard = (event: MessageEvent<unknown>): void => {
-    if (event.data === PONG) answered = true;
+    if (event.data !== PONG) return;
+    answered = true;
+    cancelProbe?.();
+    cancelProbe = undefined;
   };
   const stop = (): void => {
     stopTicks();
@@ -68,6 +71,7 @@ export function watchWake(
     if (cancelProbe !== undefined || ws.readyState !== OPEN) return;
     answered = false;
     ws.send(PING);
+    if (answered) return;
     cancelProbe = clock.after(WAKE_PROBE_MS, () => {
       cancelProbe = undefined;
       if (!answered) lost(`no answer from the relay within ${WAKE_PROBE_MS / 1000} s of waking`);

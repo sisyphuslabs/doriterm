@@ -37,7 +37,11 @@ async function dial(front: MeshRelay, target: MeshHost): Promise<WebSocketLink> 
   return connectRelayClient({ relayUrl: front.url, hostId: target.hostId, createSocket: socketFrom(testIp()) });
 }
 
+/** The wall-clock shim (support/clock-shift.c) is an LD_PRELOAD library, which only Linux's loader honours. */
+const SHIMMABLE = process.platform === "linux";
+
 setUpOnce(async () => {
+  if (!SHIMMABLE) return;
   const front = await startMeshRelay();
   relay = front;
   const path = makeTap(Number(new URL(front.url).port), testIp());
@@ -80,17 +84,20 @@ afterAll(async () => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-test("a host that wakes from a suspend is on the relay again within 10 s (#3485)", () => {
+test.skipIf(!SHIMMABLE)("a host that wakes from a suspend is on the relay again within 10 s (#3485)", () => {
   expect(backMs).toBeLessThan(RECONNECT_MS);
   expect(host?.logs.filter((line) => WAKE_DROP.test(line))).toHaveLength(1);
 });
 
-test("a phone's session open across the suspend resumes on the host's new uplink, with no new session (#3485)", async () => {
-  if (relay === undefined || host === undefined || phoneSession === undefined) throw new Error("setup failed");
-  const { secure, connection } = phoneSession;
-  const resumed = host.nextLog(/session resumed on a new link/, "the resume", RECONNECT_MS);
-  await secure.resume(await dial(relay, host));
-  await resumed;
-  await connection.call("machine.list");
-  expect(host.logs.filter((line) => line.includes("session resumed on a new link"))).toHaveLength(1);
-});
+test.skipIf(!SHIMMABLE)(
+  "a phone's session open across the suspend resumes on the host's new uplink, with no new session (#3485)",
+  async () => {
+    if (relay === undefined || host === undefined || phoneSession === undefined) throw new Error("setup failed");
+    const { secure, connection } = phoneSession;
+    const resumed = host.nextLog(/session resumed on a new link/, "the resume", RECONNECT_MS);
+    await secure.resume(await dial(relay, host));
+    await resumed;
+    await connection.call("machine.list");
+    expect(host.logs.filter((line) => line.includes("session resumed on a new link"))).toHaveLength(1);
+  },
+);
