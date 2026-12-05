@@ -125,7 +125,12 @@ export function useGridHold(
         const { style } = element;
         const from = PINNED.map((property) => style[property]);
         const overflow = clip.style.overflow;
-        Object.assign(style, { minWidth: `${width}px`, maxWidth: `${width}px`, minHeight: `${height}px`, maxHeight: `${height}px` });
+        Object.assign(style, {
+          minWidth: `${width}px`,
+          maxWidth: `${width}px`,
+          minHeight: `${height}px`,
+          maxHeight: `${height}px`,
+        });
         clip.style.overflow = "hidden";
         restore = () => {
           for (const [index, property] of PINNED.entries()) style[property] = from[index] ?? "";
