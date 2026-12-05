@@ -1,5 +1,5 @@
 import { base64urlEncode, generateX25519, rawStaticKey, relayOriginOf, secureLink } from "@doriface/crypto";
-import type { MeshRelayUsage } from "@doriface/protocol";
+import { type MeshRelayUsage, parseRelayUsageDoc, RELAY_USAGE_DOC } from "@doriface/protocol";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,15 +7,12 @@ import { join } from "node:path";
 import { generateToken } from "../auth.ts";
 import { pairCommand } from "../commands/pair.ts";
 import { relayCommand } from "../commands/relay.ts";
-import { requestControl } from "../control.ts";
 import { type Host, startHost } from "../host.ts";
-import { meshStatus } from "../mesh/status.ts";
 import { DeviceStore } from "../state/devices.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
 import { ByteReader } from "../testing/byte-reader.ts";
 import { FakeRelay } from "../testing/fake-relay.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "../testing/hc-session.ts";
-import { meshFixture } from "../testing/mesh-fixture.ts";
 
 const SESSION = 41;
 const PROOF_BYTES = 64 * 1024;
@@ -31,7 +28,6 @@ beforeEach(async () => {
   new DeviceStore(stateDir).add(phone.publicKey, "my phone");
   relay = new FakeRelay();
   session = createHcSession("relay-usage");
-  const now = new Date();
   host = await startHost({
     listen: { hostname: "127.0.0.1", port: 0 },
     token: generateToken(),
@@ -40,7 +36,6 @@ beforeEach(async () => {
     env: session.env,
     stateDir,
     relay: { url: relay.url },
-    meshStatus: () => meshStatus(meshFixture(now).sources, now),
     log: () => {},
   });
   await relay.answers.next();
@@ -101,8 +96,24 @@ describe("the bytes this host passes through the relay", () => {
     link.close();
   });
 
-  test("reach the status document as its one new field", async () => {
-    const status = await requestControl(stateDir, { op: "mesh-status" });
-    expect(status).toMatchObject({ relayUsage: { recent: [], quarters: [], days: [] } });
+  test("reach a host in no mesh through its own document on the core, as the app reads it", async () => {
+    const identity = loadHostIdentity(stateDir);
+    const link = await secureLink(relay.open(SESSION + 1), {
+      role: "initiator",
+      hostId: identity.hostId,
+      staticKey: rawStaticKey(phone),
+      remoteStatic: identity.noise.publicKey,
+    });
+    const bytes = new ByteReader();
+    link.onData((chunk) => bytes.push(chunk));
+    link.send(HELLO);
+    await bytes.line();
+    await host.meshStatusSettled();
+    link.send(rpcFrame(1, "doc.get", { name: RELAY_USAGE_DOC }));
+    const reply = JSON.parse(new TextDecoder().decode((await bytes.frame()).subarray(9)));
+    const doc = parseRelayUsageDoc(reply.result.value);
+    expect(doc?.self).toBe(identity.hostId);
+    expect(doc?.usage?.recent.find((entry) => entry.peer === phoneKey)).toMatchObject({ name: "my phone", kind: "hc" });
+    link.close();
   });
 });
