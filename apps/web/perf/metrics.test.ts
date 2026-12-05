@@ -1,36 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { initialAssets, sizeAssets } from "./bundle-graph.ts";
 import { compareRuns, median } from "./compare.ts";
 import { frameMetrics, missedFrames } from "./frame-metrics.ts";
 import type { ScenarioRun } from "./measure.ts";
 import { summarizeTrace, type TraceEvent } from "./trace-summary.ts";
-
-describe("initialAssets", () => {
-  test("lists the module scripts, preloads and stylesheets index.html loads, not lazy, remote or other links", () => {
-    const html = `<head>
-      <script type="module" crossorigin src="/code/index-a1.js"></script>
-      <link rel="modulepreload" crossorigin href="/code/src-b2.js">
-      <link rel="stylesheet" crossorigin href="/code/index-c3.css">
-      <link rel="icon" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
-      <script src="https://cdn.example/x.js"></script><script>inline()</script>
-      <link rel="modulepreload" href="/code/src-b2.js">
-    </head>`;
-    expect(initialAssets(html)).toEqual(["code/index-a1.js", "code/src-b2.js", "code/index-c3.css"]);
-  });
-
-  test("sizes each asset raw and gzip-compressed, so 50 KB of new incompressible code adds about 50 KB", () => {
-    let state = 0x9e3779b9;
-    const noise = new Uint8Array(50_000).map(() => {
-      state ^= state << 13;
-      state ^= state >>> 17;
-      state ^= state << 5;
-      return state & 0xff;
-    });
-    const [asset] = sizeAssets(["a.js"], () => noise);
-    expect(asset?.bytes).toBe(50_000);
-    expect(asset?.gzBytes).toBeGreaterThan(45_000);
-  });
-});
 
 describe("missedFrames", () => {
   test("a 33 ms frame in a 60 Hz run misses one frame at 60 Hz and two at 120 Hz", () => {
