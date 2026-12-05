@@ -134,13 +134,17 @@ export function play(picture: Picture, { keyframes, timing, under = false, shade
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });
   motion.currentTime = at;
   // A page whose frames are not drawn (a background tab, a starved renderer) may hold the motion's end back; the picture
-  // goes when the motion's own time is up either way. Whichever comes first clears the other: a pending timer holds the
-  // picture, a whole copy of the region, after the motion has already removed it (B12).
-  const timer = setTimeout(() => remove(), timing.duration - at + 100);
+  // goes when the motion's own time is up either way. Whichever comes first ends the other, once: a pending timer, or a
+  // motion still running on the document's timeline, would hold the picture, a whole copy of the region (B12).
+  let removed = false;
   const remove = (): void => {
+    if (removed) return;
+    removed = true;
     clearTimeout(timer);
+    motion.cancel();
     ghost.remove();
   };
+  const timer = setTimeout(remove, Math.max(0, timing.duration - at + 100));
   motion.finished.then(remove, remove);
 }
 

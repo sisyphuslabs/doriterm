@@ -190,12 +190,15 @@ function Root() {
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);
   // What the slot kept is for a move between the sheet and the dialog, which mounts the slot again in the same commit.
-  // Once Settings closes nothing reads it, and holding it would keep the closed Settings' whole tree alive (B12).
+  // Once Settings closes nothing reads it, and holding it would keep the closed Settings' whole tree alive (B12). The
+  // frame leaves the closed slot too: it would otherwise hold the closed dialog's or sheet's shell as its parent until
+  // the next open moves it.
   useLayoutEffect(() => {
     if (settings) return;
     scroll.current = null;
     refocus.current = null;
-  }, [settings]);
+    frame.remove();
+  }, [frame, settings]);
   useEffect(() => {
     if (path !== "/") return;
     // Back at the workspace while a reconnect waits out its back-off: try now, not up to 10 s on (#403).
