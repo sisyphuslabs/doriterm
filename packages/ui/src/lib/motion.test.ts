@@ -72,15 +72,16 @@ const bezierOf = (css: string): Bezier => {
 /**
  * The motion as a display draws it: where it stands on each frame at `hz`, and the px it moves between frames. The launch
  * ratio is the first frame's step over the second's: above 1.3 the first frame jumps ahead of the motion and reads as a
- * pop. The dead tail is the share of the duration at the end that moves under half a pixel a frame: past a third the
- * motion has visibly stopped while it still holds the screen.
+ * pop. The dead tail is the share of the duration at the end that moves slower than 30 px/s (half a pixel a 60 Hz frame,
+ * a quarter of a pixel a 120 Hz one): past a third the motion has visibly stopped while it still holds the screen. The
+ * speed, not a per-frame step, is what the eye reads, so the same motion has the same dead tail at either rate.
  */
 function spacing(ease: EaseToken, ms: number, px: number, hz: number) {
   const frames = Math.round((ms / 1000) * hz);
   const curve = bezierOf(EASE[ease]);
   const at = Array.from({ length: frames + 1 }, (_, f) => bezierAt(curve, Math.min(1, (f * 1000) / hz / ms)) * px);
   const steps = at.slice(1).map((value, f) => value - (at[f] ?? 0));
-  const dead = steps.length - 1 - steps.findLastIndex((step) => Math.abs(step) >= 0.5);
+  const dead = steps.length - 1 - steps.findLastIndex((step) => Math.abs(step) >= 30 / hz);
   return {
     launchRatio: (steps[0] ?? 0) / (steps[1] ?? 1),
     deadTail: dead / frames,
@@ -97,10 +98,12 @@ for (const { ease, ms, px, what } of TRAVEL) {
   // TODO(U1, #3459): --ease-enter launches at 3.1-3.3, so its uses fail B16 until motion tokens v2 replaces the curve.
   const known = ease === "enter" ? test.failing : test;
   known(`--ease-${ease} over ${px} px in ${ms} ms (${what}) moves without a pop at 60 and 120 Hz (B16)`, () => {
+    // B16 is defined at 60 Hz. A 120 Hz display holds the same limits: every other curve meets them there with room
+    // (launch 0.96 at most, dead tail 0.11 at most), and today's --ease-enter misses them there too (launch 2.1-2.2).
     for (const hz of [60, 120]) {
       const drawn = spacing(ease, ms, px, hz);
       if (px < 24) expect(drawn.largestStep).toBeLessThanOrEqual(4);
-      else if (hz === 60) {
+      else {
         expect(drawn.launchRatio).toBeLessThanOrEqual(1.3);
         expect(drawn.deadTail).toBeLessThanOrEqual(1 / 3);
       }
