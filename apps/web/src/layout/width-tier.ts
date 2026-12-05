@@ -50,7 +50,7 @@ let watching = false;
 const listeners = new Set<() => void>();
 
 function changed(): void {
-  if (windowResize().moving) return;
+  if (windowResize().shapeHeld) return;
   shape = null;
   for (const listener of listeners) listener();
 }
@@ -74,7 +74,7 @@ function shapeNow(): WindowShape {
 function watch(): void {
   watching = true;
   const resize = windowResize();
-  resize.subscribe(changed);
+  resize.onShape(changed);
   resize.onImmediate(changed);
   matchMedia(COARSE).addEventListener("change", changed);
 }

@@ -11,6 +11,7 @@ export interface WindowResizeDeps {
   /** Whether the page is out of view: a resize then is no gesture anyone watches. */
   readonly hidden: () => boolean;
   readonly after: (ms: number, run: () => void) => void;
+  readonly frame: (run: () => void) => void;
 }
 
 /**
@@ -19,13 +20,20 @@ export interface WindowResizeDeps {
  * latest does nothing, so a quick crossing of several widths settles at the last one only. A change of height alone (a
  * soft keyboard, a browser bar) is no gesture, nor is a resize while the page is out of view (a rotation or a toolbar
  * that moved while the app was away, #2987): those are passed on at once.
+ *
+ * The settle comes in two steps. The window's shape (the width tier, which shell is drawn) settles first; the grids
+ * held while the window moved settle two frames later, once the shell the new tier brings has been laid out, so each
+ * terminal fits its final box once. Released with the shape, a grid fitted the box of the shell still on its way out
+ * and sent the host that size, then the final one (49 columns, then 69, on an iPad going to 2/3).
  */
 export class WindowResize {
   readonly #deps: WindowResizeDeps;
   #width: number;
   #generation = 0;
+  #shapeHeld = false;
   #moving = false;
   readonly #listeners = new Set<() => void>();
+  readonly #shapes = new Set<() => void>();
   readonly #immediate = new Set<() => void>();
 
   constructor(deps: WindowResizeDeps) {
@@ -43,21 +51,33 @@ export class WindowResize {
     }
     this.#width = width;
     this.#generation += 1;
+    this.#shapeHeld = true;
     this.#moving = true;
     const generation = this.#generation;
     this.#deps.after(WINDOW_SETTLE_MS, () => this.#settle(generation));
     for (const listener of this.#listeners) listener();
   }
 
-  /** Whether a width change is going on: the window's shape and every terminal's grid wait for it to settle. */
+  /** Whether the window's shape waits for a width change to settle. */
+  get shapeHeld(): boolean {
+    return this.#shapeHeld;
+  }
+
+  /** Whether the terminals' grids wait: from the first step until the settled shape has been laid out. */
   get moving(): boolean {
     return this.#moving;
   }
 
-  /** Each step of a gesture, and its settle (`moving` false again). */
+  /** Each step of a gesture, and the grids' settle (`moving` false again). */
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
+  }
+
+  /** The window's shape settling (`shapeHeld` false again). */
+  onShape(listener: () => void): () => void {
+    this.#shapes.add(listener);
+    return () => void this.#shapes.delete(listener);
   }
 
   /** A resize that is no gesture (no width changed, or the page is out of view), passed on as it comes. */
@@ -67,9 +87,17 @@ export class WindowResize {
   }
 
   #settle(generation: number): void {
-    if (generation !== this.#generation) return;
-    this.#moving = false;
-    for (const listener of this.#listeners) listener();
+    const current = (): boolean => generation === this.#generation;
+    if (!current()) return;
+    this.#shapeHeld = false;
+    for (const listener of this.#shapes) listener();
+    this.#deps.frame(() =>
+      this.#deps.frame(() => {
+        if (!current()) return;
+        this.#moving = false;
+        for (const listener of this.#listeners) listener();
+      }),
+    );
   }
 }
 
@@ -82,6 +110,7 @@ export function windowResize(): WindowResize {
     width: () => window.innerWidth,
     hidden: () => document.visibilityState === "hidden",
     after: (ms, run) => void setTimeout(run, ms),
+    frame: (run) => void requestAnimationFrame(run),
   });
   window.addEventListener("resize", () => made.resized());
   shared = made;

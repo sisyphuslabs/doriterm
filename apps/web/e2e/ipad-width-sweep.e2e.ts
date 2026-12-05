@@ -1,11 +1,10 @@
 // An iPad's window resized live across the width tiers, as Split View, Slide Over and Stage Manager resize it (#3459 P1,
 // design 3.9): the screen keeps its size and only the window moves, a step at a time with no event at the end. The
-// shell and the terminal's grid keep their shape while the window moves; once it has been still for WINDOW_SETTLE_MS the
-// tier settles once and the grid reaches the host in one RESIZE frame. A gesture overtaken by the next settles nothing.
+// shell and the terminal's grid keep their shape while the window moves; once it has been still for a moment the tier
+// settles once and the grid reaches the host in one RESIZE frame. A gesture overtaken by the next settles nothing.
 // The page's clock is paused through each drag, so "still" is a step of the test, not a race with a loaded machine.
 import type { Page } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
-import { WINDOW_SETTLE_MS } from "../src/layout/window-resize.ts";
 import { startIdleShell } from "./agents.ts";
 import { sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
@@ -68,9 +67,11 @@ async function drag(page: Page, widths: readonly number[]): Promise<void> {
   }
 }
 
-/** Lets go: the clock runs past the settle, then on, so the grid's settle frames and the host's answer come in. */
+/**
+ * Lets go: the clock runs again in real time, so the settle and the frames after it are the page's own (a clock run
+ * forward fires those frames with no layout between them, and hid a second resize sent from a box not laid out yet).
+ */
 async function letGo(page: Page): Promise<void> {
-  await page.clock.runFor(WINDOW_SETTLE_MS + 100);
   await page.clock.resume();
 }
 
