@@ -79,7 +79,7 @@ Counts are capped at 1000 and durations at their schema maximum. Every text valu
   once.
 - **Delete my telemetry data** (`doriface-host telemetry forget`): calls `POST https://t.omo.dev/v1/forget` with the
   install hash, deletes the local queue and install id, and tells the bundled host to do the same. The collector
-  schedules deletion of every record under that hash and answers with its deadline (30 days).
+  schedules deletion of every record under that hash and answers with its deadline (`deadline_days`).
 - Environment: `DORITERM_DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1` or `OTEL_SDK_DISABLED=true` turn analytics off and lock
   the switch. CI and test runs never send (`isCiOrTestEnv`).
 
@@ -127,9 +127,18 @@ install id is written.
 | Functional Software, Inc. (Sentry)                 | crash and error reports                                        | United States                 |
 | Apple Inc. (APNs), Google LLC (Firebase Messaging) | delivery of the push notices you turn on                       | United States                 |
 
-Retention: analytics records up to 13 months, crash reports up to 90 days, relay sketches until their month's salt is
-destroyed, pool pseudonyms until day 7 of the following month, download counts as Analytics Engine keeps them (up to
-3 months).
+Retention, with where each value comes from:
+
+| Data                     | Kept                                          | Source                                                                     |
+| ------------------------ | --------------------------------------------- | -------------------------------------------------------------------------- |
+| Product analytics events | up to 7 years, or until `/v1/forget`          | PostHog org plan entitlement `product_analytics_data_retention` (US cloud) |
+| Crash reports            | 90 days                                       | Sentry org, Team plan, `retentionDays` 90 (US region)                      |
+| Relay sketches           | until the month's salt is destroyed           | `docs/transport.md`, Relay passes                                          |
+| Mesh pool pseudonyms     | until day 7 of the following month            | `docs/transport.md`, Relay passes                                          |
+| Counted downloads        | 3 months                                      | Cloudflare Analytics Engine documented retention (fixed)                   |
+| Daily download totals    | no end date (no country, no per-download row) | `downloads_daily` in `apps/get/migrations`, never pruned by `rollup.ts`    |
+
+Privacy contact: hello@sisyphuslabs.ai, or a GitHub issue titled `privacy request`.
 
 ## Legal bases and rights
 

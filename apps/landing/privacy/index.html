@@ -237,13 +237,16 @@
           </p>
           <h2 id="retention">How long we keep it</h2>
           <ul>
-            <li>Usage analytics: up to 13 months, or until you delete it.</li>
-            <li>Crash reports: up to 90 days.</li>
+            <li>Usage analytics: up to 7 years, the data retention of our PostHog plan, or until you delete it.</li>
+            <li>Crash reports: 90 days, the retention of our Sentry plan.</li>
             <li>
               Relay counts: until the month's salt is destroyed; mesh pool pseudonyms until day 7 of the following
               month.
             </li>
-            <li>Download counts: up to 3 months.</li>
+            <li>
+              Download counts: each counted download for 3 months (Cloudflare Analytics Engine's fixed retention); daily
+              totals per version and platform, with no country and no per-download row, with no end date.
+            </li>
             <li>Push notices: not stored; forwarded and dropped.</li>
           </ul>
           <h2 id="legal-bases">Why we may process it</h2>
@@ -257,8 +260,7 @@
             Depending on where you live, you can ask to see, correct, delete or export your data, to restrict or object
             to its processing, and to withdraw consent; you can also complain to your data protection authority. Since
             we hold no name or email for you, the install id is how we find your analytics: use
-            <strong>Delete my telemetry data</strong> in the app, or tell us the request and we will explain how to find
-            it.
+            <strong>Delete my telemetry data</strong> in the app, or write to us and we will explain how to find it.
           </p>
           <h2 id="children">Children</h2>
           <p>
@@ -274,7 +276,9 @@
           </p>
           <h2 id="contact">Contact</h2>
           <p>
-            For a privacy request or question, open an issue titled <code>privacy request</code> at
+            For a privacy request or question, write to
+            <a href="mailto:hello@sisyphuslabs.ai">hello@sisyphuslabs.ai</a>, or open an issue titled
+            <code>privacy request</code> at
             <a href="https://github.com/sisyphuslabs/doriterm/issues/new">github.com/sisyphuslabs/doriterm</a> with no
             personal details in it; we will reply and continue privately. For a security problem, follow
             <a href="https://github.com/sisyphuslabs/doriterm/security/policy">the security policy</a>.
