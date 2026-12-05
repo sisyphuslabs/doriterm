@@ -195,8 +195,7 @@ export async function pasteBlock(page: Page, terminal: Locator): Promise<TypedKe
         } else if (performance.now() > deadline) {
           window.removeEventListener("click", onClick, true);
           reject(new Error(`the terminal never printed ${end}`));
-        }
-        else requestAnimationFrame(look);
+        } else requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
     });
