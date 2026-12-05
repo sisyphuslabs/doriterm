@@ -1,12 +1,14 @@
 import type { Locator, Page } from "@playwright/test";
-import { BLINK_PHASE_MS } from "../src/terminal/cursor-blink.ts";
+import { BLINK_ANIMATION, BLINK_PHASE_MS } from "../src/terminal/cursor-overlay.ts";
+import { atRest } from "./at-rest.ts";
 import { pickFile } from "./file-input.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { drawWithWebgl } from "./preedit-ink.ts";
 
 test.use({ serviceWorkers: "block" });
 
 // An idle terminal must cost its renderer nothing per frame (#3459 S4): the focused cursor blinks as one layer of its
-// own (.term-cursor-blink) faded in and out by an opacity animation the compositor runs, while the grid draws the cell
+// own (.term-cursor-blink) faded in and out by an opacity Web Animation the compositor runs, while the grid draws the cell
 // under it as it is. It must look exactly as wterm's keyframes drew it, per shape: a block (cursor-blink) in the cursor
 // colour with the app background as its text, then the cell; a bar or underline (cursor-line-blink) its line, then
 // none, its text untouched; a configured block_hollow (doriface-hollow-blink, render-css.ts) its outline, then a
@@ -38,8 +40,9 @@ const TRANSPARENT = "rgba(0, 0, 0, 0)";
 /** A bar or underline's off phase: cursor-line-blink's none, as Chromium computed it, matched to the line's inset. */
 const NO_LINE = "rgba(0, 0, 0, 0) 0px 0px 0px 0px inset";
 
-/** The terminal's blink as drawn now; fails if no blinking layer is drawn. */
-function readBlink(terminal: Locator): Promise<Blink> {
+/** The terminal's blink as drawn once the page is at rest (no other motion running); fails if no layer is drawn. */
+async function readBlink(terminal: Locator): Promise<Blink> {
+  await atRest(terminal.page());
   return terminal.evaluate((element) => {
     // oxlint-disable-next-line unicorn/consistent-function-scoping -- the page sees only this function's own body
     const draw = (node: Element): Drawing => {
@@ -74,7 +77,7 @@ function readBlink(terminal: Locator): Promise<Blink> {
       cell: probe("var(--term-cell-bg, transparent)", "var(--term-cell-fg, inherit)"),
       block: probe("var(--term-app-cursor, var(--term-cursor))", "var(--term-app-bg, var(--term-bg))"),
       animations: running.map((animation) => ({
-        name: animation instanceof CSSAnimation ? animation.animationName : "",
+        name: animation instanceof CSSAnimation ? animation.animationName : animation.id,
         properties:
           animation.effect instanceof KeyframeEffect
             ? [
@@ -97,11 +100,12 @@ function readBlink(terminal: Locator): Promise<Blink> {
 /**
  * The off phase is the grid's cell as it is, in every shape (no block, no bar or underline, no outline), and the only
  * running animation is the layer's, which animates opacity alone: what the compositor runs without the main thread.
+ * A bar's or an underline's text keeps its own colour (cursor-text too) in both phases, so only a block's is the cell's.
  */
-function expectCompositorBlink(blink: Blink): void {
-  expect(blink.animations).toEqual([{ name: "doriface-cursor-blink", properties: ["opacity"] }]);
+function expectCompositorBlink(blink: Blink, text: "cell" | "kept" = "cell"): void {
+  expect(blink.animations).toEqual([{ name: BLINK_ANIMATION, properties: ["opacity"] }]);
   expect(blink.off.background).toBe(blink.cell.background);
-  expect(blink.off.color).toBe(blink.cell.color);
+  if (text === "cell") expect(blink.off.color).toBe(blink.cell.color);
   expect(["none", NO_LINE]).toContain(blink.off.boxShadow);
   expect(blink.off.outlineStyle === "none" || blink.off.outlineColor === TRANSPARENT).toBe(true);
 }
@@ -172,13 +176,14 @@ function markWhen(terminal: Locator, watch: Watch, key: string): Promise<void> {
       const result = new Promise<number>((settle) => {
         const observer = new MutationObserver(() => {
           const now = layer();
-          if (what === "kind" && now?.getAttribute("data-kind") === "line") settle(at());
-          else if (what === "moved" && now !== null && now.getAttribute("style") !== start) settle(at());
-          else if (what === "back") {
-            if (now === null) gone = true;
-            else if (gone) settle(at());
-          } else return;
+          if (what === "back" && now === null) gone = true;
+          const seen =
+            (what === "kind" && now?.getAttribute("data-kind") === "line") ||
+            (what === "moved" && now !== null && now.getAttribute("style") !== start) ||
+            (what === "back" && now !== null && gone);
+          if (!seen) return;
           observer.disconnect();
+          settle(at());
         });
         observer.observe(element, { attributes: true, childList: true, subtree: true });
       });
@@ -262,7 +267,7 @@ test("a blinking bar and underline keep the configured cursor-text colour in bot
     await expect(terminal.locator(".term-cursor-blink")).toHaveAttribute("data-shape", shape);
     // oxlint-disable-next-line no-await-in-loop -- as above
     const blink = await readBlink(terminal);
-    expectCompositorBlink(blink);
+    expectCompositorBlink(blink, "kept");
     expect(blink.off.color, shape).toBe(still.color);
     expect(blink.on.boxShadow, shape).toBe(still.boxShadow);
     expect(blink.off.boxShadow, shape).toBe(NO_LINE);
@@ -332,3 +337,47 @@ test("an unfocused pane and a steady cursor do not blink", async ({ page }) => {
   await expect(second.locator(".term-cursor-blink")).toHaveCount(0);
   await expect(second).not.toHaveAttribute("data-cursor-blinking");
 });
+
+/** The blinking layer's place in its whole run, in ms (it only grows unless the blink starts over). */
+const runMs = (terminal: Locator): Promise<number> =>
+  terminal.evaluate((element) =>
+    Number(element.querySelector(".term-cursor-blink")?.getAnimations()[0]?.currentTime ?? Number.NaN),
+  );
+
+// A DECSCUSR changes only the grid's data-cursor-shape and data-cursor-blink: wterm rebuilds no row for it, and its WebGL
+// frame wrote neither until the text synced (150 ms to 1 s later). With nothing printed (echo off, so the shell's read
+// takes Enter without moving the cursor), the blinking layer still takes each new shape at once; a bar becoming an
+// underline keeps its blink's phase, as wterm's one line animation did; and a steady cursor ends the layer, giving the
+// cursor back to the grid (WebGL draws it again: no cursor-hidden).
+for (const renderer of ["dom", "webgl"] as const) {
+  test(`[${renderer}] a DECSCUSR with nothing printed redraws the blinking cursor in its new shape at once`, async ({
+    page,
+  }) => {
+    if (renderer === "webgl") await drawWithWebgl(page);
+    await page.goto("/");
+    const terminal = await focusedTerminal(page);
+    if (renderer === "webgl") await expect(terminal.locator(".term-grid")).toHaveClass(/\bterm-gpu-active\b/);
+    const layer = terminal.locator(".term-cursor-blink");
+    await run(
+      terminal,
+      String.raw`stty -echo; echo ready-$((6*7)); read a; printf '\033[5 q'; read b; printf '\033[3 q'; read c; printf '\033[2 q'; sleep 30`,
+    );
+    await expect(terminal).toContainText("ready-42", { timeout: 15_000 });
+    const input = terminal.getByRole("textbox");
+
+    await input.press("Enter");
+    await expect(layer).toHaveAttribute("data-shape", "bar");
+    await expect(layer).toHaveAttribute("data-kind", "line");
+    const beforeUnderline = await runMs(terminal);
+    await input.press("Enter");
+    await expect(layer).toHaveAttribute("data-shape", "underline");
+    expect(await runMs(terminal), "a bar becoming an underline keeps the blink's phase").toBeGreaterThanOrEqual(
+      beforeUnderline,
+    );
+
+    await input.press("Enter");
+    await expect(terminal.locator(".term-grid")).toHaveAttribute("data-cursor-blink", "false");
+    await expect(layer).toHaveCount(0);
+    await expect(terminal).not.toHaveClass(/\bcursor-hidden\b/);
+  });
+}

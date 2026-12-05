@@ -2,9 +2,6 @@ import type { WTerm } from "@wterm/react";
 import { CursorOverlay } from "./cursor-overlay.ts";
 import { type FrameTimer, nextFrame } from "./output-pacer.ts";
 
-/** How long each phase of a blinking cursor lasts: on for half a second, off for half a second, as wterm's CSS did. */
-export const BLINK_PHASE_MS = 500;
-
 /** What decides whether a terminal's cursor blinks right now. */
 export interface BlinkState {
   /** The terminal has focus (wterm's `.focused`, or `:active` while a press on it lasts). */
@@ -141,6 +138,13 @@ export function blinkCursor(view: WTerm): () => void {
   const document = element.ownerDocument;
   const win = document.defaultView;
   const overlay = new CursorOverlay(view);
+  // A WebGL frame draws its own cursor, which CSS cannot reach: wterm hides it for this class (#2810), and draws no
+  // blink of its own for a hidden cursor. It is hidden under a composition, a prediction and the blinking layer, in
+  // step with each: the layer can start on a frame of a held press, with no event, so showing it sets this too.
+  const syncHidden = (blinking: boolean): void => {
+    const hide = element.hasAttribute("data-preedit") || element.hasAttribute("data-predicting") || blinking;
+    if (element.classList.contains("cursor-hidden") !== hide) element.classList.toggle("cursor-hidden", hide);
+  };
   const blink = new CursorBlink(
     // The browser's `:active` is the press, as wterm's CSS reads it: set inside a mouse's pointerdown, a touch's later
     // (so a held press is followed by frame), cleared by the release wherever it lands, and never stuck on a release
@@ -154,25 +158,19 @@ export function blinkCursor(view: WTerm): () => void {
       hidden: element.hasAttribute("data-preedit") || element.hasAttribute("data-predicting"),
       kind: cursorKind(grid.dataset["cursorShape"], element.classList.contains("cursor-hollow")),
     }),
-    (kind) => overlay.show(kind),
+    (kind) => {
+      overlay.show(kind);
+      syncHidden(kind !== null);
+    },
   );
   const decide = (): void => {
     blink.decide();
-    // A WebGL frame draws its own cursor, which CSS cannot reach: wterm hides it for this class (#2810), and draws no
-    // blink of its own for a hidden cursor. It is hidden under a composition, a prediction and the blinking layer.
-    const hide = element.hasAttribute("data-preedit") || element.hasAttribute("data-predicting") || blink.blinking;
-    if (element.classList.contains("cursor-hidden") !== hide) element.classList.toggle("cursor-hidden", hide);
+    syncHidden(blink.blinking);
   };
-  const press = (): void => {
-    blink.press();
-    decide();
-  };
-  const release = (): void => {
-    blink.release();
-    decide();
-  };
+  const press = (): void => blink.press();
+  const release = (): void => blink.release();
 
-  // Never cursor-hidden alone: drawing the cursor must not wake this (it is set below, from what this decided).
+  // Its own class changes wake this too (cursor-hidden above), and find nothing to change.
   const settings = new MutationObserver(decide);
   settings.observe(element, { attributes: true, attributeFilter: ["class", "data-preedit", "data-predicting"] });
   settings.observe(grid, { attributes: true, attributeFilter: ["data-cursor-blink", "data-cursor-shape"] });
@@ -192,9 +190,5 @@ export function blinkCursor(view: WTerm): () => void {
     document.removeEventListener("pointerup", release);
     document.removeEventListener("pointercancel", release);
     blink.stop();
-    element.classList.toggle(
-      "cursor-hidden",
-      element.hasAttribute("data-preedit") || element.hasAttribute("data-predicting"),
-    );
   };
 }

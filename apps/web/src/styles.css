@@ -157,8 +157,8 @@
 
 /* The cursor blinks on the compositor (cursor-overlay.ts, #3459 S4): while it blinks (data-cursor-blinking) the grid
    draws the cell under it as it is, and .term-cursor-blink draws the cursor over that cell, faded in and out by an
-   opacity animation, which the compositor runs without a main-thread frame, a style recalculation or a paint. wterm's
-   own keyframes (which repainted every frame) never run. The cell under a blinking cursor is drawn as each kind's off
+   opacity Web Animation (cursor-overlay.ts), which the compositor runs without a main-thread frame, a style
+   recalculation or a paint. wterm's own keyframes (which repainted every frame) never run. The cell under a blinking cursor is drawn as each kind's off
    phase was: a block's cell as it is; a bar's or an underline's text keeping its colour (cursor-text too) with no line;
    a block_hollow's cell with a transparent outline. Keyframes sat above every normal declaration, the config's
    cursor-text and hollow rules included, and !important stands in for that. :where() keeps these at the specificity of
@@ -202,7 +202,6 @@
   white-space: pre;
   overflow: hidden;
   text-align: center;
-  animation: doriface-cursor-blink 1s step-end infinite;
 }
 .wterm .term-cursor-blink[data-kind="block"] {
   background: var(--term-app-cursor, var(--term-cursor));
@@ -220,15 +219,6 @@
 .wterm .term-cursor-blink[data-kind="hollow"] {
   outline: 1px solid var(--term-app-cursor, var(--term-cursor));
   outline-offset: -1px;
-}
-@keyframes doriface-cursor-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0;
-  }
 }
 
 /* Predicted cells (use-prediction-overlay.ts) sit over the grid in their own layer, in the terminal's colours, opaque
