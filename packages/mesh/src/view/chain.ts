@@ -19,6 +19,7 @@ export interface ChainRec {
 
 const EMPTY: readonly string[] = [];
 const EMPTY_BITS: Bits = new Uint32Array(0);
+// Keyed by buffer identity: a Bits buffer must never be mutated after bitsKey() has keyed it.
 const bitsKeyCache = new WeakMap<Bits, string>();
 
 const unique = (items: readonly string[]): readonly string[] => {

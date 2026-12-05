@@ -292,7 +292,9 @@ pre kbd {
   max-width: 1080px;
   height: 56px;
   margin-inline: auto;
-  padding-inline: var(--space-4) var(--space-2);
+  /* The end inset matches the 10 px above and below the 34 px controls, so the last one sits concentric in the pill's
+     rounded end instead of pressing into its curve. */
+  padding-inline: var(--space-4) 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
@@ -357,6 +359,43 @@ pre kbd {
   gap: var(--space-2);
 }
 
+/* The repository, as a mark beside Open the app; it stays when the section links fold away on narrow screens. */
+.nav__github {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-2);
+  transition:
+    background-color var(--dur-ui) var(--ease-standard),
+    color var(--dur-ui) var(--ease-standard);
+}
+
+.nav__github:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.nav__github:focus-visible {
+  border-radius: var(--radius-pill);
+}
+
+.nav__github svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The nav's own call to action is a pill inside the pill, with room for the label on both sides. */
+.nav .btn--sm {
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+}
+
+.nav .btn--sm:focus-visible {
+  border-radius: var(--radius-pill);
+}
+
 /* 3.2 Theme switch: System, Light, Dark */
 .theme-switch {
   display: inline-flex;
@@ -397,10 +436,33 @@ pre kbd {
   height: 15px;
 }
 
-/* Pause animations (WCAG 2.2.2): pressed while the loops are paused, showing play to resume them. */
-.motion-switch [aria-pressed="true"] .motion-switch__pause,
-.motion-switch [aria-pressed="false"] .motion-switch__play,
-.no-js .motion-switch {
+/* Pause animations (WCAG 2.2.2): a quiet line of text under the hero's live app, which is what moves; it stops every
+   loop on the page and reads Play animations while they are held. */
+.motion-toggle {
+  display: block;
+  margin: var(--space-3) auto 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition:
+    color var(--dur-ui) var(--ease-standard),
+    text-decoration-color var(--dur-ui) var(--ease-standard);
+}
+
+.motion-toggle:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+.no-js .motion-toggle {
   display: none;
 }
 
@@ -1657,7 +1719,7 @@ pre kbd {
   }
 
   /* Nothing moves, so there is nothing to pause. */
-  .motion-switch {
+  .motion-toggle {
     display: none;
   }
 }

@@ -101,6 +101,13 @@ describe("mesh view hotpath invariants", () => {
     expect(reach.inPast("r2", "r1")).toBe(true);
     expect(reach.inPast("r2", "missing")).toBe(false);
     expect(reach.inPast("missing", "r0")).toBe(false);
+    // append() must drop the whole cached query, so an empty `of` cannot reuse r1's row.
+    const fresh = new Reach();
+    fresh.append("r0", []);
+    fresh.append("r1", ["r0"]);
+    expect(fresh.inPast("r1", "r0")).toBe(true);
+    fresh.append("r2", ["r1"]);
+    expect(fresh.inPast("", "r0")).toBe(false);
     // Append new records past 32 bits and query immediately.
     let prev = "r2";
     for (let i = 3; i < 40; i++) {

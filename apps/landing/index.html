@@ -72,39 +72,9 @@
             <li><a href="#relay">Relay</a></li>
             <li><a href="#pairing">Pairing</a></li>
             <li><a href="#everywhere">Platforms</a></li>
-            <li><a href="https://github.com/sisyphuslabs/doriterm">GitHub</a></li>
           </ul>
         </nav>
         <div class="nav__end">
-          <div class="theme-switch motion-switch">
-            <button type="button" data-motion-toggle aria-pressed="false" title="Pause animations">
-              <svg
-                class="motion-switch__pause"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M9 5v14M15 5v14" />
-              </svg>
-              <svg
-                class="motion-switch__play"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M8 5l11 7-11 7Z" />
-              </svg>
-              <span class="visually-hidden">Pause animations</span>
-            </button>
-          </div>
           <div class="theme-switch" role="group" aria-label="Theme">
             <button type="button" data-theme-choice="system" aria-pressed="true" title="Match the system">
               <svg
@@ -153,6 +123,18 @@
               <span class="visually-hidden">Dark</span>
             </button>
           </div>
+          <a
+            class="nav__github"
+            href="https://github.com/sisyphuslabs/doriterm"
+            aria-label="Doriterm on GitHub"
+            title="GitHub"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+              <path
+                d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"
+              />
+            </svg>
+          </a>
           <a class="btn btn--primary btn--sm" href="https://app.doriterm.com">Open the app</a>
         </div>
       </div>
@@ -184,7 +166,7 @@
           <!-- Filled from get.doriterm.com/stats/downloads by main.js; stays hidden when the count cannot be read. -->
           <p class="hero__downloads" data-downloads hidden></p>
           <p class="hero__makers">
-            From <a href="#makers">Sisyphus Labs</a>, the people who made <a href="https://sisyphuslabs.ai">Dori</a> and
+            From <a href="#makers">Sisyphus Labs</a>, the people who made <a href="https://dori.bot">Dori</a> and
             <a href="https://omo.dev">OmO</a>.
           </p>
 
@@ -217,6 +199,8 @@
               </div>
             </figure>
           </div>
+          <!-- Stops every loop on the page (WCAG 2.2.2); main.js keeps its words in step. Reduced motion hides it. -->
+          <button type="button" class="motion-toggle" data-motion-toggle>Pause animations</button>
         </div>
 
         <nav class="wrap index" aria-label="On this page">
@@ -1320,13 +1304,13 @@
             Made by Sisyphus Labs.<br /><span class="soft">The people behind Dori and OmO.</span>
           </h2>
           <div class="makers__grid reveal">
-            <a class="maker" href="https://sisyphuslabs.ai">
+            <a class="maker" href="https://dori.bot">
               <span class="maker__name">Dori</span>
               <span class="maker__what"
                 >An engineer who lives in your chat. Tell him what to do in Slack, Discord or Telegram; he gives each
                 job its own coding-agent session and reports back when it is merged.</span
               >
-              <span class="maker__url">sisyphuslabs.ai <span class="arrow" aria-hidden="true">&rarr;</span></span>
+              <span class="maker__url">dori.bot <span class="arrow" aria-hidden="true">&rarr;</span></span>
             </a>
             <a class="maker" href="https://omo.dev">
               <span class="maker__name">OmO</span>
