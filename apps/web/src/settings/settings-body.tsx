@@ -15,6 +15,7 @@ import { MembersSection } from "./members-section.tsx";
 import { MeshSection } from "./mesh-section.tsx";
 import { NotificationsSection } from "./notifications-section.tsx";
 import { PairSection } from "./pair-section.tsx";
+import { RelayUsageSection } from "./relay-usage-section.tsx";
 import { SectionHeader, SettingsCard } from "./settings-layout.tsx";
 import { CONNECT_GROUP, type SectionId } from "./settings-sections.tsx";
 import { TerminalSection } from "./terminal-section.tsx";
@@ -131,6 +132,11 @@ export function SectionBody({
           <Group title="In your mesh">
             <MeshSection attentionOnly={joinedBrowser} />
           </Group>
+          {!joinedBrowser ? (
+            <Group title="Relay usage">
+              <RelayUsageSection />
+            </Group>
+          ) : null}
         </>
       );
     case "terminal":
