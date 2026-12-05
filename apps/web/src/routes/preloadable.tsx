@@ -1,4 +1,4 @@
-import { lazy, type ComponentType, type JSX } from "react";
+import { use, type ComponentType, type JSX } from "react";
 
 /** A component whose code can start loading before it is first drawn (#3459 S5). */
 export interface Preloadable<P extends object> {
@@ -8,12 +8,25 @@ export interface Preloadable<P extends object> {
   readonly Component: (props: P) => JSX.Element;
 }
 
+/**
+ * React.lazy suspends on its first draw even when its code has loaded, and the fallback it commits holds the real screen
+ * back by React's 300 ms Suspense throttle. use() reads a promise that carries its settled status in the same draw, so the
+ * status is stamped on the promise as it settles.
+ */
+function settling<T>(promise: Promise<T>): Promise<T> {
+  promise.then(
+    (value) => Object.assign(promise, { status: "fulfilled", value }),
+    (reason: unknown) => Object.assign(promise, { status: "rejected", reason }),
+  );
+  return promise;
+}
+
 export function preloadable<P extends object>(load: () => Promise<ComponentType<P>>): Preloadable<P> {
   let loading: Promise<ComponentType<P>> | undefined;
-  const preload = (): Promise<ComponentType<P>> => (loading ??= load());
-  const Lazy = lazy(async () => ({ default: await preload() }));
+  const preload = (): Promise<ComponentType<P>> => (loading ??= settling(load()));
   function Component(props: P): JSX.Element {
-    return <Lazy {...props} />;
+    const Loaded = use(preload());
+    return <Loaded {...props} />;
   }
   return { preload, Component };
 }
