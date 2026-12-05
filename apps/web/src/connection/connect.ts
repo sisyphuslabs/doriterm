@@ -9,6 +9,7 @@ import { canForwardPlainWs, openForwardedLink } from "./direct-forward.ts";
 import { DIRECT_PATH_ENABLED } from "./direct-switch.ts";
 import { type DialBudget, relayUpgrades } from "./relay-dial-budget.ts";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "./relay-deps.ts";
+import { resolveRelayTraffic } from "./relay-traffic.ts";
 import type { ResumableSession } from "./session-resume.ts";
 import type { ConnectionSettings } from "./settings.ts";
 import { loopbackOnly } from "./loopback-address.ts";
@@ -288,11 +289,13 @@ async function dialRelay(
   dials: DialBudget,
   bestOf?: number,
 ): Promise<ByteLink> {
+  const traffic = resolveRelayTraffic();
   const options = {
     relayUrl: settings.relayUrl,
     hostId: settings.hostId,
     ...(signal === undefined ? {} : { signal }),
     ...(bestOf === undefined ? {} : { bestOf }),
+    ...(traffic === undefined ? {} : { traffic }),
   };
   await dials.acquire(clientSocketCount(options), signal);
   return connectRelayClient(options);

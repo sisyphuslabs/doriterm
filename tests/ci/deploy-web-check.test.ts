@@ -117,22 +117,27 @@ function devAt(
         : undefined,
   );
 }
-// #3296: production's group keeps one waiting job, the last to arrive; an older commit's run arriving late must not
-// replace the newest one's, so a candidate that is no longer dev's head steps aside, unless the head's Check failed.
-test("a passed candidate steps aside for a newer dev head whose Check is pending or passed, and only then", async () => {
+// #3296: production's group keeps one waiting job, the last to arrive; a candidate that is no longer dev's head steps
+// aside when the head's Check already passed, since the head's own run deploys it. #3533: it never waits on a head whose
+// Check is pending; under a busy dev every green commit deferred to the next one and production starved.
+test("a passed candidate steps aside only for a newer dev head whose Check already passed", async () => {
   const target = { repository: "o/r", token: "t", runId: "77", sha: HEAD };
   const pass = { kind: "pass", reason: "CI's Check job passed" } as const;
   const verdict = async (...args: Parameters<typeof devAt>) => {
     const { io, urls } = devAt(...args);
     return { kind: (await headVerdict(io, target, pass)).kind, urls };
   };
-  const pending = await verdict({ status: 200, body: NEWER });
-  expect(pending.kind).toBe("fail");
-  expect(pending.urls[0]).toBe("https://api.github.com/repos/o/r/commits/dev");
-  expect(pending.urls[1]).toContain(`head_sha=${NEWER}&event=push`);
-  expect((await verdict({ status: 200, body: NEWER }, job("completed", "success"))).kind).toBe("fail");
-  // The newer head's Check failed: this commit is the newest that passed, so it deploys.
+  const passed = await verdict({ status: 200, body: NEWER }, job("completed", "success"));
+  expect(passed.kind).toBe("fail");
+  expect(passed.urls[0]).toBe("https://api.github.com/repos/o/r/commits/dev");
+  expect(passed.urls[1]).toContain(`head_sha=${NEWER}&event=push`);
+  // The newer head's Check is still queued or running: this commit deploys now; the forward-only gate under the
+  // production lock lets the head replace it once its own Check passes.
+  expect((await verdict({ status: 200, body: NEWER }, job("in_progress"))).kind).toBe("pass");
+  expect((await verdict({ status: 200, body: NEWER }, job("queued"))).kind).toBe("pass");
+  // The newer head's Check failed or was cancelled: this commit is the newest that passed, so it deploys.
   expect((await verdict({ status: 200, body: NEWER }, job("completed", "failure"))).kind).toBe("pass");
+  expect((await verdict({ status: 200, body: NEWER }, job("completed", "cancelled"))).kind).toBe("pass");
   expect((await verdict({ status: 200, body: HEAD })).kind).toBe("pass");
   // Anything unreadable lets the candidate go ahead: an error, a non-SHA body, the head's CI.
   expect((await verdict({ status: 502, body: NEWER })).kind).toBe("pass");

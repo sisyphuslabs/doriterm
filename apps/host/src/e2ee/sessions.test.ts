@@ -80,44 +80,45 @@ describe("a plan's session limit and sessions that wait for their client (#2853)
     expect(logs.some((line) => line.includes("replaced by a new session from the same device"))).toBe(true);
   });
 
-  test("a device with several views replaces only as many waiting ones as it needs, oldest first; the rest stay resumable", async () => {
-    const THREE = parsePolicy('{"plan":"free","limits":{"sessions":3}}');
+  test("a device's new workspace session ends all of its waiting ones, room or not, and no live one or other device's (#3483)", async () => {
+    // Their `hc connect` viewers would keep the pty at the size that page last gave it, over the new view (#3483).
+    const ROOMY = parsePolicy('{"plan":"free","limits":{"sessions":32}}');
     const { devices, sessions } = stores();
     const phone = generateX25519().publicKey;
+    const laptop = generateX25519().publicKey;
     devices.add(phone, "phone");
+    devices.add(laptop, "laptop");
     const [live] = memoryLinkPair();
     const [older] = memoryLinkPair();
     const [newer] = memoryLinkPair();
+    const [laptopWaits] = memoryLinkPair();
     expect(sessions.add(session(live, phone))).toBe(true);
-    expect(sessions.add(waiting(older, phone))).toBe(true);
+    const droppedOlder = droppable(older, phone);
+    expect(sessions.add(droppedOlder.session)).toBe(true);
+    droppedOlder.drop();
     expect(sessions.add(waiting(newer, phone))).toBe(true);
+    expect(sessions.add(waiting(laptopWaits, laptop))).toBe(true);
     const [fresh] = memoryLinkPair();
-    expect(sessions.admitHc(session(fresh, phone), THREE)).toBe(true);
+    expect(sessions.admitHc(session(fresh, phone), ROOMY)).toBe(true);
     expect(older.closeCode).toBe(CloseCode.IdleTimeout);
-    expect(newer.closeCode).toBeUndefined();
+    expect(newer.closeCode).toBe(CloseCode.IdleTimeout);
     expect(live.closeCode).toBeUndefined();
+    expect(laptopWaits.closeCode).toBeUndefined();
+    expect(fresh.closeCode).toBeUndefined();
     await settle();
     expect(sessions.count()).toBe(3);
   });
 
-  test("the view replaced is the one that has waited longest, whatever order the views opened in (#2886 review)", () => {
-    const TWO = parsePolicy('{"plan":"free","limits":{"sessions":2}}');
+  test("a session on another stream ends no waiting one: only a workspace session replaces the views (#3483)", () => {
+    const ROOMY = parsePolicy('{"plan":"free","limits":{"sessions":32}}');
     const { devices, sessions } = stores();
     const phone = generateX25519().publicKey;
     devices.add(phone, "phone");
-    const [first] = memoryLinkPair();
-    const [second] = memoryLinkPair();
-    const openedFirst = droppable(first, phone);
-    const openedSecond = droppable(second, phone);
-    expect(sessions.add(openedFirst.session)).toBe(true);
-    expect(sessions.add(openedSecond.session)).toBe(true);
-    // The view opened second dropped first, so it has waited longest.
-    openedSecond.drop();
-    openedFirst.drop();
-    const [fresh] = memoryLinkPair();
-    expect(sessions.admitHc(session(fresh, phone), TWO)).toBe(true);
-    expect(second.closeCode).toBe(CloseCode.IdleTimeout);
-    expect(first.closeCode).toBeUndefined();
+    const [old] = memoryLinkPair();
+    expect(sessions.add(waiting(old, phone))).toBe(true);
+    const [attached] = memoryLinkPair();
+    expect(sessions.admitLimited(Object.assign(session(attached, phone), { stream: "attached" }), ROOMY)).toBe(true);
+    expect(old.closeCode).toBeUndefined();
   });
 
   test("an MCP session never replaces a waiting one: it is refused while the plan is full", () => {

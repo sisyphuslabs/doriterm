@@ -9,6 +9,7 @@ import {
   secureLink,
 } from "@doriface/crypto";
 import { connectRelayClient, readRestoreMessage, restoreLink } from "@doriface/relay-client";
+import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
 import type { BrowserIdentity } from "../mesh/identity.ts";
 import type { RestoreHolder } from "./blobs.ts";
 
@@ -42,7 +43,12 @@ export async function restoreOwner(
   identity: BrowserIdentity,
   request: unknown,
 ): Promise<unknown> {
-  const link = await connectRelayClient({ relayUrl, hostId: holder.hostId });
+  const traffic = resolveRelayTraffic();
+  const link = await connectRelayClient({
+    relayUrl,
+    hostId: holder.hostId,
+    ...(traffic === undefined ? {} : { traffic }),
+  });
   try {
     const secure = await secureLink(link, {
       role: "initiator",

@@ -23,6 +23,7 @@ import { RelaySessionWire } from "./relay/session-wire.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { hostPushOf } from "./push/host-push.ts";
 import { ownerSurfaces } from "./host-surfaces.ts";
+import { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 
 export { HOST_VERSION, type E2eeEndpoint, type Host, type HostOptions } from "./host-types.ts";
 
@@ -76,6 +77,7 @@ async function serve(
           relayUrl: options.relay.url,
           createSocket: options.relay.createSocket,
           proofs,
+          traffic: options.relay.traffic,
           identity,
           log: options.log,
         });
@@ -142,7 +144,9 @@ async function serve(
   // The skill reaches MCP sessions as their manual; it is loaded here, as the skill command loads it, not at import.
   const skill = (await import("./commands/skill.ts")).BUNDLED_SKILL.files;
   const meshJoined = writers.startIfInMesh;
-  const surfaces = ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined });
+  const telemetry =
+    stateDir === undefined ? undefined : new HostTelemetrySurface({ stateDir, env: options.env ?? process.env });
+  const surfaces = ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined, telemetry });
   const gateway = createGateway({
     e2ee,
     speculative,
@@ -214,7 +218,7 @@ async function serve(
   if (lan !== undefined && lanServer !== undefined) {
     e2ee?.lanUrls.push(...lanUrlsFor(lan.hostname, lanServer.port ?? lan.port));
   }
-  const control = openHostControl(options.stateDir, e2ee, meshStatus, refreshMeshLines, push, writers);
+  const control = openHostControl(options.stateDir, e2ee, meshStatus, refreshMeshLines, push, writers, telemetry);
   e2ee?.slots.start();
   writers.startIfInMesh();
   const stopWatch = stateDir === undefined ? undefined : watchRevocations(stateDir, writers.stateChanged, options.log);

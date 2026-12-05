@@ -16,7 +16,7 @@
     "fmt:check": "bun fmt --check",
     "gen:api:check": "bun run --cwd packages/protocol gen:api:check",
     "test": "bun apps/host/scripts/test-run.ts && bun tests/relay/private-relay.ts notice",
-    "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run gen:api:check && bun run check:posthog",
+    "check:fast": "bun run typecheck && bun run lint && bun run fmt:check && bun run gen:api:check && bun run check:posthog && bun run check:privacy",
     "check": "bun run check:fast && bun run test",
     "prepare": "husky",
     "relay:fetch": "bun tests/relay/private-relay.ts fetch",
@@ -24,20 +24,21 @@
     "relay:dev": "bun tests/relay/private-relay.ts dev",
     "capture:readme": "bun run --cwd apps/web capture:readme",
     "bench:render": "bun run --cwd apps/web bench:render",
+    "check:privacy": "bun .github/scripts/check-privacy-docs.ts && bun test ./.github/scripts/check-privacy-docs.test.ts",
     "check:posthog": "bun .github/scripts/check-posthog-sinks.mjs && bun test ./.github/scripts/check-posthog-sinks.test.mjs"
   },
   "devDependencies": {
-    "@types/bun": "1.4.4",
+    "@types/bun": "1.4.5",
     "husky": "9.1.7",
     "oxc-parser": "0.148.0",
     "oxfmt": "0.75.0",
-    "oxlint": "1.90.0",
+    "oxlint": "1.96.0",
     "typescript": "7.0.2"
   },
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.4.5"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "patchedDependencies": {
     "@wterm/dom@0.6.1": "patches/@wterm%2Fdom@0.6.1.patch",
     "@wterm/ghostty@0.6.1": "patches/@wterm%2Fghostty@0.6.1.patch",
