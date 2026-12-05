@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { hasCode } from "../src/errors.ts";
 import { fileJournal, type JournalClock } from "../src/journal.ts";
 import { LOCK_BACKSTOP_MS, LOCK_WAIT_MS, type LockProcesses } from "../src/journal-lock.ts";
+import { handOverClock } from "./support/hand-over-clock.ts";
 import { scratchDir } from "./support/scratch.ts";
 
 const START = Date.UTC(2026, 10, 19);
@@ -25,11 +26,6 @@ const virtualClock = (at = START): JournalClock & { readonly slept: () => number
     slept: () => slept,
   };
 };
-
-const frozenAt = (at: number): JournalClock => ({
-  now: () => new Date(at),
-  sleep: () => new Promise((resolve) => setImmediate(resolve)),
-});
 
 const where = (): { readonly dir: string; readonly path: string } => {
   const dir = scratchDir();
@@ -147,7 +143,7 @@ describe("a lock left behind", () => {
   test("a stale lock is broken once, and every waiting session's change is kept", async () => {
     const { dir, path } = where();
     await leftOwner(`${path}.lock`, { pid: 99, at: START });
-    const clock = frozenAt(START + LOCK_BACKSTOP_MS + 1);
+    const clock = handOverClock(path, START + LOCK_BACKSTOP_MS + 1);
     const sessions = Array.from({ length: 12 }, () => fileJournal(path, clock, { processes }));
 
     const settled = await Promise.allSettled(
