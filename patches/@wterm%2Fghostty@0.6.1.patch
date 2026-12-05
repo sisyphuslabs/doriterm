@@ -1,9 +1,9 @@
 diff --git a/dist/ghostty-core.d.ts b/dist/ghostty-core.d.ts
-index 308f0cd3aaf3cf6e4c15ff0bcfd69922bd1ea111..1ae4a5adc0ca8afb14db42d9818ec6c61055d9e5 100644
+index 60246e3d36bc4a5bff3a0040c0a3305603bf0bb0..7d27aa8f66814f6a60dedfe6f0877ae1cb3189c5 100644
 --- a/dist/ghostty-core.d.ts
 +++ b/dist/ghostty-core.d.ts
 @@ -1,4 +1,5 @@
- import type { CellData, CursorState, TerminalColorOverrides, TerminalThemeColors, ShellIntegrationState, UnhandledSequence, TerminalCore, TerminalGraphicsState, TerminalImageData, TerminalResourceState, TerminalRowMetadata, TerminalPosition, TrackedTerminalPosition } from "@wterm/core";
+ import type { CellData, CursorState, TerminalColorOverrides, TerminalThemeColors, ThemeColorsOptions, ShellIntegrationState, UnhandledSequence, TerminalCore, TerminalGraphicsState, TerminalImageData, TerminalResourceState, TerminalRowMetadata, TerminalPosition, TrackedTerminalPosition } from "@wterm/core";
 +import type { GhosttyWasm } from "./wasm-bindings.js";
  /** Maximum decoded bytes accepted for one direct Kitty image. */
  export declare const MAX_IMAGE_BYTES: number;
@@ -31,7 +31,7 @@ index 308f0cd3aaf3cf6e4c15ff0bcfd69922bd1ea111..1ae4a5adc0ca8afb14db42d9818ec6c6
      getResourceState(): TerminalResourceState;
      dispose(): void;
 diff --git a/dist/ghostty-core.js b/dist/ghostty-core.js
-index ea4cfb6d542fc20cb376a10e834d45be90740830..24d76997b51aa9661bcb517b49f8e1a2e700c0dd 100644
+index 6b7a800dc02aa1c5add07b68257d80a50ee280fb..3567b34226df48c5580f34944ce2a2535b94e746 100644
 --- a/dist/ghostty-core.js
 +++ b/dist/ghostty-core.js
 @@ -143,6 +143,14 @@ export class GhosttyCore {
@@ -94,7 +94,7 @@ index 15813d3dac55364a65029cd6b2362490318cb0c7..4d6d47b3d3043fd33ef0675ed2d0a1bc
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
 diff --git a/dist/wasm-bindings.d.ts b/dist/wasm-bindings.d.ts
-index e4545b5efd8f03a95bb542f2b967143ba8163162..83bd4b7cb0993f10373d52c8469614633bbad4d9 100644
+index 89afca06c98db098d11c368160c65f4ea4829dd4..de6b8c8d28f25163370e1c0e9d0618600e4e2423 100644
 --- a/dist/wasm-bindings.d.ts
 +++ b/dist/wasm-bindings.d.ts
 @@ -45,13 +45,13 @@ export interface GhosttyExports {
@@ -123,7 +123,7 @@ index e4545b5efd8f03a95bb542f2b967143ba8163162..83bd4b7cb0993f10373d52c846961463
   * Write a UTF-8 string into WASM memory and call the terminal's write
   * function. Handles allocation/deallocation of the transfer buffer.
 diff --git a/dist/wasm-bindings.js b/dist/wasm-bindings.js
-index 20d056624ab36a1d669bef399e5177bfe38e8be6..f570e22c8fe6c82c9a6f090998523cc77eae7814 100644
+index 20d056624ab36a1d669bef399e5177bfe38e8be6..2324b994a72cb5acec03d6ff3994b28afcf60e3e 100644
 --- a/dist/wasm-bindings.js
 +++ b/dist/wasm-bindings.js
 @@ -219,13 +219,13 @@ export function readGraphicsImages(wasm, termPtr, bufPtr, capacity) {
