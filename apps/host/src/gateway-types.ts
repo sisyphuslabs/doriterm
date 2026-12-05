@@ -12,6 +12,7 @@ import type { McpSurface } from "./mcp-surface.ts";
 import type { MeshJoinRoute, MeshRevokeRoute, PairRoute } from "./owner-routes.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { RunTokens } from "./resume/run-tokens.ts";
+import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 
 /** A link backed by a child process; `exited` settles once the child is gone. */
 export type ChildLink = Link & { readonly exited: Promise<unknown> };
@@ -76,6 +77,12 @@ export interface GatewayOptions {
    * `PUT /v1/mcp` with `{"enabled": true|false}` sets it, behind the same token and never on the LAN listener.
    */
   readonly mcpSurface?: McpSurface | undefined;
+  /**
+   * This computer's telemetry settings and `/v1/forget` deletion route for the app that runs the host:
+   * `GET /v1/telemetry`, `PUT /v1/telemetry`, and `POST /v1/telemetry/forget`, behind the same token as `/v1/hc`
+   * and never on the LAN listener.
+   */
+  readonly telemetrySurface?: HostTelemetrySurface | undefined;
 }
 
 /** Serves a session whose plaintext is the mesh stream (a member's sync session, or a machine join). */

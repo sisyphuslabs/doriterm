@@ -1,12 +1,14 @@
 import { Button, EmptyState } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { Monitor } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { desktopBridge, type DesktopBridge, type HostStartFailure } from "../desktop/bridge.ts";
 import { startFailure, startThisComputer } from "../desktop/local-host.ts";
+import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { HostStartNotice } from "./host-start-notice.tsx";
-import { JoinLanding } from "./join-landing.tsx";
+
+const JoinLanding = lazy(() => import("./join-landing.tsx").then((module) => ({ default: module.JoinLanding })));
 
 /** Pairing reaches the relay, so offline it is shown, disabled, with why; nothing else here needs a network. */
 const PAIR_NEEDS_NETWORK = "Pairing a host needs a network.";
@@ -34,6 +36,7 @@ function PairAHost({
   );
 }
 
+/** First-run host setup in the desktop app, rendered synchronously when a desktop bridge is present. */
 function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; readonly offline: boolean }) {
   const [starting, setStarting] = useState(false);
   const [failure, setFailure] = useState<HostStartFailure | null>(null);
@@ -77,7 +80,9 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
 export function FirstRun({ offline = false }: { readonly offline?: boolean }) {
   const bridge = desktopBridge();
   if (bridge !== null) return <LocalFirstRun bridge={bridge} offline={offline} />;
-  // An installed app has nothing special to do here: JoinEntry already serves both a fresh tab and an empty
-  // home-screen partition, and it says why the app is unpaired. Intercepting this route is what disagreed with it.
-  return <JoinLanding />;
+  return (
+    <Suspense fallback={<QuietBusy label="Opening setup" text="Opening setup…" className="h-dvh bg-background" />}>
+      <JoinLanding />
+    </Suspense>
+  );
 }
