@@ -196,7 +196,11 @@ test("the release smoke pairs through the hosted relay with the AppImage it is a
   const release = Bun.YAML.parse(read(".github/workflows/release.yml")) as ReleaseWorkflow;
   const step = release.jobs["smoke-linux"]?.steps?.find((candidate) => candidate.run?.includes(HOSTED_SPEC));
   expect(step?.["working-directory"]).toBe("apps/desktop");
-  expect(step?.env).toEqual({ DORIFACE_E2E_EXECUTABLE: "${{ env.APPIMAGE }}", DORIFACE_HOSTED_RELAY_SMOKE: "1" });
+  expect(step?.env).toEqual({
+    DORIFACE_E2E_EXECUTABLE: "${{ env.APPIMAGE }}",
+    DORIFACE_HOSTED_RELAY_SMOKE: "1",
+    DORIFACE_RELAY_TRAFFIC: "test",
+  });
   expect(release.jobs["publish"]?.needs).toContain("smoke-linux");
 });
 
@@ -206,6 +210,7 @@ test("the From zero workflow checks the user guide through the hosted relay with
   expect(steps.some((step) => step.run?.includes("bun run pack"))).toBe(true);
   const smoke = steps.find((step) => step.run?.includes(HOSTED_SPEC));
   expect(smoke?.env?.["DORIFACE_HOSTED_RELAY_SMOKE"]).toBe("1");
+  expect(smoke?.env?.["DORIFACE_RELAY_TRAFFIC"]).toBe("test");
   expect(smoke?.env?.["DORIFACE_E2E_EXECUTABLE"]).toBe(
     "${{ github.workspace }}/apps/desktop/dist/release/linux-unpacked/" + executableName(),
   );

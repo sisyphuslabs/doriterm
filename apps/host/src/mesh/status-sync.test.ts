@@ -3,7 +3,8 @@ import type { MeshStuckReason } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import { meshFixture } from "../testing/mesh-fixture.ts";
 import type { LocalFacts, MeshSources } from "./status-sources.ts";
-import { MAX_MESH_RECORDS, meshStatus } from "./status.ts";
+import { MAX_OPEN_RECORDS } from "@doriface/mesh";
+import { meshStatus } from "./status.ts";
 
 const NOW = new Date("2026-11-03T12:00:00.000Z");
 const fixture = meshFixture(NOW);
@@ -65,7 +66,7 @@ describe("mesh status: sync and the dial budget", () => {
       { kind: "read_only", until: later.toISOString(), by: [ids["build-box"].hostId], at: "2026-11-03T11:00:00.000Z" },
     ],
     ["removed by an undecidable revoke", removedSelf, { kind: "removed_undecidable" }],
-    ["log full", withLocal({ records: MAX_MESH_RECORDS }), { kind: "log_full", records: MAX_MESH_RECORDS }],
+    ["log full", withLocal({ records: MAX_OPEN_RECORDS }), { kind: "log_full", records: MAX_OPEN_RECORDS }],
     ["counter behind", withLocal({ counter: { file: 5, mesh: 9 } }), { kind: "counter_behind", file: 5, mesh: 9 }],
     ["a line that does not connect", stuckLine, { kind: "line_idle", member: ids.tablet.hostId }],
   ];
@@ -73,6 +74,10 @@ describe("mesh status: sync and the dial budget", () => {
     const stuck = meshStatus(sources, NOW);
     expect(stuck.sync).toBe("stuck");
     expect(stuck.stuck).toEqual([reason]);
+  });
+
+  test("a log one record short of the open cap is not full", () => {
+    expect(meshStatus(withLocal({ records: MAX_OPEN_RECORDS - 1 }), NOW).stuck).toEqual([]);
   });
 
   test.each([

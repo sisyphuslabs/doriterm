@@ -3,6 +3,7 @@ import { base64urlEncode, closeCodeOf, type PairingSecret, secureLink } from "@d
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
 import type { OpenConnection } from "../connection/connect.ts";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
+import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { slotOf } from "./code.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
@@ -71,10 +72,12 @@ export async function pairWithHost(
 ): Promise<PairedSession> {
   const { secret } = offer;
   const pairing = pairingOption(secret, name);
+  const traffic = resolveRelayTraffic();
   const link = await connectRelayClient({
     relayUrl: offer.relayUrl,
     hostId: offer.hostId,
     ...(secret.mode === "code" ? { pairSlot: slotOf(secret.code) } : {}),
+    ...(traffic === undefined ? {} : { traffic }),
   }).catch((error: unknown) => {
     const reason = pairingFailureReason(secret.mode, error instanceof Error ? closeCodeOf(error) : undefined);
     throw new PairingFailedError(reason ?? UNREACHABLE, { cause: error });
@@ -91,7 +94,12 @@ export async function pairWithHost(
     const connection = await HcConnection.open(secure);
     // Carried on over an ordinary session: the pairing is done, and a slot is for a pairing handshake only.
     const redial = (signal: AbortSignal): ReturnType<typeof connectRelayClient> =>
-      connectRelayClient({ relayUrl: offer.relayUrl, hostId: offer.hostId, signal });
+      connectRelayClient({
+        relayUrl: offer.relayUrl,
+        hostId: offer.hostId,
+        signal,
+        ...(traffic === undefined ? {} : { traffic }),
+      });
     return { connection, session: { secure, redial } };
   } catch (error) {
     const reason = pairingFailureReason(secret.mode, error instanceof Error ? closeCodeOf(error) : undefined);

@@ -49,6 +49,7 @@ import { NoticeRequest, noticesSupported } from "./notice-request.ts";
 import { requestPairOffer } from "./pair-offer.ts";
 import { requestPairedDevices, revokePairedDevice } from "./devices.ts";
 import { requestMcp } from "./mcp.ts";
+import { DESKTOP_TELEMETRY_FILE, hostTelemetryChildEnv, readSavedDesktopTelemetry } from "./telemetry.ts";
 import { loadSpeech, speechAddonPath } from "./speech.ts";
 import { registerAppScheme, serveApp } from "./protocol.ts";
 import { applyMacTitlebar } from "./titlebar.ts";
@@ -78,10 +79,13 @@ const noticeAuthorization =
     ? loadNoticeAuthorization(speechAddonPath(app.isPackaged, process.resourcesPath, app.getAppPath()))
     : undefined;
 const noticeRequest = new NoticeRequest(noticeAuthorization);
+const rawRelayTraffic = process.env["DORIFACE_RELAY_TRAFFIC"];
+const relayTraffic = rawRelayTraffic === "test" || rawRelayTraffic === "internal" ? rawRelayTraffic : undefined;
 const webPreferences = secureWebPreferences(
   join(import.meta.dirname, "preload.cjs"),
   app.getVersion(),
   speech !== undefined,
+  relayTraffic,
 );
 
 /** The built web app: bundled as a resource, or overridden in a checkout. */
@@ -240,7 +244,7 @@ function ready(): void {
     searched: () => usualHcDirs(context),
     // A new terminal with no directory opens in the home folder, not where the app was launched from (#2047).
     cwd: context.home,
-    env: hostChildEnv(context),
+    env: hostTelemetryChildEnv(hostChildEnv(context), readSavedDesktopTelemetry(savedFile(DESKTOP_TELEMETRY_FILE))),
     log: (line) => console.log(line),
   });
   app.on("will-quit", () => void localHost.stop());
