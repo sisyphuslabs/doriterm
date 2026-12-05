@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { BLINK_PHASE_MS } from "../src/terminal/cursor-blink.ts";
-import { pickFile } from "./file-input.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { importConfig } from "./ghostty-config.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -151,16 +151,6 @@ async function run(terminal: Locator, command: string): Promise<void> {
 }
 
 /** Imports a Ghostty config through Settings, as a person does, and closes Settings back to the workspace. */
-async function importConfig(page: Page, text: string): Promise<void> {
-  await page.goto("/settings");
-  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Terminal" }).click();
-  await pickFile(page, "Import Ghostty config…", "config", text);
-  const preview = page.getByRole("dialog", { name: "Import this Ghostty config?" });
-  await preview.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(preview).toHaveCount(0);
-  await page.getByRole("button", { name: "Close settings" }).first().click();
-}
-
 test("an idle focused block cursor runs no CSS animation, and blinks off to the cell as it is", async ({ page }) => {
   await page.goto("/");
   const terminal = await focusedTerminal(page);

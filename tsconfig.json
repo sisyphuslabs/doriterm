@@ -5,6 +5,7 @@
     { "path": "packages/crypto" },
     { "path": "packages/mesh" },
     { "path": "packages/policy" },
+    { "path": "packages/telemetry-schema" },
     { "path": "packages/vault" },
     { "path": "packages/client" },
     { "path": "packages/relay-client" },

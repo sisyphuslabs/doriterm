@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "types",
+    "rootDir": ".",
+    "types": ["bun"],
+    "resolveJsonModule": true
+  },
+  "include": ["src", "telemetry-schema.json"]
+}
