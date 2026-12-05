@@ -83,6 +83,10 @@ beforeAll(async () => {
   const first = remembered[0];
   if (first === undefined) throw new Error("pairing saved nothing");
   saved = first;
+  // Pairing opened the host's first pipe, which starts its writers on the core. A test that ends while their hc connect
+  // children still launch leaves host.stop() waiting out each one's kill grace, past afterAll's budget on a busy runner,
+  // and a launch that outlives the host starts the core again after dispose (#3354): they settle before any test runs.
+  await Promise.all([host.hostInfoSettled(), host.gitFactsSettled(), host.meshStatusSettled()]);
 }, 60_000);
 
 afterAll(async () => {
