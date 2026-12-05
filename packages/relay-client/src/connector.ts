@@ -2,6 +2,7 @@ import { raceFastest } from "./fastest.ts";
 import { RelayCloseError } from "./link.ts";
 import type { RelayProofs } from "./pass-book.ts";
 import { type CreateSocket, defaultCreateSocket, relaySocketUrl, roomRoundTrip } from "./socket.ts";
+import type { WakeClock } from "./wake-watch.ts";
 import { WebSocketLink } from "./websocket-link.ts";
 import {
   CloseCode,
@@ -38,6 +39,8 @@ export interface ClientConnectOptions {
    * the relay charges each upgrade of those to a per-slot or per-key budget.
    */
   readonly bestOf?: number | undefined;
+  /** A device program's link to another machine watches for a wake it cannot have survived (#3485); a browser has its own. */
+  readonly wakeClock?: WakeClock | undefined;
 }
 
 export const RELAY_BEST_OF = 3;
@@ -135,7 +138,10 @@ function openSocket(
   if (proof !== undefined) query.set(PROOF_QUERY, proof);
   const url = relaySocketUrl(relayUrl, `/v1/client/${hostId}?${query.toString()}`);
   const ws = (options.createSocket ?? defaultCreateSocket)(url);
-  const link = new WebSocketLink(ws, options.pingIntervalMs ?? PING_INTERVAL_MS, { credit: true });
+  const link = new WebSocketLink(ws, options.pingIntervalMs ?? PING_INTERVAL_MS, {
+    credit: true,
+    wakeClock: options.wakeClock,
+  });
   if (proof !== undefined) {
     link.onClose((error) => {
       if (error instanceof RelayCloseError && error.code === CloseCode.PassRefused)
