@@ -25,7 +25,9 @@
         },
         "where": "dev d4b10921, 4 vCPU / 8 GiB Linux box, Chromium phone 393x852@3 4x throttle, perf/run.ts 5 interleaved rounds"
       },
-      "surfaces": ["all"],
+      "surfaces": [
+        "all"
+      ],
       "gate": "perf/run.ts reports missed60/missed120/longFrames per scenario; ungated",
       "aa": "A/A medians of missed120 moved up to 55% (agents-fling 22 vs 10): too noisy to gate as a ratio yet"
     },
@@ -35,10 +37,46 @@
       "target": {
         "p95Ms": 16.7
       },
-      "now": null,
-      "surfaces": ["desktop", "web"],
+      "now": {
+        "chromium4x": {
+          "type-latin": {
+            "p50Ms": 48.9,
+            "p95Ms": 57.0
+          },
+          "type-hangul-commit": {
+            "p50Ms": 6.8,
+            "p95Ms": 15.1
+          },
+          "key-repeat": {
+            "p50Ms": 48.5,
+            "p95Ms": 57.2
+          },
+          "paste-10k-ms": 125.2
+        },
+        "webkit1x": {
+          "type-latin": {
+            "p50Ms": 557,
+            "p95Ms": 1147
+          },
+          "type-hangul-commit": {
+            "p50Ms": 437,
+            "p95Ms": 803
+          },
+          "key-repeat": {
+            "p50Ms": 660,
+            "p95Ms": 1137
+          },
+          "paste-10k-ms": 460
+        },
+        "where": "I1 #3527, perf/run.ts typing.perf.ts, 5 interleaved rounds on one 4 vCPU Linux box; medians of per-run p50/p95",
+        "note": "Headless WebKit on Linux updates the terminal DOM 200-1100 ms after the key (measured with a MutationObserver too), so its numbers say more about headless WebKit than about the app; Electron is not measured yet."
+      },
+      "surfaces": [
+        "desktop",
+        "web"
+      ],
       "gate": "perf/typing.perf.ts (I1)",
-      "aa": "measured by I1"
+      "aa": "A/A key p50 moved -4.3% to +22.1% (type-hangul 6.8 vs 8.3 ms); gates keyP50Ms/keyP95Ms ratio 1.25 with an 8 ms floor"
     },
     "B3": {
       "name": "Key -> glyph over the relay",
@@ -47,10 +85,27 @@
         "predictedP95Ms": 16.7,
         "confirmed": "round trip + 1 frame"
       },
-      "now": null,
-      "surfaces": ["all"],
+      "now": {
+        "chromium4x": {
+          "predictedP50Ms": 12.4,
+          "predictedP95Ms": 21.5,
+          "echoP50Ms": 196.9,
+          "echoP95Ms": 203.3
+        },
+        "webkit1x": {
+          "predictedP50Ms": 14,
+          "predictedP95Ms": 78,
+          "echoP50Ms": 792,
+          "echoP95Ms": 1286
+        },
+        "where": "I1 #3527, perf/run.ts typing.perf.ts, 5 interleaved rounds on one 4 vCPU Linux box; medians of per-run p50/p95; the page's hc socket held 150 ms (routeHcSocket), the app's predictive echo on (adaptive)",
+        "note": "The private relay itself is not run here (needs its read token); keystroke-latency-relay.e2e.ts covers it in the relay-latency job."
+      },
+      "surfaces": [
+        "all"
+      ],
       "gate": "perf/typing.perf.ts (I1)",
-      "aa": "measured by I1"
+      "aa": "A/A predicted p50 moved +9.7% (Chromium) and 0.0% (WebKit)"
     },
     "B4": {
       "name": "IME composition update -> preedit paint",
@@ -59,10 +114,23 @@
         "p95Ms": 16.7,
         "lostJamo": 0
       },
-      "now": null,
-      "surfaces": ["macos", "windows", "ipad", "phone"],
+      "now": {
+        "chromium4x": {
+          "preeditP50Ms": 11.7,
+          "preeditP95Ms": 21.6,
+          "lostJamo": 0
+        },
+        "where": "I1 #3527, perf/run.ts typing.perf.ts, 5 interleaved rounds on one 4 vCPU Linux box; medians of per-run p50/p95; compositionupdate -> painted preedit through CDP Input.imeSetComposition",
+        "note": "WebKit and Electron not measured (no IME driver); real macOS, Windows and iPad IMEs need a device pass."
+      },
+      "surfaces": [
+        "macos",
+        "windows",
+        "ipad",
+        "phone"
+      ],
       "gate": "perf/typing.perf.ts (I1)",
-      "aa": "measured by I1"
+      "aa": "A/A preedit p50 moved -12.8%, p95 -0.5%"
     },
     "B5": {
       "name": "Pointer hover-in / press-in",
@@ -72,7 +140,10 @@
         "hoverOutMs": 120
       },
       "now": null,
-      "surfaces": ["desktop", "ipad-trackpad"],
+      "surfaces": [
+        "desktop",
+        "ipad-trackpad"
+      ],
       "gate": "U4 audit e2e",
       "aa": "not measured; #3474 shows a 3.75 px wrong-row band and a 6 px press jolt"
     },
@@ -96,7 +167,9 @@
         },
         "where": "dev d4b10921, 4 vCPU / 8 GiB Linux box, Chromium phone 393x852@3 4x throttle, perf/run.ts 5 interleaved rounds"
       },
-      "surfaces": ["all"],
+      "surfaces": [
+        "all"
+      ],
       "gate": "perf/run.ts inpMs; ungated",
       "aa": "A/A: agent-back 264 vs 16 between rounds of one build, so single-scenario INP is reported, not gated"
     },
@@ -114,7 +187,10 @@
         "settings-Appearance-scroll": 276,
         "where": "dev d4b10921 (before #3478), one 40-frame fling, 4 vCPU / 8 GiB Linux box, Chromium phone 393x852@3 4x throttle, perf/run.ts 5 interleaved rounds"
       },
-      "surfaces": ["phone", "ipad"],
+      "surfaces": [
+        "phone",
+        "ipad"
+      ],
       "gate": "perf/run.ts cpuMs ratio gate",
       "aa": "see gates.cpuMs"
     },
@@ -128,7 +204,9 @@
         "stepMs": 0,
         "where": "#3459 A2, terminal-cjk-scroll-perf.e2e.ts"
       },
-      "surfaces": ["all"],
+      "surfaces": [
+        "all"
+      ],
       "gate": "e2e/terminal-cjk-scroll-perf.e2e.ts",
       "aa": "deterministic"
     },
@@ -141,10 +219,16 @@
       },
       "now": {
         "headingMs": 1221.5,
-        "firstPromptMs": [1341, 1414],
+        "firstPromptMs": [
+          1341,
+          1414
+        ],
         "where": "#3459 A1"
       },
-      "surfaces": ["web", "pwa"],
+      "surfaces": [
+        "web",
+        "pwa"
+      ],
       "gate": "S2",
       "aa": "not yet on this harness"
     },
@@ -154,7 +238,10 @@
       "target": 380,
       "now": 471.0,
       "limit": 480,
-      "surfaces": ["web", "pwa"],
+      "surfaces": [
+        "web",
+        "pwa"
+      ],
       "gate": "perf/bundle-budget.ts, ci.yml Check job on every pull request",
       "aa": "Deterministic: two builds of one tree give the same bytes, so the A/A floor is 0. 471.0 KB measured on dev c24a3ff3 (9 files: index.html, the entry, 6 modulepreloads, 1 stylesheet; gzip at zlib's default level, the figure Vite prints). #3459's baseline at d6180b2c was 468.2 KB.",
       "why": "The limit is 9 KB (2%) above today's graph: a +50 KB initial import fails, and a few small features fit before anyone has to look. Lower it as the graph shrinks (#3465 removes about 19 KB, S2 aims at 380 KB)."
@@ -167,10 +254,15 @@
         "firstPromptMs": 800
       },
       "now": {
-        "linuxReadyMs": [365, 421],
+        "linuxReadyMs": [
+          365,
+          421
+        ],
         "where": "#3459 A7, Electron 41"
       },
-      "surfaces": ["desktop"],
+      "surfaces": [
+        "desktop"
+      ],
       "gate": "S5",
       "aa": "macOS and Windows unmeasured (S5, W1)"
     },
@@ -187,7 +279,9 @@
         "settingsNodes": 1413,
         "where": "#3459 A4"
       },
-      "surfaces": ["all"],
+      "surfaces": [
+        "all"
+      ],
       "gate": "S3",
       "aa": "S3 gates it"
     },
@@ -201,7 +295,9 @@
         "heapMB": 29.2,
         "where": "#3459 A2 render bench"
       },
-      "surfaces": ["all"],
+      "surfaces": [
+        "all"
+      ],
       "gate": "bench/thresholds.json heapMB",
       "aa": "bench/thresholds.json heapMB"
     },
@@ -213,7 +309,10 @@
         "rafPerSecond": 0
       },
       "now": null,
-      "surfaces": ["phone", "laptop"],
+      "surfaces": [
+        "phone",
+        "laptop"
+      ],
       "gate": "S4",
       "aa": "not measured (S4)"
     },
@@ -224,10 +323,15 @@
         "busyShare": 0.005
       },
       "now": {
-        "busyShare": [0.029, 0.035],
+        "busyShare": [
+          0.029,
+          0.035
+        ],
         "where": "#3459 A2, 50 panes"
       },
-      "surfaces": ["all"],
+      "surfaces": [
+        "all"
+      ],
       "gate": "bench/thresholds.json hiddenBusyShare",
       "aa": "bench/thresholds.json hiddenBusyShare"
     },
@@ -240,10 +344,15 @@
         "smallMoveMaxStepPx": 4
       },
       "now": {
-        "easeEnterLaunch60": [3.1, 3.26],
+        "easeEnterLaunch60": [
+          3.1,
+          3.26
+        ],
         "where": "design section 3.2"
       },
-      "surfaces": ["all"],
+      "surfaces": [
+        "all"
+      ],
       "gate": "U1 / M3 unit test",
       "aa": "deterministic"
     },
@@ -254,7 +363,9 @@
         "frames": 1
       },
       "now": null,
-      "surfaces": ["windows"],
+      "surfaces": [
+        "windows"
+      ],
       "gate": "W2",
       "aa": "not measured (W2)"
     },
@@ -265,10 +376,15 @@
         "macosShareOfLinux": 0.85
       },
       "now": {
-        "linuxMiBps": [100.27, 107.01],
+        "linuxMiBps": [
+          100.27,
+          107.01
+        ],
         "where": "#3459 A5"
       },
-      "surfaces": ["desktop"],
+      "surfaces": [
+        "desktop"
+      ],
       "gate": "W1 / S5",
       "aa": "ConPTY unmeasured (W1)"
     }
