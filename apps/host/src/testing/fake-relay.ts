@@ -78,6 +78,7 @@ export class FakeRelay {
   }
   readonly #server: Server<Uplink>;
   readonly #hosts = new Map<string, ServerWebSocket<Uplink>>();
+  readonly #forwarded = new Map<number, { toHost: number; fromHost: number }>();
   #defaultHost = "";
   #nextSession = 100;
 
@@ -149,6 +150,7 @@ export class FakeRelay {
     return {
       closed: session.closed.promise,
       send: (bytes) => {
+        this.#forward(sessionId).toHost += bytes.byteLength;
         if (!send(encodeData(sessionId, bytes))) session.closed.resolve(4404);
       },
       onData: (listener): Unsubscribe => {
@@ -173,6 +175,17 @@ export class FakeRelay {
         session.closed.resolve(code);
       },
     };
+  }
+
+  /** The DATA payload bytes this relay forwarded on one session, each way: the unit ACK and CREDIT count. */
+  forwarded(sessionId: number): { readonly toHost: number; readonly fromHost: number } {
+    return { ...this.#forward(sessionId) };
+  }
+
+  #forward(sessionId: number): { toHost: number; fromHost: number } {
+    const counts = this.#forwarded.get(sessionId) ?? { toHost: 0, fromHost: 0 };
+    this.#forwarded.set(sessionId, counts);
+    return counts;
   }
 
   sendRaw(bytes: Uint8Array): void {
@@ -223,6 +236,7 @@ export class FakeRelay {
     }
     const frame = decodeMux(message);
     if (frame.type === MuxType.PairSlot) return this.#pairSlot(ws, frame.payload);
+    if (frame.type === MuxType.Data) this.#forward(frame.sessionId).fromHost += frame.payload.byteLength;
     if (frame.type === MuxType.Data)
       for (const listener of ws.data.sessions.get(frame.sessionId)?.data ?? []) listener(frame.payload);
     if (frame.type === MuxType.Close) {
