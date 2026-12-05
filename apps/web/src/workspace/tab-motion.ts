@@ -1,12 +1,11 @@
 import { DURATION, reducedMotion } from "@doriface/ui";
-import { type RefObject, useLayoutEffect } from "react";
-import type { PhoneSection } from "./phone-route.ts";
 
 /**
- * The phone tab bar's motion (#3459 P2): the selection pill travelling to the tab pressed, and the content under the bar
- * arriving. Travel is a transform animation only, so the compositor plays it at the screen's rate (120 Hz on a ProMotion
- * PWA) with no requestAnimationFrame. The curve is the one design 3.2 proposes for travel (launch ratio 0.94 at 60 Hz,
- * B16), at 200 ms; it becomes a motion token with ticket U1.
+ * The phone tab bar's motion (#3459 P2): the selection pill travelling to the tab pressed. Travel is a transform
+ * animation only, so the compositor plays it at the screen's rate (120 Hz on a ProMotion PWA) with no
+ * requestAnimationFrame. The curve is the one design 3.2 proposes for travel (launch ratio 0.94 at 60 Hz, B16), at
+ * 200 ms; it becomes a motion token with ticket U1. The content under the bar changes without motion, as a platform tab
+ * bar's does: a fade and rise of the list cost WebKit 22 more missed frames per nine switches (#3507).
  */
 export const TAB_TRAVEL = { duration: 200, easing: "cubic-bezier(0.22, 0.61, 0.12, 1)" } as const;
 
@@ -16,11 +15,39 @@ export const TAB_TRAVEL = { duration: 200, easing: "cubic-bezier(0.22, 0.61, 0.1
  * bar: the Devices tab draws its bar on another screen, so the bar is rebuilt mid-switch and the new one picks the move
  * up where the old one left it.
  */
+/** What the pill's motion uses of an animation: `Element.animate` gives one, and a test can stand one in. */
+export interface PillMove {
+  readonly playState: AnimationPlayState;
+  readonly effect: { getComputedTiming(): ComputedEffectTiming } | null;
+  cancel(): void;
+  addEventListener(type: "finish", listener: () => void): void;
+}
+
+/** What the pill's motion uses of the pill: its inline place and `animate`. */
+export interface PillElement {
+  readonly style: { transform: string; top: string };
+  animate(keyframes: Keyframe[], options: KeyframeAnimationOptions): PillMove;
+}
+
 interface Travel {
   gen: number;
-  anim: Animation | null;
+  anim: PillMove | null;
+  /**
+   * The pill that drew the last move. PushStack keeps a screen it covers or lets go of mounted for its slide, with a bar
+   * of the same name, so only the owner may stop the move or hand it on as it goes (review of #3507).
+   */
+  owner: PillElement | null;
+  /** The running move's ends (equal at rest); null before the pill was ever placed. */
+  from: number | null;
+  to: number | null;
   /** Where the pill was drawn when its bar went away, and when; a bar built right after carries the move on from it. */
   left: { readonly x: number; readonly at: number } | null;
+}
+
+/** A pill's resting place in its bar: where its box goes, measured once per layout of the bar, not per press. */
+export interface PillSlot {
+  readonly x: number;
+  readonly y: number;
 }
 
 /** One travel per bar (the lists' bar, a space's bar), so a bar never carries on another bar's pill. */
@@ -28,7 +55,7 @@ const travels = new Map<string, Travel>();
 const travelOf = (bar: string): Travel => {
   const known = travels.get(bar);
   if (known !== undefined) return known;
-  const made: Travel = { gen: 0, anim: null, left: null };
+  const made: Travel = { gen: 0, anim: null, owner: null, from: null, to: null, left: null };
   travels.set(bar, made);
   return made;
 };
@@ -36,44 +63,45 @@ const travelOf = (bar: string): Travel => {
 /** A bar rebuilt within this long of the last one going away is the same bar across a tab switch. */
 const CARRY_MS = 400;
 
-const drawnX = (pill: HTMLElement): number => {
-  const parent = pill.offsetParent;
-  return pill.getBoundingClientRect().left - (parent === null ? 0 : parent.getBoundingClientRect().left);
-};
-
-/** Where `element`'s layout box sits in `pill`'s positioned parent: offsets, so a pressed face's scale does not move it. */
-function layoutOffset(element: HTMLElement, pill: HTMLElement): { readonly x: number; readonly y: number } {
-  let x = 0;
-  let y = 0;
-  for (let at: Element | null = element; at instanceof HTMLElement && at !== pill.offsetParent; at = at.offsetParent) {
-    x += at.offsetLeft;
-    y += at.offsetTop;
-  }
-  return { x, y };
+/**
+ * Where the pill is drawn this frame, read off its own move rather than from layout: mid-travel, its eased progress
+ * between the move's ends (the effect's `progress` is after its curve); at rest, its place. A press reads no layout.
+ */
+function drawnX(travel: Travel): number | null {
+  const { anim, from, to } = travel;
+  if (from === null || to === null) return null;
+  const progress = anim?.playState === "running" ? anim.effect?.getComputedTiming().progress : null;
+  return progress === null || progress === undefined ? to : from + (to - from) * progress;
 }
 
-/** Puts the pill behind `icon`, travelling from where it is drawn now; `animate` false places it (a resize, a first draw). */
-export function movePill(bar: string, pill: HTMLElement, icon: HTMLElement, animate: boolean): void {
+/** Puts the pill at `slot`, travelling from where it is drawn now; `animate` false places it (a resize, a first draw). */
+export function movePill(bar: string, pill: PillElement, slot: PillSlot, animate: boolean): void {
   const travel = travelOf(bar);
-  const at = layoutOffset(icon, pill);
-  const to = at.x + (icon.offsetWidth - pill.offsetWidth) / 2;
-  pill.style.top = `${at.y + (icon.offsetHeight - pill.offsetHeight) / 2}px`;
+  const to = slot.x;
+  pill.style.top = `${slot.y}px`;
   const gen = ++travel.gen;
-  // A move starts where the pill is drawn this frame (mid-travel, the animated value), or where the bar it replaces drew
-  // it; only a pill never placed has nowhere to start from.
+  // A move starts where the bar it replaces drew the pill as it went, or where this pill is drawn this frame (mid-travel,
+  // the animated value). A pill never placed, or one taking over from a bar still mounted under or leaving, starts at its
+  // own place.
+  const owns = travel.owner === pill;
   const carried = travel.left !== null && performance.now() - travel.left.at < CARRY_MS ? travel.left.x : null;
-  const from = carried ?? (pill.style.transform === "" ? to : drawnX(pill));
+  const from = carried ?? (owns ? drawnX(travel) : null) ?? to;
   travel.left = null;
-  travel.anim?.cancel();
+  if (owns) travel.anim?.cancel();
   travel.anim = null;
+  travel.owner = pill;
+  travel.from = to;
+  travel.to = to;
   pill.style.transform = `translateX(${to}px)`;
   if (!animate || Math.abs(from - to) < 0.5) return;
-  const reduce = reducedMotion();
   // Under Reduce Motion the pill does not travel: it shows at its new place with a short fade.
-  const anim = reduce
-    ? pill.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.micro, easing: "linear" })
-    : pill.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], TAB_TRAVEL);
+  if (reducedMotion()) {
+    travel.anim = pill.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.micro, easing: "linear" });
+    return;
+  }
+  const anim = pill.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], TAB_TRAVEL);
   travel.anim = anim;
+  travel.from = from;
   // Only the newest move clears itself: an older one finishing late leaves the newer one alone.
   anim.addEventListener("finish", () => {
     if (gen === travel.gen) travel.anim = null;
@@ -81,48 +109,16 @@ export function movePill(bar: string, pill: HTMLElement, icon: HTMLElement, anim
 }
 
 /** The bar is going away: remember where its pill is drawn, so a bar built for the next tab travels on from there. */
-export function leavePill(bar: string, pill: HTMLElement): void {
+export function leavePill(bar: string, pill: PillElement): void {
   const travel = travelOf(bar);
-  travel.left = { x: drawnX(pill), at: performance.now() };
+  // A bar that no longer owns the pill (another took it over) or never placed it has nothing to hand on.
+  if (travel.owner !== pill) return;
+  travel.owner = null;
+  const x = drawnX(travel);
+  travel.left = x === null ? null : { x, at: performance.now() };
   travel.anim?.cancel();
   travel.anim = null;
-}
-
-/** The section a tab press asked for, and when; the content that shows it arrives with motion, once. */
-let pressed: { readonly section: PhoneSection; readonly at: number } | null = null;
-
-export const pressTab = (section: PhoneSection): void => {
-  pressed = { section, at: performance.now() };
-};
-
-const arrivals = new WeakMap<HTMLElement, Animation>();
-
-/**
- * The content under the bar arriving after a tab press: a short fade and rise that never holds a second press. A press
- * during it starts the next arrival from the content's opacity and place as drawn now (no queue, no jump back).
- */
-export function useTabArrival(ref: RefObject<HTMLElement | null>, section: PhoneSection | null): void {
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (element === null || section === null || pressed === null || pressed.section !== section) return;
-    const fresh = performance.now() - pressed.at < CARRY_MS;
-    pressed = null;
-    if (!fresh) return;
-    const previous = arrivals.get(element);
-    let opacity = 0.4;
-    let rise = 6;
-    if (previous !== undefined && previous.playState === "running") {
-      const style = getComputedStyle(element);
-      opacity = Number(style.opacity);
-      rise = new DOMMatrixReadOnly(style.transform === "none" ? undefined : style.transform).m42;
-      previous.cancel();
-    }
-    const frames = reducedMotion()
-      ? [{ opacity }, { opacity: 1 }]
-      : [
-          { opacity, transform: `translateY(${rise}px)` },
-          { opacity: 1, transform: "translateY(0)" },
-        ];
-    arrivals.set(element, element.animate(frames, TAB_TRAVEL));
-  }, [ref, section]);
+  // Past CARRY_MS the next bar starts afresh, at its own place, rather than from this one's.
+  travel.from = null;
+  travel.to = null;
 }

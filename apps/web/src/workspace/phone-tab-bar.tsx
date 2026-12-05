@@ -6,7 +6,6 @@ import { agentStatus } from "./attention.ts";
 import type { Session } from "./model.ts";
 import { BottomBar } from "./phone-bottom-bar.tsx";
 import type { PhoneSection } from "./phone-route.ts";
-import { pressTab } from "./tab-motion.ts";
 
 /** How many agents need the person: the live ones blocked on a question, the Agents list's Needs you. */
 export const needsYouCount = (terminals: readonly Session[]): number =>
@@ -47,10 +46,7 @@ export function PhoneTabBar({
     <BottomBar
       label="Sections"
       current={section}
-      onTab={(next) => {
-        pressTab(next);
-        onSection(next);
-      }}
+      onTab={onSection}
       tabs={[
         {
           value: "agents",

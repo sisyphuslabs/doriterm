@@ -1,6 +1,6 @@
 import { cn } from "@doriface/ui";
-import { type PointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { leavePill, movePill } from "./tab-motion.ts";
+import { type PointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { leavePill, movePill, type PillSlot } from "./tab-motion.ts";
 
 /** Android draws a press as Material 3's state layer behind the icon; elsewhere the face dims and shrinks, as iOS does. */
 const MATERIAL = typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
@@ -34,6 +34,27 @@ const release = (event: PointerEvent<HTMLButtonElement>): void => {
   delete event.currentTarget.dataset["pressed"];
 };
 
+/** Where `element`'s layout box sits in `pill`'s positioned parent: offsets, so a pressed face's scale does not move it. */
+function layoutOffset(element: HTMLElement, pill: HTMLElement): { readonly x: number; readonly y: number } {
+  let x = 0;
+  let y = 0;
+  for (let at: Element | null = element; at instanceof HTMLElement && at !== pill.offsetParent; at = at.offsetParent) {
+    x += at.offsetLeft;
+    y += at.offsetTop;
+  }
+  return { x, y };
+}
+
+/** The pill's place behind each tab's icon, in the tabs' order. */
+const slotsOf = (nav: HTMLElement, pill: HTMLElement): readonly PillSlot[] =>
+  [...nav.querySelectorAll<HTMLElement>("[data-slot=tab-icon]")].map((icon) => {
+    const at = layoutOffset(icon, pill);
+    return {
+      x: at.x + (icon.offsetWidth - pill.offsetWidth) / 2,
+      y: at.y + (icon.offsetHeight - pill.offsetHeight) / 2,
+    };
+  });
+
 export interface BottomTab<T extends string> {
   readonly value: T;
   readonly label: string;
@@ -44,35 +65,38 @@ export interface BottomTab<T extends string> {
 }
 
 /**
- * The pill under the current tab's icon. It travels to a tab as that tab is pressed, before the route lands, and from
- * there follows the route; a press while it travels retargets it from where it is drawn (tab-motion.ts).
+ * The pill under the current tab's icon. It follows the route: the press itself shows at once on the tab's face, and the
+ * pill travels as the route lands, retargeting from where it is drawn when the route changes again mid-travel
+ * (tab-motion.ts). It leads no route of its own, so a screen PushStack keeps or brings back never shows a stale press.
  */
 function usePill<T extends string>(bar: string, values: readonly T[], current: T) {
   const nav = useRef<HTMLElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
-  // A pressed tab leads the route only until the route next changes, whichever way (it lands, or Back goes elsewhere).
-  const [pressed, setPressed] = useState<T | null>(null);
-  const [shown, setShown] = useState(current);
-  if (shown !== current) {
-    setShown(current);
-    setPressed(null);
-  }
-  const target = pressed ?? current;
+  // A route that is none of the bar's tabs (Sessions) has no pill.
+  const placed = values.includes(current);
+  // Measured when the bar is laid out and when its width changes, so a press itself reads no layout.
+  const slots = useRef<readonly PillSlot[]>([]);
   const place = (animate: boolean): void => {
-    const icon = nav.current?.querySelectorAll<HTMLElement>("[data-slot=tab-icon]")[values.indexOf(target)];
-    if (pill.current !== null && icon !== undefined) movePill(bar, pill.current, icon, animate);
+    const slot = slots.current[values.indexOf(current)];
+    if (pill.current !== null && slot !== undefined) movePill(bar, pill.current, slot, animate);
   };
   const latest = useRef(place);
   latest.current = place;
 
   useLayoutEffect(() => {
     const element = pill.current;
+    const measure = (): void => {
+      if (nav.current !== null && element !== null) slots.current = slotsOf(nav.current, element);
+    };
+    measure();
     let width = nav.current?.offsetWidth ?? 0;
     // A new width (rotation, a split screen) moves the tabs: the pill follows without travel.
     const resized = new ResizeObserver(() => {
       const now = nav.current?.offsetWidth ?? 0;
-      if (now !== width) latest.current(false);
+      if (now === width) return;
       width = now;
+      measure();
+      latest.current(false);
     });
     if (nav.current !== null) resized.observe(nav.current);
     return () => {
@@ -80,9 +104,9 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
       if (element !== null) leavePill(bar, element);
     };
   }, [bar]);
-  useLayoutEffect(() => latest.current(true), [target]);
+  useLayoutEffect(() => latest.current(true), [current]);
 
-  return { nav, pill, target, choose: (to: T) => setPressed(to === current ? null : to) };
+  return { nav, pill, placed };
 }
 
 /**
@@ -100,7 +124,7 @@ export function BottomBar<T extends string>({
   readonly current: T;
   readonly onTab: (tab: T) => void;
 }) {
-  const { nav, pill, target, choose } = usePill(
+  const { nav, pill, placed } = usePill(
     label,
     tabs.map((tab) => tab.value),
     current,
@@ -116,7 +140,11 @@ export function BottomBar<T extends string>({
         ref={pill}
         aria-hidden
         data-slot="tab-pill"
-        className="pointer-events-none absolute top-0 left-0 h-8 w-14 rounded-full bg-selected"
+        // Hidden, not removed: its box is still measured for the tab a press will put it under.
+        className={cn(
+          "pointer-events-none absolute top-0 left-0 h-8 w-14 rounded-full bg-selected",
+          !placed && "invisible",
+        )}
       />
       {tabs.map((tab) => (
         <button
@@ -124,15 +152,12 @@ export function BottomBar<T extends string>({
           type="button"
           className={ITEM}
           aria-label={tab.name ?? tab.label}
-          aria-current={target === tab.value ? "page" : undefined}
+          aria-current={current === tab.value ? "page" : undefined}
           onPointerDown={press}
           onPointerUp={release}
           onPointerCancel={release}
           onPointerLeave={release}
-          onClick={() => {
-            choose(tab.value);
-            onTab(tab.value);
-          }}
+          onClick={() => onTab(tab.value)}
         >
           <span aria-hidden data-slot="tab-face" className={FACE}>
             <span data-slot="tab-icon" className="relative flex h-6 w-10 items-end justify-center">

@@ -5,7 +5,6 @@ import { connectionStore } from "../connection/store.ts";
 import { NEW_TAB } from "../keys/actions.ts";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { AgentLists, PhoneSpaceLists } from "./agent-lists.tsx";
-import { useRef } from "react";
 import { useKeptScroll } from "./kept-scroll.ts";
 import { onlyThisMachine } from "./machines.ts";
 import type { Session } from "./model.ts";
@@ -17,7 +16,6 @@ import { PhoneSettingsButton, PhoneTabBar } from "./phone-tab-bar.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
 import { RovingLists } from "./roving-lists.tsx";
 import type { MachineIds } from "./tab-keys.ts";
-import { useTabArrival } from "./tab-motion.ts";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
 import { restorable } from "../sessions/restorable.ts";
 import { useMachinesContext } from "./use-machines.ts";
@@ -54,8 +52,6 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
   const listViewport = useKeptScroll(section, machines.terminalsLoaded);
   // The restart badge in the header leads to Sessions; it shows only when a restart left something to restore.
   const restorableCount = restorable(terminals).length;
-  const main = useRef<HTMLElement>(null);
-  useTabArrival(main, section);
   return (
     <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
       <header
@@ -82,7 +78,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
       </header>
       <ConnectionLine />
       {/* The page's one main landmark: the list, under the header (#1378). */}
-      <main ref={main} className="flex min-h-0 flex-1 flex-col">
+      <main className="flex min-h-0 flex-1 flex-col">
         <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
           <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
           {section === "spaces" ? (

@@ -13,7 +13,6 @@ import { PhoneTabBar } from "./phone-tab-bar.tsx";
 import { holdTyping } from "./pending-typing.ts";
 import type { Layout } from "./use-layout.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
-import { useTabArrival } from "./tab-motion.ts";
 
 /**
  * A pane as a phone screen of its own, whatever it shows: Back to where it was opened from, the kind's icon and title,
@@ -29,15 +28,11 @@ export function PhonePaneFrame(props: {
   readonly onBack: () => void;
   readonly onClose?: () => void;
   readonly footer?: ReactNode;
-  /** The list the lists' tab bar shows here (Devices, Sessions); it arrives with the bar's motion. */
-  readonly section?: PhoneSection;
   readonly children: ReactNode;
 }) {
-  const body = useRef<HTMLElement>(null);
-  useTabArrival(body, props.section ?? null);
   return (
     <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-card">
-      <section ref={body} data-pane-kind={props.kind} data-phone-pane="" className="flex min-h-0 flex-1 flex-col">
+      <section data-pane-kind={props.kind} data-phone-pane="" className="flex min-h-0 flex-1 flex-col">
         <header className="flex shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
           <Button
             variant="ghost"
@@ -80,7 +75,6 @@ export function PhonePaneScreen(props: {
   readonly arrive: boolean;
   readonly onBack: () => void;
   readonly footer?: ReactNode;
-  readonly section?: PhoneSection;
 }) {
   const { connection, place, mod, actions, sends } = props;
   const kind = paneKindOf(mod, props.props);
@@ -111,7 +105,6 @@ export function PhonePaneScreen(props: {
         props.onBack();
       }}
       footer={props.footer}
-      {...(props.section === undefined ? {} : { section: props.section })}
     >
       {kind.body(ctx)}
     </PhonePaneFrame>
@@ -180,7 +173,6 @@ export function phoneSectionView(view: {
       arrive={false}
       onBack={view.onBack}
       footer={view.footer}
-      section={view.section}
     />
   );
 }
