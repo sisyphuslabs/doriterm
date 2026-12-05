@@ -1,9 +1,9 @@
-import { applyMotionTokens, STYLE_TOKENS, themeVariables } from "@doriface/ui";
+import { applyMotionTokens, REDUCED_MOTION_QUERY, STYLE_TOKENS, themeVariables } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { themeChoices } from "./choices.ts";
 import { activePaletteKey, activeThemeId, parseAppearance, terminalThemeId, type Appearance } from "./stored.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
-import { motionVariables } from "./motion-style.ts";
+import { effectiveMotion, motionVariables } from "./motion-style.ts";
 
 export { themeChoices } from "./choices.ts";
 export { activePaletteKey } from "./stored.ts";
@@ -24,6 +24,7 @@ function load(): Appearance {
 }
 
 const systemDark = (): boolean => matchMedia(DARK_QUERY).matches;
+const systemReducesMotion = (): boolean => matchMedia(REDUCED_MOTION_QUERY).matches;
 
 /**
  * Writes the theme on screen as variables onto <html>, so the UI and every terminal re-theme without a reload, and the
@@ -35,12 +36,14 @@ export function applyAppearance(
   appearance: Appearance,
   root: HTMLElement = document.documentElement,
   dark: boolean = systemDark(),
+  reducesMotion: boolean = systemReducesMotion(),
 ): void {
+  const motion = effectiveMotion(appearance.motion, reducesMotion);
   root.dataset["uiDensity"] = appearance.density;
-  root.dataset["motion"] = appearance.motion;
+  root.dataset["motion"] = motion;
   for (const name of Array.from(root.style)) if (name.startsWith("--")) root.style.removeProperty(name);
-  for (const [name, value] of Object.entries(motionVariables(appearance.motion))) root.style.setProperty(name, value);
-  applyMotionTokens(STYLE_TOKENS[appearance.motion]);
+  for (const [name, value] of Object.entries(motionVariables(motion))) root.style.setProperty(name, value);
+  applyMotionTokens(STYLE_TOKENS[motion]);
   root.style.removeProperty("color-scheme");
   const choices = themeChoices(appearance.custom);
   const choice = choices.get(activeThemeId(appearance, dark));
@@ -76,10 +79,14 @@ class AppearanceStore {
 
 export const appearanceStore = new AppearanceStore();
 
-/** Applies the stored appearance now and again whenever the system switches between light and dark. */
+/**
+ * Applies the stored appearance now and again whenever the system switches between light and dark or turns Reduce
+ * Motion on or off.
+ */
 export function startAppearance(): void {
   applyAppearance(appearanceStore.value);
-  matchMedia(DARK_QUERY).addEventListener("change", () => applyAppearance(appearanceStore.value));
+  for (const query of [DARK_QUERY, REDUCED_MOTION_QUERY])
+    matchMedia(query).addEventListener("change", () => applyAppearance(appearanceStore.value));
 }
 
 export type AppearanceSource = Pick<AppearanceStore, "subscribe" | "value">;

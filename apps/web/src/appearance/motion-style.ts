@@ -1,5 +1,9 @@
 import { NATURAL, type MotionStyle, STYLE_TOKENS } from "@doriface/ui";
 
+/** The style that plays: the saved one, unless the system's Reduce Motion is on, which makes it Off without changing it. */
+export const effectiveMotion = (saved: MotionStyle, systemReduces: boolean): MotionStyle =>
+  systemReduces ? "off" : saved;
+
 /**
  * The `--duration-*` a style writes over tokens.css, whose values are Natural's: only the durations that differ, in ms.
  * Off moves nothing, so it keeps Natural's for the cross-fades it plays.
