@@ -69,6 +69,7 @@ import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
 import { registerTelemetryIpc } from "./ipc-telemetry.ts";
+import { desktopSentryBuild, startDesktopCrashReporting } from "./crash-reporting.ts";
 import { isPanePage } from "./browser-views.ts";
 import { browserPanes } from "./browser-panes.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
@@ -257,6 +258,12 @@ function ready(): void {
     env: process.env,
   });
   let telemetryFlush: ReturnType<typeof setTimeout> | undefined;
+  const crashes = startDesktopCrashReporting({
+    status: telemetry.status(),
+    env: process.env,
+    build: desktopSentryBuild(app.getVersion()),
+  });
+  app.on("will-quit", () => void crashes.stop());
   const hc = () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json")));
   const localHost = new LocalHost({
     command: hostCommand(context),
@@ -307,6 +314,7 @@ function ready(): void {
     origin,
     client: telemetry,
     savePreferences: (preferences) => syncDesktopTelemetry(telemetryFile, preferences, localHost.runningEndpoint()),
+    onStatus: (status) => crashes.apply(status),
     forgetHost: () => forgetHostTelemetry(localHost.runningEndpoint()),
     flushSoon: () => {
       telemetryFlush ??= setTimeout(() => {

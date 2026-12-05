@@ -25,6 +25,7 @@
     "@doriface/mesh": "workspace:*",
     "@doriface/protocol": "workspace:*",
     "@doriface/relay-client": "workspace:*",
+    "@doriface/sentry": "workspace:*",
     "@doriface/telemetry": "workspace:*",
     "@doriface/telemetry-schema": "workspace:*",
     "@doriface/ui": "workspace:*",

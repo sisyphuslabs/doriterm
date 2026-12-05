@@ -1,5 +1,6 @@
 export {
   type CrashHandlers,
+  type CrashHookTarget,
   type CrashReporter,
   type CrashReporterOptions,
   type CrashReportingState,
@@ -9,5 +10,6 @@ export {
   crashReportingAllowed,
   createCrashReporter,
   type SentryBuild,
+  uncaughtExceptionHandlers,
 } from "./reporter.ts";
 export { scrubBreadcrumb, scrubEvent, scrubFrameText, scrubText, type SentrySurface } from "./scrub.ts";

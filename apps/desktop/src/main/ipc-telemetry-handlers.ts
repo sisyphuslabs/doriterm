@@ -17,6 +17,8 @@ export interface TelemetryIpcDeps {
   readonly savePreferences: (preferences: TelemetryPreferences) => Promise<DesktopHostSync>;
   readonly forgetHost: () => Promise<boolean>;
   readonly flushSoon: () => void;
+  /** Every status a preferences change produces, so crash reporting follows the choice at once. */
+  readonly onStatus?: ((status: TelemetryStatus) => void) | undefined;
 }
 
 export interface TelemetryHandlers {
@@ -50,7 +52,9 @@ export function telemetryHandlers(deps: TelemetryIpcDeps): TelemetryHandlers {
         return { status: deps.client.status(), hostSync: { state: "unavailable", reason: "invalid preferences" } };
       }
       const hostSync = await deps.savePreferences(preferences);
-      return { status: deps.client.syncPreferences(), hostSync };
+      const status = deps.client.syncPreferences();
+      deps.onStatus?.(status);
+      return { status, hostSync };
     },
     async forget(event) {
       assertAppFrame(event, deps.origin);

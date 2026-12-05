@@ -74,6 +74,22 @@ export function fatalExceptionHandlers(
   };
 }
 
+/** A process whose uncaught exceptions are watched; `uncaughtExceptionMonitor` leaves its own crash behaviour as it is. */
+export interface CrashHookTarget {
+  on(event: "uncaughtExceptionMonitor", listener: (error: Error) => void): unknown;
+  off(event: "uncaughtExceptionMonitor", listener: (error: Error) => void): unknown;
+}
+
+export function uncaughtExceptionHandlers(target: CrashHookTarget): CrashHandlers {
+  return (capture) => {
+    const monitor = (error: Error): void => {
+      void capture(error);
+    };
+    target.on("uncaughtExceptionMonitor", monitor);
+    return () => target.off("uncaughtExceptionMonitor", monitor);
+  };
+}
+
 export interface CrashReporterOptions {
   readonly build: SentryBuild;
   readonly env: Readonly<Record<string, string | undefined>>;
