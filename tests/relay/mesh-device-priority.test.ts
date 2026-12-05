@@ -45,20 +45,20 @@ const rateLimitedCloses = (codes: readonly number[] | undefined): number =>
 async function run(hosts: Mesh): Promise<Seen> {
   const [a, b] = [hosts.host("a"), hosts.host("b")];
   const pidsBefore = [a.pid(), b.pid()];
-  // Sessions held as b's machine key fill a's slots; then b's own lines are cut and come back as the newest peers.
-  const fill = CAP - activeOf(await relaySessionsOf(a));
-  const filler = await inOrder(times(fill), () => dialAs(hosts, identityOf(b), a));
+  // b's own lines are cut first; sessions held as b's machine key then fill all but one of a's slots, and b's redialed
+  // line takes the last one, so it is the newest mesh line on a (a host restores at least one line to a member).
+  b.tap?.cut();
+  await hosts.until("b's own lines to a ended", async () => activeOf(await relaySessionsOf(a)) === 0);
+  const filler = await inOrder(times(CAP - 1), () => dialAs(hosts, identityOf(b), a));
   held.push(...filler);
   const fillerEnded = filler.map(() => false);
   filler.forEach((dialed, index) => {
     if (dialed.kind === "open") void dialed.closed.then(() => (fillerEnded[index] = true));
   });
-  b.tap?.cut();
-  await hosts.until("b's own lines to a ended", async () => activeOf(await relaySessionsOf(a)) < CAP);
   b.tap?.heal();
-  await hosts.until("b's lines back: a has 32 active mesh sessions", async () => {
+  await hosts.until("b's line back: a has 32 active mesh sessions", async () => {
     const sessions = await relaySessionsOf(a);
-    return sessions?.peers === CAP && sessions.devices === 0;
+    return activeOf(sessions) === CAP && sessions?.devices === 0;
   });
 
   const phone = mintIdentity();
@@ -122,7 +122,7 @@ scenario(
       expect([receipt?.alive, receipt?.listening]).toEqual([[], []]);
     }, TEARDOWN_MS);
 
-    test("a's 32 slots held by b's machine key: every one of them was admitted", () => {
+    test("31 of a's slots held by b's machine key: every one of them was admitted", () => {
       const { fillerOpen } = observed();
       expect(fillerOpen).toEqual(fillerOpen.map(() => "open"));
     });
