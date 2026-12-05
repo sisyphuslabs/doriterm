@@ -1,8 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { BLINK_ANIMATION, BLINK_PHASE_MS } from "../src/terminal/cursor-overlay.ts";
 import { atRest } from "./at-rest.ts";
-import { pickFile } from "./file-input.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { importConfig } from "./ghostty-config.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -150,17 +150,6 @@ async function run(terminal: Locator, command: string): Promise<void> {
   await terminal.getByRole("textbox").press("Enter");
 }
 
-/** Imports a Ghostty config through Settings, as a person does, and closes Settings back to the workspace. */
-async function importConfig(page: Page, text: string): Promise<void> {
-  await page.goto("/settings");
-  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Terminal" }).click();
-  await pickFile(page, "Import Ghostty config…", "config", text);
-  const preview = page.getByRole("dialog", { name: "Import this Ghostty config?" });
-  await preview.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(preview).toHaveCount(0);
-  await page.getByRole("button", { name: "Close settings" }).first().click();
-}
-
 /**
  * Arms a watch on the blinking layer: once `changed` sees what the test waits for, it records the layer's place in its
  * blink at that moment (before any frame passes) on the element as `key`, for {@link readMark}.
@@ -196,7 +185,6 @@ function markWhen(terminal: Locator, watch: Watch, key: string): Promise<void> {
 const readMark = (terminal: Locator, key: string): Promise<number> =>
   terminal.evaluate((element, name) => Reflect.get(element, name) as Promise<number>, key);
 
-test("an idle focused block cursor blinks on the compositor, off to the cell as it is", async ({ page }) => {
   await page.goto("/");
   const terminal = await focusedTerminal(page);
   const blink = await readBlink(terminal);

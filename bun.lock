@@ -26,6 +26,7 @@
         "@doriface/crypto": "workspace:*",
         "@doriface/host": "workspace:*",
         "@doriface/protocol": "workspace:*",
+        "@doriface/telemetry": "workspace:*",
         "@doriface/vault": "workspace:*",
         "@playwright/test": "1.64.1",
         "@types/node": "24.19.2",
@@ -54,6 +55,7 @@
         "@doriface/mesh": "workspace:*",
         "@doriface/policy": "workspace:*",
         "@doriface/relay-client": "workspace:*",
+        "@doriface/telemetry": "workspace:*",
         "hono": "4.13.16",
         "uqr": "0.1.3",
       },
@@ -202,6 +204,17 @@
         "@doriface/client": "workspace:*",
         "@noble/curves": "2.4.0",
       },
+    },
+    "packages/telemetry": {
+      "name": "@doriface/telemetry",
+      "version": "0.1.0",
+      "dependencies": {
+        "@doriface/telemetry-schema": "workspace:*",
+      },
+    },
+    "packages/telemetry-schema": {
+      "name": "@doriface/telemetry-schema",
+      "version": "0.0.0",
     },
     "packages/ui": {
       "name": "@doriface/ui",
@@ -497,6 +510,10 @@
     "@doriface/relay-client": ["@doriface/relay-client@workspace:packages/relay-client"],
 
     "@doriface/relay-tests": ["@doriface/relay-tests@workspace:tests/relay"],
+
+    "@doriface/telemetry": ["@doriface/telemetry@workspace:packages/telemetry"],
+
+    "@doriface/telemetry-schema": ["@doriface/telemetry-schema@workspace:packages/telemetry-schema"],
 
     "@doriface/ui": ["@doriface/ui@workspace:packages/ui"],
 
