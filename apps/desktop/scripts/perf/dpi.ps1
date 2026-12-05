@@ -67,6 +67,14 @@ if ($null -ne $recommended) {
 $answer = Read-Effective
 $effective = [int]$answer[0]
 $applied = $effective -eq [int](96 * $Percent / 100)
+# A scale Windows refuses (a small display caps it, 1024x768 at 125%) is forced in the app instead, and a forced factor
+# multiplies the system's: so the system goes back to 100% first, and the app's factor is the whole scale.
+$systemAfter = $effective
+if (-not $applied -and $null -ne $recommended) {
+  [void][W1Dpi]::SystemParametersInfoSet(0x009F, (0 - $recommended), [IntPtr]::Zero, 1)
+  Start-Sleep -Seconds 2
+  $systemAfter = [int](Read-Effective)[0]
+}
 
 $result = [ordered]@{
   percent = $Percent
@@ -79,6 +87,7 @@ $result = [ordered]@{
   setCall = $set
   effectiveDpi = $effective
   applied = $applied
+  systemAfter = $systemAfter
   force = (-not $applied)
 }
 $json = $result | ConvertTo-Json -Compress
