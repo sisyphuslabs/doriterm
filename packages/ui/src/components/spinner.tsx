@@ -16,31 +16,52 @@ export interface SpinnerProps {
  *
  * Reading animations makes the browser work out the page's style, and a written start time makes it stale again, so
  * every element's animations are read before any is written: one style pass however many spinners there are (#3180).
+ * Returns the elements it put in step: those with no paused animation.
  */
-export function inStep(...elements: readonly (Pick<Element, "getAnimations"> | null)[]): void {
-  const animations = elements.flatMap((element) =>
-    element === null || typeof element.getAnimations !== "function" ? [] : element.getAnimations(),
+export function inStep<E extends Pick<Element, "getAnimations">>(...elements: readonly (E | null)[]): E[] {
+  const read = elements.flatMap((element) =>
+    element === null || typeof element.getAnimations !== "function"
+      ? []
+      : [{ element, animations: element.getAnimations() }],
   );
-  for (const animation of animations) {
-    if (animation.playState !== "paused" && animation.startTime !== 0) animation.startTime = 0;
+  const running: E[] = [];
+  for (const { element, animations } of read) {
+    if (animations.some((animation) => animation.playState === "paused")) continue;
+    for (const animation of animations) if (animation.startTime !== 0) animation.startTime = 0;
+    running.push(element);
   }
+  return running;
 }
 
-const mounting = new Set<Element>();
+/** A whole number of the turn's 900 ms and of the reduced-motion pulse's 1.8 s (tokens.css, base.css). */
+const CYCLE_MS = 1800;
 
 /**
- * Puts a just-mounted spinner in step together with the others mounted in the same commit, before the frame paints: a
- * list that shows a dozen working agents at once took one style pass per spinner (#3180).
+ * Starts a just-mounted spinner where the shared clock stands, without reading the page: a negative delay of the clock's
+ * place in the cycle puts its first frame within a frame or two of the others. Reading its animation here made the
+ * browser work out the page's style in the middle of the commit that mounted it (#3459 U3); the exact start time is set
+ * once the animation has started (inStepOnStart).
  */
-function inStepOnMount(element: Element | null): void {
+function leadOnMount(element: HTMLElement | null): void {
   if (element === null) return;
-  if (mounting.size === 0)
-    queueMicrotask(() => {
-      const mounted = [...mounting].filter((each) => each.isConnected);
-      mounting.clear();
-      inStep(...mounted);
+  element.style.animationDelay = `${-(Number(document.timeline.currentTime ?? 0) % CYCLE_MS)}ms`;
+}
+
+const starting = new Set<HTMLElement>();
+
+/**
+ * Puts every spinner whose animation started since the last frame in step, together, at the start of the next frame,
+ * where the page's style is already worked out: one read of them all, then the writes (#3180), and the mount's delay
+ * goes, since the start time now carries it.
+ */
+function inStepOnStart(element: HTMLElement): void {
+  if (starting.size === 0)
+    requestAnimationFrame(() => {
+      const started = [...starting].filter((each) => each.isConnected);
+      starting.clear();
+      for (const each of inStep(...started)) each.style.removeProperty("animation-delay");
     });
-  mounting.add(element);
+  starting.add(element);
 }
 
 /**
@@ -53,14 +74,14 @@ function inStepOnMount(element: Element | null): void {
  */
 export function Spinner({ className, label }: SpinnerProps) {
   const turn = useRef<HTMLSpanElement>(null);
-  // Mounting starts the turn. A later one (reduced motion switched, the box shown again) starts its own animation, and
-  // animationstart puts that one in step, so a re-render reads nothing.
-  useLayoutEffect(() => inStepOnMount(turn.current), []);
+  // Mounting starts the turn near the shared clock. Every animation that starts (this one, or a later one when reduced
+  // motion is switched or the box is shown again) is put exactly in step by animationstart, so a render reads nothing.
+  useLayoutEffect(() => leadOnMount(turn.current), []);
   return (
     <span
       ref={turn}
       // CSS can replace the animation with no render, as when reduced motion is switched on while it turns (#1555).
-      onAnimationStart={(event) => inStep(event.currentTarget)}
+      onAnimationStart={(event) => inStepOnStart(event.currentTarget)}
       data-slot="spinner-turn"
       className={cn("block size-3 shrink-0 animate-spin-status", className)}
     >

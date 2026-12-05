@@ -1,6 +1,7 @@
 import { MOTION, type MotionTiming, reducedMotion } from "@doriface/ui";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { motionsOf } from "./motion-target.ts";
 
 /** How far the covered screen moves while a screen is pushed over it, as a share of its width: a third, as on iOS. */
 export const PARALLAX = 0.3;
@@ -51,18 +52,8 @@ export const usePeekBack = (): PeekBack | null => useContext(PeekContext);
 const backMoves = (): boolean => matchMedia("(pointer: coarse)").matches && !reducedMotion();
 const motionReady = (): boolean => document.documentElement.hasAttribute("data-ready") && !reducedMotion();
 
-const layerMotions = new WeakMap<HTMLElement, Set<Animation>>();
-
-function trackMotion(layer: HTMLElement, motion: Animation): Animation {
-  const set = layerMotions.get(layer) ?? new Set();
-  layerMotions.set(layer, set.add(motion));
-  const forget = (): void => void set.delete(motion);
-  motion.finished.then(forget, forget);
-  return motion;
-}
-
 function runMotion(layer: HTMLElement, keyframes: Keyframe[], timing: MotionTiming, fill?: FillMode): Animation {
-  return trackMotion(layer, layer.animate(keyframes, fill === undefined ? timing : { ...timing, fill }));
+  return motionsOf(layer).play(layer.animate(keyframes, fill === undefined ? timing : { ...timing, fill }));
 }
 
 /** Dims `layer` by a black shade over it whose opacity plays `from` to `to`, on the compositor; it goes with the motion. */
@@ -74,7 +65,7 @@ function shade(layer: HTMLElement, [from, to]: readonly [number, number], timing
   const motion = over.animate([{ opacity: from }, { opacity: to }], { ...timing, fill: "forwards" });
   const remove = (): void => over.remove();
   motion.finished.then(remove, remove);
-  return trackMotion(layer, motion);
+  return motionsOf(layer).play(motion);
 }
 
 /** Direct `.motion-push` screens inside `layer` (depth <= 2), avoiding subtree walks over spinners or terminal cells. */
@@ -90,13 +81,9 @@ const isArrivalTransition = (motion: Animation, screen: HTMLElement): boolean =>
   motion.effect instanceof KeyframeEffect &&
   motion.effect.target === screen;
 
-/** Settles once every finite motion in `animations` ends; infinite motions (spinners) are skipped. */
-const settled = (animations: readonly Animation[]): Promise<unknown> =>
-  Promise.allSettled(
-    animations
-      .filter((motion) => motion.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
-      .map((motion) => motion.finished),
-  );
+/** The motions in `animations` that end: an endless one (a spinner) is never waited on. */
+const finite = (animations: readonly Animation[]): Animation[] =>
+  animations.filter((motion) => motion.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY);
 
 /** Where a covered screen is drawn by the push still covering it, or null when idle. */
 function coveredAt(layer: HTMLElement): { readonly transform: string; readonly shade: number } | null {
@@ -222,14 +209,16 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
           : [];
       return [{ layer, element, arrival, swipeAnims }];
     });
+    // A screen that comes back while it still moves turns around where it is drawn (`from` read it above).
+    const turning = current !== undefined && currentAnims !== null ? motionsOf(current) : null;
+    turning?.retarget(currentAnims ?? []);
     for (const focused of blurs) focused.blur();
-    if (current !== undefined && currentAnims !== null) {
-      for (const motion of layerMotions.get(current) ?? []) motion.cancel();
-      for (const motion of currentAnims) motion.cancel();
+    if (current !== undefined && turning !== null) {
       for (const over of current.querySelectorAll(":scope > [data-shade]")) over.remove();
       delete current.dataset["moving"];
     }
     for (const { layer, element, arrival, swipeAnims } of plans) {
+      const generation = motionsOf(element).retarget();
       element.dataset["moving"] = "";
       for (const motion of arrival?.finish ?? []) motion.finish();
       const waitFor = arrival ? [...arrival.extra] : [...swipeAnims];
@@ -252,8 +241,10 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
           shade(current, [from?.shade ?? COVERED_SHADE, 0], MOTION.back);
         }
       }
-      void settled(waitFor).then(() => drop(layer.id));
+      // A later move that takes this screen back (Back while it is still covered) ends this one: it drops nothing.
+      motionsOf(element).whenDone(generation, finite(waitFor), () => drop(layer.id));
     }
+    turning?.rest();
   }, [state]);
   const peek = useMemo<PeekBack>(
     () => ({
