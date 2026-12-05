@@ -1,6 +1,6 @@
 import { markAt } from "@doriface/protocol";
 import type { ChangeStatus } from "@doriface/protocol/panels";
-import { Button, cn, DelayedSpinner, IconButton, TechnicalDetails } from "@doriface/ui";
+import { Button, cn, DelayedSpinner, IconButton, ROW_FEEL, TechnicalDetails } from "@doriface/ui";
 import { ChevronDown, ChevronRight, File, FileText, FolderInput, Image } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { opensWithSystem } from "../desktop/open-path.ts";
@@ -31,6 +31,7 @@ const iconOf = (name: string): typeof File => ICONS[name.slice(name.lastIndexOf(
 const ROW = cn(
   "flex h-(--row) w-full min-w-0 items-center gap-2 rounded-md pr-2 text-left text-sm text-foreground",
   "outline-none hover:bg-hover active:bg-selected aria-selected:bg-selected coarse:min-h-11",
+  ROW_FEEL,
   "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
 );
 

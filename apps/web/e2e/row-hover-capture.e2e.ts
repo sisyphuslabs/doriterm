@@ -1,6 +1,7 @@
 // Frames of the row-hover audit's sweep for review (#3459 U4): the pointer crossing the boundary between two Settings nav
 // rows and between two tabs, then a press, cropped and scaled so a 0.5 px step shows. CAPTURE=1 runs it.
 import type { Locator, Page } from "@playwright/test";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
 test.skip(process.env["CAPTURE"] !== "1", "captures run only with CAPTURE=1");
@@ -75,6 +76,39 @@ test("capture: the pointer crossing two Settings nav rows, and a press", async (
     bottom - 6,
     Math.min(bottom + 6, lower.y + 8),
   );
+});
+
+test("capture: a selected sidebar row with the pointer away, then on it", async ({ page }) => {
+  const shell = startIdleShell("host", "u4-capture", "u4-capture");
+  try {
+    await page.goto("/");
+    const row = agentRow(page.getByRole("complementary", { name: "Workspace" }), "u4-capture", false);
+    await row.click({ timeout: 20_000 });
+    await expect(row).toHaveAttribute("aria-current", "true");
+    await showPointer(page);
+    const box = await boxOf(row);
+    const clip = { x: box.x - 6, y: box.y - 6, width: box.width + 12, height: box.height + 12 };
+    const y = box.y + box.height / 2;
+    await shoot(page, box.x + box.width + 40, y, "selected-row-000.png", clip);
+    await shoot(page, box.x + box.width / 3, y, "selected-row-001.png", clip);
+  } finally {
+    endAgent("host", shell);
+  }
+});
+
+test("capture: the pointer stepping onto a tab's Close button", async ({ page }) => {
+  await page.goto("/");
+  await openNewTerminal(page);
+  await showPointer(page);
+  const close = page.locator("[data-tab-close]").first();
+  const box = await boxOf(close);
+  const clip = { x: box.x - 14, y: box.y - 8, width: box.width + 28, height: box.height + 16 };
+  const y = box.y + box.height / 2;
+  let frame = 0;
+  for (let x = box.x + box.width + 7; x >= box.x + box.width - 2; x -= 0.5) {
+    // oxlint-disable-next-line no-await-in-loop -- one pointer: each frame shows the move before it
+    await shoot(page, x, y, `tab-close-${String(frame++).padStart(3, "0")}.png`, clip);
+  }
 });
 
 test("capture: the pointer crossing the gap between two tabs, and a press", async ({ page }) => {

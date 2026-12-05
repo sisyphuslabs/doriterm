@@ -1,4 +1,5 @@
 export { cn } from "./lib/cn.ts";
+export { ROW_FEEL } from "./lib/row-feel.ts";
 export {
   DURATION,
   type DurationToken,
