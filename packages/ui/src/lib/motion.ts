@@ -36,6 +36,8 @@ export const DURATION = {
   handle: 150,
   card: 240,
   settle: 120,
+  /** A desktop split, close, zoom or pane move (ticket U2 of #3459; nothing plays it yet). */
+  layout: 200,
   "spring-screen": SCREEN.duration,
   "spring-sheet": SHEET.duration,
 } as const satisfies Record<string, number>;
@@ -44,7 +46,9 @@ export const EASE = {
   out: "cubic-bezier(0.23, 1, 0.32, 1)",
   "in-out": "cubic-bezier(0.77, 0, 0.175, 1)",
   standard: "cubic-bezier(0.2, 0, 0, 1)",
-  enter: "cubic-bezier(0.05, 0.7, 0.1, 1)",
+  /** Decelerates without a pop: the first 60 Hz frame moves no more than the second, and no long crawl at the end. */
+  enter: "cubic-bezier(0.15, 0.4, 0.2, 1)",
+  layout: "cubic-bezier(0.22, 0.61, 0.12, 1)",
   "spring-screen": SCREEN.easing,
   "spring-sheet": SHEET.easing,
 } as const satisfies Record<string, string>;
