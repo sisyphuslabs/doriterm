@@ -100,7 +100,7 @@ describe("relay byte totals reconcile with the host's own count (#3492, #3489)",
     const after = relayTotals();
     const counted = meter
       .snapshot()
-      .days.reduce((sum, day) => ({ received: sum.received + day.received, sent: sum.sent + day.sent }), {
+      .days.reduce((total, day) => ({ received: total.received + day.received, sent: total.sent + day.sent }), {
         received: 0,
         sent: 0,
       });
