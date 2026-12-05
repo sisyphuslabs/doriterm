@@ -146,9 +146,7 @@ test("a file copied as Finder copies it and pasted with the app's own paste is p
   const page = await launched.firstWindow();
   const terminal = await localTerminal(page);
   const held = bigFile("copied one.bin");
-  console.log(`DIAG before first write, pboard: ${String(spawnSync("/bin/sh", ["-c", "pgrep -lx pboard || echo NOT-RUNNING"], { encoding: "utf8" }).stdout).trim()}`);
   copyAsFinder(held.path);
-  console.log(`DIAG real test after write: ${diagRun(DIAG_DUMP)}`);
   // The paste reads the pasteboard when it runs, so it waits until the pasteboard holds the file (#3354).
   await expect.poll(pasteboardFile, { timeout: 15_000 }).toMatch(/\/copied one\.bin$/);
   await page.keyboard.type("shasum -a 256 ");
