@@ -26,16 +26,6 @@ if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) {
   catch { $resolution = "refused: $($_.Exception.Message)" }
 }
 
-# Settings app's scale steps; the override is an index into them relative to the recommended one.
-$steps = @(100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500)
-$current = 0
-[void][W1Dpi]::SystemParametersInfo(0x009E, 0, [ref]$current, 1)
-$recommended = [Math]::Abs($current)
-$target = [Array]::IndexOf($steps, $Percent)
-$relative = $target - $recommended
-$set = [W1Dpi]::SystemParametersInfoSet(0x009F, $relative, [IntPtr]::Zero, 1)
-Start-Sleep -Seconds 2
-
 $read = @'
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class R { [StructLayout(LayoutKind.Sequential)] public struct P { public int X; public int Y; } [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v); [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(P p, uint f); [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr m, int k, out uint x, out uint y); [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i); }'
 [void][R]::SetProcessDpiAwarenessContext([IntPtr](-4))
@@ -43,7 +33,27 @@ $x = 0; $y = 0
 [void][R]::GetDpiForMonitor([R]::MonitorFromPoint((New-Object R+P), 1), 0, [ref]$x, [ref]$y)
 "$x $([R]::GetSystemMetrics(0))x$([R]::GetSystemMetrics(1))"
 '@
-$answer = (powershell.exe -NoProfile -Command $read | Select-Object -Last 1).Trim().Split(" ")
+function Read-Effective { (powershell.exe -NoProfile -Command $read | Select-Object -Last 1).Trim().Split(" ") }
+
+# The Settings app's scale steps. SPI_GETLOGICALDPIOVERRIDE answers the current scale as an offset from the
+# recommended one (current index - recommended index), so the recommended index is today's index less that offset.
+$steps = @(100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500)
+$target = [Array]::IndexOf($steps, $Percent)
+if ($target -lt 0) { throw "no Windows scale step of $Percent%" }
+$current = 0
+[void][W1Dpi]::SystemParametersInfo(0x009E, 0, [ref]$current, 1)
+$before = Read-Effective
+$currentIndex = [Array]::IndexOf($steps, [int][Math]::Round([int]$before[0] * 100 / 96))
+# A scale between the steps (a custom one) has no index: nothing is set, and the probe forces the scale instead.
+$recommended = $null; $relative = $null; $set = $false
+if ($currentIndex -ge 0) {
+  $recommended = $currentIndex - $current
+  $relative = $target - $recommended
+  $set = [W1Dpi]::SystemParametersInfoSet(0x009F, $relative, [IntPtr]::Zero, 1)
+  Start-Sleep -Seconds 2
+}
+
+$answer = Read-Effective
 $effective = [int]$answer[0]
 $applied = $effective -eq [int](96 * $Percent / 100)
 
@@ -51,6 +61,8 @@ $result = [ordered]@{
   percent = $Percent
   resolution = $resolution
   screenPhysical = $answer[1]
+  dpiBefore = [int]$before[0]
+  currentOffset = $current
   recommendedIndex = $recommended
   relative = $relative
   setCall = $set
