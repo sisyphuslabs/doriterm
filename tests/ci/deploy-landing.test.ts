@@ -71,7 +71,13 @@ test("/healthz and the pages run the Worker before the assets on staging, and ev
   expect(wrangler.main).toBe("src/worker.ts");
   expect([wrangler.assets.binding, wrangler.env.staging.assets.binding]).toEqual(["ASSETS", "ASSETS"]);
   expect(wrangler.assets.run_worker_first).toBe(true);
-  expect(wrangler.env.staging.assets.run_worker_first).toEqual(["/healthz", "/", "/docs/*"]);
+  expect(wrangler.env.staging.assets.run_worker_first).toEqual([
+    "/healthz",
+    "/",
+    "/docs/*",
+    "/privacy/*",
+    "/telemetry/*",
+  ]);
 });
 
 test("the page frames the mockup at its folder index, which the host serves without a redirect", () => {
