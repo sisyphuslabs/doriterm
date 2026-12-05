@@ -61,6 +61,7 @@ export async function startKeyProbe(terminal: Locator, source: KeySource): Promi
     };
     root.addEventListener("keydown", onKey, true);
     root.addEventListener("input", onInput, true);
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- evaluate sends this function as source, so its helpers live inside it
     const afterPaint = (done: (at: number) => void): void => {
       const channel = new MessageChannel();
       channel.port1.addEventListener("message", () => done(performance.now()), { once: true });

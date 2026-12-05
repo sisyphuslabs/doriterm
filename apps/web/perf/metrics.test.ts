@@ -89,10 +89,10 @@ const run = (build: string, cpuMs: number, round = 0): ScenarioRun => ({
   echoP95Ms: null,
 });
 
-describe("compareRuns", () => {
-  const rounds = (build: string, values: readonly number[]) => values.map((cpu, round) => run(build, cpu, round));
-  const gates = { cpuMs: { ratio: 1.25, floor: 100 } };
+const rounds = (build: string, values: readonly number[]) => values.map((cpu, round) => run(build, cpu, round));
+const gates = { cpuMs: { ratio: 1.25, floor: 100 } };
 
+describe("compareRuns", () => {
   test("a candidate regresses past max(ratio x base, base + floor) round by round; within it, or ungated, passes", () => {
     const base = rounds("base", [300, 320, 310]);
     expect(compareRuns(base, rounds("c", [395, 400, 900]), gates).regressions).toEqual([]);

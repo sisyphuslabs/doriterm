@@ -341,8 +341,8 @@
     },
     "restyled": {
       "ratio": 1.1,
-      "floor": 200,
-      "why": "A/A medians moved at most 2.8% (space-tab-open, 3981 vs 4091); a deliberate 2x restyle fails"
+      "floor": 50,
+      "why": "A/A (dev, two labels of one build, 5 interleaved rounds, one box): the typing scenarios moved 1-2 elements and agent-back about 5. The largest gap was space-tab-open's 110 (3981 vs 4091), a 1.028 ratio, stopped by the 1.1 ratio. Floor 50 (it was 200) so a scenario with a few hundred restyles can fail: the W1-C-like font-metrics regression adds +37% to type-latin (469 -> 645)."
     },
     "keyP50Ms": {
       "ratio": 1.25,
