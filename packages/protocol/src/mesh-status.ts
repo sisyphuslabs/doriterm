@@ -237,6 +237,17 @@ export type MeshUplink = {
 };
 
 /**
+ * The relay sessions active on this host's uplink, by who they serve (#3488): a person's devices (paired phones and
+ * browsers, client members), other machines' mesh lines, and the rest. At 32 a device's session closes the newest mesh
+ * line instead of being refused.
+ */
+export type MeshRelaySessions = {
+  readonly devices: number;
+  readonly peers: number;
+  readonly other: number;
+};
+
+/**
  * The version of the record set the status was computed from (`recordsHead` in `@doriface/mesh`): a client whose own
  * record set has another digest is behind or ahead of this host, and asks it for the roster (#3271).
  */
@@ -265,6 +276,8 @@ export type MeshStatus = {
   readonly uplink?: MeshUplink;
   /** Absent from hosts that predate it. */
   readonly records?: MeshRecordsHead;
+  /** Absent where `uplink` is, and from hosts that predate it. */
+  readonly sessions?: MeshRelaySessions;
 };
 
 export type SoloJoins = {

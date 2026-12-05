@@ -5,6 +5,7 @@ import {
   meshRevokeCommand,
   replacedMachineText,
 } from "@doriface/protocol";
+import { MAX_ACTIVE_SESSIONS } from "@doriface/relay-client";
 
 function stuckLine(reason: MeshStuckReason, nameOf: (hostId: string) => string): string {
   switch (reason.kind) {
@@ -75,6 +76,13 @@ export function formatMeshStatus(status: MeshStatus): string {
   if (uplink !== undefined && uplink.state !== "up") {
     const why = uplink.reason === null ? "" : ` (${uplink.reason})`;
     out.push(`relay uplink ${uplink.state} since ${uplink.since}${why}: the other members see this host offline`);
+  }
+  const sessions = status.sessions;
+  if (sessions !== undefined) {
+    const active = sessions.devices + sessions.peers + sessions.other;
+    out.push(
+      `relay sessions: ${active} of ${MAX_ACTIVE_SESSIONS} active (${sessions.devices} devices, ${sessions.peers} mesh peers, ${sessions.other} other)`,
+    );
   }
   if (status.budget.waiting > 0) out.push(`waiting for dial budget: ${status.budget.waiting} dials`);
   if (status.budget.halvedUntil !== null) out.push(`relay rate limit until ${status.budget.halvedUntil}`);
