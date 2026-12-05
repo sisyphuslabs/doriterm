@@ -17,6 +17,7 @@ import { keyboardIsIdle, mayTakeFocus } from "./terminal/may-take-focus.ts";
 import { capturePairingLink } from "./pair/link-capture.ts";
 import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
 import { useSettingsKeys } from "./settings/use-close-settings.ts";
+import { TelemetryConsentGate } from "./telemetry/consent-gate.tsx";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
 import { COVERED_SHADE, PARALLAX, type PeekBack, PeekContext } from "./workspace/push-stack.tsx";
 
@@ -197,9 +198,17 @@ function Root() {
     const terminal = input?.closest<HTMLElement>("[data-terminal]");
     if (input && terminal && mayTakeFocus(terminal) && keyboardIsIdle(terminal)) input.focus({ preventScroll: true });
   }, [path]);
-  if (path !== "/" && !settings) return <Outlet />;
+  if (path !== "/" && !settings) {
+    return (
+      <>
+        <Outlet />
+        <TelemetryConsentGate />
+      </>
+    );
+  }
   return (
     <>
+      <TelemetryConsentGate />
       {settings ? <SettingsKeys /> : null}
       {sheet ? (
         <PeekContext value={peek}>

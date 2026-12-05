@@ -6,6 +6,7 @@ import type { LocalFilesBridge } from "./local-files.ts";
 import type { MeshJoinBridge } from "./mesh-join.ts";
 import type { MeshRevokeBridge } from "./mesh-revoke.ts";
 import type { OpenPathBridge } from "./open-path.ts";
+import type { TelemetryBridge } from "./telemetry.ts";
 
 /** IPC channels between the preload and the main process. */
 export const Channel = {
@@ -425,7 +426,8 @@ export interface LocalHostStartFailed {
 }
 
 /** What the desktop shell exposes to the renderer as `window.doriface`. */
-export interface DorifaceBridge extends LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge {
+export interface DorifaceBridge
+  extends LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge, TelemetryBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
   readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };

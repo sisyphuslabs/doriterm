@@ -7,6 +7,7 @@ import type { OfferSecret, PairingOffer } from "./fragment.ts";
 import { pairAndOpen } from "./handshake.ts";
 import { guideStore } from "./first-run-guide.ts";
 import { Steps } from "./steps.tsx";
+import { trackPairingAttempted } from "../telemetry/runtime.ts";
 
 type Outcome =
   | { readonly kind: "pending" }
@@ -52,7 +53,10 @@ export function VerifyStep({ offer }: { readonly offer: PairingOffer }) {
         mode={offer.secret.mode}
         outcome={outcome}
         onMatch={() => void match()}
-        onReject={() => setOutcome({ kind: "rejected" })}
+        onReject={() => {
+          trackPairingAttempted(offer.secret.mode, "cancelled", "cancelled");
+          setOutcome({ kind: "rejected" });
+        }}
       />
     </main>
   );
