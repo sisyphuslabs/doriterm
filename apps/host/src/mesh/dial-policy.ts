@@ -1,4 +1,5 @@
 import { type Clock, type Random, uniform } from "./clock.ts";
+import type { DialFailure } from "./dial-outcome.ts";
 import { type Gate, MemberGates } from "./member-gates.ts";
 
 /** Section 8.2's constants, production values. */
@@ -12,6 +13,9 @@ export const DIAL_LIMITS = {
   refusedFirstMs: 3_600_000,
   refusedMaxMs: 21_600_000,
   reconnectRetryMs: 2_000,
+  /** A member whose host had no session to spare (#3488) is tried again after this, doubling: never rate limited. */
+  fullFirstMs: 5_000,
+  fullMaxMs: 20_000,
   reconnectGraceMs: 5_000,
   presenceJitterMs: 2_000,
   addJitterMs: 5_000,
@@ -36,6 +40,7 @@ export type Grant =
   | { readonly ok: false; readonly reason: "reconnecting"; readonly nextInMs: number }
   | { readonly ok: false; readonly reason: "offline"; readonly misses: number; readonly nextInMs: number }
   | { readonly ok: false; readonly reason: "rate-limited"; readonly nextInMs: number }
+  | { readonly ok: false; readonly reason: "full"; readonly nextInMs: number }
   | { readonly ok: false; readonly reason: "refused"; readonly nextInMs: number }
   | { readonly ok: false; readonly reason: "settling"; readonly nextInMs: number }
   | { readonly ok: false; readonly reason: "budget" };
@@ -155,6 +160,7 @@ export class DialPolicy {
     if (gate !== undefined && purpose !== "sweep" && !probeDue) {
       const nextInMs = gate.nextAt - now;
       if (gate.cause === "rate-limited") return { ok: false, reason: "rate-limited", nextInMs };
+      if (gate.cause === "full") return { ok: false, reason: "full", nextInMs };
       if (gate.cause === "reconnecting") return { ok: false, reason: "reconnecting", nextInMs };
       if (gate.cause === "refused") return { ok: false, reason: "refused", nextInMs };
       return { ok: false, reason: "offline", misses: gate.misses, nextInMs };
@@ -212,9 +218,11 @@ export class DialPolicy {
    * with no reconnect grace, or the relay refused this host's pass (4412, contract v1.6), which says nothing about the
    * member: no gate, no halving, and the member is due again once a new pass arrives, or after the first probe wait
    * (30 s) if none does. `refused`: a revoked member answered and refused the handshake; it is gated on its own backoff
-   * (1 h doubling to 6 h) and tried again when that is due, since a revoked member shows no presence (#2449).
+   * (1 h doubling to 6 h) and tried again when that is due, since a revoked member shows no presence (#2449). `full`: a
+   * 4429 because the member's host had no session to spare (#3488); it is no relay rate limit, so it halves nothing and
+   * the member is tried again after 5 s, doubling to 20 s, until its host has room.
    */
-  report(member: string, outcome: "connected" | 4401 | 4404 | 4412 | 4429 | "refused"): void {
+  report(member: string, outcome: "connected" | DialFailure | "refused"): void {
     const now = this.#clock.now();
     if (outcome === "connected") {
       this.#members.reached(member);
@@ -230,6 +238,10 @@ export class DialPolicy {
         if (this.#passRefused.delete(member)) this.#onDue(member, "pass");
       });
       this.#passRefused.set(member, fallback);
+      return;
+    }
+    if (outcome === "full") {
+      this.#members.full(member);
       return;
     }
     if (outcome === 4429) {
