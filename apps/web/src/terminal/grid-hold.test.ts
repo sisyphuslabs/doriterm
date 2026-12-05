@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { GridHold } from "./grid-hold.ts";
 
+const DRAG = { name: "divider drag" };
+const WINDOW = { name: "window resize" };
+const LAYOUT = { name: "layout move" };
+
 /** A hold whose steps are written down, and whose frames run only when the test says a frame has passed. */
 function recorded(): { readonly hold: GridHold; readonly steps: string[]; readonly nextFrame: () => void } {
   const steps: string[] = [];
@@ -22,9 +26,9 @@ function recorded(): { readonly hold: GridHold; readonly steps: string[]; readon
 
 test("a drag pins the grid and holds the host, then unpins in the next frame and releases in the one after", () => {
   const { hold, steps, nextFrame } = recorded();
-  hold.start();
+  hold.start(DRAG);
   expect(steps).toEqual(["hold", "pin"]);
-  hold.end();
+  hold.end(DRAG);
   expect(steps).toEqual(["hold", "pin"]);
   nextFrame();
   expect(steps).toEqual(["hold", "pin", "unpin"]);
@@ -34,13 +38,13 @@ test("a drag pins the grid and holds the host, then unpins in the next frame and
 
 test("a second drag started before the first has settled keeps the hold, and only its own end settles", () => {
   const { hold, steps, nextFrame } = recorded();
-  hold.start();
-  hold.end();
-  hold.start();
+  hold.start(DRAG);
+  hold.end(DRAG);
+  hold.start(DRAG);
   nextFrame();
   nextFrame();
   expect(steps).toEqual(["hold", "pin"]);
-  hold.end();
+  hold.end(DRAG);
   nextFrame();
   nextFrame();
   expect(steps).toEqual(["hold", "pin", "unpin", "release"]);
@@ -48,13 +52,13 @@ test("a second drag started before the first has settled keeps the hold, and onl
 
 test("a drag started between the unpin and the release pins again and keeps the host held", () => {
   const { hold, steps, nextFrame } = recorded();
-  hold.start();
-  hold.end();
+  hold.start(DRAG);
+  hold.end(DRAG);
   nextFrame();
-  hold.start();
+  hold.start(DRAG);
   nextFrame();
   expect(steps).toEqual(["hold", "pin", "unpin", "pin"]);
-  hold.end();
+  hold.end(DRAG);
   nextFrame();
   nextFrame();
   expect(steps).toEqual(["hold", "pin", "unpin", "pin", "unpin", "release"]);
@@ -62,11 +66,39 @@ test("a drag started between the unpin and the release pins again and keeps the 
 
 test("a terminal that goes mid-drag gives back its pin and hold at once, and the settle that was due does nothing", () => {
   const { hold, steps, nextFrame } = recorded();
-  hold.start();
-  hold.end();
+  hold.start(DRAG);
+  hold.end(DRAG);
   hold.dispose();
   expect(steps).toEqual(["hold", "pin", "unpin", "release"]);
   nextFrame();
   nextFrame();
   expect(steps).toEqual(["hold", "pin", "unpin", "release"]);
+});
+
+test("a move that ends while another still goes on settles nothing; the hold settles once the last one ends", () => {
+  const { hold, steps, nextFrame } = recorded();
+  hold.start(DRAG);
+  hold.start(WINDOW);
+  hold.end(WINDOW);
+  nextFrame();
+  nextFrame();
+  expect(steps).toEqual(["hold", "pin"]);
+  hold.start(LAYOUT);
+  hold.end(DRAG);
+  nextFrame();
+  nextFrame();
+  expect(steps).toEqual(["hold", "pin"]);
+  hold.end(LAYOUT);
+  nextFrame();
+  nextFrame();
+  expect(steps).toEqual(["hold", "pin", "unpin", "release"]);
+});
+
+test("an end from a source that is not moving changes nothing", () => {
+  const { hold, steps, nextFrame } = recorded();
+  hold.start(DRAG);
+  hold.end(WINDOW);
+  nextFrame();
+  nextFrame();
+  expect(steps).toEqual(["hold", "pin"]);
 });
