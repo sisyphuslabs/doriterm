@@ -164,7 +164,8 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
         );
       });
     const sample = join(label.dir, "sample.txt");
-    await page.keyboard.type(WINDOWS ? `chcp 65001>nul & type "${sample}"` : `cat '${sample}'`);
+    // The app's own shell on Windows is PowerShell: in it `&` would start a background job.
+    await page.keyboard.type(WINDOWS ? `Get-Content -Raw -Encoding utf8 '${sample}'` : `cat '${sample}'`);
     await page.keyboard.press("Enter");
     await terminal.getByText("lazy dog").first().waitFor({ timeout: 30_000 });
     if (liveTerminals(label.core).length === 0) throw new Error("the seed left no live terminal in the core");

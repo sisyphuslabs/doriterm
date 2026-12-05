@@ -33,7 +33,9 @@ $x = 0; $y = 0
 [void][R]::GetDpiForMonitor([R]::MonitorFromPoint((New-Object R+P), 1), 0, [ref]$x, [ref]$y)
 "$x $([R]::GetSystemMetrics(0))x$([R]::GetSystemMetrics(1))"
 '@
-function Read-Effective { (powershell.exe -NoProfile -Command $read | Select-Object -Last 1).Trim().Split(" ") }
+# Encoded, not -Command: argv quoting strips the helper's double quotes and it fails to parse.
+$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($read))
+function Read-Effective { (powershell.exe -NoProfile -EncodedCommand $encoded | Select-Object -Last 1).Trim().Split(" ") }
 
 # The Settings app's scale steps. SPI_GETLOGICALDPIOVERRIDE answers the current scale as an offset from the
 # recommended one (current index - recommended index), so the recommended index is today's index less that offset.
@@ -71,5 +73,5 @@ $result = [ordered]@{
   force = (-not $applied)
 }
 $json = $result | ConvertTo-Json -Compress
-$json | Out-File -FilePath $Out -Encoding utf8
+[IO.File]::WriteAllText($Out, $json)
 Write-Output $json

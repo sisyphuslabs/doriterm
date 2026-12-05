@@ -36,14 +36,32 @@ async function filesDone(dir: string, panes: number, phase: number): Promise<voi
 }
 
 const allShow = async (page: Page, addresses: readonly string[], text: string): Promise<void> => {
-  await page.waitForFunction(
-    ({ list, wanted }) => {
-      const read = Reflect.get(window, "benchPaneText") as (address: string) => string;
-      return list.every((address) => read(address).includes(wanted));
-    },
-    { list: addresses, wanted: text },
-    { polling: 50, timeout: 180_000 },
-  );
+  const showing = { list: addresses, wanted: text };
+  await page
+    .waitForFunction(
+      ({ list, wanted }) => {
+        const read = Reflect.get(window, "benchPaneText") as (address: string) => string;
+        return list.every((address) => read(address).includes(wanted));
+      },
+      showing,
+      { polling: 50, timeout: 180_000 },
+    )
+    .catch(async (error: unknown) => {
+      const seen = await page.evaluate(({ list, wanted }) => {
+        const read = Reflect.get(window, "benchPaneText") as (address: string) => string;
+        const mounted = list.filter((address) => document.querySelector(`[data-terminal="${address}"]`) !== null);
+        const missing = list.find((address) => !read(address).includes(wanted)) ?? "";
+        return {
+          showing: list.filter((address) => read(address).includes(wanted)).length,
+          mounted: mounted.length,
+          viewport: `${innerWidth}x${innerHeight}`,
+          firstMissing: read(missing).slice(-160),
+        };
+      }, showing);
+      throw new Error(`${seen.showing}/${addresses.length} panes show "${text}" (${JSON.stringify(seen)})`, {
+        cause: error,
+      });
+    });
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 };
 

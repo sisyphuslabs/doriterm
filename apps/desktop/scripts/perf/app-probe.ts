@@ -74,6 +74,7 @@ async function gpuInfo(browserWs: string): Promise<unknown> {
 const records: Record<string, unknown>[] = [];
 const benches: unknown[] = [];
 const gpu: Record<string, unknown> = {};
+const benchErrors: unknown[] = [];
 
 /** Total memory with the restored terminal and 14 more beside it in one tab, after they have settled. */
 async function memoryWith15(page: Page, label: Label, pid: number): Promise<unknown> {
@@ -119,10 +120,16 @@ async function measure(label: Label, round: number, browserOf: (browser: Browser
   if (phases.has("bench") && round < Number(values["bench-rounds"])) {
     const setup = { core: label.core, bun, producer, folder: label.dir, restore: readLayout(label.core).value };
     for (const panes of values.panes.split(",").map(Number)) {
-      // oxlint-disable-next-line no-await-in-loop -- one pane count at a time
-      const run = await benchInApp(page, setup, label.label, panes);
-      benches.push({ ...run, round, scale });
-      console.log(`app-probe bench ${label.label} ${panes} panes: ${JSON.stringify(run.visible)}`);
+      // A failed pane count is recorded on its own; it takes neither the launch's numbers nor the other counts with it.
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one pane count at a time
+        const run = await benchInApp(page, setup, label.label, panes);
+        benches.push({ ...run, round, scale });
+        console.log(`app-probe bench ${label.label} ${panes} panes: ${JSON.stringify(run.visible)}`);
+      } catch (error) {
+        benchErrors.push({ label: label.label, round, panes, error: String(error).slice(0, 2000) });
+        console.error(`app-probe bench ${label.label} ${panes} panes failed: ${String(error).slice(0, 600)}`);
+      }
     }
   }
   return record;
@@ -174,6 +181,7 @@ const result = {
   gpu,
   records,
   benches,
+  benchErrors,
 };
 writeFileSync(file, `${JSON.stringify(result, null, 2)}\n`);
 console.log(`app-probe: ${records.length} launches, ${benches.length} bench runs written to ${file}`);

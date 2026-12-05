@@ -10,12 +10,19 @@ import type { Page } from "@playwright/test";
 
 export async function addProbe(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const probe = { recording: false, frames: [] as number[], longTasks: [] as number[], keydown: 0 };
+    const probe = {
+      recording: false,
+      frames: [] as number[],
+      longTasks: [] as number[],
+      keydown: 0,
+      glyphAt: null as number | null,
+    };
     const screens: Record<string, () => string> = {};
     const paneText = (address: string): string => {
-      // The screen's rows only: the terminal element also holds an accessibility hint and a measuring glyph.
+      // The screen's rows only (the element also holds an accessibility hint and a measuring glyph), joined with
+      // nothing as textContent joins them, so a line wrapped across two rows of a narrow pane still reads whole.
       const element = document.querySelector(`[data-terminal="${address}"]`);
-      const shown = Array.from(element?.querySelectorAll(".term-row") ?? [], (row) => row.textContent ?? "").join("\n");
+      const shown = Array.from(element?.querySelectorAll(".term-row") ?? [], (row) => row.textContent ?? "").join("");
       const screen = screens[address];
       return screen === undefined ? shown : `${shown}\n${screen()}`;
     };
@@ -95,34 +102,42 @@ export const rendererInfo = (page: Page): Promise<RendererInfo> =>
     };
   });
 
-/** Types `keys` single characters into the focused terminal, one at a time on a settled screen; ms per key. */
+/**
+ * Types `keys` single characters into the focused terminal, one at a time on a settled screen; ms per key. The watch is
+ * armed in the page before the key is sent, so the frame that first shows the echo is caught by the page itself and the
+ * driver's own round trips are not counted.
+ */
 export async function keyToGlyph(page: Page, keys: number): Promise<number[]> {
   const textbox = page.locator("[data-focused='true'] [data-terminal]").getByRole("textbox");
   await textbox.focus();
   const samples: number[] = [];
   for (let key = 0; key < keys; key += 1) {
     // oxlint-disable-next-line no-await-in-loop -- each key waits for the previous glyph
-    const before = await focusedText(page);
-    const char = String.fromCharCode(97 + (key % 26));
+    await page.evaluate(() => {
+      const probe = Reflect.get(window, "benchProbe") as { keydown: number; glyphAt: number | null };
+      const read = Reflect.get(window, "probeFocusedText") as () => string;
+      const was = read();
+      const armed = performance.now();
+      probe.glyphAt = null;
+      const check = (stamp: number): void => {
+        if (read() !== was) probe.glyphAt = stamp;
+        else if (performance.now() - armed < 5000) requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    });
     // oxlint-disable-next-line no-await-in-loop -- as above
-    await page.keyboard.press(char);
+    await page.keyboard.press(String.fromCharCode(97 + (key % 26)));
     // oxlint-disable-next-line no-await-in-loop -- as above
-    const ms = await page.evaluate(
-      (was) =>
-        new Promise<number>((resolve, reject) => {
-          const probe = Reflect.get(window, "benchProbe") as { keydown: number };
-          const read = Reflect.get(window, "probeFocusedText") as () => string;
-          const started = performance.now();
-          const check = (): void => {
-            if (read() !== was) resolve(performance.now() - probe.keydown);
-            else if (performance.now() - started > 5000) reject(new Error("the key was not echoed within 5 s"));
-            else requestAnimationFrame(check);
-          };
-          requestAnimationFrame(check);
-        }),
-      before,
+    const handle = await page.waitForFunction(
+      () => {
+        const probe = Reflect.get(window, "benchProbe") as { keydown: number; glyphAt: number | null };
+        return probe.glyphAt === null ? null : { ms: probe.glyphAt - probe.keydown };
+      },
+      null,
+      { polling: 20, timeout: 6000 },
     );
-    samples.push(ms);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    samples.push(((await handle.jsonValue()) as { ms: number }).ms);
     // oxlint-disable-next-line no-await-in-loop -- the echo's own redraws settle before the next key
     await page.waitForTimeout(30);
   }
