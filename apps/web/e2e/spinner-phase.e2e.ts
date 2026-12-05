@@ -88,3 +88,25 @@ test("a spinner whose animation CSS recreates is put back in step", async ({ pag
     for (const address of started) endAgent("host", address);
   }
 });
+
+// Animation style Off (#3459 U8, base.css) keeps a working spinner on screen and still: it pulses its opacity on the
+// shared clock instead of turning, and the mount's lead (spinner.tsx) does not bring the turn back.
+test("with Animation Off a working spinner stays visible and does not turn", async ({ page }) => {
+  const started: string[] = [];
+  try {
+    started.push(startAgent("host", "spin-off", "working", "sp-spin-off"));
+    await page.goto("/");
+    await page.evaluate(() => document.documentElement.setAttribute("data-motion", "off"));
+    await expect(agentRow(agents(page), "spin-off", false)).toBeVisible({ timeout: 20_000 });
+    const turn = page.locator('[data-slot="spinner-turn"]:visible').first();
+    await expect(turn).toBeVisible();
+    await expect
+      .poll(() =>
+        turn.evaluate((el) => el.getAnimations().map((a) => (a as CSSAnimation).animationName)),
+      )
+      .toEqual(["progress-opacity"]);
+    expect(await turn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+  } finally {
+    for (const address of started) endAgent("host", address);
+  }
+});
