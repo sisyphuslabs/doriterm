@@ -140,6 +140,9 @@ export const AgentItem = memo(function AgentItem({
       {...shared}
       compactBlocked={compactBlocked}
       rail={rail}
+      // A sub-agent with its own fold carries that control on its guide; an open parent runs its guide down to theirs.
+      knot={(agent.depth ?? 0) > 0 && foldCount > 0}
+      thread={!rail && foldCount > 0 && !folded}
       {...(compact && !rail ? { chip: chipOf(agent.kind) } : {})}
     />
   );

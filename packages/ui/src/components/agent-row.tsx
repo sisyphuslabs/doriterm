@@ -2,7 +2,13 @@ import { useRef, type ComponentProps, type ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 import { AgentMark } from "./agent-mark.tsx";
 import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress, todoLabel } from "./agent-row-parts.tsx";
-import { AgentTreeGutter, guideCells, type AgentTreeGuide } from "./agent-tree-guides.tsx";
+import {
+  AGENT_TREE_DISCLOSURE_PX,
+  AGENT_TREE_GUIDE_PX,
+  AgentTreeGutter,
+  guideCells,
+  type AgentTreeGuide,
+} from "./agent-tree-guides.tsx";
 import { useRowFloors } from "./row-floors.ts";
 import type { AvatarColor } from "./space-avatar.tsx";
 import { STATUS_LABEL, StatusChip, StatusIndicator, type AgentStatus } from "./status.tsx";
@@ -53,6 +59,10 @@ export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect"
   readonly disclosure?: boolean;
   /** Name of the immediate parent agent, announced visually hidden after the name. */
   readonly parentName?: string;
+  /** A sub-agent with its own fold control: its guide leaves room around that control, the joint of its row. */
+  readonly knot?: boolean;
+  /** Its sub-agents are drawn under it: a guide runs down from its glyph to theirs. */
+  readonly thread?: boolean;
   /**
    * The compact row a touch tablet's sidebar draws (the design photo, #3319): this short name in a chip, the agent's
    * name, and its age at the end ("now" under a minute); no detail. The state is spoken, and drawn by its group.
@@ -62,10 +72,11 @@ export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect"
 }
 
 /**
- * One agent in the sidebar or the phone list: status glyph, name, detail, machine, age. When the row is short, the
- * detail gives way first, then the machine, then the name, each down to five characters and an ellipsis (three for
- * the machine, then the detail, when the row cannot hold every five; see useRowFloors), with its full text as its
- * title. The age keeps a fixed column so ages line up.
+ * One agent in the sidebar or the phone list: status glyph, name, detail, machine, age. The name is what a person
+ * reads the row by, so it stays whole while the detail and the machine can still give way to five characters and an
+ * ellipsis; a name that cannot be whole takes all the room they leave, and only a row too narrow for that cuts the
+ * others further, as every row does (see useRowFloors). Each cut text keeps its full text as its title. The age keeps a
+ * fixed column so ages line up.
  */
 export function AgentRow({
   agent,
@@ -76,6 +87,8 @@ export function AgentRow({
   depthCap = 3,
   disclosure = false,
   parentName,
+  knot = false,
+  thread = false,
   chip,
   className,
   ref,
@@ -103,6 +116,7 @@ export function AgentRow({
       disclosure ? "1" : "0",
       cells.join(""),
     ].join("\u0000"),
+    { nameFirst: true },
   );
   if (chip !== undefined) {
     return (
@@ -176,14 +190,27 @@ export function AgentRow({
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect?.(agent.id)}
       className={cn(
-        "group flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none",
+        "group relative flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none",
         "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         selected && "bg-selected",
         className,
       )}
     >
-      <AgentTreeGutter cells={cells} disclosure={disclosure} className="-mr-1.5" />
-      <span className="flex size-4 shrink-0 items-center justify-center">
+      <AgentTreeGutter cells={cells} disclosure={disclosure} knot={knot} className="-mr-1.5" />
+      {thread ? (
+        // From under the glyph (8 px of padding, the gutter less its 6 px pull, the 10 px gap, half the 16 px glyph) to
+        // the row's foot, where the first sub-agent's guide picks it up.
+        <span
+          aria-hidden
+          data-row-thread
+          className="absolute -bottom-px w-px bg-dim"
+          style={{
+            top: "calc(50% + 10px)",
+            left: 8 + (disclosure ? AGENT_TREE_DISCLOSURE_PX : 0) + AGENT_TREE_GUIDE_PX * drawn + 12 - 0.5,
+          }}
+        />
+      ) : null}
+      <span data-row-glyph className="flex size-4 shrink-0 items-center justify-center">
         {agent.status === "blocked" && !compactBlocked ? (
           <StatusIndicator status="blocked" decorative />
         ) : (
