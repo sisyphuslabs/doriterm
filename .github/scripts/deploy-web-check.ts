@@ -49,7 +49,11 @@ export interface CiTarget {
 async function call(io: Io, target: CiTarget, path: string, body?: unknown): Promise<Response> {
   const url = `https://api.github.com/repos/${target.repository}/${path}`;
   const response = await io.fetch(url, {
-    headers: { authorization: `Bearer ${target.token}`, accept: "application/vnd.github+json" },
+    headers: {
+      authorization: `Bearer ${target.token}`,
+      accept: "application/vnd.github+json",
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
     ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
   });
   if (!response.ok) throw new Error(`deploy-web-check.ts: ${url} -> ${response.status} ${await response.text()}`);
@@ -108,20 +112,52 @@ async function devHead(io: Io, target: CiTarget): Promise<string | undefined> {
   }
 }
 
+/** The deploy-web.yml jobs that decide whether a run deploys production. */
+const PRODUCTION_JOBS = ["CI's Check", "Production"];
+
+/**
+ * Whether a manual run deploys or deployed production. Its run conclusion cannot say: a staging-only run, or one whose
+ * Check gave up, ends success with Production skipped. A finished run counts only when its Production job succeeded; a
+ * running one counts until its Check or Production job ends any other way (the gate skips both for staging only).
+ */
+export function deploysProduction(run: { readonly status: string }, jobs: readonly unknown[]): boolean {
+  const ended = (name: string) => {
+    const job = jobs.find((candidate) => field(candidate, "name") === name);
+    return job === undefined ? undefined : status(job);
+  };
+  if (run.status === "completed") {
+    const production = ended("Production");
+    return production?.status === "completed" && production.conclusion === "success";
+  }
+  return !PRODUCTION_JOBS.some((name) => {
+    const job = ended(name);
+    return job?.status === "completed" && job.conclusion !== "success";
+  });
+}
+
 /**
  * Makes sure a production run for dev's head is live, and says how; undefined when none is and none could be started.
  * Only a manual run (workflow_dispatch) is known to be one: Actions files a CI-started run under dev's head at the time,
  * whatever commit it deploys, and a push run deploys staging only. CI's in_progress event may never come for the head
- * and its completed event waits for the whole CI run (#3533), so a run is started on dev unless one is queued, running
- * or done. It deploys dev's head at that moment, after that commit's own Check, forward only, so a newer head is fine.
+ * and its completed event waits for the whole CI run (#3533), so a run is started on dev unless one deploys or deployed
+ * production (deploysProduction). It deploys dev's head at that moment, after that commit's own Check, forward only, so
+ * a newer head is fine.
  */
 async function headRun(io: Io, target: CiTarget, head: string): Promise<string | undefined> {
   try {
-    const runs = await api(io, target, `actions/workflows/deploy-web.yml/runs?head_sha=${head}&per_page=100`);
-    const live = ((field(runs, "workflow_runs") ?? []) as unknown[]).find((run) => {
-      const { status: state, conclusion } = status(run);
-      return field(run, "event") === "workflow_dispatch" && (state !== "completed" || conclusion === "success");
-    });
+    const runs = await api(
+      io,
+      target,
+      `actions/workflows/deploy-web.yml/runs?head_sha=${head}&event=workflow_dispatch&per_page=100`,
+    );
+    const candidates = (field(runs, "workflow_runs") ?? []) as unknown[];
+    const deploying = await Promise.all(
+      candidates.map(async (run) => {
+        const jobs = await api(io, target, `actions/runs/${String(field(run, "id"))}/jobs?filter=latest&per_page=100`);
+        return deploysProduction(status(run), (field(jobs, "jobs") ?? []) as unknown[]);
+      }),
+    );
+    const live = candidates.find((_, index) => deploying[index]);
     if (live !== undefined) return `its run ${String(field(live, "id"))} deploys it`;
     await call(io, target, "actions/workflows/deploy-web.yml/dispatches", {
       ref: "dev",
