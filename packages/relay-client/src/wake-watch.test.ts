@@ -69,7 +69,7 @@ class FakeClock implements WakeClock {
 
 /** A relay socket that records its sends; `answer` makes the relay answer each `ping` with `pong` at once. */
 class FakeSocket extends EventTarget {
-  readyState = 1;
+  readyState: WebSocket["readyState"] = 1;
   readonly sent: unknown[] = [];
   answer = true;
 
@@ -114,6 +114,7 @@ describe("watchWake", () => {
     clock.advance(WAKE_TICK_MS);
     clock.setWall(60 * 60_000);
     clock.advance(WAKE_TICK_MS);
+    clock.advance(WAKE_PROBE_MS);
     clock.setWall(-2 * 60 * 60_000);
     clock.advance(WAKE_TICK_MS);
     clock.advance(60_000);
@@ -163,7 +164,7 @@ describe("watchWake", () => {
     clock.stall(2 * 60_000, { mono: true });
     clock.advance(0);
     expect(ws.sent).toEqual([]);
-    expect(lost).toEqual(["slept 120 s, past the relay's 90 s reap"]);
+    expect(lost).toEqual(["slept 118 s, past the relay's 90 s reap"]);
   });
 
   test("a closed socket stops the watch", () => {

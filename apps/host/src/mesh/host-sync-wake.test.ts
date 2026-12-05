@@ -63,7 +63,7 @@ class HandClock implements WakeClock {
 
   wake(sleptMs: number): void {
     this.#mono += WAKE_TICK_MS + sleptMs;
-    for (const tick of [...this.#ticks]) tick();
+    for (const tick of this.#ticks) tick();
   }
 
   probeTimeout(): void {

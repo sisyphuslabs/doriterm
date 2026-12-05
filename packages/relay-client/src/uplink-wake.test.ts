@@ -24,9 +24,10 @@ const relay = Bun.serve({
       onRelay();
     },
     message: (ws, message) => {
-      if (message !== PING) return;
-      pings += 1;
-      if (answer) ws.send(PONG);
+      if (message === PING) {
+        pings += 1;
+        if (answer) ws.send(PONG);
+      }
       onRelay();
     },
   },
