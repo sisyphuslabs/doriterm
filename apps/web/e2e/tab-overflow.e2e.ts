@@ -52,6 +52,9 @@ test("New tab sits next to the last tab at 1440, and All tabs appears and select
   expect(plusBox.x).toBeGreaterThanOrEqual(lastBox.x + lastBox.width);
 
   await page.setViewportSize({ width: 700, height: 900 });
+  // The medium tier's rail: the shell changes once the window's width has settled (layout/window-resize.ts, #3459 P1),
+  // and until then the wide shell is still the one drawn.
+  await expect(page.locator("aside[data-rail]")).toBeVisible({ timeout: 10_000 });
   await openTabsUntilOverflow(page, 12);
 
   await expect(allTabs).toBeVisible({ timeout: 10_000 });
