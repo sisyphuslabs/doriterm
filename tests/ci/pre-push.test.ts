@@ -22,7 +22,7 @@ test("the hook and the Check job run one script, and `bun run check` is that scr
     expect({ covered, alsoRunAlone: runs.includes(covered) }).toEqual({ covered, alsoRunAlone: false });
   }
   expect(pkg.scripts["check:fast"]).toBe(
-    "bun run typecheck && bun run lint && bun run fmt:check && bun run gen:api:check && bun run check:posthog",
+    "bun run typecheck && bun run lint && bun run fmt:check && bun run gen:api:check && bun run check:posthog && bun run check:sourcemaps",
   );
   expect(pkg.scripts["check"]).toBe(`${FAST_CHECK} && bun run test`);
 });
