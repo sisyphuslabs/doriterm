@@ -4,6 +4,7 @@ export {
   type DoorReason,
   type DoorResult,
   type HoldReason,
+  isRemoval,
   missingFor,
   type RefusalReason,
 } from "./door.ts";

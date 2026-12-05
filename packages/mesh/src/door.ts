@@ -12,7 +12,7 @@ import {
   verifies,
   verifyCard,
 } from "./records/codec.ts";
-import { MAX_RECORDS, type RecordBody, type Signed } from "./records/types.ts";
+import { MAX_OPEN_RECORDS, MAX_RECORDS, type RecordBody, type Signed } from "./records/types.ts";
 import { verifyReadmit } from "./records/readmit.ts";
 import { validReadmitRecord } from "./view/engine.ts";
 
@@ -158,6 +158,10 @@ function cardCheck(body: RecordBody, meshId: string, nonces: ReadonlyMap<string,
   }
 }
 
+/** Whether `body` removes other members: the only record the slots from MAX_OPEN_RECORDS to MAX_RECORDS take. */
+export const isRemoval = (body: RecordBody): boolean =>
+  body.type === "revoke" && body.subject !== undefined && "reason" in body.subject && body.subject.reason !== "leave";
+
 /** The size and the signature's shape are checked before the body is parsed, so an oversize record costs nothing. */
 export function door(record: Signed, stored: readonly Signed[]): DoorResult {
   if (!isSigned(record)) return refuse("malformed");
@@ -169,6 +173,7 @@ export function door(record: Signed, stored: readonly Signed[]): DoorResult {
   const set = indexOf(stored);
   if (set.hashes.has(hashOf(record))) return refuse("already stored");
   if (set.hashes.size >= MAX_RECORDS) return refuse("mesh log full");
+  if (set.hashes.size >= MAX_OPEN_RECORDS && !isRemoval(body)) return refuse("mesh log full");
   if (body.type === "found") {
     if (set.meshId !== undefined) return refuse("a second found");
     return body.mesh === "-" ? cardCheck(body, "-", set.nonces) : refuse("another mesh");

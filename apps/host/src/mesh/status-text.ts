@@ -1,3 +1,4 @@
+import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS } from "@doriface/mesh";
 import {
   type MeshMemberStatus,
   type MeshStatus,
@@ -23,7 +24,7 @@ function stuckLine(reason: MeshStuckReason, nameOf: (hostId: string) => string):
     case "removed_undecidable":
       return "removed by an undecidable revoke";
     case "log_full":
-      return `mesh log full (${reason.records})`;
+      return `mesh log full (${reason.records}): only removals of other members still fit`;
     case "counter_behind":
       return `counter behind its records (file ${reason.file}, mesh ${reason.mesh}): syncing before signing`;
     case "unknown":
@@ -75,6 +76,10 @@ export function formatMeshStatus(status: MeshStatus): string {
   if (uplink !== undefined && uplink.state !== "up") {
     const why = uplink.reason === null ? "" : ` (${uplink.reason})`;
     out.push(`relay uplink ${uplink.state} since ${uplink.since}${why}: the other members see this host offline`);
+  }
+  const records = status.records?.count ?? 0;
+  if (records > LOG_WARN_RECORDS && records < MAX_OPEN_RECORDS) {
+    out.push(`mesh log ${records} of ${MAX_RECORDS} records: past ${MAX_OPEN_RECORDS} only removals fit`);
   }
   if (status.budget.waiting > 0) out.push(`waiting for dial budget: ${status.budget.waiting} dials`);
   if (status.budget.halvedUntil !== null) out.push(`relay rate limit until ${status.budget.halvedUntil}`);

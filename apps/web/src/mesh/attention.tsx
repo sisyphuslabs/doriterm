@@ -3,6 +3,7 @@ import { Button, Fingerprint, Notice, SettingRow, cn } from "@doriface/ui";
 import { rowValueClass } from "../settings/settings-layout.tsx";
 import { formatAge } from "../workspace/model.ts";
 import { type Disagreement, type PendingAnswer, approvalConsequence, pendingAnswer } from "./groups.ts";
+import { LogFillingBanner } from "./log-filling.tsx";
 import { Command, type NameOf } from "./mesh-rows.tsx";
 import type { Answered } from "./mesh-reader.ts";
 import type { Verdict } from "./use-mesh.ts";
@@ -195,7 +196,7 @@ function stuckText(reason: MeshStuckReason, nameOf: NameOf): string {
     case "removed_undecidable":
       return "This host was removed by a revoke this mesh cannot decide.";
     case "log_full":
-      return `The mesh log is full (${reason.records} records).`;
+      return `The mesh log is full (${reason.records} records). Only removing a machine still fits.`;
     case "counter_behind":
       return `Its record counter is behind (file ${reason.file}, mesh ${reason.mesh}); it syncs before it signs.`;
     case "unknown":
@@ -233,6 +234,7 @@ export function MeshBanners({ status, disagreement, nameOf }: BannersProps) {
           </Notice>
         </div>
       )}
+      <LogFillingBanner status={status} />
       {status.budget.halvedUntil === null ? null : (
         <div data-mesh-banner="rate-limit">
           <Notice tone="warning" title="The relay is limiting this address">
