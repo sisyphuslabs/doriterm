@@ -1,6 +1,7 @@
 import { chromium } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { analyse, type Frame, type Motion } from "./analyse.ts";
 
 /** The two builds, in the order they are shown: the base on the left and on top, the candidate beside and under it. */
@@ -20,6 +21,15 @@ export function readCapture(out: string, dir: string): Captured {
 }
 
 const png = (frame: number): string => `${String(frame).padStart(4, "0")}.png`;
+
+/**
+ * The video's rates: frames are read at `fps / slow` a second, and written at that rate but at least 30, so a slowed
+ * replay drops none of the captured frames and a very slow one still plays smoothly.
+ */
+export const videoRates = (fps: number, slow: number): { readonly input: number; readonly output: number } => ({
+  input: fps / slow,
+  output: Math.max(30, fps / slow),
+});
 
 /** A PNG's size in pixels, from its header. */
 function sizeOf(file: string): { readonly width: number; readonly height: number } {
@@ -78,7 +88,7 @@ export async function compose(options: {
   try {
     const page = await browser.newPage();
     writeFileSync(join(out, "strip.html"), stripHtml(options.title, captured, options.at));
-    await page.goto(`file://${join(out, "strip.html")}`);
+    await page.goto(pathToFileURL(join(out, "strip.html")).href);
     await page.screenshot({ path: join(out, "strip.png"), fullPage: true });
     for (const side of SIDES) {
       // oxlint-disable-next-line no-await-in-loop -- one page draws each label in turn
@@ -91,10 +101,10 @@ export async function compose(options: {
   } finally {
     await browser.close();
   }
-  const rate = String(fps / slow);
+  const { input: rate, output } = videoRates(fps, slow);
   const input = (dir: string) => [
     "-framerate",
-    rate,
+    String(rate),
     "-i",
     join(out, dir, "%04d.png"),
     "-i",
@@ -114,7 +124,7 @@ export async function compose(options: {
       "-c:v",
       "libx264",
       "-r",
-      "30",
+      String(output),
       join(out, "side-by-side.mp4"),
     ],
     { stdio: ["ignore", "inherit", "inherit"] },

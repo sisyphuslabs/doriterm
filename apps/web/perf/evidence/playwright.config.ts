@@ -35,7 +35,7 @@ export default defineConfig({
     launchOptions: BROWSER === "webkit" ? { env: { ...process.env, GIO_USE_NETWORK_MONITOR: "netlink" } } : {},
   },
   webServer: {
-    command: `bunx --bun vite preview --outDir ${DIST} --host 127.0.0.1 --port ${E2E_WEB_PORT} --strictPort`,
+    command: `bunx --bun vite preview --outDir ${JSON.stringify(DIST)} --host 127.0.0.1 --port ${E2E_WEB_PORT} --strictPort`,
     cwd: WEB,
     url: `http://127.0.0.1:${E2E_WEB_PORT}`,
     reuseExistingServer: false,

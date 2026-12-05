@@ -64,10 +64,21 @@ const TRAVEL: readonly { ease: EaseToken; ms: number; px: number; what: string }
 /** Curves nothing travels on, and why they need no spacing check. */
 const NO_TRAVEL: Partial<Record<EaseToken, string>> = { "in-out": "no element moves on it" };
 
+/** A curve's four control points; anything but a cubic-bezier of four finite numbers fails, so no curve skips the gate. */
 const bezierOf = (css: string): Bezier => {
-  const [x1 = 0, y1 = 0, x2 = 1, y2 = 1] = /cubic-bezier\(([^)]*)\)/.exec(css)?.[1]?.split(",").map(Number) ?? [];
+  const points = /^cubic-bezier\(([^)]*)\)$/.exec(css.trim())?.[1]?.split(",").map(Number) ?? [];
+  const [x1, y1, x2, y2] = points;
+  if (points.length !== 4 || x1 === undefined || y1 === undefined || x2 === undefined || y2 === undefined)
+    throw new Error(`not a cubic-bezier of four numbers: ${css}`);
+  if (!points.every(Number.isFinite)) throw new Error(`not a cubic-bezier of four numbers: ${css}`);
   return [x1, y1, x2, y2];
 };
+
+test("a curve the spacing check cannot read fails instead of passing as linear", () => {
+  expect(bezierOf("cubic-bezier(0.2, 0, 0, 1)")).toEqual([0.2, 0, 0, 1]);
+  for (const css of ["linear(0, 1)", "ease-out", "cubic-bezier(0.2, 0, 1)", "cubic-bezier(0.2, x, 0, 1)"])
+    expect(() => bezierOf(css)).toThrow();
+});
 
 /**
  * The motion as a display draws it: where it stands on each frame at `hz`, and the px it moves between frames. The launch
