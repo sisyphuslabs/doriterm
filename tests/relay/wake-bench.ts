@@ -24,6 +24,7 @@ import { relaySocketUrl } from "@doriface/relay-client";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buildClockShift } from "./support/clock-shift.ts";
 import { startMeshHost } from "./support/mesh/mesh-host.ts";
 import { startMeshRelay } from "./support/mesh/relay-front.ts";
 import { makeTap } from "./support/mesh/tap.ts";
@@ -60,18 +61,7 @@ const specs = plan.split(",").map((each) => {
 });
 
 const scratch = mkdtempSync(join(tmpdir(), "wake-bench-"));
-const shim = join(scratch, "clock-shift.so");
-const built = Bun.spawnSync([
-  "cc",
-  "-shared",
-  "-fPIC",
-  "-O2",
-  "-o",
-  shim,
-  join(import.meta.dir, "support", "clock-shift.c"),
-  "-ldl",
-]);
-if (built.exitCode !== 0) throw new Error(`building the clock shim failed: ${built.stderr.toString()}`);
+const shiftFor = await buildClockShift(scratch);
 
 const relay = await startMeshRelay();
 const relayPort = Number(new URL(relay.url).port);
@@ -116,11 +106,10 @@ async function oneRun(pauseS: number, mode: Mode, name: string): Promise<Run> {
   const tap = makeTap(relayPort, testIp());
   const ips = Array.from({ length: DIAL_IPS }, () => testIp());
   const host = await startMeshHost({ name, relayUrl: tap.url, tap });
-  const shift = join(scratch, `${name}.shift`);
+  const clock = await shiftFor(join(scratch, `${name}.shift`));
   try {
-    await Bun.write(shift, "0");
     await host.stop();
-    await host.start({ LD_PRELOAD: shim, CLOCK_SHIFT_FILE: shift });
+    await host.start(clock.env);
     await untilReachable(host.hostId, ips);
     await Bun.sleep(Math.random() * PHASE_MS);
     const pid = host.pid();
@@ -138,7 +127,7 @@ async function oneRun(pauseS: number, mode: Mode, name: string): Promise<Run> {
     if (mode === "stop") process.kill(pid, "SIGCONT");
     else {
       if (mode === "suspend") tap.stall();
-      await Bun.write(shift, String(pauseS * 1e9));
+      await clock.shift(pauseS * 1000);
     }
     if (mode === "ntp") await Bun.sleep(30_000);
     const reachableMs = Math.round(await untilReachable(host.hostId, ips));
