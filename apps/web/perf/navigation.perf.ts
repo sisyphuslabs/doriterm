@@ -65,10 +65,11 @@ test("space-tab-open", async ({ page }) => {
   const tabs = page.getByRole("region", { name: "Tabs" });
   await expect(tabs.getByRole("button").first()).toBeVisible({ timeout: 30_000 });
   await atRest(page);
-  const first = seeded.tabs["website"]?.[0] ?? "";
+  // The tab of agent-04, whose program streams output the whole time: opening it mounts a live terminal, as #3459's did.
+  const streaming = seeded.tabs["website"]?.[1] ?? "";
   await measure(page, "space-tab-open", async () => {
-    await tabs.getByRole("button").first().click();
-    await expect(page.locator(`[data-terminal="${first}"]`)).toBeVisible({ timeout: 20_000 });
+    await tabs.getByRole("button").filter({ hasText: /\bagent-04\b/ }).first().click();
+    await expect(page.locator(`[data-terminal="${streaming}"]`)).toBeVisible({ timeout: 20_000 });
     await atRest(page);
   });
 });

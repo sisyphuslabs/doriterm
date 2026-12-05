@@ -1,5 +1,5 @@
 {
-  "about": "Budgets B1-B18 of the perf/feel design (#3459). Each budget names its target, the value measured now, the surfaces it covers, the gate that checks it, and the A/A evidence its limit rests on. A ratio gate's limit is max(ratio x baseline, floor) with the floor from an A/A run on the same box, as bench/thresholds.json does; a deterministic gate holds a fixed limit.",
+  "about": "Budgets B1-B18 of the perf/feel design (#3459). Each budget names its target, the value measured now, the surfaces it covers, the gate that checks it, and the A/A evidence its limit rests on. A ratio gate's limit is max(ratio x baseline, baseline + floor) with the floor from an A/A run on the same box, as bench/thresholds.json does; a deterministic gate holds a fixed limit.",
   "budgets": {
     "B1": {
       "name": "Frame time during any scripted interaction",

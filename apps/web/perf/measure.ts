@@ -2,7 +2,7 @@ import type { CDPSession, Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type FrameMetrics, frameMetrics } from "./frame-metrics.ts";
-import { nextPaint, recording } from "./probe.ts";
+import { nextPaint, type ProbeRecord, recording } from "./probe.ts";
 import { type TraceEvent, summarizeTrace } from "./trace-summary.ts";
 
 /** One scenario's numbers from one round of one build. Chromium-only fields are null on WebKit. */
@@ -76,11 +76,20 @@ export async function measure(page: Page, scenario: string, action: () => Promis
       traceConfig: { includedCategories: CATEGORIES, recordMode: "recordAsMuchAsPossible" },
       transferMode: "ReturnAsStream",
     });
-  await recording(page, true);
-  await action();
-  await nextPaint(page);
-  const frames = frameMetrics(await recording(page, false));
-  const trace = cdp === null ? null : summarizeTrace(await readTrace(cdp));
+  let events: TraceEvent[] | null = null;
+  let record: ProbeRecord;
+  try {
+    await recording(page, true);
+    await action();
+    await nextPaint(page);
+  } finally {
+    // A scenario that throws still ends its trace (tracing is browser-wide, and the next scenario starts its own) and
+    // stops the probe; the error then fails the test as it would have.
+    record = await recording(page, false).catch(() => ({ frames: [], longFrames: null, events: [] }));
+    if (cdp !== null) events = await readTrace(cdp);
+  }
+  const frames = frameMetrics(record);
+  const trace = events === null ? null : summarizeTrace(events);
   const run: ScenarioRun = {
     scenario,
     build: BUILD,

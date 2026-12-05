@@ -6,12 +6,12 @@ import { endOwnTerminals } from "../e2e/own-terminals.ts";
 import { fling, markScroller } from "./gestures.ts";
 import { measure } from "./measure.ts";
 import { expect, test } from "./phone-test.ts";
-import { agentCard, seedPhone } from "./seed.ts";
+import { agentCard, FLING_AGENTS, seedPhone } from "./seed.ts";
 
 endOwnTerminals();
 
 test("agents-fling", async ({ page }) => {
-  seedPhone();
+  seedPhone({ count: FLING_AGENTS });
   await page.goto("/");
   const list = page.getByRole("main");
   await expect(agentCard(page, 0)).toBeVisible({ timeout: 30_000 });

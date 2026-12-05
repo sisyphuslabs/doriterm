@@ -11,10 +11,23 @@ describe("missedFrames", () => {
     expect(missedFrames(intervals, 120)).toBe(2);
   });
 
+  test("sustained jank counts in full: every 58 ms frame misses 2 at 60 Hz and 5 at 120 Hz", () => {
+    const janky = Array.from({ length: 40 }, () => 58);
+    expect(missedFrames(janky, 60)).toBe(80);
+    expect(missedFrames(janky, 120)).toBe(200);
+  });
+
+  test("long frames are LoAF entries where the engine has them, even none; intervals only where it has none", () => {
+    const frames = [0, 16.7, 33.4, 100];
+    expect(frameMetrics({ frames, longFrames: [], events: [] }).longFrames).toBe(0);
+    expect(frameMetrics({ frames, longFrames: [62, 80], events: [] }).longFrames).toBe(2);
+    expect(frameMetrics({ frames, longFrames: null, events: [] }).longFrames).toBe(1);
+  });
+
   test("INP is the slowest interaction's longest event, and events outside an interaction do not count", () => {
     const metrics = frameMetrics({
       frames: [0, 16.7, 33.4, 100],
-      longFrames: [],
+      longFrames: null,
       events: [
         { interaction: 0, duration: 400 },
         { interaction: 7, duration: 40 },
@@ -84,5 +97,12 @@ describe("compareRuns", () => {
   test("the median of an even count is the mean of the middle two, and nulls are skipped", () => {
     expect(median([4, null, 1, 3, 2])).toBe(2.5);
     expect(median([null])).toBeNull();
+  });
+
+  test("a scenario with no baseline run is listed as unmatched instead of ending the comparison", () => {
+    const other = { ...run("c", 300), scenario: "agent-open" };
+    const verdict = compareRuns([run("base", 300)], [run("c", 310), other], { cpuMs: { ratio: 1.25, floor: 100 } });
+    expect(verdict.unmatched).toEqual(["chromium agent-open"]);
+    expect(verdict.rows.every((row) => row.scenario === "agents-fling")).toBe(true);
   });
 });

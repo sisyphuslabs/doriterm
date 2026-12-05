@@ -10,10 +10,12 @@ import { hcOn } from "../e2e/machine-switch.ts";
 export const SPACES = ["website", "infra", "mobile", "research"] as const;
 const STATES = ["working", "blocked", "done", "idle"] as const;
 /**
- * The Agents list's length. #3459's fixture is not in the repo; 78 rows is what its agents-fling restyle count (85,220
- * for one fling) implies: 60 rows restyled 65,779, and the count grows with the rows the list lays out.
+ * #3459's fixture is not in the repo, so its sizes are matched to its own counts per scenario. Navigation runs on 60
+ * agent rows (agent-back restyles 10,578 there against #3459's 9,718); the list fling runs on FLING_AGENTS rows.
  */
-export const AGENTS = 78;
+export const AGENTS = 60;
+/** The list length #3459's agents-fling restyle count (85,220 for one fling) implies: 78 rows restyle 84,951. */
+export const FLING_AGENTS = 78;
 
 /** Ten lines of build-log-like output, a few in colour: the render bench's chunk (bench/render.bench.ts). */
 const CHUNK = Array.from({ length: 10 }, (_, line) => {
@@ -49,13 +51,13 @@ export interface Seeded {
 
 /**
  * Starts `count` agents on the e2e core, spread over SPACES and states, and lays the spaces out with two tabs each.
- * With `streaming`, agent-00 (the first tab of `website`) streams output for the whole scenario.
+ * With `streaming`, agent-04 (the second tab of `website`, the one space-tab-open opens) streams output throughout.
  */
 export function seedPhone({ count = AGENTS, streaming = false } = {}): Seeded {
   const agents = Array.from({ length: count }, (_, at) => {
     const space = SPACES[at % SPACES.length] ?? "website";
     const name = `agent-${String(at).padStart(2, "0")}`;
-    if (at === 0 && streaming) return startStreamingAgent(name, space);
+    if (at === 4 && streaming) return startStreamingAgent(name, space);
     return startAgent("host", name, STATES[at % STATES.length] ?? "idle", space);
   });
   const root = mkdtempSync(join(tmpdir(), "perf-seed-"));

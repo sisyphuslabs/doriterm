@@ -42,18 +42,25 @@ const pair = (spec: string, flag: string): [string, string] => {
   if (at <= 0) throw new Error(`${flag} takes LABEL=VALUE, got ${spec}`);
   return [spec.slice(0, at), spec.slice(at + 1)];
 };
+// Every label is checked before anything is built or run: a label names files (runs/<label>-...json), so it is unique
+// and path-safe, and --compare names one of them.
+const refs = values.ref.map((spec) => pair(spec, "--ref"));
+const prebuilt = values.build.map((spec) => pair(spec, "--build"));
+const labels = [...refs, ...prebuilt].map(([label]) => label);
+if (labels.length === 0) throw new Error("name at least one build: --ref LABEL=GITREF or --build LABEL=WEB_DIST");
+for (const label of labels) if (!/^[\w.-]+$/.test(label)) throw new Error(`build label ${JSON.stringify(label)} must match [A-Za-z0-9_.-]+`);
+const repeated = labels.filter((label, at) => labels.indexOf(label) !== at);
+if (repeated.length > 0) throw new Error(`build labels must be unique; repeated: ${[...new Set(repeated)].join(", ")}`);
+if (values.compare !== undefined && !labels.includes(values.compare))
+  throw new Error(`--compare ${values.compare} names no build (builds: ${labels.join(", ")})`);
+
 mkdirSync(out, { recursive: true });
 const builds: { label: string; dist: string }[] = [];
-for (const spec of values.ref) {
-  const [label, ref] = pair(spec, "--ref");
+for (const [label, ref] of refs) {
   // oxlint-disable-next-line no-await-in-loop -- one build at a time: two would share the box
   builds.push({ label, dist: await buildRef(label, ref, out) });
 }
-for (const spec of values.build) {
-  const [label, dist] = pair(spec, "--build");
-  builds.push({ label, dist: resolve(dist) });
-}
-if (builds.length === 0) throw new Error("name at least one build: --ref LABEL=GITREF or --build LABEL=WEB_DIST");
+for (const [label, dist] of prebuilt) builds.push({ label, dist: resolve(dist) });
 
 const runsDir = join(out, "runs");
 rmSync(runsDir, { recursive: true, force: true });
@@ -91,6 +98,8 @@ const runs = readdirSync(runsDir)
   .filter((name) => name.endsWith(".json"))
   .toSorted()
   .map((name) => JSON.parse(readFileSync(join(runsDir, name), "utf8")) as ScenarioRun);
+// The runs are on disk before any comparison, so a comparison that cannot be made never loses them.
+writeFileSync(join(out, "perf.json"), `${JSON.stringify(runs, null, 2)}\n`);
 const sections = [`## Scenario runs\n\n${renderRuns(runs)}`];
 let regressed = false;
 if (values.compare !== undefined) {
@@ -103,6 +112,7 @@ if (values.compare !== undefined) {
       gates,
     );
     regressed ||= verdict.regressions.length > 0;
+    for (const unmatched of verdict.unmatched) failures.push(`${label}: ${unmatched} has no ${values.compare} run to compare with`);
     sections.push(
       `## ${label} against ${values.compare} (medians of ${rounds} rounds)\n\n${renderVerdict(verdict.rows, values.compare, label)}`,
     );
@@ -110,11 +120,10 @@ if (values.compare !== undefined) {
 }
 if (failures.length > 0) sections.push(`## Failed rounds\n\n${failures.map((line) => `- ${line}`).join("\n")}`);
 const report = sections.join("\n\n");
-writeFileSync(join(out, "perf.json"), `${JSON.stringify(runs, null, 2)}\n`);
 writeFileSync(join(out, "perf.md"), `${report}\n`);
 console.log(report);
 if (failures.length > 0) {
-  console.error(`perf: ${failures.length} round(s) had a failing scenario: ${failures.join(", ")}`);
+  console.error(`perf: ${failures.length} failure(s): ${failures.join("; ")}`);
   process.exit(1);
 }
 if (regressed) {

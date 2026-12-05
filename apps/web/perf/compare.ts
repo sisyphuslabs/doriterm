@@ -45,18 +45,24 @@ const keyOf = (run: ScenarioRun): string => `${run.engine}\u0000${run.scenario}`
 /**
  * Compares the candidate's medians with the baseline's, per engine, scenario and metric. A gated metric regresses when
  * its candidate median passes max(ratio x baseline, baseline + floor); a metric with no gate is reported, never failed.
+ * A scenario that has no baseline run (every round of it failed there) cannot be compared: it is listed in `unmatched`
+ * as `<engine> <scenario>`, for the caller to report and fail on.
  */
 export function compareRuns(
   baseline: readonly ScenarioRun[],
   candidate: readonly ScenarioRun[],
   gates: Gates,
-): { rows: Row[]; regressions: Row[] } {
+): { rows: Row[]; regressions: Row[]; unmatched: string[] } {
   const keys = [...new Set(candidate.map(keyOf))].toSorted();
+  const unmatched: string[] = [];
   const rows = keys.flatMap((key) => {
     const base = baseline.filter((run) => keyOf(run) === key);
     const cand = candidate.filter((run) => keyOf(run) === key);
     const [engine = "", scenario = ""] = key.split("\u0000");
-    if (base.length === 0) throw new Error(`no baseline run of ${scenario} on ${engine} to compare with`);
+    if (base.length === 0) {
+      unmatched.push(`${engine} ${scenario}`);
+      return [];
+    }
     return METRICS.map((metric): Row => {
       const b = median(base.map((run) => run[metric]));
       const c = median(cand.map((run) => run[metric]));
@@ -73,7 +79,7 @@ export function compareRuns(
       };
     });
   });
-  return { rows, regressions: rows.filter((row) => row.regressed) };
+  return { rows, regressions: rows.filter((row) => row.regressed), unmatched };
 }
 
 const show = (value: number | null): string =>

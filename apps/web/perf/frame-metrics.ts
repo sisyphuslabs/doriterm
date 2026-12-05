@@ -16,23 +16,25 @@ export interface FrameMetrics {
   readonly inpMs: number | null;
 }
 
-const median = (values: readonly number[]): number => {
-  const sorted = values.toSorted((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)] ?? 0;
-};
+/** The rate the measured page itself paints at: headless Chromium and WebKit run a 60 Hz frame clock. */
+export const DISPLAY_HZ = 60;
 
 /**
- * Missed frames at `hz`: each interval longer than the page's own steady cadence counts the display slots it skipped.
- * A headless browser paints at 60 Hz, so at 120 Hz the steady 16.7 ms interval is the baseline (2 slots) and only what
- * runs past it counts: a 33 ms frame misses 1 frame at 60 Hz and 2 at 120 Hz.
+ * Missed frames at `hz`: each interval counts the `hz` display slots it spans past the one frame the page's own display
+ * gives it. The cadence is the display's (`displayHz`), never the interaction's, so sustained jank counts in full: a
+ * 33 ms frame misses 1 frame at 60 Hz and 2 at 120 Hz (a 60 Hz page's every frame already spans 2 slots there), and a
+ * fling that drops every frame to 58 ms misses 2 per frame at 60 Hz.
  */
-export function missedFrames(intervals: readonly number[], hz: 60 | 120): number {
+export function missedFrames(intervals: readonly number[], hz: 60 | 120, displayHz = DISPLAY_HZ): number {
   const period = PERIOD[hz];
-  const steady = Math.max(1, Math.round(median(intervals) / period));
+  const steady = Math.max(1, Math.round(1000 / displayHz / period));
   return intervals.reduce((sum, interval) => sum + Math.max(0, Math.round(interval / period) - steady), 0);
 }
 
-/** The probe's record reduced to frame metrics; long frames come from LoAF where the engine has it, else intervals. */
+/**
+ * The probe's record reduced to frame metrics. Long frames come from LoAF on an engine that has it (an empty list there
+ * is 0 long frames), and from frame intervals over 50 ms only on an engine without it (`longFrames` null).
+ */
 export function frameMetrics(record: ProbeRecord): FrameMetrics {
   const intervals = record.frames.slice(1).map((stamp, at) => stamp - (record.frames[at] ?? stamp));
   const worst = new Map<number, number>();
@@ -45,9 +47,9 @@ export function frameMetrics(record: ProbeRecord): FrameMetrics {
     missed60: missedFrames(intervals, 60),
     missed120: missedFrames(intervals, 120),
     longFrames:
-      record.longFrames.length > 0
-        ? record.longFrames.length
-        : intervals.filter((interval) => interval > LONG_FRAME_MS).length,
+      record.longFrames === null
+        ? intervals.filter((interval) => interval > LONG_FRAME_MS).length
+        : record.longFrames.length,
     inpMs: worst.size === 0 ? null : Math.max(...worst.values()),
   };
 }

@@ -12,7 +12,7 @@ import { E2E_WEB_PORT } from "../e2e/config.ts";
 const WEB = join(import.meta.dirname, "..");
 const PREBUILT = process.env["PERF_WEB_DIST"];
 const OUT = PREBUILT ?? join(RUN_DIR, `doriface-web-perf-${E2E_WEB_PORT}-dist`);
-const PREVIEW = `bunx --bun vite preview --outDir ${OUT} --host 127.0.0.1 --port ${E2E_WEB_PORT} --strictPort`;
+const PREVIEW = `bunx --bun vite preview --outDir ${JSON.stringify(OUT)} --host 127.0.0.1 --port ${E2E_WEB_PORT} --strictPort`;
 const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
 /** WebKit on Linux reads navigator.onLine from NetworkManager unless told otherwise (see playwright.config.ts, #636). */
 const WEBKIT_ENV = { ...process.env, GIO_USE_NETWORK_MONITOR: "netlink" };
@@ -42,7 +42,7 @@ export default defineConfig({
     { name: "webkit-phone", use: { browserName: "webkit", ...PHONE, launchOptions: { env: WEBKIT_ENV } } },
   ],
   webServer: {
-    command: PREBUILT === undefined ? `bunx --bun vite build --outDir ${OUT} --emptyOutDir && ${PREVIEW}` : PREVIEW,
+    command: PREBUILT === undefined ? `bunx --bun vite build --outDir ${JSON.stringify(OUT)} --emptyOutDir && ${PREVIEW}` : PREVIEW,
     cwd: WEB,
     url: `http://127.0.0.1:${E2E_WEB_PORT}`,
     reuseExistingServer: false,
