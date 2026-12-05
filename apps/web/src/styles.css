@@ -190,10 +190,12 @@
   .term-cursor {
   outline-color: transparent !important;
 }
-/* The blinking cursor's layer, on the cursor's cell (placed by transform), above a WebGL frame like the prediction
+/* The blinking cursor's layer, on the cursor's cell (placed by left and top), above a WebGL frame like the prediction
    layer. Each kind draws what its on phase drew: a block the cursor colour with its glyph in the app's background (a
    blinking block never showed cursor-text), a bar or underline its line, a block_hollow its outline. */
 .wterm .term-cursor-blink {
+  /* Never the view's scroll anchor: a moved cursor would drag a following view off its bottom. */
+  overflow-anchor: none;
   position: absolute;
   top: 0;
   left: 0;
