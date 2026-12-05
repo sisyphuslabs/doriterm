@@ -44,11 +44,18 @@ function probes(index: string): readonly Probe[] {
         return body === '{"ok":true,"service":"doriterm-landing"}' ? undefined : "not the health answer";
       },
     },
-    ...["/mockup/", "/privacy/", "/telemetry/"].map((path) => ({
-      path,
-      check: (response: Response) =>
-        header(response, "content-type").startsWith("text/html") ? undefined : "not text/html",
-    })),
+    {
+      path: "/mockup/",
+      check: (response) => (header(response, "content-type").startsWith("text/html") ? undefined : "not text/html"),
+    },
+    {
+      path: "/privacy/",
+      check: (response) => (header(response, "content-type").startsWith("text/html") ? undefined : "not text/html"),
+    },
+    {
+      path: "/telemetry/",
+      check: (response) => (header(response, "content-type").startsWith("text/html") ? undefined : "not text/html"),
+    },
     {
       path: asset,
       check: (response) => (header(response, "cache-control").includes("immutable") ? undefined : "not immutable"),
