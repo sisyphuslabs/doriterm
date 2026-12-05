@@ -126,14 +126,23 @@ interface PageState {
   readonly root: boolean;
   readonly terminal: boolean;
   readonly text: string;
+  readonly screen: string;
 }
 
+/**
+ * One read of the page. The first read sets the terminal-screen hook (use-terminal-attach.ts, #2810) before any terminal
+ * mounts, and the prompt is looked for in that screen as well: a WebGL build syncs its DOM rows only after output has
+ * been idle a while, which would add that delay to first prompt.
+ */
 const STATE = `JSON.stringify((() => {
+  const screens = (window.__dorifaceTerminalScreens ??= {});
   const paints = Object.fromEntries(performance.getEntriesByType("paint").map((e) => [e.name, e.startTime]));
   const terminal = document.querySelector("[data-focused='true'] [data-terminal]") ?? document.querySelector("[data-terminal]");
+  const rows = Array.from(terminal?.querySelectorAll(".term-row") ?? [], (row) => row.textContent ?? "").join("\\n").trimEnd();
+  const screen = screens[terminal?.getAttribute("data-terminal") ?? ""];
+  const drawn = typeof screen === "function" ? String(screen()).trimEnd() : "";
   return { origin: performance.timeOrigin, now: performance.now(), paints, root: document.querySelector("#root > *") !== null,
-    terminal: terminal !== null,
-    text: Array.from(terminal?.querySelectorAll(".term-row") ?? [], (row) => row.textContent ?? "").join("\\n").trimEnd().slice(-4000) };
+    terminal: terminal !== null, text: rows.slice(-4000), screen: drawn.slice(-4000) };
 })())`;
 
 /** Reads the page every 10 ms until `prompt` shows in its terminal (or `untilRoot`: until the app has mounted). */
@@ -158,7 +167,7 @@ export async function launchTiming(app: RunningApp, prompt: RegExp, untilRoot = 
         last = state;
         if (state.root) seen.root ??= at;
         if (state.terminal) seen.terminal ??= at;
-        if (prompt.test(state.text)) seen.prompt ??= at;
+        if (prompt.test(state.text) || prompt.test(state.screen)) seen.prompt ??= at;
       }
       // oxlint-disable-next-line no-await-in-loop -- as above
       await new Promise((resolve) => setTimeout(resolve, 10));

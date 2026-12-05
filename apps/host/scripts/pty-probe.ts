@@ -37,7 +37,8 @@ const KEYS = Number(values.keys);
 const STEP_MS = 60_000;
 
 const scratch = mkdtempSync(join(tmpdir(), "pty-probe-"));
-const payload = join(scratch, "payload.txt");
+const PAYLOAD = "payload.txt";
+const payload = join(scratch, PAYLOAD);
 // Printable lines of 79 columns, so no line wraps on the 120-column terminal and nothing is a control sequence.
 const payloadLine = `${"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".repeat(2).slice(0, 77)}\r\n`;
 writeFileSync(payload, payloadLine.repeat(Math.ceil((MIB * 1024 * 1024) / payloadLine.length)));
@@ -60,8 +61,10 @@ const connection = await HcConnection.open(new ProcessLink(child));
 /** Typed into the shell so the end line is written by the program only, not by the echo of the command. */
 const floodLine = (file: string | undefined, n: number): { line: string; end: string } => {
   const end = `FLOOD-${n}-END`;
-  if (WINDOWS) return { line: `${file === undefined ? "" : `type "${file}" & `}echo FLOOD^-${n}-END\r`, end };
-  return { line: `${file === undefined ? "" : `cat '${file}'; `}echo FLOOD-''${n}-END\r`, end };
+  // The shell's folder is the scratch folder, so the payload is named bare: no quoting to go wrong in cmd. `&&` keeps
+  // a failed type/cat from printing the end line, so it times out instead of reporting a throughput.
+  if (WINDOWS) return { line: `${file === undefined ? "" : `type ${file} && `}echo FLOOD^-${n}-END\r`, end };
+  return { line: `${file === undefined ? "" : `cat ${file} && `}echo FLOOD-''${n}-END\r`, end };
 };
 
 /**
@@ -188,7 +191,7 @@ async function measure(label: string, round: number): Promise<Sample> {
   try {
     const echo = await echoOnce(stream);
     const base = await floodOnce(stream, undefined);
-    const full = await floodOnce(stream, payload);
+    const full = await floodOnce(stream, PAYLOAD);
     const net = Math.max(1, full.ms - base.ms);
     return {
       label,
@@ -210,7 +213,7 @@ try {
   const warm = await shell();
   // One run of each before the rounds: the first program start and the first big write pay for cold caches.
   await floodOnce(warm.stream, undefined);
-  await floodOnce(warm.stream, payload);
+  await floodOnce(warm.stream, PAYLOAD);
   await connection.call("terminal.kill", { terminal: warm.address }, { timeoutMs: STEP_MS });
   for (let round = 0; round < ROUNDS; round += 1) {
     for (const label of round % 2 === 0 ? LABELS : LABELS.toReversed()) {
@@ -224,7 +227,8 @@ try {
   await connection.call("server.stop", {}, { timeoutMs: STEP_MS }).catch(() => undefined);
   if (child.exitCode === null) child.kill();
   await child.exited;
-  rmSync(scratch, { recursive: true, force: true });
+  // Windows holds the folder a moment after the core's holder exits (it was the holder's working folder).
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 
 writeFileSync(

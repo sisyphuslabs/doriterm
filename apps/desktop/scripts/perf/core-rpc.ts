@@ -106,9 +106,9 @@ export function liveTerminals(core: Core): string[] {
     .map((terminal) => String(terminal.address));
 }
 
-/** The core's process id, where `server.status` names one. */
-export function corePid(core: Core): number | null {
-  const status = coreCall(core, "server.status", {}) as Record<string, unknown>;
-  const pid = status["pid"] ?? (status["core"] as Record<string, unknown> | undefined)?.["pid"];
-  return typeof pid === "number" ? pid : null;
+/** The core's process and its terminal holders' (which run the shells), as `server.status` names them. */
+export function corePids(core: Core): number[] {
+  const status = coreCall(core, "server.status", {}) as { pid?: unknown; holders?: { pid?: unknown }[] };
+  const pids = [status.pid, ...(status.holders ?? []).map((holder) => holder.pid)];
+  return [...new Set(pids.filter((pid): pid is number => typeof pid === "number"))];
 }

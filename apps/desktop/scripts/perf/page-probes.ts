@@ -67,9 +67,10 @@ export const rendererInfo = (page: Page): Promise<RendererInfo> =>
     const drawnWith =
       terminal === null
         ? ("none" as const)
-        : terminal.querySelector(".term-row") !== null
-          ? ("dom" as const)
-          : ("webgl" as const);
+        : // @wterm/dom keeps a cell-background canvas in DOM mode and a hidden GPU canvas when a GPU frame is declined.
+          terminal.querySelector("canvas.term-gpu-canvas:not([hidden])") !== null
+          ? ("webgl" as const)
+          : ("dom" as const);
     // oxlint-disable-next-line unicorn/consistent-function-scoping -- runs in the page; nothing outside it exists there
     const read = (caveat: boolean): { renderer: string; vendor: string } | null => {
       const gl = new OffscreenCanvas(1, 1).getContext("webgl2", { failIfMajorPerformanceCaveat: caveat });

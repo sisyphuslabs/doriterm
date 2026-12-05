@@ -55,11 +55,20 @@ function linuxProcesses(): Proc[] {
     });
 }
 
-function tree(all: readonly Proc[], root: number): Proc[] {
-  const found = all.filter((proc) => proc.pid === root);
+/**
+ * `root` and every process under it, each once, never entering `stop`: Windows keeps a detached daemon's spawning
+ * parent as its ParentProcessId, so the hc core can look like a child of the app.
+ */
+function tree(all: readonly Proc[], root: number, stop: ReadonlySet<number> = new Set()): Proc[] {
+  const found = all.filter((proc) => proc.pid === root && !stop.has(proc.pid));
+  const seen = new Set(found.map((proc) => proc.pid));
   for (let at = 0; at < found.length; at += 1) {
     const parent = found[at]?.pid;
-    for (const proc of all) if (proc.ppid === parent && proc.pid !== parent) found.push(proc);
+    for (const proc of all) {
+      if (proc.ppid !== parent || seen.has(proc.pid) || stop.has(proc.pid)) continue;
+      seen.add(proc.pid);
+      found.push(proc);
+    }
   }
   return found;
 }
@@ -73,10 +82,12 @@ function group(procs: readonly Proc[]): MemoryGroup {
   };
 }
 
-/** Every process under `root`, itself included: what must be gone once the app has quit. */
-export function treePids(root: number): number[] {
+/** Every process under `root`, itself included, outside `keep`'s trees: what must be gone once the app has quit. */
+export function treePids(root: number, keep: readonly number[] = []): number[] {
   const all = process.platform === "win32" ? windowsProcesses() : linuxProcesses();
-  return tree(all, root).map((proc) => proc.pid);
+  return tree(all, root, new Set(keep.flatMap((pid) => tree(all, pid).map((proc) => proc.pid)))).map(
+    (proc) => proc.pid,
+  );
 }
 
 const HOST = /doriface-host/i;
@@ -84,22 +95,18 @@ const HOST = /doriface-host/i;
 const GUARD = /host-wrapper/i;
 const TYPE = /--type=([\w-]+)/;
 
-/**
- * The app rooted at `appPid`, and the core at `corePid` (none when the core named no pid) with its session's
- * terminal holders (`hc hold --socket <session>.holder...`), which run the shells.
- */
-export function memoryOf(appPid: number, corePid: number | null, session: string): Memory {
+/** The app rooted at `appPid`, and the core with its holders (`corePids`, from core-rpc.ts) apart from it. */
+export function memoryOf(appPid: number, corePids: readonly number[]): Memory {
   const all = process.platform === "win32" ? windowsProcesses() : linuxProcesses();
-  const app = tree(all, appPid);
-  const hostRoots = app.filter((proc) => HOST.test(proc.name) || GUARD.test(proc.name));
-  const hostTree = hostRoots.flatMap((proc) => tree(all, proc.pid));
-  const hostPids = new Set(hostTree.map((proc) => proc.pid));
-  const host = hostTree.filter((proc) => !GUARD.test(proc.name));
-  const electron = app.filter((proc) => !hostPids.has(proc.pid));
-  const holders = all.filter((proc) => proc.name.includes(`${session}.holder`));
-  const core = [...(corePid === null ? [] : [corePid]), ...holders.map((proc) => proc.pid)].flatMap((pid) =>
-    tree(all, pid),
+  const core = [...new Map(corePids.flatMap((pid) => tree(all, pid)).map((proc) => [proc.pid, proc])).values()];
+  const app = tree(all, appPid, new Set(core.map((proc) => proc.pid)));
+  const hostPids = new Set(
+    app
+      .filter((proc) => HOST.test(proc.name) || GUARD.test(proc.name))
+      .flatMap((proc) => tree(all, proc.pid).map((p) => p.pid)),
   );
+  const host = app.filter((proc) => hostPids.has(proc.pid) && !GUARD.test(proc.name));
+  const electron = app.filter((proc) => !hostPids.has(proc.pid));
   const byType: Record<string, number> = {};
   for (const proc of electron) {
     const type = TYPE.exec(proc.name)?.[1] ?? "browser";

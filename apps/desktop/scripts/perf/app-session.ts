@@ -8,7 +8,7 @@ import { chromium, type Browser, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Core, liveTerminals } from "./core-rpc.ts";
+import { type Core, corePids, liveTerminals } from "./core-rpc.ts";
 import { cdpSocket, launchTiming, type RunningApp, startApp } from "./launch-timing.ts";
 import { treePids } from "./process-memory.ts";
 
@@ -79,9 +79,10 @@ export async function attach(app: RunningApp): Promise<{ browser: Browser; page:
 }
 
 /** Quits through CDP, then ends whatever of the app's tree is left (a hidden app kept for background work, its host). */
-export async function quit(app: RunningApp, browser: Browser | undefined): Promise<void> {
+/** `keep`: the label's core and holders, which outlive the app by design and hold the terminal the next launch restores. */
+export async function quit(app: RunningApp, browser: Browser | undefined, keep: readonly number[]): Promise<void> {
   const pid = app.child.pid;
-  const tree = pid === undefined ? [] : treePids(pid);
+  const tree = pid === undefined ? [] : treePids(pid, keep);
   await browser?.close().catch(() => undefined);
   const exited = new Promise<void>((resolve) => {
     if (app.child.exitCode !== null) resolve();
@@ -120,6 +121,8 @@ async function pressNewTab(page: Page): Promise<void> {
 export async function seed(label: Label, scale: number, forceScale: boolean): Promise<void> {
   const marker = join(label.dir, "seeded");
   if (existsSync(marker)) return;
+  // The core starts here, from a CLI call that exits, so it is never a process of the app's tree.
+  corePids(label.core);
   const app = await startApp(label.exe, appArgs(label, scale, forceScale), label.env);
   let browser: Browser | undefined;
   try {
@@ -167,6 +170,6 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
     if (liveTerminals(label.core).length === 0) throw new Error("the seed left no live terminal in the core");
     writeFileSync(marker, new Date().toISOString());
   } finally {
-    await quit(app, browser);
+    await quit(app, browser, corePids(label.core));
   }
 }

@@ -13,7 +13,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Browser, Page } from "@playwright/test";
-import { corePid, killTerminal, layoutOf, liveTerminals, readLayout, runTerminal, writeLayout } from "./core-rpc.ts";
+import { corePids, killTerminal, layoutOf, liveTerminals, readLayout, runTerminal, writeLayout } from "./core-rpc.ts";
 import { cdpSocket, launchTiming, type RunningApp, startApp } from "./launch-timing.ts";
 import { addProbe, keyToGlyph, rendererInfo, waitForFocusedText } from "./page-probes.ts";
 import { memoryOf } from "./process-memory.ts";
@@ -76,7 +76,7 @@ const benches: unknown[] = [];
 const gpu: Record<string, unknown> = {};
 
 /** Total memory with the restored terminal and 14 more beside it in one tab, after they have settled. */
-async function memoryWith15(page: Page, label: Label, pid: number, core: number | null): Promise<unknown> {
+async function memoryWith15(page: Page, label: Label, pid: number): Promise<unknown> {
   const before = readLayout(label.core).value;
   const first = liveTerminals(label.core)[0] ?? "";
   const extra = Array.from({ length: 14 }, () => runTerminal(label.core, SHELL_ARGV, label.dir));
@@ -87,7 +87,7 @@ async function memoryWith15(page: Page, label: Label, pid: number, core: number 
       timeout: 60_000,
     });
     await idle(5000);
-    return memoryOf(pid, core, label.core.session);
+    return memoryOf(pid, corePids(label.core));
   } finally {
     writeLayout(label.core, before);
     for (const address of extra) killTerminal(label.core, address);
@@ -105,7 +105,6 @@ async function measure(label: Label, round: number, browserOf: (browser: Browser
   await waitForFocusedText(page, PROMPT);
   record["renderer"] = await rendererInfo(page);
   const pid = app.child.pid ?? 0;
-  const core = corePid(label.core);
   if (phases.has("shot") && round < 2) {
     const path = join(out, "shots", `${label.label}-${tag}-r${round}.png`);
     await page.locator("[data-focused='true'] [data-terminal]").screenshot({ path });
@@ -113,10 +112,10 @@ async function measure(label: Label, round: number, browserOf: (browser: Browser
   }
   if (phases.has("memory")) {
     await idle(5000);
-    record["memory1"] = memoryOf(pid, core, label.core.session);
+    record["memory1"] = memoryOf(pid, corePids(label.core));
   }
   if (phases.has("typing")) record["keyMs"] = await keyToGlyph(page, Number(values.keys));
-  if (phases.has("memory")) record["memory15"] = await memoryWith15(page, label, pid, core);
+  if (phases.has("memory")) record["memory15"] = await memoryWith15(page, label, pid);
   if (phases.has("bench") && round < Number(values["bench-rounds"])) {
     const setup = { core: label.core, bun, producer, folder: label.dir, restore: readLayout(label.core).value };
     for (const panes of values.panes.split(",").map(Number)) {
@@ -144,7 +143,7 @@ async function launchAndMeasure(label: Label, round: number): Promise<Record<str
       appLog: app.log.slice(-60),
     };
   } finally {
-    await quit(app, browser);
+    await quit(app, browser, corePids(label.core));
   }
 }
 
