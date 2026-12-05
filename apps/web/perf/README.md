@@ -41,6 +41,5 @@ PERF_VIDEO=1 bun run perf --build candidate=dist --rounds 1 --grep agents-fling
 
 ## Bundle budget
 
-`bun run perf:bundle [dist]` sums the gzip size of the JS and CSS `index.html` loads before the app runs and fails over
-`budgets.B10.gate`. CI runs it in the Check job after the web build. A PR that shrinks the graph lowers the gate; one
-that must grow it raises the gate in the same PR and says why.
+`bun perf/bundle-budget.ts [--dist DIST]` (#3495) sums the gzip size of the JS and CSS the first visit loads before the
+app runs and fails over `budgets.B10.limit`. CI runs it in the Check job after the web build.
