@@ -94,32 +94,43 @@ export async function preeditLatencies(terminal: Locator, cdp: CDPSession): Prom
     probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
     document.body.appendChild(probe);
     let on = true;
-    new ResizeObserver(() => {
+    const observer = new ResizeObserver(() => {
       if (!on) return;
       const shown = root.querySelector(".term-preedit")?.textContent ?? "";
-      const waiting = updates.filter((update) => update.painted === null && shown === update.data);
-      for (const update of waiting) update.painted = -1;
-      if (waiting.length === 0) return;
+      // The same text comes up twice in HANGUL (each syllable starts with its own jamo, and two start with the same
+      // one), so a frame is matched to the latest update that is still waiting for it, by sequence, never the first.
+      let at = -1;
+      for (let index = updates.length - 1; index >= 0; index--) {
+        if (updates[index]?.painted === null && updates[index]?.data === shown) {
+          at = index;
+          break;
+        }
+      }
+      const update = updates[at];
+      if (update === undefined) return;
+      update.painted = -1;
       const channel = new MessageChannel();
-      channel.port1.addEventListener("message", () => {
-        for (const update of waiting) update.painted = performance.now();
-      });
+      channel.port1.addEventListener("message", () => (update.painted = performance.now()), { once: true });
       channel.port1.start();
       channel.port2.postMessage(null);
-    }).observe(probe);
+    });
+    observer.observe(probe);
     let frame = 0;
     const tick = (): void => {
       probe.style.width = `${1 + (++frame % 2)}px`;
       if (on) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    Reflect.set(window, "__preeditLastPainted", () => (updates.at(-1)?.painted ?? 0) > 0);
     Reflect.set(window, "__preeditProbe", () => {
       on = false;
+      observer.disconnect();
       probe.remove();
       root.removeEventListener("compositionupdate", onUpdate, true);
       return updates;
     });
   });
+  const page = terminal.page();
   for (const step of HANGUL) {
     if (step === " ") continue;
     for (const preedit of step) {
@@ -129,8 +140,11 @@ export async function preeditLatencies(terminal: Locator, cdp: CDPSession): Prom
         selectionStart: preedit.length,
         selectionEnd: preedit.length,
       });
-      // oxlint-disable-next-line no-await-in-loop -- the typing cadence is the workload being measured
-      await pause(CADENCE_MS);
+      // The next jamo goes in once this one's preedit is on screen, not after a fixed pause: each update is timed alone.
+      // oxlint-disable-next-line no-await-in-loop -- one update at a time
+      await page.waitForFunction(() => (Reflect.get(window, "__preeditLastPainted") as () => boolean)(), undefined, {
+        timeout: 10_000,
+      });
     }
   }
   await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
@@ -178,7 +192,10 @@ export async function pasteBlock(page: Page, terminal: Locator): Promise<TypedKe
           channel.port1.addEventListener("message", () => resolve(performance.now() - start), { once: true });
           channel.port1.start();
           channel.port2.postMessage(null);
-        } else if (performance.now() > deadline) reject(new Error(`the terminal never printed ${end}`));
+        } else if (performance.now() > deadline) {
+          window.removeEventListener("click", onClick, true);
+          reject(new Error(`the terminal never printed ${end}`));
+        }
         else requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
