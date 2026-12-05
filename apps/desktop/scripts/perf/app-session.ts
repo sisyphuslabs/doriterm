@@ -130,11 +130,12 @@ export async function showSample(page: Page, label: Label): Promise<void> {
   const sample = join(label.dir, "sample.txt");
   const terminal = page.locator("[data-focused='true'] [data-terminal]");
   await terminal.getByRole("textbox").focus({ timeout: 30_000 });
-  // The app's own shell on Windows is PowerShell: in it `&` would start a background job.
+  // The app's own shell on Windows is PowerShell: in it `&` would start a background job. The leading space is there
+  // for the first key after the focus moves, which the terminal can drop; both shells ignore it.
   await page.keyboard.type(
     WINDOWS
-      ? `Clear-Host; Get-Content -Raw -Encoding utf8 '${sample}'; 'w1-sample-' + '${samples}'`
-      : `clear; cat '${sample}'; echo w1-sample-''${samples}`,
+      ? ` Clear-Host; Get-Content -Raw -Encoding utf8 '${sample}'; 'w1-sample-' + '${samples}'`
+      : ` clear; cat '${sample}'; echo w1-sample-''${samples}`,
   );
   await page.keyboard.press("Enter");
   await page.waitForFunction(

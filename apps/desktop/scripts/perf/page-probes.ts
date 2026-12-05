@@ -49,12 +49,25 @@ export const focusedText = (page: Page): Promise<string> =>
   page.evaluate(() => (Reflect.get(window, "probeFocusedText") as () => string)());
 
 export async function waitForFocusedText(page: Page, pattern: RegExp, timeout = 60_000): Promise<void> {
-  await page.waitForFunction(
-    ({ source, flags }) =>
-      new RegExp(source, flags).test((Reflect.get(window, "probeFocusedText") as () => string)().trimEnd()),
-    { source: pattern.source, flags: pattern.flags },
-    { polling: 50, timeout },
-  );
+  await page
+    .waitForFunction(
+      ({ source, flags }) =>
+        new RegExp(source, flags).test((Reflect.get(window, "probeFocusedText") as () => string)().trimEnd()),
+      { source: pattern.source, flags: pattern.flags },
+      { polling: 50, timeout },
+    )
+    .catch(async (error: unknown) => {
+      const seen = await page
+        .evaluate(() => ({
+          terminals: document.querySelectorAll("[data-terminal]").length,
+          focused: document.querySelector("[data-focused='true'] [data-terminal]") !== null,
+          text: (Reflect.get(window, "probeFocusedText") as () => string)().trimEnd().slice(-300),
+        }))
+        .catch(() => undefined);
+      throw new Error(`no ${pattern.source} at the end of the focused terminal: ${JSON.stringify(seen)}`, {
+        cause: error,
+      });
+    });
 }
 
 export interface RendererInfo {
@@ -141,7 +154,9 @@ export async function keyToGlyph(page: Page, keys: number): Promise<number[]> {
     // oxlint-disable-next-line no-await-in-loop -- the echo's own redraws settle before the next key
     await page.waitForTimeout(30);
   }
-  // Escape clears cmd's line; Ctrl+U clears bash's.
+  // Escape clears PowerShell's and cmd's line; Ctrl+U clears bash's. The line is back at its prompt before the phase
+  // ends, so the next phase and the next launch start from the same screen.
   await page.keyboard.press(process.platform === "win32" ? "Escape" : "Control+U");
+  await waitForFocusedText(page, /[>$]\s*$/, 10_000);
   return samples;
 }

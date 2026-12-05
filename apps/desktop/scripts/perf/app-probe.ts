@@ -156,6 +156,12 @@ async function launchAndMeasure(label: Label, round: number): Promise<Record<str
     return await measure(label, round, (attached) => void (browser = attached), app);
   } catch (error) {
     console.error(`app-probe ${label.label} round ${round}: ${String(error)}`);
+    const page = browser
+      ?.contexts()
+      .flatMap((context) => context.pages())
+      .find((candidate) => candidate.url().startsWith("app://"));
+    const failed = join(out, "shots", `failed-${label.label}-${tag}-r${round}.png`);
+    await page?.screenshot({ path: failed }).catch(() => undefined);
     return {
       label: label.label,
       round,
