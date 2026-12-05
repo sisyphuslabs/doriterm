@@ -76,6 +76,20 @@ test("a mesh republishing its members leaves the paired host's open session alon
   }
 });
 
+test("a session paired over another relay than this build dials is closed, and the machine is dialled once on its own relay", async () => {
+  const { mesh, dials, closes } = meshOf();
+  try {
+    const pairing = session("studio", () => bump(closes, "pairing"));
+    mesh.pair(SAVED, { connection: pairing, path: "relay" });
+    await allOpen(mesh, 1);
+    expect(closes.get("pairing")).toBe(1);
+    expect(dials.get("a")).toBe(1);
+    expect(mesh.selected?.settings.relayUrl).not.toBe(SAVED.relayUrl);
+  } finally {
+    mesh.stop();
+  }
+});
+
 test("a learned member whose core answers with another name than its mesh name is not dialled again on a republish", async () => {
   const { mesh, dials, closes } = meshOf();
   try {
