@@ -1,4 +1,4 @@
-import { reducedMotion } from "@doriface/ui";
+import { motionTiming, reducedMotion } from "@doriface/ui";
 
 /** How many frames to wait for the new tab to be drawn before giving its arrival up. */
 const DRAW_FRAMES = 60;
@@ -6,7 +6,8 @@ const DRAW_FRAMES = 60;
 /**
  * Plays a pane becoming tab `key`: once the strip draws that tab, it travels from where the pane was (`from`, the
  * pane's top-left corner in the viewport) into its place, on the split tokens (DESIGN.md 6), so the person sees which
- * tab the pane became. Under reduced motion it only cross-fades in place.
+ * tab the pane became. Under reduced motion it only cross-fades in place. The timing comes from motion.ts, never from
+ * the stylesheet: a production build writes --duration-split as .24s, which a number read takes for 0.24 ms.
  */
 export function arriveFrom(key: string, from: { readonly x: number; readonly y: number }): void {
   let waited = 0;
@@ -18,11 +19,7 @@ export function arriveFrom(key: string, from: { readonly x: number; readonly y: 
       return;
     }
     const to = tab.getBoundingClientRect();
-    const tokens = getComputedStyle(document.documentElement);
-    const timing = {
-      duration: Number.parseFloat(tokens.getPropertyValue("--duration-split")),
-      easing: tokens.getPropertyValue("--ease-enter").trim(),
-    };
+    const timing = motionTiming("split", "enter");
     const frames = reducedMotion()
       ? [{ opacity: 0 }, { opacity: 1 }]
       : [
