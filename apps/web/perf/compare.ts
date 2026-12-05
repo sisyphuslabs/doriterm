@@ -62,7 +62,15 @@ export function compareRuns(
       const c = median(cand.map((run) => run[metric]));
       const gate = gates[metric];
       const limit = gate === undefined || b === null ? null : Math.max(b * gate.ratio, b + gate.floor);
-      return { engine, scenario, metric, baseline: b, candidate: c, limit, regressed: limit !== null && (c ?? 0) > limit };
+      return {
+        engine,
+        scenario,
+        metric,
+        baseline: b,
+        candidate: c,
+        limit,
+        regressed: limit !== null && (c ?? 0) > limit,
+      };
     });
   });
   return { rows, regressions: rows.filter((row) => row.regressed) };

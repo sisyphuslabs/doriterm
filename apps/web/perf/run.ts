@@ -35,7 +35,8 @@ const { values } = parseArgs({
 const WEB = join(import.meta.dir, "..");
 const out = resolve(values.out);
 const rounds = Number(values.rounds);
-if (!Number.isInteger(rounds) || rounds < 1) throw new Error(`--rounds must be a positive integer, got ${values.rounds}`);
+if (!Number.isInteger(rounds) || rounds < 1)
+  throw new Error(`--rounds must be a positive integer, got ${values.rounds}`);
 const pair = (spec: string, flag: string): [string, string] => {
   const at = spec.indexOf("=");
   if (at <= 0) throw new Error(`${flag} takes LABEL=VALUE, got ${spec}`);
@@ -67,18 +68,21 @@ for (let round = 0; round < rounds; round += 1) {
     const grep = values.grep === undefined ? [] : ["--grep", values.grep];
     const projects = values.project.flatMap((project) => ["--project", project]);
     // oxlint-disable-next-line no-await-in-loop -- runs are sequential: two at once would share the machine
-    const code = await Bun.spawn(["bunx", "playwright", "test", "-c", "perf/playwright.config.ts", ...projects, ...grep], {
-      cwd: WEB,
-      env: {
-        ...process.env,
-        PERF_BUILD: build.label,
-        PERF_ROUND: String(round),
-        PERF_OUT: runsDir,
-        PERF_WEB_DIST: build.dist,
-        PERF_PLAYWRIGHT_DIR: join(out, "playwright", `${round}-${build.label}`),
+    const code = await Bun.spawn(
+      ["bunx", "playwright", "test", "-c", "perf/playwright.config.ts", ...projects, ...grep],
+      {
+        cwd: WEB,
+        env: {
+          ...process.env,
+          PERF_BUILD: build.label,
+          PERF_ROUND: String(round),
+          PERF_OUT: runsDir,
+          PERF_WEB_DIST: build.dist,
+          PERF_PLAYWRIGHT_DIR: join(out, "playwright", `${round}-${build.label}`),
+        },
+        stdio: ["inherit", "inherit", "inherit"],
       },
-      stdio: ["inherit", "inherit", "inherit"],
-    }).exited;
+    ).exited;
     if (code !== 0) failures.push(`${build.label} round ${round + 1} (exit ${code})`);
   }
 }
