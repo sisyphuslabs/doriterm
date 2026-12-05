@@ -81,4 +81,4 @@ test("at 32 active a device closes the newest mesh line with 4429 before its fir
   } finally {
     uplink.stop();
   }
-}, 20_000);
+});
