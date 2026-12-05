@@ -22,10 +22,11 @@ const HIT = "after:inset-0 coarse:after:inset-[min(-0.25rem,calc(50%-1.375rem))]
 /**
  * Hover and press (DESIGN.md 6): a fine pointer's hit box is the drawn box (no halo over a neighbouring row or control),
  * the press never resizes the button, only its icon and its wash answer, and both come on at once and fade over
- * --duration-micro.
+ * --duration-micro. The wash is the neutral selected tone, so only the neutral variants take it: a filled primary or
+ * destructive button keeps its own colour under a press (#3536 review).
  */
 const FEEL = cn(
-  "active:scale-none active:bg-selected duration-(--duration-micro) hover:duration-0 active:duration-0",
+  "active:scale-none duration-(--duration-micro) hover:duration-0 active:duration-0",
   "[&_svg]:transition-[scale] [&_svg]:duration-(--duration-press) [&_svg]:ease-out",
   "active:[&_svg:not([data-slot=spinner])]:scale-90 active:[&_svg]:duration-0 motion-reduce:active:[&_svg]:scale-none",
 );
@@ -51,6 +52,7 @@ export function IconButton({
           SIZE[size],
           HIT,
           FEEL,
+          (variant === "ghost" || variant === "secondary") && "active:bg-selected",
           pressed === true && "bg-selected text-foreground hover:bg-selected",
           className,
         )}
