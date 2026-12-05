@@ -128,7 +128,15 @@ const pasteboardFile = (): string => {
     `ObjC.import("AppKit"); function run() { const urls = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true })); return urls.count > 0 ? urls.objectAtIndex(0).path.js : ""; }`,
   );
   const path = String(read.stdout).trim();
+  if (!(read.status === 0 && path !== "")) console.log(`DIAG real poll miss: status=${String(read.status)} signal=${String(read.signal)} error=${String(read.error)} stdout=${JSON.stringify(read.stdout)} stderr=${JSON.stringify(read.stderr)} | ${diagRun(DIAG_DUMP)}`);
   return read.status === 0 && path !== "" ? path : `no file yet: ${String(read.stderr).trim() || "no file URL"}`;
+};
+
+const DIAG_DUMP = `ObjC.import("AppKit"); function run() { const b = $.NSPasteboard.generalPasteboard; const t = b.types; const parts = []; for (let i = 0; i < (t.isNil() ? 0 : t.count); i++) { const ty = t.objectAtIndex(i).js; const d = b.dataForType(ty); parts.push(ty + "=" + (d.isNil() ? "nil" : d.length)); } const urls = b.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true })); return "cc=" + b.changeCount + " items=" + (b.pasteboardItems.isNil() ? "nil" : b.pasteboardItems.count) + " read=" + (urls.isNil() ? "nil" : urls.count) + " types=[" + parts.join(",") + "]"; }`;
+const DIAG_CURRENT = `ObjC.import("AppKit"); function run(argv) { const board = $.NSPasteboard.generalPasteboard; board.clearContents; return board.writeObjects($([$.NSURL.fileURLWithPath(argv[0])])) + " cc=" + board.changeCount; }`;
+const diagRun = (script: string, ...argv: string[]): string => {
+  const r = jxa(script, ...argv);
+  return `${String(r.stdout).trim()}${String(r.stderr).trim() === "" ? "" : ` ERR ${String(r.stderr).trim()}`}`;
 };
 
 test("a file copied as Finder copies it and pasted with the app's own paste is pasted as its path, on a Mac", async () => {
