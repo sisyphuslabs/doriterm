@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { atRest } from "./at-rest.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { importConfig } from "./ghostty-config.ts";
 import { key, openPhoneTerminal, PHONE, settledGrid } from "./phone-key-bar.ts";
-import { type Cells, drawWithWebgl, type Ink, inkOf } from "./preedit-ink.ts";
+import { type Cells, drawWithWebgl as forceWebgl, type Ink, inkOf } from "./preedit-ink.ts";
 import { Touch } from "./touch.ts";
 
 /**
@@ -13,11 +14,20 @@ import { Touch } from "./touch.ts";
  */
 
 // The measured row sits well above the pressed one: a press held on a touch device opens the selection's menu beside it.
-// The cursor is made steady first (DECSCUSR 2): forced WebGL on a headless browser's software GL copies every presented
-// frame back from the GPU (wterm's GpuContext.flush), and a blinking cursor presents one every 500 ms for as long as
-// the terminal has focus, which starved the page of its main thread on a loaded runner (#3385).
-const LINES = "printf '\\033[2 q'; printf 'MMMMWWWW gjpqy\\n\\n\\n\\n\\n\\n\\n\\n\\nselect me across here\\n'";
+const LINES = "printf 'MMMMWWWW gjpqy\\n\\n\\n\\n\\n\\n\\n\\n\\nselect me across here\\n'";
 const STILL = "MMMMWWWW";
+
+/**
+ * Draws with WebGL (see {@link forceWebgl}) under a steady cursor. A headless browser's WebGL is software GL, from which
+ * wterm copies every presented frame back to the terminal's canvas (its GpuContext.flush), and a blinking cursor
+ * presents a frame every 500 ms for as long as the terminal has focus: on a loaded runner those copies took the page's
+ * main thread for most of the test's budget (#3385). The app never draws with WebGL on a software rasterizer
+ * (renderer-choice.ts); only these tests force it, and none of them measures the cursor.
+ */
+async function drawWithWebgl(page: Page): Promise<void> {
+  await forceWebgl(page);
+  await importConfig(page, "cursor-style-blink = false\n");
+}
 
 /**
  * Runs a shell line as one inserted text and an Enter. Typed a key at a time, each of the line's seventy-odd echoes is a
