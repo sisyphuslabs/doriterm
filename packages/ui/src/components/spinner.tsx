@@ -49,18 +49,21 @@ function leadOnMount(element: HTMLElement | null): void {
 
 const starting = new Set<HTMLElement>();
 
+/** Puts every spinner whose animation has started in step, together: one read of them all, then the writes (#3180). */
+function inStepStarted(): void {
+  const started = [...starting].filter((each) => each.isConnected);
+  starting.clear();
+  // The mount's lead goes, since the start time now carries it.
+  for (const each of inStep(...started)) each.style.removeProperty("animation-delay");
+}
+
 /**
- * Puts every spinner whose animation started since the last frame in step, together, at the start of the next frame,
- * where the page's style is already worked out: one read of them all, then the writes (#3180), and the mount's delay
- * goes, since the start time now carries it.
+ * Puts a spinner whose animation started in step just after the next frame is painted: the page's style is worked out
+ * there, so reading the animations costs no style pass. In the frame the animation starts, the mount that started it has
+ * left the style stale, and a read there (or in that frame's requestAnimationFrame) works it out again (#3459 U3).
  */
 function inStepOnStart(element: HTMLElement): void {
-  if (starting.size === 0)
-    requestAnimationFrame(() => {
-      const started = [...starting].filter((each) => each.isConnected);
-      starting.clear();
-      for (const each of inStep(...started)) each.style.removeProperty("animation-delay");
-    });
+  if (starting.size === 0) requestAnimationFrame(() => setTimeout(inStepStarted, 0));
   starting.add(element);
 }
 
