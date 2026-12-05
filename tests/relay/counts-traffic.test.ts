@@ -26,6 +26,10 @@ function sketchRows(prefix: string): number {
     const db = new Database(`${dir}/${file}`, { readonly: true });
     try {
       db.run("PRAGMA busy_timeout = 10000");
+      const hasRegisters = db
+        .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'registers'")
+        .get();
+      if (hasRegisters === null) continue;
       const rows = db
         .query<{ sketch: string }, []>("SELECT sketch FROM registers")
         .all()
