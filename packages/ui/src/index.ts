@@ -1,13 +1,20 @@
 export { cn } from "./lib/cn.ts";
+export { ROW_FEEL } from "./lib/row-feel.ts";
 export {
   DURATION,
   type DurationToken,
   EASE,
   type EaseToken,
+  applyMotionTokens,
   MOTION,
+  type MotionStyle,
   type MotionTiming,
+  type MotionTokens,
   motionTiming,
+  NATURAL,
   REDUCED_MOTION_QUERY,
+  SNAPPY,
+  STYLE_TOKENS,
   reducedMotion,
   SPRING,
 } from "./lib/motion.ts";

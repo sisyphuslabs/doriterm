@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { gridSize } from "./core-size.ts";
 import { fakeSoftKeyboard, key, PHONE } from "./phone-key-bar.ts";
+import { pinFonts } from "./pinned-fonts.ts";
 import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./relay-route.ts";
 
 // #3483: a phone whose page iOS ended (or that reloaded) opens a new E2EE session, while the host keeps the old one for
@@ -8,7 +9,8 @@ import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./re
 // the core kept it the size leader over the new view, which only attaches, and the reopened terminal drew at the old,
 // shorter grid with the rest of the pane blank until the first input. Opened again, it must fill its pane at once.
 // Playwright's own `test`: the fixtures' page writes the loopback connection before every load, so a reload would leave
-// the relay host it paired with.
+// the relay host it paired with. It pins the faces as the fixtures do: with the bundled web font still loading, the
+// first open fitted a column fewer than the reopen did, which drew with the font already cached.
 test.use({ ...PHONE, serviceWorkers: "block" });
 // A relay host and core of its own, a pairing, then a reload.
 test.setTimeout(180_000);
@@ -56,6 +58,7 @@ async function openShell(page: Page): Promise<{ readonly terminal: Locator; read
 test("a phone that reopens a terminal after its page was ended draws it at its own pane at once (#3483)", async ({
   page,
 }) => {
+  await pinFonts(page);
   await fakeSoftKeyboard(page);
   const sockets = relaySockets();
   const host = await startFakeRelayHost({ terminal: true });

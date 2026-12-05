@@ -13,6 +13,7 @@ import {
   lookupPairSlot,
   pairSlotOf,
   type RelayProofs,
+  type TrafficClass,
 } from "@doriface/relay-client";
 import { withPassRetry } from "../relay/pass-retry.ts";
 import { existsSync } from "node:fs";
@@ -46,6 +47,7 @@ export interface JoinOptions {
   readonly createSocket?: CreateSocket | undefined;
   /** This host's relay passes (contract v1.6): the pairing dial to the inviter carries a proof. */
   readonly proofs?: RelayProofs | undefined;
+  readonly traffic?: TrafficClass | undefined;
   /** The join withdrew this host's own mesh offer: the running host expires its pending joins and frees its slot. */
   readonly offerWithdrawn?: (() => void) | undefined;
   readonly log: (line: string) => void;
@@ -158,6 +160,7 @@ async function dialAndJoin(
       hostId: inviter.hostId,
       ...(options.createSocket === undefined ? {} : { createSocket: options.createSocket }),
       ...(options.proofs === undefined ? {} : { proofs: options.proofs }),
+      ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
       ...(inviter.pairSlot === undefined ? {} : { pairSlot: inviter.pairSlot }),
       // One socket: the join ceremony closes once the welcome is stored (#1418).
       bestOf: 1,
