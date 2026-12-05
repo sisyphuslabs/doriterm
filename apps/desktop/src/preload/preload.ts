@@ -26,6 +26,7 @@ import { isPasteInviteAnswer, isPasteTextAnswer } from "../shared/paste-invite.t
 import { VaultChannel } from "../shared/vault.ts";
 import { browser } from "./browser.ts";
 import { localFiles } from "./local-files.ts";
+import { telemetry } from "./telemetry.ts";
 
 const version = process.argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? "0.0.0";
 
@@ -68,6 +69,7 @@ const bridge: DorifaceBridge = {
   ...dictation,
   ...localFiles,
   browser,
+  telemetry,
   vaultKeyholder,
   version,
   platform: parsePlatform(process.platform),
