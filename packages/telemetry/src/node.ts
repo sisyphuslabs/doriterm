@@ -18,7 +18,6 @@ export interface NodeTelemetryClientOptions {
   readonly endpoint?: string | undefined;
   readonly featureEnabled?: boolean | undefined;
   readonly ingestKey?: string | undefined;
-  readonly schema?: TelemetryClientOptions["schema"];
   readonly queueOptions?: DiskQueueOptions | undefined;
   readonly fetch?: TelemetryClientOptions["fetch"];
   readonly sleep?: TelemetryClientOptions["sleep"];
@@ -48,7 +47,6 @@ export function createNodeTelemetryClient(options: NodeTelemetryClientOptions): 
     queue,
     preferencesStore,
     hashInstallId: sha256Hex,
-    schema: options.schema,
     endpoint: options.endpoint,
     featureEnabled: options.featureEnabled,
     ingestKey: options.ingestKey,

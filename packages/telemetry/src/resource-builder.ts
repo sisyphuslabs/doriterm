@@ -1,4 +1,4 @@
-import type { TelemetrySchemaArtifact } from "./schema.ts";
+import { DORITERM_PRODUCT, DORITERM_SCHEMA_VERSION } from "@doriface/telemetry-schema";
 import type {
   TelemetryAttributes,
   TelemetryHostArch,
@@ -17,7 +17,6 @@ export function randomHex(byteLength: number): string {
 }
 
 export interface OtlpResourceInput {
-  readonly schema: TelemetrySchemaArtifact;
   readonly serviceVersion: string;
   readonly instanceId: string;
   readonly installHash: string;
@@ -33,11 +32,11 @@ export interface OtlpResourceInput {
 /** Builds the closed OTLP Resource attributes matching `packages/telemetry-schema` and `omo-telemetry`. */
 export function buildOtlpResource(input: OtlpResourceInput): TelemetryAttributes {
   return {
-    "service.name": input.schema.product,
+    "service.name": DORITERM_PRODUCT,
     "service.version": input.serviceVersion,
     "service.instance.id": input.instanceId,
     "omo.install.hash": input.installHash,
-    "omo.schema.version": input.schema.schema_version,
+    "omo.schema.version": DORITERM_SCHEMA_VERSION,
     "omo.surface": input.surface,
     "omo.ci": input.ci,
     "os.type": input.osType,

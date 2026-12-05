@@ -11,7 +11,7 @@ export type { ForgetOptions } from "./forget.ts";
 export { MemoryInstallIdStore, MemoryTelemetryQueue } from "./memory-stores.ts";
 import { encodeOtlpLogsJson } from "./otlp-json.ts";
 import { buildOtlpResource, randomHex } from "./resource-builder.ts";
-import { DEFAULT_DORITERM_SCHEMA, type TelemetrySchemaArtifact, validateEvent, validateResource } from "./schema.ts";
+import { DORITERM_PRODUCT, validateEvent, validateResource } from "@doriface/telemetry-schema";
 import type {
   ClientForgetResult,
   FlushResult,
@@ -44,7 +44,6 @@ export interface TelemetryClientOptions {
   readonly queue: TelemetryQueue;
   readonly preferencesStore: PreferencesStore;
   readonly hashInstallId: (installId: string) => string | Promise<string>;
-  readonly schema?: TelemetrySchemaArtifact | undefined;
   readonly endpoint?: string | undefined;
   readonly featureEnabled?: boolean | undefined;
   readonly ingestKey?: string | undefined;
@@ -58,7 +57,6 @@ export interface TelemetryClientOptions {
 
 export class TelemetryClient {
   readonly #options: TelemetryClientOptions;
-  readonly #schema: TelemetrySchemaArtifact;
   readonly #instanceId: string;
   readonly #sdkLanguage: TelemetrySdkLanguage;
   readonly #fetch: HttpFetch;
@@ -69,7 +67,6 @@ export class TelemetryClient {
 
   constructor(options: TelemetryClientOptions) {
     this.#options = options;
-    this.#schema = options.schema ?? DEFAULT_DORITERM_SCHEMA;
     this.#instanceId = options.instanceId ?? randomHex(16);
     this.#sdkLanguage =
       options.sdkLanguage ?? (options.surface === "web" || options.surface === "mobile" ? "webjs" : "nodejs");
@@ -136,8 +133,8 @@ export class TelemetryClient {
         ? attributes["omo.traffic"]
         : resolveTrafficClass(this.#options.env);
     const fullAttributes: TelemetryAttributes = { ...attributes, "log.record.uid": uid, "omo.traffic": traffic };
-    const verdict = validateEvent(this.#schema, eventName, fullAttributes);
-    if (!verdict.ok) return { kind: "invalid", error: verdict.error };
+    const verdict = validateEvent(eventName, fullAttributes);
+    if (!verdict.ok) return { kind: "invalid", error: verdict.errors.join("; ") };
 
     // Only create an install_id AFTER consent + feature flag + schema validation have all passed.
     this.#options.installIdStore.readOrCreate();
@@ -157,7 +154,6 @@ export class TelemetryClient {
 
     const installHash = await this.#options.hashInstallId(this.#options.installIdStore.readOrCreate());
     const resource = buildOtlpResource({
-      schema: this.#schema,
       serviceVersion: this.#options.serviceVersion,
       instanceId: this.#instanceId,
       installHash,
@@ -168,7 +164,7 @@ export class TelemetryClient {
       hostArch: this.#options.hostArch,
       sdkLanguage: this.#sdkLanguage,
     });
-    if (!validateResource(this.#schema, resource).ok) {
+    if (!validateResource(resource).ok) {
       this.#options.queue.remove(batch.map((r) => r.id));
       return { kind: "deferred", remaining: this.#options.queue.size() };
     }
@@ -178,7 +174,7 @@ export class TelemetryClient {
 
     const body = encodeOtlpLogsJson({
       resource,
-      scope: { name: this.#schema.product, version: this.#options.serviceVersion },
+      scope: { name: DORITERM_PRODUCT, version: this.#options.serviceVersion },
       records: batch,
     });
 
@@ -246,7 +242,7 @@ export class TelemetryClient {
     if (this.#cachedKey?.installHash === installHash) return this.#cachedKey.key;
     const registered = await registerInstallKey({
       endpoint: this.endpoint(),
-      product: this.#schema.product,
+      product: DORITERM_PRODUCT,
       installHash,
       fetch: this.#fetch,
       timeoutMs: this.#options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS,

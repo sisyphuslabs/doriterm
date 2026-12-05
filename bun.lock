@@ -208,6 +208,9 @@
     "packages/telemetry": {
       "name": "@doriface/telemetry",
       "version": "0.1.0",
+      "dependencies": {
+        "@doriface/telemetry-schema": "workspace:*",
+      },
     },
     "packages/telemetry-schema": {
       "name": "@doriface/telemetry-schema",

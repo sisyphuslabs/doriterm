@@ -39,18 +39,6 @@ export {
 } from "./http-transport.ts";
 export { encodeOtlpLogsJson, type OtlpLogRecordInput, type OtlpLogsBatchInput } from "./otlp-json.ts";
 export {
-  DEFAULT_DORITERM_SCHEMA,
-  isForbiddenKey,
-  RELAY_DAILY_COUNTS_EVENT,
-  RELAY_DISTINCT_ID,
-  validateEvent,
-  validateResource,
-  type AttributeMap,
-  type AttributeSpec,
-  type TelemetrySchemaArtifact,
-  type ValidationResult,
-} from "./schema.ts";
-export {
   buildOtlpResource,
   randomHex,
   TELEMETRY_SDK_NAME,

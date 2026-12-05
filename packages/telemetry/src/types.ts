@@ -1,9 +1,11 @@
+import type { DoritermSurface, DoritermTrafficClass } from "@doriface/telemetry-schema";
+
 export type TelemetryPrimitive = string | number | boolean;
 export type TelemetryAttributes = Readonly<Record<string, TelemetryPrimitive>>;
 
 export type TelemetryConsentState = "unset" | "accepted" | "declined";
-export type TelemetrySurface = "desktop" | "web" | "mobile" | "host";
-export type TelemetryTrafficClass = "product" | "internal" | "test";
+export type TelemetrySurface = DoritermSurface;
+export type TelemetryTrafficClass = DoritermTrafficClass;
 export type TelemetryOsType = "darwin" | "linux" | "windows" | "ios" | "android" | "other";
 export type TelemetryHostArch = "amd64" | "arm64" | "x86" | "arm32" | "other";
 export type TelemetrySdkLanguage = "nodejs" | "webjs";
