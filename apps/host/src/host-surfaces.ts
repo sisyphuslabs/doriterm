@@ -14,6 +14,7 @@ import { PairOffers } from "./pair-surface.ts";
 import type { HostPush } from "./push/host-push.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { SkillFile } from "./skill/bundle-macro.ts";
+import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 
 export interface SurfaceParts {
   readonly options: HostOptions;
@@ -25,10 +26,21 @@ export interface SurfaceParts {
   readonly skill: readonly SkillFile[];
   /** Starts the host's writers on its core once it is in a mesh, as the control socket's `mesh-join` does. */
   readonly meshJoined: () => void;
+  /** Host telemetry settings and forget facade, when `stateDir` is configured. */
+  readonly telemetry?: HostTelemetrySurface | undefined;
 }
 
 /** What the gateway serves the app that runs the host and MCP clients: devices, the MCP stream and switch, pairing. */
-export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined }: SurfaceParts) {
+export function ownerSurfaces({
+  options,
+  e2ee,
+  push,
+  meshStatus,
+  refreshMeshLines,
+  skill,
+  meshJoined,
+  telemetry,
+}: SurfaceParts) {
   // A revoke from the app or an MCP client is the same act as `devices revoke` on the control socket: the file loses
   // the device, the sessions of its key close, and its push subscription goes.
   const deviceSurface =
@@ -136,5 +148,6 @@ export function ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLine
               await e2ee.sessions.closeRevoked();
             },
           }),
+    telemetrySurface: telemetry,
   };
 }

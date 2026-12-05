@@ -13,6 +13,7 @@ import { MESH_JOIN_USAGE, meshJoinCommand } from "./commands/mesh-join.ts";
 import { MESH_USAGE, meshCommand } from "./commands/mesh.ts";
 import { PAIR_USAGE, pairCommand } from "./commands/pair.ts";
 import { hostAgentSkill, SKILL_USAGE, skillCommand } from "./commands/skill.ts";
+import { TELEMETRY_USAGE, telemetryCommand } from "./commands/telemetry.ts";
 import { installHerdrCore } from "./commands/install-hc.ts";
 import { HOST_VERSION, startHost } from "./host.ts";
 import {
@@ -33,6 +34,7 @@ import { defaultStateDir } from "./state/files.ts";
 import { RESUME_EXEC, resumeExecCommand } from "./resume/resume-exec.ts";
 import { TOKEN_VAR } from "./resume/run-tokens.ts";
 import { hostProfile, serveDefaults } from "./state/profile.ts";
+import { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 import { USAGE } from "./cli-usage.ts";
 
 const log = (line: string): void => {
@@ -60,6 +62,7 @@ async function main(args: readonly string[]): Promise<void> {
     mesh: (given) => meshCommand(given, out),
     update: (given) => updateCommand(given, out),
     skill: (given) => skillCommand(given, out, {}),
+    telemetry: (given) => telemetryCommand(given, out),
     "verify-release": (given) => verifyReleaseCommand(given, out),
     [RESUME_EXEC]: resumeExecCommand,
   };
@@ -144,6 +147,7 @@ async function serve(args: readonly string[]): Promise<void> {
   // A terminal's token is its own (OSC 7577): one this host inherited never reaches the core or what it starts.
   delete process.env[TOKEN_VAR];
   // Past this point the command line was accepted: a failure is the host's, never a reason to print the usage.
+  const stateDir = values["state-dir"] ?? defaultStateDir();
   const host = await startHost({
     listen,
     token,
@@ -151,16 +155,18 @@ async function serve(args: readonly string[]): Promise<void> {
     session: defaults.session,
     unsafeListen: values["unsafe-listen"],
     lanListen: values["lan-listen"] === undefined ? undefined : parseListen(values["lan-listen"], "--lan-listen"),
-    stateDir: values["state-dir"] ?? defaultStateDir(),
+    stateDir,
     relay: values["no-relay"] || localOnly ? undefined : { url: relayUrl },
     localOnly,
     pushTestOrigins: values["push-test-origin"]?.map(pushOrigin),
-    skill: hostAgentSkill(values["state-dir"] ?? defaultStateDir()),
+    skill: hostAgentSkill(stateDir),
     resume: !values["no-resume"],
     log,
   }).catch((error: unknown) => {
     throw asStartupError(error);
   });
+  const headlessNotice = new HostTelemetrySurface({ stateDir, env: process.env }).consumeHeadlessNotice();
+  if (headlessNotice !== undefined) log(headlessNotice);
   const session = defaults.session === undefined ? "" : `, session ${defaults.session}`;
   log(`doriface-host ${HOST_VERSION} listening on ${host.url} (hc ${host.hcVersion}${session})`);
   const e2ee = host.e2ee;
@@ -190,7 +196,6 @@ async function serve(args: readonly string[]): Promise<void> {
   const binary = updatableBinary(process.execPath);
   if (autoUpdate !== undefined && binary === undefined) log(`--auto-update: ${notUpdatable(process.execPath)}`);
   if (autoUpdate !== undefined && binary !== undefined) {
-    const stateDir = values["state-dir"] ?? defaultStateDir();
     scheduleSelfUpdate({
       check: () =>
         selfUpdate({
@@ -234,6 +239,7 @@ main(Bun.argv.slice(2)).catch((error: unknown) => {
     update: UPDATE_USAGE,
     "verify-release": UPDATE_USAGE,
     skill: SKILL_USAGE,
+    telemetry: TELEMETRY_USAGE,
   };
   const usage = usages[Bun.argv[2] ?? ""] ?? USAGE;
   process.stderr.write(`doriface-host: ${error instanceof Error ? error.message : String(error)}\n\n${usage}\n`);
