@@ -11,6 +11,10 @@ export const METRICS = [
   "inpMs",
   "longFrames",
   "heapMB",
+  "keyP50Ms",
+  "keyP95Ms",
+  "echoP50Ms",
+  "echoP95Ms",
 ] as const;
 export type Metric = (typeof METRICS)[number];
 
@@ -43,8 +47,31 @@ export function median(values: readonly (number | null)[]): number | null {
 const keyOf = (run: ScenarioRun): string => `${run.engine}\u0000${run.scenario}`;
 
 /**
- * Compares the candidate's medians with the baseline's, per engine, scenario and metric. A gated metric regresses when
- * its candidate median passes max(ratio x baseline, baseline + floor); a metric with no gate is reported, never failed.
+ * Whether `metric` regressed past its gate. Each candidate run is paired with the baseline run of the same round, so a box
+ * that drifts during the run (one measured CPU climbing 440 -> 820 ms over five rounds, for every build alike) moves
+ * both sides of a pair: the candidate regresses when the median of its per-round ratios passes `ratio` and the median of
+ * its per-round differences passes `floor`, which is max(ratio x base, base + floor) applied round by round. Rounds
+ * present on one side only are left out; with no pair at all the medians of all runs are compared instead.
+ */
+function regressed(base: readonly ScenarioRun[], cand: readonly ScenarioRun[], metric: Metric, gate: Gate | undefined) {
+  if (gate === undefined) return false;
+  const pairs = cand.flatMap((run) => {
+    const c = run[metric];
+    const b = base.find((other) => other.round === run.round)?.[metric];
+    return c === null || b === null || b === undefined ? [] : [[b, c] as const];
+  });
+  if (pairs.length === 0) {
+    const [b, c] = [median(base.map((run) => run[metric])), median(cand.map((run) => run[metric]))];
+    return b !== null && c !== null && c > Math.max(b * gate.ratio, b + gate.floor);
+  }
+  const ratio = median(pairs.map(([b, c]) => (b === 0 ? (c === 0 ? 1 : Number.POSITIVE_INFINITY) : c / b))) ?? 1;
+  const difference = median(pairs.map(([b, c]) => c - b)) ?? 0;
+  return ratio > gate.ratio && difference > gate.floor;
+}
+
+/**
+ * Compares the candidate's medians with the baseline's, per engine, scenario and metric, for the table; a gated metric's
+ * verdict pairs the rounds (see `regressed`). A metric with no gate is reported, never failed.
  * A scenario that has no baseline run (every round of it failed there) cannot be compared: it is listed in `unmatched`
  * as `<engine> <scenario>`, for the caller to report and fail on.
  */
@@ -75,7 +102,7 @@ export function compareRuns(
         baseline: b,
         candidate: c,
         limit,
-        regressed: limit !== null && (c ?? 0) > limit,
+        regressed: regressed(base, cand, metric, gate),
       };
     });
   });
