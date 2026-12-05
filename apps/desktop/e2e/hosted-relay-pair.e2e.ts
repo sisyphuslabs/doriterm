@@ -42,7 +42,7 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   hc = scratchHcSession();
   profile = mkdtempSync(join(tmpdir(), "dd-hosted-pair-"));
   const env = Object.fromEntries(
-    Object.entries({ ...process.env, ...hc.env, DORIFACE_E2E_RELAY_GUARD: "off" }).filter(
+    Object.entries({ ...process.env, ...hc.env, DORIFACE_E2E_RELAY_GUARD: "off", DORIFACE_RELAY_TRAFFIC: "test" }).filter(
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   );
@@ -81,8 +81,10 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   expect(scanned.slice(scanned.indexOf("#"))).toBe(link.slice(link.indexOf("#")));
   const fingerprint = (await dialog.locator("figure p").innerText()).replace(/\s/g, "");
 
+  const phoneUrl = new URL(scanned);
+  phoneUrl.searchParams.set("traffic", "test");
   phoneProfile = mkdtempSync(join(tmpdir(), "dd-hosted-phone-"));
-  phone = await electron.launch({ args: [BROWSER_APP, scanned, `--user-data-dir=${phoneProfile}`], env });
+  phone = await electron.launch({ args: [BROWSER_APP, phoneUrl.toString(), `--user-data-dir=${phoneProfile}`], env });
   const browser = await phone.firstWindow();
   await expect(browser.getByRole("heading", { name: "Check the host's key" })).toBeVisible({ timeout: 120_000 });
   await expect(browser.locator("body")).toContainText(fingerprint.slice(0, 4));

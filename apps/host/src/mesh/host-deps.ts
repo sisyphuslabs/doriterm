@@ -1,6 +1,6 @@
 import type { HostIdentity, SecureLink } from "@doriface/crypto";
 import type { PlanPolicy } from "@doriface/policy";
-import type { CreateSocket, RelayProofs } from "@doriface/relay-client";
+import type { CreateSocket, RelayProofs, TrafficClass } from "@doriface/relay-client";
 import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
 import { RestoreService } from "../restore/service.ts";
@@ -29,6 +29,7 @@ export interface MeshDepsOptions {
     readonly url: string | undefined;
     readonly createSocket?: CreateSocket | undefined;
     readonly proofs?: RelayProofs | undefined;
+    readonly traffic?: TrafficClass | undefined;
     readonly localOnly?: boolean | undefined;
   };
   /** The program mesh lines' `via` names; defaults to this executable or a launcher of this entry point. */
