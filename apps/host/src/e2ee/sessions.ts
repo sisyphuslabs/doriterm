@@ -1,4 +1,4 @@
-import { base64urlEncode, CloseCode, type SecureLink, type SecureSession, SessionKind } from "@doriface/crypto";
+import { base64urlEncode, CloseCode, type SecureLink, SessionKind } from "@doriface/crypto";
 import { type PlanPolicy, requireWithin } from "@doriface/policy";
 import type { Link } from "../link.ts";
 import type { PushLink } from "../push/push-stream.ts";
@@ -14,9 +14,6 @@ export class LiveSessions {
   readonly #mesh: MeshStore | undefined;
   readonly #mcp: McpSwitch | undefined;
   readonly #byKey = new Map<string, Set<SecureLink>>();
-  /** When each resumable session last detached, in order, so the one that has waited longest is replaced first. */
-  readonly #detachedAt = new WeakMap<SecureLink, number>();
-  #detaches = 0;
   readonly #log: (line: string) => void;
   #mcpFailure: string | undefined;
 
@@ -35,7 +32,7 @@ export class LiveSessions {
   /**
    * How many sessions this host serves now, for a plan's concurrent-session limit. `replacing` names the key asking for
    * a new workspace session: its own sessions that wait for a resume (detached) are not counted, since its admission
-   * may replace as many of them as it needs (#2853). A device that dropped in the background and comes back to a new
+   * ends all of them (#2853, #3483). A device that dropped in the background and comes back to a new
    * session is not refused for the one it left behind; any other key still counts every session, waiting or not.
    */
   count(replacing?: string): number {
@@ -54,9 +51,8 @@ export class LiveSessions {
   }
 
   /**
-   * Re-checks session room and revocation before a workspace (hc) session is admitted. A device whose new workspace
-   * session finds the plan full ends as many of its own waiting sessions as that needs, oldest first, and no more: its
-   * other views stay resumable (#2853).
+   * Re-checks session room and revocation before a workspace (hc) session is admitted, and ends every session of the same
+   * device that waits for a resume (#2853, #3483).
    */
   admitHc(session: SecureLink, policy: PlanPolicy): boolean {
     return this.#admit(session, policy, true);
@@ -76,21 +72,22 @@ export class LiveSessions {
         session.close(CloseCode.RateLimited, room.message);
         return false;
       }
-      if (workspace) this.#makeRoom(key, policy);
+      if (workspace) this.#endWaiting(key);
     }
     return this.add(session);
   }
 
-  /** Ends `key`'s waiting sessions, oldest first, only until the plan has room for one more. */
-  #makeRoom(key: string, policy: PlanPolicy): void {
-    let open = this.count();
-    const byWait = (a: SecureLink, b: SecureLink): number =>
-      (this.#detachedAt.get(a) ?? 0) - (this.#detachedAt.get(b) ?? 0);
-    for (const waiting of [...(this.#byKey.get(key) ?? [])].filter(isWaiting).toSorted(byWait)) {
-      if (requireWithin(policy, "sessions", open).allowed) return;
-      this.#log("plan: a session waiting for its client was replaced by a new session from the same device");
+  /**
+   * Ends `key`'s sessions that wait for a resume. Their keys lived only in the memory of a page that is gone or gave them
+   * up, since a page opens a new workspace session only once its own resume failed: a sibling tab still waiting comes
+   * back to a new session and reads back what it missed (#2033). Kept, each one's `hc connect` keeps its viewers on the
+   * core, and a viewer that typed or resized leads the pty's size over every view that only attached, so the device's
+   * new view drew at the size its old page last gave for up to RESUME_GRACE_MS (#3483).
+   */
+  #endWaiting(key: string): void {
+    for (const waiting of [...(this.#byKey.get(key) ?? [])].filter(isWaiting)) {
+      this.#log("a session waiting for its client was replaced by a new session from the same device");
       waiting.close(CloseCode.IdleTimeout, "replaced by a new session from the same device");
-      open -= 1;
     }
   }
 
@@ -107,7 +104,6 @@ export class LiveSessions {
       sessions.delete(session);
       if (sessions.size === 0 && this.#byKey.get(key) === sessions) this.#byKey.delete(key);
     });
-    if (isResumable(session)) session.onDetached(() => this.#detachedAt.set(session, (this.#detaches += 1)));
     return !this.#closeRevoked().has(session);
   }
 
@@ -234,9 +230,6 @@ export class LiveSessions {
     return closed;
   }
 }
-
-/** A session that can outlive its link (contract v1.11); the others never wait for a resume. */
-const isResumable = (session: SecureLink): session is SecureSession => "onDetached" in session;
 
 /** A session whose link dropped and that waits for its client's resume (contract v1.11). */
 const isWaiting = (session: SecureLink): boolean => "detached" in session && session.detached === true;

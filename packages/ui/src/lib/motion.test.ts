@@ -4,6 +4,8 @@ import {
   EASE,
   type EaseToken,
   MOTION,
+  motionTimings,
+  NATURAL,
   REDUCED_MOTION_QUERY,
   reducedMotion,
   SPRING,
@@ -27,6 +29,11 @@ test("tokens.css declares exactly the durations motion.ts names, with the same v
 
 test("tokens.css declares exactly the curves motion.ts names, with the same values", () => {
   expect(declared("ease")).toEqual({ ...EASE });
+});
+
+test("MOTION is the natural token set's timings, so another style's set derives its own the same way", () => {
+  expect(motionTimings(NATURAL)).toEqual(MOTION);
+  expect(MOTION.layout).toEqual({ duration: DURATION.layout, easing: EASE.layout });
 });
 
 test("Back plays the push backwards, and a leaving picture leaves on the spring it arrived on", () => {
@@ -57,6 +64,7 @@ const TRAVEL: readonly { ease: EaseToken; ms: number; px: number; what: string }
   { ease: "enter", ms: DURATION.standard, px: 24, what: "a small enter" },
   { ease: "enter", ms: DURATION.split, px: 300, what: "a pane arriving as a tab (tab-arrive-from.ts)" },
   { ease: "enter", ms: DURATION.card, px: 8, what: "an answer or input card arriving" },
+  { ease: "layout", ms: DURATION.layout, px: 400, what: "a desktop split, close, zoom or move (U2)" },
   { ease: "spring-screen", ms: DURATION["spring-screen"], px: 393, what: "a push across a phone" },
   { ease: "spring-sheet", ms: DURATION["spring-sheet"], px: 852, what: "a sheet rising the height of a phone" },
 ];
@@ -106,9 +114,7 @@ test("every curve is checked at the distances it moves things, or says why it mo
 });
 
 for (const { ease, ms, px, what } of TRAVEL) {
-  // TODO(U1, #3459): --ease-enter launches at 3.1-3.3, so its uses fail B16 until motion tokens v2 replaces the curve.
-  const known = ease === "enter" ? test.failing : test;
-  known(`--ease-${ease} over ${px} px in ${ms} ms (${what}) moves without a pop at 60 and 120 Hz (B16)`, () => {
+  test(`--ease-${ease} over ${px} px in ${ms} ms (${what}) moves without a pop at 60 and 120 Hz (B16)`, () => {
     // B16 is defined at 60 Hz. A 120 Hz display holds the same limits: every other curve meets them there with room
     // (launch 0.96 at most, dead tail 0.11 at most), and today's --ease-enter misses them there too (launch 2.1-2.2).
     for (const hz of [60, 120]) {
