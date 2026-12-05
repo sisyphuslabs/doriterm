@@ -109,14 +109,20 @@ test("Escape ends a divider drag where it began, with no resize sent and the gri
   const link = await routeHcSocket(page);
   const { left, right, at } = await openSplit(page);
   const before = [await gridSize(left), await gridSize(right)];
-  const width = (await left.boundingBox())?.width ?? 0;
   const sent = resizesIn(link.sentFrames());
+  // The line itself, not a terminal: a held terminal keeps its width whatever the line does.
+  const lineAt = async (): Promise<number> => {
+    const box = await page.locator('[role="separator"][data-container="tb-drag"]').boundingBox();
+    return Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
+  };
+  const start = await lineAt();
 
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await dragThrough(page, at, [60, 120, 180]);
+  await expect.poll(lineAt).toBeGreaterThan(start + 150);
   await page.keyboard.press("Escape");
-  await expect.poll(async () => Math.round((await left.boundingBox())?.width ?? 0)).toBe(Math.round(width));
+  await expect.poll(lineAt).toBe(start);
   await page.mouse.up();
   await nextFrames(page);
   await nextFrames(page);
