@@ -1793,12 +1793,16 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..6819659be89ec88d8c20d48ecfff1b17
          this._destroyed = false;
          this._textSyncTimer = null;
 -        /** Selection and wheel scrolling start from current DOM text. */
+-        this._onTextNeeded = () => {
+-            this._syncText();
+-            this.renderer?.yieldToDom();
+-        };
 +        this._textStaleSince = null;
-+        /** Wheel scrolling starts from current DOM text, and shows it: history is drawn by the DOM. */
-         this._onTextNeeded = () => {
-             this._syncText();
-             this.renderer?.yieldToDom();
-         };
++        this._onHistoryWheel = () => {
++            // GPU output can defer updating the native history range. Correct its end before the browser scrolls.
++            if (this._shouldScrollToBottom && this.renderer?.gpuShown && this.renderer.staleScrollback)
++                this._syncText();
++        };
 +        /**
 +         * A press selects from current DOM text, but the GPU frame stays on screen: it draws the selection itself
 +         * (setSelectedCells), so the glyphs under the pointer never change rasterizer when a drag starts or ends.
@@ -1831,7 +1835,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..6819659be89ec88d8c20d48ecfff1b17
          /** Reserves the part of the element the keyboard covers, below the grid. */
          this._keyboardSpacer = null;
          this._keyboardInset = 0;
-@@ -194,7 +226,11 @@ export class WTerm {
+@@ -194,9 +226,13 @@ export class WTerm {
          this.wasmUrl = options.wasmUrl;
          this._rendererOption = options.renderer ?? "dom";
          if (this._rendererOption === "webgl") {
@@ -1841,9 +1845,15 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..6819659be89ec88d8c20d48ecfff1b17
 +            // long-press selects from the DOM text: bring it current at the first contact.
 +            element.addEventListener("pointerdown", this._onPress, true);
 +            element.addEventListener("touchstart", this._onPress, { capture: true, passive: true });
-             element.addEventListener("wheel", this._onTextNeeded, {
-                 capture: true,
-                 passive: true,
+-            element.addEventListener("wheel", this._onTextNeeded, {
+-                capture: true,
+-                passive: true,
+-            });
++            element.addEventListener("wheel", this._onHistoryWheel, {
++                capture: true,
++                passive: true,
++            });
+         }
 @@ -213,10 +249,13 @@ export class WTerm {
          this._renderingPaused = options.renderingPaused ?? false;
          this._webmcp = webmcpOptions(options.webmcp);
@@ -2338,6 +2348,7 @@ index 6f31f07b5bed9eb2abf7bd3c157df387cd19b41d..6819659be89ec88d8c20d48ecfff1b17
 +        this.element.removeEventListener("mousedown", this._onPress, true);
 +        this.element.removeEventListener("pointerdown", this._onPress, true);
 +        this.element.removeEventListener("touchstart", this._onPress, true);
-         this.element.removeEventListener("wheel", this._onTextNeeded, true);
+-        this.element.removeEventListener("wheel", this._onTextNeeded, true);
++        this.element.removeEventListener("wheel", this._onHistoryWheel, true);
          if (this.resizeObserver)
              this.resizeObserver.disconnect();
