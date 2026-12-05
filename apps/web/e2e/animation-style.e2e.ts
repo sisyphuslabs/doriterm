@@ -56,6 +56,41 @@ test("the system's Reduce Motion stops travel before any script runs", async ({ 
   await context.close();
 });
 
+test("Settings closed right after picking Snappy leaves on Snappy's timing, not the one it opened with", async ({ page }) => {
+  await choose(page, "Natural");
+  await choose(page, "Snappy");
+  // The leaving picture of the dialog (leave-motion.ts), as it is inserted: every motion it plays, with its duration.
+  const leaving = await page.evaluateHandle(
+    () =>
+      new Promise<number[]>((resolve) => {
+        new MutationObserver((records, observer) => {
+          for (const node of records.flatMap((record) => [...record.addedNodes])) {
+            if (!(node instanceof HTMLElement) || !node.hasAttribute("data-leaving")) continue;
+            observer.disconnect();
+            resolve(node.getAnimations().map((motion) => Number(motion.effect?.getTiming().duration)));
+          }
+        }).observe(document.body, { childList: true });
+      }),
+  );
+  await page.keyboard.press("Escape");
+  const durations = await leaving.evaluate((seen) => seen);
+  expect(durations.length).toBeGreaterThan(0);
+  for (const duration of durations) expect(duration).toBe(STYLE_TOKENS.snappy.duration["spring-screen"]);
+});
+
+test("the system's Reduce Motion turns a saved Snappy off while it is on, and Snappy comes back when it goes", async ({
+  page,
+}) => {
+  await choose(page, "Snappy");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  expect(await rootMs(page, "--duration-spring-screen")).toBe(STYLE_TOKENS.natural.duration["spring-screen"]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "snappy");
+  expect(await rootMs(page, "--duration-spring-screen")).toBe(STYLE_TOKENS.snappy.duration["spring-screen"]);
+  await expect(animation(page).getByRole("button", { name: "Snappy" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("under the system's Reduce Motion the setting shows Off and cannot be changed", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/settings");
