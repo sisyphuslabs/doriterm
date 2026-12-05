@@ -151,7 +151,12 @@ test("a cold launch of the packaged app reaches its first prompt, each step in o
   const shellHome = join(dir, "home");
   const profile = join(dir, "profile");
   try {
-    writeFileSync(join(dir, "clean-shell"), "#!/bin/sh\nexec /bin/bash --noprofile --norc -i\n", { mode: 0o755 });
+    // The prompt is set by the shell's own rc file: on macOS a PS1 in the app's environment does not reach the shell.
+    const rc = join(dir, "prompt-rc");
+    writeFileSync(rc, `PS1=${JSON.stringify(PROMPT)}\n`);
+    writeFileSync(join(dir, "clean-shell"), `#!/bin/sh\nexec /bin/bash --noprofile --rcfile '${rc}' -i\n`, {
+      mode: 0o755,
+    });
     // The host starts in HOME (main.ts), so it must exist.
     mkdirSync(shellHome);
     const launchEnv = await guardedEnv(
