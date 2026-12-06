@@ -10,12 +10,13 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { endAgent, startAgent } from "./agents.ts";
 import { atRest, settled } from "./at-rest.ts";
-import { expect, laidOutBox, test } from "./fixtures.ts";
+import { expect, laidOutBox, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { clearLayout, seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { ready } from "./motion-watch.ts";
 import { showAges } from "./sidebar-measure.ts";
+import { swipe } from "./touch-swipe.ts";
 
 const { defaultBrowserType: _engine, ...iphone } = devices["iPhone 14"];
 test.use({ ...iphone, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
@@ -509,4 +510,178 @@ test("fix 4: Home 3-tab and Space 4-tab share one unified persistent bar, MOTION
     clearLayout();
     endAgent("host", agent);
   }
+});
+
+test("edge-swipe back from Space Files (/) and Changes exits cleanly to list while in-header Back returns to Terminals", async ({
+  page,
+}) => {
+  const dir = makeRepo();
+  const agent = startAgent("host", "swipe-space", "idle", "website");
+  seedSpaces([
+    { id: "spc-swipe", name: "website", folder: dir, tabs: [{ id: "tb-swipe", name: "", terminal: agent }] },
+  ]);
+
+  const enterSpace = async () => {
+    await page
+      .getByRole("navigation", { name: "Sections" })
+      .getByRole("button", { name: "Spaces", exact: true })
+      .click();
+    await page
+      .getByRole("main")
+      .getByRole("button", { name: /^website\b/ })
+      .first()
+      .click({ timeout: 20_000 });
+    await expect(page.getByRole("navigation", { name: "This space" })).toBeVisible({ timeout: 15_000 });
+    await atRest(page);
+  };
+
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1, name: "Agents", exact: true })).toBeVisible({ timeout: 20_000 });
+    await ready(page);
+    await atRest(page);
+
+    await enterSpace();
+
+    // --- 1. Space Files (/): in-header Back returns to Terminals; edge-swipe exits cleanly to Spaces list ---
+    const spaceNav = page.getByRole("navigation", { name: "This space" });
+    await spaceNav.getByRole("button", { name: "Files", exact: true }).click();
+    await expect(spaceNav.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-current", "page");
+    await atRest(page);
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(spaceNav.getByRole("button", { name: "Terminals", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await atRest(page);
+
+    await spaceNav.getByRole("button", { name: "Files", exact: true }).click();
+    await expect(spaceNav.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-current", "page");
+    await atRest(page);
+
+    await swipe(page, 4, 300, 450);
+    await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible({ timeout: 10_000 });
+    await atRest(page);
+    await expect(page.locator("[data-push-layer]")).toHaveCount(1);
+    await expect(page.locator("[data-layer-cover]")).toHaveCount(0);
+    await expect(page.locator('[data-push-layer="peek"]')).toHaveCount(0);
+
+    // UI remains fully interactive after swiping out of Files (/).
+    const homeNav = page.getByRole("navigation", { name: "Sections" });
+    await homeNav.getByRole("button", { name: "Agents", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Agents", exact: true })).toBeVisible();
+    await atRest(page);
+
+    // --- 2. Space Changes: in-header Back returns to Terminals; edge-swipe exits cleanly to Spaces list ---
+    await enterSpace();
+    await spaceNav.getByRole("button", { name: "Changes", exact: true }).click();
+    await expect(spaceNav.getByRole("button", { name: "Changes", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await atRest(page);
+
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(spaceNav.getByRole("button", { name: "Terminals", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await atRest(page);
+
+    await spaceNav.getByRole("button", { name: "Changes", exact: true }).click();
+    await expect(spaceNav.getByRole("button", { name: "Changes", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await atRest(page);
+
+    await swipe(page, 4, 300, 450);
+    await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible({ timeout: 10_000 });
+    await atRest(page);
+    await expect(page.locator("[data-push-layer]")).toHaveCount(1);
+    await expect(page.locator("[data-layer-cover]")).toHaveCount(0);
+    await expect(page.locator('[data-push-layer="peek"]')).toHaveCount(0);
+
+    // UI remains interactive and Home list safe-area wrapper background matches active section (bg-sidebar vs bg-card).
+    const spacesColors = await page.evaluate(() => {
+      const wrapper = document.querySelector<HTMLElement>('[data-push-layer="current"] > div');
+      const header = document.querySelector<HTMLElement>("header[data-titlebar]");
+      return {
+        wrapperBg: wrapper ? getComputedStyle(wrapper).backgroundColor : null,
+        sectionBg: header ? getComputedStyle(header).backgroundColor : null,
+      };
+    });
+    expect(spacesColors.wrapperBg).toBe(spacesColors.sectionBg);
+
+    await homeNav.getByRole("button", { name: "Devices", exact: true }).click();
+    await expect(homeNav.getByRole("button", { name: "Devices", exact: true })).toHaveAttribute("aria-current", "page");
+    await atRest(page);
+    const devicesColors = await page.evaluate(() => {
+      const wrapper = document.querySelector<HTMLElement>('[data-push-layer="current"] > div');
+      const pane = document.querySelector<HTMLElement>("[data-phone-pane]");
+      return {
+        wrapperBg: wrapper ? getComputedStyle(wrapper).backgroundColor : null,
+        sectionBg: pane ? getComputedStyle(pane).backgroundColor : null,
+      };
+    });
+    expect(devicesColors.wrapperBg).toBe(devicesColors.sectionBg);
+    expect(devicesColors.wrapperBg).not.toBe(spacesColors.wrapperBg);
+  } finally {
+    clearLayout();
+    endAgent("host", agent);
+  }
+});
+
+test.describe("desktop light mode + dark terminal restarting contrast", () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, serviceWorkers: "block" });
+
+  test("restarting terminal status uses bg-term-bg and WCAG AA+ contrast in Light mode + Dark terminal", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "doriface.appearance",
+        JSON.stringify({ mode: "light", light: "day", dark: "graphite", terminal: "dark", custom: [] }),
+      );
+    });
+
+    await page.goto("/");
+    await openNewTerminal(page);
+    const terminal = await openNewTerminal(page);
+    const address = (await terminal.getAttribute("data-terminal")) ?? "";
+    hcOn("host", ["keep", address]);
+    try {
+      await terminal.getByRole("textbox").focus();
+      await page.keyboard.type("kill -9 $$");
+      await page.keyboard.press("Enter");
+
+      const restarting = page.getByRole("status").filter({ hasText: "The program in this terminal is restarting" });
+      await expect(restarting).toBeVisible({ timeout: 15_000 });
+
+      const colors = await restarting.evaluate((el) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext("2d");
+        if (ctx === null) throw new Error("no 2d context");
+        const resolve = (css: string): [number, number, number, number] => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = css;
+          ctx.fillRect(0, 0, 1, 1);
+          const [r = 0, g = 0, b = 0, a = 255] = ctx.getImageData(0, 0, 1, 1).data;
+          return [r, g, b, a / 255];
+        };
+        const style = getComputedStyle(el);
+        return { fg: resolve(style.color), bg: resolve(style.backgroundColor) };
+      });
+      expect(colors.bg[3], "restarting status has an opaque bg-term-bg fill").toBe(1);
+      expect(contrastRatio(colors.fg, colors.bg), `restarting colors=${JSON.stringify(colors)}`).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    } finally {
+      hcOn("host", ["kill", address]);
+    }
+  });
 });

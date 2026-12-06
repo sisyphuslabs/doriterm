@@ -239,7 +239,7 @@ export function TerminalView(props: TerminalViewProps) {
   if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
   if (attachment.restarting) {
     return (
-      <p role="status" className="p-4 text-prose text-term-fg">
+      <p role="status" className={cn("min-h-0 flex-1 bg-term-bg p-4 text-prose text-term-fg", className)}>
         The program in this terminal is restarting…
       </p>
     );

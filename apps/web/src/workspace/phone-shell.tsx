@@ -115,12 +115,13 @@ export function PhoneShell(props: PhoneShellProps) {
   useArrivalReady(machines.terminalsLoaded);
   const { sectionView, panelView } = usePhonePaneViews(props);
 
+  const listBg = sectionView === null ? "bg-sidebar" : "bg-card";
   const list: PhoneScreen = {
     key: "list",
     pushed: false,
     back: null,
     node: (
-      <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
+      <div className={`flex h-dvh min-h-0 min-w-0 flex-col ${listBg} pr-(--safe-right) pl-(--safe-left)`}>
         <TabPanel activeKey={section}>
           {sectionView ?? (
             <PhoneListScreen
