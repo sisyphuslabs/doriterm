@@ -123,6 +123,7 @@ test("a zoom and its undoing each move the pane over 200 ms, one size each, and 
   await pane.getByRole("button", { name: "Zoom pane" }).click();
   await expect.poll(() => movesOf(page, logger.address)).toContainEqual(LAYOUT);
   await landed(page, logger, terminal, before + 1);
+  await forgetMoves(page);
   await pane.getByRole("button", { name: "Show every pane" }).click();
   await expect.poll(() => movesOf(page, logger.address)).toContainEqual(LAYOUT);
   await expect.poll(() => movesOf(page, other)).toContainEqual(LAYOUT);
