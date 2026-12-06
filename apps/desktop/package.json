@@ -22,6 +22,7 @@
     "@doriface/crypto": "workspace:*",
     "@doriface/host": "workspace:*",
     "@doriface/protocol": "workspace:*",
+    "@doriface/sentry": "workspace:*",
     "@doriface/telemetry": "workspace:*",
     "@doriface/vault": "workspace:*",
     "@playwright/test": "1.65.2",

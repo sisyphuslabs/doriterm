@@ -41,7 +41,8 @@ import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
 import { currentContainer, markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
-import { startTelemetry } from "./telemetry/track.ts";
+import { startCrashReporting, startTelemetry } from "./telemetry/track.ts";
+import { reportCrash } from "./telemetry/crash-sink.ts";
 import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
 import { takesTextSizeKey } from "./workspace/use-app-actions.ts";
 import { restoreMembership } from "./mesh/membership-lifecycle.ts";
@@ -52,6 +53,7 @@ import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
 checkBaseline();
 startAppearance();
 startTelemetry(connectionStore);
+startCrashReporting();
 captureInstallPrompt();
 captureRelayTraffic(location.search);
 startEdgeProbe(location.search);
@@ -197,7 +199,7 @@ function Keys() {
 // Outside every provider: a render error that reaches here, from a provider too, shows the crash screen, not a blank window.
 createRoot(container).render(
   <StrictMode>
-    <RenderBoundary fallback={(error) => <CrashScreen error={error} />}>
+    <RenderBoundary onError={reportCrash} fallback={(error) => <CrashScreen error={error} />}>
       <CrashProbe region="app" />
       <TooltipProvider>
         <ToastProvider>

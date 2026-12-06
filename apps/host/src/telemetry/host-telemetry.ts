@@ -51,6 +51,7 @@ export class HostTelemetrySurface {
   readonly #queue: DiskTelemetryQueue;
   readonly #preferencesStore: FilePreferencesStore;
   readonly #env: TelemetryEnv;
+  readonly #listeners = new Set<(status: TelemetryStatus) => void>();
 
   constructor(options: HostTelemetryOptions) {
     this.#env = options.env ?? process.env;
@@ -89,12 +90,23 @@ export class HostTelemetrySurface {
       analyticsEnabled: update.analyticsEnabled ?? current.analyticsEnabled,
       crashReportingEnabled: update.crashReportingEnabled ?? current.crashReportingEnabled,
     };
-    return this.#client.updatePreferences(next);
+    return this.#publish(this.#client.updatePreferences(next));
   }
 
   /** Re-reads persisted preferences (after a CLI or sibling process edit) and purges queued events if opted out. */
   reload(): TelemetryStatus {
-    return this.#client.syncPreferences();
+    return this.#publish(this.#client.syncPreferences());
+  }
+
+  /** Calls `listener` with the status after every preferences change made through this surface or reloaded from disk. */
+  onStatus(listener: (status: TelemetryStatus) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #publish(status: TelemetryStatus): TelemetryStatus {
+    for (const listener of this.#listeners) listener(status);
+    return status;
   }
 
   track(eventName: string, attributes?: TelemetryAttributes): TrackResult {

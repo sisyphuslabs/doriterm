@@ -1,3 +1,4 @@
+import { followCrashReporting } from "./crash-loader.ts";
 import type * as RuntimeModule from "./runtime.ts";
 
 type Runtime = typeof RuntimeModule;
@@ -18,6 +19,21 @@ export function startTelemetry(connections: Parameters<Runtime["observeConnectio
     runtime.startTelemetry();
     runtime.observeConnectionTelemetry(connections);
     runtime.trackAppLaunch("cold");
+  });
+}
+
+/** Crash reporting follows the consent store; Sentry's chunk loads only once crash reports are allowed (crash-loader.ts). */
+export function startCrashReporting(): void {
+  withRuntime((runtime) => {
+    followCrashReporting(runtime.telemetryConsentStore, async () => {
+      const reporting = await import("./crash-reporting.ts");
+      reporting.startCrashReporting({
+        store: runtime.telemetryConsentStore,
+        env: runtime.browserTelemetryEnv(),
+        build: reporting.webSentryBuild(import.meta.env, reporting.crashSurface(), location.hostname),
+        target: window,
+      });
+    });
   });
 }
 

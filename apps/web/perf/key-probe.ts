@@ -85,9 +85,10 @@ export async function startKeyProbe(terminal: Locator, source: KeySource): Promi
     const probe = document.createElement("div");
     probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
     document.body.appendChild(probe);
-    new ResizeObserver(() => {
+    const observer = new ResizeObserver(() => {
       if (on) sample();
-    }).observe(probe);
+    });
+    observer.observe(probe);
     let frame = 0;
     const tick = (): void => {
       frame += 1;
@@ -98,6 +99,7 @@ export async function startKeyProbe(terminal: Locator, source: KeySource): Promi
     Reflect.set(window, "__keyProbePeek", () => keys.length > 0 && keys.every((key) => (key.echo ?? -1) > 0));
     Reflect.set(window, "__keyProbe", () => {
       on = false;
+      observer.disconnect();
       probe.remove();
       root.removeEventListener("keydown", onKey, true);
       root.removeEventListener("input", onInput, true);
