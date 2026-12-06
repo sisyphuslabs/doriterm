@@ -29,6 +29,7 @@ async function relayLink(relayUrl: string, code: string): Promise<{ readonly ope
     const link = await connectRelayClient({
       relayUrl,
       hostId: record.hostId,
+      traffic: "test",
       ...(pairing ? { pairSlot: pairSlotOf(code) } : {}),
     });
     return secureLink(link, {

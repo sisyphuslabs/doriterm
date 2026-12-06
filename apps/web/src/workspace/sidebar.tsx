@@ -23,7 +23,7 @@ import { currentWidthTier, useCoarsePointer } from "../layout/width-tier.ts";
 /** Hidden by its toggle on a wide screen (no sidebar left, not a tier change): it slides out, iPadOS-style (#3032). */
 const hiddenByToggle = (): boolean =>
   currentWidthTier() === "wide" && document.querySelector('aside[aria-label="Workspace"]') === null;
-const SLIDE_OUT = { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: MOTION.push };
+const SLIDE_OUT = { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: () => MOTION.push };
 
 export interface SidebarProps {
   readonly terminals: readonly Terminal[];

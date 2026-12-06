@@ -11,7 +11,7 @@ import { connect } from "./connect.ts";
 import { DialBudget } from "./relay-dial-budget.ts";
 import { MeshConnections } from "./mesh-connections.ts";
 import { ConnectionStore } from "./store.ts";
-import { DEFAULT_SETTINGS } from "./settings.ts";
+import { DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 
 const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const stateDir = mkdtempSync(join(tmpdir(), "dw-relay-path-"));
@@ -92,12 +92,22 @@ describe("the web relay path against a real doriface-host", () => {
     ]);
   }, 30_000);
 
-  test("pairing opens the workspace on the session it proved: one relay socket from They match to open (#1271)", async () => {
-    const { link } = await newOffer();
-    // A test build is not a dev build, so the store would lock its relay to production: the dial keeps this test's relay.
-    const dial: typeof connect = (settings, signal, _deps, options) =>
-      connect({ ...settings, relayUrl: bridge.url }, signal, deps, options);
-    const connections = new MeshConnections({ ...DEFAULT_SETTINGS, relayUrl: bridge.url }, (settings, save) => {
+  test("pairing opens the workspace on the session it proved: the workspace dials nothing more (#1271)", async () => {
+    // As in production, the link names the production relay, the one a release build dials; its sockets reach this test's.
+    const link = { ...(await newOffer()).link, relayUrl: DEFAULT_RELAY_URL };
+    const RealSocket = globalThis.WebSocket;
+    const production = /^wss:\/\/relay-doriface\.omo\.dev(?::\d+)?/;
+    globalThis.WebSocket = class extends RealSocket {
+      constructor(url: string | URL, options?: ConstructorParameters<typeof RealSocket>[1]) {
+        super(String(url).replace(production, bridge.url.replace(/^http/, "ws")), options);
+      }
+    };
+    let workspaceDials = 0;
+    const dial: typeof connect = (settings, signal, _deps, options) => {
+      workspaceDials += 1;
+      return connect(settings, signal, deps, options);
+    };
+    const connections = new MeshConnections(DEFAULT_SETTINGS, (settings, save) => {
       return new ConnectionStore(settings, dial, save);
     });
     const opened = new Promise<void>((resolve) => {
@@ -105,16 +115,16 @@ describe("the web relay path against a real doriface-host", () => {
         if (connections.state.phase === "open") resolve();
       });
     });
-    const dialsBefore = bridge.dialed.length;
     try {
       await pairAndOpen(link, "laptop", connections, deps);
       await opened;
-      expect(bridge.dialed.length - dialsBefore).toBe(1);
+      expect(workspaceDials).toBe(0);
       const { state } = connections;
       if (state.phase !== "open") throw new Error(`the workspace connection is ${state.phase}`);
       expect((await state.connection.call("terminal.list", {})).terminals).toBeArray();
     } finally {
       connections.stop();
+      globalThis.WebSocket = RealSocket;
     }
   }, 30_000);
 

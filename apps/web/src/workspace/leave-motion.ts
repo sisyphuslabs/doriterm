@@ -4,7 +4,11 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
 /** How a region leaves: its picture plays these keyframes once, then goes (DESIGN.md 6). */
 export interface LeaveMotion {
   readonly keyframes: Keyframe[];
-  readonly timing: MotionTiming;
+  /**
+   * The timing, or the call that reads it as the picture starts to leave: `() => MOTION.back` follows an Animation style
+   * picked while the region was on screen, which a timing read at render or at module load would not (#3459 U8).
+   */
+  readonly timing: MotionTiming | (() => MotionTiming);
   /** Laid under the page instead of over it: the screen a push covers stays beneath the arriving screen. */
   readonly under?: boolean;
   /** A shade over the picture whose opacity plays from the first to the second value (shadeOver). */
@@ -128,7 +132,8 @@ function laidOutBox(element: HTMLElement): DOMRect {
  * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
-export function play(picture: Picture, { keyframes, timing, under = false, shade }: LeaveMotion, at = 0): void {
+export function play(picture: Picture, { keyframes, timing: given, under = false, shade }: LeaveMotion, at = 0): void {
+  const timing = typeof given === "function" ? given() : given;
   const ghost = layDown(picture, under);
   if (shade !== undefined) shadeOver(ghost, shade, timing);
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });

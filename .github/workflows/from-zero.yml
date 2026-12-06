@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       # The guide runs `playwright install --with-deps` as written; this only bounds the apt requests it makes (doriterm#914).
       - name: Bound apt's mirror requests
         run: bash .github/scripts/apt-bounds.sh
@@ -88,7 +88,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: Install herdr-core
         env:
           HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
@@ -112,6 +112,7 @@ jobs:
         env:
           DORIFACE_E2E_EXECUTABLE: ${{ github.workspace }}/apps/desktop/dist/release/linux-unpacked/Doriterm
           DORIFACE_HOSTED_RELAY_SMOKE: "1"
+          DORIFACE_RELAY_TRAFFIC: test
         run: xvfb-run --auto-servernum bun run test:e2e e2e/hosted-relay-pair.e2e.ts
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

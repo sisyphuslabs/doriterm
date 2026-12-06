@@ -1,7 +1,7 @@
 import release from "../../desktop/package.json" with { type: "json" };
 import type { MeshStatus } from "@doriface/protocol";
 import type { PlanPolicy } from "@doriface/policy";
-import type { CreateSocket } from "@doriface/relay-client";
+import type { CreateSocket, TrafficClass } from "@doriface/relay-client";
 import type { ListenAddress } from "./listen.ts";
 import type { MeshHooks } from "./mesh/host-hooks.ts";
 import type { AgentSkill } from "./skill/skill-host.ts";
@@ -46,7 +46,13 @@ export interface HostOptions {
   /** Registers typed-code pairing slots; defaults to the relay uplink when there is one. */
   readonly pairingSlots?: PairingSlotRegistrar | undefined;
   /** Keeps an authenticated uplink to this relay and answers E2EE sessions through it; needs `stateDir`. */
-  readonly relay?: { readonly url: string; readonly createSocket?: CreateSocket | undefined } | undefined;
+  readonly relay?:
+    | {
+        readonly url: string;
+        readonly createSocket?: CreateSocket | undefined;
+        readonly traffic?: TrafficClass | undefined;
+      }
+    | undefined;
   /**
    * `--local-only`: with no `relay`, this computer alone reaches the host. Every pairing or mesh offer and every mesh
    * join is refused, so nothing hands out or dials a relay.

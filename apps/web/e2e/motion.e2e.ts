@@ -216,8 +216,9 @@ test("moving a tab is not an arrival: a drag, a keyboard move and a menu move st
     await page.getByRole("menuitem", { name: "Move tab left" }).click();
   });
   await twoFrames(page);
-  // A drag slides the neighbours (`translate`); an arrival is the opacity and transform from @starting-style.
-  expect((await arrivals(page)).filter((entry) => !entry.endsWith(":translate"))).toEqual([]);
+  // A drag slides the neighbours (`translate`) and fades the hover wash it crosses (DESIGN.md 6); an arrival is the
+  // opacity and transform from @starting-style.
+  expect((await arrivals(page)).filter((entry) => /:(opacity|transform)$/.test(entry))).toEqual([]);
   await pressNewTab(page.getByRole("button", { name: "New tab", exact: true }));
   await expect.poll(() => arrivals(page)).toContain("div:opacity");
 });

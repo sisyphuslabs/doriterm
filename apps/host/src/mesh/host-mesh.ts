@@ -9,7 +9,7 @@ import {
 } from "@doriface/crypto";
 import type { PlanPolicy } from "@doriface/policy";
 import { PairingStore } from "../state/pairing.ts";
-import type { CreateSocket, RelayProofs } from "@doriface/relay-client";
+import type { CreateSocket, RelayProofs, TrafficClass } from "@doriface/relay-client";
 import { parseTarget } from "../connect/target.ts";
 import type { LiveSessions } from "../e2ee/sessions.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
@@ -46,6 +46,7 @@ export interface HostMeshOptions {
     readonly url: string | undefined;
     readonly createSocket?: CreateSocket | undefined;
     readonly proofs?: RelayProofs | undefined;
+    readonly traffic?: TrafficClass | undefined;
     /** `--local-only`: every offer and join is refused, instead of handing out or dialing a default relay. */
     readonly localOnly?: boolean | undefined;
   };
@@ -240,6 +241,7 @@ export class HostMesh {
       defaultRelayUrl: relay.url,
       createSocket: relay.createSocket,
       proofs: relay.proofs,
+      traffic: relay.traffic,
       offerWithdrawn: () => this.offerWithdrawn(),
       log,
     });
