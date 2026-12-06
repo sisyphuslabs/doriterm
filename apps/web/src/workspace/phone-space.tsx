@@ -40,6 +40,8 @@ export interface PhoneSpaceProps {
   readonly onFiles: () => void;
   /** Under New tab: the space's bar (Terminals, Files, Changes, Devices). */
   readonly footer?: ReactNode;
+  /** Rendered inside the unified Space tab frame rather than wrapping itself in PushedScreen (#3550). */
+  readonly embedded?: boolean;
 }
 
 /**
@@ -79,6 +81,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
   return (
     <SpaceFrame
       arrive={arrive}
+      embedded={props.embedded === true}
       from={from}
       onBack={onBack}
       actions={
@@ -187,6 +190,7 @@ export function PhoneSpaceLoading(props: {
 /** The space screen's frame: Back to the list and the title in the header, the content as the page's main landmark. */
 function SpaceFrame(props: {
   readonly arrive: boolean;
+  readonly embedded?: boolean;
   readonly from: PhoneSection;
   readonly onBack: () => void;
   readonly title: ReactNode;
@@ -194,8 +198,8 @@ function SpaceFrame(props: {
   readonly actions?: ReactNode;
   readonly children: ReactNode;
 }) {
-  return (
-    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-sidebar">
+  const content = (
+    <>
       <header
         data-titlebar
         data-phone-top
@@ -214,6 +218,12 @@ function SpaceFrame(props: {
       </header>
       <ConnectionLine />
       <main className="flex min-h-0 flex-1 flex-col">{props.children}</main>
+    </>
+  );
+  if (props.embedded) return <div className="flex min-h-0 flex-1 flex-col bg-sidebar">{content}</div>;
+  return (
+    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-sidebar">
+      {content}
     </PushedScreen>
   );
 }

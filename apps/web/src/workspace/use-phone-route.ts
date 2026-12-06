@@ -13,6 +13,7 @@ import {
   phoneParent,
   phoneRoute,
   rememberOpenKey,
+  spaceBackDepth,
 } from "./phone-route.ts";
 import type { SpaceTab } from "./space-tab-bar.tsx";
 import { type MachineIds, tabAddress, tabKey } from "./tab-keys.ts";
@@ -49,7 +50,7 @@ export interface PhoneNavigation {
   readonly showFile: (path: string) => void;
   /** One level up: the screen under this one, never out of the app. */
   readonly back: () => void;
-  /** The space screen's Back: to the list, also when the address still names a terminal that has gone. */
+  /** The space screen's Back: to the list, including from root tabs (Files `/`, Changes) or a gone terminal over it. */
   readonly backFromSpace: () => void;
   /** Forgets a space that is no longer listed (closed here or elsewhere), in place: the list shows, no entry is added. */
   readonly dropSpace: () => void;
@@ -278,33 +279,36 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     [go, index, listed, router, under],
   );
   const backFromSpace = useCallback(() => {
-    if (listed.terminal === null) return back();
+    const over = spaceBackDepth(listed);
+    if (over <= 1) return back();
     // One Back at a time: a second tap before the first pop lands would pop again, below the list (#2229).
     if (popping.current) return;
-    // Shown under a terminal that went away: the terminal's entry (and its sheet's) sit over the space's, which this page
-    // pushed over the list when it is above the landing entry, so Back pops all of them; else the list replaces it.
-    const over = listed.sheet ? 3 : 2;
-    const spaceHref = phoneHref({ ...listed, terminal: null, sheet: false });
+    // Shown over a space (root Files `/`, Changes, or a terminal that went away): those entries sit over the space's,
+    // which this page pushed over the list when it is above the landing entry, so Back pops all of them; else the list
+    // replaces it.
+    const spaceHref = phoneHref({ section: listed.section, space: listed.space, terminal: null, sheet: false });
     if (landed !== null && index - over >= landed) {
       popping.current = true;
       router.history.go(-over);
-    } else if ((landed !== null && index - over + 1 >= landed) || (!listed.sheet && under === spaceHref)) {
+    } else if ((landed !== null && index - over + 1 >= landed) || (over === 2 && under === spaceHref)) {
       // The space's own entry is under this one but not known to be pushed over the list (a cold open, or a reload on the
-      // space or on this terminal): pop down to it, then Back from there, which pops to the list when the space's entry
-      // records it, else replaces the space with it - so no Back meets the space, or a copy of the list, again (#2200).
+      // space or on an entry over it): pop down to it, then Back from there, which pops to the list when the space's
+      // entry records it, else replaces the space with it - so no Back meets the space, or a copy of the list, again (#2200).
       popping.current = true;
       listAfterPop.current = true;
       router.history.go(1 - over);
-    } else go({ ...listed, space: null, terminal: null, sheet: false }, true);
+    } else go({ section: listed.section, space: null, terminal: null, sheet: false }, true);
   }, [back, go, index, listed, router, under]);
   // The pop has landed once the history moves; `listed` is rebuilt on every render, so it cannot mark that (#2235 review).
   useEffect(() => {
     popping.current = false;
   }, [index]);
   useEffect(() => {
-    if (!listAfterPop.current || listed.terminal !== null) return;
+    if (!listAfterPop.current) return;
+    const depth = spaceBackDepth(listed);
+    if (depth > 1) return;
     listAfterPop.current = false;
-    back();
+    if (depth === 1) back();
   }, [back, listed]);
   // A cold start on the bare list (the home screen's icon) picks up where the phone was; an address that names a place, a
   // tapped notice, or a page that has already moved, wins. From then on every place the list route reaches is kept.

@@ -12,28 +12,48 @@ export function QuietBusy({
   text,
   className,
   busy = true,
+  surface = "chrome",
 }: {
   label: string;
   text: string;
   className?: string;
   busy?: boolean;
+  /** Terminal canvases can be dark while the app chrome is light, so terminal overlays pair `--term-fg` with `--term-bg`. */
+  surface?: "chrome" | "terminal";
 }) {
   const shown = useShownAfter(busy);
   if (!busy && !shown) return null;
+  const terminal = surface === "terminal";
   return (
     <div
       role="status"
       aria-label={label}
       className={cn(
-        "pointer-events-none flex items-center justify-center gap-2 text-xs text-muted-foreground",
+        "pointer-events-none flex items-center justify-center",
+        terminal ? "text-term-fg" : "gap-2 text-xs text-muted-foreground",
         className,
       )}
     >
       {shown ? (
-        <>
-          <Spinner />
-          <span>{text}</span>
-        </>
+        terminal ? (
+          <span
+            data-slot="terminal-opening-pill"
+            className={cn(
+              "inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em]",
+              "border border-[color-mix(in_oklab,var(--term-fg)_16%,transparent)]",
+              "bg-[color-mix(in_oklab,var(--term-fg)_8%,var(--term-bg))]",
+              "text-[color-mix(in_oklab,var(--term-fg)_92%,var(--term-bg))]",
+            )}
+          >
+            <Spinner className="text-term-fg" />
+            <span>{text}</span>
+          </span>
+        ) : (
+          <>
+            <Spinner />
+            <span>{text}</span>
+          </>
+        )
       ) : null}
     </div>
   );

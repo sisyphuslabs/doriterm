@@ -1,5 +1,6 @@
 // The phone's Files (design screen 9): a space's screen opens its Files, a folder row the next folder, a file row the
 // file as a screen of its own with its place in the header, and Back walks up the way it came.
+import { atRest } from "./at-rest.ts";
 import { devices, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -44,8 +45,8 @@ async function shoot(page: Page, scheme: "dark" | "light", file: string): Promis
     (want) => document.documentElement.style.getPropertyValue("color-scheme") === want,
     scheme,
   );
-  // A screen's motion ends finished or cancelled (a newer push replaces it): either way it has settled for the shot.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map((animation) => animation.finished)));
+  // Every finite motion settled (atRest); an endless one, such as the blinking cursor, is not waited on.
+  await atRest(page);
   await page.screenshot({ path: file });
 }
 

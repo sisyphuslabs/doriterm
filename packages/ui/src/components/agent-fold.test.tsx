@@ -22,23 +22,37 @@ describe("agentRowLead", () => {
 });
 
 describe("AgentFold accessible names and state", () => {
-  test("open state sets aria-expanded=true and names the agent and sub-agent count", () => {
+  test("open state sets aria-expanded=true and names the agent and child session count", () => {
     const one = renderToStaticMarkup(
       <AgentFold name="deploy" folded={false} count={1} blocked={0} urgency="working" onToggle={noop} />,
     );
     expect(readAttr(one, "aria-expanded")).toBe("true");
     expect(readAttr(one, "aria-disabled")).toBeUndefined();
-    expect(readAttr(one, "aria-label")).toContain("deploy");
-    expect(readAttr(one, "aria-label")).toContain("1");
+    expect(readAttr(one, "aria-label")).toBe("Hide 1 child session of deploy");
     expect(one).not.toContain('aria-label="Needs you"');
 
     const many = renderToStaticMarkup(
       <AgentFold name="deploy" folded={false} count={3} blocked={1} urgency="blocked" onToggle={noop} />,
     );
     expect(readAttr(many, "aria-expanded")).toBe("true");
-    expect(readAttr(many, "aria-label")).toContain("deploy");
-    expect(readAttr(many, "aria-label")).toContain("3");
+    expect(readAttr(many, "aria-label")).toBe("Hide 3 child sessions of deploy");
     expect(many).not.toContain('aria-label="Needs you"');
+  });
+
+  test("labeled phone pill renders child session(s) copy and disclosure aria-label", () => {
+    const one = renderToStaticMarkup(
+      <AgentFold name="deploy" folded={false} labeled count={1} blocked={0} urgency="idle" onToggle={noop} />,
+    );
+    expect(one).toContain(">1 child session<");
+    expect(readAttr(one, "aria-label")).toBe("1 child session, expanded");
+    expect(one).not.toMatch(/sub-agent/i);
+
+    const four = renderToStaticMarkup(
+      <AgentFold name="deploy" folded labeled count={4} blocked={2} urgency="blocked" onToggle={noop} />,
+    );
+    expect(four).toContain(">4 child sessions<");
+    expect(readAttr(four, "aria-label")).toBe("4 child sessions, collapsed, 2 need you");
+    expect(four).not.toMatch(/sub-agent/i);
   });
 
   test("folded state sets aria-expanded=false, renders the count, and shows the Needs you badge when blocked", () => {

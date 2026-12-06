@@ -1,12 +1,35 @@
-import { DURATION, MOTION, reducedMotion } from "@doriface/ui";
+import { DURATION, MOTION, motionTiming, reducedMotion } from "@doriface/ui";
 
 /**
- * The phone tab bar's motion (#3459 P2): the selection pill travelling to the tab pressed. Travel is a transform
- * animation only, so the compositor plays it at the screen's rate (120 Hz on a ProMotion PWA) with no
- * requestAnimationFrame. It moves on the layout timing (MOTION.layout, --duration-layout and --ease-layout: 200 ms on the
- * travel curve that passes B16), as the desktop's panes do. The content under the bar changes without motion, as a
- * platform tab bar's does: a fade and rise of the list cost WebKit 22 more missed frames per nine switches (#3507).
+ * The phone tab bar's motion (#3459 P2, #3540, #3550): the selection pill travelling to the tab pressed, plus a subtle
+ * compositor-only opacity dissolve on the tab panel. Pill travel is a transform animation only on `MOTION.layout`
+ * (`--duration-layout` 200 ms Natural / 150 ms Snappy, `--ease-layout` `cubic-bezier(0.22, 0.61, 0.12, 1)`, B16),
+ * so the compositor plays it at the display's rate without requestAnimationFrame. Under Reduce Motion or Animation
+ * style Off, travel becomes a short opacity fade in place and the panel swaps without motion.
  */
+
+/** What a tab panel's settle uses of its element: `animate` (tests can stand one in). */
+export interface PanelElement {
+  animate(keyframes: Keyframe[], options: KeyframeAnimationOptions): Pick<Animation, "cancel">;
+}
+
+const panelMoves = new WeakMap<PanelElement, Pick<Animation, "cancel">>();
+
+/**
+ * Softly settles a switched tab's panel into view with an opacity-only compositor animation on `micro` / `out`
+ * (120 ms Natural / 90 ms Snappy; no transform/rise, so WebKit stays light). Skipped before `data-ready` and under
+ * Reduce Motion / Animation style Off.
+ */
+export function animateTabPanel(
+  panel: PanelElement,
+  ready: boolean = globalThis.document?.documentElement.hasAttribute("data-ready") ?? false,
+): void {
+  panelMoves.get(panel)?.cancel();
+  panelMoves.delete(panel);
+  if (!ready || reducedMotion()) return;
+  const anim = panel.animate([{ opacity: 0.35 }, { opacity: 1 }], motionTiming("micro", "out"));
+  panelMoves.set(panel, anim);
+}
 
 /**
  * Every move of the pill has a target and a generation (the Rex rule): a press while it travels retargets from where it

@@ -94,7 +94,7 @@ test("on the phone, a 4-level chain caps guides at depth 2 and the card's labell
   const midY = box.y + box.height / 2;
   const reachY = 21.5;
   // The fold sits inside the card's foot and names its count, so its whole width is the target.
-  await expect(fold).toContainText("sub-agents");
+  await expect(fold).toContainText("child sessions");
   const points = [
     { x: box.x + 1, y: midY },
     { x: box.x + box.width - 1, y: midY },
@@ -110,7 +110,7 @@ test("on the phone, a 4-level chain caps guides at depth 2 and the card's labell
   await expect(r3).toHaveCount(0);
   await expect(fold).toHaveAttribute("aria-expanded", "false");
   // The count reads as one disclosure row, number and noun together (#3055).
-  await expect(fold.locator("[data-numeric]")).toHaveText("3 sub-agents");
+  await expect(fold.locator("[data-numeric]")).toHaveText("3 child sessions");
 
   await fold.tap();
   await expect(r1).toBeVisible();
