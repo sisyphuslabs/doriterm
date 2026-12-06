@@ -18,7 +18,7 @@ import { SidebarFilterField, useSidebarFilter } from "./sidebar-filter-field.tsx
 import { RAIL_STEP } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
 import { useLeaveMotion } from "./leave-motion.ts";
-import { currentWidthTier, useCoarsePointer } from "../layout/width-tier.ts";
+import { currentWidthTier } from "../layout/width-tier.ts";
 
 /** Hidden by its toggle on a wide screen (no sidebar left, not a tier change): it slides out, iPadOS-style (#3032). */
 const hiddenByToggle = (): boolean =>
@@ -57,9 +57,6 @@ export function Sidebar({
   const update = usePendingUpdate();
   const [{ sidebarWidth, rail: storedRail }, setSize] = useSidebarSize();
   const rail = drawer ? false : (railProp ?? storedRail);
-  // A touch tablet's sidebar is its lists alone (the design photo, #3319): the toggle and search are in the tab bar, and
-  // Devices, Settings and Connect a device in its ⋯ menu.
-  const tablet = useCoarsePointer() && !rail && !drawer;
   // The rail has no room for the field: its rows are not filtered either.
   const query = rail ? "" : filter.query;
   const [dragging, setDragging] = useState(false);
@@ -94,7 +91,6 @@ export function Sidebar({
     >
       <div
         data-titlebar
-        hidden={tablet}
         className={cn(
           "flex h-11 shrink-0 items-center gap-1",
           // The shell's sidebar toggle sits at the start of this row (#415); the app icon and title follow it.
@@ -129,40 +125,36 @@ export function Sidebar({
           <SidebarLists terminals={terminals} active={active} onOpen={onOpen} rail={rail} query={query} />
         </RovingLists>
       </RegionBoundary>
-      {tablet ? (
-        <div className="h-4 shrink-0" />
-      ) : (
-        <SidebarFooter rail={rail}>
-          {rail ? (
-            <SidebarFooterItem
-              rail
-              icon={<PanelLeftOpen aria-hidden />}
-              label="Expand sidebar"
-              onClick={onExpand ?? (() => setSize({ rail: false }))}
-            />
-          ) : null}
+      <SidebarFooter rail={rail}>
+        {rail ? (
           <SidebarFooterItem
-            rail={rail}
-            icon={<MonitorSmartphone aria-hidden />}
-            label="Devices"
-            {...(machines.machinesListed ? { count: reachableMachines(machines.entries) } : {})}
-            onClick={machines.openDevices}
+            rail
+            icon={<PanelLeftOpen aria-hidden />}
+            label="Expand sidebar"
+            onClick={onExpand ?? (() => setSize({ rail: false }))}
           />
-          <SidebarFooterItem
-            rail={rail}
-            icon={<Settings aria-hidden />}
-            label="Settings"
-            {...(update === null ? {} : { dot: "update ready" })}
-            render={<Link to="/settings" />}
-          />
-          <SidebarFooterItem
-            rail={rail}
-            icon={<Plus aria-hidden />}
-            label="Connect a device"
-            onClick={() => machines.openConnect()}
-          />
-        </SidebarFooter>
-      )}
+        ) : null}
+        <SidebarFooterItem
+          rail={rail}
+          icon={<MonitorSmartphone aria-hidden />}
+          label="Devices"
+          {...(machines.machinesListed ? { count: reachableMachines(machines.entries) } : {})}
+          onClick={machines.openDevices}
+        />
+        <SidebarFooterItem
+          rail={rail}
+          icon={<Settings aria-hidden />}
+          label="Settings"
+          {...(update === null ? {} : { dot: "update ready" })}
+          render={<Link to="/settings" />}
+        />
+        <SidebarFooterItem
+          rail={rail}
+          icon={<Plus aria-hidden />}
+          label="Connect a device"
+          onClick={() => machines.openConnect()}
+        />
+      </SidebarFooter>
       {drawer || railProp !== undefined ? null : (
         <SidebarEdge width={sidebarWidth} rail={rail} railWidth={railPx} onChange={setSize} onDragging={setDragging} />
       )}

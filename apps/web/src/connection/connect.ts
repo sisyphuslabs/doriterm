@@ -339,6 +339,7 @@ async function openSessionOn(link: ByteLink, settings: ConnectionSettings, deps:
       staticKey,
       remoteStatic: base64urlDecode(settings.hostKey),
       early: HELLO_LINE,
+      recordBatching: true,
     });
   } catch (error) {
     if (error instanceof SecureLinkError && error.code === CloseCode.UnknownDevice) throw new DeviceNotPairedError();

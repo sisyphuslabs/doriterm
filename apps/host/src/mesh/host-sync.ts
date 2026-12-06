@@ -297,6 +297,7 @@ export class HostSync {
       staticKey: rawStaticKey(identity.noise),
       remoteStatic: base64urlDecode(member.noisePub),
       stream,
+      recordBatching: true,
     });
   }
 

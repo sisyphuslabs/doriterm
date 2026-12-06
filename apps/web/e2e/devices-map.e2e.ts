@@ -1,8 +1,8 @@
 // The Devices hub's map (#3273, #3329): one orbit, this device inside the Encrypted Relay and a node and a link for every
 // machine hc lists and every paired device; a machine's state change restyles its link in place and plays its one-shot
-// arrival; a phone opens a node's sheet with its one action; Map | List is kept; reduced motion runs no animation; 30
-// machines hold the frame rate the runner holds.
-import type { Page } from "@playwright/test";
+// arrival; a phone opens a node's sheet with its one action; Map | List is kept; reduced motion runs no animation; with 30
+// machines a frame's work, 4x slower, still fits the runner's frame interval.
+import type { CDPSession, Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { expect, test } from "./fixtures.ts";
 import { addExtraCore, type ExtraCore } from "./extra-core.ts";
@@ -146,8 +146,14 @@ const frameGaps = (page: Page, count: number): Promise<number[]> =>
 const percentile = (values: readonly number[], at: number): number =>
   values.toSorted((a, b) => a - b)[Math.floor(values.length * at)] ?? Infinity;
 
+/** The main thread's busy time so far in ms, counted in its own CPU time (threadTicks), not the wall clock's. */
+const busyMs = async (cdp: CDPSession): Promise<number> =>
+  ((await cdp.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "TaskDuration")?.value ?? NaN) *
+  1000;
+
 const ROUNDS = 3;
 const FRAMES = 90;
+const SLOWDOWN = 4;
 
 test("with 30 machines the map draws every node and holds the runner's frame rate on a 4x slower CPU", async ({
   page,
@@ -166,38 +172,52 @@ test("with 30 machines the map draws every node and holds the runner's frame rat
     await openHub(page);
     const nodes = mapOf(page).locator('[data-slot="dmap-node"]:not(.dmap-self)');
     await expect(nodes).toHaveCount(30, { timeout: STATE_BOUND_MS });
+    // What the map costs a frame is read as the main thread's own CPU time, not as wall-clock gaps between frames: other
+    // workers on a loaded runner delay every frame that has work in bursts, which no list baseline (a frame with no
+    // work) cancels, and a spec timed that way failed on runner load alone (#3326, #3354). CPU time is what the page
+    // spent, however long the runner kept it waiting. Emulated throttling is left off because Chromium counts its
+    // pauses as main-thread time; the 4x slower CPU is applied to the measured work instead.
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-    // The runner's own pace is measured beside the map, not once before it: the same hub as a list (no map) and then
-    // as the map, in alternating rounds. A late frame is one past 1.5x that round's list interval, so a runner that
-    // gets busier or quieter mid-test moves both halves of a round, and the median round's difference is the map's own
-    // cost (#3326).
+    await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+    const busyOver = async (frames: number) => {
+      const before = await busyMs(cdp);
+      const gaps = await frameGaps(page, frames);
+      return { gaps, busy: (await busyMs(cdp)) - before };
+    };
+    // The same hub as a list (no map) and then as the map, in alternating rounds: the list's share is what the page
+    // spends per frame without the map (the frame loop, the hub, the cores' updates), so the difference is the map's.
     const choice = hubOf(page).getByRole("group", { name: "Show devices as" });
     const measure = async () => {
       await choice.getByRole("button", { name: "List", exact: true }).click();
       await expect(mapOf(page)).toHaveCount(0);
-      const list = await frameGaps(page, FRAMES);
+      const list = await busyOver(FRAMES);
       await choice.getByRole("button", { name: "Map", exact: true }).click();
       await expect(nodes).toHaveCount(30);
-      const map = await frameGaps(page, FRAMES);
-      const interval = percentile(list, 0.5);
-      const late = (gaps: readonly number[]) => gaps.filter((gap) => gap > interval * 1.5).length;
-      return { listLate: late(list), mapLate: late(map), interval, p95: percentile(map, 0.95) };
+      const map = await busyOver(FRAMES);
+      return {
+        interval: percentile(list.gaps, 0.5),
+        listBusy: list.busy / FRAMES,
+        mapBusy: map.busy / FRAMES,
+        p95: percentile(map.gaps, 0.95),
+      };
     };
     const rounds: Awaited<ReturnType<typeof measure>>[] = [];
     for (let round = 0; round < ROUNDS; round += 1)
       // oxlint-disable-next-line no-await-in-loop -- sequential on purpose: each round measures the page alone
       rounds.push(await measure());
-    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-    const added = rounds.map((round) => round.mapLate - round.listLate).toSorted((a, b) => a - b);
+    const added = rounds.map((round) => round.mapBusy - round.listBusy).toSorted((a, b) => a - b);
     const median = added[Math.floor(added.length / 2)] ?? Infinity;
+    const interval = percentile(
+      rounds.map((round) => round.interval),
+      0.5,
+    );
     const moving = await mapOf(page).locator("[data-moving]").count();
     writeFileSync(
       info.outputPath("frame-times.json"),
-      JSON.stringify({ nodes: 30, moving, cpuThrottle: 4, frames: FRAMES, rounds, added, median }),
+      JSON.stringify({ nodes: 30, moving, slowdown: SLOWDOWN, frames: FRAMES, rounds, added, median, interval }),
     );
-    // The map may add at most 1 late frame in 20 to what the runner drops on its own.
-    expect(median).toBeLessThanOrEqual(FRAMES / 20);
+    // On a CPU 4x slower, the map's work in a frame still fits in the runner's frame interval.
+    expect(median * SLOWDOWN).toBeLessThanOrEqual(interval);
   } finally {
     for (const machine of fleet) machine.remove();
   }

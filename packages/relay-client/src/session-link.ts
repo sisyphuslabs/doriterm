@@ -85,6 +85,11 @@ export class SessionLink implements ByteLink {
     return promise;
   }
 
+  /** Bytes that can be admitted immediately without waiting for session credit; undefined when unrestricted. */
+  availableWindow(): number | undefined {
+    return this.#window.available();
+  }
+
   /** Called by the uplink with each CREDIT for this session; false when it credits bytes never sent. */
   credited(bytes: number): boolean {
     this.#creditFlows = true;

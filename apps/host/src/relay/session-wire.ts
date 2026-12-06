@@ -23,6 +23,10 @@ export class RelaySessionWire implements E2eeWire {
     return this.#pending;
   }
 
+  availableWindow(): number | undefined {
+    return this.#session.availableWindow();
+  }
+
   /** The session's next chunk, and its relay ack, wait while `gate` returns a promise. */
   readWhen(gate: () => Promise<void> | undefined): void {
     this.#gate = gate;

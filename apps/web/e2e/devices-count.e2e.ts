@@ -2,7 +2,7 @@
 // read it shows no number, and after one it keeps the last count through a reconnect and a reload (#3226).
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { frameText } from "./hc-socket.ts";
+import { frameText, hcFrames } from "./hc-socket.ts";
 import { LAYOUT_DOC, seedSpaces } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { machineState, OFFLINE_TEST_TIMEOUT_MS, reconnect, STATE_BOUND_MS, switchTo } from "./machine-switch.ts";
@@ -54,11 +54,30 @@ async function holdMachineLayouts(page: Page): Promise<{ readonly hold: () => vo
       }
       server.send(message);
     });
+    // One host message can batch several frames: hold only the layout answers, so machine.list and machine.event frames
+    // in the same message still reach the page.
+    const answers = (text: string) => [...asked].some((id) => new RegExp(`"id":${id}[,}]`).test(text));
     server.onMessage((message) => {
-      const text = frameText(message);
-      const answer = [...asked].some((id) => new RegExp(`"id":${id}[,}]`).test(text));
-      if (holding && answer) held.push(() => socket.send(message));
-      else socket.send(message);
+      if (typeof message === "string") {
+        if (holding && answers(message)) held.push(() => socket.send(message));
+        else socket.send(message);
+        return;
+      }
+      const due: Buffer[] = [];
+      const flush = (): void => {
+        const whole = due.length === 1 ? due[0] : due.length > 1 ? Buffer.concat(due) : undefined;
+        if (whole !== undefined) socket.send(whole);
+        due.length = 0;
+      };
+      for (const frame of hcFrames(message)) {
+        if (holding && answers(frameText(frame))) {
+          flush();
+          held.push(() => socket.send(frame));
+        } else {
+          due.push(frame);
+        }
+      }
+      flush();
     });
   });
   return {

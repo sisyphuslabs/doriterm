@@ -24,6 +24,8 @@ export interface Inspector {
   /** Why the column cannot be changed now (the layout takes no edits), or null. */
   readonly readOnly: string | null;
   readonly toggle: () => void;
+  /** Closes the column if open (used by medium-tier mutual exclusion and Escape). */
+  readonly close: () => void;
   /** Opens the column on a tab, e.g. Files for Open file (#3201). */
   readonly show: (tab: InspectorTab) => void;
 }
@@ -56,6 +58,9 @@ export function useInspector({ layout, connection, folder }: InspectorDeps): Ins
   const toggle = useCallback((): void => {
     if (state !== null) void setState({ open: !state.open });
   }, [setState, state]);
+  const close = useCallback((): void => {
+    if (state?.open === true) void setState({ open: false });
+  }, [setState, state?.open]);
   const first = tabs[0];
   const available = first !== undefined && state !== null && machine?.readOnly === null;
   useActionHandler("app", (action) => {
@@ -77,5 +82,5 @@ export function useInspector({ layout, connection, folder }: InspectorDeps): Ins
   const tab = tabs.find((each) => each.id === state.tab) ?? first;
   const show = (id: InspectorTab): void => void setState({ open: true, tab: id });
   const readOnly = machine.readOnly ?? (editUi === undefined ? LAYOUT_LOADING : null);
-  return { tabs, tab, context, readOnly, toggle, show };
+  return { tabs, tab, context, readOnly, toggle, close, show };
 }

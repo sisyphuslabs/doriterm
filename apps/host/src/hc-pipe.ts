@@ -8,6 +8,8 @@ export interface HcPipeOptions {
   readonly session?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly log: (line: string) => void;
+  /** Maximum coalesced stdout chunk size before flushing (defaults to MAX_PLAINTEXT; MAX_BATCH_PLAINTEXT when batching is negotiated). */
+  readonly maxOutputBytes?: number | undefined;
 }
 
 /**
@@ -21,6 +23,7 @@ export class HcPipe implements Link {
   readonly exited: Promise<number>;
   readonly #proc: Subprocess<"pipe", "pipe", "pipe">;
   readonly #log: (line: string) => void;
+  readonly #maxOutputBytes: number | undefined;
   readonly #closeHandlers: (() => void)[] = [];
   #coalescer: OutputCoalescer | undefined;
   #reading = false;
@@ -29,6 +32,7 @@ export class HcPipe implements Link {
   constructor(options: HcPipeOptions) {
     const session = options.session === undefined ? [] : ["--session", options.session];
     this.#log = options.log;
+    this.#maxOutputBytes = options.maxOutputBytes;
     this.#proc = Bun.spawn([options.hc, "connect", ...session], {
       stdin: "pipe",
       stdout: "pipe",
@@ -84,6 +88,7 @@ export class HcPipe implements Link {
   async #pumpStdout(handler: DataHandler): Promise<void> {
     const reader = this.#proc.stdout.getReader();
     const coalescer = new OutputCoalescer(handler, {
+      ...(this.#maxOutputBytes === undefined ? {} : { maxBytes: this.#maxOutputBytes }),
       onError: (error) => {
         this.#log(`hc connect[${this.pid}] stdout: ${String(error)}`);
         this.close();

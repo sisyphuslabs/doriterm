@@ -17,11 +17,15 @@ import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 /** A link backed by a child process; `exited` settles once the child is gone. */
 export type ChildLink = Link & { readonly exited: Promise<unknown> };
 
+export interface OpenPipeOptions {
+  readonly maxOutputBytes?: number | undefined;
+}
+
 export interface GatewayOptions {
   readonly token: string;
   readonly hostVersion: string;
   readonly hcVersion: string;
-  readonly openPipe: () => ChildLink;
+  readonly openPipe: (options?: OpenPipeOptions) => ChildLink;
   /** The OSC 7577 token hook each client connection's runs go through; unset while program resume is off. */
   readonly runTokens?: (() => RunTokens) | undefined;
   /** Where a new terminal that names no folder starts (#3040): the user's home on this machine. */
