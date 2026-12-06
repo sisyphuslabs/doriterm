@@ -2,6 +2,7 @@ import type { Subprocess } from "bun";
 import type { DataHandler, Link } from "./link.ts";
 import { OutputCoalescer } from "./output-coalescer.ts";
 import { errnoOf, StartupError } from "./startup-error.ts";
+import { isUserInput } from "./user-input.ts";
 
 export interface HcPipeOptions {
   readonly hc: string;
@@ -49,6 +50,7 @@ export class HcPipe implements Link {
 
   async send(bytes: Uint8Array): Promise<void> {
     if (this.#closed) throw new Error("hc connect pipe is closed");
+    if (isUserInput(bytes)) this.#coalescer?.markInput();
     this.#proc.stdin.write(bytes);
     await this.#proc.stdin.flush();
   }
