@@ -3,7 +3,7 @@ import { FrameKind, RPC_CHANNEL } from "@doriface/protocol";
 import { HcConnection } from "./connection.ts";
 import type { ByteLink } from "./link.ts";
 import { FakeCore } from "./testing/fake-core.ts";
-import { HELLO_REPLY_LINE, LIST_EMPTY_REPLY, STATUS_REPLY, withId } from "./testing/fixtures.ts";
+import { ATTACH_REPLY, HELLO_REPLY_LINE, LIST_EMPTY_REPLY, STATUS_REPLY, withId } from "./testing/fixtures.ts";
 import { MAX_COALESCED_RPC_BYTES } from "./wire.ts";
 
 class CountingLink implements ByteLink {
@@ -123,5 +123,22 @@ describe("Wire microtask RPC coalescing", () => {
     await expect(pending).rejects.toThrow();
     await Promise.resolve();
     expect(link.writes).toHaveLength(0);
+  });
+
+  test("interactive keystrokes, Korean IME, Vim escapes, and Ctrl-C send synchronously at 0 ms without microtask delay", async () => {
+    const { core, link, connection } = await openCounting();
+    const attaching = connection.attach({ terminal: "t1", cols: 80, rows: 24 });
+    const req = await core.waitRequest("terminal.attach");
+    core.pushFrame(RPC_CHANNEL, FrameKind.Data, withId(ATTACH_REPLY, Number(req.id)));
+    const stream = await attaching;
+    link.writes.length = 0;
+
+    for (const input of ["x", "한글", "\x1b:wq\r", "\x03"]) {
+      const before = link.writes.length;
+      expect(stream.write(input)).toBe(true);
+      // Synchronous: written to link before returning, 0 microtasks / 0 ms delay.
+      expect(link.writes.length).toBe(before + 1);
+    }
+    connection.close();
   });
 });
