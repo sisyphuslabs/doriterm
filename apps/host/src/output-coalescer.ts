@@ -53,7 +53,7 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
   async push(chunk: Uint8Array): Promise<void> {
     if (this.#closed || chunk.byteLength === 0) return;
     if (this.#inFlight !== undefined) {
-      await this.#inFlight;
+      await this.#waitInFlight();
       if (this.#closed) return;
     }
     if (this.#buffered === 0 && this.#now() - this.#lastSentAt >= this.#windowMs) {
@@ -76,7 +76,7 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
   async flush(): Promise<void> {
     this.#clearTimer();
     if (this.#inFlight !== undefined) {
-      await this.#inFlight;
+      await this.#waitInFlight();
     }
     await this.#drainAll();
   }
@@ -106,7 +106,7 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
     this.#timer = undefined;
     if (this.#closed || this.#buffered === 0) return;
     if (this.#inFlight !== undefined) {
-      await this.#inFlight.catch(() => undefined);
+      await this.#waitInFlight(true);
       if (this.#closed || this.#buffered === 0) return;
     }
     try {
@@ -114,6 +114,13 @@ export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
     } catch (error) {
       this.#onError?.(error);
     }
+  }
+
+  async #waitInFlight(swallow = false): Promise<void> {
+    const pending = this.#inFlight;
+    if (pending === undefined) return;
+    await (swallow ? pending.catch(() => undefined) : pending);
+    return this.#waitInFlight(swallow);
   }
 
   #deliver(bytes: Uint8Array): Promise<void> {

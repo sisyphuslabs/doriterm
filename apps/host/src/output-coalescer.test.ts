@@ -640,4 +640,58 @@ describe("Hard QA Gate 3: E2EE FrameDecoder boundary errors = 0", () => {
     clientSession.close();
     hostSession.close();
   });
+
+  test("serializes push arriving while a multi-chunk timer drain is in flight", async () => {
+    const clock = new VirtualClock();
+    const gates: PromiseWithResolvers<void>[] = [];
+    const emitted: Uint8Array[] = [];
+    let active = 0;
+    let maxActive = 0;
+    const coalescer = new OutputCoalescer(
+      async (bytes) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        emitted.push(bytes.slice());
+        const gate = Promise.withResolvers<void>();
+        gates.push(gate);
+        await gate.promise;
+        active -= 1;
+      },
+      { maxBytes: 4, now: clock.now, schedule: clock.schedule, cancel: clock.cancel },
+    );
+
+    const drainGates = async (): Promise<void> => {
+      await new Promise((resolve) => setImmediate(resolve));
+      const gate = gates.shift();
+      if (gate === undefined) return;
+      gate.resolve();
+      return drainGates();
+    };
+
+    // Leading idle write.
+    const p0 = coalescer.push(Uint8Array.of(1));
+    await drainGates();
+    await p0;
+
+    // Buffer 3 bytes within window so timer will drain it, then trigger timer while holding its delivery.
+    clock.nowMs += 2;
+    await coalescer.push(Uint8Array.of(2, 3, 4));
+    const advancing = clock.advance(COALESCE_WINDOW_MS);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gates).toHaveLength(1);
+
+    // Push a 6-byte chunk while timer drain is in flight; must never overlap handler calls or reorder bytes.
+    const late = coalescer.push(Uint8Array.of(5, 6, 7, 8, 9, 10));
+    await drainGates();
+    await advancing;
+    await late;
+    const tail = clock.advance(COALESCE_WINDOW_MS);
+    await drainGates();
+    await tail;
+    const flushing = coalescer.flush();
+    await drainGates();
+    await flushing;
+    expect(maxActive).toBe(1);
+    expect([...concat(emitted)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
 });

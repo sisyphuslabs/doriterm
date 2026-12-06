@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
-import { frameText } from "./hc-socket.ts";
+import { frameText, hcFrames } from "./hc-socket.ts";
 import { clearLayouts, LAYOUT_DOC } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { machineRow } from "./machine-switch.ts";
@@ -42,9 +42,11 @@ test("a viewer pane with no `on` in another machine's window reads the file on t
   await page.routeWebSocket(/\/v1\/hc/, (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((message) => {
-      const text = frameText(message);
-      if (text.includes('"method":"machine.exec"') && text.includes(path))
-        reads.push(/"on":"([^"]+)"/.exec(text)?.[1] ?? null);
+      for (const frame of typeof message === "string" ? [message] : hcFrames(message)) {
+        const text = frameText(frame);
+        if (text.includes('"method":"machine.exec"') && text.includes(path))
+          reads.push(/"on":"([^"]+)"/.exec(text)?.[1] ?? null);
+      }
       server.send(message);
     });
     server.onMessage((message) => socket.send(message));
@@ -95,22 +97,31 @@ test("a genuine remote miss reads local bytes and names local without rewriting 
   await page.routeWebSocket(/\/v1\/hc/, (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((message) => {
-      const text = frameText(message);
-      if (text.includes('"method":"doc.set"')) writes.push(text);
-      if (text.includes('"method":"machine.exec"') && text.includes(path)) {
-        const on = /"on":"([^"]+)"/.exec(text)?.[1] ?? null;
-        reads.push(on);
-        if (on === MACHINE_NAME) {
-          // The real remote reader gets a missing path; the local reader gets the existing original file.
-          const frame = Buffer.from(message);
-          const payload = Buffer.from(frame.subarray(9).toString("utf8").replaceAll(path, `${path}.missing`));
-          const header = Buffer.from(frame.subarray(0, 9));
-          header.writeUInt32LE(payload.length, 5);
-          server.send(Buffer.concat([header, payload]));
-          return;
-        }
+      if (typeof message === "string") {
+        server.send(message);
+        return;
       }
-      server.send(message);
+      const out: Buffer[] = [];
+      let changed = false;
+      for (const frame of hcFrames(message)) {
+        const text = frameText(frame);
+        if (text.includes('"method":"doc.set"')) writes.push(text);
+        if (text.includes('"method":"machine.exec"') && text.includes(path)) {
+          const on = /"on":"([^"]+)"/.exec(text)?.[1] ?? null;
+          reads.push(on);
+          if (on === MACHINE_NAME && frame.byteLength >= 9) {
+            // The real remote reader gets a missing path; the local reader gets the existing original file.
+            const payload = Buffer.from(frame.subarray(9).toString("utf8").replaceAll(path, `${path}.missing`));
+            const header = Buffer.from(frame.subarray(0, 9));
+            header.writeUInt32LE(payload.length, 5);
+            out.push(Buffer.concat([header, payload]));
+            changed = true;
+            continue;
+          }
+        }
+        out.push(frame);
+      }
+      server.send(changed ? Buffer.concat(out) : message);
     });
     server.onMessage((message) => socket.send(message));
   });
