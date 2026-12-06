@@ -131,7 +131,7 @@ export function AgentRow({
         <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
           {agent.name}
         </span>
-        {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
+        {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
         <time data-numeric className="shrink-0 text-sm text-muted-foreground">
           {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
         </time>
@@ -208,7 +208,7 @@ export function AgentRow({
       >
         {agent.name}
       </span>
-      {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
+      {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
       {agent.detail === undefined ? null : (
         <>
           <span aria-hidden className="-mx-1.5 shrink-0 text-muted-foreground">

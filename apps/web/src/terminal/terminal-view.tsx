@@ -239,7 +239,7 @@ export function TerminalView(props: TerminalViewProps) {
   if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
   if (attachment.restarting) {
     return (
-      <p role="status" className="p-4 text-prose text-muted-foreground">
+      <p role="status" className="p-4 text-prose text-term-fg">
         The program in this terminal is restarting…
       </p>
     );
@@ -314,6 +314,7 @@ export function TerminalView(props: TerminalViewProps) {
         />
         <QuietBusy
           busy={attachment.opening}
+          surface="terminal"
           label="Opening terminal"
           text="Opening…"
           className="absolute inset-0 z-10 bg-term-bg"
