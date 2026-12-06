@@ -1,4 +1,5 @@
 export { fromBase64Url, toBase64Url } from "./base64url.ts";
+export { BATCH_LENGTH_BYTES, BATCH_QUERY, batchBytes, decodeBatch, encodeBatch } from "./batch.ts";
 export { CloseCode, sendableCloseCode } from "./close-codes.ts";
 export { CREDIT_QUERY, encodeCreditText, parseCreditText, SESSION_WINDOW_BYTES } from "./credit.ts";
 export {
