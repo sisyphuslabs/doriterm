@@ -1,6 +1,7 @@
 // The phone tab bar's feel (#3459 P2): a press shows on the tab's face in the next frame without moving its hit box, the
 // selection pill travels on a transform alone and retargets from where it is drawn when pressed again mid-travel, and
 // under Reduce Motion nothing travels.
+import { MOTION } from "@doriface/ui";
 import { type CDPSession, devices, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -31,27 +32,34 @@ const centre = async (page: Page, name: string): Promise<{ x: number; y: number 
 const touch = async (cdp: CDPSession, type: "touchStart" | "touchEnd", at: { x: number; y: number }) =>
   cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [at] });
 
+interface PillSample {
+  readonly at: number;
+  readonly x: number;
+}
+
 /**
  * The pill's centre, as drawn, in the bar named `label` on the screen in view (not one PushStack keeps under or leaving,
- * which it hides from assistive tech); read in the page each frame from now until `frames` frames have passed. A frame
- * where no pill is drawn counts as NaN.
+ * which it hides from assistive tech); read in the page each frame from now until `frames` frames have passed, alongside
+ * the animation frame timestamp. A frame where no pill is drawn counts as NaN.
  */
-async function samplePill(page: Page, frames: number, label = "Sections"): Promise<() => Promise<number[]>> {
+async function samplePill(page: Page, frames: number, label = "Sections"): Promise<() => Promise<PillSample[]>> {
   const handle = await page.evaluateHandle(
     ([count, name]) => {
-      const seen: number[] = [];
-      const done = new Promise<number[]>((resolve) => {
-        const step = (): void => {
+      const seen: { at: number; x: number }[] = [];
+      const done = new Promise<{ at: number; x: number }[]>((resolve) => {
+        const step = (at: number): void => {
           const nav = [...document.querySelectorAll(`nav[aria-label="${name}"]`)].find(
             (each) => each.closest("[aria-hidden=true]") === null,
           );
           const drawn = nav?.querySelector("[data-slot=tab-pill]");
           const box = drawn?.getBoundingClientRect();
-          seen.push(
-            nav === undefined || drawn == null || box === undefined || getComputedStyle(drawn).visibility === "hidden"
-              ? Number.NaN
-              : box.left + box.width / 2 - nav.getBoundingClientRect().left,
-          );
+          seen.push({
+            at,
+            x:
+              nav === undefined || drawn == null || box === undefined || getComputedStyle(drawn).visibility === "hidden"
+                ? Number.NaN
+                : box.left + box.width / 2 - nav.getBoundingClientRect().left,
+          });
           if (seen.length < count) requestAnimationFrame(step);
           else resolve(seen);
         };
@@ -64,14 +72,78 @@ async function samplePill(page: Page, frames: number, label = "Sections"): Promi
   return () => handle.evaluate((watch) => watch.done);
 }
 
-/** The largest one-frame step in `seen`: a jump to or from a target shows as one step of a large part of the way. */
-const largestStep = (seen: readonly number[]): number =>
-  Math.max(0, ...seen.slice(1).map((x, index) => Math.abs(x - (seen[index] ?? x))));
+/** Evaluates a CSS `cubic-bezier(x1, y1, x2, y2)` easing at normalized time `x` in `[0, 1]`. */
+function cubicBezierY(x: number, points: readonly [number, number, number, number]): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const [x1, y1, x2, y2] = points;
+  const bx = (u: number): number => 3 * (1 - u) ** 2 * u * x1 + 3 * (1 - u) * u ** 2 * x2 + u ** 3;
+  const by = (u: number): number => 3 * (1 - u) ** 2 * u * y1 + 3 * (1 - u) * u ** 2 * y2 + u ** 3;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (bx(mid) < x) lo = mid;
+    else hi = mid;
+  }
+  return by((lo + hi) / 2);
+}
+
+const parseCubicBezier = (easing: string): readonly [number, number, number, number] => {
+  const match = /^cubic-bezier\(\s*([\d.+-]+)\s*,\s*([\d.+-]+)\s*,\s*([\d.+-]+)\s*,\s*([\d.+-]+)\s*\)$/.exec(easing);
+  if (match === null) throw new Error(`expected cubic-bezier easing, got ${easing}`);
+  return [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])];
+};
+
+const LAYOUT_CURVE = parseCubicBezier(MOTION.layout.easing);
+
+/**
+ * Largest fraction of a move's span that `MOTION.layout` can cover over `dt` ms. On the 200 ms travel curve
+ * (`cubic-bezier(0.22, 0.61, 0.12, 1)`), a single 16.7 ms frame covers at most 0.291 of the span, while a single
+ * dropped frame (33.3 ms step) mathematically covers 0.545 of the span — calibrating each step against its actual rAF
+ * delta tolerates a dropped frame on a busy runner while keeping a tighter guard against a snap on normal frames.
+ */
+function maxCurveFraction(dt: number, duration = MOTION.layout.duration): number {
+  if (dt <= 0) return 0;
+  if (dt >= duration) return 1;
+  const width = dt / duration;
+  let best = 0;
+  const probes = 200;
+  for (let i = 0; i <= probes; i++) {
+    const t = ((1 - width) * i) / probes;
+    const delta = cubicBezierY(t + width, LAYOUT_CURVE) - cubicBezierY(t, LAYOUT_CURVE);
+    if (delta > best) best = delta;
+  }
+  return best;
+}
+
+/**
+ * Every frame-to-frame step in `samples` stays within what `MOTION.layout` can travel over that pair's elapsed rAF
+ * interval (plus 1 ms clock jitter and 2 px device-pixel rounding). A snap or un-animated jump still exceeds the bound.
+ */
+function expectStepsWithinCurve(samples: readonly PillSample[], maxSpan: number, label: string): void {
+  const shown = samples.map((sample) => Math.round(sample.x)).join(" ");
+  for (const sample of samples) {
+    expect(Number.isFinite(sample.x), `${label}: pill missing in frame (${shown})`).toBe(true);
+  }
+  for (let index = 1; index < samples.length; index++) {
+    const prev = samples[index - 1];
+    const next = samples[index];
+    if (prev === undefined || next === undefined) continue;
+    const dt = Math.max(0, next.at - prev.at);
+    const dx = Math.abs(next.x - prev.x);
+    const limit = maxCurveFraction(dt + 1) * maxSpan + 2;
+    expect(
+      dx,
+      `${label}: ${prev.x.toFixed(1)} -> ${next.x.toFixed(1)} (${dx.toFixed(1)} px in ${dt.toFixed(1)} ms) exceeds MOTION.layout ceiling ${limit.toFixed(1)} px (span ${maxSpan.toFixed(1)} px); frames: ${shown}`,
+    ).toBeLessThanOrEqual(limit);
+  }
+}
 
 /** Within a pixel: the pill sits on whole device pixels, the icon's centre may not. */
 const near = (seen: number, want: number, what = "the pill's centre"): void =>
   expect(Math.abs(seen - want), `${what}: ${seen} against ${want}`).toBeLessThan(1);
-const drawnOnce = async (page: Page): Promise<number> => (await (await samplePill(page, 1))())[0] ?? Number.NaN;
+const drawnOnce = async (page: Page): Promise<number> => (await (await samplePill(page, 1))())[0]?.x ?? Number.NaN;
 
 const iconCentre = (page: Page, name: string): Promise<number> =>
   tabNamed(page, name)
@@ -212,13 +284,37 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         }
         expect(await spaces.boundingBox(), "a press never changes the hit box").toEqual(before);
 
+        // Arm the listener before touchEnd (via evaluateHandle so it is attached before CDP dispatches), so a slow CDP
+        // round-trip or frame stall cannot miss the 120 ms release transition after it finishes.
+        const released = await spaces.evaluateHandle((tab) => {
+          const done = new AbortController();
+          const durations = (): number[] =>
+            tab
+              .getAnimations({ subtree: true })
+              .filter((motion) => motion instanceof CSSTransition)
+              .map((motion) => Number(motion.effect?.getComputedTiming().duration ?? 0));
+          let seen: number[] = [];
+          tab.addEventListener(
+            "transitionrun",
+            () => {
+              if (seen.length === 0) seen = durations();
+            },
+            { signal: done.signal },
+          );
+          const ready = new Promise<number[]>((resolve) => {
+            const read = (): void => {
+              requestAnimationFrame(() => {
+                done.abort();
+                resolve(seen.length > 0 ? seen : durations());
+              });
+            };
+            tab.addEventListener("pointerup", read, { once: true, signal: done.signal });
+            tab.addEventListener("pointercancel", read, { once: true, signal: done.signal });
+          });
+          return { ready };
+        });
         await touch(cdp, "touchEnd", { x: 0, y: 0 });
-        const easing = await spaces.evaluate((tab) =>
-          tab
-            .getAnimations({ subtree: true })
-            .filter((motion) => motion instanceof CSSTransition)
-            .map((motion) => Number(motion.effect?.getComputedTiming().duration ?? 0)),
-        );
+        const easing = await released.evaluate((watch) => watch.ready);
         expect(easing.length, "the release eases back").toBeGreaterThan(0);
         for (const duration of easing) expect(duration).toBe(120);
       } finally {
@@ -277,17 +373,18 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         `the move to Devices starts where the pill was: ${JSON.stringify(pressed)}`,
       ).toBeLessThan(startTolerance(browserName, spaces - start));
       const seen = await read();
+      const xs = seen.map((sample) => sample.x);
       await bar(page).evaluateAll(settled);
       const end = await iconCentre(page, "Devices");
       if (browserName === "chromium") {
         // Chromium draws every frame headless, so the frames themselves show no jump and no step back.
-        const steps = seen.slice(1).map((x, index) => x - (seen[index] ?? x));
-        expect(Math.min(...steps), `never back towards Agents: ${seen.map(Math.round).join(" ")}`).toBeGreaterThan(-1);
-        expect(largestStep(seen), `no jump: ${seen.map(Math.round).join(" ")}`).toBeLessThan(0.35 * (end - start));
+        const steps = xs.slice(1).map((x, index) => x - (xs[index] ?? x));
+        expect(Math.min(...steps), `never back towards Agents: ${xs.map(Math.round).join(" ")}`).toBeGreaterThan(-1);
+        expectStepsWithinCurve(seen, Math.max(spaces - start, end - pressed.from), "no jump");
       }
-      expect(Math.max(...seen), "never past Devices").toBeLessThan(end + 1);
+      expect(Math.max(...xs), "never past Devices").toBeLessThan(end + 1);
       near(await drawnOnce(page), end);
-      for (const later of await (await samplePill(page, 20))()) near(later, end, "a late end does not move it");
+      for (const later of await (await samplePill(page, 20))()) near(later.x, end, "a late end does not move it");
     });
 
     test("a press back to Agents mid-travel turns the pill round where it is instead of snapping", async ({
@@ -307,9 +404,10 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       const turned = await read();
       if (browserName === "chromium") {
         expect(pressed.from, "turned round on its way to Spaces, not at it").toBeLessThan(spaces - 1);
-        const shown = turned.map(Math.round).join(" ");
-        expect(largestStep(turned), `no snap back to Agents: ${shown}`).toBeLessThan(0.35 * (spaces - start));
-        expect(Math.max(...turned), `it turned before Spaces: ${shown}`).toBeLessThan(spaces - 1);
+        const xs = turned.map((sample) => sample.x);
+        const shown = xs.map(Math.round).join(" ");
+        expectStepsWithinCurve(turned, Math.max(spaces - start, pressed.from - start), "no snap back to Agents");
+        expect(Math.max(...xs), `it turned before Spaces: ${shown}`).toBeLessThan(spaces - 1);
       }
       await bar(page).evaluateAll(settled);
       near(await drawnOnce(page), start);
@@ -401,7 +499,7 @@ test.describe("iPhone 14 at 393x852, routes and stacked screens", () => {
     await expect(pill(page), "no tab is current, so no pill").toBeHidden();
     const read = await samplePill(page, 30);
     await tabNamed(page, "Agents").tap();
-    const seen = (await read()).filter((x) => !Number.isNaN(x));
+    const seen = (await read()).map((sample) => sample.x).filter((x) => !Number.isNaN(x));
     await bar(page).evaluateAll(settled);
     const agents = await iconCentre(page, "Agents");
     expect(Math.min(...seen), `not slid in from the bar's edge: ${seen.map(Math.round).join(" ")}`).toBeGreaterThan(
@@ -431,7 +529,7 @@ test.describe("iPhone 14 at 393x852, routes and stacked screens", () => {
       await expect.poll(() => currentInView(page), { timeout: 5_000 }).toBe("Terminals");
       await page.locator("body").evaluateAll(settled);
       const [drawn] = await (await samplePill(page, 1, "This space"))();
-      near(drawn ?? Number.NaN, await spaceIcon(page, "Terminals"));
+      near(drawn?.x ?? Number.NaN, await spaceIcon(page, "Terminals"));
     } finally {
       endAgent("host", agent);
     }
