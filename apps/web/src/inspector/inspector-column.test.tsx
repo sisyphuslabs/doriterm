@@ -22,6 +22,7 @@ describe("the inspector column (#3130)", () => {
       tab: changes,
       readOnly: null,
       toggle: () => undefined,
+      close: () => undefined,
       show: () => undefined,
       context: {
         address: inspectorAddress("local", "spc1"),
@@ -39,5 +40,9 @@ describe("the inspector column (#3130)", () => {
     expect([...html.matchAll(/role="tab"[^>]*>([^<]*)</g)].map((match) => match[1])).toEqual(["Files", "Changes"]);
     expect(html).toContain("changes of ~/website");
     expect(html).not.toContain("files of");
+    expect(html).not.toContain('aria-label="Close inspector"');
+
+    const drawerHtml = renderToStaticMarkup(<InspectorColumn inspector={inspector} drawer onClose={() => undefined} />);
+    expect(drawerHtml).toContain('aria-label="Close inspector"');
   });
 });
