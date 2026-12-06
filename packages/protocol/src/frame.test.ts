@@ -9,6 +9,7 @@ import {
   HEADER_BYTES,
   MAX_PAYLOAD_BYTES,
   readCredit,
+  readPosition,
   readResize,
 } from "./frame.ts";
 
@@ -79,10 +80,21 @@ describe("frame codec", () => {
   });
 
   test("kind bytes match herdr-core wire.rs", () => {
-    expect(Object.values(FrameKind)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(Object.values(FrameKind)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     const bytes = encodeFrame(2, FrameKind.AutomaticInput, text("\x1b[1;1R"));
     expect(bytes[4]).toBe(6);
     expect(nth(new FrameDecoder().push(bytes), 0).kind).toBe(FrameKind.AutomaticInput);
+  });
+
+  test("a POSITION payload reads as its epoch and offset, and one past 2^53 is refused", () => {
+    const payload = new Uint8Array(16);
+    const view = new DataView(payload.buffer);
+    view.setBigUint64(0, 7n, true);
+    view.setBigUint64(8, 123_456_789n, true);
+    expect(readPosition(payload)).toEqual({ epoch: 7, offset: 123_456_789 });
+    view.setBigUint64(8, 2n ** 53n, true);
+    expect(() => readPosition(payload)).toThrow(FrameError);
+    expect(() => readPosition(new Uint8Array(15))).toThrow(FrameError);
   });
 
   test("whole frames inside one chunk are zero-copy views", () => {
