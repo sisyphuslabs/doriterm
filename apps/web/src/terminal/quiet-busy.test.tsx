@@ -42,6 +42,7 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
     expect(findAll(env.container, (el) => el.getAttribute("role") === "status")).toHaveLength(1);
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(1);
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-matrix")).toHaveLength(1);
+    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "spinner")).toHaveLength(0);
     expect(env.doc.pendingRafs.size).toBe(1);
     expect(env.doc.canvasDraws).toBeGreaterThanOrEqual(1);
 
@@ -96,6 +97,7 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
     await env.advanceTime(SPINNER_DELAY_MS);
 
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(1);
+    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "spinner")).toHaveLength(0);
     expect(findAll(env.container, (el) => el.tagName === "CANVAS")).toHaveLength(0);
     expect(env.doc.rafRequests).toBe(0);
   });
@@ -106,7 +108,18 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
     await env.advanceTime(SPINNER_DELAY_MS);
 
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(1);
+    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "spinner")).toHaveLength(0);
     expect(findAll(env.container, (el) => el.tagName === "CANVAS")).toHaveLength(0);
     expect(env.doc.rafRequests).toBe(0);
+  });
+
+  test("surface='chrome' keeps its spinner and renders no matrix canvas", async () => {
+    const env = createEnv();
+    await env.render(<QuietBusy surface="chrome" busy label="Loading workspace" text="Loading workspace…" />);
+    await env.advanceTime(SPINNER_DELAY_MS);
+
+    expect(findAll(env.container, (el) => el.getAttribute("role") === "status")).toHaveLength(1);
+    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "spinner")).toHaveLength(1);
+    expect(findAll(env.container, (el) => el.tagName === "CANVAS")).toHaveLength(0);
   });
 });

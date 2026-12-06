@@ -210,7 +210,8 @@ for (const combo of [
       await expect(opening).toBeAttached({ timeout: 20_000 });
       const label = opening.getByText("Opening…");
       await expect(label).toBeVisible({ timeout: 5_000 });
-      await expect(opening.locator('[data-slot="spinner"]')).toBeVisible();
+      await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toBeVisible();
+      await expect(opening.locator('[data-slot="spinner"]')).toHaveCount(0);
       await atRest(page);
 
       await maybeShot(page, `2-terminal-opening-390-${combo.id}`);

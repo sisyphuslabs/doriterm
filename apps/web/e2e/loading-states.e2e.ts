@@ -67,7 +67,9 @@ test.describe("loading feedback waits a second before it shows (#1498, #2768)", 
     for (const address of started.splice(0)) endAgent("host", address);
   });
 
-  test("a terminal that is still opening shows nothing for a second, then says so with a spinner", async ({ page }) => {
+  test("a terminal that is still opening shows nothing for a second, then shows its Opening pill without a spinner", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const socket = await routeHcSocket(page);
     await page.goto("/");
@@ -89,10 +91,11 @@ test.describe("loading feedback waits a second before it shows (#1498, #2768)", 
     await expect(text).toHaveCount(0);
     await page.clock.runFor(500);
     await expect(text).toHaveCount(0);
-    await expect(opening.locator('[data-slot="spinner"]')).toHaveCount(0);
+    await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toHaveCount(0);
     await page.clock.runFor(500);
     await expect(text).toBeVisible();
-    await expect(opening.locator('[data-slot="spinner"]')).toBeVisible();
+    await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toBeVisible();
+    await expect(opening.locator('[data-slot="spinner"]')).toHaveCount(0);
 
     // Once shown it stays half a second, even when the attach is answered right after (review of #2775): no 50 ms blink.
     await page.clock.runFor(50);

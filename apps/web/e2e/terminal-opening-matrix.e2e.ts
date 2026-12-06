@@ -91,6 +91,8 @@ for (const combo of [
     const { address, opening, release } = await openHeldAgent(page, `matrix-${combo.id}`);
     try {
       await atRest(page);
+      await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toBeVisible();
+      await expect(opening.locator('[data-slot="spinner"]')).toHaveCount(0);
       const canvas = opening.locator('[data-slot="terminal-opening-matrix"]');
       await expect(canvas).toBeVisible();
       await expect(canvas).toHaveAttribute("data-motion-state", "running");
@@ -151,6 +153,7 @@ for (const mode of [
     try {
       await atRest(page);
       await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toBeVisible();
+      await expect(opening.locator('[data-slot="spinner"]')).toHaveCount(0);
       await expect(opening.locator('[data-slot="terminal-opening-matrix"]')).toHaveCount(0);
 
       const before = await page.evaluate(() => (Reflect.get(window, "__openingRafCount") as { frames: number }).frames);
