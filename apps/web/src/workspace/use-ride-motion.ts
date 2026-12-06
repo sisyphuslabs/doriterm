@@ -1,5 +1,6 @@
 import { MOTION, reducedMotion } from "@doriface/ui";
 import { type RefObject, useLayoutEffect, useRef } from "react";
+import { motionsOf } from "./motion-target.ts";
 
 /** How far a running motion has the element translated down, in CSS px (0 at rest). */
 const shiftOf = (element: HTMLElement): number => new DOMMatrixReadOnly(getComputedStyle(element).transform).m42;
@@ -37,7 +38,8 @@ export function useRideMotion(ref: RefObject<HTMLElement | null>, place: string)
     if (before === null || reducedMotion()) return;
     const from = before + shift - bottom;
     if (Math.abs(from) < 0.5) return;
-    for (const motion of element.getAnimations()) motion.cancel();
-    element.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], MOTION.ride);
+    const moves = motionsOf(element);
+    moves.retarget();
+    moves.play(element.animate([{ transform: `translateY(${from}px)` }, { transform: "none" }], MOTION.ride));
   }, [ref, place]);
 }

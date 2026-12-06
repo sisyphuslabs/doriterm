@@ -1,6 +1,6 @@
 --- a/src/wasm_api.zig
 +++ b/src/wasm_api.zig
-@@ -712,7 +712,52 @@
+@@ -715,7 +715,52 @@
      return base | (@as(u32, @intFromEnum(state.terminal.screens.active_key)) << 31);
  }
  
@@ -54,7 +54,7 @@
      const capacity = @min(@as(usize, max_records), GRAPHICS_MAX_RECORDS);
      var count: usize = 0;
      var it = activeStorage(state).placements.iterator();
-@@ -747,7 +792,7 @@
+@@ -750,7 +795,7 @@
          writeU32(buf, offset + 56, placement_tag);
          count += 1;
      }
@@ -63,7 +63,7 @@
  }
  
  // -- Lifecycle --------------------------------------------------
-@@ -1164,7 +1209,8 @@
+@@ -1188,7 +1233,8 @@
          else => unreachable,
      } else if (has_bg_style) resolveRgb(style.bg_color, palette) else color.RGB{};
  
@@ -73,7 +73,7 @@
      out[4] = fg.r;
      out[5] = fg.g;
      out[6] = fg.b;
-@@ -1174,7 +1220,7 @@
+@@ -1198,7 +1244,7 @@
      out[10] = packFlags(style);
      out[11] = cellWidth(raw.*);
      out[12] = (if (has_fg) @as(u8, 1) else 0) | (if (has_bg) @as(u8, 2) else 0);
@@ -82,7 +82,7 @@
          (if (raw.hyperlink) @as(u8, 2) else 0) |
          (if (raw.wide == .spacer_head) @as(u8, 4) else 0);
      out[14] = 0;
-@@ -1477,8 +1523,10 @@
+@@ -1501,8 +1547,10 @@
      return @intCast(activeStorage(stateFromPtr(ptr)).images.count());
  }
  
@@ -95,7 +95,7 @@
  }
  
  export fn graphics_bytes_used(ptr: usize) u32 {
-@@ -1502,9 +1550,9 @@
+@@ -1526,9 +1574,9 @@
      return graphicsImages(stateFromPtr(ptr), @ptrFromInt(buf_ptr), max_records);
  }
  

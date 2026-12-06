@@ -9,6 +9,7 @@
   "references": [
     { "path": "../../packages/crypto" },
     { "path": "../host" },
+    { "path": "../../packages/sentry" },
     { "path": "../../packages/telemetry" },
     { "path": "../../packages/vault" }
   ]

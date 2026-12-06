@@ -38,6 +38,11 @@ export interface Tap {
   block(hostIds: readonly string[]): void;
   /** Ends `cut` and `block`. */
   heal(): void;
+  /**
+   * Every connection open now goes silent both ways and never closes, while new ones pass: the path of a machine that
+   * slept and woke behind a NAT mapping that expired, where neither side's bytes, FIN or RST reach the other.
+   */
+  stall(): void;
   stop(): void;
 }
 
@@ -51,6 +56,7 @@ interface Conn {
   status: string;
   queue: Uint8Array[];
   closes: CloseFrameReader;
+  stalled: boolean;
 }
 
 export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap {
@@ -87,6 +93,7 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
           status: "",
           queue: [],
           closes: new CloseFrameReader(),
+          stalled: false,
         };
         socket.data = conn;
         conns.add(socket);
@@ -96,6 +103,7 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
           port: typeof upstreamPort === "number" ? upstreamPort : upstreamPort(),
           socket: {
             data(_up, bytes) {
+              if (conn.stalled) return;
               forwarded += bytes.length;
               if (!conn.status.includes(CRLF)) conn.status += Buffer.from(bytes).toString("latin1");
               const seen = conn.closes.codes.length;
@@ -103,8 +111,8 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
               closeCodes.push(...conn.closes.codes.slice(seen));
               socket.write(bytes);
             },
-            close: () => void socket.end(),
-            error: () => void socket.end(),
+            close: () => (conn.stalled ? undefined : void socket.end()),
+            error: () => (conn.stalled ? undefined : void socket.end()),
           },
         }).then(
           (up) => {
@@ -118,6 +126,7 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
       },
       data(socket, bytes) {
         const conn = socket.data;
+        if (conn.stalled) return;
         if (conn.headDone) return forward(conn, bytes);
         // The IP header goes in right after the request line, before the first header.
         conn.head += Buffer.from(bytes).toString("latin1");
@@ -136,7 +145,7 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
       close(socket) {
         conns.delete(socket);
         const conn = socket.data;
-        conn.up?.end();
+        if (!conn.stalled) conn.up?.end();
         if (conn.uplink && conn.status.startsWith(UPGRADED)) uplinkEnds.push(conn.closes.codes.at(-1) ?? null);
         changed();
       },
@@ -171,6 +180,9 @@ export function makeTap(upstreamPort: number | (() => number), ip?: string): Tap
     heal() {
       cut = false;
       blocked = new Set();
+    },
+    stall() {
+      for (const socket of conns) socket.data.stalled = true;
     },
     stop() {
       cut = true;
