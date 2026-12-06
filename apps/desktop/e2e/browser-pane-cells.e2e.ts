@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scratchHcSession } from "./hc-session.ts";
+import { atRest } from "./at-rest.ts";
 import { clickInside, INSIDE, pressInside, shownPaths, viewBounds } from "./browser-views-drive.ts";
 import { launchOptions } from "./launch.ts";
 
@@ -45,6 +46,7 @@ async function dragHeader(
   onto: string,
   at: { readonly x: number; readonly y: number },
 ): Promise<void> {
+  await atRest(window);
   const header = await frameOf(window, from).locator("header h2").boundingBox();
   const target = await boxOf(window, onto);
   if (header === null) throw new Error(`${from} has no header`);
@@ -55,6 +57,7 @@ async function dragHeader(
   await expect.poll(() => shownPaths(app)).toEqual([]);
   await window.mouse.up();
   await expect(window.locator("[data-pane-drop]")).toHaveCount(0);
+  await atRest(window);
 }
 
 /** Splits page A by its header button, checks its view follows the smaller box, and closes the new pane by its x. */
@@ -62,6 +65,7 @@ async function splitAndClose(app: ElectronApplication, window: Page, side: strin
   const panes = await window.locator("[data-pane-kind]").count();
   await frameOf(window, "Page A").getByRole("button", { name: side }).click();
   await expect(window.locator("[data-pane-kind]")).toHaveCount(panes + 1, { timeout: 30_000 });
+  await atRest(window);
   // The page's view follows its pane's smaller box.
   const body = await frameOf(window, "Page A").locator('[data-slot="browser-view"]').boundingBox();
   await expect.poll(async () => (await viewBounds(app, "/a"))?.width).toBe(Math.round(body?.width ?? -1));
@@ -69,6 +73,7 @@ async function splitAndClose(app: ElectronApplication, window: Page, side: strin
   const fresh = window.locator('[data-focused="true"]');
   await fresh.getByRole("button", { name: "Close pane" }).click();
   await expect(window.locator("[data-pane-kind]")).toHaveCount(panes, { timeout: 30_000 });
+  await atRest(window);
 }
 
 const focused = (window: Page, title: string) => expect(frameOf(window, title)).toHaveAttribute("data-focused", "true");
@@ -152,10 +157,12 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
       await test.step("maximize, then every pane again", async () => {
         await frameOf(window, "Page A").getByRole("button", { name: "Zoom pane" }).click();
         await expect.poll(() => shownPaths(app)).toEqual(["/a"]);
+        await atRest(window);
         const zoomed = await frameOf(window, "Page A").locator('[data-slot="browser-view"]').boundingBox();
         await expect.poll(async () => (await viewBounds(app, "/a"))?.width).toBe(Math.round(zoomed?.width ?? -1));
         await window.getByRole("button", { name: "Show every pane" }).click();
         await expect.poll(() => shownPaths(app)).toEqual(["/a", "/b"]);
+        await atRest(window);
       });
 
       await test.step("restore after a reload", async () => {
@@ -213,6 +220,7 @@ test("a browser pane does what every pane does in the desktop app (#3330, #3331)
       });
 
       await test.step("move out to a tab of its own by its header", async () => {
+        await atRest(window);
         const tabs = window.getByRole("tablist", { name: "Tabs" }).getByRole("tab");
         const count = await tabs.count();
         const header = await frameOf(window, "Page A").locator("header h2").boundingBox();
