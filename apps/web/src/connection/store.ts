@@ -8,10 +8,11 @@ import {
   LoopbackTokenError,
   type ConnectionPath,
   type OpenConnection,
+  type OpenOptions,
 } from "./connect.ts";
 import type { DirectReason } from "./direct-attempt.ts";
 import { helloName } from "./hello-name.ts";
-import { isFinal } from "./host-failure.ts";
+import { isFinal, isHostOffline } from "./host-failure.ts";
 import { MeshConnections, type MemberEntry } from "./mesh-connections.ts";
 import { type ResumeWiring, wireResume } from "./resume-wiring.ts";
 import {
@@ -24,6 +25,12 @@ import {
   saveSettings,
   staysOnThisComputer,
 } from "./settings.ts";
+import {
+  pageHidden,
+  type ReconnectSight,
+  type ReconnectWakeTrigger,
+  watchReconnectVisibility,
+} from "./visibility-watch.ts";
 import { resumeOnWake, unprovenLinks } from "./wake.ts";
 import { WakeProbe, type WakeProbing } from "./wake-probe.ts";
 
@@ -80,6 +87,13 @@ export type ConnectionState =
 const BACKOFF_MS = [250, 250, 250, 500, 1_000, 2_000, 5_000, 10_000] as const;
 
 /**
+ * Progressive backoff for unselected mesh members answering 4404 HostOffline: 30 s -> 60 s -> 120 s instead of pounding
+ * the relay every 10 s while nobody is viewing that machine. Selecting the machine or hearing an online peer's presence
+ * wakes it immediately (0 ms) via `retryNow()`.
+ */
+export const BACKGROUND_OFFLINE_BACKOFF_MS = [30_000, 60_000, 120_000] as const;
+
+/**
  * How long a live connection has to stay up before its next drop starts the ladder over. A link that opens and drops must
  * keep backing off, or a flapping host reconnects on the shortest delay forever (#634); the comparable clients reset at a
  * floor of this order — 10 s in one, 60 s in herdr (`#653`).
@@ -113,6 +127,17 @@ export class ConnectionStore {
   #current = 0;
   /** A wake already asked for this tick: several page events must cost one attempt, not three. */
   #wakeQueued = false;
+  /** A paused retry already woke on this tick, so a same-tick `resumeOnWake` does not abort it. */
+  #wokeThisTick = false;
+  /** Whether this store is the workspace's selected machine (true by default for standalone stores). */
+  #selected = true;
+  /** Last failure was 4404 HostOffline: keep subsequent retries on a single socket (`bestOf: 1`). */
+  #lastHostOffline = false;
+  /** Consecutive 4404 HostOffline failures while unselected, driving `BACKGROUND_OFFLINE_BACKOFF_MS`. */
+  #offlineStreak = 0;
+  /** Offline retry timer is paused because the page is hidden; wakes immediately (0 ms) on return. */
+  #paused = false;
+  #unwatchVisibility: (() => void) | null = null;
   /**
    * Why the store closed its connection itself. {@link stop} clears it, and is its one guard: every path that opens
    * another connection runs it first, so no other connection's drop can take this reason (#2044).
@@ -127,6 +152,7 @@ export class ConnectionStore {
   #resume: ResumeWiring | null = null;
   readonly #links: typeof unprovenLinks;
   readonly #now: () => number;
+  readonly #sight: ReconnectSight | undefined;
 
   /**
    * `save` is how this store records a change to its settings. A store that owns the saved settings writes them itself; one that
@@ -140,6 +166,7 @@ export class ConnectionStore {
     save: Saver = saveSettings,
     probing: WakeProbing = {},
     now: () => number = () => performance.now(),
+    sight?: ReconnectSight,
   ) {
     this.#settings = lockRelay(settings);
     this.#connect = open;
@@ -147,6 +174,7 @@ export class ConnectionStore {
     this.#wake = new WakeProbe(probing);
     this.#links = probing.links ?? unprovenLinks;
     this.#now = now;
+    this.#sight = sight;
   }
 
   get settings(): ConnectionSettings {
@@ -209,15 +237,22 @@ export class ConnectionStore {
     void this.#attempt(0);
   }
 
+  /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
+  setSelected(selected: boolean): void {
+    this.#selected = selected;
+    if (selected) this.#offlineStreak = 0;
+  }
+
   stop(): void {
     this.#wake.stop();
     this.#resume?.stop();
     this.#resume = null;
     this.#closedFor = null;
-    clearTimeout(this.#timer);
+    this.#clearWait();
     clearTimeout(this.#stableTimer);
     this.#stable = false;
-    this.#pending = null;
+    this.#lastHostOffline = false;
+    this.#offlineStreak = 0;
     this.#abort?.abort();
     this.#abort = null;
     this.#stale = null;
@@ -231,11 +266,16 @@ export class ConnectionStore {
     this.#abort = abort;
     const relayFirst = this.#relayFirst;
     this.#relayFirst = false;
+    const options: OpenOptions = {
+      ...(relayFirst ? { skipDirect: true } : {}),
+      // Initial fresh connect keeps best-of-3 for lowest latency; retries and post-4404 probes open 1 socket.
+      ...(attempt > 0 || this.#lastHostOffline ? { bestOf: 1 } : {}),
+    };
     this.#redialing(attempt);
     const started = this.#now();
     try {
       const opened: OpenConnection = await this.#budget.bounded(
-        this.#connect(this.#settings, abort.signal, undefined, relayFirst ? { skipDirect: true } : {}),
+        this.#connect(this.#settings, abort.signal, undefined, options),
         abort,
       );
       if (abort.signal.aborted) return opened.connection.close();
@@ -283,6 +323,7 @@ export class ConnectionStore {
           this.#set({ ...state, resumeFailure: error });
       },
       links: this.#links,
+      sight: this.#sight,
     });
     connection.onClose((error) => {
       if (this.#abort !== abort) return;
@@ -296,6 +337,8 @@ export class ConnectionStore {
       this.#retry(reason, this.#stable ? 0 : attempt + 1);
     });
     this.#stale = null;
+    this.#lastHostOffline = false;
+    this.#offlineStreak = 0;
     this.#budget.reset();
     this.#armStable();
     this.#set({
@@ -354,9 +397,17 @@ export class ConnectionStore {
     return typeof navigator !== "undefined" && navigator.onLine === false && !staysOnThisComputer(this.#settings);
   }
 
+  #delayFor(attempt: number, hostOffline: boolean): number {
+    if (!this.#selected && hostOffline) {
+      const index = Math.min(Math.max(0, this.#offlineStreak - 1), BACKGROUND_OFFLINE_BACKOFF_MS.length - 1);
+      return BACKGROUND_OFFLINE_BACKOFF_MS[index] ?? 120_000;
+    }
+    return BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 10_000;
+  }
+
   /** No network to try on: keep the waiting state and its countdown, and dial nothing (#636). */
   #hold(attempt: number): void {
-    const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 10_000;
+    const delay = this.#delayFor(attempt, false);
     this.#set({
       phase: "failed",
       error: new Error("No network. Reconnects when the network is back."),
@@ -364,18 +415,66 @@ export class ConnectionStore {
       retryAt: Date.now() + delay,
       stale: this.#stale,
     });
-    this.#wait(attempt);
+    this.#wait(attempt, delay);
   }
 
-  /** Arms `attempt` for its own delay without dialing anything. */
-  #wait(attempt: number): void {
-    const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 10_000;
-    clearTimeout(this.#timer);
+  /** Arms `attempt` for `delay`, pausing while the page is hidden and resuming immediately (0 ms) on return. */
+  #wait(attempt: number, delay: number): void {
+    this.#clearWait();
     this.#pending = attempt;
+    this.#unwatchVisibility = watchReconnectVisibility(
+      {
+        onHidden: () => this.#pauseWait(),
+        onResume: (trigger) => this.#onVisibilityResume(trigger),
+      },
+      this.#sight,
+    );
+    if (pageHidden(this.#sight)) {
+      this.#paused = true;
+      return;
+    }
+    this.#paused = false;
     this.#timer = setTimeout(() => {
-      this.#pending = null;
+      this.#clearWait();
       void this.#again(attempt);
     }, delay);
+  }
+
+  #pauseWait(): void {
+    if (this.#pending === null) return;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#paused = true;
+  }
+
+  #onVisibilityResume(trigger: ReconnectWakeTrigger): void {
+    if (this.#pending === null || this.#state.phase !== "failed") return;
+    if (!this.#paused && trigger !== "online") return;
+    this.#wakePending();
+  }
+
+  #wakePending(): void {
+    const attempt = this.#pending;
+    if (attempt === null || this.#state.phase !== "failed") return;
+    this.#clearWait();
+    this.#markWokeThisTick();
+    void this.#again(attempt);
+  }
+
+  #clearWait(): void {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#unwatchVisibility?.();
+    this.#unwatchVisibility = null;
+    this.#paused = false;
+    this.#pending = null;
+  }
+
+  #markWokeThisTick(): void {
+    this.#wokeThisTick = true;
+    queueMicrotask(() => {
+      this.#wokeThisTick = false;
+    });
   }
 
   /**
@@ -408,7 +507,10 @@ export class ConnectionStore {
     // user is reading, and never in loopback mode, where the address is this computer's own gateway rather than a member
     // (review of #994).
     if (this.#settings.mode !== "loopback") this.#rotateMember();
-    const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 10_000;
+    const hostOffline = isHostOffline(error);
+    if (hostOffline) this.#lastHostOffline = true;
+    this.#offlineStreak = hostOffline && !this.#selected ? this.#offlineStreak + 1 : 0;
+    const delay = this.#delayFor(attempt, hostOffline);
     this.#set({
       phase: "failed",
       error: settling ? new Error("Settling: waiting for this machine to learn this browser's membership.") : error,
@@ -417,7 +519,7 @@ export class ConnectionStore {
       retryAt: Date.now() + delay,
       stale: this.#stale,
     });
-    this.#wait(attempt);
+    this.#wait(attempt, delay);
   }
 
   /**
@@ -475,11 +577,7 @@ export class ConnectionStore {
     // A session being carried on dials again now; one that is not is checked.
     if (this.#state.phase === "open" && this.#resume?.resumer.active === true) return this.#resume.resumer.now();
     if (this.#state.phase === "open") return this.#probe(this.#state.connection);
-    const attempt = this.#pending;
-    if (attempt === null || this.#state.phase !== "failed") return;
-    clearTimeout(this.#timer);
-    this.#pending = null;
-    void this.#again(attempt);
+    this.#wakePending();
   }
 
   /**
@@ -487,7 +585,7 @@ export class ConnectionStore {
    * slept may be half-open, and waiting for it would cost the whole attempt's deadline. One wake per tick is enough.
    */
   #restart(): void {
-    if (this.#abort === null || this.#wakeQueued) return;
+    if (this.#abort === null || this.#wakeQueued || this.#wokeThisTick) return;
     this.#wakeQueued = true;
     queueMicrotask(() => {
       this.#wakeQueued = false;

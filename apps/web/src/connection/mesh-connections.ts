@@ -5,6 +5,7 @@ import type { LocalHostStarter } from "./store.ts";
 import type { ConnectionSettings, MemberTarget, Saver } from "./settings.ts";
 import { lockRelay, normalizeSettings, saveSettings } from "./settings.ts";
 import { sameTarget, scopedSettings, shownSettings } from "./member-scope.ts";
+import { pageHidden, type ReconnectSight } from "./visibility-watch.ts";
 
 /**
  * What the mesh needs from one member's connection. `ConnectionStore` satisfies it structurally; declaring it here keeps this
@@ -23,6 +24,8 @@ export interface MemberConnection {
   restoring(): void;
   restartsLocalHost(starter: LocalHostStarter): void;
   hostStartFailed(failure: HostStartFailure): void;
+  /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
+  setSelected?(selected: boolean): void;
 }
 
 export type StoreFactory = (settings: ConnectionSettings, save: Saver) => MemberConnection;
@@ -55,6 +58,7 @@ export class MeshConnections {
   #selection: string | undefined;
   #visibleSettings: ConnectionSettings | undefined;
   readonly #make: StoreFactory;
+  readonly #sight: ReconnectSight | undefined;
   readonly #stores = new Map<string, MemberConnection>();
   readonly #targets = new Map<string, MemberTarget>();
   readonly #lastSeen = new Map<string, number>();
@@ -82,9 +86,10 @@ export class MeshConnections {
    */
   #snapshot: readonly MemberEntry[] = [];
 
-  constructor(settings: ConnectionSettings, make: StoreFactory) {
+  constructor(settings: ConnectionSettings, make: StoreFactory, sight?: ReconnectSight) {
     this.#settings = normalizeSettings(settings);
     this.#make = make;
+    this.#sight = sight;
     this.#sync();
     this.#refresh();
   }
@@ -121,6 +126,7 @@ export class MeshConnections {
     this.#view = members.map((member) => ({ ...member, directUrl: "" }));
     this.#sync();
     if (this.#selection !== undefined && !this.#targets.has(this.#selection)) this.#selection = undefined;
+    this.#syncSelection();
     if (this.#running) this.#startAll();
     this.#notify();
   }
@@ -184,6 +190,8 @@ export class MeshConnections {
     if (target === undefined) return;
     if (!this.#settings.members.some((member) => member.hostId === hostId)) {
       this.#selection = hostId;
+      this.#syncSelection();
+      this.#wakeIfOffline(hostId);
       this.#notify();
       return;
     }
@@ -196,6 +204,8 @@ export class MeshConnections {
       directUrl: target.directUrl,
     };
     saveSettings(this.#settings);
+    this.#syncSelection();
+    this.#wakeIfOffline(hostId);
     this.#notify();
   }
 
@@ -256,8 +266,29 @@ export class MeshConnections {
     this.#stores.get(hostId)?.retryNow();
   }
 
+  /**
+   * Another online peer signaled that `hostId` is back (presence / connected line in its mesh status): wake a failed or
+   * resuming member immediately (0 ms) instead of waiting out its background offline backoff. Ignored while hidden.
+   */
+  signalPresence(hostId: string): void {
+    if (pageHidden(this.#sight)) return;
+    this.#wakeIfOffline(hostId);
+  }
+
   retryNow(): void {
     for (const store of this.#stores.values()) store.retryNow();
+  }
+
+  #wakeIfOffline(hostId: string): void {
+    const store = this.#stores.get(hostId);
+    if (store === undefined) return;
+    const { state } = store;
+    if (state.phase === "failed" || (state.phase === "open" && state.resuming === true)) store.retryNow();
+  }
+
+  #syncSelection(): void {
+    const active = this.selected;
+    for (const store of this.#stores.values()) store.setSelected?.(store === active);
   }
 
   /** The members this app dials: the roster, plus the selected host when the two disagree so it is never left unreachable. */
@@ -309,6 +340,7 @@ export class MeshConnections {
       this.#stores.set(member.hostId, store);
       if (proved !== undefined) adoption = () => store.adopt(proved);
     }
+    this.#syncSelection();
     if (adoption === undefined) return opened?.connection.close();
     this.#started.add(this.#settings.hostId);
     adoption();
@@ -329,6 +361,8 @@ export class MeshConnections {
     // A member's store holds a slice of a roster this object owns, so it must not write: saving its slice would replace the
     // roster with one member.
     const store = this.#make(scoped, () => undefined);
+    const chosenId = this.#selection ?? this.#settings.hostId;
+    store.setSelected?.(chosenId === "" ? this.#stores.size === 0 : member.hostId === chosenId);
     if (this.#localHost !== null) store.restartsLocalHost(this.#localHost);
     if (!adopting && this.#running) {
       this.#started.add(member.hostId);

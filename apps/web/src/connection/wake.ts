@@ -81,8 +81,11 @@ export function pageWakeSources(): WakeSources {
  */
 export function resumeOnWake(store: { retryNow(): void }, sources: WakeSources = pageWakeSources()): void {
   const wake = (): void => store.retryNow();
-  sources.on("online", wake);
-  sources.on("pageshow", wake);
+  const wakeIfVisible = (): void => {
+    if (sources.visibility?.state() !== "hidden") wake();
+  };
+  sources.on("online", wakeIfVisible);
+  sources.on("pageshow", wakeIfVisible);
   sources.visibility?.listen(() => {
     if (sources.visibility?.state() === "visible") wake();
   });
