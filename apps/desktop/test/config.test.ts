@@ -14,7 +14,7 @@ import {
   WINDOW_BACKGROUND,
   windowOptions,
 } from "../src/config/window.ts";
-import { VERSION_ARG } from "../src/shared/bridge.ts";
+import { RELAY_TRAFFIC_ARG, VERSION_ARG } from "../src/shared/bridge.ts";
 
 const directives = (csp: string): ReadonlyMap<string, readonly string[]> =>
   new Map(
@@ -42,6 +42,10 @@ describe("main process window config", () => {
       spellcheck: false,
       additionalArguments: [`${VERSION_ARG}1.2.3`],
     });
+    expect(secureWebPreferences("/app/preload.cjs", "1.2.3", false, "test").additionalArguments).toEqual([
+      `${VERSION_ARG}1.2.3`,
+      `${RELAY_TRAFFIC_ARG}test`,
+    ]);
   });
 
   test("the window title is the product name", () => {

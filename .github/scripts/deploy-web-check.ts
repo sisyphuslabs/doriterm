@@ -105,20 +105,22 @@ async function devHead(io: Io, target: CiTarget): Promise<string | undefined> {
 }
 
 /**
- * A passed candidate that is no longer dev's head steps aside while the head's own Check is pending or passed:
+ * A passed candidate that is no longer dev's head steps aside only when the head's own Check has already passed:
  * production's group keeps one waiting job and the last to arrive wins, so an older commit's run arriving late would
- * replace the newest one's, and the head's own run deploys this commit with it. When the head's Check failed, or dev's
- * head or its Check cannot be read, the candidate goes ahead, so the newest commit whose Check passed still deploys.
+ * replace the newest one's, and the head's own run deploys this commit with it. It never waits on a head whose Check
+ * is pending (#3533): under a busy dev each green commit deferred to the next and production starved for 90 minutes.
+ * A pending, failed or cancelled head Check, or a dev head or Check that cannot be read, lets the candidate go ahead;
+ * the forward-only gate under the production lock still lets a newer green head replace it.
  */
 export async function headVerdict(io: Io, target: CiTarget, passed: Verdict): Promise<Verdict> {
   if (passed.kind !== "pass") return passed;
   const head = await devHead(io, target);
   if (head === undefined || head === target.sha) return passed;
   const headCheck = await readCi(io, { ...target, runId: "", sha: head }).then(checkVerdict, () => undefined);
-  if (headCheck === undefined || headCheck.kind === "fail") return passed;
+  if (headCheck?.kind !== "pass") return passed;
   return {
     kind: "fail",
-    reason: `CI's Check passed, but dev's head is now ${head} and its Check is ${headCheck.kind === "pass" ? "passed" : "pending"}; its own run deploys this commit with it`,
+    reason: `CI's Check passed, but dev's head is now ${head} and its Check passed too; its own run deploys this commit with it`,
   };
 }
 

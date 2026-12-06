@@ -28,6 +28,8 @@ import {
   PING_INTERVAL_MS,
   PONG,
   relayOriginOf,
+  TRAFFIC_QUERY,
+  type TrafficClass,
 } from "./wire/index.ts";
 
 export type UplinkState =
@@ -74,6 +76,8 @@ export interface UplinkOptions {
   readonly credit?: boolean;
   /** The host's relay passes (contract v1.6): with them the uplink asks for passes and presents proofs. */
   readonly proofs?: RelayProofs | undefined;
+  /** Optional traffic bucket (`?traffic=test` or `?traffic=internal`); omitted for normal end-user uplinks. */
+  readonly traffic?: TrafficClass | undefined;
 }
 
 /**
@@ -122,7 +126,10 @@ export class Uplink {
   private constructor(hostId: string, options: UplinkOptions) {
     this.hostId = hostId;
     this.#options = options;
-    const query = options.credit === false ? "" : `?${CREDIT_QUERY.join("=")}`;
+    const params = new URLSearchParams();
+    if (options.credit !== false) params.set(...CREDIT_QUERY);
+    if (options.traffic !== undefined) params.set(TRAFFIC_QUERY, options.traffic);
+    const query = params.size === 0 ? "" : `?${params.toString()}`;
     this.#url = relaySocketUrl(options.relayUrl, `/v1/host/${hostId}${query}`);
     this.#relayOrigin = relayOriginOf(this.#url);
     this.stopped = this.#stop.promise;

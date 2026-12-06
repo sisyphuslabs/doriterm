@@ -1,0 +1,135 @@
+import {
+  type ClientForgetResult,
+  type FlushResult,
+  type ForgetOptions,
+  type HttpFetch,
+  isCiOrTestEnv,
+  type TelemetryAttributes,
+  type TelemetryClient,
+  type TelemetryEnv,
+  type TelemetryPreferences,
+  type TelemetryStatus,
+  type TrackResult,
+} from "@doriface/telemetry";
+import {
+  createNodeTelemetryClient,
+  type DiskTelemetryQueue,
+  type FileInstallIdStore,
+  type FilePreferencesStore,
+} from "@doriface/telemetry/node";
+import { HOST_VERSION } from "../host-types.ts";
+
+export const TELEMETRY_NOTICE_URL = "https://doriterm.com/telemetry/";
+export const PRIVACY_POLICY_URL = "https://doriterm.com/privacy/";
+
+export interface HostTelemetryOptions {
+  readonly stateDir: string;
+  readonly env?: TelemetryEnv | undefined;
+  readonly endpoint?: string | undefined;
+  readonly featureEnabled?: boolean | undefined;
+  readonly ingestKey?: string | undefined;
+  readonly fetch?: HttpFetch | undefined;
+  readonly sleep?: ((ms: number, signal?: AbortSignal) => Promise<void>) | undefined;
+  readonly random?: (() => number) | undefined;
+  readonly now?: (() => number) | undefined;
+  readonly timeoutMs?: number | undefined;
+}
+
+export interface HostTelemetryUpdate {
+  readonly consent?: TelemetryPreferences["consent"] | undefined;
+  readonly analyticsEnabled?: boolean | undefined;
+  readonly crashReportingEnabled?: boolean | undefined;
+}
+
+/**
+ * Host daemon telemetry facade: owns the persisted preferences, bounded offline spool, and `/v1/forget` lifecycle
+ * under `<stateDir>/telemetry/`. Strictly independent of relay keys (`host.json`) and relay HLL counts.
+ */
+export class HostTelemetrySurface {
+  readonly #client: TelemetryClient;
+  readonly #installIdStore: FileInstallIdStore;
+  readonly #queue: DiskTelemetryQueue;
+  readonly #preferencesStore: FilePreferencesStore;
+  readonly #env: TelemetryEnv;
+
+  constructor(options: HostTelemetryOptions) {
+    this.#env = options.env ?? process.env;
+    const bundle = createNodeTelemetryClient({
+      stateDir: options.stateDir,
+      surface: "host",
+      serviceVersion: HOST_VERSION,
+      env: this.#env,
+      endpoint: options.endpoint,
+      featureEnabled: options.featureEnabled,
+      ingestKey: options.ingestKey,
+      fetch: options.fetch,
+      sleep: options.sleep,
+      random: options.random,
+      now: options.now,
+      timeoutMs: options.timeoutMs,
+    });
+    this.#client = bundle.client;
+    this.#installIdStore = bundle.installIdStore;
+    this.#queue = bundle.queue;
+    this.#preferencesStore = bundle.preferencesStore;
+  }
+
+  status(): TelemetryStatus {
+    return this.#client.status();
+  }
+
+  preferences(): TelemetryPreferences {
+    return this.#preferencesStore.read();
+  }
+
+  setPreferences(update: HostTelemetryUpdate): TelemetryStatus {
+    const current = this.#preferencesStore.read();
+    const next: TelemetryPreferences = {
+      consent: update.consent ?? current.consent,
+      analyticsEnabled: update.analyticsEnabled ?? current.analyticsEnabled,
+      crashReportingEnabled: update.crashReportingEnabled ?? current.crashReportingEnabled,
+    };
+    return this.#client.updatePreferences(next);
+  }
+
+  /** Re-reads persisted preferences (after a CLI or sibling process edit) and purges queued events if opted out. */
+  reload(): TelemetryStatus {
+    return this.#client.syncPreferences();
+  }
+
+  track(eventName: string, attributes?: TelemetryAttributes): TrackResult {
+    return this.#client.track(eventName, attributes);
+  }
+
+  flush(signal?: AbortSignal): Promise<FlushResult> {
+    return this.#client.flush(signal);
+  }
+
+  forget(options?: ForgetOptions): Promise<ClientForgetResult> {
+    return this.#client.forget(options);
+  }
+
+  hasInstallId(): boolean {
+    return this.#installIdStore.read() !== undefined;
+  }
+
+  queuedCount(): number {
+    return this.#queue.size();
+  }
+
+  /**
+   * Returns a concise one-time notice for headless standalone `doriface-host` startups, then records that it was shown.
+   * Suppressed for bundled Desktop hosts (`DORITERM_BUNDLED_HOST=1`) and CI/test runs.
+   */
+  consumeHeadlessNotice(): string | undefined {
+    if (this.#env["DORITERM_BUNDLED_HOST"] === "1") return undefined;
+    if (isCiOrTestEnv(this.#env)) return undefined;
+    if (this.#preferencesStore.headlessNoticeShown()) return undefined;
+    this.#preferencesStore.markHeadlessNoticeShown();
+    return (
+      "Doriterm telemetry: optional usage analytics are OFF by default until enabled. " +
+      "Set DORITERM_DISABLE_TELEMETRY=1 or DO_NOT_TRACK=1, or run `doriface-host telemetry disable|forget`. " +
+      `Details: ${TELEMETRY_NOTICE_URL} (${PRIVACY_POLICY_URL})`
+    );
+  }
+}

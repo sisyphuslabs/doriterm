@@ -1,5 +1,5 @@
 import { base64urlEncode, type HostIdentity } from "@doriface/crypto";
-import { checkName, type RecordBody, type Signed, type Subject, type View } from "@doriface/mesh";
+import { checkName, MAX_OPEN_RECORDS, type RecordBody, type Signed, type Subject, type View } from "@doriface/mesh";
 import { meshRevokeCommand } from "@doriface/protocol";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
@@ -147,7 +147,10 @@ export class MeshCommands {
         throw new Error("the clients leaving with this machine changed since the preview; run it again");
       }
       const current = tx.view();
-      if (!current.members.has(this.#self)) return { view: current, record: undefined };
+      // From the open cap on, the log takes only removals of other members: a leave there is left unsigned, and the
+      // revoke this host prints for another member to run still fits.
+      if (!current.members.has(this.#self) || tx.records.length >= MAX_OPEN_RECORDS)
+        return { view: current, record: undefined };
       const signed = this.#sign(tx, meshId, "revoke", { signPubs: [this.#self], reason: "leave" });
       return { view: current, record: signed };
     });

@@ -368,7 +368,7 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
   }
 });
 
-test("every page runs only this origin's scripts and connects only to this origin, the relay and Soniox's real-time hosts", async () => {
+test("every page runs only this origin's scripts and connects only to this origin, the relay, Soniox's real-time hosts and the telemetry collector", async () => {
   const headersFile = readFileSync(join(ROOT, "apps", "web", "public", "_headers"), "utf8");
   const policy = /^\/\*\n(?:  .*\n)*?  Content-Security-Policy: (.+)$/m.exec(headersFile)?.[1] ?? "";
   const directives = new Map(
@@ -386,6 +386,7 @@ test("every page runs only this origin's scripts and connects only to this origi
     "wss://relay-doriface.omo.dev:8443",
     "wss://relay-doriface.omo.dev:2053",
     "wss://*.soniox.com",
+    "https://t.omo.dev",
   ]);
   expect(directives.get("style-src")).toEqual(["'self'", `'sha256-${await baseUiScrollbarStyleHash()}'`]);
   // A viewer shows the bytes it read from a machine as a blob: URL (an image, a Markdown file's pictures), as the desktop app's policy allows.

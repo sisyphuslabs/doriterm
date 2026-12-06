@@ -18,6 +18,7 @@ import {
   lookupPairSlot,
   pairSlotOf,
   systemWakeClock,
+  type TrafficClass,
   type WebSocketLink,
 } from "@doriface/relay-client";
 import { HeldLink } from "./pipe.ts";
@@ -40,6 +41,7 @@ export interface DialOptions {
   readonly createSocket?: CreateSocket | undefined;
   /** `"mcp"` opens the host's MCP stream instead of its hc stream (contract v1.12); pairing is the same either way. */
   readonly stream?: "mcp" | undefined;
+  readonly traffic?: TrafficClass | undefined;
 }
 
 export interface Dialed {
@@ -73,6 +75,7 @@ export async function dial(target: ConnectTarget, options: DialOptions): Promise
       hostId: host.hostId,
       ...socketOf(options),
       wakeClock: systemWakeClock,
+      ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
     });
     try {
       const held = new HeldLink(link);
@@ -265,6 +268,7 @@ async function pair(
     relayUrl: host.relayUrl,
     hostId: host.hostId,
     ...socketOf(options),
+    ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
     ...(pairSlot === undefined ? {} : { pairSlot }),
     // One socket: the pairing session closes once the host stored this machine (#1418).
     bestOf: 1,

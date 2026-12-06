@@ -13,6 +13,7 @@ import type { PairingOffer } from "./fragment.ts";
 import { JOIN_ANCHOR_KEY, loadJoinAnchor, type BrowserJoinAnchor } from "./join-anchor.ts";
 import { DeviceCodeOffer, openBrowserJoin, openBrowserResume, refuseEarly } from "../mesh/join.ts";
 import { guideStore } from "./first-run-guide.ts";
+import { trackMeshJoin, trackMeshJoinFailed } from "../telemetry/track.ts";
 
 const subscribeEmpty = () => () => undefined;
 const empty = () => undefined;
@@ -84,8 +85,12 @@ export function useBrowserJoin() {
             ...(resume === undefined ? {} : { resume }),
           },
         );
-        if (controller.snapshot().phase === "refused") await abandonJoin(join.enrollment);
+        if (controller.snapshot().phase === "refused") {
+          trackMeshJoin("refused");
+          await abandonJoin(join.enrollment);
+        }
         if (controller.snapshot().phase === "joined") {
+          trackMeshJoin("success");
           await selectMembership(slot);
           guideStore.start();
           connectionStore.edit({ relayUrl: context.relayUrl });
@@ -98,7 +103,9 @@ export function useBrowserJoin() {
           if (run === generation.current) setDevice(error.offer);
           return;
         }
-        const refused = resume !== undefined && error instanceof Error && closeCodeOf(error) === 4401;
+        const closeCode = error instanceof Error ? closeCodeOf(error) : undefined;
+        trackMeshJoinFailed(closeCode);
+        const refused = resume !== undefined && closeCode === 4401;
         if (refused) await deviceStore.put(JOIN_ANCHOR_KEY, null);
         // A resume that failed in transit still needs its keys; a fresh join that never started a ceremony does not.
         if (join !== undefined && (resume === undefined || refused)) await abandonJoin(join.enrollment);

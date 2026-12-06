@@ -3,6 +3,7 @@ import { listenControl } from "./control.ts";
 import type { e2eeDeps } from "./host-e2ee.ts";
 import type { HostPush } from "./push/host-push.ts";
 import { pendingToWire } from "./state/pairing.ts";
+import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 
 /** The control socket is how `devices revoke` closes live sessions, so a host that cannot open it does not start. */
 export function openControl(
@@ -14,6 +15,8 @@ export function openControl(
   skillChanged?: () => void,
   /** Starts the host's writers on its core once it is in a mesh, whose reconciler brings the core up. */
   meshJoined?: () => void,
+  /** Reloads or forgets host telemetry state on demand over `host.sock`. */
+  telemetry?: HostTelemetrySurface,
 ) {
   return listenControl(stateDir, async (request, closed, confirm) => {
     switch (request.op) {
@@ -54,6 +57,16 @@ export function openControl(
       case "skill-changed":
         skillChanged?.();
         return { refreshed: skillChanged !== undefined };
+      case "telemetry-changed":
+        return telemetry === undefined ? { updated: false } : telemetry.reload();
+      case "telemetry-forget":
+        return telemetry === undefined
+          ? { kind: "forgotten", hadInstallId: false, purgedQueueCount: 0, remoteScheduled: false, localAction: "none" }
+          : telemetry.forget({
+              rotate: request.rotate,
+              localOnly: request.localOnly,
+              endpoint: request.endpoint,
+            });
       case "mesh-leave":
         return request.preview === true ? e2ee.meshCommands.leavePreview() : e2ee.meshCommands.leave(request.expect);
     }
@@ -71,6 +84,7 @@ export function openHostControl(
   refreshMeshLines: () => Promise<void>,
   push: HostPush | undefined,
   writers: { readonly skillChanged?: (() => void) | undefined; readonly startIfInMesh: () => void },
+  telemetry?: HostTelemetrySurface,
 ): ReturnType<typeof openControl> | undefined {
   if (stateDir === undefined || e2ee === undefined) return undefined;
   const status =
@@ -81,7 +95,7 @@ export function openHostControl(
           return meshStatus();
         };
   try {
-    return openControl(stateDir, e2ee, status, push, writers.skillChanged, writers.startIfInMesh);
+    return openControl(stateDir, e2ee, status, push, writers.skillChanged, writers.startIfInMesh, telemetry);
   } catch (error) {
     throw new Error(`cannot open the control socket that devices revoke uses: ${String(error)}`, { cause: error });
   }

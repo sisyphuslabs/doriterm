@@ -14,6 +14,7 @@ import {
   type CreateSocket,
   type RelayProofs,
   systemWakeClock,
+  type TrafficClass,
   type WakeClock,
 } from "@doriface/relay-client";
 import { withPassRetry } from "../relay/pass-retry.ts";
@@ -52,6 +53,7 @@ export interface HostSyncOptions {
     readonly proofs?: RelayProofs | undefined;
     /** The clocks a member dial's wake watch reads (#3485); tests pass fake time. */
     readonly wakeClock?: WakeClock | undefined;
+    readonly traffic?: TrafficClass | undefined;
   };
   /** This host's own herdr core, and the pinned `via` (section 7.2): its program and state dir. */
   readonly hc: HcTarget;
@@ -286,6 +288,7 @@ export class HostSync {
         ...(relay.createSocket === undefined ? {} : { createSocket: relay.createSocket }),
         ...(relay.proofs === undefined ? {} : { proofs: relay.proofs }),
         wakeClock: relay.wakeClock ?? systemWakeClock,
+        ...(relay.traffic === undefined ? {} : { traffic: relay.traffic }),
       }),
     );
     return secureLink(link, {
