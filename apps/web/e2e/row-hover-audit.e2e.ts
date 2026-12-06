@@ -24,12 +24,7 @@ test.use({ serviceWorkers: "block" });
 test.describe.configure({ timeout: 300_000 });
 
 /** Audits every case, attaches the measurements, fails on a new violation and marks fixme on known ones only. */
-async function check(
-  page: Page,
-  browser: string,
-  cases: readonly RowCase[],
-  rules: readonly Rule[] = ["hit", "selected", "press", "timing"],
-): Promise<void> {
+async function check(page: Page, browser: string, cases: readonly RowCase[]): Promise<void> {
   const known: string[] = [];
   const unknown: string[] = [];
   const audits: Audit[] = [];
@@ -38,7 +33,6 @@ async function check(
     const a = await audit(page, c);
     audits.push(a);
     for (const [rule, what] of Object.entries(violations(a)) as [Rule, string][]) {
-      if (!rules.includes(rule)) continue;
       const entry = KNOWN[c.row]?.[rule];
       if (entry === undefined) unknown.push(`${c.row} [${rule}] ${what}`);
       else known.push(`${c.row} [${rule}] ${what} - ${entry.why}`);
@@ -154,24 +148,21 @@ test.describe("desktop, fine pointer", () => {
     const selected = strip.getByRole("tab", { selected: true });
     const other = strip.getByRole("tab", { selected: false }).last();
     await check(page, browserName, [
-      { row: "tab bar tab", target: other, drawn: "[data-tab-id]", scope: "[data-tab-id]" },
+      { row: "tab bar tab", target: other, drawn: "[data-tab-id]", scope: "[data-tab-id]", gapFill: "[data-tab-id]" },
       {
         row: "tab bar tab (selected)",
         target: selected,
         drawn: "[data-tab-id]",
         scope: "[data-tab-id]",
         selected: true,
+        gapFill: "[data-tab-id]",
       },
       { row: "tab close button", target: page.locator("[data-tab-close]").first() },
     ]);
   });
 
-  // Split by rule so the three #3476 fixes pass on their own once it lands, while the timing finding stays open.
-  test("Settings nav rows: hit box, selected over hover, press (#3474, #3476)", async ({ page, browserName }) => {
-    await check(page, browserName, await settingsRows(page), ["hit", "selected", "press"]);
-  });
-  test("Settings nav rows: hover and press timing", async ({ page, browserName }) => {
-    await check(page, browserName, await settingsRows(page), ["timing"]);
+  test("Settings nav rows (#3474)", async ({ page, browserName }) => {
+    await check(page, browserName, await settingsRows(page));
   });
 
   test("list rows: file tree rows", async ({ page, browserName }) => {
@@ -212,8 +203,17 @@ test.describe("desktop, fine pointer", () => {
       await check(page, browserName, [
         { row: "changed file row", target: list.getByRole("button").last() },
         { row: "changed file row (selected)", target: first, selected: true },
-        { row: "inspector tab", target: inspectorTabs.getByRole("tab", { selected: false }).first() },
-        { row: "inspector tab (selected)", target: page.getByRole("tab", { name: "Changes" }), selected: true },
+        {
+          row: "inspector tab",
+          target: inspectorTabs.getByRole("tab", { selected: false }).first(),
+          gapFill: '[role="tab"]',
+        },
+        {
+          row: "inspector tab (selected)",
+          target: page.getByRole("tab", { name: "Changes" }),
+          selected: true,
+          gapFill: '[role="tab"]',
+        },
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

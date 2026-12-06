@@ -26,6 +26,8 @@ interface Snapshot {
 export interface Audit {
   readonly row: string;
   readonly hit: readonly EdgeBand[];
+  /** px a tab may reach past its left and right edges: half the gap between its strip's tabs (DESIGN.md 6). */
+  readonly gapFill: number;
   readonly selectedChanges: readonly string[];
   /** largest change of the target's or the drawn box's x, y, width or height while pressed, px. */
   readonly pressShift: number;
@@ -51,6 +53,8 @@ export interface RowCase {
   readonly rest?: () => Promise<{ x: number; y: number }>;
   /** brings the row on screen (a hover-revealed control, an opened menu). */
   readonly prepare?: () => Promise<void>;
+  /** a tab among these siblings: its hit area may fill half the gap to its neighbours, so no dead column sits between. */
+  readonly gapFill?: string;
 }
 
 /** Hover-out eases over --duration-micro (120 ms); a value read off the computed style may round. */
@@ -119,7 +123,10 @@ async function press(page: Page, target: Locator, drawn: string) {
   // Capture listeners on window run before the app's own (React listens at its root): stopping the press there keeps
   // every handler (a tab's drag, a menu's choice, a click) out of it, while the browser still sets :active. The press
   // also keeps the focus where it is, as the app's own keys do: a phone's terminal would otherwise drop its keyboard.
+  // One controller holds the five listeners and takes them all off after the press, whichever of them fired.
   await page.evaluate(() => {
+    const guard = new AbortController();
+    Object.defineProperty(window, "__rowPress", { value: guard, configurable: true });
     for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
       window.addEventListener(
         type,
@@ -127,7 +134,7 @@ async function press(page: Page, target: Locator, drawn: string) {
           event.stopImmediatePropagation();
           event.preventDefault();
         },
-        { capture: true, once: true },
+        { capture: true, signal: guard.signal },
       );
     }
   });
@@ -165,6 +172,10 @@ async function press(page: Page, target: Locator, drawn: string) {
   );
   const pressed = await snapshot(target, drawn);
   await page.mouse.up();
+  await page.evaluate(() => {
+    const guard: unknown = Reflect.get(window, "__rowPress");
+    if (guard instanceof AbortController) guard.abort();
+  });
   return { shift, pressed };
 }
 
@@ -197,6 +208,7 @@ export async function audit(page: Page, c: RowCase): Promise<Audit> {
   return {
     row: c.row,
     hit,
+    gapFill: c.gapFill === undefined ? 0 : await halfGap(c.target, drawn, c.gapFill),
     selectedChanges: c.selected === true ? hoverChanges.map(({ part, prop }) => `${part}.${prop}`) : [],
     pressShift: Math.round(shift.px * 100) / 100,
     pressShiftOf: shift.of,
@@ -206,15 +218,36 @@ export async function audit(page: Page, c: RowCase): Promise<Audit> {
   };
 }
 
+/** Half the narrowest gap between two neighbouring siblings of the row's strip, px. */
+const halfGap = (target: Locator, drawn: string, siblings: string) =>
+  target.evaluate(
+    (element, [drawnSelector, siblingSelector]) => {
+      const own = element.closest(drawnSelector) ?? element;
+      const strip = own.closest('[role="tablist"]') ?? own.parentElement?.parentElement ?? document.body;
+      const boxes = [...strip.querySelectorAll(siblingSelector)]
+        .map((node) => node.getBoundingClientRect())
+        .toSorted((a, b) => a.x - b.x);
+      const gaps = boxes.slice(1).flatMap((box, at) => {
+        const gap = box.left - (boxes[at]?.right ?? box.left);
+        return gap > 0 ? [gap] : [];
+      });
+      return gaps.length === 0 ? 0 : Math.min(...gaps) / 2;
+    },
+    [drawn, siblings] as const,
+  );
+
 /** What each rule found on one row, in the words of the findings table; an empty list is a pass. */
 export function violations(a: Audit): Partial<Record<Rule, string>> {
   const found: Partial<Record<Rule, string>> = {};
+  // A tab's sides may reach half way into the gap beside it (DESIGN.md 6): that much is the rule, not a violation.
+  const outsideAllowed = (band: EdgeBand) =>
+    HIT_SLOP_PX + (band.edge === "left" || band.edge === "right" ? a.gapFill : 0);
   const bands = a.hit
-    .filter((band) => band.insideMiss > HIT_SLOP_PX || band.outsideHit > HIT_SLOP_PX)
+    .filter((band) => band.insideMiss > HIT_SLOP_PX || band.outsideHit > outsideAllowed(band))
     .map((band) =>
       [
         band.edge,
-        band.outsideHit > HIT_SLOP_PX ? `hits ${band.outsideHit} px outside` : "",
+        band.outsideHit > outsideAllowed(band) ? `hits ${band.outsideHit} px outside` : "",
         band.insideMiss > HIT_SLOP_PX ? `misses ${band.insideMiss} px inside (to ${band.missedTo})` : "",
       ]
         .filter(Boolean)

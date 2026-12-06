@@ -34,6 +34,12 @@
       "path": "../../packages/ui"
     },
     {
+      "path": "../../packages/telemetry"
+    },
+    {
+      "path": "../../packages/telemetry-schema"
+    },
+    {
       "path": "../host"
     }
   ]

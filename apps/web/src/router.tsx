@@ -7,7 +7,17 @@ import {
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  type RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal, flushSync } from "react-dom";
 import { connectionStore } from "./connection/store.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
@@ -20,6 +30,19 @@ import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
 import { motionsOf } from "./workspace/motion-target.ts";
 import { COVERED_SHADE, PARALLAX, type PeekBack, PeekContext } from "./workspace/push-stack.tsx";
+
+// Off the initial graph (budget B10): the gate pulls in the telemetry runtime, SDK, and schema.
+const ConsentGate = lazy(() =>
+  import("./telemetry/consent-gate.tsx").then((module) => ({ default: module.TelemetryConsentGate })),
+);
+
+function TelemetryConsentGate() {
+  return (
+    <Suspense fallback={null}>
+      <ConsentGate />
+    </Suspense>
+  );
+}
 
 /** Where the settings body was scrolled to when its frame was taken out of the page, and which element scrolled. */
 interface KeptScroll {
@@ -198,9 +221,17 @@ function Root() {
     const terminal = input?.closest<HTMLElement>("[data-terminal]");
     if (input && terminal && mayTakeFocus(terminal) && keyboardIsIdle(terminal)) input.focus({ preventScroll: true });
   }, [path]);
-  if (path !== "/" && !settings) return <Outlet />;
+  if (path !== "/" && !settings) {
+    return (
+      <>
+        <Outlet />
+        <TelemetryConsentGate />
+      </>
+    );
+  }
   return (
     <>
+      <TelemetryConsentGate />
       {settings ? <SettingsKeys /> : null}
       {sheet ? (
         <PeekContext value={peek}>

@@ -1,13 +1,12 @@
-import { DURATION, reducedMotion } from "@doriface/ui";
+import { DURATION, MOTION, reducedMotion } from "@doriface/ui";
 
 /**
  * The phone tab bar's motion (#3459 P2): the selection pill travelling to the tab pressed. Travel is a transform
  * animation only, so the compositor plays it at the screen's rate (120 Hz on a ProMotion PWA) with no
- * requestAnimationFrame. The curve is the one design 3.2 proposes for travel (launch ratio 0.94 at 60 Hz, B16), at
- * 200 ms; it becomes a motion token with ticket U1. The content under the bar changes without motion, as a platform tab
- * bar's does: a fade and rise of the list cost WebKit 22 more missed frames per nine switches (#3507).
+ * requestAnimationFrame. It moves on the layout timing (MOTION.layout, --duration-layout and --ease-layout: 200 ms on the
+ * travel curve that passes B16), as the desktop's panes do. The content under the bar changes without motion, as a
+ * platform tab bar's does: a fade and rise of the list cost WebKit 22 more missed frames per nine switches (#3507).
  */
-export const TAB_TRAVEL = { duration: 200, easing: "cubic-bezier(0.22, 0.61, 0.12, 1)" } as const;
 
 /**
  * Every move of the pill has a target and a generation (the Rex rule): a press while it travels retargets from where it
@@ -99,7 +98,10 @@ export function movePill(bar: string, pill: PillElement, slot: PillSlot, animate
     travel.anim = pill.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION.micro, easing: "linear" });
     return;
   }
-  const anim = pill.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], TAB_TRAVEL);
+  const anim = pill.animate(
+    [{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }],
+    MOTION.layout,
+  );
   travel.anim = anim;
   travel.from = from;
   // Only the newest move clears itself: an older one finishing late leaves the newer one alone.
