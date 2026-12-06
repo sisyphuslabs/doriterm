@@ -58,6 +58,7 @@ for (const width of [390, 320]) {
       "Voice input",
       "Links",
       "Notifications",
+      "Privacy",
     ]);
     expect(drawn.clipped).toEqual([]);
     // The rows below the screen's edge are covered by nothing but the screen: only those in view are hit-tested.

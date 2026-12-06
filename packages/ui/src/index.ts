@@ -1,4 +1,5 @@
 export { cn } from "./lib/cn.ts";
+export { ROW_FEEL } from "./lib/row-feel.ts";
 export {
   DURATION,
   type DurationToken,
@@ -157,6 +158,11 @@ export {
 } from "./components/tab-bar.tsx";
 export { cancelTap } from "./components/tab-drag-helpers.ts";
 export { Tab, TabList, TabPanel, Tabs } from "./components/tabs.tsx";
+export {
+  TelemetryConsentDialog,
+  type TelemetryConsentChoice,
+  type TelemetryConsentDialogProps,
+} from "./components/telemetry-consent-dialog.tsx";
 export {
   TerminalPreview,
   type TerminalLine,

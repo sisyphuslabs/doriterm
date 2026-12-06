@@ -9,7 +9,7 @@ The fastest way is to hand the [doriterm-setup skill](../skills/doriterm-setup/S
 - Linux with systemd, or macOS. On Windows, install the [desktop app](https://get.doriterm.com), which carries its own host:
   to add the PC to a mesh, open **Connect a device > Computer > Windows** on a machine already in it, then open that
   invite in Doriterm on the PC (or paste it into its **Connect a device**) and choose **Join this computer**.
-- `git` and [Bun](https://bun.sh) 1.4.4 or newer (`curl -fsSL https://bun.sh/install | bash`).
+- `git` and [Bun](https://bun.sh) 1.4.5 or newer (`curl -fsSL https://bun.sh/install | bash`).
 - herdr-core is installed for you (into `~/.local/bin/hc`) when it is missing or older than the version the host needs.
 
 The host runs from a checkout of this repository. A one-step installer that downloads a compiled host instead is coming with [#721](https://github.com/sisyphuslabs/doriterm/pull/721); until it ships in a release, use the steps here.

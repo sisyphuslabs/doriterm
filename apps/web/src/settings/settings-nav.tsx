@@ -1,4 +1,4 @@
-import { ScrollArea, cn } from "@doriface/ui";
+import { ROW_FEEL, ScrollArea, cn } from "@doriface/ui";
 import { useId, type ReactNode } from "react";
 import { captionClass } from "./settings-layout.tsx";
 import { groupSections, type SectionId, type SettingsSection } from "./settings-sections.tsx";
@@ -48,6 +48,7 @@ function NavGroup({
               // fills so hovering or clicking never dims the current row or drops edge clicks (#3474).
               "inline-flex h-auto min-h-(--hit) w-full shrink-0 select-none items-center justify-start gap-2.5 whitespace-nowrap rounded-(--settings-nav-radius) px-2.5 py-(--settings-nav-item-y) text-left text-(length:--settings-nav-item) font-normal outline-none",
               "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring",
+              ROW_FEEL,
               current
                 ? "bg-selected text-foreground"
                 : "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected active:text-foreground",
