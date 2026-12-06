@@ -143,17 +143,18 @@ test("a zoom pressed again mid-move turns the pane around where it is drawn, and
 }) => {
   const { logger, terminal, pane } = await open(page);
   const before = logger.sizes().length;
-  // Each frame: the right edge of what the pane shows (its box, less what its clip hides).
+  // Each frame: the right edge of what the pane shows (its box, less what its clip hides), with its timestamp so a
+  // dropped rAF on a slow runner is normalised per 60 Hz slot rather than mistaken for a snap.
   await terminal.evaluate((element) => {
     const placed = element.closest('[role="tabpanel"] > div');
-    const edges: number[] = [];
-    Reflect.set(window, "__edges", edges);
-    const sample = (): void => {
+    const frames: { readonly t: number; readonly edge: number }[] = [];
+    Reflect.set(window, "__frames", frames);
+    const sample = (t: number): void => {
       if (placed instanceof HTMLElement) {
         const box = placed.getBoundingClientRect();
         const clip = /inset\(([^)]*?)(?:\s+round\b[^)]*)?\)/.exec(getComputedStyle(placed).clipPath)?.[1] ?? "0px";
         const [top = "0", right = top] = clip.trim().split(/\s+/);
-        edges.push(box.right - Number.parseFloat(right));
+        frames.push({ t, edge: box.right - Number.parseFloat(right) });
       }
       requestAnimationFrame(sample);
     };
@@ -164,9 +165,15 @@ test("a zoom pressed again mid-move turns the pane around where it is drawn, and
   // Pressed while the pane still moves: a click() would wait for the moving button to come to rest first.
   await pane.getByRole("button", { name: "Show every pane" }).dispatchEvent("click");
   await atRest(page);
-  const edges = await page.evaluate(() => Reflect.get(window, "__edges") as number[]);
-  const steps = edges.slice(1).map((edge, at) => Math.abs(edge - (edges[at] ?? edge)));
-  // A frame moves the edge at most a third of the 700 px the zoom travels; a jump to either end of a move is more.
+  const frames = await page.evaluate(
+    () => Reflect.get(window, "__frames") as readonly { readonly t: number; readonly edge: number }[],
+  );
+  const steps = frames.slice(1).map((frame, at) => {
+    const prev = frames[at] ?? frame;
+    const slots = Math.max(1, (frame.t - prev.t) / 16.7);
+    return Math.abs(frame.edge - prev.edge) / slots;
+  });
+  // A 60 Hz slot moves the edge at most a third of the 700 px the zoom travels; a jump to either end of a move is more.
   expect(steps.filter((step) => step > 240)).toEqual([]);
   await landed(page, logger, terminal, before);
 });

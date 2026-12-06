@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { getCoreDoc, setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { LAYOUT_DOC, savedTab } from "./layout-doc.ts";
@@ -192,6 +193,7 @@ for (const kind of KINDS) {
       await expect(sibling).toBeHidden();
       await subject.getByRole("button", { name: "Show every pane" }).click();
       await expect(sibling).toBeVisible();
+      await atRest(page);
 
       const [title, target] = [await subject.locator("header h2").boundingBox(), await sibling.boundingBox()];
       if (title === null || target === null) throw new Error("no header or target box");
