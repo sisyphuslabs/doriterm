@@ -1,6 +1,7 @@
 import { ChevronDown, Monitor, Plus, Server } from "lucide-react";
 import type { ButtonHTMLAttributes, Ref } from "react";
 import { cn } from "../lib/cn.ts";
+import { ROW_FEEL } from "../lib/row-feel.ts";
 import { IconButton } from "./icon-button.tsx";
 
 export interface MachineHeaderProps {
@@ -72,6 +73,7 @@ export function MachineHeader({
         onClick={() => onOpen?.()}
         className={cn(
           "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md text-left text-xs font-medium text-muted-foreground outline-none",
+          ROW_FEEL,
           "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring aria-disabled:cursor-default aria-disabled:hover:bg-transparent",
           rail ? "justify-center px-0" : "px-2",
         )}

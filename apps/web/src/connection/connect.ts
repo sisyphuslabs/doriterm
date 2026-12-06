@@ -9,6 +9,7 @@ import { canForwardPlainWs, openForwardedLink } from "./direct-forward.ts";
 import { DIRECT_PATH_ENABLED } from "./direct-switch.ts";
 import { type DialBudget, relayUpgrades } from "./relay-dial-budget.ts";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "./relay-deps.ts";
+import { resolveRelayTraffic } from "./relay-traffic.ts";
 import type { ResumableSession } from "./session-resume.ts";
 import type { ConnectionSettings } from "./settings.ts";
 import { loopbackOnly } from "./loopback-address.ts";
@@ -65,6 +66,11 @@ export interface OpenOptions {
    * after an attempt times out, so a slower path still gets a chance while a dead one cannot hold the UI.
    */
   readonly deadlineMs?: number | undefined;
+  /**
+   * How many relay sockets to race (`RELAY_BEST_OF` = 3 on initial connects; 1 on reconnect retries and after 4404
+   * HostOffline so offline probes never open 3 simultaneous sockets).
+   */
+  readonly bestOf?: number | undefined;
 }
 
 /** This page's access: a secure context refuses plain `ws://` to another machine unless the shell forwards it (#449). */
@@ -150,13 +156,16 @@ async function openOnPath(
   const direct = await openDirect(settings, signal, deps, options);
   if ("connection" in direct) return { connection: direct.connection, path: "direct", session: direct.session };
   signal?.throwIfAborted();
-  const relayed = await openRelaySession(settings, deps, signal);
+  const relayed = await openRelaySession(settings, deps, signal, options.bestOf);
   const connection = await HcConnection.open(relayed, { helloSent: true, ...(signal === undefined ? {} : { signal }) });
   return {
     connection,
     path: "relay",
     // A resume carries a session on, so it needs no race for the nearest socket: one socket, one upgrade of the budget.
-    session: { secure: relayed, redial: (again) => dialRelay(settings, again, deps.dials ?? relayUpgrades, 1) },
+    session: {
+      secure: relayed,
+      redial: (again) => dialRelay(settings, again, deps.dials ?? relayUpgrades, 1, deps.createSocket),
+    },
     ...(direct.reason === undefined ? {} : { directReason: direct.reason }),
   };
 }
@@ -287,12 +296,16 @@ async function dialRelay(
   signal: AbortSignal | undefined,
   dials: DialBudget,
   bestOf?: number,
+  createSocket?: RelayDeps["createSocket"],
 ): Promise<ByteLink> {
+  const traffic = resolveRelayTraffic();
   const options = {
     relayUrl: settings.relayUrl,
     hostId: settings.hostId,
     ...(signal === undefined ? {} : { signal }),
     ...(bestOf === undefined ? {} : { bestOf }),
+    ...(traffic === undefined ? {} : { traffic }),
+    ...(createSocket === undefined ? {} : { createSocket }),
   };
   await dials.acquire(clientSocketCount(options), signal);
   return connectRelayClient(options);
@@ -302,8 +315,13 @@ async function openRelaySession(
   settings: ConnectionSettings,
   deps: RelayDeps,
   signal: AbortSignal | undefined,
+  bestOf?: number,
 ): Promise<SecureSession> {
-  return openSessionOn(await dialRelay(settings, signal, deps.dials ?? relayUpgrades), settings, deps);
+  return openSessionOn(
+    await dialRelay(settings, signal, deps.dials ?? relayUpgrades, bestOf, deps.createSocket),
+    settings,
+    deps,
+  );
 }
 
 const HELLO_LINE = new TextEncoder().encode(HELLO_REQUEST_LINE);
@@ -321,6 +339,7 @@ async function openSessionOn(link: ByteLink, settings: ConnectionSettings, deps:
       staticKey,
       remoteStatic: base64urlDecode(settings.hostKey),
       early: HELLO_LINE,
+      recordBatching: true,
     });
   } catch (error) {
     if (error instanceof SecureLinkError && error.code === CloseCode.UnknownDevice) throw new DeviceNotPairedError();

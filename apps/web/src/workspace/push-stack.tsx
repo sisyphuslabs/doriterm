@@ -1,15 +1,19 @@
-import { MOTION, type MotionTiming, reducedMotion } from "@doriface/ui";
+import { MOTION, reducedMotion } from "@doriface/ui";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { motionsOf } from "./motion-target.ts";
+import {
+  COVERED_SHADE,
+  coveredAt,
+  finite,
+  PARALLAX_X,
+  pushScreensOf,
+  readArrival,
+  runMotion,
+  shade,
+} from "./push-motion.ts";
 
-/** How far the covered screen moves while a screen is pushed over it, as a share of its width: a third, as on iOS. */
-export const PARALLAX = 0.3;
-/**
- * The covered screen dims as it is covered, as on iOS, by a black shade at this opacity over it (brightness 0.85); it is
- * under an opaque screen, so no text crosses text.
- */
-export const COVERED_SHADE = 0.15;
-const PARALLAX_X = `translateX(${-PARALLAX * 100}%)`;
+export { COVERED_SHADE, PARALLAX } from "./push-motion.ts";
 
 /** A phone screen: what it draws, the identity it keeps across renders, and the screen its Back returns to. */
 export interface PhoneScreen {
@@ -50,85 +54,6 @@ export const usePeekBack = (): PeekBack | null => useContext(PeekContext);
 /** Back's motion: it plays on touch screens only, as the push's own cover does on every screen. */
 const backMoves = (): boolean => matchMedia("(pointer: coarse)").matches && !reducedMotion();
 const motionReady = (): boolean => document.documentElement.hasAttribute("data-ready") && !reducedMotion();
-
-const layerMotions = new WeakMap<HTMLElement, Set<Animation>>();
-
-function trackMotion(layer: HTMLElement, motion: Animation): Animation {
-  const set = layerMotions.get(layer) ?? new Set();
-  layerMotions.set(layer, set.add(motion));
-  const forget = (): void => void set.delete(motion);
-  motion.finished.then(forget, forget);
-  return motion;
-}
-
-function runMotion(layer: HTMLElement, keyframes: Keyframe[], timing: MotionTiming, fill?: FillMode): Animation {
-  return trackMotion(layer, layer.animate(keyframes, fill === undefined ? timing : { ...timing, fill }));
-}
-
-/** Dims `layer` by a black shade over it whose opacity plays `from` to `to`, on the compositor; it goes with the motion. */
-function shade(layer: HTMLElement, [from, to]: readonly [number, number], timing: MotionTiming): Animation {
-  const over = layer.ownerDocument.createElement("div");
-  over.dataset["shade"] = "";
-  over.style.cssText = "position:absolute;inset:0;background:#000;pointer-events:none;z-index:2147483647;";
-  layer.append(over);
-  const motion = over.animate([{ opacity: from }, { opacity: to }], { ...timing, fill: "forwards" });
-  const remove = (): void => over.remove();
-  motion.finished.then(remove, remove);
-  return trackMotion(layer, motion);
-}
-
-/** Direct `.motion-push` screens inside `layer` (depth <= 2), avoiding subtree walks over spinners or terminal cells. */
-const pushScreensOf = (layer: HTMLElement): HTMLElement[] => [
-  ...(layer.classList.contains("motion-push") ? [layer] : []),
-  ...layer.querySelectorAll<HTMLElement>(":scope > .motion-push, :scope > * > .motion-push"),
-];
-
-const isArrivalTransition = (motion: Animation, screen: HTMLElement): boolean =>
-  typeof CSSTransition !== "undefined" &&
-  motion instanceof CSSTransition &&
-  motion.transitionProperty === "transform" &&
-  motion.effect instanceof KeyframeEffect &&
-  motion.effect.target === screen;
-
-/** Settles once every finite motion in `animations` ends; infinite motions (spinners) are skipped. */
-const settled = (animations: readonly Animation[]): Promise<unknown> =>
-  Promise.allSettled(
-    animations
-      .filter((motion) => motion.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY)
-      .map((motion) => motion.finished),
-  );
-
-/** Where a covered screen is drawn by the push still covering it, or null when idle. */
-function coveredAt(layer: HTMLElement): { readonly transform: string; readonly shade: number } | null {
-  if (layer.dataset["moving"] === undefined) return null;
-  const over = layer.querySelector(":scope > [data-shade]");
-  return {
-    transform: getComputedStyle(layer).transform,
-    shade: over === null ? COVERED_SHADE : Number(getComputedStyle(over).opacity),
-  };
-}
-
-interface Arrival {
-  readonly left: number;
-  readonly finish: Animation[];
-  readonly extra: Animation[];
-}
-
-/** Reads arriving `.motion-push` transform offset and transitions before any DOM write. */
-function readArrival(layer: HTMLElement): Arrival {
-  let left = 0;
-  const finish: Animation[] = [];
-  const extra: Animation[] = [];
-  for (const screen of pushScreensOf(layer)) {
-    for (const motion of screen.getAnimations()) {
-      if (isArrivalTransition(motion, screen)) {
-        left += new DOMMatrixReadOnly(getComputedStyle(screen).transform).m41;
-        finish.push(motion);
-      } else extra.push(motion);
-    }
-  }
-  return { left, finish, extra };
-}
 
 type Move = "push" | "pop" | "swipe" | "replace";
 
@@ -222,14 +147,16 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
           : [];
       return [{ layer, element, arrival, swipeAnims }];
     });
+    // A screen that comes back while it still moves turns around where it is drawn (`from` read it above).
+    const turning = current !== undefined && currentAnims !== null ? motionsOf(current) : null;
+    turning?.retarget(currentAnims ?? []);
     for (const focused of blurs) focused.blur();
-    if (current !== undefined && currentAnims !== null) {
-      for (const motion of layerMotions.get(current) ?? []) motion.cancel();
-      for (const motion of currentAnims) motion.cancel();
+    if (current !== undefined && turning !== null) {
       for (const over of current.querySelectorAll(":scope > [data-shade]")) over.remove();
       delete current.dataset["moving"];
     }
     for (const { layer, element, arrival, swipeAnims } of plans) {
+      const generation = motionsOf(element).retarget();
       element.dataset["moving"] = "";
       for (const motion of arrival?.finish ?? []) motion.finish();
       const waitFor = arrival ? [...arrival.extra] : [...swipeAnims];
@@ -252,13 +179,21 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
           shade(current, [from?.shade ?? COVERED_SHADE, 0], MOTION.back);
         }
       }
-      void settled(waitFor).then(() => drop(layer.id));
+      // A later move that takes this screen back (Back while it is still covered) ends this one: it drops nothing.
+      motionsOf(element).whenDone(generation, finite(waitFor), () => drop(layer.id));
     }
+    turning?.rest();
   }, [state]);
+  // The peek in the page now, read by a swipe that starts while the last one's spring still holds it under the screen.
+  const peekingNow = useRef(peeking);
+  peekingNow.current = peeking;
   const peek = useMemo<PeekBack>(
     () => ({
       show: () => {
         if (back === null) return null;
+        // A swipe that grabs the screen again takes the screen under it as it is: no new mount of it mid-touch.
+        const mounted = peekingNow.current === null ? undefined : elements.current.get(peekingNow.current);
+        if (mounted !== undefined) return mounted;
         const id = mountOf(back.key);
         flushSync(() => setPeeking(id));
         return elements.current.get(id) ?? null;

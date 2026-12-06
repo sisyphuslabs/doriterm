@@ -2,36 +2,6 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "./terminal-fonts.css";
 
-/*
- * Base UI's scroll area (ScrollArea) writes these four on its viewport on every scroll event. Inherited, as custom
- * properties are, each write made the browser restyle every element in the scrolled content: a fling through Settings
- * or the agents list restyled the whole list once per scroll event. Nothing here reads them below the viewport, so
- * they do not inherit. Base UI registers them the same way itself, but not in Safari, which is the phone that pays.
- */
-@property --scroll-area-overflow-x-start {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --scroll-area-overflow-x-end {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --scroll-area-overflow-y-start {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --scroll-area-overflow-y-end {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
 @layer base {
   *,
   ::before,
@@ -203,6 +173,27 @@
 
   /* Ongoing work stays perceivable without rotation, including compact status glyphs. */
   [data-slot="spinner-turn"] {
+    animation: progress-opacity 1.8s ease-in-out infinite !important;
+  }
+}
+
+/* The Animation style Off (Settings > Appearance, #3459 U8): the rules above, under the person's pick instead of the
+   system's. The system's Reduce Motion keeps working on its own above, with no script, from the first paint. */
+:root[data-motion="off"] {
+  &,
+  & *,
+  & ::before,
+  & ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, background-color, color, border-color !important;
+  }
+
+  & .motion-push {
+    --arrive-opacity: 0;
+  }
+
+  & [data-slot="spinner-turn"] {
     animation: progress-opacity 1.8s ease-in-out infinite !important;
   }
 }

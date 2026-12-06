@@ -25,15 +25,13 @@ export interface SidebarSplitProps {
   readonly agents: ReactNode;
   /** The icon rail: each list shows whole rows only and scrolls a row at a time. */
   readonly rail?: boolean;
-  /** Agents on top and Spaces under them, as a touch tablet's photo draws the sidebar (#3319). */
-  readonly agentsFirst?: boolean;
 }
 
 /**
  * Spaces on top, Agents docked at the bottom, with herdr-app's divider between them: drag it, or focus it and use the
  * arrows (Home and End for the limits) to share the height; each section keeps a minimum, and a double-click resets.
  */
-export function SidebarSplit({ spaces, agents, rail = false, agentsFirst = false }: SidebarSplitProps) {
+export function SidebarSplit({ spaces, agents, rail = false }: SidebarSplitProps) {
   const [share, setShare] = useAgentsShare();
   const root = useRef<HTMLDivElement | null>(null);
   const [total, setTotal] = useState(0);
@@ -79,15 +77,7 @@ export function SidebarSplit({ spaces, agents, rail = false, agentsFirst = false
       </ScrollArea>
     </div>
   );
-  // Docked at the bottom the agents share the height the divider sets; listed first (a touch tablet) they take the
-  // height their rows need, up to three quarters of the column, and the spaces have the rest (the design photo, #3319).
-  const agentsPane = agentsFirst ? (
-    <div data-sidebar-pane="agents" className="flex max-h-[75%] min-h-0 shrink-0 flex-col pb-4">
-      <ScrollArea slot="agents-list" className="min-h-0">
-        {agents}
-      </ScrollArea>
-    </div>
-  ) : (
+  const agentsPane = (
     <div data-sidebar-pane="agents" className="flex min-h-0 flex-col pt-2" style={{ flex: `0 0 ${shown * 100}%` }}>
       <ScrollArea slot="agents-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
         {agents}
@@ -120,9 +110,9 @@ export function SidebarSplit({ spaces, agents, rail = false, agentsFirst = false
   );
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
-      {agentsFirst ? agentsPane : spacesPane}
-      {agentsFirst ? null : separator}
-      {agentsFirst ? spacesPane : agentsPane}
+      {spacesPane}
+      {separator}
+      {agentsPane}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { base64urlDecode, secureLink } from "@doriface/crypto";
 import { isJsonObject } from "@doriface/protocol";
 import { connectRelayClient } from "@doriface/relay-client";
 import { BROWSER_DEPS } from "./relay-deps.ts";
+import { resolveRelayTraffic } from "./relay-traffic.ts";
 import { isConfigured, type ConnectionSettings } from "./settings.ts";
 
 const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
@@ -12,7 +13,14 @@ export async function openBrowserMcp(settings: ConnectionSettings, signal: Abort
     throw new Error("Pair this browser with a host first.");
   }
   signal.throwIfAborted();
-  const link = await connectRelayClient({ relayUrl: settings.relayUrl, hostId: settings.hostId, bestOf: 1, signal });
+  const traffic = resolveRelayTraffic();
+  const link = await connectRelayClient({
+    relayUrl: settings.relayUrl,
+    hostId: settings.hostId,
+    bestOf: 1,
+    signal,
+    ...(traffic === undefined ? {} : { traffic }),
+  });
   const close = () => link.close();
   signal.addEventListener("abort", close, { once: true });
   try {
@@ -23,6 +31,7 @@ export async function openBrowserMcp(settings: ConnectionSettings, signal: Abort
       staticKey: await BROWSER_DEPS.loadDeviceKey(),
       remoteStatic: base64urlDecode(settings.hostKey),
       stream: "mcp",
+      recordBatching: true,
     });
     signal.throwIfAborted();
     return session;

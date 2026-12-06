@@ -40,6 +40,7 @@ export {
   type UplinkOptions,
   type UplinkState,
 } from "./uplink.ts";
+export { systemWakeClock, WAKE_TICK_MS, type WakeClock } from "./wake-watch.ts";
 export { WebSocketLink } from "./websocket-link.ts";
 export { readRestoreMessage, restoreLink } from "./restore-link.ts";
 export * from "./wire/index.ts";

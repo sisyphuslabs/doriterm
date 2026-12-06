@@ -12,6 +12,7 @@ bun run --cwd apps/landing preview   # serve dist/
 
 - `index.html`, `styles.css`, `main.js`: the page. Plain HTML and CSS, one small module for the theme switch, the scene animations and the mockup frames.
 - `docs/index.html`, `docs/mcp/index.html` (served at `/docs/` and `/docs/mcp/`; the old `/ko/docs/` URLs redirect there, `public/_redirects`), `docs.css`, `docs.js`: the docs pages, written as HTML. `theme.js` (the theme switch) and `copy.js` (a code block's Copy button) are shared by `main.js` and `docs.js`.
+- `privacy/index.html`, `telemetry/index.html` (served at `/privacy/` and `/telemetry/`): the Privacy Policy and the Telemetry & Diagnostics Notice, linked from every footer and from the app's consent dialog; `docs/telemetry-and-privacy.md` is their source and `.github/scripts/check-privacy-docs.ts` keeps them in step with the code.
 - `mockup/index.html` (served at `/mockup/`), `src/mockup/`: the app's own components from `@doriface/ui` with sample data, shown on the page in lazy iframes.
 - `public/`: files served at fixed paths (`_headers`, `og.png`, `robots.txt`, `sitemap.xml`, icons, the pre-paint `theme-init.js`, and `fonts/`, the Timeless Free Font License for Timeless Sans and Serif and the OFL for JetBrains Mono, which ship as `dist/fonts/`; the font files themselves are hashed into `dist/assets/`).
 

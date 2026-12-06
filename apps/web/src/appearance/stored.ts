@@ -1,4 +1,4 @@
-import { parseThemeFile, resolveTheme, themeVariables } from "@doriface/ui";
+import { type MotionStyle, parseThemeFile, resolveTheme, themeVariables } from "@doriface/ui";
 import { themeChoices, type CustomTheme } from "./choices.ts";
 
 export type AppearanceMode = "system" | "light" | "dark";
@@ -17,6 +17,8 @@ export interface Appearance {
   readonly density: Density;
   /** Whether the Doriterm name shows beside the app icon in the workspace sidebar title bar. */
   readonly showWordmark: boolean;
+  /** The Animation style; the system's Reduce Motion makes it Off whatever is stored. */
+  readonly motion: MotionStyle;
   readonly custom: readonly CustomTheme[];
 }
 
@@ -27,12 +29,14 @@ export const DEFAULT_APPEARANCE: Appearance = {
   terminal: "dark",
   density: "comfortable",
   showWordmark: true,
+  motion: "natural",
   custom: [],
 };
 
 const MODES: readonly AppearanceMode[] = ["system", "light", "dark"];
 const DENSITIES: readonly Density[] = ["compact", "comfortable", "spacious"];
 const TERMINALS: readonly TerminalAppearance[] = ["dark", "app"];
+const MOTIONS: readonly MotionStyle[] = ["snappy", "natural", "off"];
 
 function isCustomTheme(value: unknown): value is CustomTheme {
   return (
@@ -66,6 +70,7 @@ export function parseAppearance(stored: unknown): Appearance {
     terminal: TERMINALS.find((entry) => entry === text(stored, "terminal")) ?? "app",
     density: DENSITIES.find((entry) => entry === text(stored, "density")) ?? DEFAULT_APPEARANCE.density,
     showWordmark: Reflect.get(stored, "showWordmark") !== false,
+    motion: MOTIONS.find((entry) => entry === text(stored, "motion")) ?? DEFAULT_APPEARANCE.motion,
     custom,
   };
   const mode = MODES.find((entry) => entry === text(stored, "mode"));

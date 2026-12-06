@@ -7,7 +7,17 @@ import {
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  type RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal, flushSync } from "react-dom";
 import { connectionStore } from "./connection/store.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
@@ -18,7 +28,21 @@ import { capturePairingLink } from "./pair/link-capture.ts";
 import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
 import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
+import { motionsOf } from "./workspace/motion-target.ts";
 import { COVERED_SHADE, PARALLAX, type PeekBack, PeekContext } from "./workspace/push-stack.tsx";
+
+// Off the initial graph (budget B10): the gate pulls in the telemetry runtime, SDK, and schema.
+const ConsentGate = lazy(() =>
+  import("./telemetry/consent-gate.tsx").then((module) => ({ default: module.TelemetryConsentGate })),
+);
+
+function TelemetryConsentGate() {
+  return (
+    <Suspense fallback={null}>
+      <ConsentGate />
+    </Suspense>
+  );
+}
 
 /** Where the settings body was scrolled to when its frame was taken out of the page, and which element scrolled. */
 interface KeptScroll {
@@ -153,7 +177,7 @@ function useSheetPeek(
       },
       hide: () => {
         const screen = workspaceScreen(workspace);
-        if (screen !== null) for (const motion of screen.getAnimations()) motion.cancel();
+        if (screen !== null) motionsOf(screen).stop();
         setPeeking(false);
       },
     }),
@@ -189,6 +213,16 @@ function Root() {
   const [frame] = useState(() => Object.assign(document.createElement("div"), { className: "h-full" }));
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);
+  // What the slot kept is for a move between the sheet and the dialog, which mounts the slot again in the same commit.
+  // Once Settings closes nothing reads it, and holding it would keep the closed Settings' whole tree alive (B12). The
+  // frame leaves the closed slot too: it would otherwise hold the closed dialog's or sheet's shell as its parent until
+  // the next open moves it.
+  useLayoutEffect(() => {
+    if (settings) return;
+    scroll.current = null;
+    refocus.current = null;
+    frame.remove();
+  }, [frame, settings]);
   useEffect(() => {
     if (path !== "/") return;
     // Back at the workspace while a reconnect waits out its back-off: try now, not up to 10 s on (#403).
@@ -197,9 +231,17 @@ function Root() {
     const terminal = input?.closest<HTMLElement>("[data-terminal]");
     if (input && terminal && mayTakeFocus(terminal) && keyboardIsIdle(terminal)) input.focus({ preventScroll: true });
   }, [path]);
-  if (path !== "/" && !settings) return <Outlet />;
+  if (path !== "/" && !settings) {
+    return (
+      <>
+        <Outlet />
+        <TelemetryConsentGate />
+      </>
+    );
+  }
   return (
     <>
+      <TelemetryConsentGate />
       {settings ? <SettingsKeys /> : null}
       {sheet ? (
         <PeekContext value={peek}>

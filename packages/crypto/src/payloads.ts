@@ -69,21 +69,49 @@ const takesEarly = (stream: Stream | undefined): boolean => stream === undefined
 const streamField = (stream: Stream | undefined): { readonly stream?: Stream } =>
   stream === undefined ? {} : { stream };
 
-/** Pairing message 1: `{"v":1,"name":"<name>"}\n` (with `"stream":"mesh"` for a join) and nothing after it. */
-export const encodePairingHello = (name: string, stream?: "mesh"): Uint8Array =>
-  line({ name: stream === "mesh" ? meshName(name) : deviceName(name), ...streamField(stream) });
+/** Negotiated Noise-record batching capability version advertised on the handshake JSON line (`"batch":1`). */
+export const RECORD_BATCH_VERSION = 1;
 
-/** IK message 1: `{"v":1}\n` followed by up to {@link MAX_EARLY_BYTES} early stream bytes (none on the mesh stream). */
-export function encodeSessionHello(early: Uint8Array = new Uint8Array(0), stream?: Stream): Uint8Array {
+export interface HandshakePayloadOptions {
+  readonly recordBatching?: boolean | undefined;
+}
+
+const batchField = (options?: HandshakePayloadOptions): { readonly batch?: typeof RECORD_BATCH_VERSION } =>
+  options?.recordBatching === true ? { batch: RECORD_BATCH_VERSION } : {};
+
+/** Pairing message 1: `{"v":1,"name":"<name>"}\n` (with optional `"stream":"mesh"` and `"batch":1`) and nothing after it. */
+export const encodePairingHello = (name: string, stream?: "mesh", options?: HandshakePayloadOptions): Uint8Array =>
+  line({
+    name: stream === "mesh" ? meshName(name) : deviceName(name),
+    ...streamField(stream),
+    ...batchField(options),
+  });
+
+/** IK message 1: `{"v":1}\n` (with optional `"stream"` and `"batch":1`) followed by up to {@link MAX_EARLY_BYTES} early stream bytes. */
+export function encodeSessionHello(
+  early: Uint8Array = new Uint8Array(0),
+  stream?: Stream,
+  options?: HandshakePayloadOptions,
+): Uint8Array {
   if (early.byteLength > MAX_EARLY_BYTES) throw new PayloadError(`at most ${MAX_EARLY_BYTES} early bytes`);
   if (!takesEarly(stream) && early.byteLength > 0)
     throw new PayloadError(`the ${stream} stream carries no early bytes`);
-  return concatBytes(line(streamField(stream)), early);
+  return concatBytes(line({ ...streamField(stream), ...batchField(options) }), early);
 }
 
 export type Hello =
-  | { readonly kind: "pairing"; readonly name: string; readonly stream: "mesh" | undefined }
-  | { readonly kind: "session"; readonly early: Uint8Array; readonly stream: Stream | undefined };
+  | {
+      readonly kind: "pairing";
+      readonly name: string;
+      readonly stream: "mesh" | undefined;
+      readonly recordBatching?: true;
+    }
+  | {
+      readonly kind: "session";
+      readonly early: Uint8Array;
+      readonly stream: Stream | undefined;
+      readonly recordBatching?: true;
+    };
 
 function streamOf(value: unknown, pairing: boolean): Stream | undefined {
   if (
@@ -103,19 +131,20 @@ function streamOf(value: unknown, pairing: boolean): Stream | undefined {
 
 export function decodeHello(pattern: "IK" | "IKpsk2", payload: Uint8Array): Hello {
   const { fields, rest } = splitLine(payload);
+  const recordBatching = fields["batch"] === RECORD_BATCH_VERSION ? ({ recordBatching: true } as const) : {};
   if (pattern === "IK") {
     const stream = streamOf(fields["stream"], false);
     if (rest.byteLength > MAX_EARLY_BYTES) throw new PayloadError(`at most ${MAX_EARLY_BYTES} early bytes`);
     if (!takesEarly(stream) && rest.byteLength > 0)
       throw new PayloadError(`the ${stream} stream carries no early bytes`);
-    return { kind: "session", early: rest.slice(), stream };
+    return { kind: "session", early: rest.slice(), stream, ...recordBatching };
   }
   const stream = streamOf(fields["stream"], true);
   const name = fields["name"];
   if (typeof name !== "string") throw new PayloadError('a pairing hello carries {"name": string}');
   if (rest.byteLength > 0) throw new PayloadError("a pairing hello carries nothing after its line");
-  if (stream === "mesh") return { kind: "pairing", name: meshName(name), stream };
-  return { kind: "pairing", name: deviceName(name), stream: undefined };
+  if (stream === "mesh") return { kind: "pairing", name: meshName(name), stream, ...recordBatching };
+  return { kind: "pairing", name: deviceName(name), stream: undefined, ...recordBatching };
 }
 
 /** `ws://`, an IPv4 or bracketed IPv6 literal, an explicit port, `/v1/e2ee`, and nothing else. */
@@ -132,28 +161,38 @@ function lanUrl(value: unknown): string {
 }
 
 /** The longest leading run of `lanUrls` whose reply still fits one 256-byte line (and at most 8 entries). */
-export function fitLanUrls(lanUrls: readonly string[]): readonly string[] {
+export function fitLanUrls(lanUrls: readonly string[], options?: HandshakePayloadOptions): readonly string[] {
   const fitted: string[] = [];
+  const extra = batchField(options);
   for (const url of lanUrls.slice(0, MAX_LAN_URLS)) {
-    if (line({ lan: [...fitted, lanUrl(url)] }).byteLength > MAX_LINE) break;
+    if (line({ lan: [...fitted, lanUrl(url)], ...extra }).byteLength > MAX_LINE) break;
     fitted.push(url);
   }
   return fitted;
 }
 
-/** Message 2: `{"v":1,"lan":[…]}\n` with at most 8 IP-literal LAN URLs, and nothing after it. */
-export function encodeReply(lanUrls: readonly string[]): Uint8Array {
+/** Message 2: `{"v":1,"lan":[…]}\n` (with optional `"batch":1`) and nothing after it. */
+export function encodeReply(lanUrls: readonly string[], options?: HandshakePayloadOptions): Uint8Array {
   if (lanUrls.length > MAX_LAN_URLS) throw new PayloadError(`at most ${MAX_LAN_URLS} LAN URLs`);
-  const encoded = line({ lan: lanUrls.map(lanUrl) });
+  const encoded = line({ lan: lanUrls.map(lanUrl), ...batchField(options) });
   if (encoded.byteLength > MAX_LINE) throw new PayloadError(`the reply line exceeds ${MAX_LINE} bytes`);
   return encoded;
 }
 
-export function decodeReply(payload: Uint8Array): readonly string[] {
+export interface ReplyPayload {
+  readonly lanUrls: readonly string[];
+  readonly recordBatching: boolean;
+}
+
+export function decodeReplyPayload(payload: Uint8Array): ReplyPayload {
   const { fields, rest } = splitLine(payload);
   const lan = fields["lan"];
   if (rest.byteLength > 0 || !Array.isArray(lan) || lan.length > MAX_LAN_URLS) {
     throw new PayloadError('a reply is {"v":1,"lan":[…]} and nothing after it');
   }
-  return lan.map(lanUrl);
+  return { lanUrls: lan.map(lanUrl), recordBatching: fields["batch"] === RECORD_BATCH_VERSION };
+}
+
+export function decodeReply(payload: Uint8Array): readonly string[] {
+  return decodeReplyPayload(payload).lanUrls;
 }

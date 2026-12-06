@@ -4,7 +4,7 @@ import { prologueFor } from "./identity.ts";
 import { type FirstMessage, SessionKind, splitFirstMessage } from "./kinds.ts";
 import { Handshake } from "./noise/handshake.ts";
 import { codePairingInputs, codePairingPsk, linkPairingPsk } from "./pairing-keys.ts";
-import { decodeHello, encodeReply, type Hello } from "./payloads.ts";
+import { decodeHello, encodeReply, fitLanUrls, type Hello } from "./payloads.ts";
 import type { StaticKey } from "./static-key.ts";
 
 /** A client's first message, read and authenticated by the host but not answered yet. */
@@ -65,6 +65,7 @@ export async function answerClientFlight(
   secret: HostPairingSecret | undefined,
   lanUrls: readonly string[],
   test: HostFlightTestOptions = {},
+  recordBatching = false,
 ): Promise<Uint8Array> {
   const { message, handshake } = flight;
   let share: Uint8Array = new Uint8Array(0);
@@ -78,5 +79,8 @@ export async function answerClientFlight(
     handshake.setPsk(codePairingPsk(cpace.isk));
     share = cpace.share;
   }
-  return concatBytes(share, await handshake.writeMessage(encodeReply(lanUrls)));
+  const replyPayload = recordBatching
+    ? encodeReply(fitLanUrls(lanUrls, { recordBatching: true }), { recordBatching: true })
+    : encodeReply(lanUrls);
+  return concatBytes(share, await handshake.writeMessage(replyPayload));
 }

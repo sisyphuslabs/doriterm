@@ -17,6 +17,8 @@ export interface ResumableSession {
   readonly counters: RecordCounters;
   /** The records sent from sequence number `sequence` on, or undefined when they are no longer held. */
   replayFrom(sequence: number): readonly Uint8Array[] | undefined;
+  /** Sends replayed records over `link` in the session's negotiated wire format (single records or packed batches). */
+  sendReplay(link: ByteLink, records: readonly Uint8Array[]): void;
   /** Carries the session on over `link`; `pending` arrived on it before the session listened and is opened first. */
   rebind(link: ByteLink, pending: readonly Uint8Array[]): void;
 }
@@ -119,7 +121,7 @@ export async function resumeOn(
     link.close(CloseCode.ResumeRefused, "positions do not meet");
     throw new SecureLinkError(CloseCode.ResumeRefused, "the host's position cannot be joined to this session's");
   }
-  for (const record of replay) link.send(record);
+  session.sendReplay(link, replay);
   session.rebind(link, drain());
 }
 
@@ -142,7 +144,7 @@ export function acceptResume(
   const replay = session.replayFrom(theirs.received);
   if (!joinable(mine, theirs, replay)) return false;
   link.send(encodeResumeAnswer(session.resumeKeys, theirs, mine));
-  for (const record of replay) link.send(record);
+  session.sendReplay(link, replay);
   session.rebind(link, pending);
   return true;
 }

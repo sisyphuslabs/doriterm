@@ -9,6 +9,8 @@ export interface ByteLink {
   onData(listener: (bytes: Uint8Array) => void): Unsubscribe;
   onClose(listener: (error: Error | undefined) => void): Unsubscribe;
   close(code?: number, reason?: string): void;
+  /** Optional hint of bytes the transport can send now without waiting on flow-control credit. */
+  availableWindow?(): number | undefined;
 }
 
 export const CloseCode = {

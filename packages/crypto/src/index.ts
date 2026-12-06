@@ -68,13 +68,17 @@ export { agentPairingCode } from "./pairing-keys.ts";
 export {
   decodeHello,
   decodeReply,
+  decodeReplyPayload,
   encodePairingHello,
   encodeReply,
   encodeSessionHello,
   fitLanUrls,
   MAX_EARLY_BYTES,
   PayloadError,
+  RECORD_BATCH_VERSION,
+  type HandshakePayloadOptions,
   type Hello,
+  type ReplyPayload,
   type Stream,
 } from "./payloads.ts";
 export { parseReleaseSecret, RELEASE_PUBLIC_KEYS, releasePublicKey, signRelease, verifyRelease } from "./release.ts";
@@ -89,6 +93,19 @@ export {
   type SecureLinkOptions,
 } from "./secure-link.ts";
 export type { SecureLink, SecureSession, SessionInfo } from "./secured-link.ts";
+export {
+  DEFAULT_BATCH_WINDOW_MS,
+  MAX_BATCH_BYTES,
+  MAX_BATCH_PLAINTEXT,
+  packRecordBatch,
+  packRecordBatches,
+  RECORD_LENGTH_BYTES,
+  RecordBatcher,
+  unpackRecordBatch,
+  type RecordBatcherClock,
+  type RecordBatcherOptions,
+  type RecordBatchingOptions,
+} from "./record-batch.ts";
 export { RECORD_RING_BYTES } from "./record-ring.ts";
 export {
   encodeResumeRequest,
