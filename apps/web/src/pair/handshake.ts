@@ -94,6 +94,7 @@ export async function pairWithHost(
       staticKey,
       remoteStatic: offer.noiseStaticPub,
       pairing,
+      recordBatching: true,
     });
     const connection = await HcConnection.open(secure);
     trackPairingAttempted(secret.mode, "success", "none", Date.now() - startedAt);

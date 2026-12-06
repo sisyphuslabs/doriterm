@@ -61,8 +61,28 @@ export interface PipeEnds {
 export async function pipe(ends: PipeEnds): Promise<Error | undefined> {
   const { secure, held, link, input, output } = ends;
   const ended = Promise.withResolvers<Error | undefined>();
+  const pendingOutput: Uint8Array[] = [];
+  let drainingOutput = false;
+  const drainOutput = (): void => {
+    while (pendingOutput.length > 0) {
+      const next = pendingOutput.shift();
+      if (next === undefined) break;
+      if (!output.write(next)) {
+        const wait = output.drained();
+        held.hold(wait);
+        drainingOutput = true;
+        void wait.then(() => {
+          drainingOutput = false;
+          drainOutput();
+          return undefined;
+        });
+        return;
+      }
+    }
+  };
   secure.onData((bytes) => {
-    if (!output.write(bytes)) held.hold(output.drained());
+    pendingOutput.push(bytes);
+    if (!drainingOutput) drainOutput();
   });
   secure.onClose((error) => ended.resolve(error));
   const forward = async (): Promise<void> => {

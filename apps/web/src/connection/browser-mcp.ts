@@ -31,6 +31,7 @@ export async function openBrowserMcp(settings: ConnectionSettings, signal: Abort
       staticKey: await BROWSER_DEPS.loadDeviceKey(),
       remoteStatic: base64urlDecode(settings.hostKey),
       stream: "mcp",
+      recordBatching: true,
     });
     signal.throwIfAborted();
     return session;

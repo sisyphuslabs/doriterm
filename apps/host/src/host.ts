@@ -165,10 +165,16 @@ async function serve(
     resumeGraceMs: options.resumeGraceMs,
     runTokens: watches.runTokens,
     home: options.env?.["HOME"] ?? homedir(),
-    openPipe: () => {
+    openPipe: (pipeOptions) => {
       watches.ensure();
       writers.start();
-      return new HcPipe({ hc: options.hc, session: options.session, env: options.env, log: options.log });
+      return new HcPipe({
+        hc: options.hc,
+        session: options.session,
+        env: options.env,
+        log: options.log,
+        maxOutputBytes: pipeOptions?.maxOutputBytes,
+      });
     },
   });
   started("gateway", () => gateway.closeAll());

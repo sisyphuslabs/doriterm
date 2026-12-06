@@ -130,6 +130,7 @@ const initiator = (host: KnownHost, device: KeyPair, pairing?: PairingSecret) =>
     staticKey: rawStaticKey(device),
     remoteStatic: host.hostKey,
     pairing,
+    recordBatching: true,
   }) as const;
 
 async function resolveHost(target: ConnectTarget, options: DialOptions): Promise<KnownHost> {

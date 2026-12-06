@@ -1,4 +1,11 @@
-import { base64urlEncode, CloseCode, isResumeRequest, type SecureLink, SessionKind } from "@doriface/crypto";
+import {
+  base64urlEncode,
+  CloseCode,
+  isResumeRequest,
+  MAX_BATCH_PLAINTEXT,
+  type SecureLink,
+  SessionKind,
+} from "@doriface/crypto";
 import { requireWithin } from "@doriface/policy";
 import type { WebSocketHandler } from "bun";
 import { type Context, Hono, type Next } from "hono";
@@ -77,10 +84,10 @@ export function createGateway(options: GatewayOptions): Gateway {
   );
   mountOwnerRoutes(app, options);
 
-  const pipeTo = (link: Link, closeClient: (code: number, reason: string) => void): void => {
+  const pipeTo = (link: Link, closeClient: (code: number, reason: string) => void, maxOutputBytes?: number): void => {
     let pipe: ChildLink;
     try {
-      pipe = options.openPipe();
+      pipe = options.openPipe(maxOutputBytes === undefined ? undefined : { maxOutputBytes });
     } catch (error) {
       log(`cannot start hc connect: ${String(error)}`);
       closeClient(1011, "hc connect failed to start");
@@ -143,11 +150,13 @@ export function createGateway(options: GatewayOptions): Gateway {
     const answered = options.speculative?.settle(secure) === "answered";
     const hc = e2ee.sessions.guardHc(secure, answered ? withoutFirstLine(link) : link);
     const close = (code: number, reason: string): void => secure.close(code, reason);
-    if (room === undefined || room.allowed) return pipeTo(hc, close);
+    const maxOutputBytes = secure.recordBatching ? MAX_BATCH_PLAINTEXT : undefined;
+    if (room === undefined || room.allowed) return pipeTo(hc, close, maxOutputBytes);
     log(`plan: a pairing session ends after its hello: ${room.message}`);
     pipeTo(
       helloOnly(hc, () => close(CloseCode.RateLimited, room.message)),
       close,
+      maxOutputBytes,
     );
   };
 
