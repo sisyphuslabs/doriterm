@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import type { HcConnection } from "@doriface/client";
 import type { OpenConnection } from "./connect.ts";
 import { MeshConnections, type MemberConnection, type StoreFactory } from "./mesh-connections.ts";
-import { DEFAULT_SETTINGS, loadSettings, type ConnectionSettings, type MemberTarget } from "./settings.ts";
+import { DEFAULT_SETTINGS, loadSettings, lockRelay, type ConnectionSettings, type MemberTarget } from "./settings.ts";
 
 const member = (hostId: string, hostName = hostId): MemberTarget => ({
   hostId,
@@ -440,16 +440,13 @@ describe("one connection per member", () => {
     expect(mesh.entries().map((entry) => entry.target.hostId)).toEqual(["a", "b"]);
   });
 
-  it("a new relay reaches the members already dialled, and leaves the untouched ones alone", () => {
+  it("a new relay reaches the members already dialled as this build may dial it, and leaves the untouched ones alone", () => {
     const initial = settingsWith([member("a"), member("b")]);
     const { mesh, made } = running(initial);
-    const before = made.map((connection) => connection.settings.relayUrl);
-    mesh.update({ ...initial, relayUrl: "wss://relay.example" });
-    expect(made.map((connection) => connection.settings.relayUrl)).toEqual([
-      "wss://relay.example",
-      "wss://relay.example",
-    ]);
-    expect(before).not.toEqual(["wss://relay.example", "wss://relay.example"]);
+    const edited = { ...initial, relayUrl: "wss://relay.example" };
+    mesh.update(edited);
+    const dialled = lockRelay(edited).relayUrl;
+    expect(made.map((connection) => connection.settings.relayUrl)).toEqual([dialled, dialled]);
     expect(made.every((connection) => connection.stopped === 0)).toBe(true);
   });
 

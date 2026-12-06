@@ -9,7 +9,7 @@ import {
   type Stream,
 } from "@doriface/crypto";
 import { hashOf, type Signed, type View, viewOf } from "@doriface/mesh";
-import { connectRelayClient, type CreateSocket, type RelayProofs } from "@doriface/relay-client";
+import { connectRelayClient, type CreateSocket, type RelayProofs, type TrafficClass } from "@doriface/relay-client";
 import { withPassRetry } from "../relay/pass-retry.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import type { MemberEntry } from "./authorize-index.ts";
@@ -44,6 +44,7 @@ export interface HostSyncOptions {
     readonly createSocket?: CreateSocket | undefined;
     /** This host's relay passes (contract v1.6): member dials carry a proof and skip the relay's address limit. */
     readonly proofs?: RelayProofs | undefined;
+    readonly traffic?: TrafficClass | undefined;
   };
   /** This host's own herdr core, and the pinned `via` (section 7.2): its program and state dir. */
   readonly hc: HcTarget;
@@ -277,6 +278,7 @@ export class HostSync {
         hostId: member.hostId,
         ...(relay.createSocket === undefined ? {} : { createSocket: relay.createSocket }),
         ...(relay.proofs === undefined ? {} : { proofs: relay.proofs }),
+        ...(relay.traffic === undefined ? {} : { traffic: relay.traffic }),
       }),
     );
     return secureLink(link, {

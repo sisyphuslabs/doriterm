@@ -13,6 +13,7 @@ import { MESH_JOIN_USAGE, meshJoinCommand } from "./commands/mesh-join.ts";
 import { MESH_USAGE, meshCommand } from "./commands/mesh.ts";
 import { PAIR_USAGE, pairCommand } from "./commands/pair.ts";
 import { hostAgentSkill, SKILL_USAGE, skillCommand } from "./commands/skill.ts";
+import { TELEMETRY_USAGE, telemetryCommand } from "./commands/telemetry.ts";
 import { installHerdrCore } from "./commands/install-hc.ts";
 import { HOST_VERSION, startHost } from "./host.ts";
 import {
@@ -30,9 +31,11 @@ import { selfUpdate } from "./self-update/self-update.ts";
 import { assertListenAllowed, parseListen } from "./listen.ts";
 import { asStartupError, STARTUP_EXIT_CODES, StartupError, startupErrorLine } from "./startup-error.ts";
 import { defaultStateDir } from "./state/files.ts";
+import { resolveRelayTraffic } from "./relay/traffic.ts";
 import { RESUME_EXEC, resumeExecCommand } from "./resume/resume-exec.ts";
 import { TOKEN_VAR } from "./resume/run-tokens.ts";
 import { hostProfile, serveDefaults } from "./state/profile.ts";
+import { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 import { USAGE } from "./cli-usage.ts";
 
 const log = (line: string): void => {
@@ -60,6 +63,7 @@ async function main(args: readonly string[]): Promise<void> {
     mesh: (given) => meshCommand(given, out),
     update: (given) => updateCommand(given, out),
     skill: (given) => skillCommand(given, out, {}),
+    telemetry: (given) => telemetryCommand(given, out),
     "verify-release": (given) => verifyReleaseCommand(given, out),
     [RESUME_EXEC]: resumeExecCommand,
   };
@@ -105,6 +109,7 @@ async function serve(args: readonly string[]): Promise<void> {
       "lan-listen": { type: "string" },
       "state-dir": { type: "string" },
       relay: { type: "string" },
+      "relay-traffic": { type: "string" },
       "no-relay": { type: "boolean", default: false },
       "local-only": { type: "boolean", default: false },
       "push-test-origin": { type: "string", multiple: true },
@@ -134,6 +139,8 @@ async function serve(args: readonly string[]): Promise<void> {
   }
   const relayUrl = values.relay ?? DEFAULT_RELAY_URL;
   if (!URL.canParse(relayUrl)) throw new Error(`--relay wants a URL, got ${JSON.stringify(relayUrl)}`);
+  const stateDir = values["state-dir"] ?? defaultStateDir();
+  const relayTraffic = resolveRelayTraffic({ cli: values["relay-traffic"], env: process.env, stateDir });
   const autoUpdate = values["auto-update"] === "off" ? undefined : parseChannel(values["auto-update"], "--auto-update");
   const origin = updateOrigin(process.env);
   const given = values.token ?? process.env["DORIFACE_HOST_TOKEN"] ?? "";
@@ -151,16 +158,18 @@ async function serve(args: readonly string[]): Promise<void> {
     session: defaults.session,
     unsafeListen: values["unsafe-listen"],
     lanListen: values["lan-listen"] === undefined ? undefined : parseListen(values["lan-listen"], "--lan-listen"),
-    stateDir: values["state-dir"] ?? defaultStateDir(),
-    relay: values["no-relay"] || localOnly ? undefined : { url: relayUrl },
+    stateDir,
+    relay: values["no-relay"] || localOnly ? undefined : { url: relayUrl, traffic: relayTraffic },
     localOnly,
     pushTestOrigins: values["push-test-origin"]?.map(pushOrigin),
-    skill: hostAgentSkill(values["state-dir"] ?? defaultStateDir()),
+    skill: hostAgentSkill(stateDir),
     resume: !values["no-resume"],
     log,
   }).catch((error: unknown) => {
     throw asStartupError(error);
   });
+  const headlessNotice = new HostTelemetrySurface({ stateDir, env: process.env }).consumeHeadlessNotice();
+  if (headlessNotice !== undefined) log(headlessNotice);
   const session = defaults.session === undefined ? "" : `, session ${defaults.session}`;
   log(`doriface-host ${HOST_VERSION} listening on ${host.url} (hc ${host.hcVersion}${session})`);
   const e2ee = host.e2ee;
@@ -190,7 +199,6 @@ async function serve(args: readonly string[]): Promise<void> {
   const binary = updatableBinary(process.execPath);
   if (autoUpdate !== undefined && binary === undefined) log(`--auto-update: ${notUpdatable(process.execPath)}`);
   if (autoUpdate !== undefined && binary !== undefined) {
-    const stateDir = values["state-dir"] ?? defaultStateDir();
     scheduleSelfUpdate({
       check: () =>
         selfUpdate({
@@ -234,6 +242,7 @@ main(Bun.argv.slice(2)).catch((error: unknown) => {
     update: UPDATE_USAGE,
     "verify-release": UPDATE_USAGE,
     skill: SKILL_USAGE,
+    telemetry: TELEMETRY_USAGE,
   };
   const usage = usages[Bun.argv[2] ?? ""] ?? USAGE;
   process.stderr.write(`doriface-host: ${error instanceof Error ? error.message : String(error)}\n\n${usage}\n`);

@@ -7,6 +7,7 @@ import type { McpSurface } from "./mcp-surface.ts";
 import type { RevokeReply } from "./mesh/command-replies.ts";
 import { LocalOnlyError } from "./mesh/local-only.ts";
 import type { PairingOfferView } from "./pair-offer.ts";
+import type { HostTelemetrySurface, HostTelemetryUpdate } from "./telemetry/host-telemetry.ts";
 
 /** The loopback pairing routes' answers; the app renders these, so they stay JSON-serialisable. */
 export interface PairRoute {
@@ -80,17 +81,44 @@ export interface OwnerRoutes {
   readonly meshRevoke?: MeshRevokeRoute | undefined;
   readonly devices?: DeviceSurface | undefined;
   readonly mcpSurface?: McpSurface | undefined;
+  readonly telemetrySurface?: HostTelemetrySurface | undefined;
+}
+
+const isConsentValue = (value: unknown): value is "unset" | "accepted" | "declined" =>
+  value === "unset" || value === "accepted" || value === "declined";
+
+function parseTelemetryUpdate(body: unknown): HostTelemetryUpdate | { readonly error: string } {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return { error: "telemetry update must be a JSON object" };
+  }
+  const consent = Reflect.get(body, "consent");
+  const analyticsEnabled = Reflect.get(body, "analyticsEnabled");
+  const crashReportingEnabled = Reflect.get(body, "crashReportingEnabled");
+  if (consent !== undefined && !isConsentValue(consent)) {
+    return { error: "consent must be unset, accepted, or declined" };
+  }
+  if (analyticsEnabled !== undefined && typeof analyticsEnabled !== "boolean") {
+    return { error: "analyticsEnabled must be boolean" };
+  }
+  if (crashReportingEnabled !== undefined && typeof crashReportingEnabled !== "boolean") {
+    return { error: "crashReportingEnabled must be boolean" };
+  }
+  return {
+    ...(consent === undefined ? {} : { consent }),
+    ...(analyticsEnabled === undefined ? {} : { analyticsEnabled }),
+    ...(crashReportingEnabled === undefined ? {} : { crashReportingEnabled }),
+  };
 }
 
 /**
- * The app-that-runs-the-host routes on the loopback listener (`/v1/pair`, `/v1/mcp`, `/v1/devices`), each behind the
- * same per-launch token as `/v1/hc`; never mounted on the LAN listener.
+ * The app-that-runs-the-host routes on the loopback listener (`/v1/pair`, `/v1/mcp`, `/v1/devices`, `/v1/telemetry`),
+ * each behind the same per-launch token as `/v1/hc`; never mounted on the LAN listener.
  */
 export function mountOwnerRoutes(
   app: Hono,
-  { token, pair, meshJoin, meshRevoke, devices, mcpSurface }: OwnerRoutes,
+  { token, pair, meshJoin, meshRevoke, devices, mcpSurface, telemetrySurface }: OwnerRoutes,
 ): void {
-  if ([pair, meshJoin, meshRevoke, devices, mcpSurface].every((route) => route === undefined)) return;
+  if ([pair, meshJoin, meshRevoke, devices, mcpSurface, telemetrySurface].every((route) => route === undefined)) return;
   const pairGate = async (c: Context, next: Next) => {
     if (!checkBearer(c.req.header("authorization"), token)) return c.text("missing or wrong doriface token", 401);
     await next();
@@ -157,6 +185,29 @@ export function mountOwnerRoutes(
         if (error instanceof AmbiguousDeviceError) return c.json({ error: error.message }, 409);
         throw error instanceof Error ? error : new Error(String(error));
       }
+    });
+  }
+  if (telemetrySurface !== undefined) {
+    app.get("/v1/telemetry", pairGate, (c) => c.json(telemetrySurface.status()));
+    app.put("/v1/telemetry", pairGate, async (c) => {
+      const parsed = parseTelemetryUpdate(await c.req.json().catch(() => undefined));
+      if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+      return c.json(telemetrySurface.setPreferences(parsed));
+    });
+    app.post("/v1/telemetry/forget", pairGate, async (c) => {
+      const body: unknown = await c.req.json().catch(() => ({}));
+      const rotate = typeof body === "object" && body !== null && Reflect.get(body, "rotate") === true;
+      const localOnly = typeof body === "object" && body !== null && Reflect.get(body, "localOnly") === true;
+      const endpointRaw = typeof body === "object" && body !== null ? Reflect.get(body, "endpoint") : undefined;
+      if (endpointRaw !== undefined && typeof endpointRaw !== "string") {
+        return c.json({ error: "endpoint must be a string" }, 400);
+      }
+      const result = await telemetrySurface.forget({
+        rotate,
+        localOnly,
+        ...(endpointRaw === undefined ? {} : { endpoint: endpointRaw }),
+      });
+      return c.json(result, result.kind === "forgotten" ? 200 : 503);
     });
   }
 }

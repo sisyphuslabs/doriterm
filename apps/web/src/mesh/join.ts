@@ -10,6 +10,7 @@ import {
 import { JoinRefused, type JoinTarget, type MeshInvite, meshInviteOf } from "@doriface/mesh/join";
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
+import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
 import { slotOf } from "../pair/code.ts";
 import type { OfferSecret, PairingOffer } from "../pair/fragment.ts";
 import { loadSignKey } from "./identity.ts";
@@ -117,10 +118,12 @@ async function dialInviter(offer: PairingOffer, name: string, deps: JoinDeps): P
     secret.mode === "code"
       ? { mode: "code", code: secret.code, name }
       : { mode: "link", linkSecret: secret.linkSecret, name };
+  const traffic = resolveRelayTraffic();
   const link = await connectRelayClient({
     relayUrl: offer.relayUrl,
     hostId: offer.hostId,
     ...(secret.mode === "code" ? { pairSlot: slotOf(secret.code) } : {}),
+    ...(traffic === undefined ? {} : { traffic }),
     // One socket: the join's session closes once the welcome is stored (#1418).
     bestOf: 1,
   }).catch((error: unknown) => {
@@ -206,7 +209,12 @@ export async function openRosterSession(
   member: { readonly hostId: string; readonly hostKey: string; readonly relayUrl: string },
   identity: BrowserIdentity,
 ): Promise<SecureLink> {
-  const link = await connectRelayClient({ relayUrl: member.relayUrl, hostId: member.hostId });
+  const traffic = resolveRelayTraffic();
+  const link = await connectRelayClient({
+    relayUrl: member.relayUrl,
+    hostId: member.hostId,
+    ...(traffic === undefined ? {} : { traffic }),
+  });
   try {
     return await secureLink(link, {
       role: "initiator",

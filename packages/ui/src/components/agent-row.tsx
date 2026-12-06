@@ -1,5 +1,6 @@
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
+import { ROW_FEEL } from "../lib/row-feel.ts";
 import { AgentMark } from "./agent-mark.tsx";
 import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress, todoLabel } from "./agent-row-parts.tsx";
 import { AgentTreeGutter, guideCells, type AgentTreeGuide } from "./agent-tree-guides.tsx";
@@ -114,8 +115,9 @@ export function AgentRow({
         onClick={() => onSelect?.(agent.id)}
         className={cn(
           "flex h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left text-base outline-none",
-          "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-          selected && "bg-selected",
+          ROW_FEEL,
+          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          selected ? "bg-selected" : "hover:bg-hover",
           className,
         )}
       >
@@ -154,8 +156,9 @@ export function AgentRow({
         onClick={() => onSelect?.(agent.id)}
         className={cn(
           "flex h-(--row) w-full items-center justify-center rounded-md outline-none",
-          "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-          selected && "bg-selected",
+          ROW_FEEL,
+          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          selected ? "bg-selected" : "hover:bg-hover",
           className,
         )}
       >
@@ -177,8 +180,9 @@ export function AgentRow({
       onClick={() => onSelect?.(agent.id)}
       className={cn(
         "group flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none",
-        "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-        selected && "bg-selected",
+        ROW_FEEL,
+        "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        selected ? "bg-selected" : "hover:bg-hover",
         className,
       )}
     >

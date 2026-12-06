@@ -22,6 +22,8 @@ const START_ATTEMPTS = 3;
 export interface LocalRelay {
   /** e.g. `http://127.0.0.1:40123`. */
   readonly url: string;
+  /** The wrangler `--persist-to` directory holding Durable Object state. */
+  readonly stateDir?: string;
   /** Everything wrangler printed so far, for failure messages. */
   output(): string;
   stop(): Promise<void>;
@@ -131,6 +133,7 @@ async function startOnce(
     );
   }
   const scratch = await mkdtemp(join(tmpdir(), "relay-"));
+  const stateDir = mesh?.persistTo ?? join(scratch, "state");
   const port = String(httpPort);
   const logPath = join(scratch, "logs");
   const logMark = `WRANGLER_LOG_PATH=${logPath}`;
@@ -150,7 +153,7 @@ async function startOnce(
         // would not match the address they dialed.
         ...(mesh === undefined ? ["--local-upstream", `127.0.0.1:${port}`] : []),
         "--persist-to",
-        mesh?.persistTo ?? join(scratch, "state"),
+        stateDir,
         ...Object.entries(vars).flatMap(([name, value]) => ["--var", `${name}:${value}`]),
       ],
       {
@@ -227,7 +230,7 @@ async function startOnce(
   try {
     const url = await ready.promise;
     signal?.throwIfAborted();
-    return { url, pid: proc.pid, output: () => output, stop };
+    return { url, stateDir, pid: proc.pid, output: () => output, stop };
   } catch (error) {
     await stop();
     throw error;

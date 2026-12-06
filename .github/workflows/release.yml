@@ -33,7 +33,7 @@ defaults:
     shell: bash
 
 env:
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.4.5
   NODE_VERSION: 24
 
 jobs:
@@ -531,6 +531,7 @@ jobs:
         env:
           DORIFACE_E2E_EXECUTABLE: ${{ env.APPIMAGE }}
           DORIFACE_HOSTED_RELAY_SMOKE: "1"
+          DORIFACE_RELAY_TRAFFIC: test
         run: xvfb-run --auto-servernum bun run test:e2e e2e/hosted-relay-pair.e2e.ts
       - name: Workflow summary
         if: always()

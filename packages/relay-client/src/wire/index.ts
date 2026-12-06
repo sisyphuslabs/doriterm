@@ -78,3 +78,4 @@ export {
   PairSlotAckStatus,
   slotOf,
 } from "./pair-slot.ts";
+export { parseTrafficClass, TRAFFIC_CLASSES, TRAFFIC_QUERY, type TrafficClass } from "./traffic.ts";
