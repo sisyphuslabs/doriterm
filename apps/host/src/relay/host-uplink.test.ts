@@ -2,6 +2,15 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  decodeBatch,
+  decodeMux,
+  encodeData,
+  encodeOpen,
+  MUX_HEADER_BYTES,
+  MuxType,
+  type SessionLink,
+} from "@doriface/relay-client";
 import type { ServerWebSocket } from "bun";
 import { loadHostIdentity } from "../state/host-keys.ts";
 import { HostUplink } from "./host-uplink.ts";
@@ -10,17 +19,28 @@ const stateDir = mkdtempSync(join(tmpdir(), "dh-uplink-log-"));
 const identity = loadHostIdentity(stateDir);
 
 let answered = Promise.withResolvers<ServerWebSocket<unknown>>();
+/** The URL the last uplink dialed. */
+let dialed: URL | undefined;
+/** Gets each binary message an uplink sends after its challenge answer. */
+let afterAnswer: (message: Uint8Array) => void = () => {};
+const answeredSockets = new WeakSet<ServerWebSocket<unknown>>();
 /** A relay that challenges each uplink and hands the test its socket once the host has answered. */
 const relay = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: (request, server) => (server.upgrade(request) ? undefined : new Response("upgrade", { status: 426 })),
+  fetch: (request, server) => {
+    dialed = new URL(request.url);
+    return server.upgrade(request) ? undefined : new Response("upgrade", { status: 426 });
+  },
   websocket: {
     open: (ws) => {
       ws.send(new Uint8Array(32));
     },
     message: (ws, message) => {
-      if (typeof message !== "string") answered.resolve(ws);
+      if (typeof message === "string") return;
+      if (answeredSockets.has(ws)) return afterAnswer(new Uint8Array(message));
+      answeredSockets.add(ws);
+      answered.resolve(ws);
     },
   },
 });
@@ -84,6 +104,35 @@ test("the uplink's status follows it: up once answered, reconnecting with the cl
       reason: "4409: another doriface-host with this identity took over the uplink",
     });
   } finally {
+    await uplink.stop();
+  }
+});
+
+test("the uplink dials ?batch=1 and sends what several sessions send at once as one BATCH message", async () => {
+  answered = Promise.withResolvers();
+  const uplink = new HostUplink({ relayUrl: `http://127.0.0.1:${relay.port}`, identity, log: () => {} });
+  const sessions: SessionLink[] = [];
+  const allOpen = Promise.withResolvers<void>();
+  const onSession = (session: SessionLink): void => {
+    sessions.push(session);
+    if (sessions.length === 3) allOpen.resolve();
+  };
+  await uplink.start({ onSession, onConnected: () => {} });
+  const sent = Promise.withResolvers<Uint8Array>();
+  afterAnswer = (message) => sent.resolve(message);
+  try {
+    const relaySide = await answered.promise;
+    expect(dialed?.searchParams.get("batch")).toBe("1");
+    for (const id of [1, 2, 3]) relaySide.send(encodeOpen(id));
+    await allOpen.promise;
+    await Promise.all(sessions.map((session) => session.send(new Uint8Array([session.sessionId]))));
+    const message = await sent.promise;
+    expect(decodeMux(message).type).toBe(MuxType.Batch);
+    expect(decodeBatch(message.subarray(MUX_HEADER_BYTES))).toEqual(
+      [1, 2, 3].map((id) => encodeData(id, new Uint8Array([id]))),
+    );
+  } finally {
+    afterAnswer = () => {};
     await uplink.stop();
   }
 });
