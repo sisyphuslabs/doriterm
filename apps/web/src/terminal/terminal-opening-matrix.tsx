@@ -50,14 +50,21 @@ function stepIntervalMs(): number {
 }
 
 /**
- * Lightweight DPR-aware `<canvas>` driving the terminal `Opening…` cipher cascade.
+ * Lightweight DPR-aware `<canvas>` driving the terminal `Opening…` inward-converging cipher field.
  *
- * - Runs a single throttled `requestAnimationFrame` loop (~25–31 fps) only while `active` and the page is visible.
+ * - Runs a single throttled `requestAnimationFrame` loop (~26–31 fps) only while `active && !reduced && !document.hidden`.
+ * - Under `reduced` (`prefers-reduced-motion: reduce` or `Animation: Off`), paints a single crisp static inward-depth
+ *   cipher frame with zero `requestAnimationFrame` loop, still updating live if the theme changes.
  * - Immediately cancels its rAF when `active` flips false (keeping the final painted frame on screen during fade-out),
  *   when `document.hidden` becomes true, or on unmount.
- * - Never mounts or schedules rAF when reduced motion / Animation Off is enabled (guarded by caller).
  */
-export function TerminalOpeningMatrix({ active }: { readonly active: boolean }) {
+export function TerminalOpeningMatrix({
+  active,
+  reduced = false,
+}: {
+  readonly active: boolean;
+  readonly reduced?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<MatrixState | null>(null);
   const paletteRef = useRef<MatrixPalette | null>(null);
@@ -110,7 +117,7 @@ export function TerminalOpeningMatrix({ active }: { readonly active: boolean }) 
 
     const tick = (now: number): void => {
       rafId = null;
-      if (!active || doc.hidden) return;
+      if (!active || reduced || doc.hidden) return;
       const state = stateRef.current;
       const palette = paletteRef.current;
       if (state !== null && palette !== null) {
@@ -124,22 +131,22 @@ export function TerminalOpeningMatrix({ active }: { readonly active: boolean }) 
     };
 
     const startLoop = (): void => {
-      if (!active || doc.hidden || rafId !== null) return;
+      if (!active || reduced || doc.hidden || rafId !== null) return;
       lastStepAt = 0;
       rafId = win.requestAnimationFrame(tick);
     };
 
-    // Draw once when first mounting; when transitioning active -> false (fade-out), preserve the last painted frame.
+    // Draw once when first mounting or active; when transitioning active -> false (fade-out), preserve the last painted frame.
     if (stateRef.current === null || active) syncSurface();
     if (!active) return undefined;
 
-    startLoop();
+    if (!reduced) startLoop();
 
     const onVisibilityChange = (): void => {
       if (doc.hidden) stopLoop();
       else startLoop();
     };
-    doc.addEventListener("visibilitychange", onVisibilityChange);
+    if (!reduced) doc.addEventListener("visibilitychange", onVisibilityChange);
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver === "function") {
@@ -170,20 +177,20 @@ export function TerminalOpeningMatrix({ active }: { readonly active: boolean }) 
 
     return () => {
       stopLoop();
-      doc.removeEventListener("visibilitychange", onVisibilityChange);
+      if (!reduced) doc.removeEventListener("visibilitychange", onVisibilityChange);
       unsubscribeAppearance();
       schemeMedia?.removeEventListener("change", refreshPalette);
       resizeObserver?.disconnect();
       themeObserver?.disconnect();
     };
-  }, [active]);
+  }, [active, reduced]);
 
   return (
     <canvas
       ref={canvasRef}
       aria-hidden="true"
       data-slot="terminal-opening-matrix"
-      data-motion-state={active ? "running" : "paused"}
+      data-motion-state={reduced ? "static" : active ? "running" : "paused"}
       className="pointer-events-none absolute inset-0 size-full"
     />
   );

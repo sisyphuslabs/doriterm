@@ -21,7 +21,7 @@ afterEach(async () => {
   );
 });
 
-describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
+describe("QuietBusy terminal inward cipher & fade lifecycle", () => {
   test("fast attach (< delay) never mounts the matrix canvas, runs 0 rAFs, and skips fade-out", async () => {
     const env = createEnv();
     await env.render(<QuietBusy surface="terminal" busy label="Opening terminal" text="Opening…" />);
@@ -34,15 +34,18 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
     expect(env.doc.animations).toHaveLength(0);
   });
 
-  test("slow attach fades in canvas + pill after show delay, pauses on hidden tab, fades out cleanly, and cancels rAF on exit", async () => {
+  test("slow attach fades in pill-free cipher canvas + sr-only status, pauses on hidden tab, dissolves smoothly with subtle pull-in scale, and cancels rAF on exit", async () => {
     const env = createEnv();
     await env.render(<QuietBusy surface="terminal" busy label="Opening terminal" text="Opening…" />);
     await env.advanceTime(SPINNER_DELAY_MS);
 
     expect(findAll(env.container, (el) => el.getAttribute("role") === "status")).toHaveLength(1);
-    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(1);
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-matrix")).toHaveLength(1);
+    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(0);
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "spinner")).toHaveLength(0);
+    const srOnly = findAll(env.container, (el) => el.className.includes("sr-only"));
+    expect(srOnly).toHaveLength(1);
+    expect(srOnly[0]?.textContent).toBe("Opening…");
     expect(env.doc.pendingRafs.size).toBe(1);
     expect(env.doc.canvasDraws).toBeGreaterThanOrEqual(1);
 
@@ -60,7 +63,7 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
     env.doc.dispatchVisibility(false);
     expect(env.doc.pendingRafs.size).toBe(1);
 
-    // Finishing busy holds the minimum 500ms, then transitions to exiting fade-out (role="status" gone, rAF cancelled).
+    // Finishing busy holds the minimum 500ms, then transitions to exiting dissolve (role="status" gone, rAF cancelled).
     await env.render(<QuietBusy surface="terminal" busy={false} label="Opening terminal" text="Opening…" />);
     await env.advanceTime(INDICATOR_MIN_MS - 1);
     expect(findAll(env.container, (el) => el.getAttribute("role") === "status")).toHaveLength(1);
@@ -70,9 +73,12 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-exit")).toHaveLength(1);
     expect(env.doc.pendingRafs.size).toBe(0);
 
-    // Fade-out WAAPI animation is compositor-only opacity 1 -> 0; once finished, overlay unmounts completely.
+    // Exit animation dissolves on the compositor with subtle scale 1 -> 1.04, then unmounts completely.
     const exitAnim = env.doc.animations[1];
-    expect(exitAnim?.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    expect(exitAnim?.keyframes).toEqual([
+      { opacity: 1, transform: "scale(1)" },
+      { opacity: 0, transform: "scale(1.04)" },
+    ]);
     await act(async () => {
       exitAnim?.finish();
       await Promise.resolve();
@@ -91,25 +97,35 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
     expect(env.doc.rafCancels).toBeGreaterThanOrEqual(1);
   });
 
-  test("prefers-reduced-motion: reduce renders static pill fallback with zero canvas and zero rAF calls", async () => {
+  test("prefers-reduced-motion: reduce renders static single-frame cipher canvas with zero rAF and opacity-only fade-out", async () => {
     const env = createEnv({ reducedMotion: true });
     await env.render(<QuietBusy surface="terminal" busy label="Opening terminal" text="Opening…" />);
     await env.advanceTime(SPINNER_DELAY_MS);
 
-    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(1);
+    const canvas = findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-matrix");
+    expect(canvas).toHaveLength(1);
+    expect(canvas[0]?.getAttribute("data-motion-state")).toBe("static");
+    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(0);
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "spinner")).toHaveLength(0);
-    expect(findAll(env.container, (el) => el.tagName === "CANVAS")).toHaveLength(0);
+    expect(env.doc.canvasDraws).toBe(1);
     expect(env.doc.rafRequests).toBe(0);
+
+    await env.render(<QuietBusy surface="terminal" busy={false} label="Opening terminal" text="Opening…" />);
+    await env.advanceTime(INDICATOR_MIN_MS);
+    expect(env.doc.animations[1]?.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
   });
 
-  test("Animation style Off (data-motion='off') renders static pill fallback with zero canvas and zero rAF calls", async () => {
+  test("Animation style Off (data-motion='off') renders static single-frame cipher canvas with zero rAF and no visible pill", async () => {
     const env = createEnv({ dataMotion: "off" });
     await env.render(<QuietBusy surface="terminal" busy label="Opening terminal" text="Opening…" />);
     await env.advanceTime(SPINNER_DELAY_MS);
 
-    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(1);
+    const canvas = findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-matrix");
+    expect(canvas).toHaveLength(1);
+    expect(canvas[0]?.getAttribute("data-motion-state")).toBe("static");
+    expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "terminal-opening-pill")).toHaveLength(0);
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "spinner")).toHaveLength(0);
-    expect(findAll(env.container, (el) => el.tagName === "CANVAS")).toHaveLength(0);
+    expect(env.doc.canvasDraws).toBe(1);
     expect(env.doc.rafRequests).toBe(0);
   });
 
@@ -143,14 +159,12 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
       expect(canvas?.getAttribute("data-matrix-scheme")).toBe("dark");
       expect(env.doc.lastFrameColors.some((c) => c.startsWith("rgba(216,222,233,"))).toBe(true);
 
-      // Switch live to Nord Light.
       vars.set("--term-bg", "#e5e9f0");
       vars.set("--term-fg", "#414858");
       env.dispatchMediaChange("(prefers-color-scheme: dark)");
       expect(canvas?.getAttribute("data-matrix-scheme")).toBe("light");
       expect(env.doc.lastFrameColors.some((c) => c.startsWith("rgba(65,72,88,"))).toBe(true);
 
-      // Switch live to Night dark.
       vars.set("--term-bg", "#161513");
       vars.set("--term-fg", "#d8d4cb");
       env.dispatchMediaChange("(prefers-color-scheme: dark)");

@@ -13,16 +13,17 @@ export function openingExitTiming(reduced: boolean): MotionTiming {
 }
 
 /**
- * A wait that says what it waits for, quietly: nothing while the wait is under a second, then its line and a spinner,
- * kept at least half a second so they never blink (#2768). It is a status from the start, so assistive tech hears the
+ * A wait that says what it waits for, quietly: nothing while the wait is under a second, then its indicator,
+ * kept at least half a second so it never blinks (#2768). It is a status from the start, so assistive tech hears the
  * label at once, and the parent places the whole state where the content would otherwise be. A parent whose content is
  * already there under it (a pane's terminal) keeps it mounted and passes `busy`, so the half-second hold can run past
  * the end of the wait; one that swaps it for the content mounts it only while waiting.
  *
- * On `surface="terminal"`, once the wait crosses the show delay the overlay fades in a theme-native cipher cascade
- * behind the high-contrast `Opening…` capsule (skipped under `prefers-reduced-motion` / `Animation: Off`). When the
- * wait ends, the `role="status"` landmark clears immediately while the visual layer dissolves smoothly on the
- * compositor so the live terminal never cuts in abruptly.
+ * On `surface="terminal"`, once the wait crosses the show delay the overlay fades in a theme-native inward-converging
+ * cipher field with no visible center pill or spinner (an `sr-only` status text keeps assistive tech informed; under
+ * `prefers-reduced-motion` / `Animation: Off`, a single crisp static inward-depth frame renders with zero rAF). When
+ * the wait ends, the `role="status"` landmark clears immediately while the visual layer dissolves smoothly on the
+ * compositor (with a subtle `scale(1 -> 1.04)` entry pull when motion is enabled) to reveal the live terminal.
  */
 export function QuietBusy({
   label,
@@ -69,7 +70,8 @@ export function QuietBusy({
   useLayoutEffect(() => {
     if (!terminal || !exiting) return undefined;
     const root = rootRef.current;
-    const timing = openingExitTiming(reducedNow.current);
+    const isReduced = reducedNow.current;
+    const timing = openingExitTiming(isReduced);
     let done = false;
     const finish = (): void => {
       if (done) return;
@@ -77,9 +79,15 @@ export function QuietBusy({
       clearTimeout(timer);
       setExiting(false);
     };
+    const keyframes: Keyframe[] = isReduced
+      ? [{ opacity: 1 }, { opacity: 0 }]
+      : [
+          { opacity: 1, transform: "scale(1)" },
+          { opacity: 0, transform: "scale(1.04)" },
+        ];
     const anim =
       root !== null && typeof root.animate === "function"
-        ? root.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, fill: "forwards" })
+        ? root.animate(keyframes, { ...timing, fill: "forwards" })
         : null;
     // Safety fallback matches leave-motion.ts: a background tab or minimal test DOM still unmounts cleanly.
     const timer = setTimeout(finish, anim === null ? timing.duration : timing.duration + 100);
@@ -130,19 +138,8 @@ export function QuietBusy({
           data-slot="terminal-opening-stage"
           className="relative flex size-full items-center justify-center"
         >
-          {reduced ? null : <TerminalOpeningMatrix active={shown && !exiting} />}
-          <span
-            data-slot={exiting ? undefined : "terminal-opening-pill"}
-            className={cn(
-              "relative z-10 inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em]",
-              "border border-[color-mix(in_oklab,var(--term-fg)_16%,transparent)]",
-              "bg-[color-mix(in_oklab,var(--term-fg)_7%,var(--term-bg))]",
-              "text-term-fg",
-              "shadow-[0_6px_24px_-6px_color-mix(in_oklab,var(--term-bg)_85%,transparent)]",
-            )}
-          >
-            <span>{text}</span>
-          </span>
+          <TerminalOpeningMatrix active={shown && !exiting} reduced={reduced} />
+          {exiting ? null : <span className="sr-only">{text}</span>}
         </div>
       ) : null}
     </div>

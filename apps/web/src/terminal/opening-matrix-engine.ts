@@ -1,5 +1,9 @@
 /**
- * Pure simulation and 2D canvas renderer for the terminal `Opening…` cipher cascade.
+ * Pure inward-converging perspective cipher engine and 2D canvas renderer for the terminal `Opening…` state.
+ *
+ * Monospace cipher streams spawn right along all four viewport borders and accelerate smoothly inward toward
+ * the center vanishing point with perspective scale contraction, luminous leading heads, and a crisp vanishing
+ * core — expressing entry into the terminal purely through motion with no center pill, orb, or spinner.
  */
 import { mixRgb, type MatrixPalette } from "./opening-matrix-palette.ts";
 
@@ -11,34 +15,47 @@ export {
   type Rgb,
 } from "./opening-matrix-palette.ts";
 
-export interface MatrixColumn {
-  active: boolean;
-  head: number;
+export interface RadialStream {
+  /** Polar angle in radians around the canvas center. */
+  readonly angle: number;
+  /** Exact distance from center to the viewport border along `angle` (so all 360° fill portrait & landscape evenly). */
+  readonly rayMax: number;
+  /** Normalized inward progress along the ray: 0 = viewport border, 1 = center vanishing core. */
+  progress: number;
+  /** Progress step per discrete cadence tick (positive -> moves monotonically inward toward center). */
   readonly speed: number;
+  /** Number of trailing glyphs behind the innermost leading head. */
   readonly trail: number;
+  /** Progress spacing between consecutive glyphs along the ray. */
+  readonly spacing: number;
+  /** Depth weight [0..1] modulating crispness and subtle perspective scale. */
   readonly depth: number;
+  /** 0 = pure `--term-fg`, 1 = subtle `--term-color-2`, 2 = subtle `--term-color-6`. */
   readonly accent: 0 | 1 | 2;
+  /** Active streaming state vs brief breathing cooldown before respawning at the border. */
+  active: boolean;
   cooldown: number;
-  readonly cells: Uint8Array;
+  /** Pre-allocated glyph indices for head + trail cells (mutated in place for zero per-frame GC). */
+  readonly glyphs: Uint8Array;
 }
 
 export interface MatrixState {
   readonly width: number;
   readonly height: number;
-  readonly cols: number;
-  readonly rows: number;
-  readonly offsetX: number;
-  readonly offsetY: number;
-  readonly columns: MatrixColumn[];
+  readonly cx: number;
+  readonly cy: number;
+  readonly maxRadius: number;
+  readonly streams: RadialStream[];
   readonly nextRandom: () => number;
 }
 
-export const MATRIX_COL_PITCH = 14;
-export const MATRIX_ROW_PITCH = 18;
-export const MATRIX_FONT_SIZE = 12;
+export const MATRIX_BASE_FONT_SIZE = 14.5;
+export const MATRIX_MIN_FONT_SIZE = 7.4;
+const CORE_APERTURE_PX = 18;
+const GOLDEN_CONJUGATE = 0.6180339887498949;
 
-/** Natural cadence (~25 fps) and Snappy cadence (~31 fps) for crisp terminal glyph steps. */
-export const MATRIX_STEP_MS = { natural: 40, snappy: 32 } as const;
+/** Natural cadence (~26 fps) and Snappy cadence (~31 fps) for crisp terminal glyph steps. */
+export const MATRIX_STEP_MS = { natural: 38, snappy: 32 } as const;
 
 /**
  * JetBrains Mono-native glyph pool: hex digits (~62%), code/terminal punctuation (~26%), and subtle
@@ -63,65 +80,99 @@ function randomGlyphIndex(nextRandom: () => number): number {
   return Math.floor(nextRandom() * MATRIX_GLYPHS.length);
 }
 
-function makeColumn(rows: number, colIndex: number, cols: number, nextRandom: () => number): MatrixColumn {
-  const depth = 0.28 + nextRandom() * 0.72;
-  const trail = Math.max(5, Math.round(6 + depth * 9 + nextRandom() * 2));
-  const speed = 0.45 + depth * 0.78;
-  const roll = nextRandom();
-  const accent: 0 | 1 | 2 = roll < 0.14 ? 1 : roll < 0.24 ? 2 : 0;
-  const cells = new Uint8Array(Math.max(1, rows));
-  for (let i = 0; i < cells.length; i += 1) cells[i] = randomGlyphIndex(nextRandom);
-  // Pre-warm ~82% of columns with a subtle diagonal wave so frame 1 already feels alive as it fades in.
-  const active = nextRandom() < 0.82;
-  const wave = cols > 1 ? (colIndex / cols) * 0.35 : 0;
-  const head = active ? ((nextRandom() + wave) % 1) * (rows + trail * 0.6) - trail * 0.5 : -1;
-  const cooldown = active ? 0 : Math.floor(2 + nextRandom() * 8);
-  return { active, head, speed, trail, depth, accent, cooldown, cells };
+/** Exact distance from `(cx, cy)` to the enclosing rectangle border along `angle`. */
+function borderRadius(angle: number, cx: number, cy: number): number {
+  const cos = Math.abs(Math.cos(angle));
+  const sin = Math.abs(Math.sin(angle));
+  const rx = cos > 1e-4 ? cx / cos : Infinity;
+  const ry = sin > 1e-4 ? cy / sin : Infinity;
+  return Math.min(rx, ry) * 1.03;
 }
 
-/** Creates an initial column grid sized to `(width, height)` with pre-warmed staggered drops. */
+/**
+ * Maps normalized inward progress `u` (0 = border, 1 = vanishing core) to radial distance in pixels.
+ * Strictly decreasing on `[0, 1]` with perspective compression pulling smoothly into the center aperture.
+ */
+export function radialDistanceAt(progress: number, maxRadius: number): number {
+  const clamped = Math.max(0, Math.min(1, progress));
+  return maxRadius * Math.pow(1 - clamped, 1.42);
+}
+
+/** Maps normalized inward progress `u` to perspective font size (larger at perimeter, contracting inward). */
+export function glyphSizeAt(progress: number, depth: number): number {
+  const clamped = Math.max(0, Math.min(1, progress));
+  const outer = MATRIX_BASE_FONT_SIZE * (0.88 + depth * 0.26);
+  const inner = MATRIX_MIN_FONT_SIZE * (0.86 + depth * 0.18);
+  return outer + (inner - outer) * Math.pow(clamped, 0.88);
+}
+
+function makeStream(index: number, total: number, cx: number, cy: number, nextRandom: () => number): RadialStream {
+  const baseAngle = (index / total) * Math.PI * 2;
+  const jitter = ((nextRandom() - 0.5) * (Math.PI * 2)) / (total * 1.55);
+  const angle = baseAngle + jitter;
+  const rayMax = borderRadius(angle, cx, cy);
+  const depth = 0.28 + nextRandom() * 0.72;
+  const trail = 6 + Math.floor(depth * 4);
+  const spacing = 0.046 + nextRandom() * 0.02;
+  const speed = 0.018 + depth * 0.02;
+  const roll = nextRandom();
+  const accent: 0 | 1 | 2 = roll < 0.18 ? 1 : roll < 0.34 ? 2 : 0;
+  const glyphs = new Uint8Array(trail + 1);
+  for (let i = 0; i < glyphs.length; i += 1) glyphs[i] = randomGlyphIndex(nextRandom);
+  // Golden-ratio phase stratification guarantees adjacent rays occupy distinct radial depths at every moment,
+  // eliminating quadrant bunching on both frame 0 (static reduced-motion) and continuous playback.
+  const cycleSpan = 1.02 + trail * spacing;
+  const phase = ((index * GOLDEN_CONJUGATE + nextRandom() * 0.12) % 1) * cycleSpan;
+  const active = true;
+  const progress = phase;
+  const cooldown = 0;
+  return { angle, rayMax, progress, speed, trail, spacing, depth, accent, active, cooldown, glyphs };
+}
+
+/** Creates a 360° border-fitted inward-converging cipher field sized to `(width, height)`. */
 export function createMatrixState(width: number, height: number, seed = 0x51a7c0de): MatrixState {
   const safeW = Math.max(1, width);
   const safeH = Math.max(1, height);
-  const cols = Math.max(1, Math.floor(safeW / MATRIX_COL_PITCH));
-  const rows = Math.max(1, Math.ceil(safeH / MATRIX_ROW_PITCH));
-  const offsetX = (safeW - cols * MATRIX_COL_PITCH) / 2 + MATRIX_COL_PITCH / 2;
-  const offsetY = 4;
+  const cx = safeW / 2;
+  const cy = safeH / 2;
+  const maxRadius = Math.hypot(cx, cy) * 1.03;
+  // Dense enough for lush 360° inward pull-in on 390px phone (~58 rays) and wide desktop (~76 rays).
+  const count = Math.max(52, Math.min(76, Math.round(Math.hypot(safeW, safeH) / 16)));
   const nextRandom = createMatrixRng(seed);
-  const columns: MatrixColumn[] = [];
-  for (let c = 0; c < cols; c += 1) columns.push(makeColumn(rows, c, cols, nextRandom));
-  return { width: safeW, height: safeH, cols, rows, offsetX, offsetY, columns, nextRandom };
+  const streams: RadialStream[] = [];
+  for (let i = 0; i < count; i += 1) streams.push(makeStream(i, count, cx, cy, nextRandom));
+  return { width: safeW, height: safeH, cx, cy, maxRadius, streams, nextRandom };
 }
 
-/** Advances every column by one discrete cadence step, mutating glyphs in place with zero allocations. */
+/** Advances every radial stream monotonically inward toward the center core, mutating glyphs in place. */
 export function stepMatrix(state: MatrixState): void {
-  const { rows, columns, nextRandom } = state;
-  for (const col of columns) {
-    if (!col.active) {
-      col.cooldown -= 1;
-      if (col.cooldown <= 0) {
-        col.active = true;
-        col.head = -1 - nextRandom() * 3;
+  const { streams, nextRandom } = state;
+  for (const stream of streams) {
+    if (!stream.active) {
+      stream.cooldown -= 1;
+      if (stream.cooldown <= 0) {
+        stream.active = true;
+        stream.progress = -0.02 - nextRandom() * 0.06;
+        for (let i = 0; i < stream.glyphs.length; i += 1) stream.glyphs[i] = randomGlyphIndex(nextRandom);
       }
       continue;
     }
-    const prevRow = Math.floor(col.head);
-    col.head += col.speed;
-    const nextRow = Math.floor(col.head);
-    if (nextRow > prevRow) {
-      for (let r = Math.max(0, prevRow + 1); r <= Math.min(rows - 1, nextRow); r += 1) {
-        col.cells[r] = randomGlyphIndex(nextRandom);
+    const prevBucket = Math.floor(stream.progress / stream.spacing);
+    stream.progress += stream.speed;
+    const nextBucket = Math.floor(stream.progress / stream.spacing);
+    if (nextBucket > prevBucket) {
+      for (let i = stream.glyphs.length - 1; i > 0; i -= 1) {
+        stream.glyphs[i] = stream.glyphs[i - 1] ?? 0;
       }
+      stream.glyphs[0] = randomGlyphIndex(nextRandom);
     }
-    // Live cipher shimmer: ~7% of visible trail cells decrypt to a fresh glyph each step.
-    const trailStart = Math.max(0, nextRow - col.trail);
-    const trailEnd = Math.min(rows - 1, nextRow);
-    for (let r = trailStart; r <= trailEnd; r += 1) {
-      if (nextRandom() < 0.07) col.cells[r] = randomGlyphIndex(nextRandom);
+    for (let i = 0; i < stream.glyphs.length; i += 1) {
+      if (nextRandom() < 0.08) stream.glyphs[i] = randomGlyphIndex(nextRandom);
     }
-    if (col.head - col.trail > rows + 1) {
-      col.active = false;
-      col.cooldown = Math.floor(2 + nextRandom() * 9);
+    const tailProgress = stream.progress - stream.trail * stream.spacing;
+    if (tailProgress > 1.02) {
+      stream.active = false;
+      stream.cooldown = Math.floor(1 + nextRandom() * 5);
     }
   }
 }
@@ -131,57 +182,52 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Draws the current cascade frame onto `ctx`, clearing first and keeping a soft halo around the center pill. */
+/** Draws all 360° inward-converging cipher streams cleanly into the invisible vanishing core. */
 export function drawMatrixFrame(ctx: CanvasRenderingContext2D, state: MatrixState, palette: MatrixPalette): void {
-  const { width, height, rows, offsetX, offsetY, columns } = state;
+  const { width, height, cx, cy, streams } = state;
   ctx.clearRect(0, 0, width, height);
-  ctx.font = `500 ${MATRIX_FONT_SIZE}px ${palette.fontFamily}`;
   ctx.textAlign = "center";
-  ctx.textBaseline = "top";
+  ctx.textBaseline = "middle";
 
-  const cx = width / 2;
-  const cy = height / 2;
-  const haloRx = Math.max(92, Math.min(132, width * 0.34));
-  const haloRy = 44;
-  const edgeBand = Math.max(24, height * 0.13);
+  const headCap = palette.isLight ? 0.78 : 0.92;
+  const trailCap = palette.isLight ? 0.44 : 0.5;
+  const tintA = mixRgb(palette.fg, palette.accentA, palette.isLight ? 0.34 : 0.42);
+  const tintB = mixRgb(palette.fg, palette.accentB, palette.isLight ? 0.34 : 0.42);
 
-  const headCap = palette.isLight ? 0.72 : 0.88;
-  const trailCap = palette.isLight ? 0.38 : 0.44;
-  const tintA = mixRgb(palette.fg, palette.accentA, palette.isLight ? 0.32 : 0.38);
-  const tintB = mixRgb(palette.fg, palette.accentB, palette.isLight ? 0.32 : 0.38);
+  for (const stream of streams) {
+    if (!stream.active) continue;
+    const cos = Math.cos(stream.angle);
+    const sin = Math.sin(stream.angle);
+    const headRgb = stream.accent === 1 ? tintA : stream.accent === 2 ? tintB : palette.fg;
 
-  for (let c = 0; c < columns.length; c += 1) {
-    const col = columns[c];
-    if (col === undefined || !col.active) continue;
-    const headRow = Math.floor(col.head);
-    const startRow = Math.max(0, headRow - col.trail);
-    const endRow = Math.min(rows - 1, headRow);
-    if (startRow > endRow) continue;
+    for (let k = stream.trail; k >= 0; k -= 1) {
+      const u = stream.progress - k * stream.spacing;
+      if (u <= 0.01 || u >= 0.985) continue;
 
-    const x = offsetX + c * MATRIX_COL_PITCH;
-    const headRgb = col.accent === 1 ? tintA : col.accent === 2 ? tintB : palette.fg;
+      const r = CORE_APERTURE_PX + radialDistanceAt(u, Math.max(1, stream.rayMax - CORE_APERTURE_PX));
+      const x = cx + cos * r;
+      const y = cy + sin * r;
+      if (x < -16 || x > width + 16 || y < -16 || y > height + 16) continue;
 
-    for (let r = startRow; r <= endRow; r += 1) {
-      const y = offsetY + r * MATRIX_ROW_PITCH;
-      const dist = headRow - r;
-      const isHead = dist === 0;
-      const depthScale = 0.48 + col.depth * 0.52;
+      const isHead = k === 0;
+      const depthScale = 0.5 + stream.depth * 0.5;
+      // Smooth emergence from viewport edge (u: 0 -> 0.12), crisp convergence mid-field, clean dissolve at core aperture (u: 0.76 -> 0.97).
+      const outerFade = smoothstep(0.01, 0.12, u);
+      const coreFade = 1 - smoothstep(0.76, 0.97, u);
+      const focusBoost = 0.78 + 0.32 * smoothstep(0.2, 0.74, u);
       const baseAlpha = isHead
-        ? headCap * depthScale
-        : trailCap * depthScale * Math.pow(1 - dist / (col.trail + 1), 1.75);
+        ? headCap * depthScale * focusBoost
+        : trailCap * depthScale * focusBoost * Math.pow(1 - k / (stream.trail + 1), 1.48);
 
-      const topFade = smoothstep(0, edgeBand, y);
-      const bottomFade = smoothstep(0, edgeBand, height - (y + MATRIX_ROW_PITCH));
-      const dx = (x - cx) / haloRx;
-      const dy = (y + MATRIX_ROW_PITCH * 0.5 - cy) / haloRy;
-      const pillHalo = 0.16 + 0.84 * smoothstep(0.65, 1.45, Math.hypot(dx, dy));
+      const alpha = Math.min(1, baseAlpha * outerFade * coreFade);
+      if (alpha < 0.018) continue;
 
-      const alpha = baseAlpha * topFade * bottomFade * pillHalo;
-      if (alpha < 0.015) continue;
-
-      const rgb = isHead || dist === 1 ? headRgb : palette.fg;
+      const size = glyphSizeAt(u, stream.depth);
+      const rgb = isHead || k === 1 ? headRgb : palette.fg;
+      ctx.font = `${isHead ? 600 : 500} ${size.toFixed(1)}px ${palette.fontFamily}`;
       ctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(3)})`;
-      ctx.fillText(MATRIX_GLYPHS[col.cells[r] ?? 0] ?? "0", x, y);
+      const glyph = MATRIX_GLYPHS[stream.glyphs[k] ?? 0] ?? "0";
+      ctx.fillText(glyph, x, y);
     }
   }
 }

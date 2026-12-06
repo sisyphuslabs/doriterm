@@ -208,9 +208,10 @@ for (const combo of [
       await row.click();
       const opening = page.getByRole("status", { name: "Opening terminal" });
       await expect(opening).toBeAttached({ timeout: 20_000 });
-      const label = opening.getByText("Opening…");
-      await expect(label).toBeVisible({ timeout: 5_000 });
-      await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toBeVisible();
+      const matrix = opening.locator('[data-slot="terminal-opening-matrix"]');
+      await expect(matrix).toBeVisible({ timeout: 5_000 });
+      await expect(opening.getByText("Opening…")).toBeAttached();
+      await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toHaveCount(0);
       await expect(opening.locator('[data-slot="spinner"]')).toHaveCount(0);
       await atRest(page);
 
@@ -229,19 +230,16 @@ for (const combo of [
           const [r = 0, g = 0, b = 0, a = 255] = ctx.getImageData(0, 0, 1, 1).data;
           return [r, g, b, a / 255];
         };
-        const pill = status.querySelector("[data-slot=terminal-opening-pill]") ?? status;
-        const text = pill.querySelector("span:last-child") ?? status;
+        const style = getComputedStyle(status);
         return {
-          textColor: resolve(getComputedStyle(text).color),
-          pillBg: resolve(getComputedStyle(pill).backgroundColor),
-          canvasBg: resolve(getComputedStyle(status).backgroundColor),
+          textColor: resolve(style.color),
+          canvasBg: resolve(style.backgroundColor),
         };
       });
       const ratioVsCanvas = contrastRatio(colors.textColor, colors.canvasBg);
-      const ratioVsPill = colors.pillBg[3] === 0 ? ratioVsCanvas : contrastRatio(colors.textColor, colors.pillBg);
       expect(
-        Math.min(ratioVsCanvas, ratioVsPill),
-        `${combo.id}: colors=${JSON.stringify(colors)} ratios=${ratioVsCanvas.toFixed(2)}/${ratioVsPill.toFixed(2)}`,
+        ratioVsCanvas,
+        `${combo.id}: colors=${JSON.stringify(colors)} ratio=${ratioVsCanvas.toFixed(2)}`,
       ).toBeGreaterThanOrEqual(4.5);
 
       release();
