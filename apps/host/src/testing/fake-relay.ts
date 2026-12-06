@@ -1,12 +1,14 @@
 import { type ByteLink, relayOriginOf, type Unsubscribe, verifyRelayAnswer } from "@doriface/crypto";
 import {
   CHALLENGE_BYTES,
+  decodeBatch,
   decodeMux,
   decodePairSlotRequest,
   encodeClose,
   encodeData,
   encodeOpen,
   encodePairSlotAck,
+  type MuxFrame,
   MuxType,
   PairSlotAckStatus,
   parseAck,
@@ -221,7 +223,13 @@ export class FakeRelay {
       }
       return this.answers.push({ hostId, verified: verifyRelayAnswer(origin, hostId, challenge, message) });
     }
+    // A BATCH (contract v1.13, `?batch=1`) is decoded whole, then each frame is handled as if it had come alone.
     const frame = decodeMux(message);
+    if (frame.type !== MuxType.Batch) return this.#frame(ws, frame);
+    for (const inner of decodeBatch(frame.payload).map((bytes) => decodeMux(bytes))) this.#frame(ws, inner);
+  }
+
+  #frame(ws: ServerWebSocket<Uplink>, frame: MuxFrame): void {
     if (frame.type === MuxType.PairSlot) return this.#pairSlot(ws, frame.payload);
     if (frame.type === MuxType.Data)
       for (const listener of ws.data.sessions.get(frame.sessionId)?.data ?? []) listener(frame.payload);
