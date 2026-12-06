@@ -52,6 +52,13 @@ const closeOf = (code: number, reason: string): string =>
 const finalReason = ({ code, reason }: { readonly code: number; readonly reason: string }): string =>
   FINAL_REASONS[code] ?? (reason === "" ? "gave up" : printable(reason));
 
+/**
+ * How long the uplink gathers outgoing mux frames into one BATCH (contract v1.13, `?batch=1`). Each session's output
+ * coalescer already leaves the first echo of a keystroke at 0 ms, so this adds at most 8 ms to it, still under one
+ * 60 Hz frame, while the flushes of every session that land within it reach the relay as one WebSocket message.
+ */
+export const UPLINK_BATCH_WINDOW_MS = 8;
+
 const REFUSALS: Readonly<Record<SessionRefusal["reason"], string>> = {
   pending_cap: "8 sessions were already waiting for the host's answer",
   active_cap: "32 sessions were already active",
@@ -81,6 +88,8 @@ export class HostUplink implements PairingSlotRegistrar {
       relayUrl,
       signer: ed25519Signer(identity.sign.secretKey),
       onSession: handlers.onSession,
+      batch: true,
+      batchWindowMs: UPLINK_BATCH_WINDOW_MS,
       onUnsignedPairSlot: (slot) =>
         log(
           `relay: the relay refused the signed pairing slot ${slot}, so it went unsigned; clients from v1.9 refuse a typed code until the relay is updated (#22)`,

@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   awayFromBottom,
+  maxScrollTop,
   type ScrollBox,
   scrollbarGrabAt,
   scrollbarLane,
@@ -72,11 +73,21 @@ function readView(wt: WTerm): ScrollView | null {
   };
 }
 
+/**
+ * Puts the view at `top`. Landing on the bottom goes through wterm, as the reader reaching it: output written while the
+ * view was up and not yet drawn is then drawn following to the new bottom, where a bare scrollTop left the view its rows
+ * short of it (#3579).
+ */
+function scrollViewTo(wt: WTerm, box: ScrollBox, top: number): void {
+  if (top >= maxScrollTop(box)) wt.scrollToBottom();
+  else wt.element.scrollTop = top;
+}
+
 /** Moves the view to a scroll target (Lines, Pages, Top, Bottom), in whole rows. */
 export function scrollTerminal(wt: WTerm, target: ScrollTarget): boolean {
   const view = readView(wt);
   if (view === null || view.alt) return false;
-  wt.element.scrollTop = scrollTopFor(view.box, target);
+  scrollViewTo(wt, view.box, scrollTopFor(view.box, target));
   return true;
 }
 
@@ -209,7 +220,7 @@ export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
 
   const scrollToThumbTop = (top: number): void => {
     const row = scrollbarRowAt(rows.total, rows.len, track, box.rowHeight, top);
-    wt.element.scrollTop = scrollTopAtRow(box, row);
+    scrollViewTo(wt, box, scrollTopAtRow(box, row));
   };
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
     if (event.button !== 0) return;

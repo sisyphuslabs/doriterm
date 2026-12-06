@@ -25,6 +25,8 @@ export interface ChannelHandler {
 
 const utf8 = new TextEncoder();
 const MAX_CHANNEL = 0xffffffff;
+/** Matches Noise's `MAX_PLAINTEXT` (65 535 - 16) so a coalesced RPC microtask batch fits in one encrypted record. */
+export const MAX_COALESCED_RPC_BYTES = 65_519;
 
 export function isStreamChannel(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > RPC_CHANNEL && value <= MAX_CHANNEL;
@@ -43,6 +45,9 @@ export class Wire {
   readonly #channels = new Map<number, ChannelHandler>();
   readonly #helloSettle: PromiseWithResolvers<HelloResult>;
   readonly #linkListeners: readonly Unsubscribe[];
+  readonly #rpcBatch: Uint8Array[] = [];
+  #rpcBatchBytes = 0;
+  #rpcFlushScheduled = false;
   #framed = false;
   #closeState: { readonly error: Error | undefined } | undefined;
 
@@ -77,16 +82,21 @@ export class Wire {
     this.sendBytes(encodeFrame(channel, kind, payload));
   }
 
-  /** Sends bytes that already form whole frames. */
+  /** Sends bytes that already form whole frames. Preserves exact order relative to queued microtask RPC frames. */
   sendBytes(bytes: Uint8Array): void {
     if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
-    try {
-      this.#link.send(bytes);
-    } catch (error) {
-      const failure = error instanceof Error ? error : new HcConnectionClosedError(String(error));
-      this.close(failure);
-      throw new HcConnectionClosedError("the link refused a write", { cause: failure });
+    if (this.#rpcBatch.length === 0) {
+      this.#writeLink(bytes);
+      return;
     }
+    if (this.#rpcBatchBytes + bytes.byteLength <= MAX_COALESCED_RPC_BYTES) {
+      const combined = this.#takeRpcBatch(bytes);
+      this.#writeLink(combined);
+      return;
+    }
+    this.#flushRpcBatch();
+    if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
+    this.#writeLink(bytes);
   }
 
   /**
@@ -102,7 +112,34 @@ export class Wire {
     }
   }
 
+  /**
+   * Queues a JSON-RPC frame to flush on the next microtask (0 ms delay), packing concurrent calls made in the same
+   * turn into a single link write up to {@link MAX_COALESCED_RPC_BYTES}.
+   */
   sendRpc(text: string): void {
+    if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
+    const frame = encodeFrame(RPC_CHANNEL, FrameKind.Data, utf8.encode(text));
+    if (this.#rpcBatch.length > 0 && this.#rpcBatchBytes + frame.byteLength > MAX_COALESCED_RPC_BYTES) {
+      this.#flushRpcBatch();
+      if (this.#closeState !== undefined) throw new HcConnectionClosedError("connection is closed");
+    }
+    if (frame.byteLength >= MAX_COALESCED_RPC_BYTES) {
+      this.sendBytes(frame);
+      return;
+    }
+    this.#rpcBatch.push(frame);
+    this.#rpcBatchBytes += frame.byteLength;
+    if (!this.#rpcFlushScheduled) {
+      this.#rpcFlushScheduled = true;
+      queueMicrotask(() => {
+        this.#rpcFlushScheduled = false;
+        this.#flushRpcSafely();
+      });
+    }
+  }
+
+  /** Sends a JSON-RPC frame immediately without waiting for the microtask batch (e.g. timeout cancellation). */
+  sendRpcNow(text: string): void {
     this.send(RPC_CHANNEL, FrameKind.Data, utf8.encode(text));
   }
 
@@ -183,9 +220,49 @@ export class Wire {
     if (isStreamChannel(channel)) this.sendClose(channel);
   }
 
+  #writeLink(bytes: Uint8Array): void {
+    try {
+      this.#link.send(bytes);
+    } catch (error) {
+      const failure = error instanceof Error ? error : new HcConnectionClosedError(String(error));
+      this.close(failure);
+      throw new HcConnectionClosedError("the link refused a write", { cause: failure });
+    }
+  }
+
+  #takeRpcBatch(tail?: Uint8Array): Uint8Array {
+    const chunks = this.#rpcBatch.splice(0);
+    const total = this.#rpcBatchBytes + (tail?.byteLength ?? 0);
+    this.#rpcBatchBytes = 0;
+    if (tail === undefined && chunks.length === 1 && chunks[0] !== undefined) return chunks[0];
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      out.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    if (tail !== undefined) out.set(tail, offset);
+    return out;
+  }
+
+  #flushRpcBatch(): void {
+    if (this.#closeState !== undefined || this.#rpcBatch.length === 0) return;
+    this.#writeLink(this.#takeRpcBatch());
+  }
+
+  #flushRpcSafely(): void {
+    try {
+      this.#flushRpcBatch();
+    } catch (error) {
+      if (!(error instanceof HcConnectionClosedError)) throw error;
+    }
+  }
+
   #shutdown(error: Error | undefined): void {
     if (this.#closeState !== undefined) return;
     this.#closeState = { error };
+    this.#rpcBatch.length = 0;
+    this.#rpcBatchBytes = 0;
     for (const unsubscribe of this.#linkListeners) unsubscribe();
     const reason = error ?? new HcConnectionClosedError("connection closed");
     this.#helloSettle.reject(reason);

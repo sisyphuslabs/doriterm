@@ -2,7 +2,7 @@
  * Relay flow control (contract v1.2 C3) and keepalive (C6). `ping`, `pong` and `a:<n>` acks are the only text
  * messages on relay sockets; everything else is binary.
  */
-export const ACK_INTERVAL_BYTES = 64 * 1024;
+export const ACK_INTERVAL_BYTES = 256 * 1024;
 export const MAX_UNACKED_BYTES = 4 * 1024 * 1024;
 export const PING = "ping";
 export const PONG = "pong";

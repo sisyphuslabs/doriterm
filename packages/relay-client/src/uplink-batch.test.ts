@@ -1,0 +1,176 @@
+import { describe, expect, test } from "bun:test";
+import type { SessionLink } from "./session-link.ts";
+import { ed25519Signer, generateSigningKey } from "./signer.ts";
+import { Uplink, type UplinkOptions } from "./uplink.ts";
+import {
+  CloseCode,
+  decodeBatch,
+  decodeMux,
+  encodeBatch,
+  encodeData,
+  encodeOpen,
+  MUX_HEADER_BYTES,
+  muxHeader,
+  MuxType,
+} from "./wire/index.ts";
+
+/** An open relay socket driven by the test: `relay` delivers a binary message, `sent` records the host's. */
+class ScriptedSocket extends EventTarget {
+  readyState = 1;
+  binaryType = "arraybuffer";
+  closed: { code: number; reason: string } | undefined;
+  readonly sent: unknown[] = [];
+  readonly url: string;
+
+  constructor(url: string) {
+    super();
+    this.url = url;
+  }
+
+  send(data: unknown): void {
+    this.sent.push(data);
+  }
+
+  relay(message: Uint8Array<ArrayBuffer>): void {
+    this.dispatchEvent(new MessageEvent("message", { data: message.slice().buffer }));
+  }
+
+  close(code: number, reason: string): void {
+    this.readyState = 3;
+    this.closed = { code, reason };
+  }
+
+  /** Mux frames the host sent after its challenge answer (the first binary message). */
+  messages(): Uint8Array[] {
+    return this.sent.filter((data) => data instanceof Uint8Array).slice(1);
+  }
+}
+
+interface Started {
+  readonly uplink: Uplink;
+  readonly socket: ScriptedSocket;
+  readonly sessions: SessionLink[];
+}
+
+async function start(options: Partial<UplinkOptions>): Promise<Started> {
+  const sockets: ScriptedSocket[] = [];
+  const sessions: SessionLink[] = [];
+  const answered = Promise.withResolvers<void>();
+  const uplink = await Uplink.start({
+    relayUrl: "https://relay.example",
+    signer: ed25519Signer(generateSigningKey()),
+    onState: (state) => (state.state === "answered" ? answered.resolve() : undefined),
+    createSocket: (url) => {
+      const socket = new ScriptedSocket(url);
+      sockets.push(socket);
+      return socket as unknown as WebSocket;
+    },
+    pingIntervalMs: 3_600_000,
+    silenceMs: 3_600_000,
+    ...options,
+    onSession: (session) => {
+      sessions.push(session);
+      options.onSession?.(session);
+    },
+  });
+  const [socket] = sockets;
+  if (socket === undefined) throw new Error("the uplink dialed no socket");
+  socket.relay(new Uint8Array(32));
+  await answered.promise;
+  return { uplink, socket, sessions };
+}
+
+async function sendOnFive({ socket, sessions }: Started): Promise<void> {
+  for (let id = 1; id <= 5; id += 1) socket.relay(encodeOpen(id));
+  await Promise.all(sessions.map((session) => session.send(new Uint8Array([session.sessionId]))));
+}
+
+const fiveData = [1, 2, 3, 4, 5].map((id) => encodeData(id, new Uint8Array([id])));
+
+describe("uplink BATCH (contract v1.13)", () => {
+  test("a BATCH from the relay delivers every inner frame in order, through the usual session handling", async () => {
+    const got = new Map<number, number[]>();
+    let delivered = 0;
+    const allDelivered = Promise.withResolvers<void>();
+    const started = await start({
+      batch: true,
+      onSession: (session) =>
+        void session.onData((bytes) => {
+          got.set(session.sessionId, [...(got.get(session.sessionId) ?? []), ...bytes]);
+          delivered += 1;
+          if (delivered === 3) allDelivered.resolve();
+        }),
+    });
+    started.socket.relay(
+      encodeBatch([
+        encodeOpen(1),
+        encodeOpen(2),
+        encodeData(1, new Uint8Array([1])),
+        encodeData(2, new Uint8Array([2])),
+        encodeData(1, new Uint8Array([3])),
+      ]),
+    );
+    expect(started.sessions.map((session) => session.sessionId)).toEqual([1, 2]);
+    await allDelivered.promise;
+    expect(got).toEqual(
+      new Map([
+        [1, [1, 3]],
+        [2, [2]],
+      ]),
+    );
+    expect(started.socket.closed).toBeUndefined();
+    started.uplink.stop();
+  });
+
+  test("a malformed BATCH closes the uplink and delivers none of its frames", async () => {
+    const started = await start({ batch: true });
+    const open = encodeOpen(1);
+    const nested = encodeBatch([open]);
+    const bad = muxHeader(MuxType.Batch, 0, 8 + open.byteLength + nested.byteLength);
+    const view = new DataView(bad.buffer);
+    view.setUint32(MUX_HEADER_BYTES, open.byteLength, true);
+    bad.set(open, MUX_HEADER_BYTES + 4);
+    view.setUint32(MUX_HEADER_BYTES + 4 + open.byteLength, nested.byteLength, true);
+    bad.set(nested, MUX_HEADER_BYTES + 8 + open.byteLength);
+    started.socket.relay(bad);
+    expect(started.socket.closed?.reason).toBe("a BATCH cannot carry a BATCH");
+    expect(started.sessions).toEqual([]);
+    started.uplink.stop();
+  });
+
+  test("with batch on, the uplink dials ?batch=1, sends 5 sessions' DATA as one message and a lone frame bare", async () => {
+    const started = await start({ batch: true });
+    expect(new URL(started.socket.url).searchParams.get("batch")).toBe("1");
+    await sendOnFive(started);
+    const [batch, ...rest] = started.socket.messages();
+    expect(rest).toEqual([]);
+    expect(decodeMux(batch ?? new Uint8Array()).type).toBe(MuxType.Batch);
+    expect(decodeBatch((batch ?? new Uint8Array()).subarray(MUX_HEADER_BYTES))).toEqual(fiveData);
+    await started.sessions[2]?.send(new Uint8Array([9]));
+    expect(started.socket.messages().slice(1)).toEqual([encodeData(3, new Uint8Array([9]))]);
+    started.uplink.stop();
+  });
+
+  test("by default the uplink neither dials ?batch=1 nor sends a BATCH, and refuses one from the relay", async () => {
+    const started = await start({});
+    expect(new URL(started.socket.url).searchParams.has("batch")).toBe(false);
+    await sendOnFive(started);
+    expect(started.socket.messages()).toEqual(fiveData);
+    started.socket.relay(encodeBatch([encodeData(1, new Uint8Array([1]))]));
+    expect(started.socket.closed).toEqual({
+      code: CloseCode.RelayProtocolError,
+      reason: "BATCH on an uplink that did not dial ?batch=1",
+    });
+    started.uplink.stop();
+  });
+
+  test("stopping sends the frames still queued before the close", async () => {
+    const started = await start({ batch: true });
+    started.socket.relay(encodeOpen(1));
+    const sent = started.sessions[0]?.send(new Uint8Array([1]));
+    started.uplink.stop();
+    await sent;
+    expect(started.socket.messages()).toEqual([encodeData(1, new Uint8Array([1]))]);
+    expect(started.socket.closed?.code).toBe(CloseCode.Normal);
+  });
+});
