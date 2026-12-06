@@ -75,7 +75,7 @@ function sizeBox(element: HTMLElement, held: Size | null, laidOut: Size): void {
  * its final size at once, or for a pane that shrinks keeps the larger size it is drawn at until the move lands (one
  * layout as it starts and one as it ends, none between), and the drawing slides and opens or closes from where it was. No `scale`: the terminal measures its cell
  * with getBoundingClientRect, which a transform's scale would distort while its ResizeObserver reads the new size
- * (@wterm/dom 0.5.9 `_measureCharSize`), leaving every row drawn at the wrong cell width. Its terminal keeps its grid
+ * (@wterm/dom 0.6.1 `_measureCharSize`), leaving every row drawn at the wrong cell width. Its terminal keeps its grid
  * for as long as any pane moves and reflows once at the end (`layoutMoveStarted`, grid-hold.ts). A command during a move
  * retargets it from where the pane is drawn (motion-target.ts). A window resize and a divider drag (the pane follows the
  * pointer) play no motion, and under reduced motion nothing travels. A pane a zoom showed again fades in. A key that

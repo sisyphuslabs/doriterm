@@ -37,7 +37,11 @@ export function BrowserBar({
   readonly onCommand: (kind: PageCommand) => void;
 }) {
   return (
-    <form onSubmit={onSubmit} className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-1.5">
+    <form
+      onSubmit={onSubmit}
+      data-slot="browser-bar"
+      className="flex min-h-9 min-w-0 shrink-0 items-center gap-1 border-b border-border px-1.5 py-1 coarse:gap-0.5 coarse:px-2 coarse:py-1.5"
+    >
       <IconButton
         label="Back"
         icon={<ChevronLeft />}
@@ -60,7 +64,7 @@ export function BrowserBar({
         data-slot="browser-address"
         className={cn(
           inputClass,
-          "ml-1 flex h-(--control-sm) flex-1 cursor-text items-center gap-2 px-2.5 text-sm has-focus-visible:border-ring",
+          "ml-1 flex h-(--control-sm) min-w-0 flex-1 cursor-text items-center gap-2 px-2.5 text-sm has-focus-visible:border-ring coarse:px-3",
         )}
       >
         <input
@@ -71,9 +75,11 @@ export function BrowserBar({
           value={address}
           onChange={(event) => onAddress(event.target.value)}
           spellCheck={false}
-          className="min-w-0 flex-1 bg-transparent text-foreground outline-none"
+          className="h-full min-w-0 flex-1 bg-transparent text-foreground outline-none"
         />
-        {via === null ? null : <span className="shrink-0 text-xs text-muted-foreground">via {via}</span>}
+        {via === null ? null : (
+          <span className="max-w-28 shrink-0 truncate text-xs text-muted-foreground">via {via}</span>
+        )}
       </label>
     </form>
   );
