@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { atRest } from "./at-rest.ts";
 import { setCoreDoc } from "./core-doc.ts";
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
@@ -209,6 +210,7 @@ test("the inspector's Changes tab lists the files, commits them as the person's 
   await expect(diff).toBeVisible({ timeout: 15_000 });
   // Screen 2: the diff opens beside the terminal in the same tab, not as a tab of its own.
   await expect(terminal).toBeVisible();
+  await atRest(page);
   const [left, right] = [await terminal.boundingBox(), await diff.boundingBox()];
   expect(right?.x ?? 0).toBeGreaterThanOrEqual((left?.x ?? 0) + (left?.width ?? 0));
   // A line wider than the pane keeps its wash under all of its text.
