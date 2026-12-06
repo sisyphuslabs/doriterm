@@ -117,6 +117,15 @@ const phaseMs = (terminal: Locator): Promise<number> =>
     return Number(animation?.currentTime ?? Number.NaN) % blink;
   }, 2 * BLINK_PHASE_MS);
 
+/**
+ * Waits for the blinking layer's off phase, polling faster than a phase lasts: Playwright's default poll schedule backs
+ * off to 1 s, the exact length of one blink (`2 * BLINK_PHASE_MS`), so once the first hops step past the off phase every
+ * later poll lands back in the on phase and times out.
+ */
+async function waitOffPhase(terminal: Locator): Promise<void> {
+  await expect.poll(() => phaseMs(terminal), { intervals: [50] }).toBeGreaterThan(BLINK_PHASE_MS);
+}
+
 /** The cursor as drawn while it does not blink: the steady `shape` (DECSCUSR 2, 4 or 6), in the config's colours. */
 async function steadyCursor(terminal: Locator, shape: "2" | "4" | "6"): Promise<Drawing> {
   await run(terminal, `printf '\\033[${shape} q'`);
@@ -271,7 +280,7 @@ test("a block switched to a bar while it is off shows the bar on at once", async
   // With echo off the shell's read takes Enter without moving the cursor: what starts the blink over is the new shape.
   await run(terminal, String.raw`stty -echo; echo waiting-$((6*7)); read line; printf '\033[5 q'; sleep 30`);
   await expect(terminal).toContainText("waiting-42", { timeout: 15_000 });
-  await expect.poll(() => phaseMs(terminal)).toBeGreaterThan(BLINK_PHASE_MS);
+  await waitOffPhase(terminal);
   await markWhen(terminal, "kind", "atSwitch");
   await terminal.getByRole("textbox").press("Enter");
   expect(await readMark(terminal, "atSwitch"), "the bar starts its blink on").toBeLessThan(BLINK_PHASE_MS / 2);
@@ -282,7 +291,7 @@ test("a block switched to a bar while it is off shows the bar on at once", async
 test("typing while the cursor is off draws it on as soon as it moves", async ({ page }) => {
   await page.goto("/");
   const terminal = await focusedTerminal(page);
-  await expect.poll(() => phaseMs(terminal)).toBeGreaterThan(BLINK_PHASE_MS);
+  await waitOffPhase(terminal);
   await markWhen(terminal, "moved", "atMove");
   await terminal.getByRole("textbox").press("x");
   expect(await readMark(terminal, "atMove"), "the moved cursor starts its blink on").toBeLessThan(BLINK_PHASE_MS / 2);
@@ -295,7 +304,7 @@ test("a composition cancelled while the cursor is off shows it on at once, for a
   await page.goto("/");
   const terminal = await focusedTerminal(page);
   const cdp = await page.context().newCDPSession(page);
-  await expect.poll(() => phaseMs(terminal)).toBeGreaterThan(BLINK_PHASE_MS);
+  await waitOffPhase(terminal);
   await markWhen(terminal, "back", "afterComposition");
   await cdp.send("Input.imeSetComposition", { text: "\u{AC01}", selectionStart: 1, selectionEnd: 1 });
   await expect(terminal).toHaveAttribute("data-preedit", "");
