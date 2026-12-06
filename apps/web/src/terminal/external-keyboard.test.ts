@@ -1,11 +1,59 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   ExternalKeyboardDetector,
   isHardwareKeyDown,
   loadKeybarPreference,
+  raisesSoftKeyboard,
   saveKeybarPreference,
   TABLET_KEYBAR_PREF_KEY,
 } from "./external-keyboard.ts";
+
+class FakeElement extends EventTarget {
+  readonly inputMode: string;
+  readonly isContentEditable: boolean;
+  constructor(init: { readonly inputMode?: string; readonly isContentEditable?: boolean } = {}) {
+    super();
+    this.inputMode = init.inputMode ?? "";
+    this.isContentEditable = init.isContentEditable ?? false;
+  }
+}
+class FakeTextArea extends FakeElement {}
+class FakeInput extends FakeElement {}
+
+describe("raisesSoftKeyboard", () => {
+  const fakes = { HTMLElement: FakeElement, HTMLTextAreaElement: FakeTextArea, HTMLInputElement: FakeInput };
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  beforeAll(() => {
+    for (const [name, value] of Object.entries(fakes)) {
+      saved.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+      Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    }
+  });
+  afterAll(() => {
+    for (const [name, descriptor] of saved) {
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, name);
+      else Object.defineProperty(globalThis, name, descriptor);
+    }
+  });
+
+  test("text areas, inputs and editable content ask for the soft keyboard", () => {
+    expect(raisesSoftKeyboard(new FakeTextArea())).toBe(true);
+    expect(raisesSoftKeyboard(new FakeInput({ inputMode: "text" }))).toBe(true);
+    expect(raisesSoftKeyboard(new FakeElement({ isContentEditable: true }))).toBe(true);
+  });
+
+  test("the page body, a button, a non-element or no focus asks for none", () => {
+    expect(raisesSoftKeyboard(new FakeElement())).toBe(false);
+    expect(raisesSoftKeyboard(new EventTarget())).toBe(false);
+    expect(raisesSoftKeyboard(null)).toBe(false);
+  });
+
+  test('a field that opts out with inputmode="none" asks for none', () => {
+    expect(raisesSoftKeyboard(new FakeTextArea({ inputMode: "none" }))).toBe(false);
+    expect(raisesSoftKeyboard(new FakeInput({ inputMode: "none" }))).toBe(false);
+    expect(raisesSoftKeyboard(new FakeElement({ isContentEditable: true, inputMode: "none" }))).toBe(false);
+  });
+});
 
 describe("isHardwareKeyDown", () => {
   test("accepts real physical keys and rejects soft-keyboard/IME/volume noise", () => {

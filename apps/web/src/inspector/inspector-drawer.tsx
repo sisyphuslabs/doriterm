@@ -34,7 +34,8 @@ export function InspectorDrawer({ inspector, onClose }: InspectorDrawerProps) {
       <button
         ref={scrim}
         type="button"
-        aria-label="Close inspector"
+        aria-hidden="true"
+        tabIndex={-1}
         className={`${ARRIVES} absolute inset-0 z-30 bg-black/30 [--arrive-from:none]`}
         onClick={onClose}
       />

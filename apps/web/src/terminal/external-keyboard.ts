@@ -59,6 +59,15 @@ export function isHardwareKeyDown(signal: KeyDownSignal): boolean {
 }
 
 /**
+ * True when focus on `target` can raise a soft keyboard: a text area, an input or editable content that does not opt
+ * out with `inputmode="none"`, as `useSoftKeyboard` reads it. A tap on the page body or a button asks for none.
+ */
+export function raisesSoftKeyboard(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement) || target.inputMode === "none") return false;
+  return target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement || target.isContentEditable;
+}
+
+/**
  * Pure, deterministic state machine that distinguishes an iPad/tablet with an attached external keyboard
  * (Persona A) from touch-only / soft-keyboard usage (Persona B), with a manual toggle fallback.
  */
@@ -164,11 +173,8 @@ export function useExternalKeyboard(enabled: boolean): ExternalKeyboardState {
     const viewport = window.visualViewport;
 
     const syncMedia = (): void => commit(detector.setFineHover(media.matches));
-    const askSoftKeyboard = (): void => {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && active.inputMode !== "none") {
-        layoutKb.ask(performance.now());
-      }
+    const askSoftKeyboard = (target: EventTarget | null): void => {
+      if (raisesSoftKeyboard(target)) layoutKb.ask(performance.now());
     };
     const syncViewport = (): void => {
       const layoutHeight = document.documentElement.clientHeight;
@@ -181,7 +187,19 @@ export function useExternalKeyboard(enabled: boolean): ExternalKeyboardState {
     };
 
     media.addEventListener("change", syncMedia, { signal: abort.signal });
-    window.addEventListener("pointerdown", askSoftKeyboard, { capture: true, passive: true, signal: abort.signal });
+    // A tap in a focused field asks for the keyboard; a tap that moves the focus into a field asks once it lands there.
+    window.addEventListener("pointerdown", () => askSoftKeyboard(document.activeElement), {
+      capture: true,
+      passive: true,
+      signal: abort.signal,
+    });
+    document.addEventListener(
+      "focusin",
+      (event) => {
+        if (navigator.userActivation?.isActive !== false) askSoftKeyboard(event.target);
+      },
+      { signal: abort.signal },
+    );
     window.addEventListener("resize", syncViewport, { signal: abort.signal });
     window.addEventListener("scroll", syncViewport, { passive: true, signal: abort.signal });
     viewport?.addEventListener("resize", syncViewport, { signal: abort.signal });
