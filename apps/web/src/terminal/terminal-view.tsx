@@ -214,7 +214,6 @@ export function TerminalView(props: TerminalViewProps) {
   useShiftDragSelect(wt);
   useSelectionCells(wt);
   useBrowseMode(wt, browsing);
-  useSharedScreen(address, wt, pacer);
   const attachment = useTerminalAttach({
     connection,
     address,
@@ -235,6 +234,8 @@ export function TerminalView(props: TerminalViewProps) {
     holdPaint,
     hostSize,
   });
+  // Shared once the core's screen is in the grid: a blank grid before the attach would read as no dialog on screen.
+  useSharedScreen(address, attachment.painted, pacer);
 
   if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
   if (attachment.restarting) {

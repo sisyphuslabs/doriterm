@@ -92,6 +92,11 @@ export function writeQueued(pending: HeldEntry[], stream: Pick<TerminalStream, "
 export interface Attachment {
   /** The first attach is unanswered: the pane says it is opening, not a ready shell with nothing in it (#483). */
   readonly opening: boolean;
+  /**
+   * The renderer whose grid holds the core's screen: set once its first attach is answered and its replay begun, so a
+   * reader that waits for the output already received (mirrored-screens.ts) never reads the blank grid before it (#3269).
+   */
+  readonly painted: WTerm | null;
   readonly restarting: boolean;
   readonly ended: boolean;
   /** Why attaching failed, in plain words; null once Try again clears it. */
@@ -121,6 +126,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     setUnopened(null);
   });
   const [opening, setOpening] = useState(false);
+  const [painted, setPainted] = useState<WTerm | null>(null);
 
   const unmounted = useRef(false);
   const unsent = useRef<() => void>(() => undefined);
@@ -339,6 +345,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         if (!keepsHistory) clearHistoryGap(address);
         attachedBefore.current = true;
         paintedView.current = ready;
+        setPainted(ready);
         // Every attach's first paint is its replay: written as it arrives with the paint held, then drawn once it has
         // settled, so a view mounted anew, or a tab first attached when switched to, does not walk its history past the
         // person (D5, #812, #1588). A terminal this page just started (`fresh`) is the exception: see replayOnAttach.
@@ -419,5 +426,14 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     attach(wt);
   }, [wt, connection, shown, lostStreams]);
 
-  return { opening, restarting, ended, unopened, clearUnopened: () => setUnopened(null), onEndNow };
+  // A renderer replaced since (Try again) holds no screen until its own attach is answered.
+  return {
+    opening,
+    painted: painted === wt ? wt : null,
+    restarting,
+    ended,
+    unopened,
+    clearUnopened: () => setUnopened(null),
+    onEndNow,
+  };
 }
