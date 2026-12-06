@@ -1,11 +1,12 @@
 import { redialDelay } from "./backoff.ts";
-import { AckCounter, keepAlive, readDeadline } from "./flow-control.ts";
+import { AckCounter, keepAlive, watchLiveness } from "./flow-control.ts";
 import { rethrowAfter } from "./inbox.ts";
 import { LinkClosedError } from "./link.ts";
 import { PairSlotMalformedError, type PairSlotResult, PairSlotRequests } from "./pair-requests.ts";
 import type { RelayProofs } from "./pass-book.ts";
 import { UplinkPasses } from "./uplink-passes.ts";
 import { SessionLink } from "./session-link.ts";
+import type { WakeClock } from "./wake-watch.ts";
 import type { HostSigner } from "./signer.ts";
 import { closeSocket, type CreateSocket, defaultCreateSocket, isOpen, relaySocketUrl } from "./socket.ts";
 import {
@@ -69,6 +70,8 @@ export interface UplinkOptions {
   readonly pingIntervalMs?: number;
   /** How long the uplink may hear nothing, not even a `pong`, before it counts as lost; default {@link UPLINK_SILENCE_MS}. */
   readonly silenceMs?: number;
+  /** The clocks the uplink's wake watch reads (#3485); tests pass fake time. */
+  readonly wakeClock?: WakeClock;
   /** Ask the relay for session credit (contract v1.4); default true. */
   readonly credit?: boolean;
   /** The host's relay passes (contract v1.6): with them the uplink asks for passes and presents proofs. */
@@ -233,11 +236,12 @@ export class Uplink {
     };
     this.#stopPings = keepAlive(ws, this.#options.pingIntervalMs ?? PING_INTERVAL_MS);
     const silenceMs = this.#options.silenceMs ?? UPLINK_SILENCE_MS;
-    // A half-open socket never fires close: the uplink drops it and redials as if the relay had closed it (#2378).
-    this.#stopDeadline = readDeadline(ws, silenceMs, () => {
+    // A half-open socket never fires close: the uplink drops it and redials as if the relay had closed it (#2378), within
+    // seconds of waking when the machine slept (#3485).
+    this.#stopDeadline = watchLiveness(ws, silenceMs, this.#options.wakeClock, (reason) => {
       this.#stopPings?.();
       closeSocket(ws, CloseCode.IdleTimeout, "no answer from the relay");
-      this.#lost(ws, CloseCode.IdleTimeout, `no answer from the relay for ${Math.ceil(silenceMs / 1000)} s`);
+      this.#lost(ws, CloseCode.IdleTimeout, reason);
     });
     ws.addEventListener("message", (event: MessageEvent<unknown>) => {
       if (event.data === PONG) return;

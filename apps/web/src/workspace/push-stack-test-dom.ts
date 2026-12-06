@@ -10,6 +10,8 @@ export class FakeKeyframeEffect {
     this.target = target;
   }
   getComputedTiming = () => ({ endTime: 300 });
+  getTiming = () => ({ fill: "none" });
+  getKeyframes = (): Keyframe[] => [];
 }
 
 export class FakeCSSTransition {

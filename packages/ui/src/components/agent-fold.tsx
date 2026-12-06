@@ -12,8 +12,8 @@ export interface AgentFoldProps {
   readonly urgency: AgentStatus;
   readonly onToggle: () => void;
   /**
-   * Says what the count is ("15 sub-agents") and points its chevron at the hidden rows: the phone's card draws the fold
-   * inside the card as a quiet pill, where a bare number beside it read as noise (product report, 2026-11-30).
+   * Says what the count is ("15 child sessions") and points its chevron at the hidden rows: the phone's card draws the
+   * fold inside the card as a quiet pill, where a bare number beside it read as noise (product report, 2026-11-30).
    */
   readonly labeled?: boolean;
   readonly style?: CSSProperties;
@@ -28,19 +28,19 @@ const COUNT_TONE: Readonly<Record<AgentStatus, string>> = {
   unknown: "text-muted-foreground",
 };
 
-const subAgents = (count: number): string => `${count} ${count === 1 ? "sub-agent" : "sub-agents"}`;
+const childSessions = (count: number): string => `${count} ${count === 1 ? "child session" : "child sessions"}`;
 
-/** Accessible name for the fold toggle, announcing hidden count and any blocked sub-agents. */
+/** Accessible name for the fold toggle, announcing hidden count and any blocked child sessions. */
 export function agentFoldLabel(name: string, folded: boolean, count: number, blocked: number): string {
-  if (!folded) return `Hide ${subAgents(count)} of ${name}`;
-  const base = `Show ${subAgents(count)} of ${name}`;
+  if (!folded) return `Hide ${childSessions(count)} of ${name}`;
+  const base = `Show ${childSessions(count)} of ${name}`;
   if (blocked <= 0) return base;
   return `${base}, ${blocked} ${blocked === 1 ? "needs you" : "need you"}`;
 }
 
 /**
- * Leading fold control for an agent row with sub-agents: a chevron when open, or the hidden count tinted by urgency
- * (plus a Needs you corner badge whenever any hidden sub-agent is blocked) when folded.
+ * Leading fold control for an agent row with child sessions: a chevron when open, or the hidden count tinted by urgency
+ * (plus a Needs you corner badge whenever any hidden child session is blocked) when folded.
  */
 export function AgentFold({
   name,
@@ -54,10 +54,10 @@ export function AgentFold({
   style,
   className,
 }: AgentFoldProps) {
-  // The card's disclosure row reads as Settings' does: "15 sub-agents, collapsed"; the bare fold names its parent.
+  // The card's disclosure row reads as Settings' does: "15 child sessions, collapsed"; the bare fold names its parent.
   const needs = blocked > 0 && folded ? `, ${blocked} ${blocked === 1 ? "needs you" : "need you"}` : "";
   const baseLabel = labeled
-    ? `${subAgents(count)}, ${folded ? "collapsed" : "expanded"}${needs}`
+    ? `${childSessions(count)}, ${folded ? "collapsed" : "expanded"}${needs}`
     : agentFoldLabel(name, folded, count, blocked);
   const label = disabled ? `${baseLabel} (unavailable while one of them is open)` : baseLabel;
   const neutralTone = !folded || (urgency !== "blocked" && urgency !== "working");
@@ -105,7 +105,7 @@ export function AgentFold({
         <>
           {folded && blocked > 0 ? <StatusIndicator status="blocked" className="pointer-events-none" /> : null}
           <span data-numeric className="tabular-nums">
-            {subAgents(count)}
+            {childSessions(count)}
           </span>
           {folded ? (
             <ChevronRight aria-hidden className="size-3 shrink-0 opacity-75" />

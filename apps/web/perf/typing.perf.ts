@@ -1,6 +1,6 @@
 // Typing and IME latency (#3459 I1, budgets B2-B4): from the key's event to the painted frame that shows its glyph, per
 // key, on the phone profile. Local core: latin, Korean two-set composition (its commits and its preedit), a 10 KB paste
-// and a held key. Over a relay-like round trip (the page's hc socket held 150 ms each way through routeHcSocket, with
+// and a held key. Over a relay-like round trip of 150 ms (routeHcSocket holds each frame from the host 150 ms, with
 // the app's own predictive echo on): latin, to the predicted glyph and to the host's echo. The private relay itself is
 // not run here (it needs its read token); keystroke-latency-relay.e2e.ts covers it in the relay-latency job.
 import { atRest } from "../e2e/at-rest.ts";

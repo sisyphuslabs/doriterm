@@ -34,7 +34,7 @@ const UNCLIPPED = "inset(0px 0px 0px 0px round 8px)";
  * Moves a pane to its new rectangle (FLIP) with `translate` for its place and `clip-path` for its size: the box takes
  * its final size at once and the drawing slides and opens from where it was. No `scale`: the terminal measures its cell
  * with getBoundingClientRect, which a transform's scale would distort while its ResizeObserver reads the new size
- * (@wterm/dom 0.5.9 `_measureCharSize`), leaving every row drawn at the wrong cell width. Split open and FLIP moves run
+ * (@wterm/dom 0.6.1 `_measureCharSize`), leaving every row drawn at the wrong cell width. Split open and FLIP moves run
  * only on touch (`layoutMotion`); on desktop panes take their place at once (as herdr-app), and a window resize plays
  * no motion. A key that cannot move focus nudges the focused pane toward that edge on every pointer.
  */

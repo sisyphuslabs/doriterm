@@ -90,7 +90,7 @@ Before the fixes below, measured on 2026-11-25 on an Apple M5 Max (`--use-angle=
 
 The same build pair at one pane, phone width (390x844, iPhone 14 emulation) and 1920x1080, 25 keys each, keydown to the first frame showing the echo: p50 23.5 / 22.1 ms (phone, dom / webgl) and 24.1 / 23.5 ms (desktop); the two renderers draw one terminal alike.
 
-That measurement also found where WebGL drew differently from the DOM, each fixed in `patches/@wterm%2Fdom@0.5.9.patch` and held by a spec that runs in WebGL (the whole e2e suite now does):
+That measurement also found where WebGL drew differently from the DOM, each fixed in `patches/@wterm%2Fdom@0.6.1.patch` and held by a spec that runs in WebGL (the whole e2e suite now does):
 
 - Wide glyphs were drawn at their face's own width, narrower than two cells: the host's wide-glyph scale (`setWideGlyphScale`, face-scales.ts) only reached the DOM rows. The atlas now draws each wide glyph at that scale (`terminal-wide-extent.e2e.ts`, WebGL against DOM).
 - On macOS, Latin looked heavier: the page draws text with `-webkit-font-smoothing: antialiased`, canvas text keeps the platform's stem dilation (about 20% more ink on the same words). The shader thins light-on-dark coverage there, by an exponent that matched the DOM's stems; on Linux the two already matched.

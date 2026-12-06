@@ -1,6 +1,6 @@
 import { cn } from "@doriface/ui";
 import { type PointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
-import { leavePill, movePill, type PillSlot } from "./tab-motion.ts";
+import { animateTabPanel, leavePill, movePill, type PillSlot } from "./tab-motion.ts";
 
 /** Android draws a press as Material 3's state layer behind the icon; elsewhere the face dims and shrinks, as iOS does. */
 const MATERIAL = typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
@@ -9,6 +9,7 @@ const MATERIAL = typeof navigator !== "undefined" && /Android/.test(navigator.us
 // long-press callout are the browser's, not a tab bar's.
 const ITEM = cn(
   "group relative flex min-h-(--control) min-w-0 flex-1 flex-col items-center justify-center rounded-md text-xs text-muted-foreground",
+  "transition-colors duration-(--duration-micro) ease-(--ease-out)",
   "outline-none hover:text-foreground [-webkit-tap-highlight-color:transparent] [&_svg:not([data-slot=spinner])]:size-5",
   "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
   "aria-[current=page]:font-semibold aria-[current=page]:text-foreground",
@@ -16,13 +17,13 @@ const ITEM = cn(
 
 // Pressed shows in the next frame with no transition in; let go, it eases back over --duration-micro.
 const FACE = cn(
-  "flex flex-col items-center gap-0.5 transition-[scale,opacity] duration-(--duration-micro) ease-(--ease-out)",
+  "flex flex-col items-center gap-1 transition-[scale,opacity] duration-(--duration-micro) ease-(--ease-out)",
   "group-data-pressed:duration-0",
   !MATERIAL && "group-data-pressed:scale-[0.88] group-data-pressed:opacity-60",
 );
 
 const STATE_LAYER = cn(
-  "pointer-events-none absolute -inset-x-2 -inset-y-1 rounded-full bg-foreground opacity-0",
+  "pointer-events-none absolute -inset-x-2 inset-y-0 rounded-full bg-foreground opacity-0",
   "transition-opacity duration-(--duration-micro) ease-(--ease-out) group-data-pressed:opacity-12 group-data-pressed:duration-0",
 );
 
@@ -115,6 +116,33 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
 }
 
 /**
+ * Hosts the content above a persistent bottom tab bar: plays a short compositor-only opacity settle whenever `activeKey`
+ * changes after mount, keeping Home 3-tab and Space 4-tab switches cohesive without unmounting the bar (#3550).
+ */
+export function TabPanel({
+  activeKey,
+  className,
+  children,
+}: {
+  readonly activeKey: string;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const previous = useRef(activeKey);
+  useLayoutEffect(() => {
+    if (previous.current === activeKey) return;
+    previous.current = activeKey;
+    if (panel.current !== null) animateTabPanel(panel.current);
+  }, [activeKey]);
+  return (
+    <div ref={panel} data-slot="tab-panel" className={cn("flex min-h-0 flex-1 flex-col", className)}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * A phone's bottom tab bar, as a platform's is: a press shows on the tab's face in the next frame (Material's state layer
  * on Android), the pill behind the current icon travels to the tab pressed, and the tab stays the same hit box throughout.
  */
@@ -139,14 +167,14 @@ export function BottomBar<T extends string>({
       ref={nav}
       aria-label={label}
       data-feel={MATERIAL ? "material" : "ios"}
-      className="relative flex shrink-0 touch-manipulation items-stretch gap-1 border-t border-border bg-chrome px-2 pt-1 pb-[max(0.25rem,var(--safe-bottom))] select-none [-webkit-touch-callout:none]"
+      className="relative flex shrink-0 touch-manipulation items-stretch gap-1 border-t border-border bg-chrome px-2 pt-2 pb-[max(0.5rem,var(--safe-bottom))] select-none [-webkit-touch-callout:none]"
     >
       <span
         ref={pill}
         aria-hidden
         data-slot="tab-pill"
         // Hidden, not removed, until placed: its box is measured to put it under a tab (usePill).
-        className="pointer-events-none invisible absolute top-0 left-0 h-8 w-14 rounded-full bg-selected"
+        className="pointer-events-none invisible absolute top-0 left-0 h-7 w-14 rounded-full bg-selected"
       />
       {tabs.map((tab) => (
         <button
@@ -162,12 +190,12 @@ export function BottomBar<T extends string>({
           onClick={() => onTab(tab.value)}
         >
           <span aria-hidden data-slot="tab-face" className={FACE}>
-            <span data-slot="tab-icon" className="relative flex h-6 w-10 items-end justify-center">
+            <span data-slot="tab-icon" className="relative flex h-7 w-10 items-center justify-center">
               {MATERIAL ? <span data-slot="tab-state-layer" className={STATE_LAYER} /> : null}
               {tab.icon}
               {tab.mark}
             </span>
-            <span>{tab.label}</span>
+            <span className="leading-tight">{tab.label}</span>
           </span>
         </button>
       ))}

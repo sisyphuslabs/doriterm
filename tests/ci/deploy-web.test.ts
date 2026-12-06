@@ -154,6 +154,11 @@ test("the check job waits for CI's Check on the gate's commit, in the run that s
   const wait = check.steps.find((step) => step.run === "bun .github/scripts/deploy-web-check.ts");
   expect(wait?.env?.["HEAD_SHA"]).toBe("${{ needs.gate.outputs.sha }}");
   expect(wait?.env?.["RUN_ID"]).toBe("${{ github.event.workflow_run.id }}");
+  // #3533: a run that steps aside for dev's head starts a production run for it when none is live.
+  expect((check as Job & { permissions?: Record<string, string> }).permissions).toEqual({
+    contents: "read",
+    actions: "write",
+  });
 });
 
 test("the deploy jobs check out the commit CI passed, the deciding jobs the workflow's own scripts, and the build names that commit", () => {
@@ -368,7 +373,7 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
   }
 });
 
-test("every page runs only this origin's scripts and connects only to this origin, the relay, Soniox's real-time hosts and the telemetry collector", async () => {
+test("every page runs only this origin's scripts and connects only to this origin, the relay, Soniox's real-time hosts, the telemetry collector and Sentry's ingest", async () => {
   const headersFile = readFileSync(join(ROOT, "apps", "web", "public", "_headers"), "utf8");
   const policy = /^\/\*\n(?:  .*\n)*?  Content-Security-Policy: (.+)$/m.exec(headersFile)?.[1] ?? "";
   const directives = new Map(
@@ -387,6 +392,7 @@ test("every page runs only this origin's scripts and connects only to this origi
     "wss://relay-doriface.omo.dev:2053",
     "wss://*.soniox.com",
     "https://t.omo.dev",
+    "https://*.ingest.us.sentry.io",
   ]);
   expect(directives.get("style-src")).toEqual(["'self'", `'sha256-${await baseUiScrollbarStyleHash()}'`]);
   // A viewer shows the bytes it read from a machine as a blob: URL (an image, a Markdown file's pictures), as the desktop app's policy allows.

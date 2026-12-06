@@ -53,7 +53,7 @@ function detectChannel(): string {
   return "stable";
 }
 
-function browserTelemetryEnv(scope: object = globalThis): TelemetryEnv {
+export function browserTelemetryEnv(scope: object = globalThis): TelemetryEnv {
   const env = typeof import.meta.env === "object" ? import.meta.env : undefined;
   const traffic = String(env?.["VITE_DORITERM_TRAFFIC"] ?? "");
   return {
@@ -84,12 +84,6 @@ export function startTelemetry(): void {
 
 export function useTelemetryConsent(): TelemetryConsentSnapshot {
   return useSyncExternalStore(telemetryConsentStore.subscribe, () => telemetryConsentStore.snapshot);
-}
-
-/** Reactive read for crash reporting layers (e.g. T3 Sentry). */
-export function isCrashReportingAllowed(): boolean {
-  const { status } = telemetryConsentStore.snapshot;
-  return status.featureEnabled && status.sentryAllowed;
 }
 
 export function trackAppLaunch(kind: "cold" | "warm" | "background" = "cold", pairedHostsCount?: number): void {

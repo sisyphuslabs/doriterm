@@ -103,6 +103,7 @@ describe("content security policy", () => {
       "http://127.0.0.1:*",
       "http://localhost:*",
       "https://relay-doriface.omo.dev",
+      "https://*.ingest.us.sentry.io",
     ]);
     expect([...csp.values()].flat()).not.toContain("'unsafe-eval'");
     expect([...csp.values()].flat()).not.toContain("'unsafe-inline'");
