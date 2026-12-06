@@ -146,6 +146,24 @@ describe("record-batch codec", () => {
     expect(unpackRecordBatch(batches[0] ?? new Uint8Array(0))).toHaveLength(8);
   });
 
+  test("packRecordBatches respects firstBatchMaxBytes so a partially used flow-control window fills without stalling", () => {
+    const records = Array.from({ length: 8 }, (_, i) => new Uint8Array(MAX_MESSAGE).fill(i + 1));
+    // Simulate 300 KiB already in flight inside a 512 KiB session window -> 212 KiB available.
+    const available = 212 * 1024;
+    const batches = packRecordBatches(records, MAX_BATCH_BYTES, available);
+    expect(batches).toHaveLength(2);
+    // First batch fits 3 full records (196 611 B <= 212 KiB); remaining 5 pack into one batch (327 685 B <= 512 KiB).
+    expect(batches[0]?.byteLength).toBe(3 * (RECORD_LENGTH_BYTES + MAX_MESSAGE));
+    expect(batches[1]?.byteLength).toBe(5 * (RECORD_LENGTH_BYTES + MAX_MESSAGE));
+    expect(unpackRecordBatch(batches[0] ?? new Uint8Array(0))).toHaveLength(3);
+    expect(unpackRecordBatch(batches[1] ?? new Uint8Array(0))).toHaveLength(5);
+
+    // When available window cannot fit even one record, packs at full maxBatchBytes cleanly.
+    const blocked = packRecordBatches(records, MAX_BATCH_BYTES, 1024);
+    expect(blocked).toHaveLength(2);
+    expect(blocked[0]?.byteLength).toBe(7 * (RECORD_LENGTH_BYTES + MAX_MESSAGE));
+  });
+
   test("rejects empty, truncated, oversized, or under-tag batches", () => {
     expect(() => packRecordBatch([])).toThrow(RangeError);
     expect(() => packRecordBatch([new Uint8Array(TAG_LENGTH - 1)])).toThrow(RangeError);

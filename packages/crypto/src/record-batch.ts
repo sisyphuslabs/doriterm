@@ -105,22 +105,39 @@ export function packRecordBatch(records: readonly Uint8Array[], maxBatchBytes = 
 
 /**
  * Greedily packs any sequence of Noise transport records into the minimum number of binary WebSocket messages,
- * each at most `maxBatchBytes` bytes.
+ * each at most `maxBatchBytes` bytes. When `firstBatchMaxBytes` is smaller than `maxBatchBytes` and can hold at least
+ * the first record, the first batch is capped to it so a partially used flow-control window can be filled without
+ * waiting for credit before the remaining records pack at full `maxBatchBytes`.
  */
-export function packRecordBatches(records: readonly Uint8Array[], maxBatchBytes = MAX_BATCH_BYTES): Uint8Array[] {
+export function packRecordBatches(
+  records: readonly Uint8Array[],
+  maxBatchBytes = MAX_BATCH_BYTES,
+  firstBatchMaxBytes?: number,
+): Uint8Array[] {
   if (records.length === 0) return [];
   const batches: Uint8Array[] = [];
   let current: Uint8Array[] = [];
   let currentBytes = 0;
+  let activeLimit = maxBatchBytes;
+  const firstRecord = records[0];
+  if (
+    firstRecord !== undefined &&
+    firstBatchMaxBytes !== undefined &&
+    firstBatchMaxBytes < maxBatchBytes &&
+    firstBatchMaxBytes >= RECORD_LENGTH_BYTES + firstRecord.byteLength
+  ) {
+    activeLimit = firstBatchMaxBytes;
+  }
   for (const record of records) {
     if (record.byteLength < TAG_LENGTH || record.byteLength > MAX_MESSAGE) {
       throw new RangeError(`Noise record length ${record.byteLength} is outside ${TAG_LENGTH}..${MAX_MESSAGE}`);
     }
     const framed = RECORD_LENGTH_BYTES + record.byteLength;
-    if (current.length > 0 && currentBytes + framed > maxBatchBytes) {
+    if (current.length > 0 && currentBytes + framed > activeLimit) {
       batches.push(packRecordBatch(current, maxBatchBytes));
       current = [];
       currentBytes = 0;
+      activeLimit = maxBatchBytes;
     }
     current.push(record);
     currentBytes += framed;
@@ -164,6 +181,8 @@ export function unpackRecordBatch(bytes: Uint8Array, maxBatchBytes = MAX_BATCH_B
 export interface RecordBatcherOptions extends RecordBatcherClock {
   readonly windowMs?: number;
   readonly maxBatchBytes?: number;
+  /** Optional hint of bytes the link can send right now before flow-control waits. */
+  readonly availableBytes?: () => number | undefined;
 }
 
 const defaultSchedule = (callback: () => void, delayMs: number): (() => void) => {
@@ -182,6 +201,7 @@ export class RecordBatcher {
   readonly #emit: (batch: Uint8Array) => void;
   readonly #windowMs: number;
   readonly #maxBatchBytes: number;
+  readonly #availableBytes: (() => number | undefined) | undefined;
   readonly #now: () => number;
   readonly #schedule: (callback: () => void, delayMs: number) => () => void;
   readonly #queued: Uint8Array[] = [];
@@ -193,6 +213,7 @@ export class RecordBatcher {
     this.#emit = emit;
     this.#windowMs = options.windowMs ?? 0;
     this.#maxBatchBytes = options.maxBatchBytes ?? MAX_BATCH_BYTES;
+    this.#availableBytes = options.availableBytes;
     this.#now = options.now ?? (() => performance.now());
     this.#schedule = options.schedule ?? defaultSchedule;
   }
@@ -266,7 +287,8 @@ export class RecordBatcher {
 
   #emitBatches(records: readonly Uint8Array[]): void {
     this.#lastFlushedAt = this.#now();
-    for (const batch of packRecordBatches(records, this.#maxBatchBytes)) {
+    const firstLimit = this.#availableBytes?.();
+    for (const batch of packRecordBatches(records, this.#maxBatchBytes, firstLimit)) {
       this.#emit(batch);
     }
   }

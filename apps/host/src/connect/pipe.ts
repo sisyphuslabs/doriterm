@@ -62,27 +62,58 @@ export async function pipe(ends: PipeEnds): Promise<Error | undefined> {
   const { secure, held, link, input, output } = ends;
   const ended = Promise.withResolvers<Error | undefined>();
   const pendingOutput: Uint8Array[] = [];
-  let drainingOutput = false;
-  const drainOutput = (): void => {
+  let drainTask: Promise<void> | undefined;
+  let outputError: Error | undefined;
+
+  const failOutput = (error: unknown): void => {
+    const failure = error instanceof Error ? error : new Error(String(error));
+    outputError ??= failure;
+    pendingOutput.length = 0;
+    ended.resolve(failure);
+    secure.close();
+  };
+
+  /** Drains queued output across any number of backpressure pauses under one continuous `HeldLink` hold. */
+  const finishDrain = async (firstWait: Promise<void>): Promise<void> => {
+    const step = async (wait: Promise<void>): Promise<void> => {
+      await wait;
+      while (pendingOutput.length > 0) {
+        const next = pendingOutput.shift();
+        if (next === undefined) break;
+        if (!output.write(next)) return step(output.drained());
+      }
+    };
+    try {
+      await step(firstWait);
+    } catch (error) {
+      failOutput(error);
+    } finally {
+      drainTask = undefined;
+    }
+  };
+
+  const drainSync = (): void => {
     while (pendingOutput.length > 0) {
       const next = pendingOutput.shift();
       if (next === undefined) break;
-      if (!output.write(next)) {
-        const wait = output.drained();
-        held.hold(wait);
-        drainingOutput = true;
-        void wait.then(() => {
-          drainingOutput = false;
-          drainOutput();
-          return undefined;
-        });
+      try {
+        if (!output.write(next)) {
+          const task = finishDrain(output.drained());
+          drainTask = task;
+          held.hold(task);
+          return;
+        }
+      } catch (error) {
+        failOutput(error);
         return;
       }
     }
   };
+
   secure.onData((bytes) => {
+    if (outputError !== undefined) return;
     pendingOutput.push(bytes);
-    if (!drainingOutput) drainOutput();
+    if (drainTask === undefined) drainSync();
   });
   secure.onClose((error) => ended.resolve(error));
   const forward = async (): Promise<void> => {
@@ -100,6 +131,18 @@ export async function pipe(ends: PipeEnds): Promise<Error | undefined> {
   };
   void forward();
   const error = await ended.promise;
-  await output.drained();
-  return error;
+  const settleDrain = async (): Promise<void> => {
+    if (drainTask === undefined) return;
+    await drainTask;
+    return settleDrain();
+  };
+  await settleDrain();
+  if (outputError === undefined) {
+    try {
+      await output.drained();
+    } catch (drainError) {
+      failOutput(drainError);
+    }
+  }
+  return error ?? outputError;
 }

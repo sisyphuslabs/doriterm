@@ -144,6 +144,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
           {
             windowMs: batchOptions.windowMs ?? 0,
             maxBatchBytes: this.#maxBatchBytes,
+            availableBytes: () => this.#link?.availableWindow?.(),
             ...batchOptions.clock,
           },
         )
