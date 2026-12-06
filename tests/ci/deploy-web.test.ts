@@ -154,6 +154,11 @@ test("the check job waits for CI's Check on the gate's commit, in the run that s
   const wait = check.steps.find((step) => step.run === "bun .github/scripts/deploy-web-check.ts");
   expect(wait?.env?.["HEAD_SHA"]).toBe("${{ needs.gate.outputs.sha }}");
   expect(wait?.env?.["RUN_ID"]).toBe("${{ github.event.workflow_run.id }}");
+  // #3533: a run that steps aside for dev's head starts a production run for it when none is live.
+  expect((check as Job & { permissions?: Record<string, string> }).permissions).toEqual({
+    contents: "read",
+    actions: "write",
+  });
 });
 
 test("the deploy jobs check out the commit CI passed, the deciding jobs the workflow's own scripts, and the build names that commit", () => {
