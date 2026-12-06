@@ -8,6 +8,7 @@ import { type Output, pipe } from "../connect/pipe.ts";
 import { type ConnectTarget, parseTarget } from "../connect/target.ts";
 import { defaultStateDir } from "../state/files.ts";
 import { loadDeviceKey } from "../state/known-hosts.ts";
+import { resolveRelayTraffic } from "../relay/traffic.ts";
 
 export const CONNECT_USAGE = `usage: doriface-host connect <hostId | pairing link | code> [options]
 
@@ -82,6 +83,7 @@ export async function connectCommand(args: readonly string[], log: (line: string
     allowPositionals: true,
     options: {
       relay: { type: "string" },
+      "relay-traffic": { type: "string" },
       "state-dir": { type: "string" },
       name: { type: "string" },
       fingerprint: { type: "string" },
@@ -127,6 +129,7 @@ export async function connectCommand(args: readonly string[], log: (line: string
     fingerprint: values.fingerprint,
     replace: values.replace === true,
     stream: values.mcp === true ? ("mcp" as const) : undefined,
+    traffic: resolveRelayTraffic({ cli: values["relay-traffic"], env: process.env, stateDir }),
     log,
   };
   let dialed: Dialed;

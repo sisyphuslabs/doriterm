@@ -1,15 +1,28 @@
+import { dirname } from "node:path";
 import {
   buildPropagatedTelemetryEnv,
   type ClientForgetResult,
   DEFAULT_TELEMETRY_PREFERENCES,
   type ForgetOptions,
   isRecord,
+  parseClientForgetResult,
+  parseTelemetryStatus,
+  type PreferencesStore,
   type TelemetryConsentState,
+  TelemetryClient,
   type TelemetryEnv,
   type TelemetryPreferences,
   type TelemetryStatus,
 } from "@doriface/telemetry";
+import {
+  detectHostArch,
+  detectOsType,
+  DiskTelemetryQueue,
+  FileInstallIdStore,
+  sha256Hex,
+} from "@doriface/telemetry/node";
 import type { LocalHostEndpoint } from "../shared/bridge.ts";
+import type { DesktopHostSync } from "../shared/telemetry.ts";
 import { type Log, readSaved, writeSaved } from "./window-state.ts";
 
 export const DESKTOP_TELEMETRY_FILE = "telemetry.json";
@@ -73,104 +86,6 @@ export function telemetryForgetEndpointUrl(endpoint: LocalHostEndpoint): string 
   return url.toString();
 }
 
-function parseStatusBody(body: unknown): TelemetryStatus | undefined {
-  if (!isRecord(body)) return undefined;
-  const featureEnabled = body["featureEnabled"];
-  const analyticsAllowed = body["analyticsAllowed"];
-  const sentryAllowed = body["sentryAllowed"];
-  const gateReason = body["gateReason"];
-  const consent = body["consent"];
-  const analyticsEnabled = body["analyticsEnabled"];
-  const crashReportingEnabled = body["crashReportingEnabled"];
-  const ciOrTest = body["ciOrTest"];
-  const envDisabled = body["envDisabled"];
-  const sentryEnvDisabled = body["sentryEnvDisabled"];
-  const queuedCount = body["queuedCount"];
-  const hasInstallId = body["hasInstallId"];
-  const endpoint = body["endpoint"];
-  if (
-    typeof featureEnabled !== "boolean" ||
-    typeof analyticsAllowed !== "boolean" ||
-    typeof sentryAllowed !== "boolean" ||
-    typeof gateReason !== "string" ||
-    !isConsent(consent) ||
-    typeof analyticsEnabled !== "boolean" ||
-    typeof crashReportingEnabled !== "boolean" ||
-    typeof ciOrTest !== "boolean" ||
-    typeof envDisabled !== "boolean" ||
-    typeof sentryEnvDisabled !== "boolean" ||
-    typeof queuedCount !== "number" ||
-    typeof hasInstallId !== "boolean" ||
-    typeof endpoint !== "string"
-  ) {
-    return undefined;
-  }
-  if (
-    gateReason !== "allowed" &&
-    gateReason !== "feature_disabled" &&
-    gateReason !== "ci_or_test" &&
-    gateReason !== "env_disabled" &&
-    gateReason !== "consent_unset" &&
-    gateReason !== "opted_out"
-  ) {
-    return undefined;
-  }
-  return {
-    featureEnabled,
-    analyticsAllowed,
-    sentryAllowed,
-    gateReason,
-    consent,
-    analyticsEnabled,
-    crashReportingEnabled,
-    ciOrTest,
-    envDisabled,
-    sentryEnvDisabled,
-    queuedCount,
-    hasInstallId,
-    endpoint,
-  };
-}
-
-function parseForgetBody(body: unknown): ClientForgetResult | undefined {
-  if (!isRecord(body)) return undefined;
-  if (body["kind"] === "forgotten") {
-    const hadInstallId = body["hadInstallId"];
-    const purgedQueueCount = body["purgedQueueCount"];
-    const remoteScheduled = body["remoteScheduled"];
-    const localAction = body["localAction"];
-    const deadlineDays = body["deadlineDays"];
-    if (
-      typeof hadInstallId === "boolean" &&
-      typeof purgedQueueCount === "number" &&
-      typeof remoteScheduled === "boolean" &&
-      (localAction === "none" || localAction === "deleted" || localAction === "rotated")
-    ) {
-      return {
-        kind: "forgotten",
-        hadInstallId,
-        purgedQueueCount,
-        remoteScheduled,
-        ...(typeof deadlineDays === "number" ? { deadlineDays } : {}),
-        localAction,
-      };
-    }
-  }
-  if (body["kind"] === "remote_failed") {
-    const purgedQueueCount = body["purgedQueueCount"];
-    const remoteOutcome = body["remoteOutcome"];
-    if (typeof purgedQueueCount === "number" && isRecord(remoteOutcome) && typeof remoteOutcome["kind"] === "string") {
-      return {
-        kind: "remote_failed",
-        hadInstallId: true,
-        purgedQueueCount,
-        remoteOutcome: { kind: "unavailable" },
-      };
-    }
-  }
-  return undefined;
-}
-
 export async function requestHostTelemetry(
   endpoint: LocalHostEndpoint,
   update?: Partial<TelemetryPreferences>,
@@ -187,7 +102,7 @@ export async function requestHostTelemetry(
     return { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
   }
   if (!response.ok) return { state: "unavailable", reason: `host answered ${response.status}` };
-  const status = parseStatusBody(await response.json().catch(() => null));
+  const status = parseTelemetryStatus(await response.json().catch(() => null));
   return status === undefined
     ? { state: "unavailable", reason: "host returned an unreadable telemetry status" }
     : { state: "ok", status };
@@ -209,7 +124,7 @@ export async function requestHostTelemetryForget(
   } catch (error) {
     return { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
   }
-  const result = parseForgetBody(await response.json().catch(() => null));
+  const result = parseClientForgetResult(await response.json().catch(() => null));
   if (result === undefined) return { state: "unavailable", reason: `host answered ${response.status}` };
   return { state: "ok", result };
 }
@@ -228,4 +143,50 @@ export async function propagateDesktopTelemetryToHost(input: {
   saveDesktopTelemetry(input.file, input.preferences, input.log);
   if (input.endpoint === undefined) return undefined;
   return requestHostTelemetry(input.endpoint, input.preferences, input.timeoutMs);
+}
+
+/** The Desktop preferences file as the shared SDK's preferences store, so app and Host read one saved choice. */
+export function desktopPreferencesStore(file: string, log: Log = console.error): PreferencesStore {
+  return {
+    read: () => readSavedDesktopTelemetry(file, log),
+    write: (preferences) => saveDesktopTelemetry(file, preferences, log),
+  };
+}
+
+/** Desktop's one telemetry client: renderer events reach the collector only through it, after its consent gate. */
+export function createDesktopTelemetryClient(input: {
+  readonly file: string;
+  readonly serviceVersion: string;
+  readonly env: TelemetryEnv;
+}): TelemetryClient {
+  const stateDir = dirname(input.file);
+  return new TelemetryClient({
+    surface: "desktop",
+    serviceVersion: input.serviceVersion,
+    osType: detectOsType(),
+    hostArch: detectHostArch(),
+    env: input.env,
+    installIdStore: new FileInstallIdStore(stateDir),
+    queue: new DiskTelemetryQueue(stateDir),
+    preferencesStore: desktopPreferencesStore(input.file),
+    hashInstallId: sha256Hex,
+  });
+}
+
+/** Saves preferences and reports whether the running bundled Host took them. */
+export async function syncDesktopTelemetry(
+  file: string,
+  preferences: TelemetryPreferences,
+  endpoint: LocalHostEndpoint | undefined,
+): Promise<DesktopHostSync> {
+  const answer = await propagateDesktopTelemetryToHost({ file, preferences, endpoint });
+  if (answer === undefined) return { state: "idle" };
+  return answer.state === "ok" ? { state: "synced" } : answer;
+}
+
+/** Erases the running bundled Host's telemetry identity; false when no Host is running or it refused. */
+export async function forgetHostTelemetry(endpoint: LocalHostEndpoint | undefined): Promise<boolean> {
+  if (endpoint === undefined) return false;
+  const answer = await requestHostTelemetryForget(endpoint);
+  return answer.state === "ok" && answer.result.kind === "forgotten";
 }

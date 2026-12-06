@@ -6,6 +6,7 @@ import { connectionStore } from "../connection/store.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
 import { startThisComputer } from "../desktop/local-host.ts";
 import { type MeshJoinAnswer, meshJoinProblem } from "../desktop/mesh-join.ts";
+import { trackMeshJoin } from "../telemetry/track.ts";
 import type { PairingOffer } from "./fragment.ts";
 
 type Phase =
@@ -37,7 +38,12 @@ export function JoinThisComputer({
   });
   const start = (): void => {
     setPhase({ step: "joining" });
-    void join(link).then((answer) => setPhase({ step: "done", answer }));
+    void join(link).then((answer) => {
+      if ("joined" in answer) trackMeshJoin("success");
+      else trackMeshJoin(answer.refused === "failed" ? "other" : "refused");
+      setPhase({ step: "done", answer });
+      return undefined;
+    });
   };
   const problem = phase.step === "done" ? meshJoinProblem(phase.answer) : null;
   const bridge = desktopBridge();
