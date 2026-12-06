@@ -49,7 +49,10 @@ jobs:
     name: From zero (contributor guide, no secrets)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    # The guide runs everything in sequence: a fresh clone, the Bun and herdr-core installs, `bun run check` and the whole
+    # web e2e suite. That now takes 50-55 minutes, and a 50-minute cap cancelled a healthy run on dev, so the cap leaves
+    # room to grow.
+    timeout-minutes: 90
     steps:
       # Only for the guide and its runner; the guide clones the repository again, anonymously, from the public URL.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
