@@ -60,6 +60,9 @@ test("the pty follows the grid when the window resizes", async ({ page }) => {
   await cdp.send("Animation.enable");
   await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
   await page.setViewportSize({ width: 900, height: 600 });
+  // A width change keeps the shell it started with until the width has been still for a moment (window-resize.ts,
+  // #3459 P1); only then does the sidebar become a rail and start the motion the rest of the test waits out.
+  await expect(page.locator('aside[aria-label="Workspace"]')).toHaveAttribute("data-rail", "true");
   // The resize has settled once nothing on the page moves and the core holds the grid the view then renders. Both are
   // read without typing: a typed query takes a shell round trip, longer than a poll's whole budget on a loaded host.
   await atRest(page);
