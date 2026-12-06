@@ -33,7 +33,7 @@ defaults:
     shell: bash
 
 env:
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.4.5
   NODE_VERSION: 24
 
 jobs:
@@ -151,10 +151,24 @@ jobs:
         env:
           # The host reports the version it is built as (apps/host/src/host-types.ts), a prerelease suffix included.
           DORIFACE_BUILD_VERSION: ${{ needs.version.outputs.version }}
+          # Crash reports stay off until a user turns them on; the DSNs only let a release build send once they do.
+          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
+          SENTRY_DSN_APP: ${{ secrets.SENTRY_DSN_APP }}
+          SENTRY_DSN_HOST: ${{ secrets.SENTRY_DSN_HOST }}
+          DORITERM_SENTRY_SOURCEMAPS: "1"
         run: |
           bun run build:web
           bun run build
           bun run build:host "${{ matrix.os }}-${{ matrix.arch }}"
+      - name: Upload the source maps to Sentry and strip them from the app
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+          RELEASE: doriterm-app@${{ needs.version.outputs.version }}
+        run: |
+          bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "$RELEASE"
+          bun .github/scripts/sentry-sourcemaps.ts apps/desktop/dist/app SENTRY_PROJECT_APP "$RELEASE"
       - name: The shipped main bundle holds no e2e release key
         working-directory: apps/desktop
         run: bun scripts/check-release-keys.ts dist/app/main.js
@@ -339,7 +353,17 @@ jobs:
           restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
       - run: bun install --frozen-lockfile
       - name: Build apps/web
+        env:
+          DORIFACE_BUILD_VERSION: ${{ env.VERSION }}
+          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
+          DORITERM_SENTRY_SOURCEMAPS: "1"
         run: bun run --cwd apps/web build
+      - name: Upload the source maps to Sentry and strip them from the build
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+        run: bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "doriterm-app@$VERSION"
       - name: Zip the build
         working-directory: apps/web/dist
         run: |
@@ -531,6 +555,7 @@ jobs:
         env:
           DORIFACE_E2E_EXECUTABLE: ${{ env.APPIMAGE }}
           DORIFACE_HOSTED_RELAY_SMOKE: "1"
+          DORIFACE_RELAY_TRAFFIC: test
         run: xvfb-run --auto-servernum bun run test:e2e e2e/hosted-relay-pair.e2e.ts
       - name: Workflow summary
         if: always()

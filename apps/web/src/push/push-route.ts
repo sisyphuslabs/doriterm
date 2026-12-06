@@ -1,11 +1,12 @@
 import type { ByteLink } from "@doriface/client";
 import { base64urlDecode, secureLink } from "@doriface/crypto";
-import { connectRelayClient } from "@doriface/relay-client";
+import { connectRelayClient, parseTrafficClass, type TrafficClass } from "@doriface/relay-client";
 import { directDial, pageAccess, parseDirectAddress } from "../connection/direct-address.ts";
 import { attemptDirect } from "../connection/direct-attempt.ts";
 import { canForwardPlainWs } from "../connection/direct-forward.ts";
 import { DIRECT_PATH_ENABLED, directPathAvailable } from "../connection/direct-switch.ts";
 import { BROWSER_DEPS, type RelayDeps } from "../connection/relay-deps.ts";
+import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { loopbackOnly } from "../connection/loopback-address.ts";
 import { openWebSocketLink } from "../connection/ws-link.ts";
@@ -27,6 +28,8 @@ export type PushRoute =
       readonly directUrl?: string | undefined;
       /** The identity this host's mesh knows the browser by (#2861); unset is the default identity. */
       readonly keySlot?: string | undefined;
+      /** Optional traffic bucket copied for the service worker, which cannot read localStorage (#3463). */
+      readonly traffic?: TrafficClass | undefined;
     }
   | { readonly mode: "loopback"; readonly pushUrl: string; readonly token: string };
 
@@ -35,6 +38,7 @@ const KEY = "push-route";
 /** The loopback client's push stream sits beside its hc stream: `/v1/hc` -> `/v1/push`. */
 export function routeOf(settings: ConnectionSettings, directPath: boolean = directPathAvailable()): PushRoute {
   if (settings.mode === "relay") {
+    const traffic = resolveRelayTraffic();
     return {
       mode: "relay",
       relayUrl: settings.relayUrl,
@@ -42,6 +46,7 @@ export function routeOf(settings: ConnectionSettings, directPath: boolean = dire
       hostKey: settings.hostKey,
       ...(directPath ? { directUrl: settings.directUrl } : {}),
       ...(settings.keySlot === undefined ? {} : { keySlot: settings.keySlot }),
+      ...(traffic === undefined ? {} : { traffic }),
     };
   }
   const url = new URL(settings.loopbackUrl);
@@ -54,7 +59,7 @@ const isText = (value: unknown): value is string => typeof value === "string" &&
 function parseRoute(value: unknown): PushRoute | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const get = (key: string): unknown => Reflect.get(value, key);
-  const [relayUrl, hostId, hostKey, pushUrl, token, directUrl, keySlot] = [
+  const [relayUrl, hostId, hostKey, pushUrl, token, directUrl, keySlot, rawTraffic] = [
     "relayUrl",
     "hostId",
     "hostKey",
@@ -62,7 +67,9 @@ function parseRoute(value: unknown): PushRoute | undefined {
     "token",
     "directUrl",
     "keySlot",
+    "traffic",
   ].map(get);
+  const traffic = parseTrafficClass(rawTraffic);
   if (get("mode") === "relay" && isText(relayUrl) && isText(hostId) && isText(hostKey)) {
     return {
       mode: "relay",
@@ -71,6 +78,7 @@ function parseRoute(value: unknown): PushRoute | undefined {
       hostKey,
       ...(typeof directUrl === "string" ? { directUrl } : {}),
       ...(isText(keySlot) ? { keySlot } : {}),
+      ...(traffic === undefined ? {} : { traffic }),
     };
   }
   if (get("mode") === "loopback" && isText(pushUrl) && isText(token)) return { mode: "loopback", pushUrl, token };
@@ -90,6 +98,7 @@ const relayOnly = (route: PushRoute): PushRoute =>
         hostId: route.hostId,
         hostKey: route.hostKey,
         ...(route.keySlot === undefined ? {} : { keySlot: route.keySlot }),
+        ...(route.traffic === undefined ? {} : { traffic: route.traffic }),
       }
     : route;
 
@@ -143,7 +152,13 @@ export async function openPushLink(route: PushRoute, options: PushLinkOptions = 
   if (direct !== undefined) return direct;
   // One socket: a push session carries a request or two and closes, so a second and third socket would only add a Room
   // round trip to every notice and answer (#1418).
-  const link = await connectRelayClient({ relayUrl: route.relayUrl, hostId: route.hostId, bestOf: 1 });
+  const traffic = route.traffic ?? resolveRelayTraffic();
+  const link = await connectRelayClient({
+    relayUrl: route.relayUrl,
+    hostId: route.hostId,
+    bestOf: 1,
+    ...(traffic === undefined ? {} : { traffic }),
+  });
   try {
     return await secureLink(link, {
       role: "initiator",

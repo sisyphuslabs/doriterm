@@ -46,7 +46,7 @@ export function SettingsSheet({ children }: { readonly children: ReactNode }) {
   useEdgeSwipeBack(sheet, useSettingsClose());
   useLeaveMotion(
     sheet,
-    { keyframes: [{ transform: "translateX(0)" }, { transform: "translateX(100%)" }], timing: MOTION.back },
+    { keyframes: [{ transform: "translateX(0)" }, { transform: "translateX(100%)" }], timing: () => MOTION.back },
     useSettingsLeft(),
   );
   return (
@@ -78,7 +78,7 @@ export function SettingsDialog({ children }: { readonly children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const left = useSettingsLeft();
   // The backdrop's picture first, so the panel's paints over it.
-  useLeaveMotion(backdrop, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: MOTION.sheetOut }, left);
+  useLeaveMotion(backdrop, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: () => MOTION.sheetOut }, left);
   useLeaveMotion(
     panel,
     {
@@ -86,7 +86,7 @@ export function SettingsDialog({ children }: { readonly children: ReactNode }) {
         { opacity: 1, transform: "none" },
         { opacity: 0, transform: "scale(0.97)" },
       ],
-      timing: MOTION.sheetOut,
+      timing: () => MOTION.sheetOut,
     },
     left,
   );

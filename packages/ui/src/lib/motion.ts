@@ -65,8 +65,50 @@ export interface MotionTokens {
   readonly ease: Readonly<Record<EaseToken, string>>;
 }
 
-/** The tokens the app moves on today. */
+/** The tokens the app moves on by default. */
 export const NATURAL = { duration: DURATION, ease: EASE } as const satisfies MotionTokens;
+
+/**
+ * Snappy's springs: a little stiffer than SPRING, so they settle sooner. A spring sped up keeps its shape, so each plays
+ * on the curve of its Natural kin (motion.test.ts holds that within BEZIER_TOLERANCE).
+ */
+export const SNAPPY_SPRING = {
+  screen: { response: 0.32, dampingFraction: 1 },
+  sheet: { response: 0.34, dampingFraction: 0.9 },
+} as const satisfies Record<keyof typeof SPRING, Spring>;
+
+/** Every move three quarters as long as Natural's, on the same curves (each still passes B16, motion.test.ts). */
+export const SNAPPY = {
+  duration: {
+    micro: 90,
+    standard: 165,
+    press: 75,
+    color: 110,
+    split: 180,
+    handle: 110,
+    card: 180,
+    settle: 90,
+    layout: 150,
+    "spring-screen": springSettleMs(SNAPPY_SPRING.screen),
+    "spring-sheet": springSettleMs(SNAPPY_SPRING.sheet),
+  },
+  ease: EASE,
+} as const satisfies MotionTokens;
+
+/**
+ * The Animation style the person picks (Settings > Appearance). Off moves nothing: travel becomes a cross-fade, as under
+ * the system's Reduce Motion, which forces it.
+ */
+export type MotionStyle = "snappy" | "natural" | "off";
+
+/** The tokens each style moves on; Off keeps Natural's for the cross-fades it still plays. */
+export const STYLE_TOKENS: Readonly<Record<MotionStyle, MotionTokens>> = {
+  snappy: SNAPPY,
+  natural: NATURAL,
+  off: NATURAL,
+};
+
+let active: MotionTokens = NATURAL;
 
 /** A duration (ms) and curve pair, as Element.animate takes them. */
 export interface MotionTiming {
@@ -77,7 +119,7 @@ export interface MotionTiming {
 export const motionTiming = (
   duration: DurationToken,
   ease: EaseToken,
-  tokens: MotionTokens = NATURAL,
+  tokens: MotionTokens = active,
 ): MotionTiming => ({
   duration: tokens.duration[duration],
   easing: tokens.ease[ease],
@@ -106,8 +148,17 @@ export const motionTimings = (tokens: MotionTokens) => {
   } as const satisfies Record<string, MotionTiming>;
 };
 
-export const MOTION = motionTimings(NATURAL);
+/** The script animations' timings in the tokens in force: read at the moment a motion starts, so a style change applies to the next one. */
+export const MOTION = { ...motionTimings(NATURAL) };
+
+/** Puts a token set in force for script animations (CSS follows the `--duration-*` the page sets beside it). */
+export function applyMotionTokens(tokens: MotionTokens): void {
+  active = tokens;
+  Object.assign(MOTION, motionTimings(tokens));
+}
 
 export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
-export const reducedMotion = (): boolean => matchMedia(REDUCED_MOTION_QUERY).matches;
+/** The system asks for reduced motion, or the person picked the Off style (`data-motion="off"` on <html>). */
+export const reducedMotion = (): boolean =>
+  matchMedia(REDUCED_MOTION_QUERY).matches || globalThis.document?.documentElement.dataset["motion"] === "off";

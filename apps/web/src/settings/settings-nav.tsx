@@ -1,4 +1,4 @@
-import { Button, ScrollArea, cn } from "@doriface/ui";
+import { ROW_FEEL, ScrollArea, cn } from "@doriface/ui";
 import { useId, type ReactNode } from "react";
 import { captionClass } from "./settings-layout.tsx";
 import { groupSections, type SectionId, type SettingsSection } from "./settings-sections.tsx";
@@ -34,30 +34,40 @@ function NavGroup({
       <div id={id} className={cn(captionClass, "px-2.5")}>
         {group}
       </div>
-      {entries.map((entry) => (
-        <Button
-          key={entry.id}
-          variant="ghost"
-          aria-current={entry.id === section ? "page" : undefined}
-          onClick={() => onSection(entry.id)}
-          className={cn(
-            "h-auto min-h-(--hit) shrink-0 justify-start gap-2.5 rounded-(--settings-nav-radius) px-2.5 py-(--settings-nav-item-y) text-(length:--settings-nav-item) font-normal",
-            entry.id === section ? "bg-selected text-foreground" : "text-muted-foreground",
-          )}
-        >
-          <span
-            aria-hidden
+      {entries.map((entry) => {
+        const current = entry.id === section;
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            aria-current={current ? "page" : undefined}
+            onClick={() => onSection(entry.id)}
             className={cn(
-              "flex size-(--settings-tile) shrink-0 items-center justify-center rounded-(--settings-tile-radius) [&_svg:not([data-slot=spinner])]:size-(--settings-icon)",
-              entry.tile,
-              "coarse:text-(--avatar-ink)",
+              // Sidebar navigation rows are full-width list items, not push buttons: exact hit bounds (no overlapping
+              // ::after halo in this gap-px stack), no press scale jolt, and mutually exclusive selected vs hover/active
+              // fills so hovering or clicking never dims the current row or drops edge clicks (#3474).
+              "inline-flex h-auto min-h-(--hit) w-full shrink-0 select-none items-center justify-start gap-2.5 whitespace-nowrap rounded-(--settings-nav-radius) px-2.5 py-(--settings-nav-item-y) text-left text-(length:--settings-nav-item) font-normal outline-none",
+              "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-ring",
+              ROW_FEEL,
+              current
+                ? "bg-selected text-foreground"
+                : "text-muted-foreground hover:bg-hover hover:text-foreground active:bg-selected active:text-foreground",
             )}
           >
-            {entry.icon}
-          </span>
-          {entry.label}
-        </Button>
-      ))}
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-(--settings-tile) shrink-0 items-center justify-center rounded-(--settings-tile-radius) [&_svg:not([data-slot=spinner])]:size-(--settings-icon)",
+                entry.tile,
+                "coarse:text-(--avatar-ink)",
+              )}
+            >
+              {entry.icon}
+            </span>
+            {entry.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -3,11 +3,13 @@ import { base64urlEncode, closeCodeOf, type PairingSecret, secureLink } from "@d
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
 import type { OpenConnection } from "../connection/connect.ts";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
+import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { slotOf } from "./code.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
 import { usedInSafariHint } from "./invite-text.ts";
 import type { OfferSecret, PairingOffer } from "./fragment.ts";
+import { trackPairingAttempted, trackPairingFailed } from "../telemetry/track.ts";
 
 const AGAIN = "Run doriface-host pair again.";
 
@@ -69,14 +71,19 @@ export async function pairWithHost(
   name: string,
   deps: RelayDeps = BROWSER_DEPS,
 ): Promise<PairedSession> {
+  const startedAt = Date.now();
   const { secret } = offer;
   const pairing = pairingOption(secret, name);
+  const traffic = resolveRelayTraffic();
   const link = await connectRelayClient({
     relayUrl: offer.relayUrl,
     hostId: offer.hostId,
     ...(secret.mode === "code" ? { pairSlot: slotOf(secret.code) } : {}),
+    ...(traffic === undefined ? {} : { traffic }),
   }).catch((error: unknown) => {
-    const reason = pairingFailureReason(secret.mode, error instanceof Error ? closeCodeOf(error) : undefined);
+    const code = error instanceof Error ? closeCodeOf(error) : undefined;
+    trackPairingFailed(secret.mode, code, Date.now() - startedAt);
+    const reason = pairingFailureReason(secret.mode, code);
     throw new PairingFailedError(reason ?? UNREACHABLE, { cause: error });
   });
   const staticKey = await deviceKeyFor(link, deps);
@@ -89,12 +96,20 @@ export async function pairWithHost(
       pairing,
     });
     const connection = await HcConnection.open(secure);
+    trackPairingAttempted(secret.mode, "success", "none", Date.now() - startedAt);
     // Carried on over an ordinary session: the pairing is done, and a slot is for a pairing handshake only.
     const redial = (signal: AbortSignal): ReturnType<typeof connectRelayClient> =>
-      connectRelayClient({ relayUrl: offer.relayUrl, hostId: offer.hostId, signal });
+      connectRelayClient({
+        relayUrl: offer.relayUrl,
+        hostId: offer.hostId,
+        signal,
+        ...(traffic === undefined ? {} : { traffic }),
+      });
     return { connection, session: { secure, redial } };
   } catch (error) {
-    const reason = pairingFailureReason(secret.mode, error instanceof Error ? closeCodeOf(error) : undefined);
+    const code = error instanceof Error ? closeCodeOf(error) : undefined;
+    trackPairingFailed(secret.mode, code, Date.now() - startedAt);
+    const reason = pairingFailureReason(secret.mode, code);
     throw reason === undefined ? error : new PairingFailedError(reason, { cause: error });
   }
 }

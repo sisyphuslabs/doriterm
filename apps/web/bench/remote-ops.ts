@@ -70,6 +70,8 @@ async function timed<T>(op: string, run: () => Promise<T>): Promise<T> {
 /** One device's static key, as the browser's device-key store would hand it out. */
 const device = rawStaticKey(generateX25519());
 const deps: RelayDeps = { loadDeviceKey: async () => device };
+// Mark every connect()/pairWithHost() call from this benchmark as test traffic (#3463).
+Reflect.set(globalThis, "doriface", { relayTraffic: "test" });
 
 let paired: HcConnection | undefined;
 
@@ -101,7 +103,7 @@ async function stagedConnect(settings: ConnectionSettings): Promise<void> {
   const started = now();
   // One socket: this connect is timed in stages and closed, and nothing on it gains from a nearer ingress (#1418).
   const link = await timed("connect.socket", () =>
-    connectRelayClient({ relayUrl, hostId: settings.hostId, bestOf: 1 }),
+    connectRelayClient({ relayUrl, hostId: settings.hostId, bestOf: 1, traffic: "test" }),
   );
   await onLink(link, async () => {
     const secure = await timed("connect.noise", () =>
@@ -192,7 +194,7 @@ async function stagedPair(): Promise<void> {
   const { offer } = parsed;
   if (offer.secret.mode !== "code") throw new Error("expected a code offer");
   const link = await timed("pair.socket", () =>
-    connectRelayClient({ relayUrl, hostId: offer.hostId, pairSlot: slotOf(code ?? "") }),
+    connectRelayClient({ relayUrl, hostId: offer.hostId, pairSlot: slotOf(code ?? ""), traffic: "test" }),
   );
   await onLink(link, async () => {
     const secure = await timed("pair.noise", () =>
