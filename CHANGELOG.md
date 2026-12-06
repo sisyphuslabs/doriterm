@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+## v0.1.40 - 2026-12-06
+
+### Terminal
+
+- Jump to bottom pressed just as new output arrives now lands on the true bottom and follows output again, instead of
+  stopping a couple of rows short of it until more output came. (#3580)
+
+### Workspace
+
+- On an iPad in Split View, Slide Over or Stage Manager, and in a desktop window dragged by its edge, a live resize keeps the layout and the terminal's grid until it stops, then settles once: the program gets one resize instead of one per step, and the sidebar no longer animates its width on the way. (#3498)
+- Hover follows the pointer in use, not the device: an iPad with a trackpad now shows hover, and a finger on a touchscreen laptop leaves none behind; splits and pane moves animate for a finger and snap for a trackpad or mouse. (#3498)
+
+### Joining a mesh
+
+- Safari and every iPhone browser on WebKit 27 join again: Join and They match no longer stay greyed out forever,
+  because a device key WebKit stores but will not read back is now kept as bytes. (#3574)
+
+### Connection and offline wording
+
+- A host with several terminals open sends their output to the relay in fewer messages: what they write within the same
+  8 ms leaves together, and a single keystroke's echo still arrives within one screen refresh. (#3576)
+
+### Reliability
+
+- Terminal output nobody is typing into, such as an agent streaming or a TUI repainting at 20-50 Hz, now leaves the
+  host as one encrypted record per 75 ms instead of one per read, so unattended sessions send far fewer relay
+  messages; output within half a second of a keystroke still goes out at once. (#3572)
+
+### Pairing
+
+- Pair a device in the desktop app keeps the offer it shows: the app's own request to join this computer's mesh no longer replaces it seconds after it opens, so a phone that scans the QR code pairs instead of being told the link was used already or replaced. (#3520)
+
 ## v0.1.39 - 2026-12-06
 
 ### Terminal
