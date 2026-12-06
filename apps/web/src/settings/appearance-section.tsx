@@ -1,4 +1,5 @@
 import {
+  type MotionStyle,
   AA_GRAPHIC,
   ansiTextContrast,
   Button,
@@ -21,6 +22,7 @@ import {
   type TerminalAppearance,
 } from "../appearance/appearance.ts";
 import { DEFAULT_APPEARANCE } from "../appearance/stored.ts";
+import { useSystemReducedMotion } from "../appearance/use-system-reduced-motion.ts";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { isDefault, single } from "../ghostty/config.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
@@ -46,6 +48,37 @@ const DENSITIES = [
   { value: "comfortable", label: "Comfortable" },
   { value: "spacious", label: "Spacious" },
 ] as const satisfies readonly { value: Density; label: string }[];
+
+const MOTIONS = [
+  { value: "snappy", label: "Snappy" },
+  { value: "natural", label: "Natural" },
+  { value: "off", label: "Off" },
+] as const satisfies readonly { value: MotionStyle; label: string }[];
+
+/** The Animation style; the system's Reduce Motion holds it at Off and says so. */
+function AnimationRow() {
+  const appearance = useAppearance();
+  const systemReduces = useSystemReducedMotion();
+  return (
+    <SettingRow
+      title="Animation"
+      description={
+        systemReduces
+          ? "Reduce Motion is on in this device's settings, so screens cross-fade instead of moving."
+          : "Snappy shortens every motion; Off cross-fades instead of moving screens and panels."
+      }
+      control={
+        <SegmentedControl
+          label="Animation"
+          value={systemReduces ? "off" : appearance.motion}
+          options={MOTIONS}
+          disabled={systemReduces}
+          onValueChange={(motion) => appearanceStore.update({ motion })}
+        />
+      }
+    />
+  );
+}
 
 /**
  * The terminals' text size beside the other display choices, stepped as the zoom keys step it; Settings > Terminal has
@@ -165,6 +198,7 @@ export function AppearanceSection() {
           />
         }
       />
+      <AnimationRow />
       <TextSizeRow />
       <SettingRow
         inline

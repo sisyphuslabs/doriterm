@@ -27,6 +27,7 @@
     "@doriface/mesh": "workspace:*",
     "@doriface/policy": "workspace:*",
     "@doriface/relay-client": "workspace:*",
+    "@doriface/telemetry": "workspace:*",
     "hono": "4.13.16",
     "uqr": "0.1.3"
   },

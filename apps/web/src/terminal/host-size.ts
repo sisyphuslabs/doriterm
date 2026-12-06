@@ -9,6 +9,9 @@ export interface GridSize {
   readonly rows: number;
 }
 
+/** What keeps the host from hearing the grid's sizes: a pinch moving, the terminal's box moving (grid-hold.ts). */
+export type SizeHold = "pinch" | "move";
+
 /** The view's grid: fitted to its box while `autoResize` is on, or held at a size it is given (wterm's WTerm). */
 export interface ViewGrid extends GridSize {
   autoResize: boolean;
@@ -50,9 +53,10 @@ function fitOwnBox(view: ViewGrid): void {
 export class HostSize {
   #watching: boolean;
   #focused = false;
-  /** The grid's latest size while a pinch holds it; null when nothing was held. */
+  /** The grid's latest size while a hold is on; null when nothing was held. */
   #held: GridSize | null = null;
   #holding = false;
+  readonly #holds = new Set<SizeHold>();
   #sent: GridSize | null = null;
   /** While watching: the sizes this view gave the core (its attach, then its resizes), the core's latest one first. */
   #given: GridSize[] = [];
@@ -132,13 +136,19 @@ export class HostSize {
     if (!this.#watching) this.resize(stream, view.cols, view.rows);
   }
 
-  /** A pinch is moving: the grid refits to each step here, and the host hears none of it (redesign section 7). */
-  hold(): void {
+  /**
+   * A pinch is moving (the grid refits to each step here, redesign section 7) or the terminal's box is moving (the grid
+   * keeps its size, #3459 U5): the host hears none of it until every hold is released.
+   */
+  hold(by: SizeHold): void {
+    this.#holds.add(by);
     this.#holding = true;
   }
 
-  /** The pinch is over: the size the grid settled on goes to the host once, if it changed. */
-  release(stream: SizedStream | null): void {
+  /** That hold is over: once none is left, the size the grid settled on goes to the host once, if it changed. */
+  release(stream: SizedStream | null, by: SizeHold): void {
+    this.#holds.delete(by);
+    if (this.#holds.size > 0) return;
     this.#holding = false;
     const held = this.#held;
     this.#held = null;

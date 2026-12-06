@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { hasCode } from "../src/errors.ts";
 import { fileJournal, HISTORY_LIMIT, type JournalClock } from "../src/journal.ts";
+import { handOverClock } from "./support/hand-over-clock.ts";
 import { scratchDir } from "./support/scratch.ts";
+
+const FROZEN_AT = Date.UTC(2026, 10, 19);
 
 // Time stands still; a sleep only lets the other sessions run.
 const frozen: JournalClock = {
-  now: () => new Date(Date.UTC(2026, 10, 19)),
+  now: () => new Date(FROZEN_AT),
   sleep: () => new Promise((resolve) => setImmediate(resolve)),
 };
 
@@ -25,7 +28,8 @@ const kindOf = (work: Promise<unknown>): Promise<string> =>
 describe("the change journal", () => {
   test("changes recorded at the same moment by separate sessions are all kept", async () => {
     const { dir, path } = journalFile();
-    const sessions = Array.from({ length: 12 }, () => fileJournal(path, frozen));
+    const clock = handOverClock(path, FROZEN_AT);
+    const sessions = Array.from({ length: 12 }, () => fileJournal(path, clock));
 
     await Promise.all(
       sessions.map((journal, index) => journal.record("local", `change ${index}`, [])),
@@ -35,6 +39,39 @@ describe("the change journal", () => {
     expect(done.map((entry) => entry.label).toSorted()).toEqual(
       Array.from({ length: 12 }, (_, index) => `change ${index}`).toSorted(),
     );
+    expect(await readdir(dir)).toEqual(["journal.json"]);
+  });
+
+  test("sessions waiting behind a holder that is slow to write all get their turn (#3442)", async () => {
+    const { dir, path } = journalFile();
+    const clock = handOverClock(path, FROZEN_AT);
+    let holding = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      holding = resolve;
+    });
+    const slow = fileJournal(path, clock, {
+      // The holder's write takes many filesystem round trips, as a loaded disk makes it.
+      beforeCommit: async () => {
+        holding();
+        for (let trip = 0; trip < 2_000; trip += 1) await stat(dir);
+      },
+    }).record("local", "slow", []);
+    await held;
+
+    await Promise.all([
+      slow,
+      ...Array.from({ length: 3 }, (_, index) =>
+        fileJournal(path, clock).record("local", `waiter ${index}`, []),
+      ),
+    ]);
+
+    const { done } = await fileJournal(path, frozen).stacks("local");
+    expect(done.map((entry) => entry.label).toSorted()).toEqual([
+      "slow",
+      "waiter 0",
+      "waiter 1",
+      "waiter 2",
+    ]);
     expect(await readdir(dir)).toEqual(["journal.json"]);
   });
 

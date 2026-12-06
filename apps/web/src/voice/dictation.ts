@@ -246,3 +246,6 @@ export class Dictation {
     }
   }
 }
+
+/** Public control surface of a `Dictation` session, used by lazy wrappers without importing the runtime eagerly. */
+export type DictationHandle = Pick<Dictation, keyof Dictation>;

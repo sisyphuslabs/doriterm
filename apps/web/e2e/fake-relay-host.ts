@@ -221,6 +221,14 @@ try {
       say({ members });
     } else if (line === "devices") {
       say({ devices: new DeviceStore(stateDir).list() });
+    } else if (line.startsWith("size ")) {
+      // The pty's size as this host's core holds it, read with hc so nothing is typed into the terminal.
+      const read = Bun.spawnSync([hc.hc, "get", line.slice("size ".length), "--json"], { env });
+      if (read.exitCode !== 0) throw new Error(`hc get failed: ${read.stderr.toString()}`);
+      const terminal: unknown = JSON.parse(read.stdout.toString());
+      if (!isJsonObject(terminal) || typeof terminal["rows"] !== "number" || typeof terminal["cols"] !== "number")
+        throw new Error("hc get printed no size");
+      say({ size: `${String(terminal["rows"])} ${String(terminal["cols"])}` });
     } else if (line === "pending") {
       say({ pending: await requestControl(stateDir, { op: "mesh-pending" }) });
     } else if (line.startsWith("answer ")) {
