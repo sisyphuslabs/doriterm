@@ -18,6 +18,12 @@ const HANGEUL = [
   ["\u{3161}", "\u{D55C}\u{AE00}"],
 ] as const;
 
+/**
+ * How long a wait on the shell's echo may take: it is a round trip through the host and the core, which a loaded runner
+ * stretches past expect's 5 s as it does the first prompt's (openPhoneTerminal). Each wait returns once the echo lands.
+ */
+const SHELL_ECHO = { timeout: 15_000 };
+
 /** The keyboard's space, which commits the syllable being typed. */
 async function commitWithSpace(field: Locator): Promise<void> {
   await field.evaluate((element) => {
@@ -28,12 +34,40 @@ async function commitWithSpace(field: Locator): Promise<void> {
   });
 }
 
+/** The grid's text up to its cursor, rows joined by newlines: what the shell has echoed, not keys only predicted. */
+function screenToCursor(terminal: Locator): Promise<string> {
+  return terminal.evaluate((element) => {
+    const cursor = element.querySelector(".term-grid .term-cursor")?.getBoundingClientRect();
+    const cell = Number.parseFloat(getComputedStyle(element).getPropertyValue("--term-cell-width"));
+    if (cursor === undefined || !(cell > 0)) return "";
+    return [...element.querySelectorAll(".term-grid .term-row")]
+      .map((row) => ({ box: row.getBoundingClientRect(), text: row.textContent ?? "" }))
+      .filter(({ box }) => box.top < cursor.bottom - 1)
+      .toSorted((one, other) => one.box.top - other.box.top)
+      .map(({ box, text }) =>
+        box.bottom > cursor.top + 1 ? text.slice(0, Math.round((cursor.left - box.left) / cell)) : text.trimEnd(),
+      )
+      .join("\n");
+  });
+}
+
+/**
+ * Types `keys` and returns once the shell has echoed them as `echo`, ending at the grid's cursor. A composition started
+ * before then is placed at the cursor as it is, and moves when the echo lands, which can fall between a spec reading the
+ * preedit's cells and screenshotting them: the screenshot then measures the echoed text under them (#3531).
+ */
+async function typeEchoed(page: Page, terminal: Locator, keys: string, echo: string): Promise<void> {
+  await page.keyboard.type(keys);
+  const escaped = echo.replaceAll(/[$()*+.?[\\\]^{|}]/gu, String.raw`\$&`);
+  await expect.poll(() => screenToCursor(terminal), SHELL_ECHO).toMatch(new RegExp(`${escaped}$`, "u"));
+}
+
 /** The phone terminal drawing with WebGL, at `width`, in a shell that echoes what is typed and prints nothing else. */
 async function openGpuTerminal(page: Page, width: number): Promise<Locator> {
   await drawWithWebgl(page);
   const terminal = await openPhoneTerminal(page, width);
   await expect(terminal.locator("canvas.term-gpu-canvas:not([hidden])")).toHaveCount(1);
-  await page.keyboard.type("cat\r");
+  await typeEchoed(page, terminal, "cat\r", "$ cat\n");
   return terminal;
 }
 
@@ -54,7 +88,7 @@ async function composedThenCommitted(page: Page, terminal: Locator, syllable: st
   const composing = await inkOf(page, await composingCells(terminal));
   await commit();
   await expect(terminal.locator(".term-preedit")).toHaveCount(0);
-  await expect.poll(() => committedCells(terminal, syllable)).not.toBeNull();
+  await expect.poll(() => committedCells(terminal, syllable), SHELL_ECHO).not.toBeNull();
   const cells = await committedCells(terminal, syllable);
   if (cells === null) throw new Error(`no committed ${syllable}`);
   return { composing, committed: await inkOf(page, cells) };
@@ -83,7 +117,7 @@ for (const scheme of ["dark", "light"] as const) {
     }) => {
       const terminal = await openGpuTerminal(page, 390);
       const field = terminal.getByRole("textbox");
-      await page.keyboard.type("echo ");
+      await typeEchoed(page, terminal, "echo ", "\necho ");
       await typeHangul(field, "iphone", HANGEUL);
       expectSame("\u{AE00}", await composedThenCommitted(page, terminal, "\u{AE00}", () => commitWithSpace(field)));
     });
@@ -106,12 +140,12 @@ test("iphone 320, zoomed: \u{B77C} at the line's start is drawn while composing 
 
 test("iphone 320: \u{B77C} at the row's end, which wraps once committed, is drawn as committed", async ({ page }) => {
   const terminal = await openGpuTerminal(page, 320);
-  const cols = await terminal.evaluate((element) => {
-    const row = element.querySelector(".term-grid .term-row");
-    const cell = Number.parseFloat(getComputedStyle(element).getPropertyValue("--term-cell-width"));
-    return row === null ? 0 : Math.round(row.getBoundingClientRect().width / cell);
-  });
-  await page.keyboard.type("x".repeat(cols - 1));
+  // The grid's own columns: a row renders one cell per column (core-size.ts). Its width over the cell width is no count
+  // of them, as a cell can be a fraction of a pixel wider than the width the row was fitted to (#3531).
+  const cols = await terminal.evaluate(
+    (element) => element.querySelector(".term-grid .term-row:not(.term-scrollback-row)")?.textContent?.length ?? 0,
+  );
+  await typeEchoed(page, terminal, "x".repeat(cols - 1), `\n${"x".repeat(cols - 1)}`);
   const field = terminal.getByRole("textbox");
   await typeHangul(field, "iphone", RA);
   expectSame("\u{B77C} wrapped", await composedThenCommitted(page, terminal, "\u{B77C}", () => commitWithSpace(field)));

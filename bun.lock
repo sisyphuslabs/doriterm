@@ -116,6 +116,8 @@
         "@doriface/mesh": "workspace:*",
         "@doriface/protocol": "workspace:*",
         "@doriface/relay-client": "workspace:*",
+        "@doriface/telemetry": "workspace:*",
+        "@doriface/telemetry-schema": "workspace:*",
         "@doriface/ui": "workspace:*",
         "@doriface/vault": "workspace:*",
         "@noble/curves": "2.0.1",

@@ -38,6 +38,7 @@ export {
   type RequestForgetInput,
 } from "./http-transport.ts";
 export { encodeOtlpLogsJson, type OtlpLogRecordInput, type OtlpLogsBatchInput } from "./otlp-json.ts";
+export { parseClientForgetResult, parseTelemetryPreferences, parseTelemetryStatus } from "./wire.ts";
 export {
   buildOtlpResource,
   randomHex,

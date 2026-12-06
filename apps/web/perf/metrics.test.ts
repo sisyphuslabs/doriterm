@@ -68,11 +68,11 @@ describe("summarizeTrace", () => {
   });
 });
 
-const run = (build: string, cpuMs: number): ScenarioRun => ({
+const run = (build: string, cpuMs: number, round = 0): ScenarioRun => ({
   scenario: "agents-fling",
   build,
   engine: "chromium",
-  round: 0,
+  round,
   cpuMs,
   restyled: 10,
   forced: 1,
@@ -83,15 +83,40 @@ const run = (build: string, cpuMs: number): ScenarioRun => ({
   missed120: 0,
   longFrames: 0,
   inpMs: null,
+  keyP50Ms: null,
+  keyP95Ms: null,
+  echoP50Ms: null,
+  echoP95Ms: null,
 });
 
+const rounds = (build: string, values: readonly number[]) => values.map((cpu, round) => run(build, cpu, round));
+const gates = { cpuMs: { ratio: 1.25, floor: 100 } };
+
 describe("compareRuns", () => {
-  test("a median past max(ratio x base, base + floor) regresses; within it, or ungated, passes", () => {
-    const base = [run("base", 300), run("base", 320), run("base", 310)];
-    const gates = { cpuMs: { ratio: 1.25, floor: 100 } };
-    expect(compareRuns(base, [run("c", 405), run("c", 400), run("c", 900)], gates).regressions).toEqual([]);
-    const { regressions } = compareRuns(base, [run("c", 420), run("c", 430), run("c", 400)], gates);
+  test("a candidate regresses past max(ratio x base, base + floor) round by round; within it, or ungated, passes", () => {
+    const base = rounds("base", [300, 320, 310]);
+    expect(compareRuns(base, rounds("c", [395, 400, 900]), gates).regressions).toEqual([]);
+    const { regressions } = compareRuns(base, rounds("c", [420, 430, 400]), gates);
     expect(regressions.map((row) => [row.metric, row.limit])).toEqual([["cpuMs", 410]]);
+    expect(compareRuns(base, rounds("c", [900, 900, 900]), {}).regressions).toEqual([]);
+  });
+
+  test("a box that slows down round by round fails neither an A/A pair nor hides a real regression", () => {
+    const drift = [440, 460, 590, 820, 740];
+    expect(
+      compareRuns(
+        rounds("a", drift),
+        rounds(
+          "b",
+          drift.map((cpu) => cpu * 1.08),
+        ),
+        gates,
+      ).regressions,
+    ).toEqual([]);
+    const slower = drift.map((cpu) => cpu * 1.5);
+    expect(compareRuns(rounds("a", drift), rounds("b", slower), gates).regressions.map((row) => row.metric)).toEqual([
+      "cpuMs",
+    ]);
   });
 
   test("the median of an even count is the mean of the middle two, and nulls are skipped", () => {

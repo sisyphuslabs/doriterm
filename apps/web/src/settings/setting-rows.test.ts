@@ -68,4 +68,11 @@ describe("searching for one setting (#1528)", () => {
     expect(matchSections(SECTIONS, "keybinds").map((section) => section.id)).toEqual(["keybindings"]);
     expect(matchSections(SECTIONS, "cursor-style").map((section) => section.id)).toEqual(["terminal"]);
   });
+
+  test("privacy and diagnostics settings are searchable by telemetry, crash, and forget keywords (#3471)", () => {
+    expect(titles("usage analytics")).toContain("privacy: Usage analytics");
+    expect(titles("crash reports")).toContain("privacy: Crash reports");
+    expect(titles("forget")).toContain("privacy: Delete my telemetry data");
+    expect(matchSections(SECTIONS, "telemetry").map((section) => section.id)).toEqual(["privacy"]);
+  });
 });

@@ -35,10 +35,43 @@
       "target": {
         "p95Ms": 16.7
       },
-      "now": null,
+      "now": {
+        "chromium4x": {
+          "type-latin": {
+            "p50Ms": 48.9,
+            "p95Ms": 57.0
+          },
+          "type-hangul-commit": {
+            "p50Ms": 6.8,
+            "p95Ms": 15.1
+          },
+          "key-repeat": {
+            "p50Ms": 48.5,
+            "p95Ms": 57.2
+          },
+          "paste-10k-ms": 125.2
+        },
+        "webkit1x": {
+          "type-latin": {
+            "p50Ms": 557,
+            "p95Ms": 1147
+          },
+          "type-hangul-commit": {
+            "p50Ms": 437,
+            "p95Ms": 803
+          },
+          "key-repeat": {
+            "p50Ms": 660,
+            "p95Ms": 1137
+          },
+          "paste-10k-ms": 460
+        },
+        "where": "I1 #3527, perf/run.ts typing.perf.ts, 5 interleaved rounds on one 4 vCPU Linux box; medians of per-run p50/p95",
+        "note": "Headless WebKit on Linux updates the terminal DOM 200-1100 ms after the key (measured with a MutationObserver too), so its numbers say more about headless WebKit than about the app; Electron is not measured yet."
+      },
       "surfaces": ["desktop", "web"],
       "gate": "perf/typing.perf.ts (I1)",
-      "aa": "measured by I1"
+      "aa": "A/A key p50 moved -4.3% to +22.1% (type-hangul 6.8 vs 8.3 ms); gates keyP50Ms/keyP95Ms ratio 1.25 with an 8 ms floor"
     },
     "B3": {
       "name": "Key -> glyph over the relay",
@@ -47,10 +80,25 @@
         "predictedP95Ms": 16.7,
         "confirmed": "round trip + 1 frame"
       },
-      "now": null,
+      "now": {
+        "chromium4x": {
+          "predictedP50Ms": 12.4,
+          "predictedP95Ms": 21.5,
+          "echoP50Ms": 196.9,
+          "echoP95Ms": 203.3
+        },
+        "webkit1x": {
+          "predictedP50Ms": 14,
+          "predictedP95Ms": 78,
+          "echoP50Ms": 792,
+          "echoP95Ms": 1286
+        },
+        "where": "I1 #3527, perf/run.ts typing.perf.ts, 5 interleaved rounds on one 4 vCPU Linux box; medians of per-run p50/p95; the page's hc socket held 150 ms (routeHcSocket), the app's predictive echo on (adaptive)",
+        "note": "The private relay itself is not run here (needs its read token); keystroke-latency-relay.e2e.ts covers it in the relay-latency job."
+      },
       "surfaces": ["all"],
       "gate": "perf/typing.perf.ts (I1)",
-      "aa": "measured by I1"
+      "aa": "A/A predicted p50 moved +9.7% (Chromium) and 0.0% (WebKit)"
     },
     "B4": {
       "name": "IME composition update -> preedit paint",
@@ -59,10 +107,18 @@
         "p95Ms": 16.7,
         "lostJamo": 0
       },
-      "now": null,
+      "now": {
+        "chromium4x": {
+          "preeditP50Ms": 11.7,
+          "preeditP95Ms": 21.6,
+          "lostJamo": 0
+        },
+        "where": "I1 #3527, perf/run.ts typing.perf.ts, 5 interleaved rounds on one 4 vCPU Linux box; medians of per-run p50/p95; compositionupdate -> painted preedit through CDP Input.imeSetComposition",
+        "note": "WebKit and Electron not measured (no IME driver); real macOS, Windows and iPad IMEs need a device pass."
+      },
       "surfaces": ["macos", "windows", "ipad", "phone"],
       "gate": "perf/typing.perf.ts (I1)",
-      "aa": "measured by I1"
+      "aa": "A/A preedit p50 moved -12.8%, p95 -0.5%"
     },
     "B5": {
       "name": "Pointer hover-in / press-in",
@@ -281,8 +337,18 @@
     },
     "restyled": {
       "ratio": 1.1,
-      "floor": 200,
-      "why": "A/A medians moved at most 2.8% (space-tab-open, 3981 vs 4091); a deliberate 2x restyle fails"
+      "floor": 50,
+      "why": "A/A (dev, two labels of one build, 5 interleaved rounds, one box): the typing scenarios moved 1-2 elements and agent-back about 5. The largest gap was space-tab-open's 110 (3981 vs 4091), a 1.028 ratio, stopped by the 1.1 ratio. Floor 50 (it was 200) so a scenario with a few hundred restyles can fail: the W1-C-like font-metrics regression adds +37% to type-latin (469 -> 645)."
+    },
+    "keyP50Ms": {
+      "ratio": 1.25,
+      "floor": 8,
+      "why": "key -> painted glyph median; floor is half a 60 Hz frame. Confirmed against the A/A run in #3527 (I1)."
+    },
+    "keyP95Ms": {
+      "ratio": 1.25,
+      "floor": 8,
+      "why": "key -> painted glyph p95; floor is half a 60 Hz frame. Confirmed against the A/A run in #3527 (I1)."
     }
   }
 }
