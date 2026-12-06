@@ -21,6 +21,8 @@ export interface MemberConnection {
   stop(): void;
   retryNow(): void;
   update(settings: ConnectionSettings): void;
+  /** Takes settings that name the same link (this computer's host id once learned) without dialling again (#3381). */
+  relabel(settings: ConnectionSettings): void;
   restoring(): void;
   restartsLocalHost(starter: LocalHostStarter): void;
   hostStartFailed(failure: HostStartFailure): void;
@@ -312,6 +314,7 @@ export class MeshConnections {
   #sync(opened?: OpenConnection): void {
     const roster = this.#roster();
     const keep = new Set(roster.map((member) => member.hostId));
+    const rekeyed = this.#rekeyThisComputer(keep);
     for (const [hostId, unsubscribe] of this.#unsubscribes) {
       if (keep.has(hostId)) continue;
       unsubscribe();
@@ -333,6 +336,13 @@ export class MeshConnections {
         // does not concern it. A member taking a proved session gets its slice with it, so it does not dial first.
         const scoped = this.#scoped(member);
         if (proved !== undefined) adoption = () => existing.adopt(proved, scoped);
+        else if (
+          member.hostId === rekeyed &&
+          existing.settings.mode === "loopback" &&
+          existing.settings.loopbackUrl === scoped.loopbackUrl &&
+          existing.settings.token === scoped.token
+        )
+          existing.relabel(scoped);
         else if (!sameTarget(existing.settings, scoped)) existing.update(scoped);
         continue;
       }
@@ -353,6 +363,44 @@ export class MeshConnections {
   #scoped(member: MemberTarget): ConnectionSettings {
     const learned = !this.#pairedRoster().some((paired) => paired.hostId === member.hostId);
     return lockRelay(scopedSettings(this.#settings, member, learned));
+  }
+
+  /**
+   * This computer's own host is dialled over loopback before its id is known, under `""`. Recording the id moves that
+   * store to it rather than stopping it and dialling again: the session, and every page view on it, stays (#3381).
+   * When membership admission published the host as a learned view member just beforehand (`setViewMembers`), that
+   * redundant learned store is retired so the live loopback store takes its place. Returns the id moved to, if any.
+   */
+  #rekeyThisComputer(keep: ReadonlySet<string>): string | undefined {
+    const { mode, hostId } = this.#settings;
+    const store = this.#stores.get("");
+    if (mode !== "loopback" || hostId === "" || store === undefined) return undefined;
+    if (keep.has("") || !keep.has(hostId)) return undefined;
+    const learned = this.#stores.get(hostId);
+    if (learned !== undefined) {
+      if (learned.settings.viewMember !== true) return undefined;
+      this.#unsubscribes.get(hostId)?.();
+      this.#unsubscribes.delete(hostId);
+      learned.stop();
+      this.#stores.delete(hostId);
+      this.#started.delete(hostId);
+      this.#targets.delete(hostId);
+      this.#lastSeen.delete(hostId);
+    }
+    this.#unsubscribes.get("")?.();
+    this.#unsubscribes.delete("");
+    this.#stores.delete("");
+    this.#targets.delete("");
+    this.#stores.set(hostId, store);
+    this.#unsubscribes.set(
+      hostId,
+      store.subscribe(() => this.#onMember(hostId, store)),
+    );
+    if (this.#started.delete("")) this.#started.add(hostId);
+    const seen = this.#lastSeen.get("");
+    this.#lastSeen.delete("");
+    if (seen !== undefined) this.#lastSeen.set(hostId, seen);
+    return hostId;
   }
 
   /** `adopting`: the store is about to take a proved session, so it is not started. */
