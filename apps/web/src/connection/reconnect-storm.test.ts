@@ -53,7 +53,7 @@ function standIn(name = ""): {
     },
     call: (method: string) => {
       calls.push(method);
-      return Promise.resolve([]);
+      return Promise.resolve({ hidden_finished: 0, terminals: [] });
     },
   };
   return { connection: connection as unknown as HcConnection, closes, calls, closed: () => isClosed };
@@ -118,12 +118,14 @@ describe("visibility pause for offline reconnect loops", () => {
     expect(away.calls.abandoned).toEqual([]);
     expect(resumer.active).toBe(true);
 
-    // Returning to visible wakes immediately at 0 ms (no timer advance needed).
+    // Returning to visible wakes immediately at 0 ms (no timer advance needed) and resumes normal I/O.
     away.hostBack();
     rig.setVisibility("visible");
     await turns();
     expect(away.calls.resumes).toBe(2);
     expect(resumer.active).toBe(false);
+    expect(away.session.secure.detached).toBe(false);
+    expect(away.session.secure.closed).toBe(false);
     expect(rig.listenerCount()).toBe(0);
   });
 
@@ -213,12 +215,17 @@ describe("visibility pause for offline reconnect loops", () => {
     await turns();
     expect(attempts).toBe(2);
 
-    // visibilitychange -> visible wakes at 0 ms with exactly ONE dial (no double-dial with resumeOnWake).
+    // visibilitychange -> visible wakes at 0 ms with exactly ONE dial (no double-dial with resumeOnWake) and normal I/O.
     shouldOpen = true;
     rig.setVisibility("visible");
     await turns();
     expect(attempts).toBe(3);
     expect(store.state.phase).toBe("open");
+    if (store.state.phase === "open") {
+      expect(await store.state.connection.call("terminal.list")).toEqual({ hidden_finished: 0, terminals: [] });
+      expect(live.calls).toEqual(["terminal.list"]);
+    }
+    const callsBeforeHide = live.calls.length;
 
     // Live open session stays untouched on hide and window.focus (no close, no wake probe).
     rig.setVisibility("hidden");
@@ -228,7 +235,7 @@ describe("visibility pause for offline reconnect loops", () => {
     expect(store.state.phase).toBe("open");
     rig.focus();
     await turns();
-    expect(live.calls).toEqual([]);
+    expect(live.calls.length).toBe(callsBeforeHide);
     expect(store.state.phase).toBe("open");
     store.stop();
   });
@@ -281,8 +288,9 @@ describe("bestOf socket counts on initial connect vs reconnect and post-4404 ret
     store.stop();
   });
 
-  test("connect() opens 3 sockets on initial dial (bestOf unset) and 1 socket when bestOf: 1 on a named relay", async () => {
+  test("connect() keeps bestOf: 3 on initial online connect and drops retries to bestOf: 1 on a named relay", async () => {
     let opened = 0;
+    let mode: "online" | "offline" = "online";
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -290,9 +298,13 @@ describe("bestOf socket counts on initial connect vs reconnect and post-4404 ret
       websocket: {
         open: (ws) => {
           opened += 1;
-          ws.close(CloseCode.HostOffline, "host offline");
+          if (mode === "offline") ws.close(CloseCode.HostOffline, "host offline");
         },
-        message: () => undefined,
+        message: (ws, message) => {
+          if (mode === "online" && message === "ping") ws.send("pong");
+          // Close after Noise message 1 arrives on the winning socket so connect() exits fast after proving socket count.
+          if (mode === "online" && typeof message !== "string") ws.close(CloseCode.IdleTimeout, "probe done");
+        },
       },
     });
     const redirect = (url: string) =>
@@ -308,9 +320,14 @@ describe("bestOf socket counts on initial connect vs reconnect and post-4404 ret
     const budget = new DialBudget(45);
     const deps = { loadDeviceKey: () => Promise.resolve(device), dials: budget, createSocket: redirect };
     try {
+      // Initial online connect (bestOf unset -> 3 sockets raced, fastest kept).
+      mode = "online";
+      opened = 0;
       await connect(settings, undefined, deps, {}).catch(() => undefined);
       expect(opened).toBe(3);
 
+      // Reconnect retry / offline probe (bestOf: 1 -> single socket).
+      mode = "offline";
       opened = 0;
       await connect(settings, undefined, deps, { bestOf: 1 }).catch(() => undefined);
       expect(opened).toBe(1);
@@ -392,13 +409,67 @@ describe("progressive backoff for unselected offline mesh members", () => {
       await turns();
       expect(bAttempts).toBe(5);
 
-      // Selecting B while B is waiting in 120 s backoff wakes B immediately at 0 ms and connects.
+      // Selecting B while B is waiting in 120 s backoff wakes B immediately at 0 ms and connects with normal I/O.
       bOnline = true;
       mesh.select("b");
       await turns();
       expect(bAttempts).toBe(6);
       expect(mesh.settings.hostId).toBe("b");
       expect(mesh.state.phase).toBe("open");
+      if (mesh.state.phase === "open") {
+        expect(await mesh.state.connection.call("terminal.list")).toEqual({ hidden_finished: 0, terminals: [] });
+        expect(liveB.calls).toEqual(["terminal.list"]);
+      }
+    } finally {
+      mesh.stop();
+    }
+  });
+
+  test("unselected offline member auto-reconnects when coming back online without user selection", async () => {
+    jest.useFakeTimers();
+    const liveA = standIn("alpha");
+    const liveB = standIn("beta");
+    let bOnline = false;
+    let bAttempts = 0;
+
+    const initial: ConnectionSettings = {
+      ...RELAY,
+      hostId: "a",
+      hostName: "alpha",
+      hostKey: "key-a",
+      members: [member("a", "alpha"), member("b", "beta")],
+    };
+    const mesh = new MeshConnections(initial, (settings, save) => {
+      return new ConnectionStore(
+        settings,
+        (target): Promise<OpenConnection> => {
+          if (target.hostId === "a") return Promise.resolve({ connection: liveA.connection, path: "relay" });
+          bAttempts += 1;
+          return bOnline
+            ? Promise.resolve({ connection: liveB.connection, path: "relay" })
+            : Promise.reject(hostOfflineError());
+        },
+        save,
+      );
+    });
+
+    try {
+      mesh.start();
+      await turns();
+      expect(bAttempts).toBe(1);
+      expect(mesh.entries().find((entry) => entry.target.hostId === "b")?.state.phase).toBe("failed");
+
+      // Host B comes back online while still unselected; its next scheduled 30 s probe auto-reconnects with normal I/O.
+      bOnline = true;
+      jest.advanceTimersByTime(30_000);
+      await turns();
+      expect(bAttempts).toBe(2);
+      const entryB = mesh.entries().find((entry) => entry.target.hostId === "b");
+      expect(entryB?.state.phase).toBe("open");
+      if (entryB?.state.phase === "open") {
+        expect(await entryB.state.connection.call("terminal.list")).toEqual({ hidden_finished: 0, terminals: [] });
+        expect(liveB.calls).toEqual(["terminal.list"]);
+      }
     } finally {
       mesh.stop();
     }
