@@ -16,14 +16,16 @@
 }
 
 /*
- * Hover belongs to a mouse or a trackpad. Tailwind's own `hover:` asks only for `(hover: hover)`, which some touch
- * screens claim, and WebKit keeps a tapped element's hover until the next tap elsewhere: on a phone a row or button
- * tapped once would keep its hover fill. Every `hover:` (and with it `group-hover:` and `peer-hover:`) is drawn only
- * for a fine pointer that can hover; touch gets its feedback from `active:` while the finger is down.
+ * Hover belongs to a mouse, a trackpad or a pen, whatever the device's primary pointer is (#3459 P1): an iPad with a
+ * trackpad reports a coarse primary pointer and still hovers, and a touchscreen laptop reports a fine one and is still
+ * tapped with a finger. WebKit keeps a tapped element's hover until the next tap elsewhere, so a row tapped once would
+ * keep its hover fill. Every `hover:` (and with it `group-hover:` and `peer-hover:`) is drawn only where some pointer
+ * can hover and the last pointer was not a finger (`data-pointer`, written by the web app's pointer-kind.ts before a
+ * tap's mouse events); touch gets its feedback from `active:` while the finger is down.
  */
 @custom-variant hover {
-  @media (hover: hover) and (pointer: fine) {
-    &:hover {
+  @media (any-hover: hover) {
+    &:where(:root:not([data-pointer="touch"]) *):hover {
       @slot;
     }
   }

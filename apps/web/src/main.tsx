@@ -28,6 +28,7 @@ import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
 import { watchInteractions } from "./perf/interaction-watch.ts";
+import { watchPointerKind } from "./layout/pointer-kind.ts";
 import { startEdgeProbe } from "./pwa/edge-probe.ts";
 import { removeServiceWorkers } from "./pwa/remove-service-workers.ts";
 import { isNativeShell, paintAppBars } from "./native/shell.ts";
@@ -55,6 +56,8 @@ startAppearance();
 startTelemetry(connectionStore);
 startCrashReporting();
 captureInstallPrompt();
+// Hover and layout motion follow the input of each event, not the device's primary pointer (#3459 P1).
+watchPointerKind(document.documentElement);
 captureRelayTraffic(location.search);
 startEdgeProbe(location.search);
 watchInteractions(
