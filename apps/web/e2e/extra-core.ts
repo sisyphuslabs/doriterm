@@ -19,7 +19,16 @@ export interface ExtraCore {
   readonly remove: () => void;
 }
 
-export function addExtraCore(name: string): ExtraCore {
+export interface PreparedExtraCore extends ExtraCore {
+  /** Registers this running core on the worker's e2e core (`hc machine add`). */
+  readonly add: () => void;
+}
+
+/**
+ * Starts an extra hc core in a scratch dir without adding it to the e2e core yet, so a spec can open the page, confirm
+ * the machine is absent, and then call `add()` while the page stays untouched (#3554).
+ */
+export function prepareExtraCore(name: string): PreparedExtraCore {
   const { hc, env } = readSavedEnv(E2E_HOST_ENV);
   const root = mkdtempSync(join(tmpdir(), `doriface-e2e-${name}-`));
   const session = `web-e2e-x-${randomUUID().slice(0, 8)}`;
@@ -37,6 +46,7 @@ export function addExtraCore(name: string): ExtraCore {
   mkdirSync(spec.dir, { recursive: true });
   const coreEnv = { ...process.env, ...env, ...own };
   let running = true;
+  let added = false;
   const stopCore = () => {
     if (!running) return;
     running = false;
@@ -47,25 +57,33 @@ export function addExtraCore(name: string): ExtraCore {
     });
   };
   execFileSync(hc, ["server", "start"], { env: coreEnv, stdio: "pipe" });
-  try {
-    hcOn("host", ["machine", "add", "--via", viaCommand(own, spec), "--name", name]);
-  } catch (error) {
-    stopCore();
-    rmSync(root, { recursive: true, force: true });
-    throw error;
-  }
   return {
     name,
+    add: () => {
+      hcOn("host", ["machine", "add", "--via", viaCommand(own, spec), "--name", name]);
+      added = true;
+    },
     turn: (mode) =>
       mode === null ? rmSync(join(spec.dir, "switch"), { force: true }) : writeFileSync(join(spec.dir, "switch"), mode),
     stopCore,
     remove: () => {
       try {
-        hcOn("host", ["machine", "rm", name]);
+        if (added) hcOn("host", ["machine", "rm", name]);
       } finally {
         stopCore();
         rmSync(root, { recursive: true, force: true });
       }
     },
   };
+}
+
+export function addExtraCore(name: string): ExtraCore {
+  const extra = prepareExtraCore(name);
+  try {
+    extra.add();
+  } catch (error) {
+    extra.remove();
+    throw error;
+  }
+  return extra;
 }

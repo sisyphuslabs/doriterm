@@ -6,6 +6,7 @@ import { FILES_TAB } from "../files/files-tab.tsx";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { InspectorColumn } from "../inspector/inspector-column.tsx";
+import { InspectorDrawer } from "../inspector/inspector-drawer.tsx";
 import { LOCAL_MACHINE, PANEL_MODS } from "@doriface/protocol/panels";
 import { fileName } from "../viewer/viewer-kind.ts";
 import { registerInspectorTab } from "../inspector/inspector-registry.ts";
@@ -30,8 +31,9 @@ import { SplitPanes } from "./split-panes.tsx";
 import { useTabRename } from "./tab-rename.tsx";
 import { useRenameMigration } from "./rename-migration.ts";
 import { DesktopStatusBar } from "./desktop-status-bar.tsx";
+import { resolveMediumPanels } from "./medium-drawers.ts";
 import { TabletKeys } from "./tablet-keys.tsx";
-import { TabletBarEnd } from "./tablet-menu.tsx";
+import { useExternalKeyboard } from "../terminal/external-keyboard.ts";
 import { SessionMenu } from "./session-menu.tsx";
 import { renameSession, renameTerminalAndTab, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
 import { Sidebar } from "./sidebar.tsx";
@@ -126,6 +128,8 @@ export function DesktopShell(props: DesktopShellProps) {
   const [{ rail }, setSidebarSize] = useSidebarSize();
   const tier = useWidthTier();
   const coarse = useCoarsePointer();
+  const extKeyboard = useExternalKeyboard(coarse);
+  const showTabletKeys = coarse && extKeyboard.showTouchKeybar;
   const medium = tier === "medium";
   const railed = medium || rail;
   const shown = medium || sidebar;
@@ -134,16 +138,6 @@ export function DesktopShell(props: DesktopShellProps) {
   useEffect(() => {
     if (!medium) setDrawer(false);
   }, [medium]);
-  useEffect(() => {
-    if (!medium || !drawer) return undefined;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || event.defaultPrevented || behindModal()) return;
-      event.preventDefault();
-      setDrawer(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [medium, drawer]);
   const sidebarKeys = useActionKeys("layout.toggle:sidebar");
   const newTabKeys = useActionKeys("tab.new");
   const openFileKeys = useActionKeys("app.open_file");
@@ -151,23 +145,6 @@ export function DesktopShell(props: DesktopShellProps) {
   const moveLeftKeys = useActionKeys("tab.move:left");
   const moveRightKeys = useActionKeys("tab.move:right");
   const focusSidebar = useFocusSidebar(shown, () => setSidebar(true));
-  const toggleSidebar = (): void => {
-    if (medium) setDrawer((open) => !open);
-    else setSidebar((open) => !open);
-  };
-  // The filter key shows the whole sidebar (out of hiding, off the rail) with its field focused. Behind a modal dialog
-  // (the palette, a rename) it does nothing, as the focus key does, so focus stays in the dialog; chosen from the palette
-  // it runs, since the palette closes as it does (#848).
-  const filterSidebar = (): void => {
-    if (behindModal() && !actionChosen()) return;
-    if (medium) {
-      setDrawer(true);
-    } else {
-      setSidebar(true);
-      if (rail) setSidebarSize({ rail: false });
-    }
-    sidebarFilter.ask();
-  };
   const focusedAddress = layout.focused?.address ?? null;
   const voice = useDictation();
   const sends = usePaneSends();
@@ -208,6 +185,57 @@ export function DesktopShell(props: DesktopShellProps) {
     connection,
     folder: focusedTerminal === undefined ? null : (focusedTerminal.foreground?.cwd ?? focusedTerminal.cwd),
   });
+  const inspectorOpen = inspector?.context.state.open === true;
+  const panels = resolveMediumPanels({ medium, sidebarDrawerOpen: drawer, inspectorOpen });
+  // Strict mutual exclusion in medium tier (600-1023 px): opening the inspector closes the left sidebar drawer,
+  // and opening the left sidebar drawer closes the inspector so they never overlap or squeeze the terminal.
+  const prevInspectorOpen = useRef(inspectorOpen);
+  useEffect(() => {
+    const opened = !prevInspectorOpen.current && inspectorOpen;
+    prevInspectorOpen.current = inspectorOpen;
+    if (medium && opened) setDrawer(false);
+  }, [medium, inspectorOpen]);
+  useEffect(() => {
+    if (!medium || (!drawer && !inspectorOpen)) return undefined;
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape" || event.defaultPrevented || behindModal()) return;
+      event.preventDefault();
+      if (drawer) setDrawer(false);
+      else inspector?.close();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [medium, drawer, inspectorOpen, inspector]);
+  const openDrawer = (): void => {
+    inspector?.close();
+    setDrawer(true);
+  };
+  const toggleSidebar = (): void => {
+    if (medium) {
+      if (drawer) setDrawer(false);
+      else openDrawer();
+    } else {
+      setSidebar((open) => !open);
+    }
+  };
+  const toggleInspector = (): void => {
+    if (inspector === null) return;
+    if (medium && !inspectorOpen) setDrawer(false);
+    inspector.toggle();
+  };
+  // The filter key shows the whole sidebar (out of hiding, off the rail) with its field focused. Behind a modal dialog
+  // (the palette, a rename) it does nothing, as the focus key does, so focus stays in the dialog; chosen from the palette
+  // it runs, since the palette closes as it does (#848).
+  const filterSidebar = (): void => {
+    if (behindModal() && !actionChosen()) return;
+    if (medium) {
+      openDrawer();
+    } else {
+      setSidebar(true);
+      if (rail) setSidebarSize({ rail: false });
+    }
+    sidebarFilter.ask();
+  };
   useAppActions({
     terminals,
     layout,
@@ -259,9 +287,9 @@ export function DesktopShell(props: DesktopShellProps) {
   // nothing to type into, so a dictation under way ends (its recognizer aborted) and no mic or bound key starts one (#254, #258).
   const nothingToType =
     focusedTerminal === undefined || focusedTerminal.offline === true || showsEnded(focusedTerminal);
-  // The key bar belongs to the tab's layout. Focusing the PDF beside a terminal changes
-  // where keys can go, not how much room the split has.
-  const tabletTerminal = !coarse
+  // The key bar belongs to the tab's layout on touch-only tablets (hidden when an external keyboard is active).
+  // Focusing a PDF beside a terminal changes where keys can go, not how much room the split has.
+  const tabletTerminal = !showTabletKeys
     ? undefined
     : !nothingToType
       ? focusedTerminal
@@ -340,9 +368,6 @@ export function DesktopShell(props: DesktopShellProps) {
     if (next !== null) openTerminal(next);
   };
   const needsYou = waiting > 0 ? <NeedsYouPill count={waiting} compact={medium} onOpen={openNextNeedingYou} /> : null;
-  // A touch tablet in landscape draws the photo's chrome (#3319): the sidebar's toggle leads the tab bar, and search and
-  // the ⋯ menu (session actions, Devices, Settings, Connect a device) end it.
-  const tabletChrome = coarse && !medium;
   const toggleExpanded = medium ? drawer : sidebar;
   const sidebarToggle = (
     <IconButton
@@ -356,8 +381,8 @@ export function DesktopShell(props: DesktopShellProps) {
   const sessionControls =
     focusedTerminal === undefined ? null : (
       <>
-        {/* A touch tablet's mic is at the end of its keys under the panes (the photo, #3319). */}
-        {nothingToType || coarse ? null : (
+        {/* While the touch key bar is visible, dictation sits at its end; when hidden (desktop or external keyboard), it sits here. */}
+        {nothingToType || showTabletKeys ? null : (
           <Titled terminal={focusedTerminal}>
             {(title) => <DictateButton voice={voice} target={title} size="sm" ref={mic} />}
           </Titled>
@@ -375,6 +400,7 @@ export function DesktopShell(props: DesktopShellProps) {
     // --titlebar-leading: where a titlebar row's own content starts, past the window buttons, the sidebar toggle and
     // herdr-app's 12 px gap.
     <div
+      data-keyboard-mode={coarse ? (extKeyboard.detected ? "external" : "touch") : "desktop"}
       className={cn(
         "relative flex h-dvh overflow-hidden bg-background pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) [--titlebar-leading:calc(var(--titlebar-inset-start,0.5rem)+var(--control-sm)+0.75rem)]",
         medium && "[--sidebar-rail-width:var(--sidebar-rail-width-medium)]",
@@ -392,17 +418,21 @@ export function DesktopShell(props: DesktopShellProps) {
           />
           {shown ? (
             // While the drawer covers the rail, the drawer is the one Workspace landmark: the rail takes no focus or reading.
-            <div className="contents" inert={medium && drawer} aria-hidden={medium && drawer ? true : undefined}>
+            <div
+              className="contents"
+              inert={panels.showSidebarDrawer}
+              aria-hidden={panels.showSidebarDrawer ? true : undefined}
+            >
               <Sidebar
                 terminals={terminals}
                 active={focusedAddress}
                 onOpen={openTerminal}
                 onPalette={onPalette}
-                {...(medium ? { rail: true, onExpand: () => setDrawer((open) => !open) } : {})}
+                {...(medium ? { rail: true, onExpand: toggleSidebar } : {})}
               />
             </div>
           ) : null}
-          {medium && drawer ? (
+          {panels.showSidebarDrawer ? (
             <SidebarDrawer
               terminals={terminals}
               active={focusedAddress}
@@ -410,6 +440,9 @@ export function DesktopShell(props: DesktopShellProps) {
               onPalette={onPalette}
               onClose={() => setDrawer(false)}
             />
+          ) : null}
+          {panels.showInspectorDrawer && inspector !== null ? (
+            <InspectorDrawer inspector={inspector} onClose={inspector.close} />
           ) : null}
           {/* The titlebar's leading strip, beside the toggle and, with the sidebar hidden, before it: it keeps the chrome and
           the window drag where the tab strip's own box used to reach (#643). It comes before the toggle so the toggle's
@@ -429,17 +462,15 @@ export function DesktopShell(props: DesktopShellProps) {
           )}
           {/* One sidebar toggle in the same place whether the sidebar is open or not, right after the window buttons (#415). It
           comes after the sidebar in the DOM so the skip links stay the first Tab stops and it is the stop just before the tabs. */}
-          {tabletChrome ? null : (
-            <div
-              data-titlebar
-              className={cn(
-                "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
-                medium && drawer ? "z-40" : "z-10",
-              )}
-            >
-              {sidebarToggle}
-            </div>
-          )}
+          <div
+            data-titlebar
+            className={cn(
+              "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
+              panels.showSidebarDrawer || panels.showInspectorDrawer ? "z-40" : "z-10",
+            )}
+          >
+            {sidebarToggle}
+          </div>
           <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <WorkspaceTabBar
               layout={layout}
@@ -485,7 +516,6 @@ export function DesktopShell(props: DesktopShellProps) {
                 ...(moveRightKeys === undefined ? {} : { right: moveRightKeys }),
               }}
               moved={layout.lastMove === null ? null : { id: layout.lastMove.key, count: layout.lastMove.count }}
-              {...(tabletChrome ? { leading: sidebarToggle } : {})}
               {...(shown && !railed
                 ? {}
                 : {
@@ -499,50 +529,19 @@ export function DesktopShell(props: DesktopShellProps) {
                 <>
                   {needsYou}
                   {needsYou === null ? null : divider}
-                  {inspector === null || tabletChrome ? null : (
+                  {inspector === null ? null : (
                     <IconButton
-                      label={inspector.context.state.open ? "Hide inspector" : "Show inspector"}
-                      aria-expanded={inspector.context.state.open}
+                      label={inspectorOpen ? "Hide inspector" : "Show inspector"}
+                      aria-expanded={inspectorOpen}
                       {...(inspectorKeys === undefined ? {} : { keys: inspectorKeys })}
                       icon={<PanelRight />}
                       disabled={inspector.readOnly !== null}
-                      onClick={inspector.toggle}
+                      onClick={toggleInspector}
                     />
                   )}
-                  {tabletChrome ? null : split}
-                  {tabletChrome ? (
-                    <>
-                      {divider}
-                      <TabletBarEnd
-                        address={focusedTerminal?.address ?? null}
-                        onPalette={onPalette}
-                        layoutItems={
-                          <>
-                            <MenuItem icon={<Columns2 />} disabled={cannotSplit} onClick={() => onSplit("row")}>
-                              Split right
-                            </MenuItem>
-                            <MenuItem icon={<Rows2 />} disabled={cannotSplit} onClick={() => onSplit("column")}>
-                              Split down
-                            </MenuItem>
-                            {inspector === null ? null : (
-                              <MenuItem
-                                icon={<PanelRight />}
-                                disabled={inspector.readOnly !== null}
-                                onClick={inspector.toggle}
-                              >
-                                {inspector.context.state.open ? "Hide inspector" : "Show inspector"}
-                              </MenuItem>
-                            )}
-                          </>
-                        }
-                      />
-                    </>
-                  ) : (
-                    <>
-                      {sessionControls === null ? null : divider}
-                      {sessionControls}
-                    </>
-                  )}
+                  {split}
+                  {sessionControls === null ? null : divider}
+                  {sessionControls}
                 </>
               }
             />
@@ -584,7 +583,7 @@ export function DesktopShell(props: DesktopShellProps) {
                     )
                   }
                 />
-                {inspector?.context.state.open === true ? <InspectorColumn inspector={inspector} /> : null}
+                {panels.showInspectorInline && inspector !== null ? <InspectorColumn inspector={inspector} /> : null}
               </div>
               {/* A touch tablet types with the phone's keys, under the panes (the design photo, #3319). */}
               {tabletTerminal !== undefined ? (
@@ -613,7 +612,17 @@ export function DesktopShell(props: DesktopShellProps) {
               focusedMachine={focusedMachine}
               onOpen={openTerminal}
               onPalette={onPalette}
-              {...(coarse ? { tablet: { panes: layout.active?.panes.length ?? 0 } } : {})}
+              {...(coarse
+                ? {
+                    tablet: {
+                      panes: layout.active?.panes.length ?? 0,
+                      compact: medium,
+                      keybarShown: extKeyboard.showTouchKeybar,
+                      externalKeyboard: extKeyboard.detected,
+                      onToggleKeybar: extKeyboard.toggleKeybar,
+                    },
+                  }
+                : {})}
             />
           </div>
         </SpaceDragProvider>

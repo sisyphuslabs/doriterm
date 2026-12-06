@@ -1,6 +1,7 @@
 import { reducedMotion, SPRING, springTiming } from "@doriface/ui";
 import { type RefObject, useEffect, useRef } from "react";
 import { SWIPED } from "./leave-motion.ts";
+import { motionsOf } from "./motion-target.ts";
 import { PARALLAX, type PeekBack, usePeekBack } from "./push-stack.tsx";
 
 /** How close to the screen's leading edge a swipe has to start, in CSS px (the system's own edge on iOS is ~20). */
@@ -39,7 +40,7 @@ export function goesBack(progress: number, velocity: number): boolean {
 }
 
 interface Swipe {
-  readonly x0: number;
+  x0: number;
   readonly y0: number;
   readonly width: number;
   readonly target: EventTarget | null;
@@ -54,6 +55,26 @@ const underAt = (swipe: Swipe): string => `translateX(${-PARALLAX * (swipe.width
 function paint(screen: HTMLElement, swipe: Swipe): void {
   screen.style.transform = `translateX(${swipe.x}px)`;
   if (swipe.under !== null) swipe.under.style.transform = underAt(swipe);
+}
+
+/**
+ * A swipe that starts while the last one's spring still plays takes the screen where it is drawn, not where the finger
+ * is: it follows the finger from there, and the last swipe's end no longer hides the screen under it. From the claim on,
+ * the finger at `fingerX` is anchored to the screen where it is drawn, so the claiming move itself moves it nowhere.
+ */
+function grab(screen: HTMLElement, swipe: Swipe, fingerX: number): void {
+  const moves = motionsOf(screen);
+  moves.retarget();
+  const drawn = new DOMMatrixReadOnly(getComputedStyle(screen).transform).m41;
+  moves.rest();
+  if (drawn > 0) swipe.x0 = fingerX - drawn;
+}
+
+/** The screen under the finger is the finger's from now on: a spring of the last swipe that still plays on it stops. */
+function takeUnder(under: HTMLElement): void {
+  const moves = motionsOf(under);
+  moves.retarget();
+  moves.rest();
 }
 
 /**
@@ -72,26 +93,31 @@ function settle(screen: HTMLElement, swipe: Swipe, velocity: number, back: () =>
     screen.setAttribute(SWIPED, "");
     return back();
   }
+  const moves = motionsOf(screen);
   if (!leaves) {
     const timing = springTiming(SPRING.screen, x > 0 ? Math.max(0, -velocity) / x : 0);
-    screen.animate([{ transform: `translateX(${x}px)` }, { transform: "none" }], timing);
-    under
-      ?.animate([{ transform: underAt(swipe) }, { transform: `translateX(${-PARALLAX * width}px)` }], {
+    moves.play(screen.animate([{ transform: `translateX(${x}px)` }, { transform: "none" }], timing));
+    if (under === null) return;
+    const covered = under.animate(
+      [{ transform: underAt(swipe) }, { transform: `translateX(${-PARALLAX * width}px)` }],
+      {
         ...timing,
         fill: "forwards",
-      })
-      .finished.then(
-        () => peek?.hide(),
-        () => peek?.hide(),
-      );
+      },
+    );
+    // A swipe that grabs the screen again before it is back takes the screen under it too: this end hides nothing.
+    moves.whenDone(moves.generation, [motionsOf(under).play(covered)], () => peek?.hide());
     return;
   }
   const timing = springTiming(SPRING.screen, Math.max(0, velocity) / Math.max(1, width - x));
-  screen.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${width}px)` }], {
-    ...timing,
-    fill: "forwards",
-  });
-  under?.animate([{ transform: underAt(swipe) }, { transform: "none" }], timing);
+  moves.play(
+    screen.animate([{ transform: `translateX(${x}px)` }, { transform: `translateX(${width}px)` }], {
+      ...timing,
+      fill: "forwards",
+    }),
+  );
+  if (under !== null)
+    motionsOf(under).play(under.animate([{ transform: underAt(swipe) }, { transform: "none" }], timing));
   screen.setAttribute(SWIPED, "");
   back();
 }
@@ -143,12 +169,15 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
         cancelling = true;
         swipe.target?.dispatchEvent(new TouchEvent("touchcancel", { bubbles: true }));
         cancelling = false;
+        grab(screen, swipe, touch.clientX);
         swipe.under = peek.current?.show() ?? null;
+        if (swipe.under !== null) takeUnder(swipe.under);
         screen.style.transition = "none";
       }
       event.preventDefault();
       event.stopPropagation();
-      swipe.x = Math.max(0, dx);
+      // Read again: a claim that grabbed a moving screen has just anchored x0 to where it is drawn.
+      swipe.x = Math.max(0, touch.clientX - swipe.x0);
       swipe.samples.push({ x: touch.clientX, t: event.timeStamp });
       paint(screen, swipe);
     };

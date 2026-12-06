@@ -36,11 +36,25 @@ export interface PhoneListScreenProps {
   /** The list's search: it narrows the list in place and survives opening a terminal and coming Back. */
   readonly query: string;
   readonly onQuery: (query: string) => void;
+  /** Rendered inside a shared Home tab frame that owns the viewport height and persistent PhoneTabBar (#3550). */
+  readonly embedded?: boolean;
 }
 
 /** The phone's first screen: the list its bottom tab bar picks (Agents or Spaces), under its header. */
 export function PhoneListScreen(props: PhoneListScreenProps) {
-  const { connection, terminals, ids, section, onSection, onOpen, onNew, onPalette, query, onQuery } = props;
+  const {
+    connection,
+    terminals,
+    ids,
+    section,
+    onSection,
+    onOpen,
+    onNew,
+    onPalette,
+    query,
+    onQuery,
+    embedded = false,
+  } = props;
   const machines = useMachinesContext();
   // An unanswered list is not an empty one: the empty state waits for the core's first answer (#797).
   const live = machines.terminalsLoaded
@@ -53,7 +67,13 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
   // The restart badge in the header leads to Sessions; it shows only when a restart left something to restore.
   const restorableCount = restorable(terminals).length;
   return (
-    <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
+    <div
+      className={
+        embedded
+          ? "flex min-h-0 flex-1 flex-col bg-sidebar"
+          : "flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)"
+      }
+    >
       <header
         data-titlebar
         data-phone-top
@@ -120,7 +140,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
           }
         />
       ) : null}
-      <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />
+      {embedded ? null : <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />}
     </div>
   );
 }

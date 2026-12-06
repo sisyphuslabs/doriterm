@@ -47,6 +47,14 @@ export class SendWindow {
     return true;
   }
 
+  /** Bytes admissible right now without waiting for credit; undefined when unrestricted up to full batch size. */
+  available(): number | undefined {
+    if (!this.#enforced) return undefined;
+    if (this.#waiting.length > 0) return 0;
+    if (this.#inFlight < this.#step) return undefined;
+    return Math.max(0, this.#limit - this.#inFlight);
+  }
+
   drained(): Promise<void> {
     if (this.#waiting.length === 0) return Promise.resolve();
     const { promise, resolve } = Promise.withResolvers<void>();

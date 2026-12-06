@@ -127,6 +127,20 @@ export function phoneParent(route: PhoneRoute): PhoneRoute {
 }
 
 /**
+ * How many parent steps leave the current space for its section's list: 0 outside a space, 1 at the space root
+ * (`?s=`), 2 one entry above it (root Files `/`, Changes, a pane, or a terminal), 3+ deeper (subfolders, files, sheet).
+ */
+export function spaceBackDepth(route: PhoneRoute): number {
+  let depth = 0;
+  let current = route;
+  while (current.space !== null) {
+    current = phoneParent(current);
+    depth += 1;
+  }
+  return depth;
+}
+
+/**
  * The phone's open terminal lives in the route (`/?t=<key>`), so the list needs no second copy of it. A route that is not
  * the list says nothing about `?t=` — Settings and pairing are mounted over this same workspace (#607) — so it keeps the
  * last terminal the list had open instead of reporting that nothing is open, which unmounted the terminal and reattached

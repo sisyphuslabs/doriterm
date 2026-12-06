@@ -205,6 +205,7 @@ export async function acceptE2ee(
       },
       lanUrls: deps.lanUrls,
       rekeyInterval: deps.rekeyInterval,
+      recordBatching: true,
       answerEarly: (early, session) => {
         if (isHelloLine(early)) deps.speculative?.answer(early, session);
       },

@@ -1,3 +1,6 @@
+// First, so the launch trace (off unless DORITERM_LAUNCH_TRACE is set) starts before any other module runs.
+// oxlint-disable-next-line import/no-unassigned-import -- the module's top level is the point: it must run first
+import "./launch-trace.ts";
 import {
   app,
   BrowserWindow,
@@ -49,7 +52,14 @@ import { NoticeRequest, noticesSupported } from "./notice-request.ts";
 import { requestPairOffer } from "./pair-offer.ts";
 import { requestPairedDevices, revokePairedDevice } from "./devices.ts";
 import { requestMcp } from "./mcp.ts";
-import { DESKTOP_TELEMETRY_FILE, hostTelemetryChildEnv, readSavedDesktopTelemetry } from "./telemetry.ts";
+import {
+  createDesktopTelemetryClient,
+  DESKTOP_TELEMETRY_FILE,
+  forgetHostTelemetry,
+  hostTelemetryChildEnv,
+  readSavedDesktopTelemetry,
+  syncDesktopTelemetry,
+} from "./telemetry.ts";
 import { loadSpeech, speechAddonPath } from "./speech.ts";
 import { registerAppScheme, serveApp } from "./protocol.ts";
 import { applyMacTitlebar } from "./titlebar.ts";
@@ -58,6 +68,8 @@ import { revealWhenReady } from "./window-reveal.ts";
 import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
+import { registerTelemetryIpc } from "./ipc-telemetry.ts";
+import { desktopSentryBuild, startDesktopCrashReporting } from "./crash-reporting.ts";
 import { isPanePage } from "./browser-views.ts";
 import { browserPanes } from "./browser-panes.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
@@ -235,8 +247,23 @@ function setWindowBackground(color: string): void {
  */
 const revealWindow = () => (app.isReady() ? showWindow().webContents : undefined);
 
+const TELEMETRY_FLUSH_DELAY_MS = 2_000;
+
 function ready(): void {
   const context = hostContext();
+  const telemetryFile = savedFile(DESKTOP_TELEMETRY_FILE);
+  const telemetry = createDesktopTelemetryClient({
+    file: telemetryFile,
+    serviceVersion: app.getVersion(),
+    env: process.env,
+  });
+  let telemetryFlush: ReturnType<typeof setTimeout> | undefined;
+  const crashes = startDesktopCrashReporting({
+    status: telemetry.status(),
+    env: process.env,
+    build: desktopSentryBuild(app.getVersion()),
+  });
+  app.on("will-quit", () => void crashes.stop());
   const hc = () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json")));
   const localHost = new LocalHost({
     command: hostCommand(context),
@@ -244,7 +271,7 @@ function ready(): void {
     searched: () => usualHcDirs(context),
     // A new terminal with no directory opens in the home folder, not where the app was launched from (#2047).
     cwd: context.home,
-    env: hostTelemetryChildEnv(hostChildEnv(context), readSavedDesktopTelemetry(savedFile(DESKTOP_TELEMETRY_FILE))),
+    env: () => hostTelemetryChildEnv(hostChildEnv(context), readSavedDesktopTelemetry(telemetryFile)),
     log: (line) => console.log(line),
   });
   app.on("will-quit", () => void localHost.stop());
@@ -283,6 +310,19 @@ function ready(): void {
     };
   }
   registerBrowserIpc(origin, browserViews, paneCdp);
+  registerTelemetryIpc({
+    origin,
+    client: telemetry,
+    savePreferences: (preferences) => syncDesktopTelemetry(telemetryFile, preferences, localHost.runningEndpoint()),
+    onStatus: (status) => crashes.apply(status),
+    forgetHost: () => forgetHostTelemetry(localHost.runningEndpoint()),
+    flushSoon: () => {
+      telemetryFlush ??= setTimeout(() => {
+        telemetryFlush = undefined;
+        void telemetry.flush();
+      }, TELEMETRY_FLUSH_DELAY_MS);
+    },
+  });
   registerUpdateIpc({
     origin,
     status: () => updates?.status ?? null,

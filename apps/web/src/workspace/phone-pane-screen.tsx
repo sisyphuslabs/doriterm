@@ -9,7 +9,6 @@ import { type PanelActions, paneKindOf } from "./pane-kinds.tsx";
 import type { PaneSends } from "./pane-sends.ts";
 import type { ListedSpace, Session } from "./model.ts";
 import type { PanelPlace, PhoneSection } from "./phone-route.ts";
-import { PhoneTabBar } from "./phone-tab-bar.tsx";
 import { holdTyping } from "./pending-typing.ts";
 import type { Layout } from "./use-layout.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
@@ -28,31 +27,48 @@ export function PhonePaneFrame(props: {
   readonly onBack: () => void;
   readonly onClose?: () => void;
   readonly footer?: ReactNode;
+  /** Rendered inside a shared tab frame rather than wrapping itself in PushedScreen (#3550). */
+  readonly embedded?: boolean;
   readonly children: ReactNode;
 }) {
+  const section = (
+    <section
+      data-pane-kind={props.kind}
+      data-phone-pane=""
+      className={props.embedded ? "flex min-h-0 flex-1 flex-col bg-card" : "flex min-h-0 flex-1 flex-col"}
+    >
+      <header className="flex shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
+        <Button
+          variant="ghost"
+          aria-label={`Back to ${props.backTo}`}
+          className="min-h-(--control) gap-1 px-2 text-foreground"
+          onClick={props.onBack}
+        >
+          <ChevronLeft aria-hidden />
+          <span className="max-w-24 truncate">{props.backTo}</span>
+        </Button>
+        {props.icon}
+        <h1 title={props.title} className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">
+          {props.title}
+        </h1>
+        {props.onClose === undefined ? null : (
+          <IconButton label="Close pane" icon={<X />} size="md" onClick={props.onClose} />
+        )}
+      </header>
+      {props.children}
+    </section>
+  );
+  if (props.embedded) {
+    return (
+      <>
+        {section}
+        {props.footer}
+      </>
+    );
+  }
   return (
     <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-card">
-      <section data-pane-kind={props.kind} data-phone-pane="" className="flex min-h-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
-          <Button
-            variant="ghost"
-            aria-label={`Back to ${props.backTo}`}
-            className="min-h-(--control) gap-1 px-2 text-foreground"
-            onClick={props.onBack}
-          >
-            <ChevronLeft aria-hidden />
-            <span className="max-w-24 truncate">{props.backTo}</span>
-          </Button>
-          {props.icon}
-          <h1 title={props.title} className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">
-            {props.title}
-          </h1>
-          {props.onClose === undefined ? null : (
-            <IconButton label="Close pane" icon={<X />} size="md" onClick={props.onClose} />
-          )}
-        </header>
-        {props.children}
-      </section>
+      {section}
       {props.footer}
     </PushedScreen>
   );
@@ -75,6 +91,7 @@ export function PhonePaneScreen(props: {
   readonly arrive: boolean;
   readonly onBack: () => void;
   readonly footer?: ReactNode;
+  readonly embedded?: boolean;
 }) {
   const { connection, place, mod, actions, sends } = props;
   const kind = paneKindOf(mod, props.props);
@@ -105,6 +122,7 @@ export function PhonePaneScreen(props: {
         props.onBack();
       }}
       footer={props.footer}
+      {...(props.embedded === undefined ? {} : { embedded: props.embedded })}
     >
       {kind.body(ctx)}
     </PhonePaneFrame>
@@ -154,7 +172,8 @@ export function phoneSectionView(view: {
   readonly connection: HcConnection;
   readonly actions: PanelActions;
   readonly onBack: () => void;
-  readonly footer: ReactNode;
+  readonly footer?: ReactNode;
+  readonly embedded?: boolean;
 }): ReactNode | null {
   const mod = SECTION_MODS[view.section];
   if (mod === undefined) return null;
@@ -173,6 +192,7 @@ export function phoneSectionView(view: {
       arrive={false}
       onBack={view.onBack}
       footer={view.footer}
+      {...(view.embedded === undefined ? {} : { embedded: view.embedded })}
     />
   );
 }
@@ -202,7 +222,7 @@ export function usePhonePaneViews(shell: {
     connection,
     actions,
     onBack: () => onSection("agents"),
-    footer: <PhoneTabBar section={section} terminals={shell.terminals} onSection={onSection} />,
+    embedded: true,
   });
   const panelView = phonePanelView({
     layout,

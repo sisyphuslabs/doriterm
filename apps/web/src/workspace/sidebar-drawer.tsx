@@ -20,10 +20,10 @@ export function SidebarDrawer({ onClose, ...sidebar }: DrawerProps) {
   const scrim = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   // The scrim's picture first, so the panel's paints over it.
-  useLeaveMotion(scrim, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: MOTION.sheetOut }, closedInPlace);
+  useLeaveMotion(scrim, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: () => MOTION.sheetOut }, closedInPlace);
   useLeaveMotion(
     panel,
-    { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: MOTION.sheetOut },
+    { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: () => MOTION.sheetOut },
     closedInPlace,
   );
   return (

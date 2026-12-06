@@ -10,6 +10,7 @@
     { "path": "packages/client" },
     { "path": "packages/relay-client" },
     { "path": "packages/telemetry" },
+    { "path": "packages/sentry" },
     { "path": "apps/host" },
     { "path": "apps/push-bridge" },
     { "path": "apps/get" },

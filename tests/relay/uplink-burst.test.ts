@@ -29,6 +29,8 @@ const OPEN_BYTES = MUX_HEADER_BYTES;
 const CREDIT_BYTES = MUX_HEADER_BYTES + 4;
 /** Room the relay keeps above the 4 MiB DATA window for its own frames (contract v1.7.1). */
 const CONTROL_RESERVE = ACK_INTERVAL_BYTES;
+/** DATA a pending session may send before the host answers (contract v1.7.2). */
+const MAX_PENDING_DATA_BYTES = 64 * 1024;
 /** A session with at most this many bytes unacked on the uplink, its write included, is light (#293). */
 const LIGHT_SESSION_BYTES = 16 * 1024;
 
@@ -253,7 +255,7 @@ describe("per-session bounds before the shared window (#42)", () => {
     const { id: flooderId, client: flooder } = await pendingClient();
     const { client: quiet } = await pendingClient();
 
-    flooder.socket.send(new Uint8Array(ACK_INTERVAL_BYTES - 1));
+    flooder.socket.send(new Uint8Array(MAX_PENDING_DATA_BYTES - 1));
     flooder.socket.send(Uint8Array.of(1));
     expect(await dataFrames(host, 2)).toMatchObject([{ sessionId: flooderId }, { sessionId: flooderId }]);
     flooder.socket.send(Uint8Array.of(2));

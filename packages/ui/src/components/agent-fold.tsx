@@ -12,8 +12,8 @@ export interface AgentFoldProps {
   readonly urgency: AgentStatus;
   readonly onToggle: () => void;
   /**
-   * Says what the count is ("15 sub-agents") and points its chevron at the hidden rows: the phone's card draws the fold
-   * inside the card as a quiet pill, where a bare number beside it read as noise (product report, 2026-11-30).
+   * Says what the count is ("15 child sessions") and points its chevron at the hidden rows: the phone's card draws the
+   * fold inside the card as a quiet pill, where a bare number beside it read as noise (product report, 2026-11-30).
    */
   readonly labeled?: boolean;
   readonly style?: CSSProperties;
@@ -28,19 +28,19 @@ const COUNT_TONE: Readonly<Record<AgentStatus, string>> = {
   unknown: "text-muted-foreground",
 };
 
-const subAgents = (count: number): string => `${count} ${count === 1 ? "sub-agent" : "sub-agents"}`;
+const childSessions = (count: number): string => `${count} ${count === 1 ? "child session" : "child sessions"}`;
 
-/** Accessible name for the fold toggle, announcing hidden count and any blocked sub-agents. */
+/** Accessible name for the fold toggle, announcing hidden count and any blocked child sessions. */
 export function agentFoldLabel(name: string, folded: boolean, count: number, blocked: number): string {
-  if (!folded) return `Hide ${subAgents(count)} of ${name}`;
-  const base = `Show ${subAgents(count)} of ${name}`;
+  if (!folded) return `Hide ${childSessions(count)} of ${name}`;
+  const base = `Show ${childSessions(count)} of ${name}`;
   if (blocked <= 0) return base;
   return `${base}, ${blocked} ${blocked === 1 ? "needs you" : "need you"}`;
 }
 
 /**
- * Leading fold control for an agent row with sub-agents: a chevron when open, or the hidden count tinted by urgency
- * (plus a Needs you corner badge whenever any hidden sub-agent is blocked) when folded.
+ * Leading fold control for an agent row with child sessions: a chevron when open, or the hidden count tinted by urgency
+ * (plus a Needs you corner badge whenever any hidden child session is blocked) when folded.
  */
 export function AgentFold({
   name,
@@ -54,10 +54,10 @@ export function AgentFold({
   style,
   className,
 }: AgentFoldProps) {
-  // The card's disclosure row reads as Settings' does: "15 sub-agents, collapsed"; the bare fold names its parent.
+  // The card's disclosure row reads as Settings' does: "15 child sessions, collapsed"; the bare fold names its parent.
   const needs = blocked > 0 && folded ? `, ${blocked} ${blocked === 1 ? "needs you" : "need you"}` : "";
   const baseLabel = labeled
-    ? `${subAgents(count)}, ${folded ? "collapsed" : "expanded"}${needs}`
+    ? `${childSessions(count)}, ${folded ? "collapsed" : "expanded"}${needs}`
     : agentFoldLabel(name, folded, count, blocked);
   const label = disabled ? `${baseLabel} (unavailable while one of them is open)` : baseLabel;
   const neutralTone = !folded || (urgency !== "blocked" && urgency !== "working");
@@ -77,13 +77,19 @@ export function AgentFold({
         labeled
           ? "h-5 gap-1 rounded-full border border-border/70 bg-selected/65 px-2 text-[11px] leading-none font-medium"
           : "h-(--row) w-[18px] rounded-md",
-        "transition-[background-color,color,opacity,transform,scale] duration-(--duration-micro) ease-out",
+        // Hover and press come on at once and fade over --duration-micro; a press scales what the button shows, never the
+        // button, so its hit box holds still under the pointer (DESIGN.md 6).
+        "transition-[background-color,color,opacity] duration-(--duration-micro) ease-out hover:duration-0 active:duration-0",
+        "[&>*]:transition-[scale] [&>*]:duration-(--duration-press) [&>*]:ease-out active:[&>*]:duration-0",
         !disabled &&
-          (labeled ? "hover:bg-selected active:scale-[0.97] active:opacity-75" : "hover:bg-hover active:scale-[0.97]"),
+          (labeled
+            ? "hover:bg-selected active:opacity-75 active:[&>*]:scale-[0.97]"
+            : "hover:bg-hover active:[&>*]:scale-90"),
+        "motion-reduce:active:[&>*]:scale-none",
         "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         labeled
           ? "after:absolute after:-inset-x-3 after:-inset-y-[13px]"
-          : "after:absolute after:inset-y-0 after:-right-1 after:-left-1 coarse:after:inset-y-[min(0px,calc(50%-1.375rem))] coarse:after:-right-0.5 coarse:after:left-[min(-0.25rem,calc(100%-2.75rem+0.125rem))] coarse:after:min-h-11",
+          : "after:absolute after:inset-0 coarse:after:inset-y-[min(0px,calc(50%-1.375rem))] coarse:after:-right-0.5 coarse:after:left-[min(-0.25rem,calc(100%-2.75rem+0.125rem))] coarse:after:min-h-11",
         disabled
           ? "cursor-default text-disabled-glyph"
           : folded && !labeled
@@ -99,7 +105,7 @@ export function AgentFold({
         <>
           {folded && blocked > 0 ? <StatusIndicator status="blocked" className="pointer-events-none" /> : null}
           <span data-numeric className="tabular-nums">
-            {subAgents(count)}
+            {childSessions(count)}
           </span>
           {folded ? (
             <ChevronRight aria-hidden className="size-3 shrink-0 opacity-75" />

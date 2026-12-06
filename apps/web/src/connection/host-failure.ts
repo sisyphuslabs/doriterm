@@ -1,4 +1,5 @@
 import { HcCoreMismatchError, type HcCoreMismatch } from "@doriface/client";
+import { CloseCode } from "@doriface/crypto";
 import { DeviceNotPairedError, LoopbackTokenError } from "./connect.ts";
 import { LoopbackAddressError } from "./loopback-address.ts";
 
@@ -51,4 +52,15 @@ export function isFinal(error: Error): boolean {
     error instanceof LoopbackTokenError ||
     error instanceof HcCoreMismatchError
   );
+}
+
+/**
+ * Whether `error` (or its wrapped cause, e.g. `ResumeAbandonedError`) means the host has no live uplink on the relay
+ * (4404 HostOffline). Used to drop retries to a single socket (`bestOf: 1`) and back off unselected offline peers.
+ */
+export function isHostOffline(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if ("code" in error && error.code === CloseCode.HostOffline) return true;
+  if ("cause" in error && error.cause !== undefined) return isHostOffline(error.cause);
+  return false;
 }

@@ -9,6 +9,7 @@ import { SessionKind } from "./kinds.ts";
 import { type ByteLink, CloseCode, closeCodeOf, SecureLinkError } from "./link.ts";
 import type { Handshake } from "./noise/handshake.ts";
 import { PayloadError, type Stream } from "./payloads.ts";
+import { type RecordBatchingOptions, resolveBatchingOptions } from "./record-batch.ts";
 import { MAX_HELD_BYTES, type SecureLink, SecuredLink, type SecureSession, type SessionInfo } from "./secured-link.ts";
 import type { StaticKey } from "./static-key.ts";
 import { REKEY_INTERVAL, Transport } from "./transport.ts";
@@ -24,6 +25,11 @@ interface CommonOptions {
   readonly timeoutMs?: number | undefined;
   /** Messages per direction between rekeys; the contract's 2^20 unless a test needs a short cycle. */
   readonly rekeyInterval?: number | undefined;
+  /**
+   * Negotiated Noise-record batching across binary WebSocket messages (`"batch":1` in handshake payloads).
+   * Off unless enabled; when enabled on both peers, multiple Noise records pack into single messages up to 512 KiB.
+   */
+  readonly recordBatching?: boolean | RecordBatchingOptions | undefined;
 }
 
 export interface InitiatorOptions extends CommonOptions {
@@ -89,6 +95,7 @@ const failure = (code: number, message: string, cause?: unknown): SecureLinkErro
 export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<SecureSession> {
   const settled = Promise.withResolvers<SecureSession>();
   const rekeyInterval = options.rekeyInterval ?? REKEY_INTERVAL;
+  const batching = resolveBatchingOptions(options.recordBatching);
   const inbox: Uint8Array[] = [];
   let inboxBytes = 0;
   let session: SecuredLink | undefined;
@@ -116,15 +123,24 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
   const establish = (
     kind: SessionKind,
     handshake: Handshake,
-    info: Pick<SessionInfo, "peerName" | "lanUrls" | "stream">,
+    info: Pick<SessionInfo, "peerName" | "lanUrls" | "stream" | "recordBatching">,
   ): SecuredLink => {
     const { send, receive, handshakeHash, remoteStatic } = handshake.finish(rekeyInterval);
-    return new SecuredLink(link, new Transport(send, receive), {
-      kind,
-      remoteStatic,
-      handshakeHash,
-      ...info,
-    });
+    return new SecuredLink(
+      link,
+      new Transport(send, receive),
+      {
+        kind,
+        remoteStatic,
+        handshakeHash,
+        ...info,
+      },
+      {
+        windowMs: batching.windowMs,
+        maxBatchBytes: batching.maxBatchBytes,
+        clock: batching.clock,
+      },
+    );
   };
   /** Installs the session before anything else is sent, so a peer that answers synchronously reaches it. */
   const resolve = (secured: SecuredLink): void => {
@@ -172,12 +188,17 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
   /** Setup runs inside the failure path too, so a bad code, secret, name or early payload rejects instead of throwing. */
   function runInitiator(opts: InitiatorOptions): void {
     const start = guarded(async () => {
-      const flight = await clientFlight(opts, opts.testRandomness);
+      const flight = await clientFlight({ ...opts, recordBatching: batching.enabled }, opts.testRandomness);
       step = guarded(async (bytes) => {
-        const { handshake, lanUrls } = await flight.reply(bytes);
-        const secured = establish(flight.kind, handshake, { peerName: undefined, lanUrls, stream: opts.stream });
+        const { handshake, lanUrls, recordBatching } = await flight.reply(bytes);
+        const secured = establish(flight.kind, handshake, {
+          peerName: undefined,
+          lanUrls,
+          stream: opts.stream,
+          recordBatching,
+        });
         resolve(secured);
-        secured.send(EMPTY);
+        secured.sendImmediate(EMPTY);
       });
       link.send(flight.first);
     });
@@ -203,6 +224,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
         throw failure(CloseCode.UnknownDevice, "no pairing is pending");
       }
       const lanUrls = opts.lanUrls ?? [];
+      const recordBatching = batching.enabled && hello.recordBatching === true;
       const reply = await answerClientFlight(
         flight,
         opts.hostId,
@@ -210,8 +232,14 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
         verdict.secret,
         lanUrls,
         opts.testRandomness,
+        recordBatching,
       );
-      pending = establish(message.kind, handshake, { peerName: name, lanUrls: [], stream: hello.stream });
+      pending = establish(message.kind, handshake, {
+        peerName: name,
+        lanUrls: [],
+        stream: hello.stream,
+        recordBatching,
+      });
       if (hello.kind === "session") pending.hold(hello.early);
       step = confirm;
       link.send(reply);

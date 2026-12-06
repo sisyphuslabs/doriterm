@@ -15,6 +15,7 @@ import { MembersSection } from "./members-section.tsx";
 import { MeshSection } from "./mesh-section.tsx";
 import { NotificationsSection } from "./notifications-section.tsx";
 import { PairSection } from "./pair-section.tsx";
+import { PrivacySection } from "./privacy-section.tsx";
 import { SectionHeader, SettingsCard } from "./settings-layout.tsx";
 import { CONNECT_GROUP, type SectionId } from "./settings-sections.tsx";
 import { TerminalSection } from "./terminal-section.tsx";
@@ -154,6 +155,8 @@ export function SectionBody({
           <NotificationsSection />
         </Group>
       );
+    case "privacy":
+      return <PrivacySection />;
     case "appearance":
       return (
         <Group title="Appearance" named>

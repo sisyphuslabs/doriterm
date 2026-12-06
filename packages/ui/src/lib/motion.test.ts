@@ -1,15 +1,22 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  applyMotionTokens,
   DURATION,
+  type DurationToken,
   EASE,
   type EaseToken,
   MOTION,
+  type MotionStyle,
+  motionTiming,
   motionTimings,
   NATURAL,
   REDUCED_MOTION_QUERY,
   reducedMotion,
+  SNAPPY,
+  SNAPPY_SPRING,
   SPRING,
   SPRING_BEZIER,
+  STYLE_TOKENS,
 } from "./motion.ts";
 import { type Bezier, BEZIER_TOLERANCE, bezierAt, bezierError, springAt, springBezier } from "./spring.ts";
 
@@ -53,21 +60,51 @@ test("screen motion starts moving on its first frame at 60 Hz instead of holding
   expect(springAt(SPRING.screen, 1 / 60)).toBeGreaterThan(0.01);
 });
 
+test("Snappy's springs settle sooner and play on Natural's curves within tolerance, so its spring tokens stay cubic-beziers", () => {
+  for (const key of ["screen", "sheet"] as const) {
+    expect(SNAPPY.duration[`spring-${key}`]).toBeLessThan(DURATION[`spring-${key}`]);
+    expect(bezierError(SPRING_BEZIER[key], SNAPPY_SPRING[key])).toBeLessThanOrEqual(BEZIER_TOLERANCE);
+  }
+  expect(SNAPPY.ease).toEqual(EASE);
+});
+
+test("every style names every duration, and Snappy is the quicker of the two that move", () => {
+  for (const style of ["snappy", "natural", "off"] as const)
+    expect(Object.keys(STYLE_TOKENS[style].duration).toSorted()).toEqual(Object.keys(DURATION).toSorted());
+  for (const key of Object.keys(DURATION) as DurationToken[])
+    expect(STYLE_TOKENS.snappy.duration[key]).toBeLessThan(STYLE_TOKENS.natural.duration[key]);
+});
+
+test("a token set put in force retimes MOTION and motionTiming for the next motion, and Natural puts it back", () => {
+  try {
+    applyMotionTokens(SNAPPY);
+    expect(MOTION).toEqual(motionTimings(SNAPPY));
+    expect(MOTION.push.duration).toBe(SNAPPY.duration["spring-screen"]);
+    expect(motionTiming("split", "enter")).toEqual({ duration: SNAPPY.duration.split, easing: EASE.enter });
+  } finally {
+    applyMotionTokens(NATURAL);
+  }
+  expect(MOTION).toEqual(motionTimings(NATURAL));
+});
+
 /**
  * Every distance the app moves something on each curve, at the duration it moves it (B16, design #3459 section 3.2). The
  * travel is what the element covers on screen: a phone screen's width for a push, a pane's way into the tab strip.
  */
-const TRAVEL: readonly { ease: EaseToken; ms: number; px: number; what: string }[] = [
-  { ease: "out", ms: DURATION.micro, px: 4, what: "a pane's focus nudge (pane-motion.ts)" },
-  { ease: "standard", ms: DURATION.split, px: 300, what: "a split opening on touch" },
-  { ease: "standard", ms: DURATION.card, px: 300, what: "the phone keys riding the keyboard" },
-  { ease: "enter", ms: DURATION.standard, px: 24, what: "a small enter" },
-  { ease: "enter", ms: DURATION.split, px: 300, what: "a pane arriving as a tab (tab-arrive-from.ts)" },
-  { ease: "enter", ms: DURATION.card, px: 8, what: "an answer or input card arriving" },
-  { ease: "layout", ms: DURATION.layout, px: 400, what: "a desktop split, close, zoom or move (U2)" },
-  { ease: "spring-screen", ms: DURATION["spring-screen"], px: 393, what: "a push across a phone" },
-  { ease: "spring-sheet", ms: DURATION["spring-sheet"], px: 852, what: "a sheet rising the height of a phone" },
+const TRAVEL: readonly { ease: EaseToken; duration: DurationToken; px: number; what: string }[] = [
+  { ease: "out", duration: "micro", px: 4, what: "a pane's focus nudge (pane-motion.ts)" },
+  { ease: "standard", duration: "split", px: 300, what: "a split opening on touch" },
+  { ease: "standard", duration: "card", px: 300, what: "the phone keys riding the keyboard" },
+  { ease: "enter", duration: "standard", px: 24, what: "a small enter" },
+  { ease: "enter", duration: "split", px: 300, what: "a pane arriving as a tab (tab-arrive-from.ts)" },
+  { ease: "enter", duration: "card", px: 8, what: "an answer or input card arriving" },
+  { ease: "layout", duration: "layout", px: 400, what: "a desktop split, close, zoom or move (U2)" },
+  { ease: "spring-screen", duration: "spring-screen", px: 393, what: "a push across a phone" },
+  { ease: "spring-sheet", duration: "spring-sheet", px: 852, what: "a sheet rising the height of a phone" },
 ];
+
+/** The styles that move things; Off plays only cross-fades. */
+const MOVING: readonly MotionStyle[] = ["natural", "snappy"];
 
 /** Curves nothing travels on, and why they need no spacing check. */
 const NO_TRAVEL: Partial<Record<EaseToken, string>> = { "in-out": "no element moves on it" };
@@ -113,20 +150,22 @@ test("every curve is checked at the distances it moves things, or says why it mo
   expect(Object.keys(EASE).filter((ease) => !covered.has(ease as EaseToken) && !(ease in NO_TRAVEL))).toEqual([]);
 });
 
-for (const { ease, ms, px, what } of TRAVEL) {
-  test(`--ease-${ease} over ${px} px in ${ms} ms (${what}) moves without a pop at 60 and 120 Hz (B16)`, () => {
-    // B16 is defined at 60 Hz. A 120 Hz display holds the same limits: every other curve meets them there with room
-    // (launch 0.96 at most, dead tail 0.11 at most), and today's --ease-enter misses them there too (launch 2.1-2.2).
-    for (const hz of [60, 120]) {
-      const drawn = spacing(ease, ms, px, hz);
-      if (px < 24) expect(drawn.largestStep).toBeLessThanOrEqual(4);
-      else {
-        expect(drawn.launchRatio).toBeLessThanOrEqual(1.3);
-        expect(drawn.deadTail).toBeLessThanOrEqual(1 / 3);
+for (const style of MOVING)
+  for (const { ease, duration, px, what } of TRAVEL) {
+    const ms = STYLE_TOKENS[style].duration[duration];
+    test(`${style}: --ease-${ease} over ${px} px in ${ms} ms (${what}) moves without a pop at 60 and 120 Hz (B16)`, () => {
+      // B16 is defined at 60 Hz. A 120 Hz display holds the same limits: every curve meets them there with room (launch
+      // 0.96 at most, dead tail 0.11 at most), and the --ease-enter before #3490 missed them there too (launch 2.1-2.2).
+      for (const hz of [60, 120]) {
+        const drawn = spacing(ease, ms, px, hz);
+        if (px < 24) expect(drawn.largestStep).toBeLessThanOrEqual(4);
+        else {
+          expect(drawn.launchRatio).toBeLessThanOrEqual(1.3);
+          expect(drawn.deadTail).toBeLessThanOrEqual(1 / 3);
+        }
       }
-    }
-  });
-}
+    });
+  }
 
 const realMatchMedia = globalThis.matchMedia;
 afterEach(() => {
@@ -138,5 +177,23 @@ test("reducedMotion follows prefers-reduced-motion", () => {
     globalThis.matchMedia = (query: string) =>
       ({ matches: reduce && query === REDUCED_MOTION_QUERY }) as MediaQueryList;
     expect(reducedMotion()).toBe(reduce);
+  }
+});
+
+test("reducedMotion is also on when the person picked Off, with the system's motion on", () => {
+  const realDocument = globalThis.document;
+  globalThis.matchMedia = () => ({ matches: false }) as MediaQueryList;
+  try {
+    for (const [motion, reduced] of [
+      ["off", true],
+      ["snappy", false],
+      [undefined, false],
+    ] as const) {
+      const dataset: Record<string, string> = motion === undefined ? {} : { motion };
+      Object.assign(globalThis, { document: { documentElement: { dataset } } });
+      expect(reducedMotion()).toBe(reduced);
+    }
+  } finally {
+    Object.assign(globalThis, { document: realDocument });
   }
 });

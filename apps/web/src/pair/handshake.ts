@@ -9,6 +9,7 @@ import { slotOf } from "./code.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
 import { usedInSafariHint } from "./invite-text.ts";
 import type { OfferSecret, PairingOffer } from "./fragment.ts";
+import { trackPairingAttempted, trackPairingFailed } from "../telemetry/track.ts";
 
 const AGAIN = "Run doriface-host pair again.";
 
@@ -70,6 +71,7 @@ export async function pairWithHost(
   name: string,
   deps: RelayDeps = BROWSER_DEPS,
 ): Promise<PairedSession> {
+  const startedAt = Date.now();
   const { secret } = offer;
   const pairing = pairingOption(secret, name);
   const traffic = resolveRelayTraffic();
@@ -79,7 +81,9 @@ export async function pairWithHost(
     ...(secret.mode === "code" ? { pairSlot: slotOf(secret.code) } : {}),
     ...(traffic === undefined ? {} : { traffic }),
   }).catch((error: unknown) => {
-    const reason = pairingFailureReason(secret.mode, error instanceof Error ? closeCodeOf(error) : undefined);
+    const code = error instanceof Error ? closeCodeOf(error) : undefined;
+    trackPairingFailed(secret.mode, code, Date.now() - startedAt);
+    const reason = pairingFailureReason(secret.mode, code);
     throw new PairingFailedError(reason ?? UNREACHABLE, { cause: error });
   });
   const staticKey = await deviceKeyFor(link, deps);
@@ -90,8 +94,10 @@ export async function pairWithHost(
       staticKey,
       remoteStatic: offer.noiseStaticPub,
       pairing,
+      recordBatching: true,
     });
     const connection = await HcConnection.open(secure);
+    trackPairingAttempted(secret.mode, "success", "none", Date.now() - startedAt);
     // Carried on over an ordinary session: the pairing is done, and a slot is for a pairing handshake only.
     const redial = (signal: AbortSignal): ReturnType<typeof connectRelayClient> =>
       connectRelayClient({
@@ -102,7 +108,9 @@ export async function pairWithHost(
       });
     return { connection, session: { secure, redial } };
   } catch (error) {
-    const reason = pairingFailureReason(secret.mode, error instanceof Error ? closeCodeOf(error) : undefined);
+    const code = error instanceof Error ? closeCodeOf(error) : undefined;
+    trackPairingFailed(secret.mode, code, Date.now() - startedAt);
+    const reason = pairingFailureReason(secret.mode, code);
     throw reason === undefined ? error : new PairingFailedError(reason, { cause: error });
   }
 }

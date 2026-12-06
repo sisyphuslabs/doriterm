@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { PHONE_LIST, phoneHref, phoneOpenKey, phoneParent, phoneRoute, rememberOpenKey } from "./phone-route.ts";
+import {
+  PHONE_LIST,
+  phoneHref,
+  phoneOpenKey,
+  phoneParent,
+  phoneRoute,
+  rememberOpenKey,
+  spaceBackDepth,
+} from "./phone-route.ts";
 
 describe("the phone's place, read from and written to the list's address", () => {
   test("a space screen and a terminal opened from it round-trip through the address", () => {
@@ -110,4 +118,19 @@ test("a space's Changes round-trips as ch=1 over the space and closes back to it
   expect(phoneRoute({ ch: "1" }).changes).toBeUndefined();
   expect(phoneHref(changes)).toBe("/?v=spaces&s=m%3Aspc&ch=1");
   expect(phoneParent(changes)).toEqual({ section: "spaces", space: "m:spc", terminal: null, sheet: false });
+});
+
+test("spaceBackDepth counts how many parent steps leave a space for its section list", () => {
+  const spaces = { section: "spaces", space: null, terminal: null, sheet: false } as const;
+  const inSpace = { ...spaces, space: "s1" } as const;
+  expect(spaceBackDepth(PHONE_LIST)).toBe(0);
+  expect(spaceBackDepth(spaces)).toBe(0);
+  expect(spaceBackDepth(inSpace)).toBe(1);
+  expect(spaceBackDepth({ ...inSpace, folder: "/" })).toBe(2);
+  expect(spaceBackDepth({ ...inSpace, changes: true })).toBe(2);
+  expect(spaceBackDepth({ ...inSpace, panel: { tab: "t1", pane: "p1" } })).toBe(2);
+  expect(spaceBackDepth({ ...inSpace, terminal: "local/tb-1" })).toBe(2);
+  expect(spaceBackDepth({ ...inSpace, terminal: "local/tb-1", sheet: true })).toBe(3);
+  expect(spaceBackDepth({ ...inSpace, folder: "/src" })).toBe(3);
+  expect(spaceBackDepth({ ...inSpace, folder: "/src", file: "src/a.ts" })).toBe(4);
 });

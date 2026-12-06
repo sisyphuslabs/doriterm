@@ -72,7 +72,42 @@ const arriveAsTab = async (page: Page): Promise<void> =>
     );
   });
 
+/** The phone's Agents list at rest, with an Animation style stored first when one is named (Settings > Appearance). */
+const phoneList =
+  (motion?: "snappy" | "natural" | "off") =>
+  async (page: Page): Promise<void> => {
+    if (motion !== undefined)
+      await page.addInitScript((style) => {
+        const stored = JSON.parse(localStorage.getItem("doriface.appearance") ?? "{}") as Record<string, unknown>;
+        localStorage.setItem("doriface.appearance", JSON.stringify({ ...stored, motion: style }));
+      }, motion);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
+    await atRest(page);
+  };
+
+const pushTerminal = async (page: Page): Promise<void> =>
+  page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
+
 export const SCENARIOS: readonly Scenario[] = [
+  {
+    name: "phone-push",
+    what: "a terminal pushed over the phone's Agents list (the screen spring)",
+    context: PHONE,
+    watch: ".motion-push",
+    setup: phoneList(),
+    steps: [{ at: 0, run: pushTerminal }],
+    duration: 700,
+  },
+  {
+    name: "phone-push-snappy",
+    what: "the same push with Animation set to Snappy (a build without the setting plays Natural)",
+    context: PHONE,
+    watch: ".motion-push",
+    setup: phoneList("snappy"),
+    steps: [{ at: 0, run: pushTerminal }],
+    duration: 700,
+  },
   {
     name: "phone-input-card",
     what: "the phone's Input card arriving (--duration-card, --ease-enter, from 8 px below)",

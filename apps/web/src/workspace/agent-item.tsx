@@ -14,7 +14,6 @@ import { Ellipsis, Pencil, Pin, PinOff, Power } from "lucide-react";
 import { memo, type PointerEvent } from "react";
 import { useAskSession } from "./session-context.ts";
 import { useTerminalGrab } from "./terminal-drag.tsx";
-import { agentShort, isAgentKind } from "./agent-kind.ts";
 import { usePin } from "./use-pin.ts";
 
 /** What can be done with an agent: its "..." menu and its right-click menu hold the same items. */
@@ -86,13 +85,7 @@ export interface AgentItemProps {
   readonly foldUrgency: AgentStatus;
   readonly foldLead: number;
   readonly onToggleFold: (address: string) => void;
-  /** A touch tablet's compact row (the design photo, #3319): the agent's chip, name and age; its actions on a long press. */
-  readonly compact?: boolean;
 }
-
-/** The short name a compact row's chip shows: the agent's own ("omo", "cc", "cx"), else what runs ("sh"). */
-const chipOf = (kind: string | undefined): string =>
-  kind !== undefined && isAgentKind(kind) ? agentShort(kind) : kind === "shell" ? "sh" : "›_";
 
 /** One agent's row with its actions; it draws again only when what it shows changed (#2086). */
 export const AgentItem = memo(function AgentItem({
@@ -113,7 +106,6 @@ export const AgentItem = memo(function AgentItem({
   foldUrgency,
   foldLead,
   onToggleFold,
-  compact = false,
 }: AgentItemProps) {
   const ask = useAskSession();
   const grab = useTerminalGrab();
@@ -136,12 +128,7 @@ export const AgentItem = memo(function AgentItem({
   const row = card ? (
     <AgentCard {...shared} disclosure={false} footRoom={foldCount > 0} compactBlocked={compactBlocked} />
   ) : (
-    <AgentRow
-      {...shared}
-      compactBlocked={compactBlocked}
-      rail={rail}
-      {...(compact && !rail ? { chip: chipOf(agent.kind) } : {})}
-    />
+    <AgentRow {...shared} compactBlocked={compactBlocked} rail={rail} />
   );
   // The rail has no room for the hover actions or tree controls, but its right-click opens the same menu (#699).
   if (rail) return <RowWithActions row={row} actions={null} menu={<AgentMenuItems agent={agent} />} />;
@@ -162,9 +149,9 @@ export const AgentItem = memo(function AgentItem({
     <RowWithActions
       row={row}
       {...(leading === undefined ? {} : { leading, leadingAt: card ? ("foot" as const) : ("start" as const) })}
-      actions={compact ? null : <AgentActions agent={agent} />}
+      actions={<AgentActions agent={agent} />}
       menu={<AgentMenuItems agent={agent} />}
-      coarseActions={!compact}
+      coarseActions
     />
   );
 });

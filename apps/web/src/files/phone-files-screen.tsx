@@ -29,6 +29,8 @@ export interface PhoneFilesScreenProps {
   readonly recent: string | null;
   /** Under the screen: the bottom bar when Files was opened from its tab (design screen 9). */
   readonly footer?: ReactNode;
+  /** Rendered inside the unified Space tab frame rather than wrapping itself in PushedScreen (#3550). */
+  readonly embedded?: boolean;
 }
 
 function useHome(connection: PhoneFilesScreenProps["connection"], on: string | null): readonly string[] {
@@ -109,23 +111,33 @@ function FilesOfFolder(props: PhoneFilesScreenProps) {
 
 /** The phone's Files screen of a space (mockup 09), pushed over the space; a folder whose path is unknown says so. */
 export function PhoneFilesScreen(props: PhoneFilesScreenProps) {
+  const body =
+    props.root === "" ? (
+      <>
+        <header className="flex shrink-0 items-center px-2 pt-[max(0.5rem,var(--safe-top))]">
+          <IconButton label="Back" size="md" icon={<ChevronLeft />} onClick={props.onBack} />
+        </header>
+        <EmptyState
+          className="my-auto"
+          icon={<FolderX aria-hidden />}
+          title="Folder not known yet"
+          description="Files shows this space's folder once one of its terminals reports where it runs."
+        />
+      </>
+    ) : (
+      <FilesOfFolder key={`${props.on ?? ""}:${props.root}:${props.folder}`} {...props} />
+    );
+  if (props.embedded) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col bg-canvas">
+        {body}
+        {props.footer}
+      </div>
+    );
+  }
   return (
     <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-canvas">
-      {props.root === "" ? (
-        <>
-          <header className="flex shrink-0 items-center px-2 pt-[max(0.5rem,var(--safe-top))]">
-            <IconButton label="Back" size="md" icon={<ChevronLeft />} onClick={props.onBack} />
-          </header>
-          <EmptyState
-            className="my-auto"
-            icon={<FolderX aria-hidden />}
-            title="Folder not known yet"
-            description="Files shows this space's folder once one of its terminals reports where it runs."
-          />
-        </>
-      ) : (
-        <FilesOfFolder key={`${props.on ?? ""}:${props.root}:${props.folder}`} {...props} />
-      )}
+      {body}
       {props.footer}
     </PushedScreen>
   );

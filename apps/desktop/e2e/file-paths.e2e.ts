@@ -107,7 +107,7 @@ const jxa = (script: string, ...argv: string[]): ReturnType<typeof spawnSync> =>
 
 /**
  * Finder's Copy: the file's URL written to the general pasteboard as an object, which Chromium hands a paste event as a
- * File on disk. AppleScript's `set the clipboard to (POSIX file …)` sometimes left no file URL there at all (#3386).
+ * File on disk.
  */
 const copyAsFinder = (path: string): void => {
   const write = jxa(
@@ -119,16 +119,24 @@ const copyAsFinder = (path: string): void => {
   }
 };
 
-/**
- * The file URL macOS's pasteboard holds now, read back as an object as any app reads it, or why there is none yet: a read
- * that throws would end the poll that waits for the file at its first try.
- */
+/** The file URL macOS's pasteboard holds now, read back as an object as any app reads it, or "" when it holds none. */
 const pasteboardFile = (): string => {
   const read = jxa(
     `ObjC.import("AppKit"); function run() { const urls = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true })); return urls.count > 0 ? urls.objectAtIndex(0).path.js : ""; }`,
   );
-  const path = String(read.stdout).trim();
-  return read.status === 0 && path !== "" ? path : `no file yet: ${String(read.stderr).trim() || "no file URL"}`;
+  return read.status === 0 ? String(read.stdout).trim() : "";
+};
+
+/**
+ * Copies `path` as Finder does and answers the file the pasteboard then holds, read by another process. On the hosted
+ * macOS runner a writer that exits at once sometimes loses its item: its clear lands, its write never does, and the
+ * pasteboard stays empty (#3386). So a copy that did not land is made again, as a person would copy again.
+ */
+const copiedFile = (path: string): string => {
+  const held = pasteboardFile();
+  if (held !== "") return held;
+  copyAsFinder(path);
+  return pasteboardFile();
 };
 
 test("a file copied as Finder copies it and pasted with the app's own paste is pasted as its path, on a Mac", async () => {
@@ -139,8 +147,8 @@ test("a file copied as Finder copies it and pasted with the app's own paste is p
   const terminal = await localTerminal(page);
   const held = bigFile("copied one.bin");
   copyAsFinder(held.path);
-  // The paste reads the pasteboard when it runs, so it waits until the pasteboard holds the file (#3354).
-  await expect.poll(pasteboardFile, { timeout: 15_000 }).toMatch(/\/copied one\.bin$/);
+  // The paste reads the pasteboard when it runs, so it waits until the pasteboard holds the file (#3354, #3386).
+  await expect.poll(() => copiedFile(held.path), { timeout: 15_000 }).toMatch(/\/copied one\.bin$/);
   await page.keyboard.type("shasum -a 256 ");
   await page.evaluate(() => {
     document.addEventListener(
