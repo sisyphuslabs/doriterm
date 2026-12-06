@@ -67,6 +67,11 @@ export class MotionTarget {
     return this.#generation;
   }
 
+  /** Whether a move of this element still holds it: one playing, or one that ended filling forwards. */
+  get moving(): boolean {
+    return this.#playing.size > 0;
+  }
+
   /**
    * Stops every move this element plays, and `others` (moves started on it elsewhere), where they have it drawn, and
    * opens the next generation, which it returns. What was drawn stays in the element's style until `play` or `rest`.

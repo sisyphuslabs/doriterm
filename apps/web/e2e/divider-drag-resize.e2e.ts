@@ -1,6 +1,3 @@
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
 import { startShell } from "./agents.ts";
@@ -9,6 +6,7 @@ import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { seedLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
+import { sizeLogger } from "./pty-sizes.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 
@@ -130,29 +128,11 @@ test("Escape ends a divider drag where it began, with no resize sent and the gri
   expect(resizesIn(link.sentFrames()) - sent).toBe(0);
 });
 
-/**
- * A terminal whose program writes the pty's size to a file each time the pty takes one (from #3499): each size is one
- * SIGWINCH, and a trapped signal ends `wait` at once, so no size waits on a sleep. The sizes read as "rows cols".
- */
-function sizeLogger(): { readonly address: string; readonly sizes: () => readonly string[] } {
-  const log = join(realpathSync(mkdtempSync(join(tmpdir(), "divider-drag-pty-"))), "sizes");
-  const script = `trap 'stty size >> ${log}' WINCH; stty size > ${log}; while :; do sleep 60 & wait $!; done`;
-  const out = hcOn("host", ["run", "--bg", "--name", "drag-pty", "--label", "space=api", "--", "sh", "-c", script]);
-  const answer: unknown = JSON.parse(out);
-  if (typeof answer !== "object" || answer === null || !("address" in answer)) throw new Error(out);
-  const address = String(answer.address);
-  shells.push(address);
-  const sizes = (): readonly string[] =>
-    readFileSync(log, "utf8")
-      .split("\n")
-      .filter((line) => /^\d+ \d+$/.test(line));
-  return { address, sizes };
-}
-
 test("the program in a pane hears no size while the divider moves, and one size once it is let go (U5)", async ({
   page,
 }) => {
-  const logger = sizeLogger();
+  const logger = sizeLogger("drag-pty");
+  shells.push(logger.address);
   const other = startShell("host", "drag-other");
   shells.push(other);
   seedLayout([

@@ -1,6 +1,7 @@
 // The layout spec's screens: each opens one state of the app with the layout host's long names on the page.
 import type { Page } from "@playwright/test";
 import { pickFile } from "./file-input";
+import { atRest } from "./at-rest.ts";
 import { BAD_LINK, fakeRelay, PAIR_LINK, PAIRING_SETTINGS } from "./capture-relay.ts";
 import { E2E_LAYOUT_PORT, E2E_TOKEN } from "./config.ts";
 import { expect } from "./fixtures.ts";
@@ -145,6 +146,9 @@ export const SCREENS: readonly Screen[] = [
       await tabs.last().click();
       await page.getByRole("button", { name: "Split right" }).click();
       await expect(page.locator("[data-terminal]:visible")).toHaveCount(2);
+      // The split moves the panes (#3459 U2) and holds the terminals' grids until it lands; they refit two frames on.
+      await atRest(page);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     },
   },
   {
