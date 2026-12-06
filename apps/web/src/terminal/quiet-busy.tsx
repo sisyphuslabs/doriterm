@@ -45,7 +45,7 @@ export function QuietBusy({
               "text-[color-mix(in_oklab,var(--term-fg)_92%,var(--term-bg))]",
             )}
           >
-            <Spinner className="size-3.5 text-term-fg" />
+            <Spinner className="text-term-fg" />
             <span>{text}</span>
           </span>
         ) : (
