@@ -49,6 +49,7 @@ test("switching machines restores roots and opens the browsed machine's file bes
     const viewer = page.getByRole("region", { name: "app.ts viewer" });
     await expect(viewer.locator('[data-slot="viewer-text"]')).toContainText("export const app = true;");
     await expect(viewer.locator('[data-slot="viewer-meta"]')).toHaveText(`Read-only · ${MACHINE_NAME}`);
+    await atRest(page);
     const left = await pane.boundingBox();
     const right = await viewer.boundingBox();
     if (left === null || right === null) throw new Error("Files or viewer has no rendered bounds");
