@@ -136,8 +136,8 @@ export function QuietBusy({
             className={cn(
               "relative z-10 inline-flex items-center justify-center rounded-full px-4 py-2 text-sm font-medium tracking-[-0.01em]",
               "border border-[color-mix(in_oklab,var(--term-fg)_16%,transparent)]",
-              "bg-[color-mix(in_oklab,var(--term-fg)_8%,var(--term-bg))]",
-              "text-[color-mix(in_oklab,var(--term-fg)_92%,var(--term-bg))]",
+              "bg-[color-mix(in_oklab,var(--term-fg)_7%,var(--term-bg))]",
+              "text-term-fg",
               "shadow-[0_6px_24px_-6px_color-mix(in_oklab,var(--term-bg)_85%,transparent)]",
             )}
           >

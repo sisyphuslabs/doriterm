@@ -122,4 +122,42 @@ describe("QuietBusy terminal opening matrix & fade lifecycle", () => {
     expect(findAll(env.container, (el) => el.getAttribute("data-slot") === "spinner")).toHaveLength(1);
     expect(findAll(env.container, (el) => el.tagName === "CANVAS")).toHaveLength(0);
   });
+
+  test("re-reads theme CSS variables live on color-scheme changes without stale cached colors (Nord -> Light -> Dark)", async () => {
+    const originalStyle = globalThis.getComputedStyle;
+    const vars = new Map<string, string>([
+      ["--term-bg", "#2e3440"],
+      ["--term-fg", "#d8dee9"],
+      ["--term-color-2", "#a3be8c"],
+      ["--term-color-6", "#88c0d0"],
+    ]);
+    globalThis.getComputedStyle = (() => ({
+      getPropertyValue: (name: string) => vars.get(name) ?? "",
+    })) as unknown as typeof globalThis.getComputedStyle;
+
+    try {
+      const env = createEnv();
+      await env.render(<QuietBusy surface="terminal" busy label="Opening terminal" text="Opening…" />);
+      await env.advanceTime(SPINNER_DELAY_MS);
+      const canvas = findAll(env.container, (el) => el.tagName === "CANVAS")[0];
+      expect(canvas?.getAttribute("data-matrix-scheme")).toBe("dark");
+      expect(env.doc.lastFrameColors.some((c) => c.startsWith("rgba(216,222,233,"))).toBe(true);
+
+      // Switch live to Nord Light.
+      vars.set("--term-bg", "#e5e9f0");
+      vars.set("--term-fg", "#414858");
+      env.dispatchMediaChange("(prefers-color-scheme: dark)");
+      expect(canvas?.getAttribute("data-matrix-scheme")).toBe("light");
+      expect(env.doc.lastFrameColors.some((c) => c.startsWith("rgba(65,72,88,"))).toBe(true);
+
+      // Switch live to Night dark.
+      vars.set("--term-bg", "#161513");
+      vars.set("--term-fg", "#d8d4cb");
+      env.dispatchMediaChange("(prefers-color-scheme: dark)");
+      expect(canvas?.getAttribute("data-matrix-scheme")).toBe("dark");
+      expect(env.doc.lastFrameColors.some((c) => c.startsWith("rgba(216,212,203,"))).toBe(true);
+    } finally {
+      globalThis.getComputedStyle = originalStyle;
+    }
+  });
 });

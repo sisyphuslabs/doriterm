@@ -1,5 +1,6 @@
 import { REDUCED_MOTION_QUERY, reducedMotion } from "@doriface/ui";
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { appearanceStore } from "../appearance/appearance.ts";
 import {
   MATRIX_STEP_MS,
   createMatrixState,
@@ -72,6 +73,13 @@ export function TerminalOpeningMatrix({ active }: { readonly active: boolean }) 
     let rafId: number | null = null;
     let lastStepAt = 0;
 
+    const refreshPalette = (): void => {
+      const palette = resolveMatrixPalette(canvas);
+      paletteRef.current = palette;
+      canvas.setAttribute("data-matrix-scheme", palette.isLight ? "light" : "dark");
+      if (stateRef.current !== null) drawMatrixFrame(ctx, stateRef.current, palette);
+    };
+
     const syncSurface = (): void => {
       const rect = canvas.getBoundingClientRect();
       const width = Math.max(1, Math.round(rect.width || canvas.clientWidth || 320));
@@ -84,15 +92,13 @@ export function TerminalOpeningMatrix({ active }: { readonly active: boolean }) 
         canvas.height = pixelH;
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const palette = resolveMatrixPalette(canvas);
-      paletteRef.current = palette;
       const current = stateRef.current;
       const nextState =
         current === null || current.width !== width || current.height !== height
           ? createMatrixState(width, height)
           : current;
       stateRef.current = nextState;
-      drawMatrixFrame(ctx, nextState, palette);
+      refreshPalette();
     };
 
     const stopLoop = (): void => {
@@ -141,19 +147,32 @@ export function TerminalOpeningMatrix({ active }: { readonly active: boolean }) 
       resizeObserver.observe(canvas);
     }
 
-    // Re-resolve palette if the user switches app/terminal themes while the opening overlay is visible.
+    // Re-resolve palette immediately whenever Appearance, system color scheme, or root theme attributes change live.
+    const unsubscribeAppearance = appearanceStore.subscribe(refreshPalette);
+
+    let schemeMedia: MediaQueryList | null = null;
+    if (typeof globalThis.matchMedia === "function") {
+      const candidate = globalThis.matchMedia("(prefers-color-scheme: dark)");
+      if (typeof candidate.addEventListener === "function") {
+        schemeMedia = candidate;
+        schemeMedia.addEventListener("change", refreshPalette);
+      }
+    }
+
     let themeObserver: MutationObserver | null = null;
     if (typeof MutationObserver === "function" && doc.documentElement !== null) {
-      themeObserver = new MutationObserver(() => {
-        paletteRef.current = resolveMatrixPalette(canvas);
-        if (stateRef.current !== null) drawMatrixFrame(ctx, stateRef.current, paletteRef.current);
+      themeObserver = new MutationObserver(refreshPalette);
+      themeObserver.observe(doc.documentElement, {
+        attributes: true,
+        attributeFilter: ["style", "data-theme", "class", "data-motion"],
       });
-      themeObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ["style", "data-motion"] });
     }
 
     return () => {
       stopLoop();
       doc.removeEventListener("visibilitychange", onVisibilityChange);
+      unsubscribeAppearance();
+      schemeMedia?.removeEventListener("change", refreshPalette);
       resizeObserver?.disconnect();
       themeObserver?.disconnect();
     };

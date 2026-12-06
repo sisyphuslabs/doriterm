@@ -74,8 +74,10 @@ async function openHeldAgent(page: Page, name: string) {
 }
 
 for (const combo of [
-  { id: "night-darkterm", mode: "dark", light: "day", dark: "night", terminal: "match" },
-  { id: "day-lightterm", mode: "light", light: "day", dark: "night", terminal: "match" },
+  { id: "nord-dark", mode: "dark", light: "nord-light", dark: "nord", terminal: "match", scheme: "dark" },
+  { id: "nord-light", mode: "light", light: "nord-light", dark: "nord", terminal: "match", scheme: "light" },
+  { id: "night-darkterm", mode: "dark", light: "day", dark: "night", terminal: "match", scheme: "dark" },
+  { id: "day-lightterm", mode: "light", light: "day", dark: "night", terminal: "match", scheme: "light" },
 ] as const) {
   test(`matrix cascade canvas animates on opening, preserves WCAG AA+ contrast, and fades out cleanly (${combo.id})`, async ({
     page,
@@ -85,7 +87,14 @@ for (const combo of [
       (appearance) => {
         localStorage.setItem("doriface.appearance", JSON.stringify(appearance));
       },
-      { ...combo, motion: "natural", custom: [] },
+      {
+        mode: combo.mode,
+        light: combo.light,
+        dark: combo.dark,
+        terminal: combo.terminal,
+        motion: "natural",
+        custom: [],
+      },
     );
 
     const { address, opening, release } = await openHeldAgent(page, `matrix-${combo.id}`);
@@ -96,6 +105,7 @@ for (const combo of [
       const canvas = opening.locator('[data-slot="terminal-opening-matrix"]');
       await expect(canvas).toBeVisible();
       await expect(canvas).toHaveAttribute("data-motion-state", "running");
+      await expect(canvas).toHaveAttribute("data-matrix-scheme", combo.scheme);
 
       const first = await canvas.evaluate((el: HTMLCanvasElement) => {
         const ctx = el.getContext("2d");
@@ -127,6 +137,77 @@ for (const combo of [
     }
   });
 }
+
+function sampleMeanRgb(canvas: Locator) {
+  return canvas.evaluate((el: HTMLCanvasElement) => {
+    const ctx = el.getContext("2d");
+    const data = ctx?.getImageData(0, 0, el.width, el.height).data ?? new Uint8ClampedArray();
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if ((data[i + 3] ?? 0) > 20) {
+        r += data[i] ?? 0;
+        g += data[i + 1] ?? 0;
+        b += data[i + 2] ?? 0;
+        count += 1;
+      }
+    }
+    return count === 0 ? [0, 0, 0] : [r / count, g / count, b / count];
+  });
+}
+
+test("adapts canvas glyph colors and pill contrast live when switching Nord -> Light -> Dark while Opening is visible", async ({
+  page,
+}) => {
+  // Default system mode uses Nord (dark) and Nord Light (light).
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "doriface.appearance",
+      JSON.stringify({
+        mode: "system",
+        light: "nord-light",
+        dark: "nord",
+        terminal: "match",
+        motion: "natural",
+        custom: [],
+      }),
+    );
+  });
+
+  const { address, opening, release } = await openHeldAgent(page, "live-theme");
+  try {
+    await atRest(page);
+    const canvas = opening.locator('[data-slot="terminal-opening-matrix"]');
+    await expect(canvas).toHaveAttribute("data-matrix-scheme", "dark");
+    const nordInk = await sampleMeanRgb(canvas);
+    // Nord dark foreground is bright cool snow (#d8dee9 -> high luminance).
+    expect(relativeLuminance(nordInk[0] ?? 0, nordInk[1] ?? 0, nordInk[2] ?? 0)).toBeGreaterThan(0.5);
+    expect(await pillContrast(opening)).toBeGreaterThanOrEqual(4.5);
+
+    // Live system switch to Light (Nord Light): dark Polar Night ink (#414858 -> low luminance).
+    await page.emulateMedia({ colorScheme: "light" });
+    await expect(canvas).toHaveAttribute("data-matrix-scheme", "light");
+    const lightInk = await sampleMeanRgb(canvas);
+    expect(relativeLuminance(lightInk[0] ?? 0, lightInk[1] ?? 0, lightInk[2] ?? 0)).toBeLessThan(0.2);
+    expect(await pillContrast(opening)).toBeGreaterThanOrEqual(4.5);
+
+    // Live switch back to Dark (Nord): bright ink returns cleanly with zero stale colors.
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(canvas).toHaveAttribute("data-matrix-scheme", "dark");
+    const darkAgainInk = await sampleMeanRgb(canvas);
+    expect(relativeLuminance(darkAgainInk[0] ?? 0, darkAgainInk[1] ?? 0, darkAgainInk[2] ?? 0)).toBeGreaterThan(0.5);
+    expect(await pillContrast(opening)).toBeGreaterThanOrEqual(4.5);
+
+    release();
+    await expect(opening).toHaveCount(0, { timeout: 10_000 });
+    await atRest(page);
+  } finally {
+    endAgent("host", address);
+  }
+});
 
 for (const mode of [
   { id: "prefers-reduced-motion", emulateReduce: true, motion: "natural" },

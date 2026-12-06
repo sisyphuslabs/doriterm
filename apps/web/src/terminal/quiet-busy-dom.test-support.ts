@@ -97,16 +97,25 @@ export class FakeEl {
   }
   getContext(type: string) {
     if (this.tagName !== "CANVAS" || type !== "2d") return null;
+    let fillStyle = "";
     return {
-      fillStyle: "",
+      get fillStyle() {
+        return fillStyle;
+      },
+      set fillStyle(value: string) {
+        fillStyle = value;
+      },
       font: "",
       textAlign: "left",
       textBaseline: "alphabetic",
       setTransform: () => undefined,
       clearRect: () => {
         this.ownerDocument.canvasDraws += 1;
+        this.ownerDocument.lastFrameColors = [];
       },
-      fillText: () => undefined,
+      fillText: () => {
+        this.ownerDocument.lastFrameColors.push(fillStyle);
+      },
     };
   }
   animate(keyframes: Keyframe[], options: KeyframeAnimationOptions) {
@@ -125,6 +134,7 @@ export class FakeEl {
 export class FakeDoc {
   hidden = false;
   canvasDraws = 0;
+  lastFrameColors: string[] = [];
   readonly animations: RecordedAnim[] = [];
   readonly listeners = new Map<string, Set<() => void>>();
   readonly documentElement: { dataset: Record<string, string> } = { dataset: {} };
@@ -202,6 +212,7 @@ export interface QuietBusyEnv {
   readonly render: (node: ReactNode) => Promise<void>;
   readonly unmount: () => Promise<void>;
   readonly advanceTime: (ms: number) => Promise<void>;
+  readonly dispatchMediaChange: (query: string) => void;
   readonly cleanup: () => Promise<void>;
 }
 
@@ -236,11 +247,18 @@ export function mountQuietBusyEnv(
   globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout>) => {
     timers.delete(Number(id));
   }) as unknown as typeof clearTimeout;
-  globalThis.matchMedia = (() =>
+  const mediaListeners = new Map<string, Set<() => void>>();
+  globalThis.matchMedia = ((query: string) =>
     ({
-      matches: Boolean(opts.reducedMotion),
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
+      matches: query.includes("prefers-reduced-motion") ? Boolean(opts.reducedMotion) : false,
+      addEventListener: (_type: string, fn: () => void) => {
+        const set = mediaListeners.get(query) ?? new Set();
+        set.add(fn);
+        mediaListeners.set(query, set);
+      },
+      removeEventListener: (_type: string, fn: () => void) => {
+        mediaListeners.get(query)?.delete(fn);
+      },
     }) as unknown as MediaQueryList) as typeof matchMedia;
 
   Object.assign(globalThis, {
@@ -285,6 +303,9 @@ export function mountQuietBusyEnv(
       await act(async () => root.unmount());
     },
     advanceTime,
+    dispatchMediaChange: (query: string) => {
+      for (const fn of mediaListeners.get(query) ?? []) fn();
+    },
     cleanup: async () => {
       if (!unmounted) {
         unmounted = true;

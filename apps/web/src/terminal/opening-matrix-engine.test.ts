@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BUILTIN_PALETTES, resolveTheme, themeVariables } from "@doriface/ui";
 import {
   MATRIX_COL_PITCH,
   MATRIX_GLYPHS,
@@ -149,6 +150,37 @@ describe("opening-matrix-engine", () => {
 
     if (centerAlphas.length > 0 && outerAlphas.length > 0) {
       expect(Math.max(...centerAlphas)).toBeLessThan(Math.max(...outerAlphas));
+    }
+  });
+
+  test("adapts accurately across all built-in themes including Nord, Nord Light, Night, and Day", () => {
+    const original = globalThis.getComputedStyle;
+    let activeVars: Record<string, string> = {};
+    const fakeEl = { ownerDocument: null } as unknown as Element;
+    globalThis.getComputedStyle = (() => ({
+      getPropertyValue: (name: string) => activeVars[name.replace(/^--/, "")] ?? "",
+    })) as unknown as typeof globalThis.getComputedStyle;
+
+    try {
+      const state = createMatrixState(390, 844, 19);
+      for (const [id, paletteDef] of Object.entries(BUILTIN_PALETTES)) {
+        const resolved = resolveTheme(paletteDef);
+        activeVars = themeVariables(resolved);
+        const palette = resolveMatrixPalette(fakeEl);
+        expect(palette.isLight, `${id}: isLight`).toBe(resolved.light);
+        const expectedBg = parseCssRgb(activeVars["term-bg"] ?? "");
+        const expectedFg = parseCssRgb(activeVars["term-fg"] ?? "");
+        expect(expectedBg, `${id}: term-bg parses`).not.toBeNull();
+        expect(expectedFg, `${id}: term-fg parses`).not.toBeNull();
+        if (expectedBg !== null) expect(palette.bg, `${id}: bg`).toEqual(expectedBg);
+        if (expectedFg !== null) expect(palette.fg, `${id}: fg`).toEqual(expectedFg);
+
+        const fake = makeFakeContext();
+        drawMatrixFrame(fake.ctx, state, palette);
+        expect(fake.calls.length, `${id}: drawn glyphs`).toBeGreaterThan(20);
+      }
+    } finally {
+      globalThis.getComputedStyle = original;
     }
   });
 });

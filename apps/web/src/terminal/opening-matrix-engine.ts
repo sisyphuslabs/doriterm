@@ -145,10 +145,10 @@ export function drawMatrixFrame(ctx: CanvasRenderingContext2D, state: MatrixStat
   const haloRy = 44;
   const edgeBand = Math.max(24, height * 0.13);
 
-  const headCap = palette.isLight ? 0.66 : 0.86;
-  const trailCap = palette.isLight ? 0.34 : 0.44;
-  const tintA = mixRgb(palette.fg, palette.accentA, palette.isLight ? 0.46 : 0.38);
-  const tintB = mixRgb(palette.fg, palette.accentB, palette.isLight ? 0.46 : 0.38);
+  const headCap = palette.isLight ? 0.72 : 0.88;
+  const trailCap = palette.isLight ? 0.38 : 0.44;
+  const tintA = mixRgb(palette.fg, palette.accentA, palette.isLight ? 0.32 : 0.38);
+  const tintB = mixRgb(palette.fg, palette.accentB, palette.isLight ? 0.32 : 0.38);
 
   for (let c = 0; c < columns.length; c += 1) {
     const col = columns[c];
