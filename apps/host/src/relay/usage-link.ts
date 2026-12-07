@@ -9,6 +9,7 @@ export interface RelayLink {
   send(bytes: Uint8Array): void | Promise<void>;
   onData(listener: DataListener): Unsubscribe;
   onClose(listener: CloseListener): Unsubscribe;
+  availableWindow?(): number | undefined;
   close(code?: number, reason?: string): void;
 }
 
@@ -64,6 +65,10 @@ export class MeteredLink implements RelayLink {
 
   onClose(listener: CloseListener): Unsubscribe {
     return this.#link.onClose(listener);
+  }
+
+  availableWindow(): number | undefined {
+    return this.#link.availableWindow?.();
   }
 
   close(code?: number, reason?: string): void {

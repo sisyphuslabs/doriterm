@@ -125,3 +125,12 @@ test("the handshake's peer labels the tap, and the link's close ends it", () => 
   link.close();
   expect(seen.ended).toBe(true);
 });
+
+test("a metered link forwards availableWindow from its inner link without altering it", () => {
+  const { link } = fakeLink();
+  const windowed: RelayLink = { ...link, availableWindow: () => 4096 };
+  const metered = new MeteredLink(windowed, recordingTap().tap);
+  expect(metered.availableWindow()).toBe(4096);
+  const plain = new MeteredLink(link, recordingTap().tap);
+  expect(plain.availableWindow()).toBeUndefined();
+});

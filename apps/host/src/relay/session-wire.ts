@@ -4,6 +4,7 @@ import type { E2eeWire } from "../e2ee/links.ts";
 import type { MeteredLink } from "./usage-link.ts";
 
 type RelaySession = Pick<SessionLink, "send" | "onData" | "onClose" | "close"> &
+  Partial<Pick<SessionLink, "availableWindow">> &
   Partial<Pick<MeteredLink, "peerKnown">>;
 
 const INTERNAL_ERROR = 1011;
@@ -32,7 +33,7 @@ export class RelaySessionWire implements E2eeWire {
   }
 
   availableWindow(): number | undefined {
-    return this.#session.availableWindow();
+    return this.#session.availableWindow?.();
   }
 
   /** The session's next chunk, and its relay ack, wait while `gate` returns a promise. */
