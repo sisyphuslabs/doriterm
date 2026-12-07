@@ -78,7 +78,7 @@ jobs:
           path: |
             ${{ runner.temp }}/from-zero-*/work-*/doriterm/apps/web/test-results
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 2
 
   user-guide:
     name: From zero (user guide, hosted relay)
