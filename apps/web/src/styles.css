@@ -53,9 +53,12 @@
 }
 
 /* The terminal draws its own scrollbar as an overlay (terminal-scroll.tsx): a native one would take its width from the
-   grid when scrollback appears, and wterm would refit the grid to fewer columns. */
+   grid when scrollback appears, and wterm would refit the grid to fewer columns. PaneFrame already owns the card's
+   rounded border and elevation; removing wterm's standalone radius/shadow avoids clipping bottom-corner glyphs (#3594). */
 .wterm.wterm {
   scrollbar-width: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* One finger pans the scrollback; two change the terminal's font size (pinch-zoom.ts), never the page's zoom; a double

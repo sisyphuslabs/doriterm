@@ -100,7 +100,8 @@ export function terminalCss(config: TerminalConfig): string {
   if (bgOpacity < 1) vars["background-color"] = `color-mix(in srgb, var(--term-bg) ${bgOpacity * 100}%, transparent)`;
   const [left = 2, right = left] = parsePadding(single(config, "window-padding-x")) ?? [];
   const [top = 2, bottom = top] = parsePadding(single(config, "window-padding-y")) ?? [];
-  vars["padding"] = `${top}px ${right}px ${bottom}px ${left}px`;
+  // Reserve at least 8 px on the right so wrapped columns clear the pane border, rounded corners, and scrollbar lane (#3594).
+  vars["padding"] = `${top}px ${Math.max(right, 8)}px ${bottom}px ${left}px`;
 
   const theme = parseTheme(single(config, "theme"));
   const rules = [
@@ -134,10 +135,12 @@ function styleRules(config: TerminalConfig): string[] {
     rules.push(block(`${T} .term-row`, { "-webkit-text-stroke": "0.25px currentColor" }));
   const width = parseMetric(single(config, "adjust-cell-width"));
   const nativeSpacing = "var(--term-native-spacing, 0px)";
+  // Include .term-size-probe so wterm's ResizeObserver invalidates cached cell metrics whenever adjust-cell-width changes (#3594).
+  const spacingTargets = `${T} .term-row, ${T} .term-size-probe`;
   if (width !== null) {
     const spacing = width.percent ? `calc(1ch * ${width.amount / 100})` : `${width.amount}px`;
-    rules.push(block(`${T} .term-row`, { "letter-spacing": `calc(${nativeSpacing} + ${spacing})` }));
-  } else rules.push(block(`${T} .term-row`, { "letter-spacing": nativeSpacing }));
+    rules.push(block(spacingTargets, { "letter-spacing": `calc(${nativeSpacing} + ${spacing})` }));
+  } else rules.push(block(spacingTargets, { "letter-spacing": nativeSpacing }));
   const unfocused = single(config, "unfocused-split-opacity");
   rules.push(block('[data-split="true"][data-focused="false"] .wterm', { opacity: unfocused }));
   return rules;
