@@ -9,6 +9,17 @@ export interface PtyFitMetrics {
   readonly gridWidth: number;
 }
 
+interface AppliedPtyFit {
+  readonly grid: HTMLElement;
+  readonly width: string;
+  readonly transform: string;
+  readonly marginBottom: string;
+  readonly fitScale: string;
+}
+
+/** Tracks the last fit scale applied to each `.wterm` element so unchanged frames skip all DOM writes. */
+const appliedFits = new WeakMap<HTMLElement, AppliedPtyFit>();
+
 /**
  * Computes the horizontal scale factor needed to fit `cols` columns of width `charWidth` inside `contentWidth` without
  * right-edge clipping (#3406). Returns `{ scale: 1, gridWidth }` when the grid already fits or inputs are unset.
@@ -26,13 +37,17 @@ const px = (value: string): number => Number.parseFloat(value) || 0;
 
 /** Clears any fit-to-width transform from `.term-grid` so wterm measures and draws at native 1:1 scale. */
 export function clearPtyFitScale(element: HTMLElement): void {
-  delete element.dataset["ptyFitScale"];
-  const grid = element.querySelector<HTMLElement>(".term-grid");
+  const prev = appliedFits.get(element);
+  const hasDataset = element.dataset["ptyFitScale"] !== undefined;
+  if (prev === undefined && !hasDataset) return;
+  appliedFits.delete(element);
+  if (hasDataset) delete element.dataset["ptyFitScale"];
+  const grid = prev?.grid ?? element.querySelector<HTMLElement>(".term-grid");
   if (grid === null) return;
-  grid.style.width = "";
-  grid.style.transformOrigin = "";
-  grid.style.transform = "";
-  grid.style.marginBottom = "";
+  if (grid.style.width !== "") grid.style.width = "";
+  if (grid.style.transformOrigin !== "") grid.style.transformOrigin = "";
+  if (grid.style.transform !== "") grid.style.transform = "";
+  if (grid.style.marginBottom !== "") grid.style.marginBottom = "";
 }
 
 /** Measures the terminal's unscaled cell width from wterm's own CSS variable or its `.term-size-probe` on `.wterm`. */
@@ -64,12 +79,24 @@ export function applyPtyFitScale(wt: WTerm): void {
     clearPtyFitScale(element);
     return;
   }
-  grid.style.width = `${gridWidth}px`;
-  grid.style.transformOrigin = "top left";
-  grid.style.transform = `scale(${scale})`;
   const naturalHeight = grid.offsetHeight;
-  grid.style.marginBottom = naturalHeight > 0 ? `${-(naturalHeight * (1 - scale))}px` : "";
-  element.dataset["ptyFitScale"] = scale.toFixed(4);
+  const width = `${gridWidth}px`;
+  const transform = `scale(${scale})`;
+  const marginBottom = naturalHeight > 0 ? `${-(naturalHeight * (1 - scale))}px` : "";
+  const fitScale = scale.toFixed(4);
+  const prev = appliedFits.get(element);
+  const sameGrid = prev !== undefined && prev.grid === grid && element.dataset["ptyFitScale"] === prev.fitScale;
+  if (sameGrid && prev.width === width && prev.transform === transform && prev.marginBottom === marginBottom) {
+    return;
+  }
+  if (!sameGrid || prev.width !== width) grid.style.width = width;
+  if (!sameGrid) grid.style.transformOrigin = "top left";
+  if (!sameGrid || prev.transform !== transform) grid.style.transform = transform;
+  if (!sameGrid || prev.marginBottom !== marginBottom) {
+    if (marginBottom !== "" || grid.style.marginBottom !== "") grid.style.marginBottom = marginBottom;
+  }
+  if (!sameGrid || prev.fitScale !== fitScale) element.dataset["ptyFitScale"] = fitScale;
+  appliedFits.set(element, { grid, width, transform, marginBottom, fitScale });
 }
 
 /**
@@ -86,6 +113,9 @@ export function usePtyFitScale(wt: WTerm | null, hostSize: HostSize): void {
       if (hostSize.followingPty) applyPtyFitScale(wt);
       else clearPtyFitScale(element);
     };
+    const onGpuDrawn = (): void => {
+      if (hostSize.followingPty) applyPtyFitScale(wt);
+    };
     const stopFollowing = hostSize.onFollowingPty((following) => {
       if (following) applyPtyFitScale(wt);
       else clearPtyFitScale(element);
@@ -95,7 +125,7 @@ export function usePtyFitScale(wt: WTerm | null, hostSize: HostSize): void {
     if (grid !== null) observer.observe(grid);
     window.addEventListener("resize", sync);
     document.fonts.addEventListener("loadingdone", sync);
-    const stopGpu = wt.onGpuDrawn(sync);
+    const stopGpu = wt.onGpuDrawn(onGpuDrawn);
     sync();
     return () => {
       stopFollowing();
