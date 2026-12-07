@@ -424,3 +424,23 @@ jobs:
           ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun .github/scripts/deploy-web-rollback.ts rolled-back
+
+  # web-dist is a same-run handoff between build and staging/production; drop it once both consumers have finished or skipped.
+  cleanup-artifact:
+    name: Clean up web-dist artifact
+    needs: [build, staging, production]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete web-dist artifact
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=web-dist" --jq '.artifacts[].id')

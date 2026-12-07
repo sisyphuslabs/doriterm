@@ -309,7 +309,7 @@ jobs:
           name: desktop-${{ matrix.os }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
       - name: Workflow summary
         if: always()
         run: |
@@ -375,7 +375,7 @@ jobs:
           name: web
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
       - name: Workflow summary
         if: always()
         run: |
@@ -859,6 +859,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -872,6 +873,16 @@ jobs:
           fi
       - name: Publish the draft
         run: gh release edit "$TAG" --draft=false
+      # Every asset is now permanently attached to the published release (and mirror reads from the release, not Actions
+      # artifacts), so drop the ~1.84 GB of intermediate desktop-* and web build artifacts at once.
+      - name: Delete intermediate release artifacts
+        continue-on-error: true
+        run: |
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select((.name | startswith("desktop-")) or .name == "web") | .id')
       - name: Workflow summary
         if: always()
         run: |
