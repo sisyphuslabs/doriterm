@@ -125,13 +125,13 @@ async function splitWithUnfocusedPane(page: Page): Promise<{ readonly focused: L
  * made it the active viewer, so the page's reattach has been answered.
  */
 async function blipWithResize(page: Page, link: HcSocket, focused: Locator, unfocused: Locator): Promise<void> {
-  const before = await gridSize(unfocused);
+  const beforeFocused = await gridSize(focused);
   const opened = link.opened();
   await link.drop(true);
   const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting" });
   await expect(reconnecting).toBeVisible({ timeout: 20_000 });
   await page.setViewportSize({ width: 900, height: 600 });
-  await expect.poll(() => gridSize(unfocused)).not.toBe(before);
+  await expect.poll(() => gridSize(focused)).not.toBe(beforeFocused);
   const reattaches = (): number => link.sent().join("").split('"resumed":true').length - 1;
   const sentBefore = reattaches();
   const release = link.hold("terminal.attach");
@@ -184,10 +184,12 @@ test("an unfocused split pane another device is using keeps that device's pty si
     const theirs = await gridSize(there);
 
     await blipWithResize(page, link, focused, unfocused);
-    expect(await gridSize(unfocused)).not.toBe(theirs);
+    // The other device keeps the pty (#2390), and this background pane draws at that pty grid so footers never wrap (#3594).
     expect(coreSize(address)).toBe(theirs);
-    // Focusing the pane here (no key pressed) makes this page its active viewer, and its size applies.
+    expect(await gridSize(unfocused)).toBe(theirs);
+    // Focusing the pane here (no key pressed) makes this page its active viewer, and its own 960x600 grid applies.
     await unfocused.getByRole("textbox").focus();
+    await expect.poll(() => coreSize(address), { timeout: 10_000 }).not.toBe(theirs);
     await expect.poll(() => sizesAgree(address, unfocused), { timeout: 10_000 }).toBe("agree");
   } finally {
     await other.context().close();
