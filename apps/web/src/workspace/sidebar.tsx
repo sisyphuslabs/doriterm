@@ -1,10 +1,9 @@
 import type { Terminal } from "@doriface/protocol";
-import { IconButton, SidebarFooter, SidebarFooterItem, cn } from "@doriface/ui";
+import { DURATION, IconButton, MOTION, reducedMotion, SidebarFooter, SidebarFooterItem, cn } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { reachableMachines } from "../devices/devices-model.ts";
 import { MonitorSmartphone, PanelLeftOpen, Plus, Search, Settings } from "lucide-react";
-import { MOTION } from "@doriface/ui";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useAppearance } from "../appearance/appearance.ts";
 import { RegionBoundary } from "../crash/region-boundary.tsx";
 import { useActionKeys } from "../keys/use-action-keys.ts";
@@ -17,13 +16,24 @@ import { SidebarEdge } from "./sidebar-edge.tsx";
 import { SidebarFilterField, useSidebarFilter } from "./sidebar-filter-field.tsx";
 import { RAIL_STEP } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
-import { useLeaveMotion } from "./leave-motion.ts";
+import { type LeaveMotion, useLeaveMotion } from "./leave-motion.ts";
+import { setSidebarMoving } from "./sidebar-moving.ts";
+import { SIDEBAR_BRAND_HIDE_KEYFRAMES } from "./use-sidebar-slide.ts";
 import { currentWidthTier, useWidthTier } from "../layout/width-tier.ts";
 
-/** Hidden by its toggle on a wide screen (no sidebar left, not a tier change): it slides out, iPadOS-style (#3032). */
+/** Hidden by its toggle on a wide screen (no sidebar left, not a tier change): slides out beneath the titlebar shield (#3586). */
 const hiddenByToggle = (): boolean =>
   currentWidthTier() === "wide" && document.querySelector('aside[aria-label="Workspace"]') === null;
-const SLIDE_OUT = { keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }], timing: () => MOTION.push };
+const SLIDE_OUT: LeaveMotion = {
+  keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }],
+  timing: () => MOTION.layout,
+  zIndex: 5,
+  onPlay: (ghost, timing) => {
+    ghost
+      .querySelector<HTMLElement>("[data-sidebar-brand]")
+      ?.animate(SIDEBAR_BRAND_HIDE_KEYFRAMES, { duration: timing.duration, easing: "linear", fill: "forwards" });
+  },
+};
 
 export interface SidebarProps {
   readonly terminals: readonly Terminal[];
@@ -69,6 +79,25 @@ export function Sidebar({
   const tierChanging = drawnTier !== tier;
   const aside = useRef<HTMLElement | null>(null);
   useLeaveMotion(aside, SLIDE_OUT, () => !drawer && hiddenByToggle());
+  // Hold terminal grids across rail <-> full width transitions so wterm refits once at rest, never on every frame (#3586).
+  const railMoveSource = useRef({});
+  const railTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const prevRail = useRef(rail);
+  const endRailMove = useCallback((): void => {
+    clearTimeout(railTimer.current);
+    railTimer.current = undefined;
+    setSidebarMoving(railMoveSource.current, false);
+  }, []);
+  useEffect(() => endRailMove, [endRailMove]);
+  useLayoutEffect(() => {
+    const changed = prevRail.current !== rail;
+    prevRail.current = rail;
+    if (!changed || drawer || dragging || tierChanging || reducedMotion()) return;
+    if (!document.documentElement.hasAttribute("data-ready")) return;
+    setSidebarMoving(railMoveSource.current, true);
+    clearTimeout(railTimer.current);
+    railTimer.current = setTimeout(endRailMove, DURATION.standard + 100);
+  }, [rail, drawer, dragging, tierChanging, endRailMove]);
   const [railPx, setRailPx] = useState(RAIL_PX);
   useLayoutEffect(() => {
     if (rail && aside.current !== null) setRailPx(Math.round(aside.current.getBoundingClientRect().width));
@@ -82,13 +111,25 @@ export function Sidebar({
       aria-label="Workspace"
       data-rail={rail || undefined}
       style={style}
+      onTransitionEnd={(event) => {
+        if (event.target === aside.current && event.propertyName === "width") endRailMove();
+      }}
+      onTransitionCancel={(event) => {
+        if (event.target === aside.current && event.propertyName === "width") endRailMove();
+      }}
       className={cn(
         "motion-arrive relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar [--arrive-from:none]",
         drawer
           ? "h-full w-(--sidebar-drawer-width)"
           : rail
             ? cn("w-(--sidebar-rail-width)", RAIL_STEP)
-            : "w-(--sidebar-width)",
+            : cn(
+                "w-(--sidebar-width)",
+                // Keep enough width past the macOS traffic-light + toggle safe zone so the wordmark never clips (#3586).
+                showWordmark
+                  ? "min-w-[calc(var(--titlebar-leading)+8rem)]"
+                  : "min-w-[calc(var(--titlebar-leading)+4rem)]",
+              ),
         // One transition list: the arrival's opacity and transform (motion-arrive) and, unless a drag or a tier change is
         // under way, the width.
         dragging || tierChanging
@@ -100,18 +141,20 @@ export function Sidebar({
       <div
         data-titlebar
         className={cn(
-          "flex h-11 shrink-0 items-center gap-1",
+          "flex h-(--tabbar-height) shrink-0 items-center gap-1",
           // The shell's sidebar toggle sits at the start of this row (#415); the app icon and title follow it.
           rail ? "justify-center" : "pr-2 pl-(--titlebar-leading)",
         )}
       >
         {rail ? null : (
-          <>
+          <div data-sidebar-brand className="flex min-w-0 flex-1 items-center gap-1">
             {/* herdr-app's titlebar: a 16 px app icon, then the name 11 px after it, 14 px semibold. */}
             <div className="flex min-w-0 flex-1 items-center gap-2.75">
               <img src="/icon.svg" alt="" className="size-4 shrink-0" />
               {showWordmark ? (
-                <span className="truncate text-base font-semibold text-sidebar-foreground">Doriterm</span>
+                <span className="shrink-0 whitespace-nowrap text-base font-semibold text-sidebar-foreground">
+                  Doriterm
+                </span>
               ) : null}
             </div>
             <IconButton
@@ -120,7 +163,7 @@ export function Sidebar({
               icon={<Search />}
               onClick={onPalette}
             />
-          </>
+          </div>
         )}
       </div>
       {rail ? null : <SidebarFilterField />}

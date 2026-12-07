@@ -194,7 +194,7 @@
   --pdf-match: rgb(255 212 0 / 0.35);
   --pdf-match-current: rgb(255 170 0 / 0.55);
   --pdf-match-edge: #b07a00;
-  --tabbar-height: 2.625rem;
+  --tabbar-height: 2.75rem;
   --statusbar-height: 1.75rem;
   /* --- Settings (#2914): one set, a fine value here and a coarse one below, so no surface draws its own sizes. Fine
      follows the Herdr desktop app's Settings (flat rows under small uppercase captions, a 190 px navigation); coarse

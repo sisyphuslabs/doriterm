@@ -134,6 +134,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const railed = medium || rail;
   const shown = medium || sidebar;
   const [drawer, setDrawer] = useState(false);
+  const shell = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!medium) setDrawer(false);
@@ -394,12 +395,13 @@ export function DesktopShell(props: DesktopShellProps) {
     );
   const divider = <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />;
 
-  useSidebarSlide(shown, !medium, content);
+  useSidebarSlide(shown, !medium, content, shell);
 
   return (
     // --titlebar-leading: where a titlebar row's own content starts, past the window buttons, the sidebar toggle and
     // herdr-app's 12 px gap.
     <div
+      ref={shell}
       data-keyboard-mode={coarse ? (extKeyboard.detected ? "external" : "touch") : "desktop"}
       className={cn(
         "relative flex h-dvh overflow-hidden bg-background pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) [--titlebar-leading:calc(var(--titlebar-inset-start,0.5rem)+var(--control-sm)+0.75rem)]",
@@ -448,12 +450,20 @@ export function DesktopShell(props: DesktopShellProps) {
           the window drag where the tab strip's own box used to reach (#643). It comes before the toggle so the toggle's
           no-drag box is listed after it, and the strip below starts past both of them. Its width is the strip's margin,
           so the two tile: the strip's own padding-left is what the row's px-2.5 gives it, and its content therefore
-          starts where it did before (--titlebar-leading, or 0.625rem past the rail). */}
-          {shown && !railed ? null : (
+          starts where it did before (--titlebar-leading, or 0.625rem past the rail). While a wide sidebar slides open,
+          a non-interactive shield of the same leading width keeps sliding sidebar brand text out of the traffic-lights
+          and toggle safe zone (#3586). */}
+          {shown && !railed ? (
+            <div
+              aria-hidden
+              data-titlebar-shield
+              className="pointer-events-none absolute top-(--safe-top) left-(--safe-left) z-15 hidden h-(--tabbar-height) w-[max(0rem,calc(var(--titlebar-leading)-0.625rem))] bg-sidebar [[data-sidebar-sliding]_&]:block"
+            />
+          ) : (
             <div
               data-titlebar
               className={cn(
-                "absolute top-(--safe-top) h-(--tabbar-height) border-b border-border bg-chrome",
+                "absolute top-(--safe-top) z-15 h-(--tabbar-height) border-b border-border bg-chrome",
                 railed
                   ? "left-[calc(var(--safe-left)+var(--sidebar-rail-width))] w-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))] pl-[max(0rem,calc(var(--titlebar-inset-start,0.5rem)-var(--sidebar-rail-width)))]"
                   : "left-(--safe-left) w-[max(0rem,calc(var(--titlebar-leading)-0.625rem))] pl-[var(--titlebar-inset-start,0.5rem)]",
@@ -465,13 +475,17 @@ export function DesktopShell(props: DesktopShellProps) {
           <div
             data-titlebar
             className={cn(
-              "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-11 items-center",
-              panels.showSidebarDrawer || panels.showInspectorDrawer ? "z-40" : "z-10",
+              "absolute top-(--safe-top) left-[calc(var(--safe-left)+var(--titlebar-inset-start,0.5rem))] flex h-(--tabbar-height) items-center",
+              panels.showSidebarDrawer || panels.showInspectorDrawer ? "z-40" : "z-20",
             )}
           >
             {sidebarToggle}
           </div>
-          <div ref={content} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div ref={content} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-0 hidden h-(--tabbar-height) border-b border-border bg-chrome [[data-sidebar-sliding]_&]:block"
+            />
             <WorkspaceTabBar
               layout={layout}
               tabs={tabList}
@@ -516,15 +530,16 @@ export function DesktopShell(props: DesktopShellProps) {
                 ...(moveRightKeys === undefined ? {} : { right: moveRightKeys }),
               }}
               moved={layout.lastMove === null ? null : { id: layout.lastMove.key, count: layout.lastMove.count }}
-              {...(shown && !railed
-                ? {}
-                : {
-                    // The strip starts past the toggle rather than under it: Electron lists the strip's drag box after the
+              className={cn(
+                "relative z-1",
+                shown && !railed
+                  ? undefined
+                  : // The strip starts past the toggle rather than under it: Electron lists the strip's drag box after the
                     // toggle's no-drag one and the later box wins, so a click on the toggle would drag the window (#643).
-                    className: shown
-                      ? "ml-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))]"
-                      : "ml-[max(0rem,calc(var(--titlebar-leading)-0.625rem))]",
-                  })}
+                    shown
+                    ? "ml-[max(0rem,calc(var(--titlebar-leading)-var(--sidebar-rail-width)-0.625rem))]"
+                    : "ml-[max(0rem,calc(var(--titlebar-leading)-0.625rem))]",
+              )}
               trailing={
                 <>
                   {needsYou}

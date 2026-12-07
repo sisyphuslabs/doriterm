@@ -125,6 +125,8 @@ export function useGridHold(
         const { style } = element;
         const from = PINNED.map((property) => style[property]);
         const overflow = clip.style.overflow;
+        const backgroundColor = clip.style.backgroundColor;
+        const painted = getComputedStyle(element).backgroundColor;
         Object.assign(style, {
           minWidth: `${width}px`,
           maxWidth: `${width}px`,
@@ -132,9 +134,13 @@ export function useGridHold(
           maxHeight: `${height}px`,
         });
         clip.style.overflow = "hidden";
+        if (painted !== "" && painted !== "rgba(0, 0, 0, 0)" && painted !== "transparent") {
+          clip.style.backgroundColor = painted;
+        }
         restore = () => {
           for (const [index, property] of PINNED.entries()) style[property] = from[index] ?? "";
           clip.style.overflow = overflow;
+          clip.style.backgroundColor = backgroundColor;
         };
       },
       unpin: () => {

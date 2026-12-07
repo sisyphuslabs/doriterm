@@ -11,8 +11,12 @@ export interface LeaveMotion {
   readonly timing: MotionTiming | (() => MotionTiming);
   /** Laid under the page instead of over it: the screen a push covers stays beneath the arriving screen. */
   readonly under?: boolean;
+  /** Explicit stacking layer for the leaving picture; defaults to 0 when `under`, else 40. */
+  readonly zIndex?: number;
   /** A shade over the picture whose opacity plays from the first to the second value (shadeOver). */
   readonly shade?: readonly [from: number, to: number];
+  /** Optional hook run once the picture is mounted, e.g. to fade header chrome before it reaches the traffic lights. */
+  readonly onPlay?: (ghost: HTMLElement, timing: MotionTiming) => void;
 }
 
 /** Attributes that name a live thing (a terminal, a landmark, an element to find): a picture of the screen keeps none. */
@@ -74,8 +78,8 @@ export function pictureOf(region: HTMLElement, box: DOMRect = region.getBounding
  * shows it at the top, and the page is laid out once, with the picture and the screen that replaced it, instead of once
  * here for the picture (a scroll needs a layout) and again for the screen the same task goes on to change.
  */
-export function layDown({ ghost, scrolled }: Picture, under: boolean): HTMLElement {
-  ghost.style.zIndex = under ? "0" : "40";
+export function layDown({ ghost, scrolled }: Picture, under: boolean, zIndex?: number): HTMLElement {
+  ghost.style.zIndex = String(zIndex ?? (under ? 0 : 40));
   if (under) document.body.prepend(ghost);
   else document.body.append(ghost);
   if (scrolled.length > 0) {
@@ -132,10 +136,15 @@ function laidOutBox(element: HTMLElement): DOMRect {
  * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
-export function play(picture: Picture, { keyframes, timing: given, under = false, shade }: LeaveMotion, at = 0): void {
+export function play(
+  picture: Picture,
+  { keyframes, timing: given, under = false, zIndex, shade, onPlay }: LeaveMotion,
+  at = 0,
+): void {
   const timing = typeof given === "function" ? given() : given;
-  const ghost = layDown(picture, under);
+  const ghost = layDown(picture, under, zIndex);
   if (shade !== undefined) shadeOver(ghost, shade, timing);
+  onPlay?.(ghost, timing);
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });
   motion.currentTime = at;
   // A page whose frames are not drawn (a background tab, a starved renderer) may hold the motion's end back; the picture

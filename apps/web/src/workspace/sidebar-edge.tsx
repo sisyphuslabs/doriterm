@@ -1,6 +1,7 @@
 import { cn } from "@doriface/ui";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { DEFAULT_SIDEBAR_WIDTH, dragTo, MAX_SIDEBAR_WIDTH, RAIL_BELOW, type Layout } from "./layout.ts";
+import { setSidebarMoving } from "./sidebar-moving.ts";
 
 const STEP = 16;
 
@@ -20,13 +21,16 @@ export interface SidebarEdgeProps {
  */
 export function SidebarEdge({ width, rail, railWidth, onChange, onDragging }: SidebarEdgeProps) {
   const start = useRef<number | null>(null);
+  const dragSource = useRef({});
   const [active, setActive] = useState(false);
+  useEffect(() => () => setSidebarMoving(dragSource.current, false), []);
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     start.current = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
     setActive(true);
+    setSidebarMoving(dragSource.current, true);
     onDragging(true);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -37,6 +41,7 @@ export function SidebarEdge({ width, rail, railWidth, onChange, onDragging }: Si
     if (start.current === null) return;
     start.current = null;
     setActive(false);
+    setSidebarMoving(dragSource.current, false);
     onDragging(false);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
