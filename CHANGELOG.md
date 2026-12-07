@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+## v0.1.41 - 2026-12-07
+
+### Terminal
+
+- Scrolling inside a program no longer switches the terminal away from its GPU-rendered frame. (#3415)
+- Opening the pane of an agent that is waiting on a permission prompt shows its card at once, instead of a short flash
+  of the Enter/Esc keys strip, and its announcement, while the pane is still loading the screen. (#3583)
+
+### Workspace
+
+- Retry on "The machine order was not saved" now moves the machine once another device has fixed the order, even if
+  this page has not yet heard about the fix. (#3583)
+- Toggling, collapsing to the icon rail, or resizing the sidebar now holds the terminal grid until the motion settles,
+  eliminating mid-slide vertical row and scrollback jumps, aligns the tab strip to the 44 px macOS titlebar, and keeps
+  the Doriterm wordmark, sidebar toggle, and traffic-lights safe zone cleanly separated without clipping or overlap.
+  (#3586)
+
+### Reliability
+
+- While a machine's host stays offline, its devices wait longer between tries, up to a minute, instead of trying again
+  every few seconds; coming back to the window, the network returning, or selecting the machine still tries at once.
+  (#3585)
+
 ## v0.1.40 - 2026-12-06
 
 ### Terminal
