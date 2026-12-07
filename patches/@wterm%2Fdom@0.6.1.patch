@@ -2295,14 +2295,17 @@ index 581372e9dc3fe2213fac13e8de8d4dd975fad059..af9918cde9988051a22fa25cb052b639
 +            plain.style.visibility = "hidden";
 +            plain.style.position = "absolute";
 +            plain.textContent = "W";
-+            this._container.appendChild(plain);
++            this.element.appendChild(plain);
          }
 -    }
 -    _measureCharSize() {
          const row = document.createElement("div");
          row.className = "term-row";
          row.style.visibility = "hidden";
-@@ -1504,7 +1713,13 @@ export class WTerm {
+@@ -1503,8 +1712,15 @@ export class WTerm {
+-        this._container.appendChild(row);
++        // Measure on this.element rather than .term-grid so fit-to-width scaling never distorts cell metrics (#3406).
++        this.element.appendChild(row);
          const charWidth = probe.getBoundingClientRect().width;
          const blockWidth = block.getBoundingClientRect().width;
          const rowHeight = row.getBoundingClientRect().height;

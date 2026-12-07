@@ -198,3 +198,45 @@ test("a headless size event while disconnected (stream === null) never locks an 
   expect(view.autoResize).toBe(true);
   expect({ cols: view.cols, rows: view.rows }).toEqual({ cols: 72, rows: 40 });
 });
+
+test("a watching touch view keeps following the PC PTY on bare focus and notifies following listeners before fit() on inputStarts (#3406)", () => {
+  const host = core();
+  const pc = host.viewer("pc");
+  new HostSize(false).resize(pc, 120, 40);
+
+  const phone = new HostSize(true);
+  let stream: SizedStream | null = null;
+  const box = { cols: 33, rows: 30 };
+  const events: string[] = [];
+  phone.onFollowingPty((following) => events.push(`following:${following}`));
+  const view = wiredGrid(box, (cols, rows) => {
+    events.push(`resize:${cols}x${rows}`);
+    phone.resize(stream, cols, rows);
+  });
+
+  const asked = phone.asks(view);
+  const answer = host.attach("phone", asked, true);
+  stream = answer.stream;
+  phone.attached(stream, view, { asked, size: answer.size, reattach: null });
+
+  expect(phone.followingPty).toBe(true);
+  expect({ cols: view.cols, rows: view.rows }).toEqual({ cols: 120, rows: 40 });
+  expect(framesOf(host, "phone")).toEqual([]);
+
+  // Rotating / resizing while watching + bare focus must NOT exit followingPty or steal the PC's PTY (D1).
+  Object.assign(box, { cols: 65, rows: 29 });
+  phone.focus(stream, true);
+  expect(phone.followingPty).toBe(true);
+  expect(view.autoResize).toBe(false);
+  expect({ cols: view.cols, rows: view.rows }).toEqual({ cols: 120, rows: 40 });
+  expect(host.pty()).toEqual({ cols: 120, rows: 40 });
+  expect(framesOf(host, "phone")).toEqual([]);
+
+  // Starting input clears followingPty BEFORE fitOwnBox() runs so scale is cleared ahead of measurement.
+  events.length = 0;
+  phone.inputStarts(stream, view);
+  expect(phone.followingPty).toBe(false);
+  expect(events[0]).toBe("following:false");
+  expect(events[1]).toBe("resize:65x29");
+  expect(host.pty()).toEqual({ cols: 65, rows: 29 });
+});
