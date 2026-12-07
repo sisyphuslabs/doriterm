@@ -9,7 +9,7 @@ import { RegionBoundary } from "../crash/region-boundary.tsx";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { usePendingUpdate } from "../update/update-store.ts";
 import { SidebarLists } from "./agent-lists.tsx";
-import { DEFAULT_SIDEBAR_WIDTH } from "./layout.ts";
+import { DEFAULT_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, SIDEBAR_BRAND_RESERVE, SIDEBAR_ICON_RESERVE } from "./layout.ts";
 import { useSidebarSize } from "./layout-store.ts";
 import { RovingLists } from "./roving-lists.tsx";
 import { SidebarEdge } from "./sidebar-edge.tsx";
@@ -104,8 +104,15 @@ export function Sidebar({
     if (rail && aside.current !== null) setRailPx(Math.round(aside.current.getBoundingClientRect().width));
   }, [rail]);
   // A width the person dragged to wins over --sidebar-width; the default leaves the token in charge.
+  // Keep enough width past the macOS traffic-light + toggle safe zone so the wordmark never clips (#3586).
+  const brandReserve = showWordmark ? SIDEBAR_BRAND_RESERVE : SIDEBAR_ICON_RESERVE;
   const style: CSSProperties | undefined =
-    drawer || rail || sidebarWidth === DEFAULT_SIDEBAR_WIDTH ? undefined : { width: `${sidebarWidth}px` };
+    drawer || rail
+      ? undefined
+      : {
+          minWidth: `max(${MIN_SIDEBAR_WIDTH}px, calc(var(--titlebar-leading) + ${brandReserve}px))`,
+          ...(sidebarWidth === DEFAULT_SIDEBAR_WIDTH ? {} : { width: `${sidebarWidth}px` }),
+        };
   return (
     <aside
       ref={aside}
@@ -124,13 +131,7 @@ export function Sidebar({
           ? "h-full w-(--sidebar-drawer-width)"
           : rail
             ? cn("w-(--sidebar-rail-width)", RAIL_STEP)
-            : cn(
-                "w-(--sidebar-width)",
-                // Keep enough width past the macOS traffic-light + toggle safe zone so the wordmark never clips (#3586).
-                showWordmark
-                  ? "min-w-[calc(var(--titlebar-leading)+8rem)]"
-                  : "min-w-[calc(var(--titlebar-leading)+4rem)]",
-              ),
+            : "w-(--sidebar-width)",
         // One transition list: the arrival's opacity and transform (motion-arrive) and, unless a drag or a tier change is
         // under way, the width.
         dragging || tierChanging
@@ -208,7 +209,14 @@ export function Sidebar({
         />
       </SidebarFooter>
       {drawer || railProp !== undefined ? null : (
-        <SidebarEdge width={sidebarWidth} rail={rail} railWidth={railPx} onChange={setSize} onDragging={setDragging} />
+        <SidebarEdge
+          width={sidebarWidth}
+          rail={rail}
+          railWidth={railPx}
+          showWordmark={showWordmark}
+          onChange={setSize}
+          onDragging={setDragging}
+        />
       )}
     </aside>
   );

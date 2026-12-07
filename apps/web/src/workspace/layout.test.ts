@@ -34,6 +34,8 @@ describe("dragTo", () => {
     expect(minSidebarWidth(46, true)).toBe(200);
     expect(minSidebarWidth(116, true)).toBe(244);
     expect(minSidebarWidth(116, false)).toBe(200);
+    expect(dragTo(210, minSidebarWidth(116, true))).toEqual({ rail: false, sidebarWidth: 244 });
+    expect(dragTo(120, minSidebarWidth(116, true))).toEqual({ rail: true });
   });
 });
 

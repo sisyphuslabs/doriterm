@@ -100,6 +100,8 @@ export function useSidebarSlide(
       stopAll(element, shellEl);
       return;
     }
+    const aside = shown ? document.querySelector<HTMLElement>(SIDEBAR) : null;
+    if (aside !== null) width.current = aside.getBoundingClientRect().width;
     const travel = width.current;
     if (travel <= 0) {
       stopAll(element, shellEl);
@@ -142,7 +144,6 @@ export function useSidebarSlide(
     const anims: Animation[] = [];
     if (shown) {
       element.style.marginRight = `-${travel}px`;
-      const aside = document.querySelector<HTMLElement>(SIDEBAR);
       if (aside !== null) {
         for (const fade of aside.getAnimations()) if (fade instanceof CSSTransition) fade.finish();
         const asideMoves = motionsOf(aside);
