@@ -1,6 +1,7 @@
 import type { TerminalStream } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect } from "react";
+import { SIDEBAR_MOVE } from "../workspace/sidebar-moving.ts";
 import type { HostSize } from "./host-size.ts";
 
 /** What a hold does to one terminal, apart from when it does it. */
@@ -151,7 +152,8 @@ export function useGridHold(
       release: () => host.release(stream.current, "move"),
       frame: (run) => void requestAnimationFrame(run),
     });
-    const stops = signals.map((signal) => {
+    const allSignals = signals.includes(SIDEBAR_MOVE) ? signals : [...signals, SIDEBAR_MOVE];
+    const stops = allSignals.map((signal) => {
       if (signal.active()) hold.start(signal);
       return signal.subscribe(() => (signal.active() ? hold.start(signal) : hold.end(signal)));
     });

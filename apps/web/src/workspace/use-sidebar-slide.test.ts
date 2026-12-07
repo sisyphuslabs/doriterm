@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { SIDEBAR_BRAND_HIDE_KEYFRAMES, SIDEBAR_BRAND_SHOW_KEYFRAMES, tabBarSlideOffset } from "./use-sidebar-slide.ts";
+import {
+  retargetedSlide,
+  SIDEBAR_BRAND_HIDE_KEYFRAMES,
+  SIDEBAR_BRAND_SHOW_KEYFRAMES,
+  tabBarSlideOffset,
+} from "./use-sidebar-slide.ts";
 
 interface SlideCase {
   readonly name: string;
@@ -82,6 +87,34 @@ describe("tabBarSlideOffset (#3586)", () => {
       if (p === 0) expect(visualLeft).toBe(scenario.beforeLeft);
       if (p === 1) expect(visualLeft).toBe(scenario.afterLeft);
     }
+  });
+});
+
+describe("retargetedSlide mid-reverse math (#3586)", () => {
+  test("mid-reverse Hide -> Show resumes from the exact drawn position without teleporting", () => {
+    // Hide was at laid (0, 106) with transforms (+130, -51) -> drawn at (130, 185); Show lays out at (268, 268).
+    const { contentStartX, tabStartX } = retargetedSlide(
+      { contentLeft: 0, tabLeft: 106 },
+      { contentLeft: 268, tabLeft: 268 },
+      { contentX: 130, tabX: -51 },
+    );
+    expect(contentStartX).toBe(-138);
+    expect(tabStartX).toBe(55);
+    expect(268 + contentStartX).toBe(130);
+    expect(268 + contentStartX + tabStartX).toBe(185);
+  });
+
+  test("mid-reverse Show -> Hide resumes from the exact drawn position without teleporting", () => {
+    // Show was at laid (268, 268) with transforms (-138, +55) -> drawn at (130, 185); Hide lays out at (0, 106).
+    const { contentStartX, tabStartX } = retargetedSlide(
+      { contentLeft: 268, tabLeft: 268 },
+      { contentLeft: 0, tabLeft: 106 },
+      { contentX: -138, tabX: 55 },
+    );
+    expect(contentStartX).toBe(130);
+    expect(tabStartX).toBe(-51);
+    expect(0 + contentStartX).toBe(130);
+    expect(106 + contentStartX + tabStartX).toBe(185);
   });
 });
 

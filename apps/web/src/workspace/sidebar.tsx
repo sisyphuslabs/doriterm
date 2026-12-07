@@ -28,6 +28,7 @@ const SLIDE_OUT: LeaveMotion = {
   keyframes: [{ transform: "none" }, { transform: "translateX(-100%)" }],
   timing: () => MOTION.layout,
   zIndex: 5,
+  tag: "sidebar",
   onPlay: (ghost, timing) => {
     ghost
       .querySelector<HTMLElement>("[data-sidebar-brand]")

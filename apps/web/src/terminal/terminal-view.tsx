@@ -7,7 +7,6 @@ import { useHeldGrid } from "./use-held-grid.ts";
 import { useGridHold } from "./grid-hold.ts";
 import { DIVIDER_DRAG } from "../layout/pane-resizing.ts";
 import { WINDOW_RESIZE } from "../layout/window-resize.ts";
-import { SIDEBAR_MOVE } from "../workspace/sidebar-moving.ts";
 import { handBack } from "./hand-back.ts";
 import { useScreenAwake } from "../device/keep-awake.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
@@ -60,7 +59,7 @@ import { useCursor } from "./use-cursor.ts";
 import { useTerminalSizing } from "./use-terminal-sizing.ts";
 
 /** What moves a terminal's box while its grid and host size wait (grid-hold.ts). */
-const MOVES = [DIVIDER_DRAG, WINDOW_RESIZE, SIDEBAR_MOVE] as const;
+const MOVES = [DIVIDER_DRAG, WINDOW_RESIZE] as const;
 
 /** One libghostty terminal attached to one hc channel; output credit returns once it is written. */
 export function TerminalView(props: TerminalViewProps) {

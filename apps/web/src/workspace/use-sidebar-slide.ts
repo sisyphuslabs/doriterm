@@ -1,5 +1,7 @@
 import { MOTION, reducedMotion } from "@doriface/ui";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { cancelLeave } from "./leave-motion.ts";
+import { motionsOf } from "./motion-target.ts";
 import { setSidebarMoving } from "./sidebar-moving.ts";
 
 const SIDEBAR = 'aside[aria-label="Workspace"]';
@@ -30,11 +32,31 @@ export function tabBarSlideOffset(beforeLeft: number, afterLeft: number, content
   return beforeLeft - (afterLeft + contentStartX);
 }
 
+/** Computes exact start offsets when starting from rest or reversing mid-slide without teleporting (#3586). */
+export function retargetedSlide(
+  prev: { readonly contentLeft: number; readonly tabLeft: number },
+  next: { readonly contentLeft: number; readonly tabLeft: number },
+  drawnDelta: { readonly contentX: number; readonly tabX: number },
+): { readonly contentStartX: number; readonly tabStartX: number } {
+  const drawnContentLeft = prev.contentLeft + drawnDelta.contentX;
+  const drawnTabLeft = prev.tabLeft + drawnDelta.contentX + drawnDelta.tabX;
+  const contentStartX = drawnContentLeft - next.contentLeft;
+  const tabStartX = tabBarSlideOffset(drawnTabLeft, next.tabLeft, contentStartX);
+  return { contentStartX, tabStartX };
+}
+
+const translateXOf = (element: HTMLElement | null): number => {
+  if (element === null) return 0;
+  const transform = getComputedStyle(element).transform;
+  if (transform === "" || transform === "none") return 0;
+  return new DOMMatrixReadOnly(transform).m41;
+};
+
 /**
  * Showing or hiding the sidebar on a wide screen slides it and the content beside it on desktop layout timing
- * (`MOTION.layout`), holding every terminal grid via `SIDEBAR_MOVE` so there is zero mid-slide vertical reflow or
- * scrollback thrash and each terminal refits once when settled (#3586). Under reduced motion both change at once.
- * The sidebar's first appearance (the workspace's first paint) and a tier change play nothing.
+ * (`MOTION.layout`), holding every terminal grid via `SIDEBAR_MOVE` -> `GridHold` so there is zero mid-slide vertical
+ * reflow or scrollback thrash and each terminal refits once when settled (#3586). Uses `motionsOf` (`motion-target.ts`)
+ * for generation-guarded retargeting on rapid toggle / mid-reverse with zero orphan `marginRight` or leaving ghosts.
  */
 export function useSidebarSlide(
   shown: boolean,
@@ -43,90 +65,134 @@ export function useSidebarSlide(
   shell: RefObject<HTMLElement | null>,
 ): void {
   const width = useRef(0);
-  const tabLeft = useRef<number | null>(null);
+  const laid = useRef<{ contentLeft: number; tabLeft: number } | null>(null);
   const last = useRef({ shown, wide });
-  const generation = useRef(0);
-  const activeAnims = useRef<Animation[]>([]);
+  const sliding = useRef(false);
+  const trackedBar = useRef<HTMLElement | null>(null);
 
-  const cancelActive = (element: HTMLElement | null, shellEl: HTMLElement | null): void => {
-    generation.current += 1;
-    for (const anim of activeAnims.current) anim.cancel();
-    activeAnims.current = [];
-    if (element !== null) element.style.marginRight = "";
+  const stopAll = (element: HTMLElement | null, shellEl: HTMLElement | null): void => {
+    if (element !== null) {
+      motionsOf(element).stop();
+      element.style.marginRight = "";
+    }
+    if (trackedBar.current !== null) motionsOf(trackedBar.current).stop();
+    cancelLeave("sidebar");
+    sliding.current = false;
     if (shellEl !== null) delete shellEl.dataset["sidebarSliding"];
     setSidebarMoving(SLIDE_SOURCE, false);
   };
 
-  useEffect(() => () => cancelActive(content.current, shell.current), [content, shell]);
-
-  useLayoutEffect(() => {
-    if (activeAnims.current.length > 0) return;
-    const aside = document.querySelector<HTMLElement>(SIDEBAR);
-    if (aside !== null) width.current = aside.getBoundingClientRect().width;
-    const bar = content.current?.querySelector<HTMLElement>(TABBAR);
-    if (bar != null) tabLeft.current = bar.getBoundingClientRect().left;
-  });
+  useEffect(() => () => stopAll(content.current, shell.current), [content, shell]);
 
   useLayoutEffect(() => {
     const before = last.current;
     last.current = { shown, wide };
+    if (before.shown === shown) return;
     const element = content.current;
     const shellEl = shell.current;
-    if (before.shown === shown) return;
-    const previousTabLeft = tabLeft.current;
-    if (activeAnims.current.length > 0) cancelActive(element, shellEl);
-    if (!wide || !before.wide || element === null || reducedMotion()) return;
-    if (!document.documentElement.hasAttribute("data-ready")) return;
+    if (
+      !wide ||
+      !before.wide ||
+      element === null ||
+      reducedMotion() ||
+      !document.documentElement.hasAttribute("data-ready")
+    ) {
+      stopAll(element, shellEl);
+      return;
+    }
     const travel = width.current;
-    if (travel <= 0) return;
-
-    const gen = ++generation.current;
-    const timing = MOTION.layout;
-    setSidebarMoving(SLIDE_SOURCE, true);
-    if (shellEl !== null) shellEl.dataset["sidebarSliding"] = "true";
-
-    const bar = element.querySelector<HTMLElement>(TABBAR);
-    const barAfterLeft = bar?.getBoundingClientRect().left ?? null;
-    const anims: Animation[] = [];
-    const finish = (): void => {
-      if (gen !== generation.current) return;
-      activeAnims.current = [];
-      element.style.marginRight = "";
-      if (shellEl !== null) delete shellEl.dataset["sidebarSliding"];
-      setSidebarMoving(SLIDE_SOURCE, false);
-    };
-
-    const compensateTabBar = (contentStartX: number): void => {
-      if (bar === null || barAfterLeft === null || previousTabLeft === null) return;
-      const offset = tabBarSlideOffset(previousTabLeft, barAfterLeft, contentStartX);
-      if (Math.abs(offset) >= 0.5) {
-        anims.push(bar.animate([{ transform: `translateX(${offset}px)` }, { transform: "none" }], timing));
-      }
-    };
-
-    if (!shown) {
-      const slide = element.animate([{ transform: `translateX(${travel}px)` }, { transform: "none" }], timing);
-      anims.push(slide);
-      compensateTabBar(travel);
-      activeAnims.current = anims;
-      slide.finished.then(finish, finish);
+    if (travel <= 0) {
+      stopAll(element, shellEl);
       return;
     }
 
-    const aside = document.querySelector<HTMLElement>(SIDEBAR);
-    element.style.marginRight = `-${travel}px`;
-    const from = [{ transform: `translateX(-${travel}px)` }, { transform: "none" }];
-    // It slides, so its arrival fade (base.css .motion-arrive) is skipped.
-    for (const fade of aside?.getAnimations() ?? []) if (fade instanceof CSSTransition) fade.finish();
-    if (aside !== null) anims.push(aside.animate(from, timing));
-    const brand = aside?.querySelector<HTMLElement>(BRAND);
-    if (brand != null) {
-      anims.push(brand.animate(SIDEBAR_BRAND_SHOW_KEYFRAMES, { duration: timing.duration, easing: "linear" }));
+    const bar = element.querySelector<HTMLElement>(TABBAR);
+    trackedBar.current = bar;
+    const contentMoves = motionsOf(element);
+    const barMoves = bar === null ? null : motionsOf(bar);
+    const drawnDelta = sliding.current
+      ? { contentX: translateXOf(element), tabX: translateXOf(bar) }
+      : { contentX: 0, tabX: 0 };
+    const generation = contentMoves.retarget();
+    barMoves?.retarget();
+    contentMoves.rest();
+    barMoves?.rest();
+    element.style.marginRight = "";
+    if (shown) cancelLeave("sidebar");
+
+    const nextContentLeft = element.getBoundingClientRect().left;
+    const nextTabLeft = bar?.getBoundingClientRect().left ?? nextContentLeft;
+    const prev = laid.current ?? { contentLeft: shown ? 0 : travel, tabLeft: nextTabLeft };
+    laid.current = { contentLeft: nextContentLeft, tabLeft: nextTabLeft };
+    const { contentStartX, tabStartX } = retargetedSlide(
+      prev,
+      { contentLeft: nextContentLeft, tabLeft: nextTabLeft },
+      drawnDelta,
+    );
+    if (Math.abs(contentStartX) < 0.5) {
+      stopAll(element, shellEl);
+      return;
     }
-    const slide = element.animate(from, timing);
-    anims.push(slide);
-    compensateTabBar(-travel);
-    activeAnims.current = anims;
-    slide.finished.then(finish, finish);
+
+    sliding.current = true;
+    setSidebarMoving(SLIDE_SOURCE, true);
+    if (shellEl !== null) shellEl.dataset["sidebarSliding"] = "true";
+
+    const timing = MOTION.layout;
+    const anims: Animation[] = [];
+    if (shown) {
+      element.style.marginRight = `-${travel}px`;
+      const aside = document.querySelector<HTMLElement>(SIDEBAR);
+      if (aside !== null) {
+        for (const fade of aside.getAnimations()) if (fade instanceof CSSTransition) fade.finish();
+        const asideMoves = motionsOf(aside);
+        asideMoves.retarget();
+        anims.push(
+          asideMoves.play(
+            aside.animate([{ transform: `translateX(${contentStartX}px)` }, { transform: "none" }], timing),
+          ),
+        );
+        const brand = aside.querySelector<HTMLElement>(BRAND);
+        if (brand !== null) {
+          const brandMoves = motionsOf(brand);
+          brandMoves.retarget();
+          anims.push(
+            brandMoves.play(
+              brand.animate(SIDEBAR_BRAND_SHOW_KEYFRAMES, { duration: timing.duration, easing: "linear" }),
+            ),
+          );
+        }
+      }
+    }
+
+    anims.push(
+      contentMoves.play(
+        element.animate([{ transform: `translateX(${contentStartX}px)` }, { transform: "none" }], timing),
+      ),
+    );
+    if (bar !== null && barMoves !== null && Math.abs(tabStartX) >= 0.5) {
+      anims.push(
+        barMoves.play(bar.animate([{ transform: `translateX(${tabStartX}px)` }, { transform: "none" }], timing)),
+      );
+    }
+
+    contentMoves.whenDone(generation, anims, () => {
+      sliding.current = false;
+      element.style.marginRight = "";
+      if (shellEl !== null) delete shellEl.dataset["sidebarSliding"];
+      setSidebarMoving(SLIDE_SOURCE, false);
+    });
   }, [shown, wide, content, shell]);
+
+  // Runs after the toggle effect so a `shown` flip reads the pre-toggle resting geometry before it updates.
+  useLayoutEffect(() => {
+    if (sliding.current) return;
+    const aside = document.querySelector<HTMLElement>(SIDEBAR);
+    if (aside !== null) width.current = aside.getBoundingClientRect().width;
+    const element = content.current;
+    if (element === null) return;
+    const bar = element.querySelector<HTMLElement>(TABBAR);
+    const contentLeft = element.getBoundingClientRect().left;
+    laid.current = { contentLeft, tabLeft: bar?.getBoundingClientRect().left ?? contentLeft };
+  });
 }

@@ -13,6 +13,8 @@ export interface LeaveMotion {
   readonly under?: boolean;
   /** Explicit stacking layer for the leaving picture; defaults to 0 when `under`, else 40. */
   readonly zIndex?: number;
+  /** Optional group tag so a reversal (e.g. reopening the sidebar mid-close) can cancel in-flight ghosts (#3586). */
+  readonly tag?: string;
   /** A shade over the picture whose opacity plays from the first to the second value (shadeOver). */
   readonly shade?: readonly [from: number, to: number];
   /** Optional hook run once the picture is mounted, e.g. to fade header chrome before it reaches the traffic lights. */
@@ -132,15 +134,25 @@ function laidOutBox(element: HTMLElement): DOMRect {
   return new DOMRect(box.x - m41, box.y - m42, box.width, box.height);
 }
 
+const taggedRemovals = new Map<string, Set<() => void>>();
+
+/** Immediately cancels and removes any in-flight leaving picture registered under `tag` (#3586). */
+export function cancelLeave(tag: string): void {
+  const active = taggedRemovals.get(tag);
+  if (active === undefined) return;
+  for (const remove of active) remove();
+}
+
 /**
  * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
 export function play(
   picture: Picture,
-  { keyframes, timing: given, under = false, zIndex, shade, onPlay }: LeaveMotion,
+  { keyframes, timing: given, under = false, zIndex, tag, shade, onPlay }: LeaveMotion,
   at = 0,
 ): void {
+  if (tag !== undefined) cancelLeave(tag);
   const timing = typeof given === "function" ? given() : given;
   const ghost = layDown(picture, under, zIndex);
   if (shade !== undefined) shadeOver(ghost, shade, timing);
@@ -154,10 +166,23 @@ export function play(
   const remove = (): void => {
     if (removed) return;
     removed = true;
+    if (tag !== undefined) {
+      const group = taggedRemovals.get(tag);
+      group?.delete(remove);
+      if (group !== undefined && group.size === 0) taggedRemovals.delete(tag);
+    }
     clearTimeout(timer);
     motion.cancel();
     ghost.remove();
   };
+  if (tag !== undefined) {
+    let group = taggedRemovals.get(tag);
+    if (group === undefined) {
+      group = new Set();
+      taggedRemovals.set(tag, group);
+    }
+    group.add(remove);
+  }
   const timer = setTimeout(remove, Math.max(0, timing.duration - at + 100));
   motion.finished.then(remove, remove);
 }

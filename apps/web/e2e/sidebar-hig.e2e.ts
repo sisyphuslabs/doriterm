@@ -69,6 +69,20 @@ const startFrameSampler = (page: Page): Promise<void> =>
     });
   });
 
+const termRect = (page: Page) =>
+  page.evaluate(() => {
+    const shell = document.querySelector<HTMLElement>("[data-keyboard-mode]");
+    const content = document.querySelector<HTMLElement>("main")?.parentElement ?? null;
+    const tb = document.querySelector<HTMLElement>('[data-focused="true"] [data-terminal]')?.getBoundingClientRect();
+    return {
+      sliding: shell?.hasAttribute("data-sidebar-sliding") === true,
+      ghosts: document.querySelectorAll("[data-leaving]").length,
+      marginRight: content?.style.marginRight ?? "",
+      y: tb === undefined ? null : Math.round(tb.y * 10) / 10,
+      h: tb === undefined ? null : Math.round(tb.height * 10) / 10,
+    };
+  });
+
 const stopFrameSampler = (page: Page): Promise<readonly FrameSample[]> =>
   page.evaluate(() => {
     const stop = Reflect.get(window, "__stopHigSampler") as (() => FrameSample[]) | undefined;
@@ -83,6 +97,31 @@ async function seedWrappedOutput(page: Page): Promise<void> {
   );
   await page.keyboard.press("Enter");
   await expect(term).toContainText("READY_3586", { timeout: 15_000 });
+}
+
+function expectSteadySlide(
+  frames: readonly FrameSample[],
+  phase: "hide" | "show",
+  vert: readonly [number, number, number, number],
+  held: readonly [number, number],
+): void {
+  expect(frames.length).toBeGreaterThan(0);
+  for (const frame of frames) {
+    expect([frame.termY, frame.termH, frame.mainY, frame.mainH], `0 px vertical delta during ${phase}`).toEqual(vert);
+    if (frame.sliding) {
+      expect([frame.termW, frame.scrollHeight], `grid and scrollback held mid-${phase}`).toEqual(held);
+      if (phase === "show" && frame.visibleBrandLeft !== null) {
+        expect(frame.visibleBrandLeft, "visible Doriterm clears traffic lights and toggle").toBeGreaterThanOrEqual(104);
+      }
+    }
+    if (phase === "hide" && frame.ghostZ !== null) {
+      expect(frame.ghostZ, "ghost stays below toggle").toBeLessThan(frame.toggleZ);
+    }
+    if (frame.tabBarLeft !== null) {
+      expect(frame.tabBarLeft).toBeGreaterThanOrEqual(105);
+      expect(frame.tabBarLeft).toBeLessThanOrEqual(269);
+    }
+  }
 }
 
 test.use({ serviceWorkers: "block", viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 });
@@ -121,65 +160,28 @@ test("toggling the sidebar keeps 0 px vertical terminal delta and holds scrollba
   expect(baseline.tabBarH, "tab bar matches 44 px macOS titlebar height").toBe(TITLEBAR_HEIGHT);
   expect(baseline.asideHeaderH, "sidebar header matches 44 px macOS titlebar height").toBe(TITLEBAR_HEIGHT);
 
+  const vert = [baseline.termY, baseline.termH, baseline.mainY, baseline.mainH] as const;
+
   await startFrameSampler(page);
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await atRest(page);
-  const hideFrames = await stopFrameSampler(page);
-  expect(hideFrames.length).toBeGreaterThan(0);
-
-  for (const frame of hideFrames) {
-    expect([frame.termY, frame.termH, frame.mainY, frame.mainH], "0 px vertical delta during hide").toEqual([
-      baseline.termY,
-      baseline.termH,
-      baseline.mainY,
-      baseline.mainH,
-    ]);
-    if (frame.sliding) {
-      expect([frame.termW, frame.scrollHeight], "grid and scrollback held mid-slide while hiding").toEqual([
-        baseline.termW,
-        baseline.scrollHeight,
-      ]);
-    }
-    if (frame.ghostZ !== null) expect(frame.ghostZ, "ghost stays below toggle").toBeLessThan(frame.toggleZ);
-    if (frame.tabBarLeft !== null) {
-      expect(frame.tabBarLeft).toBeGreaterThanOrEqual(105);
-      expect(frame.tabBarLeft).toBeLessThanOrEqual(269);
-    }
-  }
+  expectSteadySlide(await stopFrameSampler(page), "hide", vert, [baseline.termW, baseline.scrollHeight]);
 
   const closed = await page.evaluate(() => {
     const term = document.querySelector<HTMLElement>('[data-focused="true"] [data-terminal]');
-    return { w: Math.round((term?.getBoundingClientRect().width ?? 0) * 10) / 10, sh: term?.scrollHeight ?? 0 };
+    return {
+      w: Math.round((term?.getBoundingClientRect().width ?? 0) * 10) / 10,
+      sh: term?.scrollHeight ?? 0,
+      atBottom: term === null ? false : term.scrollHeight - term.scrollTop - term.clientHeight <= 5,
+    };
   });
   expect(closed.w, "terminal refits wider once hide settles").toBeGreaterThan(baseline.termW);
+  expect(closed.atBottom, "prompt stays anchored at bottom after hide settle").toBe(true);
 
   await startFrameSampler(page);
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await atRest(page);
-  const showFrames = await stopFrameSampler(page);
-  expect(showFrames.length).toBeGreaterThan(0);
-
-  for (const frame of showFrames) {
-    expect([frame.termY, frame.termH, frame.mainY, frame.mainH], "0 px vertical delta during show").toEqual([
-      baseline.termY,
-      baseline.termH,
-      baseline.mainY,
-      baseline.mainH,
-    ]);
-    if (frame.sliding) {
-      expect([frame.termW, frame.scrollHeight], "grid and scrollback held mid-slide while showing").toEqual([
-        closed.w,
-        closed.sh,
-      ]);
-      if (frame.visibleBrandLeft !== null) {
-        expect(frame.visibleBrandLeft, "visible Doriterm clears traffic lights and toggle").toBeGreaterThanOrEqual(104);
-      }
-    }
-    if (frame.tabBarLeft !== null) {
-      expect(frame.tabBarLeft).toBeGreaterThanOrEqual(105);
-      expect(frame.tabBarLeft).toBeLessThanOrEqual(269);
-    }
-  }
+  expectSteadySlide(await stopFrameSampler(page), "show", vert, [closed.w, closed.sh]);
 });
 
 test("Doriterm wordmark, traffic-lights safe zone, and sidebar toggle stay unclipped and non-overlapping (#3586)", async ({
@@ -241,29 +243,20 @@ test("rapid sidebar toggles settle cleanly with 0 px vertical jump and no stale 
   await expect.poll(() => page.locator(":root").getAttribute("data-ready")).toBe("");
   await atRest(page);
 
-  const before = await page.evaluate(() => {
-    const tb = document.querySelector<HTMLElement>('[data-focused="true"] [data-terminal]')?.getBoundingClientRect();
-    return tb === undefined ? null : { y: Math.round(tb.y * 10) / 10, h: Math.round(tb.height * 10) / 10 };
-  });
-  expect(before).not.toBeNull();
+  const before = await termRect(page);
+  expect(before.y).not.toBeNull();
 
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await page.waitForTimeout(40);
   await page.getByRole("button", { name: "Show sidebar" }).click();
+  expect(await page.locator("[data-leaving]").count(), "mid-reverse Show cancels leaving sidebar ghost").toBe(0);
   await page.waitForTimeout(40);
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await atRest(page);
+  expect(await termRect(page)).toEqual({ sliding: false, ghosts: 0, marginRight: "", y: before.y, h: before.h });
 
-  const after = await page.evaluate(() => {
-    const shell = document.querySelector<HTMLElement>("[data-keyboard-mode]");
-    const content = document.querySelector<HTMLElement>("main")?.parentElement ?? null;
-    const tb = document.querySelector<HTMLElement>('[data-focused="true"] [data-terminal]')?.getBoundingClientRect();
-    return {
-      sliding: shell?.hasAttribute("data-sidebar-sliding") === true,
-      marginRight: content?.style.marginRight ?? "",
-      y: tb === undefined ? null : Math.round(tb.y * 10) / 10,
-      h: tb === undefined ? null : Math.round(tb.height * 10) / 10,
-    };
-  });
-  expect(after).toEqual({ sliding: false, marginRight: "", y: before?.y ?? null, h: before?.h ?? null });
+  // Off / reduced motion toggles instantaneously with 0 px vertical delta and no slide state.
+  await page.evaluate(() => document.documentElement.setAttribute("data-motion", "off"));
+  await page.getByRole("button", { name: "Show sidebar" }).click();
+  expect(await termRect(page)).toEqual({ sliding: false, ghosts: 0, marginRight: "", y: before.y, h: before.h });
 });
