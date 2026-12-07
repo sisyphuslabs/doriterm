@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## v0.1.42 - 2026-12-07
+
+### Terminal
+
+- Desktop split panes that sit unfocused or reattach in the background while another viewer leads the PTY now draw at
+  the PTY's grid instead of wrapping full-width TUI footers into ghosted rows, restore and reclaim their own box on
+  focus or once the other viewer leaves, and keep hold-release resizes synced after reattaches; narrow split panes also
+  reserve right-edge clearance past the scrollbar and card border, drop the redundant inner radius on `.wterm`,
+  invalidate cached cell metrics on explicit `fit()` / `adjust-cell-width` changes, and guard column counts against
+  device-pixel rounding overflow. (#3594)
+
+### Phone
+
+- Swiping back from the left edge of a phone terminal on iOS (Safari, Home Screen app, and iOS app) now steps back one screen to its space instead of popping twice to the list. (#3593)
+
 ## v0.1.41 - 2026-12-07
 
 ### Terminal
