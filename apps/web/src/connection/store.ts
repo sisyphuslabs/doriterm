@@ -14,6 +14,7 @@ import type { DirectReason } from "./direct-attempt.ts";
 import { helloName } from "./hello-name.ts";
 import { isFinal, isHostOffline } from "./host-failure.ts";
 import { MeshConnections, type MemberEntry } from "./mesh-connections.ts";
+import { reconnectDelay } from "./reconnect-delay.ts";
 import { type ResumeWiring, wireResume } from "./resume-wiring.ts";
 import {
   type ConnectionSettings,
@@ -80,20 +81,6 @@ export type ConnectionState =
     };
 
 /**
- * The first second is retried every 250 ms, whether the ladder starts over (a link that had been up) or goes on from its
- * second step (a link that had just opened), so a link back from a sub-second blip reconnects before anything is said
- * (#2904).
- */
-const BACKOFF_MS = [250, 250, 250, 500, 1_000, 2_000, 5_000, 10_000] as const;
-
-/**
- * Progressive backoff for unselected mesh members answering 4404 HostOffline: 30 s -> 60 s -> 120 s instead of pounding
- * the relay every 10 s while nobody is viewing that machine. Selecting the machine or hearing an online peer's presence
- * wakes it immediately (0 ms) via `retryNow()`.
- */
-export const BACKGROUND_OFFLINE_BACKOFF_MS = [30_000, 60_000, 120_000] as const;
-
-/**
  * How long a live connection has to stay up before its next drop starts the ladder over. A link that opens and drops must
  * keep backing off, or a flapping host reconnects on the shortest delay forever (#634); the comparable clients reset at a
  * floor of this order — 10 s in one, 60 s in herdr (`#653`).
@@ -133,7 +120,7 @@ export class ConnectionStore {
   #selected = true;
   /** Last failure was 4404 HostOffline: keep subsequent retries on a single socket (`bestOf: 1`). */
   #lastHostOffline = false;
-  /** Consecutive 4404 HostOffline failures while unselected, driving `BACKGROUND_OFFLINE_BACKOFF_MS`. */
+  /** Consecutive 4404 HostOffline failures, walking the offline ladders (reconnect-delay.ts); a wake starts it over. */
   #offlineStreak = 0;
   /** Offline retry timer is paused because the page is hidden; wakes immediately (0 ms) on return. */
   #paused = false;
@@ -153,6 +140,8 @@ export class ConnectionStore {
   readonly #links: typeof unprovenLinks;
   readonly #now: () => number;
   readonly #sight: ReconnectSight | undefined;
+  /** Jitters an offline host's waits, so clients dropped together do not redial in step (#3584). */
+  readonly #random: () => number;
 
   /**
    * `save` is how this store records a change to its settings. A store that owns the saved settings writes them itself; one that
@@ -167,6 +156,7 @@ export class ConnectionStore {
     probing: WakeProbing = {},
     now: () => number = () => performance.now(),
     sight?: ReconnectSight,
+    random: () => number = Math.random,
   ) {
     this.#settings = lockRelay(settings);
     this.#connect = open;
@@ -175,6 +165,7 @@ export class ConnectionStore {
     this.#links = probing.links ?? unprovenLinks;
     this.#now = now;
     this.#sight = sight;
+    this.#random = random;
   }
 
   get settings(): ConnectionSettings {
@@ -404,11 +395,8 @@ export class ConnectionStore {
   }
 
   #delayFor(attempt: number, hostOffline: boolean): number {
-    if (!this.#selected && hostOffline) {
-      const index = Math.min(Math.max(0, this.#offlineStreak - 1), BACKGROUND_OFFLINE_BACKOFF_MS.length - 1);
-      return BACKGROUND_OFFLINE_BACKOFF_MS[index] ?? 120_000;
-    }
-    return BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? 10_000;
+    const offlineStreak = this.#offlineStreak;
+    return reconnectDelay({ attempt, hostOffline, selected: this.#selected, offlineStreak, random: this.#random });
   }
 
   /** No network to try on: keep the waiting state and its countdown, and dial nothing (#636). */
@@ -455,13 +443,17 @@ export class ConnectionStore {
 
   #onVisibilityResume(trigger: ReconnectWakeTrigger): void {
     if (this.#pending === null || this.#state.phase !== "failed") return;
-    if (!this.#paused && trigger !== "online") return;
+    // A person back at a window that waits out an offline host's long wait dials now (#3584).
+    const backToOffline = trigger === "focus" && this.#lastHostOffline;
+    if (!this.#paused && trigger !== "online" && !backToOffline) return;
     this.#wakePending();
   }
 
+  /** Makes the pending retry now; the offline ladder starts over, since something says the host may be back. */
   #wakePending(): void {
     const attempt = this.#pending;
     if (attempt === null || this.#state.phase !== "failed") return;
+    this.#offlineStreak = 0;
     this.#clearWait();
     this.#markWokeThisTick();
     void this.#again(attempt);
@@ -515,7 +507,7 @@ export class ConnectionStore {
     if (this.#settings.mode !== "loopback") this.#rotateMember();
     const hostOffline = isHostOffline(error);
     if (hostOffline) this.#lastHostOffline = true;
-    this.#offlineStreak = hostOffline && !this.#selected ? this.#offlineStreak + 1 : 0;
+    this.#offlineStreak = hostOffline ? this.#offlineStreak + 1 : 0;
     const delay = this.#delayFor(attempt, hostOffline);
     this.#set({
       phase: "failed",

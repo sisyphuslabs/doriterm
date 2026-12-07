@@ -1,5 +1,7 @@
 import type { ByteLink } from "@doriface/client";
 import { CloseCode, type SecureSession, SecureLinkError } from "@doriface/crypto";
+import { jittered } from "@doriface/relay-client";
+import { isHostOffline } from "./host-failure.ts";
 import { pageHidden, type ReconnectSight, watchReconnectVisibility } from "./visibility-watch.ts";
 
 /** A session the store can carry on over a new socket (contract v1.11): the session, and how to dial that socket. */
@@ -25,6 +27,12 @@ export const RESUME_BUDGET_MS = 60_000;
 export const RESUME_BACKOFF_MS = [250, 250, 500, 1_000, 2_000, 3_000] as const;
 /** The ladder's last step, the wait every later dial keeps. */
 const [, , , , , LONGEST_WAIT_MS] = RESUME_BACKOFF_MS;
+/**
+ * The waits after the relay answers 4404 HostOffline, one step per 4404 in a row, jittered (#3584). The relay holds a dial
+ * for 5 s while a host redials, so a 4404 says the host has been gone longer than a blip: dialing it every 3 s for the
+ * whole budget cost ~20 relay upgrades a drop. A wake still dials at once.
+ */
+export const RESUME_OFFLINE_BACKOFF_MS = [3_000, 5_000, 10_000] as const;
 
 export interface ResumeHooks {
   /** The session is being carried on (true) or is carried on or given up (false). */
@@ -37,6 +45,8 @@ export interface ResumeHooks {
   readonly hidden?: (() => boolean) | undefined;
   /** Page visibility and window wake signals (matches `poll-while-visible.ts`); defaults to global `document`/`window`. */
   readonly sight?: ReconnectSight | undefined;
+  /** Jitters the waits after a 4404; `Math.random` unless a test passes another. */
+  readonly random?: (() => number) | undefined;
 }
 
 /**
@@ -87,6 +97,8 @@ export class SessionResumer {
   #stopped = false;
   /** When the budget started: the drop, or the page's latest wake. */
   #since = 0;
+  /** 4404s in a row since the drop or the latest wake, walking {@link RESUME_OFFLINE_BACKOFF_MS}. */
+  #offlineStreak = 0;
 
   constructor(session: ResumableSession, hooks: ResumeHooks, budgetMs = RESUME_BUDGET_MS) {
     this.#session = session;
@@ -117,6 +129,7 @@ export class SessionResumer {
     this.#paused = false;
     this.#forcedWake = true;
     this.#since = (this.#hooks.now ?? Date.now)();
+    this.#offlineStreak = 0;
     this.#wake?.();
     this.#abort?.abort(WOKE);
   }
@@ -162,6 +175,7 @@ export class SessionResumer {
     this.#paused = false;
     if (trigger === "focus") this.#forcedWake = true;
     this.#since = (this.#hooks.now ?? Date.now)();
+    this.#offlineStreak = 0;
     this.#markWokeThisTick();
     this.#wake?.();
   }
@@ -170,6 +184,7 @@ export class SessionResumer {
     const now = this.#hooks.now ?? Date.now;
     this.#since = now();
     let last: unknown = reason;
+    this.#offlineStreak = 0;
     this.#unwatch = watchReconnectVisibility(
       {
         onHidden: () => this.#pauseTimer(),
@@ -220,8 +235,9 @@ export class SessionResumer {
             if (this.#stopped) return;
             this.#since = now();
           } else {
+            this.#offlineStreak = isHostOffline(error) ? this.#offlineStreak + 1 : 0;
             // oxlint-disable-next-line no-await-in-loop -- dials run one after another, each after its backoff
-            await this.#wait(RESUME_BACKOFF_MS[Math.min(attempt, RESUME_BACKOFF_MS.length - 1)] ?? LONGEST_WAIT_MS);
+            await this.#wait(this.#waitAfter(attempt));
           }
         } finally {
           if (this.#abort === abort) this.#abort = null;
@@ -234,6 +250,14 @@ export class SessionResumer {
     } finally {
       this.#clearWatch();
     }
+  }
+
+  /** The wait before the next dial: the offline ladder while the relay keeps answering 4404, the resume ladder otherwise. */
+  #waitAfter(attempt: number): number {
+    const streak = this.#offlineStreak;
+    if (streak === 0) return RESUME_BACKOFF_MS[Math.min(attempt, RESUME_BACKOFF_MS.length - 1)] ?? LONGEST_WAIT_MS;
+    const step = RESUME_OFFLINE_BACKOFF_MS[Math.min(streak - 1, RESUME_OFFLINE_BACKOFF_MS.length - 1)];
+    return jittered(step ?? LONGEST_WAIT_MS, this.#hooks.random);
   }
 
   #carriedOn(): void {

@@ -14,7 +14,10 @@ import { resumeOnWake } from "./wake.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
-const { BACKGROUND_OFFLINE_BACKOFF_MS, ConnectionStore } = await import("./store.ts");
+const { ConnectionStore } = await import("./store.ts");
+const { BACKGROUND_OFFLINE_BACKOFF_MS, HOST_OFFLINE_BACKOFF_MS } = await import("./reconnect-delay.ts");
+/** The middle of the jitter: every jittered wait is exactly its step. */
+const unjittered = (): number => 0.5;
 Reflect.deleteProperty(globalThis, "localStorage");
 
 afterEach(() => jest.useRealTimers());
@@ -256,6 +259,10 @@ describe("bestOf socket counts on initial connect vs reconnect and post-4404 ret
           : Promise.reject(hostOfflineError());
       },
       () => undefined,
+      {},
+      undefined,
+      undefined,
+      unjittered,
     );
 
     store.start();
@@ -264,17 +271,17 @@ describe("bestOf socket counts on initial connect vs reconnect and post-4404 ret
     expect(seen).toEqual([undefined]);
     expect(clientSocketCount({ relayUrl: RELAY.relayUrl, bestOf: seen[0] })).toBe(3);
 
-    // attempt 1 and attempt 2 use bestOf: 1.
-    jest.advanceTimersByTime(250);
+    // attempt 1 and attempt 2, each after its 4404's offline wait, use bestOf: 1.
+    jest.advanceTimersByTime(HOST_OFFLINE_BACKOFF_MS[0]);
     await turns();
-    jest.advanceTimersByTime(250);
+    jest.advanceTimersByTime(HOST_OFFLINE_BACKOFF_MS[1]);
     await turns();
     expect(seen).toEqual([undefined, 1, 1]);
     expect(clientSocketCount({ relayUrl: RELAY.relayUrl, bestOf: seen[1] })).toBe(1);
 
-    // Session opens on attempt 3 (500 ms backoff) and stays stable (> 10 s), then drops with ResumeAbandonedError(cause: 4404).
+    // Session opens on attempt 3 and stays stable (> 10 s), then drops with ResumeAbandonedError(cause: 4404).
     mode = "open";
-    jest.advanceTimersByTime(500);
+    jest.advanceTimersByTime(HOST_OFFLINE_BACKOFF_MS[2]);
     await turns();
     expect(store.state.phase).toBe("open");
     jest.advanceTimersByTime(10_000);
@@ -282,7 +289,7 @@ describe("bestOf socket counts on initial connect vs reconnect and post-4404 ret
     live.closes.at(-1)?.(new ResumeAbandonedError(hostOfflineError()));
     await turns();
     // Even though stability reset attempt to 0, the 4404 cause keeps bestOf: 1.
-    jest.advanceTimersByTime(250);
+    jest.advanceTimersByTime(HOST_OFFLINE_BACKOFF_MS[0]);
     await turns();
     expect(seen.at(-1)).toBe(1);
     store.stop();
@@ -366,6 +373,10 @@ describe("progressive backoff for unselected offline mesh members", () => {
             : Promise.reject(hostOfflineError());
         },
         save,
+        {},
+        undefined,
+        undefined,
+        unjittered,
       );
       if (settings.hostId === "b") {
         store.subscribe(() => {
@@ -450,6 +461,10 @@ describe("progressive backoff for unselected offline mesh members", () => {
             : Promise.reject(hostOfflineError());
         },
         save,
+        {},
+        undefined,
+        undefined,
+        unjittered,
       );
     });
 

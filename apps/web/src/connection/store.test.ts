@@ -418,7 +418,10 @@ test("a redial keeps why the attempt before it failed, and a first attempt has n
   await first;
   expect(store.state).toEqual({ phase: "connecting", attempt: 0, stale: null });
   await untilPhase(store, "failed");
-  await untilAttempt(store, 1);
+  // A 4404 waits out the offline ladder (#3584); the redial it would make is made now.
+  const redial = untilAttempt(store, 1);
+  store.retryNow();
+  await redial;
   expect(store.state).toMatchObject({ phase: "connecting", attempt: 1, lastFailure: refusal });
   store.stop();
 });
