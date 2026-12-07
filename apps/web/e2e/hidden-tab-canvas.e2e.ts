@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type * as WTermModule from "@wterm/dom";
 import type * as GhosttyModule from "@wterm/ghostty";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
@@ -97,6 +97,141 @@ test("a terminal in a hidden tab frees its WebGL canvas and paints its frame aga
 
   await first.getByRole("textbox").focus();
   await page.keyboard.press("Control+C");
+});
+
+interface Placed {
+  readonly canvas: { readonly left: number; readonly top: number };
+  readonly row: { readonly left: number; readonly top: number };
+  readonly ink: number;
+}
+
+/**
+ * Where each visible terminal's WebGL canvas sits against its first live row, and how much glyph ink it holds, read in a
+ * ResizeObserver callback after the frame's animation callbacks and before its paint (as tab-switch-paint.e2e.ts reads).
+ * The first frame in which every terminal is laid out is kept.
+ */
+async function samplePlacement(page: Page, terminals: readonly Locator[]): Promise<void> {
+  const handles = await Promise.all(terminals.map((terminal) => terminal.elementHandle()));
+  await page.evaluate((elements) => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
+    document.body.appendChild(probe);
+    let frame = 0;
+    let on = true;
+    new ResizeObserver(() => {
+      if (!on || elements.some((element) => element === null || element.getClientRects().length === 0)) return;
+      on = false;
+      probe.remove();
+      Reflect.set(
+        window,
+        "__placed",
+        elements.map((element) => {
+          const canvas = element?.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
+          const row = element?.querySelector<HTMLElement>(".term-grid > .term-row:not(.term-scrollback-row)");
+          if (canvas == null || row == null) return null;
+          let ink = 0;
+          if (canvas.width > 0) {
+            const { data } = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height) ?? { data: [] };
+            for (let at = 0; at < data.length; at += 4)
+              if ((data[at] ?? 0) + (data[at + 1] ?? 0) + (data[at + 2] ?? 0) > 450) ink += 1;
+          }
+          const box = canvas.getBoundingClientRect();
+          const live = row.getBoundingClientRect();
+          return { canvas: { left: box.left, top: box.top }, row: { left: live.left, top: live.top }, ink };
+        }),
+      );
+    }).observe(probe);
+    const tick = (): void => {
+      frame += 1;
+      probe.style.width = `${1 + (frame % 2)}px`;
+      if (on) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, handles);
+}
+
+async function expectPlaced(page: Page, count: number): Promise<void> {
+  const sampled = await page.waitForFunction(() => Reflect.get(window, "__placed") as (Placed | null)[] | undefined);
+  const placed = (await sampled.jsonValue()) as (Placed | null)[];
+  await page.evaluate(() => Reflect.deleteProperty(window, "__placed"));
+  expect(placed).toHaveLength(count);
+  for (const [index, each] of placed.entries()) {
+    expect(each, `terminal ${index} has a WebGL canvas and a live row`).not.toBeNull();
+    if (each === null) continue;
+    expect(
+      Math.abs(each.canvas.top - each.row.top),
+      `terminal ${index}: canvas top against its first live row`,
+    ).toBeLessThan(1);
+    expect(Math.abs(each.canvas.left - each.row.left), `terminal ${index}: canvas left`).toBeLessThan(1);
+    expect(each.ink, `terminal ${index}: glyph ink in its canvas`).toBeGreaterThan(0);
+  }
+}
+
+test.describe("four panes with long histories at a pixel ratio of 2", () => {
+  test.use({ deviceScaleFactor: 2, viewport: { width: 2400, height: 1400 } });
+
+  test("each WebGL frame sits over its live rows, after the output settles and after a tab round trip", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await drawWithWebgl(page);
+    await page.goto("/");
+    const first = await openNewTerminal(page);
+    const focused = page.locator('[data-focused="true"] [data-terminal]');
+    const panes: Locator[] = [first];
+    const split = async (from: Locator, side: "right" | "down"): Promise<Locator> => {
+      const before = await focused.getAttribute("data-terminal");
+      // The shell's own split buttons split the pane in focus.
+      await from.getByRole("textbox").focus();
+      await expect(focused).toHaveAttribute("data-terminal", (await from.getAttribute("data-terminal")) ?? "");
+      await page
+        .getByRole("button", { name: side === "right" ? "Split right" : "Split down" })
+        .and(page.locator(":not(section *)"))
+        .click();
+      await expect(focused).not.toHaveAttribute("data-terminal", before ?? "");
+      const address = await focused.getAttribute("data-terminal");
+      return page.locator(`[data-terminal="${address}"]`);
+    };
+    panes.push(await split(first, "right"));
+    panes.push(await split(first, "down"));
+    panes.push(await split(panes[1] as Locator, "down"));
+    // Two thousand lines above each screen, so the live rows sit tens of thousands of pixels down the scroll area.
+    for (const [index, pane] of panes.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- one pane's keyboard at a time
+      await pane.getByRole("textbox").focus();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await page.keyboard.insertText(`clear; seq 1 2000; printf '\\e[?25lplaced-${index}\\n'; sleep 600`);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await page.keyboard.press("Enter");
+    }
+    for (const [index, pane] of panes.entries())
+      // oxlint-disable-next-line no-await-in-loop -- each pane's output in turn
+      await expect(pane.locator(".term-row").filter({ hasText: `placed-${index}` })).toHaveCount(1, {
+        timeout: 30_000,
+      });
+    for (const pane of panes)
+      // oxlint-disable-next-line no-await-in-loop -- each pane in turn
+      await expect(pane.locator("canvas.term-gpu-canvas:not([hidden])")).toHaveCount(1);
+
+    await samplePlacement(page, panes);
+    await expectPlaced(page, panes.length);
+
+    await openNewTerminal(page);
+    await expect(first).toBeHidden();
+    for (const pane of panes)
+      // oxlint-disable-next-line no-await-in-loop -- each pane in turn
+      await expect(pane.locator("canvas.term-gpu-canvas")).toHaveJSProperty("width", 0);
+    await samplePlacement(page, panes);
+    await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").first().click();
+    await expectPlaced(page, panes.length);
+
+    for (const pane of panes) {
+      // oxlint-disable-next-line no-await-in-loop -- each pane's program in turn
+      await pane.getByRole("textbox").focus();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await page.keyboard.press("Control+C");
+    }
+  });
 });
 
 // A pane shown again with nothing to render (a zoom undone: no output, no focus) draws no frame of its own before it
