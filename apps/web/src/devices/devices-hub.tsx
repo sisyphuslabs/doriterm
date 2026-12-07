@@ -79,7 +79,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
       className="@container/hub flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-card"
       data-slot="devices-hub"
     >
-      <div className="flex w-full flex-col gap-6 px-4 py-8 @xl/hub:px-8">
+      <div className="flex w-full flex-col gap-6 px-4 pt-6 pb-8 @xl/hub:px-8">
         <HubHeader
           heading={heading}
           onPair={() => machines.openConnect("phone")}
