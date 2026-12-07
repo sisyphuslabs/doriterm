@@ -269,7 +269,7 @@ jobs:
         with:
           name: shard-plan
           path: ${{ runner.temp }}/plan
-          retention-days: 2
+          retention-days: 1
       # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
       # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
       # When the API does not answer, the run carries on as if current. It is this job's last step, so the read is as
@@ -409,7 +409,7 @@ jobs:
             ${{ runner.temp }}/relay-suites-${{ matrix.shard }}.xml
             ${{ runner.temp }}/relay-timings.json
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
       # mesh-attach.e2e.ts, mesh-input-hold.e2e.ts and mesh-join-browser.e2e.ts are browser specs that need this job's relay
       # checkout: the web app paired with one mesh member attaches to a terminal on another, through the mesh (G009 C004);
       # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489); and a browser joins
@@ -473,7 +473,7 @@ jobs:
         env:
           CI: "1"
           DORIFACE_RELAY_DIR: ${{ github.workspace }}/.relay
-      - if: always() && matrix.shard == 1
+      - if: failure() && matrix.shard == 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relay-web-e2e
@@ -481,7 +481,7 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
 
   relay-e2e:
     # This job is the only reporter of the required "Relay e2e" context, so it carries that name only on the paths that
@@ -683,7 +683,7 @@ jobs:
           name: e2e-ran-${{ matrix.shard }}
           path: ${{ runner.temp }}/e2e-ran/shard-${{ matrix.shard }}.json
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
       # Once per run, not per shard: it starts two short suites of its own.
       - name: Two e2e runs at once, each on its own ports (#37)
         if: matrix.shard == 1
@@ -691,7 +691,7 @@ jobs:
         working-directory: apps/web
         env:
           CI: "1"
-      - if: always()
+      - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-${{ matrix.shard }}
@@ -699,7 +699,7 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
 
   web-e2e:
     # The only reporter of the required "Web e2e" context. It runs after a failed shard (!cancelled()) and reads the
@@ -967,7 +967,7 @@ jobs:
           # Electron's own stdout/stderr, so a launch that never connects says why.
           DEBUG: pw:browser
         run: bun run test:e2e
-      - if: needs.macos-scope.outputs.desktop == 'true' && (always())
+      - if: needs.macos-scope.outputs.desktop == 'true' && failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-macos-e2e
@@ -975,7 +975,7 @@ jobs:
             apps/desktop/test-results
             apps/desktop/playwright-report
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
       - name: Intended skip
         if: needs.macos-scope.outputs.desktop != 'true'
         run: |

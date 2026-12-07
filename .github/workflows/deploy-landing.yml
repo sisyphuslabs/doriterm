@@ -70,13 +70,15 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build apps/landing
         run: bun run --cwd apps/landing build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      # Only the production job downloads landing-dist; push/PR runs stop after staging.
+      - if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && inputs.production
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: landing-dist
           path: apps/landing/dist
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 2
+          retention-days: 1
       # The pull request's own wrangler.jsonc is what deploys: anything but the staging worker and host stops here (#816).
       - name: Staging deploys to staging only
         env:

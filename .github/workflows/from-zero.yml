@@ -78,7 +78,7 @@ jobs:
           path: |
             ${{ runner.temp }}/from-zero-*/work-*/doriterm/apps/web/test-results
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
 
   user-guide:
     name: From zero (user guide, hosted relay)
@@ -117,11 +117,11 @@ jobs:
           DORIFACE_HOSTED_RELAY_SMOKE: "1"
           DORIFACE_RELAY_TRAFFIC: test
         run: xvfb-run --auto-servernum bun run test:e2e e2e/hosted-relay-pair.e2e.ts
-      - if: always()
+      - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: user-guide-e2e
           path: |
             apps/desktop/test-results
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
