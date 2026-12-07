@@ -39,6 +39,25 @@ export function goesBack(progress: number, velocity: number): boolean {
   return progress > 0.5;
 }
 
+/**
+ * Interactive controls near the leading edge (such as the header's `<` Back button) keep their native touch so tapping
+ * still fires `click` on iOS Safari. wterm's hidden input `<textarea>` sits on the cursor cell (often columns 0-1) and
+ * is not a tapped control.
+ */
+const INTERACTIVE =
+  'button, a[href], input, select, label, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [contenteditable]';
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  const element = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+  if (element === null) return false;
+  if (element.closest(INTERACTIVE) !== null) return true;
+  const textarea = element.closest("textarea");
+  return textarea !== null && textarea.closest(".wterm") === null;
+}
+
+const isInactiveLayer = (screen: HTMLElement): boolean =>
+  screen.closest('[data-push-layer]:not([data-push-layer="current"])') !== null;
+
 interface Swipe {
   x0: number;
   readonly y0: number;
@@ -46,6 +65,7 @@ interface Swipe {
   readonly target: EventTarget | null;
   readonly samples: Sample[];
   claimed: boolean;
+  popped: boolean;
   x: number;
   under: HTMLElement | null;
 }
@@ -144,7 +164,12 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
       const touch = event.touches[0];
       swipe = null;
       if (cancelling || event.touches.length !== 1 || touch === undefined) return;
+      if (isInactiveLayer(screen)) return;
       if (touch.clientX - screen.getBoundingClientRect().left > EDGE) return;
+      if (isInteractiveTarget(event.target)) return;
+      // Claim leading-edge touchstart before iOS WebKit's native edge-swipe back gesture can engage and race
+      // settle() -> back() with a second history pop (#3593).
+      if (event.cancelable) event.preventDefault();
       const at = { x: touch.clientX, t: event.timeStamp };
       swipe = {
         x0: at.x,
@@ -153,13 +178,14 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
         target: event.target,
         samples: [at],
         claimed: false,
+        popped: false,
         x: 0,
         under: null,
       };
     };
     const move = (event: TouchEvent): void => {
       const touch = event.touches[0];
-      if (swipe === null || cancelling || touch === undefined) return;
+      if (swipe === null || swipe.popped || cancelling || touch === undefined) return;
       const [dx, dy] = [touch.clientX - swipe.x0, touch.clientY - swipe.y0];
       if (!swipe.claimed) {
         const held = event.timeStamp - (swipe.samples[0]?.t ?? event.timeStamp) > HOLD;
@@ -188,19 +214,32 @@ export function useEdgeSwipeBack(of: HTMLElement | null | RefObject<HTMLElement 
       if (!done.claimed) return;
       event.preventDefault();
       event.stopPropagation();
+      if (done.popped) return;
       const velocity = event.type === "touchcancel" ? -Infinity : releaseVelocity(done.samples);
       settle(screen, done, velocity, latest.current, peek.current);
     };
+    // If a native history pop lands while this swipe is in flight, clear our inline drag transforms and skip calling
+    // back() again on release so one swipe never pops two screens (#3593).
+    const onPopState = (): void => {
+      if (swipe === null) return;
+      swipe.popped = true;
+      screen.style.transform = "";
+      screen.style.transition = "";
+      if (swipe.under !== null) swipe.under.style.transform = "";
+    };
+    const view = screen.ownerDocument?.defaultView ?? window;
     const options = { capture: true, passive: false } as const;
-    screen.addEventListener("touchstart", start, { capture: true, passive: true });
+    screen.addEventListener("touchstart", start, options);
     screen.addEventListener("touchmove", move, options);
     screen.addEventListener("touchend", end, options);
     screen.addEventListener("touchcancel", end, options);
+    view.addEventListener("popstate", onPopState);
     return () => {
       screen.removeEventListener("touchstart", start, { capture: true });
       screen.removeEventListener("touchmove", move, { capture: true });
       screen.removeEventListener("touchend", end, { capture: true });
       screen.removeEventListener("touchcancel", end, { capture: true });
+      view.removeEventListener("popstate", onPopState);
     };
   }, [of]);
 }

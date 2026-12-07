@@ -155,13 +155,29 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     },
     [listed, navigate, path, under],
   );
+  /** History index a pop was already requested from; blocks duplicate pops until history moves (#2229, #3593). */
+  const poppingFrom = useRef<number | null>(null);
+  if (poppingFrom.current !== null && poppingFrom.current !== index) poppingFrom.current = null;
+  const popHistory = useCallback(
+    (delta = -1): boolean => {
+      // One pop per history index: a second Back before the first pop lands (rapid double-tap, or a swipe settle racing
+      // native popstate) would pop the screen underneath too (#2229, #3593).
+      const liveIndex = router.history.location.state[ENTRY_INDEX];
+      if (poppingFrom.current === index || liveIndex !== index) return false;
+      poppingFrom.current = index;
+      if (delta === -1) router.history.back();
+      else router.history.go(delta);
+      return true;
+    },
+    [index, router],
+  );
   const back = useCallback(() => {
     // Popping is right when this page pushed the entry in this load, and also when the entry under this one is the very
     // screen Back goes to - which a reload forgets in `landed` but not in the entry's own state (#1153).
     const parent = phoneParent(listed);
-    if ((landed !== null && index > landed) || under === phoneHref(parent)) router.history.back();
+    if ((landed !== null && index > landed) || under === phoneHref(parent)) popHistory(-1);
     else go(parent, true);
-  }, [go, index, listed, router, under]);
+  }, [go, index, listed, popHistory, under]);
   // The sheet's entry is left by a Back, once: what it switches to is shown when that Back has landed on its terminal.
   const sheetClosing = useRef(false);
   const afterSheet = useRef<string | null>(null);
@@ -170,8 +186,6 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   const upAfterSheet = useRef(false);
   /** Set while a Back off a space pops down to the space's own landing entry, which the list then replaces (#2200). */
   const listAfterPop = useRef(false);
-  /** Set from a Back off a space that pops until the pop lands, so a second tap does not pop again (#2229). */
-  const popping = useRef(false);
   const sheetOn = narrow && path === "/" && listed.sheet;
   const showSheet = useCallback(
     (opening: boolean) => {
@@ -267,8 +281,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
       // After a reload `spacesOverAgents` is gone, but the entry's own record of what is under it is not (#1695).
       const overAgents = spacesOverAgents === index || under === phoneHref(PHONE_LIST);
       if (section === "agents" && listed.section !== "agents" && atRoot && overAgents) {
-        spacesOverAgents = null;
-        router.history.back();
+        if (popHistory(-1)) spacesOverAgents = null;
         return;
       }
       if (section === "agents") return go(PHONE_LIST, true);
@@ -276,33 +289,24 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
       if (listed.section === "agents") spacesOverAgents = index + 1;
       return go({ section, space: null, terminal: null, sheet: false }, listed.section !== "agents");
     },
-    [go, index, listed, router, under],
+    [go, index, listed, popHistory, under],
   );
   const backFromSpace = useCallback(() => {
     const over = spaceBackDepth(listed);
     if (over <= 1) return back();
-    // One Back at a time: a second tap before the first pop lands would pop again, below the list (#2229).
-    if (popping.current) return;
     // Shown over a space (root Files `/`, Changes, or a terminal that went away): those entries sit over the space's,
     // which this page pushed over the list when it is above the landing entry, so Back pops all of them; else the list
     // replaces it.
     const spaceHref = phoneHref({ section: listed.section, space: listed.space, terminal: null, sheet: false });
     if (landed !== null && index - over >= landed) {
-      popping.current = true;
-      router.history.go(-over);
+      popHistory(-over);
     } else if ((landed !== null && index - over + 1 >= landed) || (over === 2 && under === spaceHref)) {
       // The space's own entry is under this one but not known to be pushed over the list (a cold open, or a reload on the
       // space or on an entry over it): pop down to it, then Back from there, which pops to the list when the space's
       // entry records it, else replaces the space with it - so no Back meets the space, or a copy of the list, again (#2200).
-      popping.current = true;
-      listAfterPop.current = true;
-      router.history.go(1 - over);
+      if (popHistory(1 - over)) listAfterPop.current = true;
     } else go({ section: listed.section, space: null, terminal: null, sheet: false }, true);
-  }, [back, go, index, listed, router, under]);
-  // The pop has landed once the history moves; `listed` is rebuilt on every render, so it cannot mark that (#2235 review).
-  useEffect(() => {
-    popping.current = false;
-  }, [index]);
+  }, [back, go, index, listed, popHistory, under]);
   useEffect(() => {
     if (!listAfterPop.current) return;
     const depth = spaceBackDepth(listed);
