@@ -152,6 +152,75 @@ test("a context lost while the terminal sits idle shows DOM text at its next bli
   expect(rendered).toEqual([[core, viewport]]);
 });
 
+/** A renderer whose container is laid out only once `show()` is called, with the resize observers it made. */
+function makeHiddenRenderer() {
+  const resized: (() => void)[] = [];
+  restoreGlobals = swapGlobals({
+    document: { createElement: makeEl },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    ResizeObserver: class {
+      constructor(callback: () => void) {
+        resized.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+  let laidOut = false;
+  const host = makeEl();
+  const container = { ...makeEl(), parentElement: host, getClientRects: () => (laidOut ? [{}] : []) };
+  const renderer = new Renderer(container, { renderer: "webgl", colorHost: host });
+  renderer["cols"] = 10;
+  renderer["rows"] = 3;
+  const show = () => {
+    laidOut = true;
+    for (const callback of resized) callback();
+  };
+  return { renderer, show };
+}
+
+test("a context lost while the terminal is hidden with its canvas freed shows DOM text in the frame that shows it again", () => {
+  const { renderer, show } = makeHiddenRenderer();
+  const calls: string[] = [];
+  const canvas = { hidden: false, style: {} };
+  const gpu = {
+    contextLost: false,
+    atlasStale: false,
+    canvas,
+    release: () => calls.push("release"),
+    draw: () => calls.push("draw"),
+    drawNow: () => calls.push("drawNow"),
+    destroy: () => calls.push("destroy"),
+  };
+  renderer["gpu"] = gpu;
+  renderer["gpuShown"] = true;
+  const core = { kind: "core" };
+  const viewport = { live: true, rowHeight: 16, charWidth: 7, scrollTop: 0, clientHeight: 48 };
+  renderer["gpuCore"] = core;
+  renderer["gpuViewport"] = viewport;
+  const rendered: unknown[][] = [];
+  renderer["render"] = (...args: unknown[]) => {
+    rendered.push(args);
+    expect(renderer["_skipGpuOnce"]).toBe(true);
+  };
+
+  (renderer["releaseBitmaps"] as () => void).call(renderer);
+  expect(calls).toEqual(["release"]);
+  gpu.contextLost = true;
+  show();
+
+  expect(calls).toEqual(["release", "destroy"]);
+  expect(canvas.hidden).toBe(true);
+  expect(renderer["gpu"]).toBeNull();
+  expect(renderer["gpuShown"]).toBe(false);
+  expect([...(renderer["staleRows"] as Set<number>)].toSorted()).toEqual([0, 1, 2]);
+  expect(rendered).toEqual([[core, viewport]]);
+});
+
 test("while the context waits to be restored the terminal keeps wanting WebGL; with no WebGL at all it stops asking", () => {
   const { renderer } = makeRenderer();
   const create = SharedGpuGrid.create;
