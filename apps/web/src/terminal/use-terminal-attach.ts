@@ -19,6 +19,7 @@ import { openFailure } from "./open-failure.ts";
 import { screenText } from "./screen-text.ts";
 import { afterLeaving, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
 import { HISTORY_LINES, noteViewSize, viewAttach } from "./opening-attach.ts";
+import { CreditCoalescer } from "./credit-coalescer.ts";
 import type { OutputPacer, ReplayOptions } from "./output-pacer.ts";
 import { type TerminalEnd, terminalEnd } from "./terminal-end.ts";
 import {
@@ -367,8 +368,11 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         pacer.holdSynchronized((held) => ready.setRenderingPaused(holdPaint("update", held)));
         onStream?.current?.();
         const resets = new CursorResets();
-        const credit = (count: number): void => {
+        const creditReturn = new CreditCoalescer((count) => {
           if (stream.current === attached) attached.consumed(count);
+        });
+        const credit = (count: number): void => {
+          creditReturn.add(count);
         };
         const waiting: Uint8Array[] = [];
         const deliver = (bytes: Uint8Array): void => {
@@ -394,6 +398,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           for (const bytes of waiting.splice(0)) deliver(bytes);
         });
         attached.onClose((close) => {
+          creditReturn.discard();
           if (stream.current === attached) {
             stream.current = null;
             // A core paint this stream was bringing will not close now: it is drawn as it stands (#2794).
