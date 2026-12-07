@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v0.1.43 - 2026-12-07
+
+### Terminal
+
+- Mobile and foldable PWA views watching a terminal led by a wider PC viewer now scale the rendered `.term-grid`
+  (DOM rows and WebGL canvas together) to fit inside the terminal's content box across folded cover screens, unfolded
+  inner screens, fold/unfold transitions, and PC resizes without clipping right-edge glyphs, restoring native 1:1 scale
+  before re-measuring when input starts or the PC leaves; watching touch views also keep following the PC's PTY on bare
+  focus without stealing or desyncing the PTY, unfolded touch devices reclaim on visibility return after starting input,
+  and wterm measures font probes directly on `.wterm` so fit scaling never distorts cell metrics. (#3406)
+
+### Workspace
+
+- Terminal output and machine events still arrive immediately. The client now batches automatic acknowledgments to reduce relay traffic. Terminals that acknowledge output after drawing still do so on the draw schedule. (#2729)
+- On desktop, splitting, closing and zooming a pane now moves the panes over 200 ms instead of snapping; each terminal keeps its grid while the panes move and resizes once when they land, a second click mid-move turns the pane around where it is, and nothing moves with Reduce Motion on (#3514)
+
 ## v0.1.42 - 2026-12-07
 
 ### Terminal
