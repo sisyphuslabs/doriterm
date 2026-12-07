@@ -1,4 +1,4 @@
-import type { HoldSignal } from "../terminal/grid-hold.ts";
+import { type HoldSignal, registerGridHoldSignal } from "../terminal/grid-hold.ts";
 
 /**
  * Active sidebar geometry moves (wide slide, rail width transition, edge resize drag): terminals hold their grid and
@@ -27,3 +27,5 @@ export function onSidebarMoving(listener: () => void): () => void {
 
 /** A sidebar slide, rail transition, or edge drag as a terminal grid hold (terminal/grid-hold.ts). */
 export const SIDEBAR_MOVE: HoldSignal = { kind: "span", active: isSidebarMoving, subscribe: onSidebarMoving };
+
+registerGridHoldSignal(SIDEBAR_MOVE);

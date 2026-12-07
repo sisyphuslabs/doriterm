@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { GridHold } from "./grid-hold.ts";
+import { GridHold, type HoldSignal, registeredGridHoldSignals, registerGridHoldSignal } from "./grid-hold.ts";
 
 const DRAG = { name: "divider drag" };
 const WINDOW = { name: "window resize" };
@@ -101,4 +101,15 @@ test("an end from a source that is not moving changes nothing", () => {
   nextFrame();
   nextFrame();
   expect(steps).toEqual(["hold", "pin"]);
+});
+
+test("registerGridHoldSignal registers a shared signal once and unregisters it cleanly (#3586)", () => {
+  const signal: HoldSignal = { kind: "span", active: () => false, subscribe: () => () => {} };
+  const stop = registerGridHoldSignal(signal);
+  const dup = registerGridHoldSignal(signal);
+  expect(registeredGridHoldSignals().has(signal)).toBe(true);
+  dup();
+  expect(registeredGridHoldSignals().has(signal)).toBe(true);
+  stop();
+  expect(registeredGridHoldSignals().has(signal)).toBe(false);
 });

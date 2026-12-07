@@ -1,7 +1,6 @@
 import type { TerminalStream } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect } from "react";
-import { SIDEBAR_MOVE } from "../workspace/sidebar-moving.ts";
 import type { HostSize } from "./host-size.ts";
 
 /** What a hold does to one terminal, apart from when it does it. */
@@ -94,6 +93,26 @@ export interface HoldSignal {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
+const sharedHoldSignals = new Set<HoldSignal>();
+const sharedSignalListeners = new Set<(signal: HoldSignal, added: boolean) => void>();
+
+/**
+ * Registers a shell-level hold signal (such as sidebar slide/resize) that every mounted and future `useGridHold`
+ * subscribes to automatically alongside its caller-supplied `signals`, without modifying `TerminalView` (#3586).
+ */
+export function registerGridHoldSignal(signal: HoldSignal): () => void {
+  if (sharedHoldSignals.has(signal)) return () => {};
+  sharedHoldSignals.add(signal);
+  for (const listener of sharedSignalListeners) listener(signal, true);
+  return () => {
+    if (!sharedHoldSignals.delete(signal)) return;
+    for (const listener of sharedSignalListeners) listener(signal, false);
+  };
+}
+
+/** Snapshot of currently registered shared hold signals (for tests). */
+export const registeredGridHoldSignals = (): ReadonlySet<HoldSignal> => sharedHoldSignals;
+
 /**
  * Holds this terminal's grid and its host size while any of `signals` moves its box, and settles them once when every
  * move is over: one hold per terminal, however many kinds of move drive it. Starting a hold reads the box the element's
@@ -152,13 +171,33 @@ export function useGridHold(
       release: () => host.release(stream.current, "move"),
       frame: (run) => void requestAnimationFrame(run),
     });
-    const allSignals = signals.includes(SIDEBAR_MOVE) ? signals : [...signals, SIDEBAR_MOVE];
-    const stops = allSignals.map((signal) => {
+    const stops = new Map<HoldSignal, () => void>();
+    const attach = (signal: HoldSignal): void => {
+      if (stops.has(signal)) return;
       if (signal.active()) hold.start(signal);
-      return signal.subscribe(() => (signal.active() ? hold.start(signal) : hold.end(signal)));
-    });
+      stops.set(
+        signal,
+        signal.subscribe(() => (signal.active() ? hold.start(signal) : hold.end(signal))),
+      );
+    };
+    const detach = (signal: HoldSignal): void => {
+      const stop = stops.get(signal);
+      if (stop === undefined) return;
+      stops.delete(signal);
+      stop();
+      hold.end(signal);
+    };
+    for (const signal of signals) attach(signal);
+    for (const signal of sharedHoldSignals) attach(signal);
+    const onRegistry = (signal: HoldSignal, added: boolean): void => {
+      if (added) attach(signal);
+      else if (!signals.includes(signal)) detach(signal);
+    };
+    sharedSignalListeners.add(onRegistry);
     return () => {
-      for (const stop of stops) stop();
+      sharedSignalListeners.delete(onRegistry);
+      for (const stop of stops.values()) stop();
+      stops.clear();
       observer.disconnect();
       hold.dispose();
     };

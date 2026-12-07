@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { registeredGridHoldSignals } from "../terminal/grid-hold.ts";
 import { isSidebarMoving, onSidebarMoving, setSidebarMoving, SIDEBAR_MOVE } from "./sidebar-moving.ts";
 
 const SLIDE = { name: "slide" };
@@ -18,6 +19,7 @@ describe("sidebar-moving hold signal (#3586)", () => {
 
     expect(isSidebarMoving()).toBe(false);
     expect(SIDEBAR_MOVE.active()).toBe(false);
+    expect(registeredGridHoldSignals().has(SIDEBAR_MOVE)).toBe(true);
 
     setSidebarMoving(SLIDE, true);
     setSidebarMoving(SLIDE, true);
