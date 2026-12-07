@@ -221,6 +221,25 @@ test("a context lost while the terminal is hidden with its canvas freed shows DO
   expect(rendered).toEqual([[core, viewport]]);
 });
 
+test("a grid made again after a lost context clips no rows until its own canvas is placed over them", () => {
+  const { renderer } = makeRenderer();
+  const container = renderer["container"] as ReturnType<typeof makeEl>;
+  renderer["gpu"] = { contextLost: true, atlasStale: false, canvas: { hidden: false, style: {} }, destroy() {} };
+  renderer["gpuShown"] = true;
+  // The lost grid's canvas sat over the rows.
+  renderer["gpuPlaced"] = true;
+  renderer["render"] = () => {};
+  (renderer["_drawGpu"] as () => void).call(renderer);
+  expect(renderer["gpu"]).toBeNull();
+
+  // The grid made on the restored context holds a frame, but no frame has laid its rows out to place its new canvas
+  // (a terminal rendered while it is not laid out): its canvas sits at the top of the history, not over the rows.
+  renderer["gpu"] = { framed: true, canvas: { hidden: false, style: {} } };
+  renderer["gpuShown"] = true;
+  (renderer["_syncGpuFramed"] as () => void).call(renderer);
+  expect(container.classList.contains("term-gpu-framed")).toBe(false);
+});
+
 test("while the context waits to be restored the terminal keeps wanting WebGL; with no WebGL at all it stops asking", () => {
   const { renderer } = makeRenderer();
   const create = SharedGpuGrid.create;
