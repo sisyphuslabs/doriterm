@@ -23,6 +23,11 @@ export function makeEl() {
       remove(c: string) {
         this.classes.delete(c);
       },
+      toggle(c: string, on: boolean) {
+        if (on) this.classes.add(c);
+        else this.classes.delete(c);
+        return on;
+      },
       contains(c: string) {
         return this.classes.has(c);
       },

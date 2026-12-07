@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import type * as WTermModule from "@wterm/dom";
 import type * as GhosttyModule from "@wterm/ghostty";
 
@@ -17,14 +18,8 @@ const modules = new Map([
 // other glyphs.
 test.use({ serviceWorkers: "block", deviceScaleFactor: 2, viewport: { width: 2400, height: 1400 } });
 
-interface Shown {
-  readonly width: number;
-  readonly pixels: string;
-}
-
-test("a WebGL terminal shown again after another one filled their shared atlas draws its own glyphs", async ({
-  page,
-}) => {
+/** Two 140x38 WebGL terminals side by side, each its own core, as window.__terms. */
+async function openTerminals(page: Page): Promise<void> {
   await page.route("http://atlas.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -68,9 +63,25 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
         terms.push(term);
       }
       Reflect.set(window, "__terms", terms);
-      terms[0]?.write("\x1b[?25lthe first terminal's own line: abcdefghijklmnopqrstuvwxyz 0123456789\r\n");
     },
     { dom: "/dom/index.js", ghostty: "/ghostty/index.js" },
+  );
+}
+
+interface Shown {
+  readonly width: number;
+  readonly pixels: string;
+  readonly framed?: boolean;
+}
+
+test("a WebGL terminal shown again after another one filled their shared atlas draws its own glyphs", async ({
+  page,
+}) => {
+  await openTerminals(page);
+  await page.evaluate(() =>
+    (Reflect.get(window, "__terms") as { write(text: string): void }[])[0]?.write(
+      "\x1b[?25lthe first terminal's own line: abcdefghijklmnopqrstuvwxyz 0123456789\r\n",
+    ),
   );
   const first = page.locator("#host > div").first();
   const canvas = first.locator("canvas.term-gpu-canvas");
@@ -117,7 +128,11 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
       if (!on || shown === null || element.getClientRects().length === 0) return;
       on = false;
       probe.remove();
-      Reflect.set(window, "__firstShown", { width: shown.width, pixels: shown.width > 0 ? shown.toDataURL() : "" });
+      Reflect.set(window, "__firstShown", {
+        width: shown.width,
+        pixels: shown.width > 0 ? shown.toDataURL() : "",
+        framed: element.querySelector(".term-grid")?.classList.contains("term-gpu-framed") ?? false,
+      });
     }).observe(probe);
     const tick = (): void => {
       frame += 1;
@@ -131,6 +146,8 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
   const firstShown = (await sampled.jsonValue()) as Shown;
   // Either no frame yet (its rows show the text) or its own frame: never another terminal's glyphs in its cells.
   if (firstShown.width > 0) expect(firstShown.pixels === before.pixels, "the first frame shown is its own").toBe(true);
+  // And with no frame, its rows are not the ones left out of the paint (terminal.css): the text shows from one of them.
+  else expect(firstShown.framed, "rows clipped over an empty canvas").toBe(false);
 
   await page.evaluate(() =>
     (Reflect.get(window, "__terms") as { setRenderingPaused(paused: boolean): void }[])[0]?.setRenderingPaused(false),
@@ -138,4 +155,59 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
   await expect(canvas).not.toHaveJSProperty("width", 0);
   const after = await frameOf();
   expect(after.pixels === before.pixels, "its frame once it renders again").toBe(true);
+});
+
+/** 15 rows of 70 distinct wide glyphs from `from` on, cursor hidden: one such screen fits the atlas alone, two do not. */
+const glyphScreen = (from: number): string => {
+  let text = "\x1b[?25l";
+  for (let row = 0; row < 15; row++) {
+    for (let col = 0; col < 70; col++) text += String.fromCodePoint(from + row * 70 + col);
+    text += "\r\n";
+  }
+  return text;
+};
+
+// A grid drawn again from its cached rows after another terminal refilled the atlas writes them again first (#3602); when
+// they no longer fit beside that terminal's glyphs the frame goes to the DOM at once (#3604), and its rows, left out of
+// the paint under a WebGL frame (terminal.css), paint again in that same frame.
+test("a WebGL terminal whose rows no longer fit the refilled atlas paints them in the frame the DOM takes over", async ({
+  page,
+}) => {
+  await openTerminals(page);
+  const write = (index: number, text: string): Promise<void> =>
+    page.evaluate(
+      ({ at, output }) => (Reflect.get(window, "__terms") as { write(text: string): void }[])[at]?.write(output),
+      { at: index, output: text },
+    );
+  const [first, second] = [page.locator("#host > div").first(), page.locator("#host > div").nth(1)];
+  await write(0, glyphScreen(0x4e00));
+  await expect(first.locator(".term-grid")).toHaveClass(/term-gpu-framed/);
+  // The text synced too, so nothing of the first terminal's own is left to render.
+  await expect(first.locator(".term-grid > .term-row:not(.term-scrollback-row)").first()).toContainText(
+    String.fromCodePoint(0x4e00),
+  );
+  await write(1, glyphScreen(0x4e00 + 1050));
+  await expect(second.locator(".term-grid")).toHaveClass(/term-gpu-framed/);
+
+  // A host class change redraws the first terminal from its cached rows; read after that redraw, in the same task.
+  const seen = await first.evaluate(
+    (element: HTMLElement) =>
+      new Promise<{ hidden: boolean; framed: boolean; clip: string }>((resolve) => {
+        requestAnimationFrame(() => {
+          element.classList.add("atlas-refilled");
+          queueMicrotask(() => {
+            const grid = element.querySelector(".term-grid");
+            const cell = grid?.querySelector(".term-row:not(.term-scrollback-row) > span");
+            resolve({
+              hidden: element.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas")?.hidden !== false,
+              framed: grid?.classList.contains("term-gpu-framed") ?? false,
+              clip: cell ? getComputedStyle(cell).clipPath : "",
+            });
+          });
+        });
+      }),
+  );
+  expect(seen.hidden, "the DOM took the frame").toBe(true);
+  expect(seen.framed, "the grid is not framed while the DOM shows it").toBe(false);
+  expect(seen.clip, "the row's cells paint").toBe("none");
 });
