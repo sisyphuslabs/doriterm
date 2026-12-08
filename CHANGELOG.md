@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v0.1.45 - 2026-12-08
+
+### Terminal
+
+- A terminal drawn with WebGL now shows its text through the page while the graphics context is lost (display sleep, a GPU switch), and draws with WebGL again once the browser restores it, instead of staying on the slower path until a reload. (#3619)
+
+### Workspace
+
+- A tab renamed from another device while this one is opening for the first time keeps that new name, instead of
+  going back to the name it had saved here. (#3208)
+
 ## v0.1.44 - 2026-12-08
 
 ### Terminal
