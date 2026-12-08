@@ -54,7 +54,14 @@ async function waitForPaneMotion(page: Page): Promise<void> {
     const panel = document.querySelector('[role="tabpanel"]:not([hidden])');
     if (panel === null) return;
     const drain = async (): Promise<void> => {
-      const running = panel.getAnimations({ subtree: true }).filter((a) => a.playState === "running");
+      // Only finite animations on the PlacedPane direct children (never infinite cursor/spinner animations in subtrees).
+      const running = [...panel.children]
+        .flatMap((child) => child.getAnimations())
+        .filter(
+          (a) =>
+            a.playState === "running" &&
+            Number.isFinite(a.effect?.getComputedTiming().endTime ?? Number.POSITIVE_INFINITY),
+        );
       if (running.length === 0) return;
       await Promise.allSettled(running.map((a) => a.finished));
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
