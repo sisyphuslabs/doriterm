@@ -180,15 +180,16 @@ test.describe("four panes with long histories at a pixel ratio of 2", () => {
     const focused = page.locator('[data-focused="true"] [data-terminal]');
     const panes: Locator[] = [first];
     const split = async (from: Locator, side: "right" | "down"): Promise<Locator> => {
-      const before = await focused.getAttribute("data-terminal");
+      const source = (await from.getAttribute("data-terminal")) ?? "";
       // The shell's own split buttons split the pane in focus.
       await from.getByRole("textbox").focus();
-      await expect(focused).toHaveAttribute("data-terminal", (await from.getAttribute("data-terminal")) ?? "");
+      await expect(focused).toHaveAttribute("data-terminal", source);
       await page
         .getByRole("button", { name: side === "right" ? "Split right" : "Split down" })
         .and(page.locator(":not(section *)"))
         .click();
-      await expect(focused).not.toHaveAttribute("data-terminal", before ?? "");
+      // The new pane takes focus from the pane it was split from.
+      await expect(focused).not.toHaveAttribute("data-terminal", source);
       const address = await focused.getAttribute("data-terminal");
       return page.locator(`[data-terminal="${address}"]`);
     };
