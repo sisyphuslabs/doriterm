@@ -68,8 +68,8 @@ without Doriterm re-implementing it. What crosses the network is a Noise session
   preshared key for the first one, IK from then on. The relay forwards records it cannot read.
 - **A real terminal.** libghostty-vt compiled to WebAssembly from Ghostty v1.4.0, with the wasm build's provenance checked in
   CI, so cells, fonts and escape sequences behave like the terminal you already use.
-- **A phone that can drive a terminal.** A key bar for ctrl, shift, tab, esc and the arrows, a paste button, and IME composition
-  that reaches the terminal ahead of any key, chord or paste, so a syllable still being composed is not split by it.
+- **A phone that can drive a terminal.** A key bar that starts with esc, ctrl, tab, ^C and ^D and takes shift, the arrow
+  pad, Paste and more from Settings, and IME composition that reaches the terminal ahead of any key, chord or paste, so a syllable still being composed is not split by it.
 - **A browser pane an agent can drive.** An agent can open a browser pane beside a terminal and click and scroll
   in it through the Doriterm SDK.
 - **Code and Markdown viewers as panes.** A code viewer (Pierre) and a rendered Markdown viewer open as panes in the same
@@ -79,9 +79,9 @@ without Doriterm re-implementing it. What crosses the network is a Noise session
 - **Installs and stays installed.** The desktop app starts the host and `hc` on the computer it runs on, starts the host again
   if it stops, and installs herdr-core for this user when it is missing or too old.
 
-| Needs you, day theme                                                                                                                             | A terminal on a phone                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <img src="docs/design/app/agents-attention-1440-4k-day.png" width="620" alt="The agent list in the day theme, one agent waiting for approval" /> | <img src="docs/design/app/mobile-keys-bar-390-night.png" width="210" alt="A terminal on a phone, with a key bar for ctrl, shift, tab, esc, arrows and paste" /> |
+| Needs you, day theme                                                                                                                             | A terminal on a phone                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <img src="docs/design/app/agents-attention-1440-4k-day.png" width="620" alt="The agent list in the day theme, one agent waiting for approval" /> | <img src="docs/design/app/mobile-keys-bar-390-night.png" width="210" alt="A terminal on a phone, with a key bar for esc, ctrl, tab, ^C and ^D" /> |
 
 ## Install
 
