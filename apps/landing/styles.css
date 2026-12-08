@@ -1549,6 +1549,26 @@ pre kbd {
   margin-top: var(--space-7);
 }
 
+/* The way on to dori.bot: one line under the buttons, its link in the accent so it reads as the next step. */
+.closing__dori {
+  margin: var(--space-6) 0 0;
+  font-size: var(--text-lede);
+  color: var(--ink-2);
+}
+
+.closing__dori a {
+  color: var(--accent);
+  font-weight: 560;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--accent) 40%, transparent);
+  text-underline-offset: 4px;
+}
+
+.closing__dori a:hover {
+  text-decoration-color: currentColor;
+}
+
 /* 3.10 Footer */
 .footer {
   border-top: 1px solid var(--line);
