@@ -45,7 +45,8 @@ async function setContextLost(page: Page, lost: boolean): Promise<void> {
   }, lost);
 }
 
-const SCREEN = "clear; printf 'ascii ok \\342\\224\\202 \\355\\225\\234\\352\\270\\200 \\342\\224\\200\\342\\224\\274\\342\\224\\200 %s\\n' 1 2 3\r";
+const SCREEN =
+  "clear; printf 'ascii ok \\342\\224\\202 \\355\\225\\234\\352\\270\\200 \\342\\224\\200\\342\\224\\274\\342\\224\\200 %s\\n' 1 2 3\r";
 
 /** The grid's first three rows, where SCREEN draws its table, as pixels. */
 async function tableRows(terminal: Locator): Promise<Buffer> {
