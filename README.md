@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <b>Interested in Doriterm? <a href="https://dori.bot">Find us at dori.bot &rarr;</a></b>
+  <b>Interested in Doriterm? Then you might like <a href="https://dori.bot">Dori &rarr;</a></b>
 </p>
 
 <p align="center">
