@@ -106,12 +106,12 @@ for (const selector of LOOPS) {
     await open(page, "no-preference");
     const loop = page.locator(selector).first();
     // The mockups below the hero are held until the reader reaches the loop, so they draw while it is on screen.
+    // Once released, every mockup request goes straight on, a late one included.
     const held: Route[] = [];
+    let released = false;
     await page.route(
       (url) => url.pathname.startsWith("/mockup"),
-      (route) => {
-        held.push(route);
-      },
+      (route) => (released ? route.continue() : void held.push(route)),
     );
     // The reader passes every live mockup on the way down, and each asks for its page as it nears the screen.
     const boxes = page.locator(".live");
@@ -129,7 +129,7 @@ for (const selector of LOOPS) {
     await expect.poll(() => held.length).toBeGreaterThan(0);
     // The reader is at the loop as those frames draw: one that scrolls its tab strip must not scroll the page too.
     await loop.evaluate((element) => element.scrollIntoView({ block: "center", behavior: "instant" }));
-    await page.unroute((url) => url.pathname.startsWith("/mockup"));
+    released = true;
     await Promise.all(held.map((route) => route.continue()));
     const frames = page.locator(".live iframe[src]");
     const drawn = await frames.count();
