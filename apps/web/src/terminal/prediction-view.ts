@@ -53,6 +53,7 @@ export interface PredictorViewSources {
 export class PredictorView implements OverlaySource {
   readonly #predictor: Predictor;
   readonly #element: HTMLElement;
+  readonly #mode: () => DisplayMode;
   readonly #listeners = new Set<() => void>();
   readonly #undo: (() => void)[] = [];
   #composing = false;
@@ -66,6 +67,7 @@ export class PredictorView implements OverlaySource {
 
   constructor(wt: WTerm, sources: PredictorViewSources) {
     this.#element = wt.element;
+    this.#mode = sources.mode;
     this.#predictor = new Predictor({
       screen: {
         cursor: () => {
@@ -148,8 +150,12 @@ export class PredictorView implements OverlaySource {
     this.#changed();
   }
 
-  /** The display mode changed: what is shown may change with no input or write. */
+  /** The display mode changed: resync scroll position skipped while mode was never (#3611). */
   refresh(): void {
+    if (this.#mode() !== "never") {
+      const element = this.#element;
+      this.#predictor.setScrolledAway(element.scrollHeight - element.clientHeight - element.scrollTop > 1);
+    }
     this.#changed();
   }
 

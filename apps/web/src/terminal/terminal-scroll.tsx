@@ -47,13 +47,21 @@ const px = (value: string): number => parseFloat(value) || 0;
 interface CachedGeometry {
   readonly wt: WTerm;
   readonly cols: number;
+  readonly rows: number;
+  readonly styleKey: string;
   readonly rowHeight: number;
   readonly padTop: number;
   readonly padBottom: number;
   readonly lane: number;
 }
 
-function readGeometry(wt: WTerm): CachedGeometry | null {
+/** Cheap O(1) inline style fingerprint so font-size / adjust-cell-height changes invalidate cached row metrics (#3611). */
+function styleKeyOf(element: HTMLElement): string {
+  const s = element.style;
+  return `${s.getPropertyValue("--term-cell-width")}|${s.getPropertyValue("--term-cell-height")}|${s.fontSize ?? ""}|${s.lineHeight ?? ""}|${element.className ?? ""}`;
+}
+
+function readGeometry(wt: WTerm, styleKey: string): CachedGeometry | null {
   const element = wt.element;
   const row = element.querySelector<HTMLElement>(".term-row:not(.term-scrollback-row)");
   const rowHeight = row?.getBoundingClientRect().height ?? 0;
@@ -67,6 +75,8 @@ function readGeometry(wt: WTerm): CachedGeometry | null {
   return {
     wt,
     cols: wt.cols,
+    rows: wt.rows,
+    styleKey,
     rowHeight,
     padTop: px(style.paddingTop),
     padBottom: px(style.paddingBottom),
@@ -80,7 +90,15 @@ function readView(
 ): { readonly view: ScrollView; readonly geometry: CachedGeometry } | null {
   const bridge = wt.bridge;
   if (bridge === null) return null;
-  const geometry = cached !== null && cached.wt === wt && cached.cols === wt.cols ? cached : readGeometry(wt);
+  const styleKey = styleKeyOf(wt.element);
+  const geometry =
+    cached !== null &&
+    cached.wt === wt &&
+    cached.cols === wt.cols &&
+    cached.rows === wt.rows &&
+    cached.styleKey === styleKey
+      ? cached
+      : readGeometry(wt, styleKey);
   if (geometry === null) return null;
   const element = wt.element;
   return {
@@ -164,11 +182,14 @@ export function useTerminalScroll(wt: WTerm | null): TerminalScroll {
     resized(wt);
     const onScroll = (): void => read(wt);
     const resize = new ResizeObserver(() => resized(wt));
+    const attrs = typeof MutationObserver === "function" ? new MutationObserver(() => resized(wt)) : null;
     wt.element.addEventListener("scroll", onScroll, { passive: true });
     resize.observe(wt.element);
+    attrs?.observe(wt.element, { attributes: true, attributeFilter: ["style", "class"] });
     return () => {
       wt.element.removeEventListener("scroll", onScroll);
       resize.disconnect();
+      attrs?.disconnect();
     };
   }, [wt, read, resized]);
   const changed = useCallback(() => {

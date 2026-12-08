@@ -10,15 +10,22 @@ export function attachWheelScroll(wt: WTerm, multiplier: number, browsing: boole
   let lastTop = element.scrollTop;
   let remainder = 0;
   let cachedRowHeight = 0;
-  const resize =
-    typeof ResizeObserver === "function"
-      ? new ResizeObserver(() => {
-          cachedRowHeight = 0;
-        })
-      : null;
+  let cachedStyleKey = "";
+  const styleKey = (): string => {
+    const s = element.style;
+    return `${s?.getPropertyValue?.("--term-cell-height") ?? ""}|${s?.fontSize ?? ""}|${s?.lineHeight ?? ""}|${wt.rows}`;
+  };
+  const invalidate = (): void => {
+    cachedRowHeight = 0;
+  };
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(invalidate) : null;
+  const attrs = typeof MutationObserver === "function" ? new MutationObserver(invalidate) : null;
   resize?.observe(element);
+  attrs?.observe(element, { attributes: true, attributeFilter: ["style", "class"] });
   const rowHeight = (): number => {
-    if (cachedRowHeight > 0) return cachedRowHeight;
+    const key = styleKey();
+    if (cachedRowHeight > 0 && key === cachedStyleKey) return cachedRowHeight;
+    cachedStyleKey = key;
     const row = element.querySelector(".term-row:not(.term-scrollback-row)");
     cachedRowHeight = row?.getBoundingClientRect().height ?? 0;
     return cachedRowHeight > 0 ? cachedRowHeight : 1;
@@ -64,6 +71,7 @@ export function attachWheelScroll(wt: WTerm, multiplier: number, browsing: boole
   element.addEventListener("wheel", wheel, { capture: browsing, passive: multiplier === 1 });
   return () => {
     resize?.disconnect();
+    attrs?.disconnect();
     element.removeEventListener("wheel", wheel, browsing);
   };
 }
