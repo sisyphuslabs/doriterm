@@ -138,18 +138,53 @@ test("iphone 320, zoomed: \u{B77C} at the line's start is drawn while composing 
   expectSame("\u{B77C} zoomed", await composedThenCommitted(page, terminal, "\u{B77C}", () => commitWithSpace(field)));
 });
 
-test("iphone 320: \u{B77C} at the row's end, which wraps once committed, is drawn as committed", async ({ page }) => {
-  const terminal = await openGpuTerminal(page, 320);
-  // The grid's own columns: a row renders one cell per column (core-size.ts). Its width over the cell width is no count
-  // of them, as a cell can be a fraction of a pixel wider than the width the row was fitted to (#3531).
-  const cols = await terminal.evaluate(
-    (element) => element.querySelector(".term-grid .term-row:not(.term-scrollback-row)")?.textContent?.length ?? 0,
-  );
-  await typeEchoed(page, terminal, "x".repeat(cols - 1), `\n${"x".repeat(cols - 1)}`);
-  const field = terminal.getByRole("textbox");
-  await typeHangul(field, "iphone", RA);
-  expectSame("\u{B77C} wrapped", await composedThenCommitted(page, terminal, "\u{B77C}", () => commitWithSpace(field)));
-});
+/**
+ * The font-metrics probe (font-metrics.ts) measuring the face's advance a hair under its own: 2^-16 px under 10 px, as a
+ * Linux runner's JetBrains Mono at 16.67 px measured it. The spacing that bridged that hair rounded wterm's cell up a
+ * whole layout unit (10.015625 px), so a preedit placed by it sat off the atlas's glyph at the row's end.
+ */
+async function measureAdvanceAHairUnder(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const own = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
+      const box = own.call(this);
+      const probe =
+        this instanceof HTMLSpanElement &&
+        this.textContent === "W" &&
+        this.style.whiteSpace === "pre" &&
+        this.parentElement?.classList.contains("wterm") === true;
+      return probe ? new DOMRect(box.x, box.y, box.width - 2 ** -16, box.height) : box;
+    };
+  });
+}
+
+for (const advance of ["as measured", "measured a hair under a layout unit"] as const) {
+  test(`iphone 320, font advance ${advance}: \u{B77C} at the row's end, which wraps once committed, is drawn as committed`, async ({
+    page,
+  }) => {
+    if (advance !== "as measured") await measureAdvanceAHairUnder(page);
+    const terminal = await openGpuTerminal(page, 320);
+    // wterm lays its DOM cells out at --term-cell-width; the atlas draws at the native cell. Overlays are placed by the
+    // first, so the two must be the same width.
+    const widths = await terminal.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.getPropertyValue("--term-cell-width"), style.getPropertyValue("--term-native-cell-width")];
+    });
+    expect(widths[0], "the DOM cell is the native cell").toBe(widths[1]);
+    // The grid's own columns: a row renders one cell per column (core-size.ts). Its width over the cell width is no count
+    // of them, as a cell can be a fraction of a pixel wider than the width the row was fitted to (#3531).
+    const cols = await terminal.evaluate(
+      (element) => element.querySelector(".term-grid .term-row:not(.term-scrollback-row)")?.textContent?.length ?? 0,
+    );
+    await typeEchoed(page, terminal, "x".repeat(cols - 1), `\n${"x".repeat(cols - 1)}`);
+    const field = terminal.getByRole("textbox");
+    await typeHangul(field, "iphone", RA);
+    expectSame(
+      "\u{B77C} wrapped",
+      await composedThenCommitted(page, terminal, "\u{B77C}", () => commitWithSpace(field)),
+    );
+  });
+}
 
 test("composition events: \u{D55C} composed by the input method is drawn as committed", async ({
   page,
