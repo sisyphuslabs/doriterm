@@ -371,6 +371,9 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         const creditReturn = new CreditCoalescer((count) => {
           if (stream.current === attached) attached.consumed(count);
         });
+        const stopCreditFlush = pacer.onWrite(() => {
+          if (!pacer.busy) creditReturn.flush();
+        });
         const credit = (count: number): void => {
           creditReturn.add(count);
         };
@@ -398,6 +401,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           for (const bytes of waiting.splice(0)) deliver(bytes);
         });
         attached.onClose((close) => {
+          stopCreditFlush();
           creditReturn.discard();
           if (stream.current === attached) {
             stream.current = null;

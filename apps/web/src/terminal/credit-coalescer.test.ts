@@ -1,186 +1,105 @@
 import { describe, expect, test } from "bun:test";
-import {
-  CreditCoalescer,
-  type CreditFrame,
-  MANUAL_CREDIT_QUIET_MS,
-  MANUAL_CREDIT_STEP_BYTES,
-} from "./credit-coalescer.ts";
-import { FRAME_BYTES, OutputPacer, type Timer } from "./output-pacer.ts";
+import { CreditCoalescer, MANUAL_CREDIT_STEP_BYTES } from "./credit-coalescer.ts";
+import { FRAME_BYTES, OutputPacer } from "./output-pacer.ts";
 
-function fakeEnv(): {
-  now: () => number;
-  after: Timer;
-  frame: CreditFrame;
-  advance: (ms: number) => void;
-  stepFrames: (count: number, stepMs?: number) => void;
-  pendingTimers: () => number;
-  pendingFrames: () => number;
-} {
-  let now = 0;
-  let nextId = 1;
-  const timers = new Map<number, { at: number; run: () => void }>();
-  const frames = new Map<number, () => void>();
-  const after: Timer = (run, ms) => {
-    const id = nextId++;
-    timers.set(id, { at: now + ms, run });
-    return () => {
-      timers.delete(id);
-    };
-  };
-  const frame: CreditFrame = (run) => {
-    const id = nextId++;
-    frames.set(id, run);
-    return () => {
-      frames.delete(id);
-    };
-  };
-  const advance = (ms: number): void => {
-    now += ms;
-    while (true) {
-      let due: [number, { at: number; run: () => void }] | undefined;
-      for (const entry of timers) {
-        if (entry[1].at <= now && (due === undefined || entry[1].at < due[1].at)) due = entry;
-      }
-      if (due === undefined) break;
-      timers.delete(due[0]);
-      due[1].run();
-    }
-  };
-  const stepFrames = (count: number, stepMs = 16): void => {
-    for (let i = 0; i < count; i++) {
-      now += stepMs;
-      const batch = [...frames.entries()];
-      frames.clear();
-      for (const [, run] of batch) run();
-    }
-  };
-  return {
-    now: () => now,
-    after,
-    frame,
-    advance,
-    stepFrames,
-    pendingTimers: () => timers.size,
-    pendingFrames: () => frames.size,
-  };
-}
-
-describe("CreditCoalescer (manual consumed() batching for doriface-relay#85)", () => {
-  test("holds sub-step credits until 64 KiB, then flushes once at 0 ms and cancels pending work", () => {
-    const env = fakeEnv();
+describe("CreditCoalescer (zero-timer, zero-extra-rAF manual credit batching)", () => {
+  test("holds sub-step credits during an active flood and flushes synchronously at 64 KiB (#560)", () => {
     const sent: number[] = [];
-    const coalescer = new CreditCoalescer((n) => sent.push(n), {
-      frame: env.frame,
-      now: env.now,
-      after: env.after,
-      hidden: () => false,
-    });
+    const coalescer = new CreditCoalescer((n) => sent.push(n));
 
     coalescer.add(FRAME_BYTES);
     coalescer.add(FRAME_BYTES);
     coalescer.add(FRAME_BYTES);
     expect(sent).toEqual([]);
-    expect(env.pendingFrames()).toBe(1);
-    expect(env.pendingTimers()).toBe(0);
 
     coalescer.add(FRAME_BYTES);
     expect(sent).toEqual([MANUAL_CREDIT_STEP_BYTES]);
-    expect(env.pendingFrames()).toBe(0);
-    expect(env.pendingTimers()).toBe(0);
   });
 
-  test("visible page never flushes pending credit while animation frames are paused (#560)", () => {
-    const env = fakeEnv();
+  test("flushes a drained frame's tail synchronously with zero timers and zero extra rAF callbacks (idle-cost)", () => {
     const sent: number[] = [];
-    const coalescer = new CreditCoalescer((n) => sent.push(n), {
-      frame: env.frame,
-      now: env.now,
-      after: env.after,
-      hidden: () => false,
+    const coalescer = new CreditCoalescer((n) => sent.push(n));
+    let framesScheduled = 0;
+    let timersScheduled = 0;
+    const queuedFrames: (() => void)[] = [];
+    const pacer = new OutputPacer(
+      () => undefined,
+      (run) => {
+        framesScheduled += 1;
+        queuedFrames.push(run);
+        return () => undefined;
+      },
+      () => 0,
+      () => {
+        timersScheduled += 1;
+        return () => undefined;
+      },
+    );
+    pacer.onWrite(() => {
+      if (!pacer.busy) coalescer.flush();
     });
-
-    coalescer.add(FRAME_BYTES);
-    // 2 seconds elapse with rAF frozen (as in flood-input.e2e.ts #560): zero credit leaves.
-    env.advance(2_000);
-    expect(sent).toEqual([]);
-
-    // Once animation frames resume, the queued credit flushes on the next frame.
-    env.stepFrames(1, 16);
-    expect(sent).toEqual([FRAME_BYTES]);
-  });
-
-  test("visible page coalesces small interactive output and flushes once after the quiet window on rAF", () => {
-    const env = fakeEnv();
-    const sent: number[] = [];
-    const coalescer = new CreditCoalescer((n) => sent.push(n), {
-      frame: env.frame,
-      now: env.now,
-      after: env.after,
-      hidden: () => false,
-    });
-
-    coalescer.add(12);
-    coalescer.add(48);
-    coalescer.add(120);
-    expect(sent).toEqual([]);
-
-    env.stepFrames(6, 16); // 96 ms < 100 ms
-    expect(sent).toEqual([]);
-    env.stepFrames(1, 16); // 112 ms >= 100 ms
-    expect(sent).toEqual([180]);
-  });
-
-  test("hidden page flushes small pending credit after quietMs via timer without animation frames", () => {
-    const env = fakeEnv();
-    const sent: number[] = [];
-    const coalescer = new CreditCoalescer((n) => sent.push(n), {
-      frame: env.frame,
-      now: env.now,
-      after: env.after,
-      hidden: () => true,
-    });
-
-    coalescer.add(512);
-    env.advance(MANUAL_CREDIT_QUIET_MS - 1);
-    expect(sent).toEqual([]);
-    env.advance(1);
-    expect(sent).toEqual([512]);
-  });
-
-  test("discard() cancels pending quiet credit when the stream closes", () => {
-    const env = fakeEnv();
-    const sent: number[] = [];
-    const coalescer = new CreditCoalescer((n) => sent.push(n), {
-      frame: env.frame,
-      now: env.now,
-      after: env.after,
-      hidden: () => false,
-    });
-
-    coalescer.add(512);
-    coalescer.discard();
-    env.stepFrames(10, 20);
-    expect(sent).toEqual([]);
-    expect(env.pendingFrames()).toBe(0);
-  });
-
-  test("collapses many small OutputPacer chunks in one frame into a single credit return", () => {
-    const env = fakeEnv();
-    const sent: number[] = [];
-    const coalescer = new CreditCoalescer((n) => sent.push(n), {
-      frame: env.frame,
-      now: env.now,
-      after: env.after,
-      hidden: () => false,
-    });
-    const pacer = new OutputPacer(() => undefined, env.frame, env.now, env.after);
 
     for (let i = 0; i < 20; i++) {
       pacer.push(new Uint8Array(64), (n) => coalescer.add(n));
     }
-    env.stepFrames(1, 16); // OutputPacer draws all 20 chunks and queues 1 coalesced rAF credit
-    expect(sent).toEqual([]);
-    env.stepFrames(7, 16); // 112 ms >= 100 ms
+    expect(framesScheduled).toBe(1);
+    const run = queuedFrames.shift();
+    if (!run) throw new Error("expected one draw frame");
+    run();
+
+    // All 20 chunks collapsed into ONE consumed() call inside that draw frame, with 0 follow-up frames/timers.
     expect(sent).toEqual([20 * 64]);
+    expect(framesScheduled).toBe(1);
+    expect(timersScheduled).toBe(0);
+  });
+
+  test("during a multi-frame flood, holds sub-64 KiB credits across paused frames without scheduling timers (#560)", () => {
+    const sent: number[] = [];
+    const coalescer = new CreditCoalescer((n) => sent.push(n));
+    let timersScheduled = 0;
+    const queuedFrames: (() => void)[] = [];
+    const pacer = new OutputPacer(
+      () => undefined,
+      (run) => {
+        queuedFrames.push(run);
+        return () => undefined;
+      },
+      () => 0,
+      () => {
+        timersScheduled += 1;
+        return () => undefined;
+      },
+    );
+    pacer.onWrite(() => {
+      if (!pacer.busy) coalescer.flush();
+    });
+
+    // Queue 5 * 16 KiB = 80 KiB (more than one 16 KiB frame, so pacer.busy stays true after frame 1..4).
+    pacer.push(new Uint8Array(FRAME_BYTES * 5), (n) => coalescer.add(n));
+    for (let i = 0; i < 3; i++) {
+      const f = queuedFrames.shift();
+      if (!f) throw new Error("expected frame");
+      f();
+    }
+    expect(sent).toEqual([]);
+    expect(timersScheduled).toBe(0);
+
+    // 4th frame reaches 64 KiB and flushes once synchronously.
+    queuedFrames.shift()?.();
+    expect(sent).toEqual([MANUAL_CREDIT_STEP_BYTES]);
+
+    // 5th frame drains the queue (!pacer.busy) and flushes the final 16 KiB synchronously.
+    queuedFrames.shift()?.();
+    expect(sent).toEqual([MANUAL_CREDIT_STEP_BYTES, FRAME_BYTES]);
+    expect(timersScheduled).toBe(0);
+  });
+
+  test("discard() drops pending bytes on stream close", () => {
+    const sent: number[] = [];
+    const coalescer = new CreditCoalescer((n) => sent.push(n));
+    coalescer.add(512);
+    coalescer.discard();
+    coalescer.flush();
+    expect(sent).toEqual([]);
   });
 });
