@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+## v0.1.44 - 2026-12-08
+
+### Terminal
+
+- Idle WebGL terminals now rebuild their glyph slots before focus, blink, or selection redraws after another tab clears the shared glyph atlas. (#3600)
+- Coalesce manual `consumed()` terminal flow-control credits in the web/desktop renderer into 64 KiB steps (or a 100 ms quiet flush) to match `autoCredit` streams and cut per-frame `CREDIT` relay traffic. (#2398)
+- Direct WebGL redraws that overflow the shared glyph atlas now render live DOM rows immediately, and shared WebGL tiles flush via microtask so tab-switch ResizeObserver draws never defer past the drawing buffer. (#3600)
+- Gate manual terminal credit quiet flushes on `requestAnimationFrame` while the page is visible so no delayed `CREDIT` frame leaves after drawing pauses (#560, #3605).
+- Flush coalesced manual terminal credits synchronously when `OutputPacer` drains its queue instead of polling `requestAnimationFrame` or `setTimeout`, keeping idle terminals at zero frame callbacks while preserving 64 KiB burst coalescing and `#560` backpressure.
+- Eliminate scroll-time main-thread CPU spikes under active multi-pane agent output by removing React state re-renders on synchronized output toggles, caching terminal scroll and wheel row geometry across resizes, skipping unchanged scroll-overlay notifications, and removing unnecessary pointer/scroll DOM work and listener churn (#3611).
+
+### Workspace
+
+- In the sidebar a sub-agent's tree line hangs from its parent's state glyph and turns into its own, and an agent's
+  name stays whole while what it said can still give way to its five characters. (#3374)
+
+### Machine mesh
+
+- Your phone or browser can always reach a computer in a large mesh: when 32 sessions are already open on it, the
+  newest connection from another machine makes room and reconnects on its own once there is space again. `mesh status`
+  shows how many open sessions are your devices and how many are other machines. (#3509)
+
+### Settings
+
+- See how much your computer sends and receives through the relay: Settings > Machines > Relay usage shows the last
+  24 hours by device and purpose (terminal, mesh sync, notifications, ...) and a daily total for up to 35 days, and
+  `doriface-host relay usage` prints the same. Your computer counts only the size of the encrypted traffic, never what
+  it says, and keeps the numbers to itself. This works on a single computer as well as in a mesh, and a computer that
+  keeps no relay connection says so. (#3496)
+
+### Host
+
+- Raise the mesh offline-member probe backoff ceiling (`DIAL_LIMITS.probeMaxMs`) from 5 minutes to 15 minutes while keeping instant presence wakeup, cutting 24/7 `PROVEN_HOST` offline-probe relay wakes by 3x (`doriface-relay#85`).
+
 ## v0.1.43 - 2026-12-07
 
 ### Terminal
