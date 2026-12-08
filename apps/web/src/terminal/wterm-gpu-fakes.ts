@@ -48,6 +48,9 @@ export function swapGlobals(values: Readonly<Record<string, unknown>>): () => vo
   };
 }
 
+const noop = () => {};
+const object = () => ({});
+
 /** A WebGL2 context that accepts every call the GPU path makes; `lost` is what isContextLost() reports. */
 export function makeFakeGl() {
   const constants = [
@@ -77,8 +80,6 @@ export function makeFakeGl() {
     "ONE_MINUS_SRC_ALPHA",
     "TRIANGLE_STRIP",
   ];
-  const noop = () => {};
-  const object = () => ({});
   const gl = {
     ...Object.fromEntries(constants.map((name, i) => [name, i + 1])),
     lost: false,
