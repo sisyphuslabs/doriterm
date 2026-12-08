@@ -20,7 +20,8 @@
   <a href="#a-mesh-of-your-machines">mesh</a> ·
   <a href="#security">security</a> ·
   <a href="CONTRIBUTING.md">contributing</a> ·
-  <a href="docs/architecture.md">architecture</a>
+  <a href="docs/architecture.md">architecture</a> ·
+  <a href="https://discord.gg/PUwSMR9XNk">discord</a>
 </p>
 
 <p align="center">
@@ -28,6 +29,7 @@
   <a href="https://get.doriterm.com"><img src="https://img.shields.io/github/v/release/sisyphuslabs/doriterm?label=release&labelColor=333333&color=666666" alt="latest release" /></a>
   <a href="https://get.doriterm.com/stats/downloads"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fget.doriterm.com%2Fstats%2Fdownloads&query=%24.downloads&label=downloads&labelColor=333333&color=666666" alt="downloads" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/sisyphuslabs/doriterm?labelColor=333333&color=666666" alt="license" /></a>
+  <a href="https://discord.gg/PUwSMR9XNk"><img src="https://img.shields.io/discord/1452487457085063218?label=discord&logo=discord&logoColor=white&labelColor=333333&color=666666" alt="Discord" /></a>
 </p>
 
 <p align="center">
@@ -308,6 +310,9 @@ Issues and pull requests are welcome. Changes land on `dev` through a pull reque
 `Web e2e`; commits carry one meaning each, in the imperative (`fix(web): …`). Read [CONTRIBUTING.md](CONTRIBUTING.md) before
 opening one — it explains what each check runs, how a pull request from a fork gets its `Relay e2e` run inside this
 repository, and why a change to `.github/workflows/` needs to be its own pull request.
+
+For questions, or to talk a change over before you build it, join the
+[Sisyphus Labs Discord](https://discord.gg/PUwSMR9XNk).
 
 ## Releases
 
