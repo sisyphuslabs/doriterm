@@ -44,24 +44,24 @@ describe("pendingRenames", () => {
   });
 });
 
-describe("copyRenames", () => {
-  /** Copies `pending` against the core's terminals as they are now, returning the renames written. */
-  async function copy(pending: Parameters<typeof copyRenames>[0], now: Record<string, Terminal | "gone">) {
-    const written: [string, string][] = [];
-    await copyRenames(
-      pending,
-      async (address) => {
-        const found = now[address];
-        if (found === undefined || found === "gone") {
-          throw new HcRpcError({ code: -32000, message: "gone", data: { kind: "not_found" } });
-        }
-        return found;
-      },
-      async (address, name) => void written.push([address, name]),
-    );
-    return written;
-  }
+/** Copies `pending` against the core's terminals as they are now, returning the renames written. */
+async function copy(pending: Parameters<typeof copyRenames>[0], now: Record<string, Terminal | "gone">) {
+  const written: [string, string][] = [];
+  await copyRenames(
+    pending,
+    async (address) => {
+      const found = now[address];
+      if (found === undefined || found === "gone") {
+        throw new HcRpcError({ code: -32000, message: "gone", data: { kind: "not_found" } });
+      }
+      return found;
+    },
+    async (address, name) => void written.push([address, name]),
+  );
+  return written;
+}
 
+describe("copyRenames", () => {
   test("a terminal still unrenamed in the core takes the tab's saved name", async () => {
     expect(await copy([{ address: "t1", name: "deploy" }], { t1: terminal("t1") })).toEqual([["t1", "deploy"]]);
   });
