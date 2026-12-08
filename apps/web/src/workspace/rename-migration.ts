@@ -19,10 +19,7 @@ type Pending = readonly { readonly address: string; readonly name: string }[];
  * yet. The tab already shows that name in every client, herdr-app's strip included, so copying it onto the terminal
  * changes nothing anyone sees; it only lets the Agents card and the session's Rename read the same name.
  */
-export function pendingRenames(
-  tabs: readonly LayoutTab[],
-  terminals: readonly Terminal[],
-): Pending {
+export function pendingRenames(tabs: readonly LayoutTab[], terminals: readonly Terminal[]): Pending {
   const byAddress = new Map(terminals.map((terminal) => [terminal.address, terminal]));
   return tabs.flatMap((tab) => {
     const address = tab.panes.length === 1 ? tab.panes[0]?.address : null;
