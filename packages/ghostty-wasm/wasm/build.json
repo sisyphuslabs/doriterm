@@ -29,6 +29,10 @@
       "sha256": "d46ec9671487f451785e8c36d0ade02f2e51c7bd0350f792c7bb7cfc7c227e3b"
     },
     {
+      "path": "patches/ghostty/0006-exact-size-wasm-heap-pages.patch",
+      "sha256": "fca414f85fd58138c5c36fa9626be3a2475666065d582baf28289f3cbfaa362e"
+    },
+    {
       "path": "patches/wterm/0001-port-to-zig-0.17-and-ghostty-1.4.patch",
       "sha256": "5eec00033d6caebf09fafa6a222a9f6abcc9ae08ae40273cecf9af7a1310e30b"
     },
@@ -41,6 +45,6 @@
       "sha256": "7e166de42ee5d11bd9d9995c96a794849400f58b91e9aa396a906f222aaaf2e9"
     }
   ],
-  "sha256": "e8f87a22cbf832d578df340c417c83d78e7b70d518cef552e9665c51d341257d",
-  "bytes": 668474
+  "sha256": "a95f3b75bb996b70f7e73c575b87e34b5860c43da1ddfd050b0508ee2802cf86",
+  "bytes": 669218
 }
