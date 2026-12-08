@@ -44,12 +44,20 @@ interface ScrollView {
 
 const px = (value: string): number => parseFloat(value) || 0;
 
-function readView(wt: WTerm): ScrollView | null {
+interface CachedGeometry {
+  readonly wt: WTerm;
+  readonly cols: number;
+  readonly rowHeight: number;
+  readonly padTop: number;
+  readonly padBottom: number;
+  readonly lane: number;
+}
+
+function readGeometry(wt: WTerm): CachedGeometry | null {
   const element = wt.element;
-  const bridge = wt.bridge;
   const row = element.querySelector<HTMLElement>(".term-row:not(.term-scrollback-row)");
   const rowHeight = row?.getBoundingClientRect().height ?? 0;
-  if (bridge === null || rowHeight <= 0) return null;
+  if (rowHeight <= 0) return null;
   const style = getComputedStyle(element);
   // wterm sets the cell width it lays the grid out with; the text ends `cols` cells past the content box's left.
   const cell = px(element.style.getPropertyValue("--term-cell-width"));
@@ -57,20 +65,60 @@ function readView(wt: WTerm): ScrollView | null {
   const lane =
     cell > 0 ? scrollbarLane(element.offsetWidth, textEnd, LANE_MIN) : Math.max(px(style.paddingRight), LANE_MIN);
   return {
-    box: {
-      scrollTop: element.scrollTop,
-      scrollHeight: element.scrollHeight,
-      clientHeight: element.clientHeight,
-      rowHeight,
-      rows: wt.rows,
-      scrollback: bridge.getScrollbackCount(),
-    },
-    alt: bridge.usingAltScreen(),
+    wt,
     cols: wt.cols,
+    rowHeight,
     padTop: px(style.paddingTop),
     padBottom: px(style.paddingBottom),
     lane,
   };
+}
+
+function readView(
+  wt: WTerm,
+  cached: CachedGeometry | null = null,
+): { readonly view: ScrollView; readonly geometry: CachedGeometry } | null {
+  const bridge = wt.bridge;
+  if (bridge === null) return null;
+  const geometry = cached !== null && cached.wt === wt && cached.cols === wt.cols ? cached : readGeometry(wt);
+  if (geometry === null) return null;
+  const element = wt.element;
+  return {
+    geometry,
+    view: {
+      box: {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        rowHeight: geometry.rowHeight,
+        rows: wt.rows,
+        scrollback: bridge.getScrollbackCount(),
+      },
+      alt: bridge.usingAltScreen(),
+      cols: wt.cols,
+      padTop: geometry.padTop,
+      padBottom: geometry.padBottom,
+      lane: geometry.lane,
+    },
+  };
+}
+
+function sameView(a: ScrollView | null, b: ScrollView | null): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.alt === b.alt &&
+    a.cols === b.cols &&
+    a.padTop === b.padTop &&
+    a.padBottom === b.padBottom &&
+    a.lane === b.lane &&
+    a.box.scrollTop === b.box.scrollTop &&
+    a.box.scrollHeight === b.box.scrollHeight &&
+    a.box.clientHeight === b.box.clientHeight &&
+    a.box.rowHeight === b.box.rowHeight &&
+    a.box.rows === b.box.rows &&
+    a.box.scrollback === b.box.scrollback
+  );
 }
 
 /**
@@ -85,9 +133,9 @@ function scrollViewTo(wt: WTerm, box: ScrollBox, top: number): void {
 
 /** Moves the view to a scroll target (Lines, Pages, Top, Bottom), in whole rows. */
 export function scrollTerminal(wt: WTerm, target: ScrollTarget): boolean {
-  const view = readView(wt);
-  if (view === null || view.alt) return false;
-  scrollViewTo(wt, view.box, scrollTopFor(view.box, target));
+  const measured = readView(wt);
+  if (measured === null || measured.view.alt) return false;
+  scrollViewTo(wt, measured.view.box, scrollTopFor(measured.view.box, target));
   return true;
 }
 
@@ -109,20 +157,20 @@ export function useScrollState(scroll: TerminalScroll): ScrollState {
 }
 
 export function useTerminalScroll(wt: WTerm | null): TerminalScroll {
-  const store = useRef(createStore());
-  const { subscribe, snapshot, read, wrote } = store.current;
+  const store = useRef(createTerminalScrollStore());
+  const { subscribe, snapshot, read, resized, wrote } = store.current;
   useEffect(() => {
     if (wt === null) return undefined;
-    read(wt);
+    resized(wt);
     const onScroll = (): void => read(wt);
-    const resize = new ResizeObserver(() => read(wt));
+    const resize = new ResizeObserver(() => resized(wt));
     wt.element.addEventListener("scroll", onScroll, { passive: true });
     resize.observe(wt.element);
     return () => {
       wt.element.removeEventListener("scroll", onScroll);
       resize.disconnect();
     };
-  }, [wt, read]);
+  }, [wt, read, resized]);
   const changed = useCallback(() => {
     if (wt !== null) wrote(wt);
   }, [wt, wrote]);
@@ -150,26 +198,34 @@ function afterNextPaint(run: () => void): () => void {
   };
 }
 
-/** One read per frame at most, after it paints: output can arrive many times a frame. */
-function createStore() {
+/** One read per frame at most, after it paints: output can arrive many times a frame (#3611). */
+export function createTerminalScrollStore(schedule: (run: () => void) => () => void = afterNextPaint) {
   let state: ScrollState = { view: null, unread: false };
+  let geometry: CachedGeometry | null = null;
   const listeners = new Set<() => void>();
   let booked: (() => void) | null = null;
   let wroteSince = false;
   const publish = (next: ScrollState): void => {
+    if (next.unread === state.unread && sameView(state.view, next.view)) return;
     state = next;
     for (const listener of listeners) listener();
   };
   const measure = (wt: WTerm): void => {
     booked = null;
-    const view = readView(wt);
+    const measured = readView(wt, geometry);
+    geometry = measured?.geometry ?? null;
+    const view = measured?.view ?? null;
     const away = view !== null && !view.alt && awayFromBottom(view.box);
     const unread = away && (state.unread || wroteSince);
     wroteSince = false;
     publish({ view, unread });
   };
   const read = (wt: WTerm): void => {
-    booked ??= afterNextPaint(() => measure(wt));
+    booked ??= schedule(() => measure(wt));
+  };
+  const resized = (wt: WTerm): void => {
+    geometry = null;
+    read(wt);
   };
   return {
     subscribe: (listener: () => void) => {
@@ -185,6 +241,7 @@ function createStore() {
     },
     snapshot: () => state,
     read,
+    resized,
     wrote: (wt: WTerm): void => {
       const view = state.view;
       if (view !== null && awayFromBottom(view.box)) wroteSince = true;

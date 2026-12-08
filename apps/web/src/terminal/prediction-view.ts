@@ -105,6 +105,7 @@ export class PredictorView implements OverlaySource {
       this.#composing = false;
     };
     const scrolled = (): void => {
+      if (sources.mode() === "never") return;
       const element = this.#element;
       this.#predictor.setScrolledAway(element.scrollHeight - element.clientHeight - element.scrollTop > 1);
       this.#changed();
