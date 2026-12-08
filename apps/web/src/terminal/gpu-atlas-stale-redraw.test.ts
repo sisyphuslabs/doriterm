@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist as dist } from "./wterm-gpu-fakes.ts";
 
 /**
  * The installed (patched) @wterm/dom Renderer: direct GPU redraws that bypass _gpuFrame (focus/class mutation in
@@ -7,7 +8,6 @@ import { dirname, join } from "node:path";
  * cleared the shared GlyphAtlas (gpu.atlasStale === true), or fall back to DOM if the screen overflows the fresh atlas
  * (Part of #3600).
  */
-const dist = dirname(Bun.resolveSync("@wterm/dom", import.meta.dir));
 const { Renderer } = (await import(join(dist, "renderer.js"))) as {
   Renderer: new (
     container: object,
@@ -48,32 +48,6 @@ afterEach(() => {
     else (globalThis as Record<string, unknown>)[k] = v;
   }
 });
-
-function makeEl() {
-  return {
-    className: "",
-    hidden: false,
-    style: {} as Record<string, string>,
-    dataset: {} as Record<string, string>,
-    classList: {
-      classes: new Set<string>(),
-      add(c: string) {
-        this.classes.add(c);
-      },
-      remove(c: string) {
-        this.classes.delete(c);
-      },
-      contains(c: string) {
-        return this.classes.has(c);
-      },
-    },
-    matches: () => true,
-    setAttribute() {},
-    addEventListener() {},
-    appendChild() {},
-    remove() {},
-  };
-}
 
 function makeHarness(options: { readonly overflowOnRebuild?: boolean } = {}) {
   const observerCallbacks: (() => void)[] = [];
@@ -187,127 +161,33 @@ test("_drawGpu DOM fallback keeps all live rows dirty and renders DOM immediatel
 test("GpuGrid.draw() flushes tiles via microtask instead of a document.body ResizeObserver probe (#3600)", async () => {
   const { GpuGrid } = (await import(join(dist, "gpu-renderer.js"))) as { GpuGrid: { create(): unknown } };
   let resizeObserversCreated = 0;
-  const savedRO = (globalThis as Record<string, unknown>)["ResizeObserver"];
-  const savedOC = (globalThis as Record<string, unknown>)["OffscreenCanvas"];
-  const savedDoc = (globalThis as Record<string, unknown>)["document"];
-  const savedWin = (globalThis as Record<string, unknown>)["window"];
-  (globalThis as Record<string, unknown>)["window"] = { devicePixelRatio: 2 };
   const drawImageCalls: unknown[][] = [];
-
-  (globalThis as Record<string, unknown>)["ResizeObserver"] = class {
-    constructor() {
-      resizeObserversCreated += 1;
-    }
-    observe() {}
-    disconnect() {}
-  };
-  (globalThis as Record<string, unknown>)["document"] = {
-    createElement: (tag: string) => {
-      const el = makeEl() as Record<string, unknown>;
-      if (tag === "canvas") {
-        el["width"] = 0;
-        el["height"] = 0;
-        el["getContext"] = () => ({
-          drawImage: (...args: unknown[]) => drawImageCalls.push(args),
-        });
+  const restore = swapGlobals({
+    window: { devicePixelRatio: 2 },
+    ResizeObserver: class {
+      constructor() {
+        resizeObserversCreated += 1;
       }
-      return el;
+      observe() {}
+      disconnect() {}
     },
-    body: { appendChild() {} },
-    fonts: { status: "loaded" },
-  };
-  const fakeGl = {
-    VERTEX_SHADER: 1,
-    FRAGMENT_SHADER: 2,
-    COMPILE_STATUS: 3,
-    LINK_STATUS: 4,
-    ARRAY_BUFFER: 5,
-    STATIC_DRAW: 6,
-    DYNAMIC_DRAW: 7,
-    FLOAT: 8,
-    UNSIGNED_INT: 9,
-    TEXTURE_2D: 10,
-    TEXTURE0: 11,
-    RGBA: 12,
-    UNSIGNED_BYTE: 13,
-    TEXTURE_MIN_FILTER: 14,
-    TEXTURE_MAG_FILTER: 15,
-    LINEAR: 16,
-    NEAREST: 17,
-    TEXTURE_WRAP_S: 18,
-    TEXTURE_WRAP_T: 19,
-    CLAMP_TO_EDGE: 20,
-    SCISSOR_TEST: 21,
-    BLEND: 22,
-    SRC_ALPHA: 23,
-    ONE_MINUS_SRC_ALPHA: 24,
-    TRIANGLE_STRIP: 25,
-    createShader: () => ({}),
-    shaderSource() {},
-    compileShader() {},
-    getShaderParameter: () => true,
-    createProgram: () => ({}),
-    attachShader() {},
-    linkProgram() {},
-    getProgramParameter: () => true,
-    deleteShader() {},
-    getUniformLocation: () => ({}),
-    createBuffer: () => ({}),
-    bindBuffer() {},
-    bufferData() {},
-    bufferSubData() {},
-    createVertexArray: () => ({}),
-    bindVertexArray() {},
-    enableVertexAttribArray() {},
-    vertexAttribPointer() {},
-    vertexAttribIPointer() {},
-    vertexAttribDivisor() {},
-    createTexture: () => ({}),
-    bindTexture() {},
-    texParameteri() {},
-    texImage2D() {},
-    texSubImage2D() {},
-    activeTexture() {},
-    viewport() {},
-    useProgram() {},
-    uniform1i() {},
-    uniform1f() {},
-    uniform2f() {},
-    uniform4f() {},
-    enable() {},
-    disable() {},
-    scissor() {},
-    blendFunc() {},
-    drawArraysInstanced() {},
-    deleteBuffer() {},
-    deleteVertexArray() {},
-    isContextLost: () => false,
-  };
-  (globalThis as Record<string, unknown>)["OffscreenCanvas"] = class {
-    width: number;
-    height: number;
-    constructor(w: number, h: number) {
-      this.width = w;
-      this.height = h;
-    }
-    transferToImageBitmap() {
-      return {};
-    }
-    getContext(kind: string) {
-      if (kind === "webgl2") return fakeGl;
-      return {
-        clearRect() {},
-        save() {},
-        restore() {},
-        beginPath() {},
-        rect() {},
-        clip() {},
-        fillText() {},
-        measureText: () => ({ width: 7 }),
-      };
-    }
-    addEventListener() {}
-  };
+    document: {
+      createElement: (tag: string) => {
+        const el = makeEl() as Record<string, unknown>;
+        if (tag === "canvas") {
+          el["width"] = 0;
+          el["height"] = 0;
+          el["getContext"] = () => ({
+            drawImage: (...args: unknown[]) => drawImageCalls.push(args),
+          });
+        }
+        return el;
+      },
+      body: { appendChild() {} },
+      fonts: { status: "loaded" },
+    },
+    OffscreenCanvas: fakeOffscreenCanvas([]),
+  });
 
   try {
     const grid = GpuGrid.create() as {
@@ -336,13 +216,6 @@ test("GpuGrid.draw() flushes tiles via microtask instead of a document.body Resi
     expect(drawImageCalls.length).toBe(1);
     grid.destroy();
   } finally {
-    if (savedRO === undefined) Reflect.deleteProperty(globalThis, "ResizeObserver");
-    else (globalThis as Record<string, unknown>)["ResizeObserver"] = savedRO;
-    if (savedOC === undefined) Reflect.deleteProperty(globalThis, "OffscreenCanvas");
-    else (globalThis as Record<string, unknown>)["OffscreenCanvas"] = savedOC;
-    if (savedDoc === undefined) Reflect.deleteProperty(globalThis, "document");
-    else (globalThis as Record<string, unknown>)["document"] = savedDoc;
-    if (savedWin === undefined) Reflect.deleteProperty(globalThis, "window");
-    else (globalThis as Record<string, unknown>)["window"] = savedWin;
+    restore();
   }
 });

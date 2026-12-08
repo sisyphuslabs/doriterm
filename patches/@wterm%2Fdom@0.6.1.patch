@@ -1,5 +1,5 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bff1d5dac142e242fe8b673f20f24fe0042..d564639df50b5175f9faa6012eae0efd04bd231d 100644
+index 67c54bf..fae2430 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
 @@ -4,13 +4,24 @@ export interface GpuMetrics {
@@ -27,15 +27,17 @@ index 67c54bff1d5dac142e242fe8b673f20f24fe0042..d564639df50b5175f9faa6012eae0efd
  export type GpuCursor = {
      row: number;
      col: number;
-@@ -37,6 +48,7 @@ export declare class GpuGrid {
+@@ -37,6 +48,9 @@ export declare class GpuGrid {
      private metrics;
      private palette;
      private cursor;
 +    private selection;
++    /** No grid can be made now because the shared context is lost, but one can once the browser restores it. */
++    static get recovering(): boolean;
      static create(): GpuGrid | null;
      private constructor();
      get contextLost(): boolean;
-@@ -52,6 +64,9 @@ export declare class GpuGrid {
+@@ -52,6 +66,9 @@ export declare class GpuGrid {
      /** Whether a grid of this size fits the shared render target. */
      static fits(cols: number, rows: number, charWidth: number, rowHeight: number): boolean;
      setCursor(cursor: GpuCursor | null): void;
@@ -46,7 +48,7 @@ index 67c54bff1d5dac142e242fe8b673f20f24fe0042..d564639df50b5175f9faa6012eae0efd
      destroy(): void;
  }
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3a785ea73 100644
+index b754b37..5c2a720 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -31,6 +31,8 @@ uniform vec2 cellSize;
@@ -265,7 +267,65 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
      bind(unit) {
          const gl = this.gl;
          gl.activeTexture(gl.TEXTURE0 + unit);
-@@ -286,6 +364,8 @@ class GpuContext {
+@@ -230,12 +308,24 @@ class GlyphAtlas {
+         }
+     }
+ }
++/** Lost contexts the page recovers from; past this a GPU that keeps dropping its context is left for DOM text. */
++const MAX_CONTEXT_LOSSES = 3;
+ /**
+  * One WebGL2 context for every terminal on the page. Browsers keep only about
+  * sixteen live contexts, so per-terminal contexts fail on large pane grids.
+  */
+ class GpuContext {
+     static get() {
++        const shared = GpuContext.shared;
++        // A lost context draws nothing, and its GL objects (program, buffers, every atlas texture and the slot maps that
++        // name places in them) are gone: DOM text until the browser restores it, then a fresh context whose atlases are
++        // rasterized again from nothing, so no grid samples a slot from the old one (#3619).
++        if (shared?.contextLost) {
++            if (!shared.restored)
++                return null;
++            GpuContext.losses = (GpuContext.losses ?? 0) + 1;
++            GpuContext.shared = GpuContext.losses > MAX_CONTEXT_LOSSES ? null : undefined;
++        }
+         if (GpuContext.shared === undefined) {
+             try {
+                 GpuContext.shared = GpuContext.create();
+@@ -244,10 +334,13 @@ class GpuContext {
+                 GpuContext.shared = null;
+             }
+         }
+-        if (GpuContext.shared?.lost)
+-            GpuContext.shared = null;
+         return GpuContext.shared;
+     }
++    /** The shared context is lost and the browser has yet to restore it: WebGL comes back once it does. */
++    static get recovering() {
++        const shared = GpuContext.shared;
++        return shared != null && shared.contextLost && !shared.restored;
++    }
+     static create() {
+         if (typeof OffscreenCanvas === "undefined")
+             return null;
+@@ -274,18 +367,25 @@ class GpuContext {
+         this.probeObserver = null;
+         this.flushScheduled = false;
+         this.lost = false;
++        this.restored = false;
+         this.canvas = canvas;
+         this.gl = gl;
++        // preventDefault asks the browser to restore the context; GpuContext.get() replaces it once it has.
+         canvas.addEventListener("webglcontextlost", (e) => {
+             e.preventDefault();
+             this.lost = true;
+         });
++        canvas.addEventListener("webglcontextrestored", () => {
++            this.restored = true;
++        });
+         this.program = link(gl, VERTEX, FRAGMENT);
+         for (const name of [
+             "cellSize",
              "viewSize",
              "slotSize",
              "atlasSize",
@@ -274,7 +334,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
              "atlas",
              "cursorColor",
          ])
-@@ -332,33 +412,23 @@ class GpuContext {
+@@ -332,33 +432,23 @@ class GpuContext {
          this.shelfY = 0;
          this.shelfH = 0;
      }
@@ -317,7 +377,18 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
              this.atlases.set(key, atlas);
          }
          return atlas;
-@@ -411,6 +481,8 @@ export class GpuGrid {
+@@ -386,6 +476,10 @@ function link(gl, vs, fs) {
+  * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
+  */
+ export class GpuGrid {
++    /** No grid can be made now because the shared context is lost, but one can once the browser restores it. */
++    static get recovering() {
++        return GpuContext.recovering;
++    }
+     static create() {
+         const ctx = GpuContext.get();
+         if (!ctx)
+@@ -411,6 +505,8 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -326,7 +397,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
          this.ctx = ctx;
          this.canvas = canvas;
          this.output = output;
-@@ -442,6 +514,8 @@ export class GpuGrid {
+@@ -442,6 +538,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -335,7 +406,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -461,8 +535,10 @@ export class GpuGrid {
+@@ -461,8 +559,10 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -348,7 +419,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
              const gl = this.ctx.gl;
              gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
              gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
-@@ -488,6 +564,11 @@ export class GpuGrid {
+@@ -488,6 +588,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -360,7 +431,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +596,8 @@ export class GpuGrid {
+@@ -515,7 +620,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -370,7 +441,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -545,6 +627,26 @@ export class GpuGrid {
+@@ -545,6 +651,26 @@ export class GpuGrid {
      setCursor(cursor) {
          this.cursor = cursor;
      }
@@ -397,7 +468,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
      draw() {
          const ctx = this.ctx;
          if (ctx.contextLost || !this.metrics || !this.atlas)
-@@ -563,8 +665,9 @@ export class GpuGrid {
+@@ -563,8 +689,9 @@ export class GpuGrid {
          gl.uniform1i(ctx.uniforms.atlas, 0);
          gl.uniform2f(ctx.uniforms.cellSize, m.charWidth * this.dpr, m.rowHeight * this.dpr);
          gl.uniform2f(ctx.uniforms.viewSize, width, height);
@@ -408,7 +479,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,28 +676,43 @@ export class GpuGrid {
+@@ -573,28 +700,43 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -464,7 +535,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..648caefc17c50af1706d155a26a373a3
          if (this.canvas.width !== width || this.canvas.height !== height) {
              this.canvas.width = width;
 diff --git a/dist/graphics-layer.js b/dist/graphics-layer.js
-index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8ab7d7fd45 100644
+index 118caa6..c425e0a 100644
 --- a/dist/graphics-layer.js
 +++ b/dist/graphics-layer.js
 @@ -71,7 +71,9 @@ export class GraphicsLayer {
@@ -552,7 +623,7 @@ index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8a
      }
      /** One reusable canvas for scaling and cropping; images paint one at a time. */
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 689b31aa1aef3468aeff93c7fd331cbcd770880a..31411dbc89cae3da9c60dd89c66e32045f631298 100644
+index 689b31a..31411db 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -3,6 +3,7 @@ export type { WTermOptions } from "./wterm.js";
@@ -564,7 +635,7 @@ index 689b31aa1aef3468aeff93c7fd331cbcd770880a..31411dbc89cae3da9c60dd89c66e3204
  export { InputHandler } from "./input.js";
  export { DebugAdapter } from "./debug.js";
 diff --git a/dist/input.d.ts b/dist/input.d.ts
-index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..b27462731291b37ad8479560339ab4e614111f06 100644
+index 3bc52a7..b274627 100644
 --- a/dist/input.d.ts
 +++ b/dist/input.d.ts
 @@ -18,8 +18,10 @@ export declare class InputHandler {
@@ -620,7 +691,7 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..b27462731291b37ad8479560339ab4e6
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ffd96eec03222777f40e9db6a0561684c3f..66497a5289832718661ae759d177104576b1554d 100644
+index 78a86ff..66497a5 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,56 @@ const FIXED_KEYS = {
@@ -1285,7 +1356,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..66497a5289832718661ae759d1771045
   * xterm modifyOtherKeys level 2: keys whose legacy encoding loses their
   * modifiers become `CSI 27 ; modifier ; code ~`. Like xterm, and unlike
 diff --git a/dist/renderer.d.ts b/dist/renderer.d.ts
-index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..260475f2998ff67995272ff73d3ce73ae66aea62 100644
+index dbff026..5133b4d 100644
 --- a/dist/renderer.d.ts
 +++ b/dist/renderer.d.ts
 @@ -15,6 +15,12 @@ export interface RenderViewport {
@@ -1325,8 +1396,16 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..260475f2998ff67995272ff73d3ce73a
      /** The GPU path can show this frame: live output with nothing that needs DOM. */
      private _gpuEligible;
      private _gpuFrame;
+@@ -135,6 +148,7 @@ export declare class Renderer {
+     private _blinkedCursor;
+     private _syncBlink;
+     private _placeGpuCanvas;
++    private _dropGpu;
+     private _hideGpu;
+     /** Resolves the theme's CSS colors to RGB for the GPU path. */
+     private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a8f18c74d5a18b256cb8e5749744a93ea55b9ed0 100644
+index 05c9353..2a26874 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -1596,7 +1675,15 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a8f18c74d5a18b256cb8e5749744a93e
              !this.searchActive &&
              viewport?.live === true &&
              !!viewport.charWidth &&
-@@ -1377,6 +1484,7 @@ export class Renderer {
+@@ -1372,28 +1479,33 @@ export class Renderer {
+         if (!this.gpu) {
+             this.gpu = GpuGrid.create();
+             if (!this.gpu) {
+-                this.gpuWanted = false;
++                // A lost context the browser has yet to restore: DOM text until it does, then WebGL again (#3619).
++                if (!GpuGrid.recovering)
++                    this.gpuWanted = false;
+                 return false;
              }
              // Hidden until a GPU frame paints it; a declined first frame keeps DOM.
              this.gpu.canvas.hidden = true;
@@ -1604,7 +1691,13 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a8f18c74d5a18b256cb8e5749744a93e
              this.container.appendChild(this.gpu.canvas);
              this._observeHost();
          }
-@@ -1389,11 +1497,15 @@ export class Renderer {
+         if (this.gpu.contextLost) {
+-            this.gpu.destroy();
+-            this.gpu = null;
+-            this.gpuWanted = false;
++            this._dropGpu();
+             return false;
+         }
          if (this.colorsChanged || !this.gpuPalette)
              this.gpuPalette = this._readPalette();
          const style = getComputedStyle(this.container);
@@ -1696,7 +1789,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a8f18c74d5a18b256cb8e5749744a93e
          }, 500));
      }
      _placeGpuCanvas() {
-@@ -1511,8 +1650,43 @@ export class Renderer {
+@@ -1511,8 +1650,68 @@ export class Renderer {
          if (this.gpu.canvas.style.transform !== transform)
              this.gpu.canvas.style.transform = transform;
      }
@@ -1707,6 +1800,18 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a8f18c74d5a18b256cb8e5749744a93e
 +    _drawGpu() {
 +        if (!this.gpu || !this.gpuShown)
 +            return;
++        // A context lost while the terminal sat idle: its next blink or focus change shows the DOM text at once, rather
++        // than a dead frame with a frozen cursor until output arrives (#3619).
++        if (this.gpu.contextLost) {
++            const core = this.gpuCore;
++            const viewport = this.gpuViewport;
++            this._dropGpu();
++            if (core && viewport) {
++                this._skipGpuOnce = true;
++                this.render(core, viewport);
++            }
++            return;
++        }
 +        if (this.gpu.atlasStale) {
 +            const core = this.gpuCore;
 +            if (!core) {
@@ -1733,6 +1838,19 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a8f18c74d5a18b256cb8e5749744a93e
 +        }
 +        this.gpu.draw();
 +    }
++    /**
++     * The shared context was lost: this grid's GL objects are gone, so it is hidden (while there is still a grid to hide,
++     * which clears gpuShown and the blink), destroyed, and every row is left for the DOM text. A later frame makes a new
++     * grid on a fresh context once the browser restores one (GpuContext.get()), building every row against new atlases.
++     */
++    _dropGpu() {
++        this._hideGpu();
++        this.gpu.destroy();
++        this.gpu = null;
++        this.gpuAllDirty = true;
++        for (let r = 0; r < this.rows; r++)
++            this.staleRows.add(r);
++    }
      _hideGpu() {
          this._syncBlink(false);
 +        this.gpuCore = null;
@@ -1740,7 +1858,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a8f18c74d5a18b256cb8e5749744a93e
          if (!this.gpuShown || !this.gpu)
              return;
          this.gpu.canvas.hidden = true;
-@@ -1534,6 +1708,9 @@ export class Renderer {
+@@ -1534,6 +1733,9 @@ export class Renderer {
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
@@ -1751,7 +1869,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..a8f18c74d5a18b256cb8e5749744a93e
          };
          probe.remove();
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..6e79745af858414f7284b826511889f0d1b80372 100644
+index f4a9d5d..6e79745 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -1,5 +1,6 @@
@@ -1842,7 +1960,7 @@ index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..6e79745af858414f7284b826511889f0
      private _keyboardSpacer;
      private _keyboardInset;
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e9dc3fe2213fac13e8de8d4dd975fad059..db802c6c24fc26a3b478f7afed272d7755a4409a 100644
+index 581372e..db802c6 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -14,6 +14,8 @@ import { registerWebMCPTerminal, } from "./webmcp.js";
