@@ -45,8 +45,35 @@ async function drawnOrder(page: Page, addresses: readonly string[]): Promise<str
 
 const overlay = (page: Page) => page.locator("[data-pane-drop]");
 
+/**
+ * Waits for any running layout FLIP animations (`usePaneMotion`) on the active tab panel to finish and release their
+ * held pre-move box sizes before reading pane geometry (#2840).
+ */
+async function waitForPaneMotion(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const panel = document.querySelector('[role="tabpanel"]:not([hidden])');
+    if (panel === null) return;
+    const drain = async (): Promise<void> => {
+      // Only finite animations on the PlacedPane direct children (never infinite cursor/spinner animations in subtrees).
+      const running = [...panel.children]
+        .flatMap((child) => child.getAnimations())
+        .filter(
+          (a) =>
+            a.playState === "running" &&
+            Number.isFinite(a.effect?.getComputedTiming().endTime ?? Number.POSITIVE_INFINITY),
+        );
+      if (running.length === 0) return;
+      await Promise.allSettled(running.map((a) => a.finished));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      return drain();
+    };
+    await drain();
+  });
+}
+
 /** Presses a pane's header on its title and moves, in small steps as a hand does, to (fx, fy) of another pane. */
 async function grabTo(page: Page, from: string, to: string, fx: number, fy: number): Promise<void> {
+  await waitForPaneMotion(page);
   const title = await paneOf(page, from).locator("header h2").boundingBox();
   const target = await paneOf(page, to).boundingBox();
   if (title === null || target === null) throw new Error("no header or target box");
