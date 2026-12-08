@@ -141,7 +141,7 @@ export function fakeOffscreenCanvas(made: { gl: FakeGl; fire(type: string): void
   return class {
     width: number;
     height: number;
-    private readonly listeners = new Map<string, ((event: { preventDefault(): void }) => void)[]>();
+    readonly listeners = new Map<string, ((event: { preventDefault(): void }) => void)[]>();
     constructor(w: number, h: number) {
       this.width = w;
       this.height = h;
