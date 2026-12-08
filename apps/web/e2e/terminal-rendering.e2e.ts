@@ -223,7 +223,7 @@ test("a terminal's output runs only the components that read its scroll position
   // First sample: output that does not change scrollback skips React scroll commits altogether (#3611).
   // Second sample: after filling past the viewport so every line grows scrollback, only scroll subscribers run (#2607).
   await page.keyboard.type(
-    `stty -echo; printf 'render-sampler-%s\\n' ready; for i in $(seq 1 ${LINES}); do IFS= read -r line; printf 'render-proof-%s\\n' "$line"; done; seq 1 120; printf 'render-scrollback-%s\\n' ready; for i in $(seq ${LINES + 1} ${LINES * 2}); do IFS= read -r line; printf 'render-proof-%s\\n' "$line"; done; stty echo`,
+    `stty -echo; printf 'render-sampler-%s\\n' ready; for i in $(seq 1 ${LINES}); do IFS= read -r line; printf 'render-proof-%s\\n' "$line"; done; IFS= read -r _; seq 1 120; printf 'render-scrollback-%s\\n' ready; for i in $(seq ${LINES + 1} ${LINES * 2}); do IFS= read -r line; printf 'render-proof-%s\\n' "$line"; done; stty echo`,
   );
   await page.keyboard.press("Enter");
   await expect(terminal.locator(".term-row").filter({ hasText: /^render-sampler-ready\s*$/ })).toBeVisible();
@@ -243,6 +243,7 @@ test("a terminal's output runs only the components that read its scroll position
     painted: [...(Reflect.get(window, "__terminalPainted") as boolean[])],
     runs: [...(Reflect.get(window, "__terminalFreshRuns") as number[])],
   }));
+  await page.keyboard.press("Enter");
   await expect(terminal.locator(".term-row").filter({ hasText: /^render-scrollback-ready\s*$/ })).toBeVisible();
   // Wait for the pre-fill scrollback commit to settle before sampling per-line scrollback growth.
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
