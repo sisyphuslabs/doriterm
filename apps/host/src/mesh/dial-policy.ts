@@ -8,7 +8,7 @@ export const DIAL_LIMITS = {
   windowMs: 60_000,
   halvedForMs: 600_000,
   probeFirstMs: 30_000,
-  probeMaxMs: 300_000,
+  probeMaxMs: 900_000,
   /** A revoked member that answers but refuses the handshake waits this long for its revoke, doubling (#2449). */
   refusedFirstMs: 3_600_000,
   refusedMaxMs: 21_600_000,
