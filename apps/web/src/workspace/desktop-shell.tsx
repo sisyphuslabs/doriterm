@@ -35,7 +35,7 @@ import { resolveMediumPanels } from "./medium-drawers.ts";
 import { TabletKeys } from "./tablet-keys.tsx";
 import { useExternalKeyboard } from "../terminal/external-keyboard.ts";
 import { SessionMenu } from "./session-menu.tsx";
-import { renameSession, renameTerminalAndTab, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
+import { renameTerminalAndTab, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
 import { Sidebar } from "./sidebar.tsx";
 import { useSidebarSlide } from "./use-sidebar-slide.ts";
 import { SidebarDrawer } from "./sidebar-drawer.tsx";
@@ -167,10 +167,6 @@ export function DesktopShell(props: DesktopShellProps) {
   const byAddress = new Map(named.map((terminal) => [terminal.address, terminal]));
   const tabList: WorkspaceTab[] = layout.shown.map((tab, position) =>
     tabEntry(tab, position, byAddress, props.closeWaiting ?? null),
-  );
-  const renameTerminal = useCallback(
-    (address: string, name: string) => renameSession(sessionCalls(connection), address, name),
-    [connection],
   );
   const tabRename = useTabRename(
     layout,
@@ -315,7 +311,7 @@ export function DesktopShell(props: DesktopShellProps) {
     openTerminal(address);
     setDrawer(false);
   };
-  useRenameMigration(loaded && layout.restored, layout.tabs, terminals, renameTerminal);
+  useRenameMigration(loaded && layout.restored, layout.tabs, terminals, connection);
   useArrivalReady(
     workspaceSettled(loaded, { open: layout.tabs.map((tab) => tab.key), restored: layout.restored }, live.length),
   );
