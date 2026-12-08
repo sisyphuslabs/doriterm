@@ -48,15 +48,35 @@ async function setContextLost(page: Page, lost: boolean): Promise<void> {
 const SCREEN =
   "clear; printf 'ascii ok \\342\\224\\202 \\355\\225\\234\\352\\270\\200 \\342\\224\\200\\342\\224\\274\\342\\224\\200 %s\\n' 1 2 3\r";
 
-/** The grid's first three rows, where SCREEN draws its table, as pixels. */
-async function tableRows(terminal: Locator): Promise<Buffer> {
-  const rows = terminal.locator(".term-row:not(.term-scrollback-row)");
-  const first = await rows.nth(0).boundingBox();
-  const third = await rows.nth(2).boundingBox();
-  if (!first || !third) throw new Error("the grid has no rows");
-  return terminal.page().screenshot({
-    clip: { x: first.x, y: first.y, width: first.width, height: third.y + third.height - first.y },
+/**
+ * The WebGL frame's first three rows, where SCREEN draws its table, as a digest of the canvas's own pixels (no page
+ * overlay, no cursor row); "" while no WebGL frame shows.
+ */
+async function tableRows(terminal: Locator): Promise<string> {
+  return terminal.evaluate((element) => {
+    const canvas = element.querySelector<HTMLCanvasElement>(".term-gpu-canvas");
+    const rows = element.querySelectorAll(".term-row:not(.term-scrollback-row)").length;
+    const context = canvas?.getContext("2d");
+    if (!canvas || canvas.hidden || !context || rows === 0 || canvas.width === 0) return "";
+    const { data } = context.getImageData(0, 0, canvas.width, Math.round((canvas.height / rows) * 3));
+    let hash = 0x811c9dc5;
+    for (const byte of data) hash = Math.imul(hash ^ byte, 0x01000193);
+    return `${canvas.width}x${canvas.height}:${(hash >>> 0).toString(16)}`;
   });
+}
+
+/** The table's digest once the frame has settled: two reads in a row agree. */
+async function settledTableRows(terminal: Locator): Promise<string> {
+  let last = "";
+  await expect
+    .poll(async () => {
+      const now = await tableRows(terminal);
+      const settled = now !== "" && now === last;
+      last = now;
+      return settled;
+    })
+    .toBe(true);
+  return last;
 }
 
 test("a lost WebGL context shows DOM text, and the restored one draws the same glyphs with WebGL again", async ({
@@ -72,7 +92,7 @@ test("a lost WebGL context shows DOM text, and the restored one draws the same g
   await page.keyboard.type(SCREEN);
   await expect(terminal).toContainText("─┼─ 3");
   await expect(grid).toHaveClass(/\bterm-gpu-active\b/);
-  const before = await tableRows(terminal);
+  const before = await settledTableRows(terminal);
 
   await setContextLost(page, true);
   await page.keyboard.type(SCREEN);
@@ -84,5 +104,5 @@ test("a lost WebGL context shows DOM text, and the restored one draws the same g
   await page.keyboard.type(SCREEN);
   await expect(grid).toHaveClass(/\bterm-gpu-active\b/);
   await expect(terminal.locator(".term-gpu-canvas")).toBeVisible();
-  expect((await tableRows(terminal)).equals(before)).toBe(true);
+  await expect.poll(() => tableRows(terminal)).toBe(before);
 });
