@@ -1544,19 +1544,6 @@ pre kbd {
   color: var(--ink);
 }
 
-/* Loops run only while their scene is on screen and the tab is visible: main.js sets .is-running. */
-.caret,
-.wire__stream,
-.qr .scan {
-  animation-play-state: paused;
-}
-
-.is-running .caret,
-.is-running .wire__stream,
-.is-running .scan {
-  animation-play-state: running;
-}
-
 /* ---------- 5. Reveal on scroll ---------- */
 
 .reveal {

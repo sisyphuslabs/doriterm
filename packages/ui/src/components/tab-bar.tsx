@@ -142,8 +142,17 @@ export function TabBar({
   // with the tabs to carry them along. Again when its title changes: a new tab's label settles after it arrives.
   const activeTitle = tabs.find((tab) => tab.id === activeId)?.title;
   useEffect(() => {
-    // The whole tab, with its close button, not only its label button.
-    buttons.current.get(activeId)?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // The whole tab, with its close button, not only its label button. Only its own group scrolls: scrollIntoView would
+    // scroll every scrolled ancestor too, the page around a frame included, and the landing's live mockups pulled the
+    // reader back up to themselves as they loaded.
+    const tab = buttons.current.get(activeId)?.parentElement ?? null;
+    if (tab === null) return;
+    const group = [scroller.current, pinnedList.current].find((element) => element?.contains(tab) === true);
+    if (group === undefined || group === null) return;
+    const box = group.getBoundingClientRect();
+    const at = tab.getBoundingClientRect();
+    if (at.left < box.left) group.scrollLeft -= box.left - at.left;
+    else if (at.right > box.right) group.scrollLeft += Math.min(at.right - box.right, at.left - box.left);
   }, [activeId, key, activeTitle]);
 
   const overflowKey = `${key}\0${activeId}\0${tabs.map((tab) => tab.title).join("\n")}`;

@@ -16,7 +16,6 @@ function whileVisible(element, start, stop) {
   let running = false;
   const sync = () => {
     const should = visible && motionAllowed() && document.visibilityState === "visible";
-    element.classList.toggle("is-running", should);
     if (should && !running) start();
     if (!should && running) stop();
     running = should;
