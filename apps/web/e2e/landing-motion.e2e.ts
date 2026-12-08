@@ -121,3 +121,31 @@ test("pausing motion pauses the spinners in the hero's live mockups, and a reloa
   await expect(toggle).toHaveText("Pause animations");
   await expectPlayState(page, "running");
 });
+
+// #3627: on a phone the browser scene loads with `&narrow`, and its agent points at and clicks Docs, so the page in the pane
+// keeps a Docs link there too. t=6000 holds the scene at the moment the agent points at it.
+test("the browser scene keeps a visible, clickable Docs link at 360 px", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(`${origin}/#browser`);
+  const frame = page.locator("#browser .live iframe");
+  await frame.scrollIntoViewIfNeeded();
+  await expect(frame).toHaveAttribute("src", /view=browser&narrow$/, { timeout: 30_000 });
+  await frame.evaluate((element: HTMLIFrameElement) => {
+    element.src = `${element.src}&t=6000`;
+  });
+  const docs = page.frameLocator("#browser .live iframe").locator('[data-slot="browser-view"] nav').getByText("Docs", {
+    exact: true,
+  });
+  await expect(docs).toBeVisible({ timeout: 60_000 });
+  // The frame's body is inert (mockup/main.tsx), so the scene's click is drawn, not dispatched: the link it clicks has to
+  // sit whole inside the pane, where the pointer lands, and wear the highlight ring the pointing phase gives it.
+  const pane = await page.frameLocator("#browser .live iframe").locator('[data-slot="browser-view"]').boundingBox();
+  const link = await docs.boundingBox();
+  if (pane === null || link === null) throw new Error("the browser pane or its Docs link has no box");
+  expect(link.width).toBeGreaterThan(0);
+  expect(link.x).toBeGreaterThanOrEqual(pane.x);
+  expect(link.y).toBeGreaterThanOrEqual(pane.y);
+  expect(link.x + link.width).toBeLessThanOrEqual(pane.x + pane.width);
+  expect(link.y + link.height).toBeLessThanOrEqual(pane.y + pane.height);
+  await expect(docs).not.toHaveCSS("box-shadow", "none");
+});

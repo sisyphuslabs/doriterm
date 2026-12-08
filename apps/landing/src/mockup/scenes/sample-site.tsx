@@ -1,6 +1,7 @@
 import { NARROW } from "../narrow.ts";
 
-const LINKS = NARROW ? [] : (["Ultrawork", "Mass ulw", "Models", "Skills", "Docs"] as const);
+// A phone-wide frame has room for one link, and it keeps Docs: the browser scene points at it and clicks it.
+const LINKS = NARROW ? (["Docs"] as const) : (["Ultrawork", "Mass ulw", "Models", "Skills", "Docs"] as const);
 
 /**
  * The page the browser pane shows: omo.dev's own hero as its dev server serves it on localhost, in its look (dark
