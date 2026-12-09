@@ -16,8 +16,12 @@ import {
   type DiskTelemetryQueue,
   type FileInstallIdStore,
   type FilePreferencesStore,
+  TELEMETRY_SUBDIR,
 } from "@doriface/telemetry/node";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { HOST_VERSION } from "../host-types.ts";
+import { DAILY_ACTIVE_FILE } from "./daily-active.ts";
 import { defaultStateDir } from "../state/files.ts";
 
 export const TELEMETRY_NOTICE_URL = "https://doriterm.com/telemetry/";
@@ -120,8 +124,11 @@ export class HostTelemetrySurface {
     return this.#client.flush(signal);
   }
 
-  forget(options?: ForgetOptions): Promise<ClientForgetResult> {
-    return this.#client.forget(options);
+  /** Forgets the install; once its local id is gone, the last day `daily_active` was sent goes with it. */
+  async forget(options?: ForgetOptions): Promise<ClientForgetResult> {
+    const result = await this.#client.forget(options);
+    if (result.kind === "forgotten") rmSync(join(this.#stateDir, TELEMETRY_SUBDIR, DAILY_ACTIVE_FILE), { force: true });
+    return result;
   }
 
   hasInstallId(): boolean {
