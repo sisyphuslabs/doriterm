@@ -24,7 +24,7 @@ import { type ClaimRefusal, JOIN_ON_DEVICE_OFFER, type PairingClaim, type Pairin
 import { type Admission, type AgentApprovals, admitPairing, approveAgent } from "./admit.ts";
 import { authorizationOf, handshakeRefusalLine, sessionPeer } from "./authorize.ts";
 import { rememberClass, sessionClassOf } from "./session-class.ts";
-import { rememberSuite, suiteRefusal, type SuitePolicy } from "./suite-policy.ts";
+import { offeredSuite, rememberSuite, suiteRefusal, type SuitePolicy } from "./suite-policy.ts";
 import type { SpeculativeHello } from "./speculative-hello.ts";
 
 /**
@@ -227,7 +227,7 @@ export async function acceptE2ee(
       lanUrls: deps.lanUrls,
       rekeyInterval: deps.rekeyInterval,
       recordBatching: true,
-      suite: hostSuiteOf(deps),
+      suite: offeredSuite(deps.suite, deps.log),
       answerEarly: (early, session) => {
         if (isHelloLine(early)) deps.speculative?.answer(early, session);
       },
@@ -274,16 +274,6 @@ export async function acceptE2ee(
   rememberSuite(secure, deps.suite);
   rememberClass(secure, sessionClass);
   return secure;
-}
-
-/** The suite this handshake offers; a key file the host cannot read leaves it on X25519 only, and says why. */
-function hostSuiteOf(deps: E2eeDeps): HostSuite | undefined {
-  try {
-    return deps.suite?.hostSuite();
-  } catch (error) {
-    deps.log(`suite keys unavailable, X25519 only: ${error instanceof Error ? error.message : String(error)}`);
-    return undefined;
-  }
 }
 
 /** The mesh's authorize index (never an evaluation), or why it cannot be read. */
