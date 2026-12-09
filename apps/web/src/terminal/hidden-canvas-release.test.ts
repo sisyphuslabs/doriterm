@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { join } from "node:path";
-import { makeEl, swapGlobals, wtermDist } from "./wterm-gpu-fakes.ts";
+import { fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist } from "./wterm-gpu-fakes.ts";
 
 /**
  * A terminal out of layout (a hidden tab, a pane a zoom hides) frees its canvases' bitmaps only once it has stayed out
@@ -13,9 +13,17 @@ const { Renderer, BITMAP_RELEASE_MS } = (await import(join(wtermDist, "renderer.
   BITMAP_RELEASE_MS: number;
 };
 
+const { GpuGrid } = (await import(join(wtermDist, "gpu-renderer.js"))) as {
+  GpuGrid: { create(): Record<string, unknown> | null };
+};
+
 let restoreGlobals = () => {};
+let made: Record<string, unknown>[] = [];
 beforeEach(() => jest.useFakeTimers());
+// Destroyed, a renderer leaves the resize observer its bitmaps share with every other renderer of the page.
 afterEach(() => {
+  for (const renderer of made) (renderer["destroy"] as () => void).call(renderer);
+  made = [];
   restoreGlobals();
   jest.useRealTimers();
 });
@@ -25,10 +33,11 @@ interface Observer {
   readonly targets: Set<object>;
 }
 
-function makeTerminals(count: number) {
+function makeTerminals(count: number, globals: Readonly<Record<string, unknown>> = {}) {
   const observers: Observer[] = [];
   restoreGlobals = swapGlobals({
     document: { createElement: makeEl },
+    ...globals,
     MutationObserver: class {
       observe() {}
       disconnect() {}
@@ -56,6 +65,7 @@ function makeTerminals(count: number) {
     const state = { laidOut: true };
     const container = { ...makeEl(), parentElement: host, getClientRects: () => (state.laidOut ? [{}] : []) };
     const renderer = new Renderer(container, { renderer: "webgl", colorHost: host });
+    made.push(renderer);
     renderer["cols"] = 10;
     renderer["rows"] = 3;
     const calls: string[] = [];
@@ -175,4 +185,74 @@ test("a terminal destroyed while its release is pending frees nothing afterwards
   (terminal.renderer["destroy"] as () => void).call(terminal.renderer);
   jest.advanceTimersByTime(BITMAP_RELEASE_MS);
   expect(terminal.calls).toEqual(["destroy"]);
+});
+
+test("terminals shown again in one frame are drawn first and copied in one flush, the shared target grown once", async () => {
+  const copies: unknown[] = [];
+  const { terminals, layout, hide } = makeTerminals(4, {
+    window: { devicePixelRatio: 1 },
+    OffscreenCanvas: fakeOffscreenCanvas([]),
+    document: {
+      createElement: () => ({
+        ...makeEl(),
+        width: 0,
+        height: 0,
+        getContext: () => ({ drawImage: () => copies.push(1) }),
+      }),
+    },
+  });
+  const grids = terminals.map((terminal) => {
+    const grid = GpuGrid.create();
+    if (!grid) throw new Error("expected a WebGL grid");
+    (grid["configure"] as (cols: number, rows: number, metrics: object, palette: object) => boolean).call(
+      grid,
+      100,
+      40,
+      { charWidth: 7, rowHeight: 16, fontFamily: "monospace", fontSize: 13, lineHeight: "16px" },
+      {
+        fg: 0xffffff,
+        bg: 0,
+        cursor: 0xffffff,
+        selectionBg: 0xffffff,
+        selectionFg: 0,
+        ansi: Array.from({ length: 16 }, () => 0),
+      },
+    );
+    terminal.renderer["gpu"] = grid;
+    return grid;
+  });
+  hide(terminals);
+  jest.advanceTimersByTime(BITMAP_RELEASE_MS);
+  const ctx = grids[0]?.["ctx"] as Record<string, unknown>;
+  const flush = ctx["flush"] as () => void;
+  const resize = ctx["resize"] as (width: number, height: number) => void;
+  let flushes = 0;
+  let resizes = 0;
+  ctx["flush"] = () => {
+    if ((ctx["batch"] as unknown[]).length > 0) flushes += 1;
+    flush.call(ctx);
+  };
+  ctx["resize"] = (width: number, height: number) => {
+    const target = ctx["canvas"] as { width: number; height: number };
+    if (width !== target.width || height !== target.height) resizes += 1;
+    resize.call(ctx, width, height);
+  };
+  const target = ctx["canvas"] as { width: number; height: number };
+  const before = { width: target.width, height: target.height };
+  copies.length = 0;
+  try {
+    layout(terminals, true);
+    await Promise.resolve();
+    await Promise.resolve();
+  } finally {
+    ctx["flush"] = flush;
+    ctx["resize"] = resize;
+    // The context outlives this file: its idle trim, on a timer armed elsewhere, finds the target as it found it.
+    resize.call(ctx, before.width, before.height);
+  }
+
+  expect(copies).toHaveLength(4);
+  expect(flushes).toBe(1);
+  expect(resizes).toBeLessThanOrEqual(1);
+  for (const grid of grids) expect((grid["canvas"] as { width: number }).width).toBe(700);
 });

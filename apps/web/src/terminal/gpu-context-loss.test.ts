@@ -155,7 +155,7 @@ test("a context lost while the terminal sits idle shows DOM text at its next bli
 
 /** A renderer whose container is laid out only once `show()` is called, with the resize observers it made. */
 function makeHiddenRenderer() {
-  const resized: (() => void)[] = [];
+  const resized: ((entries: { target: object }[]) => void)[] = [];
   restoreGlobals = swapGlobals({
     document: { createElement: makeEl },
     MutationObserver: class {
@@ -163,7 +163,7 @@ function makeHiddenRenderer() {
       disconnect() {}
     },
     ResizeObserver: class {
-      constructor(callback: () => void) {
+      constructor(callback: (entries: { target: object }[]) => void) {
         resized.push(callback);
       }
       observe() {}
@@ -179,7 +179,7 @@ function makeHiddenRenderer() {
   renderer["rows"] = 3;
   const show = () => {
     laidOut = true;
-    for (const callback of resized) callback();
+    for (const callback of resized) callback([{ target: container }]);
   };
   return { renderer, show };
 }
