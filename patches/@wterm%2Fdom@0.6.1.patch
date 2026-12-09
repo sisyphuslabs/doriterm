@@ -1643,7 +1643,7 @@ index dbff026..5133b4d 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..2a26874 100644
+index 05c9353..22f20d2 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -1710,7 +1710,18 @@ index 05c9353..2a26874 100644
          this.hostObserver = null;
          this.blinkTimer = null;
          this.cellContext = null;
-@@ -571,6 +612,8 @@ export class Renderer {
+@@ -482,6 +523,10 @@ export class Renderer {
+             charWidth > 0 &&
+             !this.hasImageFlow &&
+             !this.cellSuspended &&
++            // The GPU frame draws the live rows' colors while it is shown: the text rows under it keep them as span styles,
++            // and no grid-sized ImageData and canvas bitmap is held for a layer it covers. The first DOM frame hides the GPU
++            // before this runs, so the canvas comes back and every live row is rebuilt onto it in that frame.
++            !this.gpuShown &&
+             (this.cellContext ?? (this.cellContext = this.cellCanvas.getContext("2d"))) !== null;
+         if (!enabled) {
+             const changed = this.cellEnabled;
+@@ -571,6 +616,8 @@ export class Renderer {
          // Keeping their boundaries lets a redraw preserve unchanged Unicode cells.
          const parts = [];
          let linkHtml = "";
@@ -1719,7 +1730,7 @@ index 05c9353..2a26874 100644
          const content = {
              text: "",
              specialCells: [],
-@@ -612,14 +655,18 @@ export class Renderer {
+@@ -612,14 +659,18 @@ export class Renderer {
              const nextLinkKey = href ? linkKey : "";
              if (nextLinkKey !== outputLinkKey) {
                  if (outputLinkKey)
@@ -1740,7 +1751,7 @@ index 05c9353..2a26874 100644
              else
                  parts.push(content);
          };
-@@ -768,7 +815,10 @@ export class Renderer {
+@@ -768,7 +819,10 @@ export class Renderer {
                  }
                  const ch = cell.chars ?? (cp >= 32 ? String.fromCodePoint(cp) : " ");
                  recordText(ch, col, 2);
@@ -1752,7 +1763,7 @@ index 05c9353..2a26874 100644
                  const cursor = cursorCol >= col && cursorCol < col + 2;
                  const cls = cursor ? "term-wide term-cursor" : "term-wide";
                  appendStyledSpan(cls, cursor ? cursorCellStyle(style) : style, ch, cellLinkKey, cellLinkUri);
-@@ -840,7 +890,7 @@ export class Renderer {
+@@ -840,7 +894,7 @@ export class Renderer {
          flushRun(this.cols);
          flushCanvasRun();
          if (outputLinkKey)
@@ -1761,7 +1772,7 @@ index 05c9353..2a26874 100644
          this.updateRowParts(rowEl, parts);
          this.rowText.set(rowEl, content);
          if (canvasTop)
-@@ -893,9 +943,9 @@ export class Renderer {
+@@ -893,9 +947,9 @@ export class Renderer {
          }
          const retained = start + parts.length - newEnd;
          const replaced = Math.max(oldEnd - start, newEnd - start);
@@ -1773,7 +1784,7 @@ index 05c9353..2a26874 100644
          }
          else {
              // Replace only the changed middle, retaining the native text nodes and
-@@ -904,12 +954,12 @@ export class Renderer {
+@@ -904,12 +958,12 @@ export class Renderer {
              range.setStart(row, start);
              range.setEnd(row, oldEnd);
              range.deleteContents();
@@ -1792,7 +1803,7 @@ index 05c9353..2a26874 100644
          }
          this.rowParts.set(row, parts);
      }
-@@ -1054,6 +1104,33 @@ export class Renderer {
+@@ -1054,6 +1108,33 @@ export class Renderer {
              this._scrollbackBottomSpacer.style.height = `${ordered.length ? (scrollbackCount - ordered[ordered.length - 1] - 1) * rowHeight : 0}px`;
          }
      }
@@ -1826,7 +1837,7 @@ index 05c9353..2a26874 100644
      /** Applies application color overrides; true when any changed. */
      syncColorOverrides(colors = {}) {
          let changed = false;
-@@ -1149,14 +1226,18 @@ export class Renderer {
+@@ -1149,14 +1230,18 @@ export class Renderer {
              this.needsSetup = false;
              resized = true;
          }
@@ -1852,7 +1863,7 @@ index 05c9353..2a26874 100644
              this._hideGpu();
          this.syncScrollback(core, viewport && {
              ...viewport,
-@@ -1218,7 +1299,9 @@ export class Renderer {
+@@ -1218,7 +1303,9 @@ export class Renderer {
          // Newly mounted history moves the live rows; keep the canvas over them.
          if (this.gpuShown)
              this._placeGpuCanvas();
@@ -1863,7 +1874,7 @@ index 05c9353..2a26874 100644
          this.colorsChanged = false;
          this.selection.afterRender(this.selectionRows(), positions);
          this.painted = true;
-@@ -1330,6 +1413,11 @@ export class Renderer {
+@@ -1330,6 +1417,11 @@ export class Renderer {
      requestSetup() {
          this.needsSetup = true;
      }
@@ -1875,7 +1886,7 @@ index 05c9353..2a26874 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1349,15 +1437,34 @@ export class Renderer {
+@@ -1349,15 +1441,34 @@ export class Renderer {
      requestText() {
          this.forceText = true;
      }
@@ -1913,7 +1924,7 @@ index 05c9353..2a26874 100644
              !this.searchActive &&
              viewport?.live === true &&
              !!viewport.charWidth &&
-@@ -1372,28 +1479,33 @@ export class Renderer {
+@@ -1372,28 +1483,34 @@ export class Renderer {
          if (!this.gpu) {
              this.gpu = GpuGrid.create();
              if (!this.gpu) {
@@ -1933,6 +1944,7 @@ index 05c9353..2a26874 100644
 -            this.gpu.destroy();
 -            this.gpu = null;
 -            this.gpuWanted = false;
++            // Hidden first (_dropGpu): the DOM shows the frame from now on, and the color canvas comes back for it.
 +            this._dropGpu();
              return false;
          }
@@ -1951,7 +1963,7 @@ index 05c9353..2a26874 100644
          }, this.gpuPalette);
          const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
          for (let r = 0; r < this.rows; r++) {
-@@ -1417,16 +1529,39 @@ export class Renderer {
+@@ -1417,16 +1534,39 @@ export class Renderer {
                  return false;
              }
          }
@@ -1992,7 +2004,7 @@ index 05c9353..2a26874 100644
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1460,10 +1595,14 @@ export class Renderer {
+@@ -1460,10 +1600,14 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -2009,7 +2021,7 @@ index 05c9353..2a26874 100644
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1475,7 +1614,7 @@ export class Renderer {
+@@ -1475,7 +1619,7 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this._applyGpuCursor();
@@ -2018,7 +2030,7 @@ index 05c9353..2a26874 100644
          });
          this.hostObserver.observe(host, {
              attributes: true,
-@@ -1500,7 +1639,7 @@ export class Renderer {
+@@ -1500,7 +1644,7 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -2027,7 +2039,7 @@ index 05c9353..2a26874 100644
          }, 500));
      }
      _placeGpuCanvas() {
-@@ -1511,8 +1650,68 @@ export class Renderer {
+@@ -1511,8 +1655,68 @@ export class Renderer {
          if (this.gpu.canvas.style.transform !== transform)
              this.gpu.canvas.style.transform = transform;
      }
@@ -2096,7 +2108,7 @@ index 05c9353..2a26874 100644
          if (!this.gpuShown || !this.gpu)
              return;
          this.gpu.canvas.hidden = true;
-@@ -1534,6 +1733,9 @@ export class Renderer {
+@@ -1534,6 +1738,9 @@ export class Renderer {
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
