@@ -10,7 +10,8 @@ import {
 } from "@doriface/crypto";
 import { connectRelayClient, readRestoreMessage, restoreLink } from "@doriface/relay-client";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
-import { browserSuitePins } from "../connection/suite-pins.ts";
+import { BROWSER_DEPS } from "../connection/relay-deps.ts";
+import type { SuitePins } from "../connection/suite-pins.ts";
 import type { BrowserIdentity } from "../mesh/identity.ts";
 import type { RestoreHolder } from "./blobs.ts";
 
@@ -43,6 +44,7 @@ export async function restoreOwner(
   holder: RestoreHolder,
   identity: BrowserIdentity,
   request: unknown,
+  pins: SuitePins = BROWSER_DEPS.pins,
 ): Promise<unknown> {
   const traffic = resolveRelayTraffic();
   const link = await connectRelayClient({
@@ -57,9 +59,9 @@ export async function restoreOwner(
       staticKey: identity.device,
       remoteStatic: base64urlDecode(holder.hostKey),
       stream: "restore-owner",
-      suite: browserSuitePins().quietSuite(holder.hostId),
+      suite: await pins.quietSuite(holder.hostId),
     });
-    browserSuitePins().remember(holder.hostId, secure.suiteRecord);
+    await pins.remember(holder.hostId, secure.suiteRecord);
     try {
       const { promise, resolve, reject } = Promise.withResolvers<unknown>();
       const off = secure.onData((bytes) => {

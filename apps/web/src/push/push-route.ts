@@ -7,7 +7,6 @@ import { canForwardPlainWs } from "../connection/direct-forward.ts";
 import { DIRECT_PATH_ENABLED, directPathAvailable } from "../connection/direct-switch.ts";
 import { BROWSER_DEPS, type RelayDeps } from "../connection/relay-deps.ts";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
-import { browserSuitePins } from "../connection/suite-pins.ts";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { loopbackOnly } from "../connection/loopback-address.ts";
 import { openWebSocketLink } from "../connection/ws-link.ts";
@@ -208,8 +207,8 @@ async function pushSession(
     staticKey: await deps.loadDeviceKey(route.keySlot),
     remoteStatic: base64urlDecode(route.hostKey),
     stream: "push",
-    suite: browserSuitePins().quietSuite(route.hostId),
+    suite: await deps.pins.quietSuite(route.hostId),
   });
-  browserSuitePins().remember(route.hostId, secure.suiteRecord);
+  await deps.pins.remember(route.hostId, secure.suiteRecord);
   return secure;
 }

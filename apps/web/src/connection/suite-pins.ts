@@ -1,51 +1,47 @@
-import {
-  base64urlDecode,
-  base64urlEncode,
-  type ClientSuite,
-  dialWithSuite,
-  pinAfter,
-  type SecureSession,
-  suiteFor,
-} from "@doriface/crypto";
-import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
+import { type ClientSuite, dialWithSuite, pinAfter, type SecureSession, suiteFor } from "@doriface/crypto";
+import type { KeyValueStore } from "../storage/idb.ts";
 
-const KEY = "doriface.suite-pins";
+const PREFIX = "suite-pin:";
 
 /**
- * This browser's pins are stored but do not read as pins. Like the host's `suite-pins.json`, that fails closed: a pin it
- * can no longer read might have been the one that keeps a host hybrid, so nothing is dialed or rewritten from it.
+ * The entry this browser keeps for a host is there but is not a record's bytes. Like the host's `suite-pins.json`, that
+ * fails closed: the pin it can no longer read might be the one that keeps the host hybrid, so nothing is dialed.
  */
 export class SuitePinsUnreadableError extends Error {
   override readonly name = "SuitePinsUnreadableError";
-  constructor(options?: ErrorOptions) {
-    super(`${KEY} in this browser's storage is unreadable`, options);
+  constructor(hostId: string) {
+    super(`this browser's suite pin for host ${hostId} is unreadable`);
   }
 }
 
 /**
- * The suite records this browser pinned for the hosts it reaches (contract v1.14 "Choosing a kind"), by hostId. A pinned
- * host is only ever dialed with a hybrid kind, whichever stream; only its signed rollback unpins it.
+ * The suite records this browser pinned for the hosts it reaches (contract v1.14 "Choosing a kind"), one entry per
+ * hostId in the device store (IndexedDB), beside the device keys and the push route, so the page and its service worker
+ * read the same pins. A pinned host is only ever dialed with a hybrid kind, whichever stream; only its signed rollback
+ * unpins it. A store that is missing or refused rejects every read, and so fails the dial instead of offering X25519.
  */
 export class SuitePins {
-  readonly #storage: StorageLike;
+  readonly #store: KeyValueStore;
   readonly #now: () => number;
 
-  constructor(storage: StorageLike = guardedLocalStorage(), now: () => number = Date.now) {
-    this.#storage = storage;
+  constructor(store: KeyValueStore, now: () => number = Date.now) {
+    this.#store = store;
     this.#now = now;
   }
 
-  get(hostId: string): Uint8Array | undefined {
-    const pinned = this.#read()[hostId];
-    return pinned === undefined ? undefined : base64urlDecode(pinned);
+  async get(hostId: string): Promise<Uint8Array | undefined> {
+    const stored = await this.#store.get(PREFIX + hostId);
+    if (stored === undefined) return undefined;
+    if (!(stored instanceof Uint8Array)) throw new SuitePinsUnreadableError(hostId);
+    return stored;
   }
 
   /**
    * What a session that carries no early bytes offers: session-pq-eph once the host is pinned (it has no static key to
    * go stale, so it never meets 4414), the opt-in before.
    */
-  quietSuite(hostId: string): ClientSuite {
-    return suiteFor(this.get(hostId), hostId, this.#now(), { staleKey: true });
+  async quietSuite(hostId: string): Promise<ClientSuite> {
+    return suiteFor(await this.get(hostId), hostId, this.#now(), { staleKey: true });
   }
 
   /** Dials with what the pin calls for (a 4414 retried once on a fresh attempt), then keeps the record message 2 carried. */
@@ -54,48 +50,15 @@ export class SuitePins {
     attempt: (suite: ClientSuite) => Promise<T>,
     recordOf: (opened: T) => Pick<SecureSession, "suiteRecord"> | undefined,
   ): Promise<T> {
-    const opened = await dialWithSuite(this.get(hostId), hostId, this.#now(), attempt);
-    this.remember(hostId, recordOf(opened)?.suiteRecord);
+    const opened = await dialWithSuite(await this.get(hostId), hostId, this.#now(), attempt);
+    await this.remember(hostId, recordOf(opened)?.suiteRecord);
     return opened;
   }
 
   /** Keeps a record a session's message 2 carried, when it verifies for `hostId`; a signed rollback unpins. */
-  remember(hostId: string, received: Uint8Array | undefined): void {
-    const pins = this.#read();
-    const pinned = pins[hostId];
-    const next = pinAfter(pinned === undefined ? undefined : base64urlDecode(pinned), received, hostId);
-    if (!next.changed) return;
-    const { [hostId]: _dropped, ...others } = pins;
-    const kept = next.record === undefined ? others : { ...others, [hostId]: base64urlEncode(next.record) };
-    this.#storage.setItem(KEY, JSON.stringify(kept));
-  }
-
-  #read(): Readonly<Record<string, string>> {
-    const stored = this.#storage.getItem(KEY);
-    if (stored === null) return {};
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(stored);
-    } catch (error) {
-      throw new SuitePinsUnreadableError({ cause: error });
-    }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new SuitePinsUnreadableError();
-    const entries = Object.entries(parsed);
-    if (!entries.every((entry): entry is [string, string] => typeof entry[1] === "string")) {
-      throw new SuitePinsUnreadableError();
-    }
-    return Object.fromEntries(entries);
+  async remember(hostId: string, received: Uint8Array | undefined): Promise<void> {
+    if (received === undefined) return;
+    const next = pinAfter(await this.get(hostId), received, hostId);
+    if (next.changed) await this.#store.put(PREFIX + hostId, next.record);
   }
 }
-
-/** The page's local storage, looked up on every call rather than once, so the shared pins follow the one there now. */
-const pageStorage: StorageLike = {
-  getItem: (key) => guardedLocalStorage().getItem(key),
-  setItem: (key, value) => guardedLocalStorage().setItem(key, value),
-  removeItem: (key) => guardedLocalStorage().removeItem(key),
-};
-
-let shared: SuitePins | undefined;
-
-/** This page's pins, over its own local storage. */
-export const browserSuitePins = (): SuitePins => (shared ??= new SuitePins(pageStorage));

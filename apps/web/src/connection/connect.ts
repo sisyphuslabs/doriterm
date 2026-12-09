@@ -12,7 +12,6 @@ import { BROWSER_DEPS, type RelayDeps } from "./relay-deps.ts";
 import { resolveRelayTraffic } from "./relay-traffic.ts";
 import { DeviceNotPairedError, openSessionOn } from "./session-open.ts";
 import type { ResumableSession } from "./session-resume.ts";
-import { browserSuitePins } from "./suite-pins.ts";
 import type { ConnectionSettings } from "./settings.ts";
 import { loopbackOnly } from "./loopback-address.ts";
 import { answersWithoutToken, refusedWithoutCode } from "./loopback-probe.ts";
@@ -151,7 +150,7 @@ async function openOnPath(
     return { connection: await HcConnection.open(link, signal === undefined ? {} : { signal }), path: "loopback" };
   }
   // The host's pin (contract v1.14) decides the kind for both paths; a 4414 is tried once more with session-pq-eph.
-  return browserSuitePins().dial(
+  return deps.pins.dial(
     settings.hostId,
     (suite) => openHostPaths(settings, signal, deps, options, suite),
     (opened) => opened.session?.secure,

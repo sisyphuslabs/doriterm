@@ -27,6 +27,8 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { connect } from "../src/connection/connect.ts";
 import type { RelayDeps } from "../src/connection/relay-deps.ts";
+import { SuitePins } from "../src/connection/suite-pins.ts";
+import { memoryStore } from "../src/storage/idb.ts";
 import { DEFAULT_SETTINGS } from "../src/connection/settings.ts";
 import { base64urlEncode, generateX25519, rawStaticKey } from "@doriface/crypto";
 import { pairWithHost } from "../src/pair/handshake.ts";
@@ -162,7 +164,7 @@ try {
   const parsed = await lookupCode(`${typed[1]}${typed[2]}`, relayUrl);
   if (!parsed.ok) throw new Error(`lookup: ${parsed.reason}`);
   const device = rawStaticKey(generateX25519());
-  const deps: RelayDeps = { loadDeviceKey: async () => device };
+  const deps: RelayDeps = { loadDeviceKey: async () => device, pins: new SuitePins(memoryStore()) };
   (await pairWithHost(parsed.offer, "relay-rtt", deps)).connection.close();
   const key = base64urlEncode(parsed.offer.noiseStaticPub);
   const settings = {
