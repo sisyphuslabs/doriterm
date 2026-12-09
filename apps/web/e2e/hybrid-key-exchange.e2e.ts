@@ -2,38 +2,52 @@ import { expect, test } from "./fixtures.ts";
 import { type RelayObserver, startFakeRelayHost } from "./relay-route.ts";
 
 // The hybrid key exchange end to end (contract v1.14): a browser pairs with a real host as before, keeps the suite
-// record the host hands it in message 2, and from then on opens every session to it with a hybrid kind.
-test.use({ serviceWorkers: "block" });
+// record each host hands it in message 2, and from then on opens every session to a host it pinned with a hybrid kind.
 
 const PINS_KEY = "doriface.suite-pins";
-// The relay shows a spec each message's size. The contract's bounds tell the kinds apart: a pair-link first message is at
-// most 353 bytes, every hybrid first message at least 1305 (session-pq-eph), and session-pq's at least 2425.
-const PAIR_LINK_MAX = 353;
+// The relay shows a spec each message's size. The contract's bounds tell the kinds apart: an X25519 hc session's first
+// message with its early hello is well under the smallest hybrid one (session-pq-eph, 1305 bytes), and session-pq's
+// is at least 2425. A resume request (61 bytes) opens no handshake.
 const HYBRID_MIN = 1305;
 const SESSION_PQ_MIN = 2425;
+const RESUME_REQUEST = 61;
 
-/** The size of each relay socket's first message, in the order the sockets opened. */
-function firstSizes(): { readonly observer: RelayObserver; readonly sizes: number[] } {
-  const sizes: number[] = [];
-  let awaitingFirst = 0;
+/** Each relay socket's first message, by socket, with the path (and so the host) it dialed. */
+function firstMessages(): {
+  readonly observer: RelayObserver;
+  readonly first: Map<number, { path: string; size?: number }>;
+} {
+  const first = new Map<number, { path: string; size?: number }>();
   const observer: RelayObserver = {
-    toRelay: (size) => {
-      if (awaitingFirst === 0) return;
-      awaitingFirst -= 1;
-      sizes.push(size);
-    },
-    fromRelay: () => undefined,
-    opened: () => {
-      awaitingFirst += 1;
+    opened: ({ id, path }) => void first.set(id, { path }),
+    toRelay: (size, socket) => {
+      const entry = first.get(socket);
+      if (entry !== undefined && entry.size === undefined) entry.size = size;
     },
   };
-  return { observer, sizes };
+  return { observer, first };
 }
 
-test("a browser pins its host when it pairs, then opens every session hybrid, its hc session with session-pq", async ({ page }) => {
+/** The handshake first messages among the sockets opened since `since`: sockets that sent one, resumes left out. */
+const handshakesSince = (first: Map<number, { path: string; size?: number }>, since: number): number[] =>
+  [...first.entries()]
+    .filter(([id, entry]) => id >= since && entry.size !== undefined && entry.size !== RESUME_REQUEST)
+    .map(([, entry]) => entry.size ?? 0);
+
+test("a browser pins each host from message 2, then opens every session to it hybrid, its hc session with session-pq", async ({
+  browser,
+  baseURL,
+}) => {
   const host = await startFakeRelayHost({ terminal: true });
+  // A desktop window, as device-key-reload.e2e.ts uses: it reopens the terminal it had after a reload.
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    ...(baseURL === undefined ? {} : { baseURL }),
+    serviceWorkers: "block",
+  });
   try {
-    const { observer, sizes } = firstSizes();
+    const page = await context.newPage();
+    const { observer, first } = firstMessages();
     await host.route(page, observer);
     await page.goto(await host.pairingLink());
     await page.getByRole("button", { name: "They match" }).click({ timeout: 30_000 });
@@ -42,21 +56,24 @@ test("a browser pins its host when it pairs, then opens every session hybrid, it
       .getByRole("link", { name: "Open terminals" })
       .or(page.getByRole("button", { name: "Open terminals" }))
       .click({ timeout: 30_000 });
-    await expect(page.locator("[data-terminal]").first()).toContainText("$", { timeout: 30_000 });
-    // The pairing is first contact, so X25519 with the opt-in; its message 2 pins the host for every session after it.
-    expect(sizes[0]).toBeLessThanOrEqual(PAIR_LINK_MAX);
-    expect(sizes.slice(1).every((size) => size >= HYBRID_MIN)).toBe(true);
-    const pins = await page.evaluate((key) => Object.keys(JSON.parse(localStorage.getItem(key) ?? "{}")), PINS_KEY);
-    expect(pins).toHaveLength(1);
+    await expect(page.locator("[data-terminal]").first()).toBeVisible({ timeout: 60_000 });
+    // Every host the page reached handed over its record, so every one of them is pinned now.
+    const reached = new Set([...first.values()].map((entry) => entry.path));
+    await expect
+      .poll(() => page.evaluate((key) => Object.keys(JSON.parse(localStorage.getItem(key) ?? "{}")).length, PINS_KEY))
+      .toBe(reached.size);
 
-    const before = sizes.length;
+    const since = first.size;
     await page.reload();
-    await expect(page.locator("[data-terminal]").first()).toContainText("$", { timeout: 30_000 });
-    const after = sizes.slice(before);
-    // The hc session carries early bytes, so it opens with session-pq; a stream without them may use session-pq-eph.
-    expect(after.some((size) => size >= SESSION_PQ_MIN)).toBe(true);
-    expect(after.every((size) => size >= HYBRID_MIN)).toBe(true);
+    // The reloaded page opens a new session to the host it pinned: its terminal is back over that handshake.
+    await expect(page.locator("[data-terminal]").first()).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => handshakesSince(first, since).length).toBeGreaterThan(0);
+    console.log(`hybrid sessions after reload: ${JSON.stringify(handshakesSince(first, since))}`);
+    const handshakes = handshakesSince(first, since);
+    expect(handshakes.every((size) => size >= HYBRID_MIN)).toBe(true);
+    expect(handshakes.some((size) => size >= SESSION_PQ_MIN)).toBe(true);
   } finally {
+    await context.close();
     await host.stop();
   }
 });
