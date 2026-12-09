@@ -29,6 +29,8 @@ export interface HostStartFacts {
   readonly launchMode: LaunchMode;
   readonly meshEnabled: boolean;
   readonly pairedDevices: number;
+  /** Whether its service survives logout and reboot; undefined where there is no service to ask about. */
+  readonly servicePersistent?: boolean | undefined;
 }
 
 /** A pairing the host refused or that failed; `code` is the close code that went out, when one did. */
@@ -92,6 +94,7 @@ export class HostEvents {
       "omo.launch_mode": facts.launchMode,
       "omo.mesh_enabled": facts.meshEnabled,
       "omo.paired_devices_count": bounded(facts.pairedDevices, 0) ?? 0,
+      ...(facts.servicePersistent === undefined ? {} : { "omo.service_persistent": facts.servicePersistent }),
     });
   }
 

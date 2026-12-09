@@ -3,9 +3,7 @@ import { startHostCrashReporting } from "./crash-reporting.ts";
 import { DailyActive, realTimer, type StartTimer } from "./daily-active.ts";
 import { HostEvents, type LaunchMode } from "./host-events.ts";
 import { HostTelemetrySurface } from "./host-telemetry.ts";
-
-/** The LaunchAgent label install.sh gives the macOS service, which launchd names in `XPC_SERVICE_NAME`. */
-const LAUNCH_AGENT = "dev.omo.doriface-host";
+import { LAUNCH_AGENT, servicePersistentOf, systemProbe } from "./service-persistent.ts";
 
 /**
  * How this host was started: by the desktop app (`bundled`), by hand from a terminal (`cli`), by the service install.sh
@@ -78,6 +76,8 @@ export interface HostStartOptions {
   readonly log: (line: string) => void;
   readonly now?: (() => number) | undefined;
   readonly timer?: StartTimer | undefined;
+  /** Whether the host's service survives logout and reboot; read from this machine unless a test answers it. */
+  readonly servicePersistent?: (() => boolean | undefined) | undefined;
 }
 
 /**
@@ -94,9 +94,10 @@ export function startHostTelemetry(telemetry: HostTelemetry, options: HostStartO
       launchMode: launchModeOf(env, options.stdinIsTty),
       meshEnabled: facts.meshMembers !== undefined,
       pairedDevices: facts.pairedDevices,
+      servicePersistent: (options.servicePersistent ?? (() => servicePersistentOf(systemProbe(env))))(),
     });
   } catch (error) {
-    // The devices or mesh file the facts read is the host's to report; the start goes on without this event.
+    // The files the facts read are the host's to report; the start goes on without this event.
     log(`telemetry: host started: ${String(error)}`);
   }
   const daily = new DailyActive({

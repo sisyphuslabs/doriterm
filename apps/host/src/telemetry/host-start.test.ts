@@ -150,6 +150,7 @@ describe("a started host's telemetry", () => {
       log: () => {},
       now: time.now,
       timer: time.timer,
+      servicePersistent: () => true,
     });
     expect(queued().slice(2)).toEqual([
       [
@@ -158,6 +159,7 @@ describe("a started host's telemetry", () => {
           "omo.launch_mode": "service",
           "omo.mesh_enabled": false,
           "omo.paired_devices_count": 2,
+          "omo.service_persistent": true,
         }),
       ],
     ]);
