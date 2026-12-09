@@ -1,0 +1,87 @@
+import { hostIdentityFromSecrets, readSuiteRecord } from "@doriface/crypto";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PrivateStateRefused } from "./private-state-refused.ts";
+import { KEM_GRACE_MS, KEM_ROTATE_MS, RECORD_LIFETIME_MS, SuiteKeyStore } from "./suite-keys.ts";
+
+const DAY = 86_400_000;
+const T0 = 1_800_000_000_000;
+const fill = (byte: number, length = 32): Uint8Array => new Uint8Array(length).fill(byte);
+const identity = hostIdentityFromSecrets(fill(1), fill(2));
+let dir: string;
+let seeds: number;
+
+/** A store at a fixed time whose new seeds are 0x41.., 0x42.., in order, so every value below is reproducible. */
+const store = (now: number, requireHybrid = false): SuiteKeyStore =>
+  new SuiteKeyStore(dir, identity, { now: () => now, requireHybrid, seed: () => fill(0x41 + seeds++, 64) });
+
+const read = (record: Uint8Array) => {
+  const result = readSuiteRecord(record, { hostId: identity.hostId });
+  if (!result.ok) throw new Error(`the host's own record is refused: ${result.reason}`);
+  return result.record;
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "dh-suite-"));
+  seeds = 0;
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("the host's suite keys", () => {
+  test("first use writes an owner-only key file and signs a record naming the current key", () => {
+    const suite = store(T0).suite();
+    const record = read(suite.record);
+    expect(suite.kemKeys.map((pair) => pair.publicKey)).toEqual([record.kemKey]);
+    expect([record.seq, record.issuedAt, record.expiresAt]).toEqual([1, T0, T0 + RECORD_LIFETIME_MS]);
+    expect([record.suites, record.requireHybrid]).toEqual([{ x25519: true, hybrid: true }, false]);
+    if (process.platform !== "win32") expect(statSync(join(dir, "suite-keys.json")).mode & 0o777).toBe(0o600);
+  });
+
+  test("the lifetimes are the contract's: a record lives 35 days, a key rotates after 30 and its grace is 7", () => {
+    expect([RECORD_LIFETIME_MS, KEM_ROTATE_MS, KEM_GRACE_MS]).toEqual([35 * DAY, 30 * DAY, 7 * DAY]);
+  });
+
+  test("a fixed seed and time give exactly this record (known-answer value)", () => {
+    expect(createHash("sha256").update(store(T0).suite().record).digest("hex")).toBe(
+      "0c70e918943710988bb1bd27b99bf44497ed6e5c6844e75dbec11705ebc054d1",
+    );
+  });
+
+  test("another store over the same directory holds the same keys and signs the same record", () => {
+    const first = store(T0).suite();
+    expect(store(T0 + DAY).suite()).toEqual(first);
+  });
+
+  test("after 30 days the key rotates: a new key, seq + 1, and the previous key held for its 7-day grace only", () => {
+    const before = store(T0).suite();
+    const rotatedAt = T0 + KEM_ROTATE_MS;
+    const after = store(rotatedAt).suite();
+    const record = read(after.record);
+    expect([record.seq, record.issuedAt]).toEqual([2, rotatedAt]);
+    expect(record.kemKey).not.toEqual(read(before.record).kemKey);
+    const replaced = before.kemKeys[0];
+    if (replaced === undefined) throw new Error("no key before the rotation");
+    expect(after.kemKeys.map((pair) => pair.publicKey)).toEqual([record.kemKey, replaced.publicKey]);
+    expect(store(rotatedAt + KEM_GRACE_MS - 1).suite().kemKeys).toHaveLength(2);
+    const graceOver = store(rotatedAt + KEM_GRACE_MS).suite();
+    expect(graceOver.kemKeys.map((pair) => pair.publicKey)).toEqual([record.kemKey]);
+    expect(read(graceOver.record).seq).toBe(2);
+  });
+
+  test("turning the require switch on or off signs a new record with a higher seq", () => {
+    expect(read(store(T0).suite().record).seq).toBe(1);
+    const required = read(store(T0, true).suite().record);
+    expect([required.seq, required.requireHybrid]).toEqual([2, true]);
+    expect(read(store(T0, true).suite().record).seq).toBe(2);
+    expect(read(store(T0, false).suite().record)).toMatchObject({ seq: 3, requireHybrid: false });
+  });
+
+  test.skipIf(process.platform === "win32")("a key file other users can read is refused, not tightened", () => {
+    store(T0).suite();
+    chmodSync(join(dir, "suite-keys.json"), 0o644);
+    expect(() => store(T0).suite()).toThrow(PrivateStateRefused);
+  });
+});
