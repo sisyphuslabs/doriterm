@@ -36,8 +36,9 @@ export function TelemetryConsentDialog({
   onSubmit,
   onDeclineAll,
 }: TelemetryConsentDialogProps) {
-  const [usageOn, setUsageOn] = useState(usageDisabledReason === undefined);
-  const [crashOn, setCrashOn] = useState(crashDisabledReason === undefined);
+  // Both start off: sharing is something the person turns on, never something they have to find and turn off.
+  const [usageOn, setUsageOn] = useState(false);
+  const [crashOn, setCrashOn] = useState(false);
   const [refused, setRefused] = useState(false);
 
   const effectiveUsage = usageDisabledReason === undefined && usageOn;
