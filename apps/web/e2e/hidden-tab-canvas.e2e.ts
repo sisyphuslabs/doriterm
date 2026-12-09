@@ -339,3 +339,51 @@ test("a hidden WebGL terminal frees its canvas at once when the document goes hi
   expect(widths.waiting, "kept while the release delay runs").toBeGreaterThan(0);
   expect(widths.hidden, "freed when the document goes hidden").toBe(0);
 });
+
+// A frame the GPU path declines (the view scrolled into the history) shows the DOM text with the canvas hidden. A
+// terminal that flips between the two keeps the canvas; one left on DOM frames frees it after the release delay.
+test("a WebGL terminal scrolled into its history and back keeps its canvas, and frees it only once it stays there", async ({
+  page,
+}) => {
+  await drawWithWebgl(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const grid = terminal.locator(".term-grid");
+  const canvas = terminal.locator("canvas.term-gpu-canvas");
+  const liveCell = grid.locator("> .term-row:not(.term-scrollback-row) > span").first();
+  const liveRow = grid.locator(".term-row").filter({ hasText: "the live row" });
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.insertText(`clear; seq 1 300; printf '\\e[?25lthe live row\\n'; sleep 600`);
+  await page.keyboard.press("Enter");
+  await expect(liveRow).toHaveCount(1, { timeout: 15_000 });
+  await expect(grid).toHaveClass(/\bterm-gpu-active\b/);
+  await expect(liveCell).toHaveCSS("clip-path", "inset(50%)");
+  await canvas.evaluate((element: HTMLCanvasElement) => {
+    const freed: number[] = [];
+    Reflect.set(window, "__freed", freed);
+    new MutationObserver(() => {
+      if (element.width === 0) freed.push(performance.now());
+    }).observe(element, { attributes: true, attributeFilter: ["width"] });
+  });
+  // The grid's own box spans the whole history; the wheel goes over the live row, which is on screen.
+  const box = await liveRow.boundingBox();
+  if (box === null) throw new Error("the terminal is not laid out");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+
+  await page.mouse.wheel(0, -600);
+  await expect(grid).not.toHaveClass(/\bterm-gpu-active\b/);
+  // A key takes the view back to the end, and its echo is the output that draws a WebGL frame there.
+  await page.keyboard.press("x");
+  await expect(grid).toHaveClass(/\bterm-gpu-active\b/);
+  // Back on a WebGL frame, its rows paint nothing under it again.
+  await expect(liveCell).toHaveCSS("clip-path", "inset(50%)");
+  expect(await page.evaluate(() => (Reflect.get(window, "__freed") as number[]).length), "freed by the flip").toBe(0);
+
+  await watchRelease(canvas);
+  await page.mouse.wheel(0, -600);
+  await expect(grid).not.toHaveClass(/\bterm-gpu-active\b/);
+  await expectReleasedAfterDelay(canvas);
+
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.press("Control+C");
+});
