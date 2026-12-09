@@ -1,5 +1,5 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bf..bc52285 100644
+index 67c54bf..604c4d7 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
 @@ -4,13 +4,24 @@ export interface GpuMetrics {
@@ -47,7 +47,7 @@ index 67c54bf..bc52285 100644
      static create(): GpuGrid | null;
      private constructor();
      get contextLost(): boolean;
-@@ -52,7 +76,19 @@ export declare class GpuGrid {
+@@ -52,7 +76,27 @@ export declare class GpuGrid {
      /** Whether a grid of this size fits the shared render target. */
      static fits(cols: number, rows: number, charWidth: number, rowHeight: number): boolean;
      setCursor(cursor: GpuCursor | null): void;
@@ -64,12 +64,20 @@ index 67c54bf..bc52285 100644
 +    private _lost;
 +    /** Draws and copies the frame to the canvas at once, for a frame that must be on it before this paint. */
 +    drawNow(): void;
++    /**
++     * Draws grids shown again in the same frame (the panes of a tab shown again): the shared target is grown once for
++     * all of them, and their frames are copied in the one flush their context runs after this task, rather than one
++     * flush for each (drawNow).
++     */
++    static drawTogether(grids: readonly GpuGrid[]): void;
++    private _willDraw;
++    private _tileSize;
      destroy(): void;
  }
  //# sourceMappingURL=gpu-renderer.d.ts.map
 \ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..a5867c0 100644
+index b754b37..087d6e9 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,17 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -452,7 +460,7 @@ index b754b37..a5867c0 100644
              "atlas",
              "cursorColor",
          ])
-@@ -304,65 +455,153 @@ class GpuContext {
+@@ -304,65 +455,188 @@ class GpuContext {
      tile(w, h) {
          if (w > TILE_SIZE || h > TILE_SIZE)
              return null;
@@ -489,6 +497,41 @@ index b754b37..a5867c0 100644
 +            this.canvas.width = width;
 +        if (height !== this.canvas.height)
 +            this.canvas.height = height;
++    }
++    /**
++     * Grows the target once for tiles about to be drawn together (GpuGrid.drawTogether): tile() grows it one tile at a
++     * time, copying out what is queued before each step, so drawing them would flush and resize it for each tile.
++     */
++    reserve(sizes) {
++        const tiles = sizes.filter((size) => size.w <= TILE_SIZE && size.h <= TILE_SIZE);
++        if (tiles.length === 0)
++            return;
++        let need = this._packed(tiles);
++        if (need.width === this.canvas.width && need.height === this.canvas.height)
++            return;
++        this.flush();
++        need = this._packed(tiles);
++        this.resize(need.width, need.height);
++    }
++    /** The size tile() leaves the target at once these tiles are placed from the current shelf on; never smaller. */
++    _packed(tiles) {
++        let width = this.canvas.width;
++        for (const tile of tiles)
++            width = Math.max(width, tile.w);
++        width = tileStep(width);
++        let x = this.shelfX;
++        let y = this.shelfY;
++        let h = this.shelfH;
++        for (const tile of tiles) {
++            if (x + tile.w > width) {
++                x = 0;
++                y += h;
++                h = 0;
++            }
++            x += tile.w;
++            h = Math.max(h, tile.h);
++        }
++        return { width, height: tileStep(Math.max(this.canvas.height, y + h)) };
 +    }
 +    /**
 +     * After a flush has copied out the tiles drawn since the last one (one task's, as the flush runs from a microtask): a
@@ -631,7 +674,7 @@ index b754b37..a5867c0 100644
  }
  function link(gl, vs, fs) {
      const compile = (type, src) => {
-@@ -386,6 +625,10 @@ function link(gl, vs, fs) {
+@@ -386,6 +660,10 @@ function link(gl, vs, fs) {
   * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
   */
  export class GpuGrid {
@@ -642,7 +685,7 @@ index b754b37..a5867c0 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,11 +654,31 @@ export class GpuGrid {
+@@ -411,11 +689,31 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -674,7 +717,7 @@ index b754b37..a5867c0 100644
          const gl = ctx.gl;
          this.vao = gl.createVertexArray();
          gl.bindVertexArray(this.vao);
-@@ -442,6 +705,8 @@ export class GpuGrid {
+@@ -442,6 +740,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -683,7 +726,7 @@ index b754b37..a5867c0 100644
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -452,6 +717,11 @@ export class GpuGrid {
+@@ -452,6 +752,11 @@ export class GpuGrid {
                      metrics.rowHeight !== this.metrics?.rowHeight));
          this.palette = palette;
          this.metrics = metrics;
@@ -695,7 +738,7 @@ index b754b37..a5867c0 100644
          this.atlas = atlas;
          this.atlasGeneration = atlas.generation;
          if (sizeChanged) {
-@@ -461,13 +731,18 @@ export class GpuGrid {
+@@ -461,13 +766,18 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -717,7 +760,7 @@ index b754b37..a5867c0 100644
      }
      rgb(index, rgb, fallback) {
          if (rgb !== undefined)
-@@ -480,6 +755,7 @@ export class GpuGrid {
+@@ -480,6 +790,7 @@ export class GpuGrid {
      }
      /** Rewrites one row's instances from the core. */
      updateRow(core, row) {
@@ -725,7 +768,7 @@ index b754b37..a5867c0 100644
          const p = this.palette;
          const atlas = this.atlas;
          const data = this.data;
-@@ -488,6 +764,11 @@ export class GpuGrid {
+@@ -488,6 +799,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -737,7 +780,7 @@ index b754b37..a5867c0 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +796,8 @@ export class GpuGrid {
+@@ -515,7 +831,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -747,7 +790,7 @@ index b754b37..a5867c0 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -543,11 +825,44 @@ export class GpuGrid {
+@@ -543,28 +860,82 @@ export class GpuGrid {
              Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
      }
      setCursor(cursor) {
@@ -786,14 +829,38 @@ index b754b37..a5867c0 100644
 +        }
 +        return data;
 +    }
++    /**
++     * Draws grids shown again in the same frame (the panes of a tab shown again): the shared target is grown once for
++     * all of them, and their frames are copied in the one flush their context runs after this task, rather than one
++     * flush for each (drawNow).
++     */
++    static drawTogether(grids) {
++        for (const ctx of new Set(grids.map((grid) => grid.ctx))) {
++            const mine = grids.filter((grid) => grid.ctx === ctx);
++            ctx.reserve(mine.filter((grid) => grid._willDraw()).map((grid) => grid._tileSize()));
++            for (const grid of mine)
++                grid.draw();
++        }
++    }
++    _willDraw() {
++        return !(this.ctx.contextLost || !this.metrics || !this.atlas || this.drawn);
++    }
++    /** The frame's size in device pixels: the tile it takes in the shared target and its canvas's size. */
++    _tileSize() {
++        const m = this.metrics;
++        return { w: Math.round(this.cols * m.charWidth * this.dpr), h: Math.round(this.rows * m.rowHeight * this.dpr) };
++    }
      draw() {
          const ctx = this.ctx;
 -        if (ctx.contextLost || !this.metrics || !this.atlas)
-+        if (ctx.contextLost || !this.metrics || !this.atlas || this.drawn)
++        if (!this._willDraw())
              return;
          const gl = ctx.gl;
          const m = this.metrics;
-@@ -557,14 +872,15 @@ export class GpuGrid {
+-        const width = Math.round(this.cols * m.charWidth * this.dpr);
+-        const height = Math.round(this.rows * m.rowHeight * this.dpr);
++        const { w: width, h: height } = this._tileSize();
+         const tile = ctx.tile(width, height);
          if (!tile)
              return;
          // GL's origin is bottom-left; tiles are addressed from the top for drawImage.
@@ -812,7 +879,7 @@ index b754b37..a5867c0 100644
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,39 +889,89 @@ export class GpuGrid {
+@@ -573,39 +944,89 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -1736,7 +1803,7 @@ index 78a86ff..66497a5 100644
   * xterm modifyOtherKeys level 2: keys whose legacy encoding loses their
   * modifiers become `CSI 27 ; modifier ; code ~`. Like xterm, and unlike
 diff --git a/dist/renderer.d.ts b/dist/renderer.d.ts
-index dbff026..4253cb1 100644
+index dbff026..165afb5 100644
 --- a/dist/renderer.d.ts
 +++ b/dist/renderer.d.ts
 @@ -1,6 +1,8 @@
@@ -1761,7 +1828,7 @@ index dbff026..4253cb1 100644
  export declare class Renderer {
      private container;
      private rows;
-@@ -83,6 +91,31 @@ export declare class Renderer {
+@@ -83,6 +91,30 @@ export declare class Renderer {
      private syncCellCanvas;
      /** Frees the canvas bitmap and pixel buffer until a row needs them again. */
      private releaseCellImage;
@@ -1771,7 +1838,6 @@ index dbff026..4253cb1 100644
 +    private _syncGpuFramed;
 +    private bitmapsReleased;
 +    private bitmapReleaseTimer;
-+    private bitmapObserver;
 +    /**
 +     * Frees the canvases' bitmaps once the terminal has stayed out of layout (a hidden tab, a pane a zoom hides) for
 +     * BITMAP_RELEASE_MS: each held a bitmap of the grid's size in the GPU process for a pane nobody sees. Laid out again
@@ -1786,14 +1852,14 @@ index dbff026..4253cb1 100644
 +    releasePendingBitmaps(): void;
 +    private _cancelBitmapRelease;
 +    private _releaseBitmapsNow;
-+    private _observeBitmaps;
++    private _onBitmapLayout;
 +    private _resumeBitmaps;
 +    private _drawGpu;
 +    private _rebuildStaleGpu;
      /** Allocates the canvas bitmap on the first row that has canvas cells. */
      private ensureCellImage;
      /** Expands one row's cell colors into its canvas band and uploads it. */
-@@ -114,6 +147,8 @@ export declare class Renderer {
+@@ -114,6 +146,8 @@ export declare class Renderer {
      /** Turns the color canvas off so block cells keep their own colored spans. */
      setCanvasSuspended(suspended: boolean): void;
      requestSetup(): void;
@@ -1802,7 +1868,7 @@ index dbff026..4253cb1 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors(): void;
      /** Replaces decorations only, preserving native text selection. */
-@@ -122,8 +157,13 @@ export declare class Renderer {
+@@ -122,8 +156,13 @@ export declare class Renderer {
      get textStale(): boolean;
      /** The next render rebuilds DOM text even when the GPU path could paint. */
      requestText(): void;
@@ -1817,7 +1883,7 @@ index dbff026..4253cb1 100644
      /** The GPU path can show this frame: live output with nothing that needs DOM. */
      private _gpuEligible;
      private _gpuFrame;
-@@ -135,6 +175,7 @@ export declare class Renderer {
+@@ -135,6 +174,7 @@ export declare class Renderer {
      private _blinkedCursor;
      private _syncBlink;
      private _placeGpuCanvas;
@@ -1826,7 +1892,7 @@ index dbff026..4253cb1 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..bbe75a1 100644
+index 05c9353..4e693d1 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -1837,7 +1903,7 @@ index 05c9353..bbe75a1 100644
  import { getSelectionText, offsetAtCell, textPoint, } from "./selection.js";
  import { selectionRange } from "./selection-range.js";
  import { rectangleSelection } from "./rectangle-selection.js";
-@@ -16,6 +18,12 @@ const FLAG_REVERSE = 0x20;
+@@ -16,6 +18,45 @@ const FLAG_REVERSE = 0x20;
  const FLAG_INVISIBLE = 0x40;
  const FLAG_STRIKETHROUGH = 0x80;
  const DEFAULT_SCROLLBACK_OVERSCAN_ROWS = 10;
@@ -1847,10 +1913,43 @@ index 05c9353..bbe75a1 100644
 + * a few seconds later. A wrong guess costs one reallocation and redraw when the terminal is shown again.
 + */
 +export const BITMAP_RELEASE_MS = 5000;
++/**
++ * One resize observer for every terminal whose bitmaps wait to be freed or are freed: the terminals a tab shows again
++ * are laid out in the same frame, so they reach one callback, which draws them all and lets their shared context copy
++ * the frames in one flush after it (GpuGrid.drawTogether), rather than each terminal flushing on its own (drawNow).
++ */
++let bitmapObserver = null;
++const bitmapRenderers = new Map();
++function observeBitmaps(renderer) {
++    bitmapObserver ?? (bitmapObserver = new ResizeObserver((entries) => {
++        const shown = [];
++        for (const entry of entries) {
++            const each = bitmapRenderers.get(entry.target);
++            if (each?._onBitmapLayout())
++                shown.push(each);
++        }
++        if (shown.length === 0)
++            return;
++        GpuGrid.drawTogether(shown.map((each) => each.gpu));
++        for (const each of shown)
++            each._applyGpuCursor();
++    }));
++    bitmapRenderers.set(renderer.container, renderer);
++    bitmapObserver.observe(renderer.container);
++}
++function unobserveBitmaps(renderer) {
++    if (!bitmapRenderers.delete(renderer.container))
++        return;
++    bitmapObserver.unobserve(renderer.container);
++    if (bitmapRenderers.size > 0)
++        return;
++    bitmapObserver.disconnect();
++    bitmapObserver = null;
++}
  function rgbToCSS(packed) {
      const r = (packed >> 16) & 0xff;
      const g = (packed >> 8) & 0xff;
-@@ -158,8 +166,42 @@ function cellSpanPart(className, style, text) {
+@@ -158,8 +199,42 @@ function cellSpanPart(className, style, text) {
          html: `${opening}${content}</span>`,
          opening: flat ? opening : undefined,
          text: flat ? text : undefined,
@@ -1893,7 +1992,7 @@ index 05c9353..bbe75a1 100644
  function safeLinkHref(uri) {
      if (!uri)
          return undefined;
-@@ -395,7 +437,12 @@ export class Renderer {
+@@ -395,7 +470,12 @@ export class Renderer {
          this.searchActive = false;
          this.gpuPalette = null;
          this.gpuCursor = null;
@@ -1906,7 +2005,7 @@ index 05c9353..bbe75a1 100644
          this.hostObserver = null;
          this.blinkTimer = null;
          this.cellContext = null;
-@@ -409,6 +456,15 @@ export class Renderer {
+@@ -409,6 +489,14 @@ export class Renderer {
          this.cellSuspended = false;
          this.cellRowHeight = 0;
          this.cellCharWidth = 0;
@@ -1918,11 +2017,10 @@ index 05c9353..bbe75a1 100644
 +        this.bitmapsReleased = false;
 +        /** Pending while the terminal is out of layout and its bitmaps are not freed yet. */
 +        this.bitmapReleaseTimer = null;
-+        this.bitmapObserver = null;
          this.container = container;
          this.gpuWanted = options.renderer === "webgl";
          this.colorHost = options.colorHost ?? container;
-@@ -482,6 +538,10 @@ export class Renderer {
+@@ -482,6 +570,10 @@ export class Renderer {
              charWidth > 0 &&
              !this.hasImageFlow &&
              !this.cellSuspended &&
@@ -1933,7 +2031,7 @@ index 05c9353..bbe75a1 100644
              (this.cellContext ?? (this.cellContext = this.cellCanvas.getContext("2d"))) !== null;
          if (!enabled) {
              const changed = this.cellEnabled;
-@@ -515,6 +575,86 @@ export class Renderer {
+@@ -515,6 +607,83 @@ export class Renderer {
          this.cellCanvas.height = 0;
          this.cellCanvas.hidden = true;
      }
@@ -1950,7 +2048,7 @@ index 05c9353..bbe75a1 100644
 +        if (this.bitmapsReleased || this.bitmapReleaseTimer !== null || this.container.getClientRects().length > 0)
 +            return;
 +        this.bitmapReleaseTimer = setTimeout(() => this._releaseBitmapsNow(), BITMAP_RELEASE_MS);
-+        this._observeBitmaps();
++        observeBitmaps(this);
 +    }
 +    /** Frees the bitmaps now if their release is pending: the document went hidden, so no tab is shown again soon. */
 +    releasePendingBitmaps() {
@@ -1964,7 +2062,7 @@ index 05c9353..bbe75a1 100644
 +    _releaseBitmapsNow() {
 +        this._cancelBitmapRelease();
 +        if (this.container.getClientRects().length > 0) {
-+            this.bitmapObserver.unobserve(this.container);
++            unobserveBitmaps(this);
 +            return;
 +        }
 +        this.bitmapsReleased = true;
@@ -1977,39 +2075,36 @@ index 05c9353..bbe75a1 100644
 +            this.cellCanvas.height = 0;
 +        }
 +    }
-+    /** Watches the container while its bitmaps wait to be freed or to come back. */
-+    _observeBitmaps() {
-+        this.bitmapObserver ?? (this.bitmapObserver = new ResizeObserver(() => {
-+            // Laid out again before the delay ran out: the bitmaps stay, and the frame that shows it draws what changed.
-+            if (this.bitmapReleaseTimer !== null) {
-+                if (this.container.getClientRects().length > 0) {
-+                    this._cancelBitmapRelease();
-+                    this.bitmapObserver.unobserve(this.container);
-+                }
-+                return;
++    /**
++     * The container's size changed while its bitmaps wait to be freed or are freed (observeBitmaps): true when it was
++     * laid out again with a GPU frame to draw back, which the observer draws with the others shown in the same frame.
++     */
++    _onBitmapLayout() {
++        // Laid out again before the delay ran out: the bitmaps stay, and the frame that shows it draws what changed.
++        if (this.bitmapReleaseTimer !== null) {
++            if (this.container.getClientRects().length > 0) {
++                this._cancelBitmapRelease();
++                unobserveBitmaps(this);
 +            }
-+            if (!this.bitmapsReleased || !this._resumeBitmaps() || !this.gpu || !this.gpuShown)
-+                return;
-+            // A context lost while the terminal was hidden shows the DOM text at once, as a blink or focus redraw does (#3619).
-+            if (this.gpu.contextLost) {
-+                this._drawGpu();
-+                return;
-+            }
-+            this._placeGpuCanvas();
-+            // Another terminal may have cleared the shared atlas while this one was hidden: its rows are written again first.
-+            if (!this._rebuildStaleGpu())
-+                return;
-+            this.gpu.drawNow();
-+            this._applyGpuCursor();
-+        }));
-+        this.bitmapObserver.observe(this.container);
++            return false;
++        }
++        if (!this.bitmapsReleased || !this._resumeBitmaps() || !this.gpu || !this.gpuShown)
++            return false;
++        // A context lost while the terminal was hidden shows the DOM text at once, as a blink or focus redraw does (#3619).
++        if (this.gpu.contextLost) {
++            this._drawGpu();
++            return false;
++        }
++        this._placeGpuCanvas();
++        // Another terminal may have cleared the shared atlas while this one was hidden: its rows are written again first.
++        return this._rebuildStaleGpu();
 +    }
 +    /** Gives the color canvas its pixels back once the terminal is laid out again; false while it is not. */
 +    _resumeBitmaps() {
 +        if (this.container.getClientRects().length === 0)
 +            return false;
 +        this.bitmapsReleased = false;
-+        this.bitmapObserver.unobserve(this.container);
++        unobserveBitmaps(this);
 +        if (this.cellImage) {
 +            this.cellCanvas.width = this.cellImage.width;
 +            this.cellCanvas.height = this.cellImage.height;
@@ -2020,7 +2115,7 @@ index 05c9353..bbe75a1 100644
      /** Allocates the canvas bitmap on the first row that has canvas cells. */
      ensureCellImage() {
          if (this.cellImage)
-@@ -571,6 +711,8 @@ export class Renderer {
+@@ -571,6 +740,8 @@ export class Renderer {
          // Keeping their boundaries lets a redraw preserve unchanged Unicode cells.
          const parts = [];
          let linkHtml = "";
@@ -2029,7 +2124,7 @@ index 05c9353..bbe75a1 100644
          const content = {
              text: "",
              specialCells: [],
-@@ -612,14 +754,18 @@ export class Renderer {
+@@ -612,14 +783,18 @@ export class Renderer {
              const nextLinkKey = href ? linkKey : "";
              if (nextLinkKey !== outputLinkKey) {
                  if (outputLinkKey)
@@ -2050,7 +2145,7 @@ index 05c9353..bbe75a1 100644
              else
                  parts.push(content);
          };
-@@ -768,7 +914,10 @@ export class Renderer {
+@@ -768,7 +943,10 @@ export class Renderer {
                  }
                  const ch = cell.chars ?? (cp >= 32 ? String.fromCodePoint(cp) : " ");
                  recordText(ch, col, 2);
@@ -2062,7 +2157,7 @@ index 05c9353..bbe75a1 100644
                  const cursor = cursorCol >= col && cursorCol < col + 2;
                  const cls = cursor ? "term-wide term-cursor" : "term-wide";
                  appendStyledSpan(cls, cursor ? cursorCellStyle(style) : style, ch, cellLinkKey, cellLinkUri);
-@@ -840,7 +989,7 @@ export class Renderer {
+@@ -840,7 +1018,7 @@ export class Renderer {
          flushRun(this.cols);
          flushCanvasRun();
          if (outputLinkKey)
@@ -2071,7 +2166,7 @@ index 05c9353..bbe75a1 100644
          this.updateRowParts(rowEl, parts);
          this.rowText.set(rowEl, content);
          if (canvasTop)
-@@ -893,9 +1042,9 @@ export class Renderer {
+@@ -893,9 +1071,9 @@ export class Renderer {
          }
          const retained = start + parts.length - newEnd;
          const replaced = Math.max(oldEnd - start, newEnd - start);
@@ -2083,7 +2178,7 @@ index 05c9353..bbe75a1 100644
          }
          else {
              // Replace only the changed middle, retaining the native text nodes and
-@@ -904,12 +1053,12 @@ export class Renderer {
+@@ -904,12 +1082,12 @@ export class Renderer {
              range.setStart(row, start);
              range.setEnd(row, oldEnd);
              range.deleteContents();
@@ -2102,7 +2197,7 @@ index 05c9353..bbe75a1 100644
          }
          this.rowParts.set(row, parts);
      }
-@@ -1054,6 +1203,33 @@ export class Renderer {
+@@ -1054,6 +1232,33 @@ export class Renderer {
              this._scrollbackBottomSpacer.style.height = `${ordered.length ? (scrollbackCount - ordered[ordered.length - 1] - 1) * rowHeight : 0}px`;
          }
      }
@@ -2136,7 +2231,7 @@ index 05c9353..bbe75a1 100644
      /** Applies application color overrides; true when any changed. */
      syncColorOverrides(colors = {}) {
          let changed = false;
-@@ -1149,15 +1325,22 @@ export class Renderer {
+@@ -1149,15 +1354,22 @@ export class Renderer {
              this.needsSetup = false;
              resized = true;
          }
@@ -2166,7 +2261,7 @@ index 05c9353..bbe75a1 100644
          this.syncScrollback(core, viewport && {
              ...viewport,
              selectedRows: positions
-@@ -1218,7 +1401,9 @@ export class Renderer {
+@@ -1218,7 +1430,9 @@ export class Renderer {
          // Newly mounted history moves the live rows; keep the canvas over them.
          if (this.gpuShown)
              this._placeGpuCanvas();
@@ -2177,7 +2272,7 @@ index 05c9353..bbe75a1 100644
          this.colorsChanged = false;
          this.selection.afterRender(this.selectionRows(), positions);
          this.painted = true;
-@@ -1330,6 +1515,11 @@ export class Renderer {
+@@ -1330,6 +1544,11 @@ export class Renderer {
      requestSetup() {
          this.needsSetup = true;
      }
@@ -2189,7 +2284,7 @@ index 05c9353..bbe75a1 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1349,15 +1539,34 @@ export class Renderer {
+@@ -1349,15 +1568,34 @@ export class Renderer {
      requestText() {
          this.forceText = true;
      }
@@ -2227,7 +2322,7 @@ index 05c9353..bbe75a1 100644
              !this.searchActive &&
              viewport?.live === true &&
              !!viewport.charWidth &&
-@@ -1372,28 +1581,47 @@ export class Renderer {
+@@ -1372,28 +1610,47 @@ export class Renderer {
          if (!this.gpu) {
              this.gpu = GpuGrid.create();
              if (!this.gpu) {
@@ -2279,7 +2374,7 @@ index 05c9353..bbe75a1 100644
          }, this.gpuPalette);
          const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
          for (let r = 0; r < this.rows; r++) {
-@@ -1417,16 +1645,41 @@ export class Renderer {
+@@ -1417,16 +1674,41 @@ export class Renderer {
                  return false;
              }
          }
@@ -2323,7 +2418,7 @@ index 05c9353..bbe75a1 100644
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1460,10 +1713,14 @@ export class Renderer {
+@@ -1460,10 +1742,14 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -2340,7 +2435,7 @@ index 05c9353..bbe75a1 100644
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1475,7 +1732,7 @@ export class Renderer {
+@@ -1475,7 +1761,7 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this._applyGpuCursor();
@@ -2349,7 +2444,7 @@ index 05c9353..bbe75a1 100644
          });
          this.hostObserver.observe(host, {
              attributes: true,
-@@ -1500,23 +1757,110 @@ export class Renderer {
+@@ -1500,23 +1786,110 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -2462,7 +2557,7 @@ index 05c9353..bbe75a1 100644
          this.gpuShown = false;
      }
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
-@@ -1534,6 +1878,9 @@ export class Renderer {
+@@ -1534,6 +1907,9 @@ export class Renderer {
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
@@ -2472,13 +2567,12 @@ index 05c9353..bbe75a1 100644
              ansi: Array.from({ length: 16 }, (_, i) => read(`--term-color-${i}`, "#000")),
          };
          probe.remove();
-@@ -1542,6 +1889,9 @@ export class Renderer {
+@@ -1542,6 +1918,8 @@ export class Renderer {
      destroy() {
          this.hostObserver?.disconnect();
          this.hostObserver = null;
 +        this._cancelBitmapRelease();
-+        this.bitmapObserver?.disconnect();
-+        this.bitmapObserver = null;
++        unobserveBitmaps(this);
          this._syncBlink(false);
          this.gpu?.destroy();
          this.gpu = null;

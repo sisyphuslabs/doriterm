@@ -116,6 +116,7 @@ export function makeFakeGl() {
       return texture;
     },
     bindTexture: noop,
+    deleteTexture: noop,
     texParameteri: noop,
     texImage2D: noop,
     texSubImage2D: noop,
