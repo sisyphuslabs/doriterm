@@ -48,11 +48,15 @@ index 67c54bf..fae2430 100644
      destroy(): void;
  }
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..e55caa8 100644
+index b754b37..174ea89 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
-@@ -19,6 +19,11 @@ const STRIDE = 6;
+@@ -17,8 +17,15 @@ const DECO_CURSOR_HOLLOW = 32;
+ // block element mask and decorations (mask | deco << 16), span in cells.
+ const STRIDE = 6;
  const ATLAS_SIZE = 2048;
++/** The height a glyph atlas starts at, before its glyphs need more. */
++const ATLAS_MIN_HEIGHT = 256;
  // Shared render target; one browser frame of terminals packs into it.
  const TILE_SIZE = 4096;
 +/** The shared target grows and shrinks in steps of this many pixels, up to TILE_SIZE. */
@@ -63,16 +67,18 @@ index b754b37..e55caa8 100644
  const VERTEX = `#version 300 es
  layout(location = 0) in vec2 corner;
  layout(location = 1) in uint cell;
-@@ -31,6 +36,8 @@ uniform vec2 cellSize;
+@@ -30,7 +37,9 @@ layout(location = 6) in uint span;
+ uniform vec2 cellSize;
  uniform vec2 viewSize;
  uniform vec2 slotSize;
- uniform float atlasSize;
+-uniform float atlasSize;
++uniform vec2 atlasSize;
 +uniform float glyphPad;
 +uniform highp int stage;
  out vec2 vLocal;
  out vec2 vUv;
  flat out vec4 vBg;
-@@ -42,19 +49,45 @@ vec4 unpack(uint c) {
+@@ -42,19 +51,45 @@ vec4 unpack(uint c) {
  }
  void main() {
    float w = float(span);
@@ -121,7 +127,7 @@ index b754b37..e55caa8 100644
  in vec2 vLocal;
  in vec2 vUv;
  flat in vec4 vBg;
-@@ -64,6 +97,7 @@ flat in float vSpan;
+@@ -64,6 +99,7 @@ flat in float vSpan;
  uniform sampler2D atlas;
  uniform vec2 cellSize;
  uniform vec4 cursorColor;
@@ -129,7 +135,7 @@ index b754b37..e55caa8 100644
  out vec4 color;
  float block(uint mask, vec2 p) {
    // Eighths of the cell, bit per region: see blockMask().
-@@ -83,26 +117,40 @@ float block(uint mask, vec2 p) {
+@@ -83,26 +119,40 @@ float block(uint mask, vec2 p) {
  void main() {
    uint mask = vMisc & 65535u;
    uint deco = vMisc >> 16;
@@ -184,7 +190,7 @@ index b754b37..e55caa8 100644
    color = c;
  }`;
  /** Returns the procedural block mask for U+2580–U+259F, or 0 for glyphs. */
-@@ -160,10 +208,17 @@ class GlyphAtlas {
+@@ -160,15 +210,26 @@ class GlyphAtlas {
          this.dirty = true;
          /** Bumped when the atlas is cleared; grids rebuild their slot references. */
          this.generation = 0;
@@ -199,11 +205,28 @@ index b754b37..e55caa8 100644
 +        this.slotStride = this.slotW + 2 * this.pad;
          // Wide glyphs take two adjacent slots, so rows hold an even number.
 -        this.slotsPerRow = Math.floor(ATLAS_SIZE / this.slotW) & ~1;
+-        this.canvas = new OffscreenCanvas(ATLAS_SIZE, ATLAS_SIZE);
 +        this.slotsPerRow = Math.floor(ATLAS_SIZE / this.slotStride) & ~1;
-         this.canvas = new OffscreenCanvas(ATLAS_SIZE, ATLAS_SIZE);
++        // The atlas is as tall as the glyphs drawn so far need, doubling up to ATLAS_SIZE: a terminal draws a few hundred
++        // glyphs, and a full 2048x2048 canvas and texture held 32 MiB of GPU memory for them. Slots keep their place as it
++        // grows, and every height is a power of two, so a slot's texture coordinates stay exact.
++        this.height = ATLAS_MIN_HEIGHT;
++        this.canvas = new OffscreenCanvas(ATLAS_SIZE, this.height);
          this.ctx = this.canvas.getContext("2d");
          this.texture = gl.createTexture();
-@@ -183,8 +238,8 @@ class GlyphAtlas {
+         gl.bindTexture(gl.TEXTURE_2D, this.texture);
+-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_SIZE, ATLAS_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
++        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_SIZE, this.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+@@ -178,39 +239,44 @@ class GlyphAtlas {
+         // Slots 0 and 1 stay empty: blank cells sample nothing.
+         this.slots.clear();
+         this.nextSlot = 2;
+-        this.ctx.clearRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
++        this.ctx.clearRect(0, 0, ATLAS_SIZE, this.height);
+         this.dirty = true;
          this.generation++;
      }
      /** Packed slot coordinate, with bit 31 set for color (emoji) glyphs. */
@@ -214,7 +237,15 @@ index b754b37..e55caa8 100644
          const known = this.slots.get(key);
          if (known !== undefined)
              return known;
-@@ -196,21 +251,24 @@ class GlyphAtlas {
+         const span = wide ? 2 : 1;
+         if (span === 2 && this.nextSlot % this.slotsPerRow === this.slotsPerRow - 1)
+             this.nextSlot++;
+-        const capacity = this.slotsPerRow * Math.floor(ATLAS_SIZE / this.slotH);
+-        if (this.nextSlot + span > capacity)
++        const capacity = () => this.slotsPerRow * Math.floor(this.height / this.slotH);
++        while (this.nextSlot + span > capacity() && this.height < ATLAS_SIZE)
++            this._grow();
++        if (this.nextSlot + span > capacity())
              this.clear();
          const index = this.nextSlot;
          this.nextSlot += span;
@@ -247,10 +278,26 @@ index b754b37..e55caa8 100644
          ctx.restore();
          const color = /\p{Extended_Pictographic}/u.test(text) &&
              !/^[\u0000-\u024f]+$/.test(text);
-@@ -220,6 +278,31 @@ class GlyphAtlas {
+@@ -220,6 +286,47 @@ class GlyphAtlas {
          this.dirty = true;
          return packed;
      }
++    /** Doubles the atlas's height, keeping every slot drawn so far where it is. */
++    _grow() {
++        const height = Math.min(ATLAS_SIZE, this.height * 2);
++        const canvas = new OffscreenCanvas(ATLAS_SIZE, height);
++        const ctx = canvas.getContext("2d");
++        ctx.drawImage(this.canvas, 0, 0);
++        this.canvas.width = 0;
++        this.canvas.height = 0;
++        this.canvas = canvas;
++        this.ctx = ctx;
++        this.height = height;
++        const gl = this.gl;
++        gl.bindTexture(gl.TEXTURE_2D, this.texture);
++        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_SIZE, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
++        this.dirty = true;
++    }
 +    /**
 +     * Where the page's line layout puts the baseline of `font` (a CSS font shorthand) in a row, in CSS px. Each engine
 +     * rounds the half-leading its own way (Blink floors it to a whole pixel, WebKit keeps the half), and a font box
@@ -279,7 +326,7 @@ index b754b37..e55caa8 100644
      bind(unit) {
          const gl = this.gl;
          gl.activeTexture(gl.TEXTURE0 + unit);
-@@ -230,12 +313,24 @@ class GlyphAtlas {
+@@ -230,12 +337,24 @@ class GlyphAtlas {
          }
      }
  }
@@ -304,7 +351,7 @@ index b754b37..e55caa8 100644
          if (GpuContext.shared === undefined) {
              try {
                  GpuContext.shared = GpuContext.create();
-@@ -244,14 +339,17 @@ class GpuContext {
+@@ -244,14 +363,17 @@ class GpuContext {
                  GpuContext.shared = null;
              }
          }
@@ -325,7 +372,7 @@ index b754b37..e55caa8 100644
          if (typeof canvas.transferToImageBitmap !== "function")
              return null;
          const gl = canvas.getContext("webgl2", {
-@@ -270,22 +368,33 @@ class GpuContext {
+@@ -270,22 +392,33 @@ class GpuContext {
          this.shelfX = 0;
          this.shelfY = 0;
          this.shelfH = 0;
@@ -359,7 +406,7 @@ index b754b37..e55caa8 100644
              "atlas",
              "cursorColor",
          ])
-@@ -304,20 +413,57 @@ class GpuContext {
+@@ -304,20 +437,57 @@ class GpuContext {
      tile(w, h) {
          if (w > TILE_SIZE || h > TILE_SIZE)
              return null;
@@ -419,7 +466,7 @@ index b754b37..e55caa8 100644
      present(target, x, y, w, h) {
          this.batch.push({ target, x, y, w, h });
          this.scheduleFlush();
-@@ -332,33 +478,25 @@ class GpuContext {
+@@ -332,33 +502,25 @@ class GpuContext {
          this.shelfY = 0;
          this.shelfH = 0;
      }
@@ -464,7 +511,7 @@ index b754b37..e55caa8 100644
              this.atlases.set(key, atlas);
          }
          return atlas;
-@@ -386,6 +524,10 @@ function link(gl, vs, fs) {
+@@ -386,6 +548,10 @@ function link(gl, vs, fs) {
   * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
   */
  export class GpuGrid {
@@ -475,7 +522,7 @@ index b754b37..e55caa8 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,6 +553,8 @@ export class GpuGrid {
+@@ -411,6 +577,8 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -484,7 +531,7 @@ index b754b37..e55caa8 100644
          this.ctx = ctx;
          this.canvas = canvas;
          this.output = output;
-@@ -442,6 +586,8 @@ export class GpuGrid {
+@@ -442,6 +610,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -493,7 +540,7 @@ index b754b37..e55caa8 100644
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -461,8 +607,10 @@ export class GpuGrid {
+@@ -461,8 +631,10 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -506,7 +553,7 @@ index b754b37..e55caa8 100644
              const gl = this.ctx.gl;
              gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
              gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
-@@ -488,6 +636,11 @@ export class GpuGrid {
+@@ -488,6 +660,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -518,7 +565,7 @@ index b754b37..e55caa8 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +668,8 @@ export class GpuGrid {
+@@ -515,7 +692,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -528,7 +575,7 @@ index b754b37..e55caa8 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -545,6 +699,26 @@ export class GpuGrid {
+@@ -545,6 +723,26 @@ export class GpuGrid {
      setCursor(cursor) {
          this.cursor = cursor;
      }
@@ -555,7 +602,7 @@ index b754b37..e55caa8 100644
      draw() {
          const ctx = this.ctx;
          if (ctx.contextLost || !this.metrics || !this.atlas)
-@@ -557,14 +731,15 @@ export class GpuGrid {
+@@ -557,14 +755,15 @@ export class GpuGrid {
          if (!tile)
              return;
          // GL's origin is bottom-left; tiles are addressed from the top for drawImage.
@@ -567,13 +614,14 @@ index b754b37..e55caa8 100644
          gl.uniform2f(ctx.uniforms.cellSize, m.charWidth * this.dpr, m.rowHeight * this.dpr);
          gl.uniform2f(ctx.uniforms.viewSize, width, height);
 -        gl.uniform2f(ctx.uniforms.slotSize, this.atlas.slotW, this.atlas.slotH);
+-        gl.uniform1f(ctx.uniforms.atlasSize, ATLAS_SIZE);
 +        gl.uniform2f(ctx.uniforms.slotSize, this.atlas.slotStride, this.atlas.slotH);
-         gl.uniform1f(ctx.uniforms.atlasSize, ATLAS_SIZE);
++        gl.uniform2f(ctx.uniforms.atlasSize, ATLAS_SIZE, this.atlas.height);
 +        gl.uniform1f(ctx.uniforms.glyphPad, this.atlas.pad);
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,28 +748,43 @@ export class GpuGrid {
+@@ -573,28 +772,43 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
