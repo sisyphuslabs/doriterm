@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type * as WTermModule from "@wterm/dom";
 import type * as GhosttyModule from "@wterm/ghostty";
+import { expectReleasedAfterDelay, watchRelease } from "./released-canvas.ts";
 
 const require = createRequire(import.meta.url);
 const domEntry = require.resolve("@wterm/dom");
@@ -96,6 +97,7 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
 
   // The first terminal hidden, as a hidden tab's is; the second fills its screen with distinct wide glyphs, more
   // than the atlas holds, so the atlas is cleared and its slots taken by them.
+  await watchRelease(canvas);
   await page.evaluate(() => {
     const [one, two] = Reflect.get(window, "__terms") as {
       element: HTMLElement;
@@ -112,7 +114,7 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
     }
     two.write(text);
   });
-  await expect(canvas).toHaveJSProperty("width", 0);
+  await expectReleasedAfterDelay(canvas);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
   // Shown again with its rendering still paused (a zoom undone): what its canvas holds in the first frame that lays it

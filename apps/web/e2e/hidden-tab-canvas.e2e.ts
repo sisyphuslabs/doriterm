@@ -5,6 +5,7 @@ import type * as WTermModule from "@wterm/dom";
 import type * as GhosttyModule from "@wterm/ghostty";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
+import { expectReleasedAfterDelay, watchRelease } from "./released-canvas.ts";
 
 const require = createRequire(import.meta.url);
 const domEntry = require.resolve("@wterm/dom");
@@ -78,9 +79,10 @@ test("a terminal in a hidden tab frees its WebGL canvas and paints its frame aga
   });
   expect(before.width).toBeGreaterThan(0);
 
+  await watchRelease(canvas);
   await openNewTerminal(page);
   await expect(first).toBeHidden();
-  await expect(canvas).toHaveJSProperty("width", 0);
+  await expectReleasedAfterDelay(canvas);
   await expect(canvas).toHaveJSProperty("height", 0);
 
   await keepFirstShownFrame(first);
@@ -217,11 +219,14 @@ test.describe("four panes with long histories at a pixel ratio of 2", () => {
     await samplePlacement(page, panes);
     await expectPlaced(page, panes.length);
 
+    for (const pane of panes)
+      // oxlint-disable-next-line no-await-in-loop -- each pane in turn
+      await watchRelease(pane.locator("canvas.term-gpu-canvas"));
     await openNewTerminal(page);
     await expect(first).toBeHidden();
     for (const pane of panes)
       // oxlint-disable-next-line no-await-in-loop -- each pane in turn
-      await expect(pane.locator("canvas.term-gpu-canvas")).toHaveJSProperty("width", 0);
+      await expectReleasedAfterDelay(pane.locator("canvas.term-gpu-canvas"));
     await samplePlacement(page, panes);
     await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").first().click();
     await expectPlaced(page, panes.length);
@@ -235,11 +240,8 @@ test.describe("four panes with long histories at a pixel ratio of 2", () => {
   });
 });
 
-// A pane shown again with nothing to render (a zoom undone: no output, no focus) draws no frame of its own before it
-// paints, so the freed canvas is drawn back from the frame it showed, in the frame that lays it out.
-test("a WebGL terminal shown again while its rendering is still paused paints its last frame before that paint", async ({
-  page,
-}) => {
+/** A bare page with one WebGL terminal that has drawn a frame of two lines; returns that frame. */
+async function openBareTerminal(page: Page): Promise<Frame> {
   await page.route("http://hidden.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -262,9 +264,7 @@ test("a WebGL terminal shown again while its rendering is still paused paints it
     return route.abort();
   });
   await page.goto("http://hidden.test/");
-  const terminal = page.locator("#terminal");
-  const canvas = terminal.locator("canvas.term-gpu-canvas");
-  const before = await terminal.evaluate(
+  const before = await page.locator("#terminal").evaluate(
     async (element, { dom, ghostty }) => {
       if (!(element instanceof HTMLElement)) throw new Error("expected a terminal element");
       const { WTerm }: typeof WTermModule = await import(dom);
@@ -281,12 +281,24 @@ test("a WebGL terminal shown again while its rendering is still paused paints it
     { dom: "/dom/index.js", ghostty: "/ghostty/index.js" },
   );
   expect(before.width).toBeGreaterThan(0);
+  return before;
+}
 
+// A pane shown again with nothing to render (a zoom undone: no output, no focus) draws no frame of its own before it
+// paints, so the freed canvas is drawn back from the frame it showed, in the frame that lays it out.
+test("a WebGL terminal shown again while its rendering is still paused paints its last frame before that paint", async ({
+  page,
+}) => {
+  const before = await openBareTerminal(page);
+  const terminal = page.locator("#terminal");
+  const canvas = terminal.locator("canvas.term-gpu-canvas");
+
+  await watchRelease(canvas);
   await terminal.evaluate((element: HTMLElement) => {
     element.style.display = "none";
     Reflect.get(window, "__term").setRenderingPaused(true);
   });
-  await expect(canvas).toHaveJSProperty("width", 0);
+  await expectReleasedAfterDelay(canvas);
 
   // Sampled before the paint that shows it again; the terminal's own observer, made when it was hidden, runs first.
   const shown = await terminal.evaluate(
@@ -304,4 +316,26 @@ test("a WebGL terminal shown again while its rendering is still paused paints it
   );
   expect({ width: shown.width, height: shown.height }).toEqual({ width: before.width, height: before.height });
   expect(shown.pixels === before.pixels, "the frame shown is the frame from before it was hidden").toBe(true);
+});
+
+// A document gone hidden (the window minimised or occluded) shows no tab again soon: a terminal still waiting out its
+// release delay frees its canvas at once rather than when the delay runs out.
+test("a hidden WebGL terminal frees its canvas at once when the document goes hidden", async ({ page }) => {
+  await openBareTerminal(page);
+  const widths = await page.locator("#terminal").evaluate((element: HTMLElement) => {
+    const gpu = element.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
+    if (gpu === null) throw new Error("no WebGL canvas");
+    element.style.display = "none";
+    Reflect.get(window, "__term").setRenderingPaused(true);
+    const waiting = gpu.width;
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    try {
+      document.dispatchEvent(new Event("visibilitychange"));
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    return { waiting, hidden: gpu.width };
+  });
+  expect(widths.waiting, "kept while the release delay runs").toBeGreaterThan(0);
+  expect(widths.hidden, "freed when the document goes hidden").toBe(0);
 });
