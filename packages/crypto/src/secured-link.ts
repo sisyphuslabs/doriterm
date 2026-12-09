@@ -88,6 +88,8 @@ export class SecuredLink implements SecureSession, ResumableSession {
   readonly lanUrls: readonly string[];
   readonly stream: Stream | undefined;
   readonly recordBatching: boolean;
+  readonly suite: "hybrid" | undefined;
+  readonly suiteRecord: Uint8Array | undefined;
   readonly resumeKeys: ResumeKeys;
   readonly #transport: Transport;
   readonly #maxBatchBytes: number;
@@ -128,6 +130,8 @@ export class SecuredLink implements SecureSession, ResumableSession {
     this.lanUrls = info.lanUrls;
     this.stream = info.stream;
     this.recordBatching = info.recordBatching === true;
+    this.suite = info.suite;
+    this.suiteRecord = info.suiteRecord;
     this.#maxBatchBytes = batchOptions.maxBatchBytes ?? MAX_BATCH_BYTES;
     this.#batcher = this.recordBatching
       ? new RecordBatcher(

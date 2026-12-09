@@ -54,8 +54,8 @@ export {
   type SuiteRecordResult,
   usableForSessionPq,
 } from "./suite-record.ts";
-export type { PairingSecret } from "./client-flight.ts";
-export type { HostPairingSecret } from "./host-flight.ts";
+export type { ClientSuite, PairingSecret } from "./client-flight.ts";
+export type { HostPairingSecret, HostSuite } from "./host-flight.ts";
 export {
   buildPairingDeepLink,
   buildPairingUrl,

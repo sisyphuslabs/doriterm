@@ -13,6 +13,10 @@ export interface SessionInfo {
   readonly stream: Stream | undefined;
   /** True when both peers negotiated Noise-record batching (`"batch":1`) in the handshake. */
   readonly recordBatching?: boolean;
+  /** `"hybrid"` when the session's keys came from a hybrid X25519 + ML-KEM-768 kind (contract v1.14); absent: X25519. */
+  readonly suite?: "hybrid" | undefined;
+  /** Initiator: the host's suite record from message 2, as sent and unverified; the caller checks it (`readSuiteRecord`). */
+  readonly suiteRecord?: Uint8Array | undefined;
 }
 
 /** What a finished handshake hands the session: its public info plus the secret its resume keys come from. */

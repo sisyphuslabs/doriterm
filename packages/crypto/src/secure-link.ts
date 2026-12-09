@@ -1,8 +1,9 @@
-import { type ClientFlightTestOptions, clientFlight, type PairingSecret } from "./client-flight.ts";
+import { type ClientFlightTestOptions, clientFlight, type ClientSuite, type PairingSecret } from "./client-flight.ts";
 import {
   answerClientFlight,
   type HostFlightTestOptions,
   type HostPairingSecret,
+  type HostSuite,
   readClientFlight,
 } from "./host-flight.ts";
 import { SessionKind } from "./kinds.ts";
@@ -43,6 +44,8 @@ export interface InitiatorOptions extends CommonOptions {
   readonly early?: Uint8Array | undefined;
   /** What the session carries: absent or `"hc"` (the hc stream), `"mesh"` or `"push"`; a pairing takes only `"mesh"`. */
   readonly stream?: Stream | undefined;
+  /** Beyond X25519 (contract v1.14): the `"pq":1` opt-in, or a hybrid kind. */
+  readonly suite?: ClientSuite | undefined;
   /** For tests only: fixed randomness. */
   readonly testRandomness?: ClientFlightTestOptions | undefined;
 }
@@ -54,6 +57,8 @@ export interface ClientHello {
   readonly name: string | undefined;
   /** The `stream` member of message 1. */
   readonly stream: Stream | undefined;
+  /** Which key exchange message 1 used, so the host can refuse X25519 from a device that has gone hybrid. */
+  readonly suite: "x25519" | "hybrid";
 }
 
 /**
@@ -77,6 +82,8 @@ export interface ResponderOptions extends CommonOptions {
    * resolves only on the client's confirmation, within the same absolute handshake deadline.
    */
   readonly answerEarly?: ((early: Uint8Array, session: SecureLink) => void) | undefined;
+  /** The host's suite record and static ML-KEM keys; absent: hybrid kinds are unknown kinds (4400), as before v1.14. */
+  readonly suite?: HostSuite | undefined;
   /** For tests only: fixed randomness. */
   readonly testRandomness?: HostFlightTestOptions | undefined;
 }
@@ -124,7 +131,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
   const establish = (
     kind: SessionKind,
     handshake: Handshake,
-    info: Pick<SessionInfo, "peerName" | "lanUrls" | "stream" | "recordBatching">,
+    info: Pick<SessionInfo, "peerName" | "lanUrls" | "stream" | "recordBatching" | "suite" | "suiteRecord">,
   ): SecuredLink => {
     const { send, receive, handshakeHash, sessionSecret, remoteStatic } = handshake.finish(rekeyInterval);
     return new SecuredLink(
@@ -192,12 +199,14 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     const start = guarded(async () => {
       const flight = await clientFlight({ ...opts, recordBatching: batching.enabled }, opts.testRandomness);
       step = guarded(async (bytes) => {
-        const { handshake, lanUrls, recordBatching } = await flight.reply(bytes);
+        const { handshake, lanUrls, recordBatching, suiteRecord } = await flight.reply(bytes);
         const secured = establish(flight.kind, handshake, {
           peerName: undefined,
           lanUrls,
           stream: opts.stream,
           recordBatching,
+          ...(flight.suite === "hybrid" ? { suite: "hybrid" } : {}),
+          ...(suiteRecord === undefined ? {} : { suiteRecord }),
         });
         resolve(secured);
         secured.sendImmediate(EMPTY);
@@ -217,12 +226,12 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
       resolve(secured);
     });
     step = guarded(async (bytes) => {
-      const flight = await readClientFlight(bytes, opts.hostId, opts.staticKey, opts.testRandomness);
-      const { message, handshake, hello, remoteStatic } = flight;
+      const flight = await readClientFlight(bytes, opts.hostId, opts.staticKey, opts.testRandomness, opts.suite);
+      const { role, suite, handshake, hello, remoteStatic } = flight;
       const name = hello.kind === "pairing" ? hello.name : undefined;
-      const verdict = opts.authorize({ kind: message.kind, remoteStatic, name, stream: hello.stream });
+      const verdict = opts.authorize({ kind: role, remoteStatic, name, stream: hello.stream, suite });
       if (!verdict.accept) throw failure(verdict.closeCode ?? CloseCode.UnknownDevice, verdict.reason ?? "refused");
-      if (message.kind !== SessionKind.Session && verdict.secret === undefined) {
+      if (role !== SessionKind.Session && verdict.secret === undefined) {
         throw failure(CloseCode.UnknownDevice, "no pairing is pending");
       }
       const lanUrls = opts.lanUrls ?? [];
@@ -235,12 +244,14 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
         lanUrls,
         opts.testRandomness,
         recordBatching,
+        opts.suite?.record,
       );
-      pending = establish(message.kind, handshake, {
+      pending = establish(role, handshake, {
         peerName: name,
         lanUrls: [],
         stream: hello.stream,
         recordBatching,
+        ...(suite === "hybrid" ? { suite: "hybrid" } : {}),
       });
       if (hello.kind === "session") pending.hold(hello.early);
       step = confirm;
