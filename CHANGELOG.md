@@ -2,10 +2,29 @@
 
 ## Unreleased
 
-### Connection
+## v0.1.46 - 2026-12-09
+
+### Fonts, Korean text and the terminal
+
+- A Korean syllable still being typed at the end of a row is drawn exactly where it lands once committed, also when
+  the browser measures the font a hair under a whole pixel. Before, every column drifted a fraction of a pixel. (#3630)
+
+### Connection and offline wording
 
 - Hardens session resume key handling. A reconnect between an updated and a not-yet-updated side opens a fresh session
   instead of resuming the old one; once both sides are updated, reconnects resume as before. (#3634)
+
+### Website
+
+- The landing page no longer shows a download count under the hero, and it fetches nothing from another site.
+  (#3624)
+- The Pause animations button is gone: the page's animations simply play. A system that asks for reduced motion
+  still gets still frames. (#3624)
+- The Browser section shows an agent opening a page beside its terminal, then clicking and scrolling it, with the
+  pane's header saying the agent drives it. (#3627)
+- The page ends on a line that links to dori.bot. (#3627)
+- The landing page's loops (the relay's typing caret and ciphertext streams, the pairing QR's scan line) play whenever
+  they are on screen. The live app mockups no longer scroll the page back to themselves as they load. (#3632)
 
 ## v0.1.45 - 2026-12-08
 
