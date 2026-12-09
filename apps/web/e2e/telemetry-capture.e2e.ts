@@ -1,0 +1,142 @@
+import { TELEMETRY_SCHEMA, validateEvent } from "@doriface/telemetry-schema";
+import type { Page } from "@playwright/test";
+import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { pressShortcut } from "./platform-keys.ts";
+
+test.use({ serviceWorkers: "block" });
+
+const COLLECTOR = "https://t.omo.dev";
+
+type Primitive = string | number | boolean;
+interface Captured {
+  readonly event: string;
+  readonly attributes: Readonly<Record<string, Primitive>>;
+}
+
+interface OtlpValue {
+  readonly stringValue?: string;
+  readonly intValue?: string | number;
+  readonly doubleValue?: number;
+  readonly boolValue?: boolean;
+}
+interface OtlpRecord {
+  readonly eventName?: string;
+  readonly body?: OtlpValue;
+  readonly attributes?: readonly { readonly key: string; readonly value: OtlpValue }[];
+}
+interface OtlpLogs {
+  readonly resourceLogs?: readonly {
+    readonly scopeLogs?: readonly { readonly logRecords?: readonly OtlpRecord[] }[];
+  }[];
+}
+
+const primitive = (value: OtlpValue): Primitive =>
+  value.stringValue ??
+  value.boolValue ??
+  (value.intValue === undefined ? (value.doubleValue ?? "") : Number(value.intValue));
+
+/** Every log record of one OTLP/HTTP JSON body, as the event name and its flat attributes. */
+function recordsOf(body: string): readonly Captured[] {
+  const logs = JSON.parse(body) as OtlpLogs;
+  return (logs.resourceLogs ?? []).flatMap((resource) =>
+    (resource.scopeLogs ?? []).flatMap((scope) =>
+      (scope.logRecords ?? []).map((record) => ({
+        event: record.eventName ?? String(record.body?.stringValue ?? ""),
+        attributes: Object.fromEntries((record.attributes ?? []).map(({ key, value }) => [key, primitive(value)])),
+      })),
+    ),
+  );
+}
+
+/** Routes the collector to a local capture; answers register and logs like the real one. */
+async function captureCollector(page: Page): Promise<{ readonly records: Captured[]; readonly requests: string[] }> {
+  const records: Captured[] = [];
+  const requests: string[] = [];
+  await page.route(`${COLLECTOR}/**`, (route) => {
+    const url = new URL(route.request().url());
+    requests.push(`${route.request().method()} ${url.pathname}`);
+    if (url.pathname === "/v1/register") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ key: "e2e-key" }) });
+    }
+    if (url.pathname === "/v1/logs") records.push(...recordsOf(route.request().postData() ?? "{}"));
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ok" }) });
+  });
+  return { records, requests };
+}
+
+const acceptUsageAnalytics = async (page: Page): Promise<void> => {
+  const modal = page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
+  await expect(modal).toBeVisible();
+  await modal.getByRole("switch", { name: "Usage analytics" }).click();
+  await modal.getByRole("button", { name: "Allow selected" }).click();
+  await expect(modal).toHaveCount(0);
+};
+
+const setVisibility = (page: Page, state: "hidden" | "visible") =>
+  page.evaluate((next) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => next });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => next === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+
+test.describe("telemetry reaches a collector with schema attributes only (#3650)", () => {
+  test("after consent, instrumented actions arrive as valid v2 records; nothing is sent before the choice", async ({
+    page,
+  }) => {
+    const { records, requests } = await captureCollector(page);
+    await page.addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
+
+    await page.goto("/");
+    await expect(page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" })).toBeVisible();
+    expect(requests).toEqual([]);
+
+    await acceptUsageAnalytics(page);
+    const terminal = await openNewTerminal(page);
+    await expect(terminal).toBeVisible();
+    await pressShortcut(page, "app.palette");
+    await expect(page.getByRole("dialog", { name: /command/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await setVisibility(page, "hidden");
+    await setVisibility(page, "visible");
+
+    const names = () => records.map((record) => record.event);
+    await expect
+      .poll(names, { timeout: 20_000 })
+      .toEqual(
+        expect.arrayContaining([
+          "omo.doriterm_consent_decided",
+          "omo.doriterm_daily_active",
+          "omo.doriterm_feature_used",
+          "omo.doriterm_app_started",
+        ]),
+      );
+
+    // Every captured record passes the closed schema, carries only its attributes, and nothing was dropped.
+    for (const record of records) {
+      const allowed = Object.keys(TELEMETRY_SCHEMA.events[record.event] ?? {});
+      expect(Object.keys(record.attributes).filter((key) => !allowed.includes(key))).toEqual([]);
+      expect(validateEvent(record.event, record.attributes)).toEqual({ ok: true });
+    }
+    // The cold start happened before the choice, so it is not replayed; the return to the page is a warm start.
+    const starts = records.filter((record) => record.event === "omo.doriterm_app_started");
+    expect(starts.map((record) => record.attributes["omo.launch_kind"])).toEqual(["warm"]);
+    const features = records.filter((record) => record.event === "omo.doriterm_feature_used");
+    expect(features.map((record) => record.attributes["omo.feature"])).toEqual(
+      expect.arrayContaining(["terminal_open", "command_palette"]),
+    );
+    expect(records.filter((record) => record.event === "omo.doriterm_daily_active")).toHaveLength(1);
+  });
+
+  test("Do Not Track sends nothing and shows no consent dialog", async ({ page }) => {
+    const { requests } = await captureCollector(page);
+    await page.addInitScript(() => {
+      Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true);
+      Object.defineProperty(navigator, "doNotTrack", { configurable: true, get: () => "1" });
+    });
+    await page.goto("/");
+    await openNewTerminal(page);
+    await pressShortcut(page, "app.palette");
+    await expect(page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" })).toHaveCount(0);
+    expect(requests).toEqual([]);
+  });
+});

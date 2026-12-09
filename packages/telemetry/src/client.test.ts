@@ -215,3 +215,27 @@ describe("TelemetryClient lifecycle, zero-send, opt-out purge, and forget", () =
     expect(afterRotate).not.toBe(secondId);
   });
 });
+
+describe("closed-schema enforcement before the queue", () => {
+  test("an out-of-enum value, an unknown attribute or an out-of-range count is refused and never queued", async () => {
+    let calls = 0;
+    const { client, queue, installIds } = makeClient({
+      preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false },
+      featureEnabled: true,
+      fetch: async () => {
+        calls += 1;
+        return new Response("{}", { status: 200 });
+      },
+    });
+    const refused = [
+      client.track("omo.doriterm_feature_used", { "omo.feature": "secret_feature" }),
+      client.track("omo.doriterm_feature_used", { "omo.feature": "dictation", "omo.path": "/home/me" }),
+      client.track("omo.doriterm_daily_active", { "omo.day_utc": "2026-12-09", "omo.paired_hosts_count": 1001 }),
+    ];
+    expect(refused.map((result) => result.kind)).toEqual(["invalid", "invalid", "invalid"]);
+    expect(queue.size()).toBe(0);
+    expect(installIds.read()).toBeUndefined();
+    await client.flush();
+    expect(calls).toBe(0);
+  });
+});
