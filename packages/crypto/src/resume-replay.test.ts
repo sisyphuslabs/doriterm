@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { encodeResumeRequest, type RecordCounters } from "./resume.ts";
 import { CodedCloseError, type MemoryEnd, memoryLinkPair } from "./testing/memory-link.ts";
 import { established, flush } from "./testing/secure-link-fixture.ts";
 
@@ -42,6 +43,23 @@ describe("a resume request", () => {
     expect(newHostEnd.closeCode).toBeUndefined();
     expect(newClientEnd.closeCode).toBeUndefined();
     expect(replayEnd.sent.length).toBe(0);
+  });
+
+  test("refused for its position, an authentic request still uses up its generation", async () => {
+    const { server, clientEnd, hostEnd } = await resumable();
+    drop(clientEnd, hostEnd);
+    await flush();
+    const joinable: RecordCounters = { sent: server.counters.received, received: server.counters.sent };
+    const request = (generation: number, position: RecordCounters): Uint8Array =>
+      encodeResumeRequest(server.resumeKeys, { generation, ...position });
+    const [, ahead] = memoryLinkPair();
+    expect(server.accept(ahead, request(1, { ...joinable, received: joinable.received + 5 }))).toBe(false);
+    const [, sameGeneration] = memoryLinkPair();
+    expect(server.accept(sameGeneration, request(1, joinable))).toBe(false);
+    expect(sameGeneration.sent.length).toBe(0);
+    expect(server.detached).toBe(true);
+    const [, next] = memoryLinkPair();
+    expect(server.accept(next, request(2, joinable))).toBe(true);
   });
 
   test("a later resume of the same session still succeeds, under a higher generation", async () => {
