@@ -6,6 +6,7 @@ import {
   encodeResumeRequest,
   type RecordCounters,
   RESUME_ANSWER_TIMEOUT_MS,
+  type ResumeRequest,
   type ResumeKeys,
 } from "./resume.ts";
 
@@ -15,6 +16,10 @@ export interface ResumableSession {
   readonly detached: boolean;
   readonly resumeKeys: ResumeKeys;
   readonly counters: RecordCounters;
+  /** The highest resume generation this side has sent (initiator) or seen in an authentic request (responder). */
+  readonly resumeGeneration: number;
+  /** Records `generation` as used: a request at or below it is never sent again, nor honoured. */
+  advanceResumeGeneration(generation: number): void;
   /** The records sent from sequence number `sequence` on, or undefined when they are no longer held. */
   replayFrom(sequence: number): readonly Uint8Array[] | undefined;
   /** Sends replayed records over `link` in the session's negotiated wire format (single records or packed batches). */
@@ -108,8 +113,10 @@ export async function resumeOn(
     throw new SecureLinkError(undefined, "the session is not detached");
   }
   const mine = session.counters;
-  const { first, drain } = await open(link, encodeResumeRequest(session.resumeKeys, mine), timeoutMs);
-  const answer = decodeResumeAnswer(session.resumeKeys, mine, first);
+  const request: ResumeRequest = { ...mine, generation: session.resumeGeneration + 1 };
+  session.advanceResumeGeneration(request.generation);
+  const { first, drain } = await open(link, encodeResumeRequest(session.resumeKeys, request), timeoutMs);
+  const answer = decodeResumeAnswer(session.resumeKeys, request, first);
   if (answer === undefined) {
     drain();
     link.close(CloseCode.CryptoFailure, "not a resume answer");
@@ -139,7 +146,9 @@ export function acceptResume(
 ): boolean {
   if (session.closed) return false;
   const theirs = decodeResumeRequest(session.resumeKeys, request);
-  if (theirs === undefined) return false;
+  if (theirs === undefined || theirs.generation <= session.resumeGeneration) return false;
+  // An authentic request is used up here, honoured or not: the same bytes can never be accepted later.
+  session.advanceResumeGeneration(theirs.generation);
   const mine = session.counters;
   const replay = session.replayFrom(theirs.received);
   if (!joinable(mine, theirs, replay)) return false;

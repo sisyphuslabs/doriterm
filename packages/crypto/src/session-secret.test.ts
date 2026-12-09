@@ -77,7 +77,7 @@ describe("an established session's resume keys", () => {
     if (!(server instanceof SecuredLink)) throw new Error("expected the session itself");
     const [, other] = memoryLinkPair();
     // The client's position, as the record count on the wire shows it.
-    const position = { sent: server.counters.received, received: server.counters.sent };
+    const position = { generation: 1, sent: server.counters.received, received: server.counters.sent };
     expect(server.replayFrom(position.received)).toBeDefined();
     expect(acceptResume(server, other, encodeResumeRequest(resumeKeys(hash), position))).toBe(false);
   });

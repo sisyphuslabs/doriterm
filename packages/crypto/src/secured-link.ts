@@ -106,6 +106,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
   #sent = 0;
   /** `#sent` when the session last detached: records numbered from here on were never on a link the peer read. */
   #detachedAt = 0;
+  #resumeGeneration = 0;
   #received = 0;
   #heldBytes = 0;
   #draining = false;
@@ -158,6 +159,14 @@ export class SecuredLink implements SecureSession, ResumableSession {
 
   get counters(): RecordCounters {
     return { sent: this.#sent, received: this.#received };
+  }
+
+  get resumeGeneration(): number {
+    return this.#resumeGeneration;
+  }
+
+  advanceResumeGeneration(generation: number): void {
+    this.#resumeGeneration = Math.max(this.#resumeGeneration, generation);
   }
 
   allowResume(): void {

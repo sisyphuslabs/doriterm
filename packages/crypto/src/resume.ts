@@ -12,8 +12,8 @@ export const RESUME_KIND = 0x04;
 export const RESUME_ID_LENGTH = 16;
 const MAC_LENGTH = 32;
 const COUNTER_LENGTH = 4;
-/** `RESUME_KIND || id (16) || sent u32 LE || received u32 LE || mac (32)`. */
-export const RESUME_REQUEST_LENGTH = 1 + RESUME_ID_LENGTH + 2 * COUNTER_LENGTH + MAC_LENGTH;
+/** `RESUME_KIND || id (16) || generation u32 LE || sent u32 LE || received u32 LE || mac (32)`. */
+export const RESUME_REQUEST_LENGTH = 1 + RESUME_ID_LENGTH + 3 * COUNTER_LENGTH + MAC_LENGTH;
 /** `RESUME_KIND || sent u32 LE || received u32 LE || mac (32)`. */
 export const RESUME_ANSWER_LENGTH = 1 + 2 * COUNTER_LENGTH + MAC_LENGTH;
 /** How long a resume waits for the host's answer on the new socket: the handshake's own deadline. */
@@ -29,6 +29,14 @@ export interface ResumeKeys {
 export interface RecordCounters {
   readonly sent: number;
   readonly received: number;
+}
+
+/**
+ * A request: the client's position plus its resume generation, which grows with every resume the client tries on the
+ * session, so the host accepts each request at most once.
+ */
+export interface ResumeRequest extends RecordCounters {
+  readonly generation: number;
 }
 
 const INFO = utf8("doriface-resume-v2");
@@ -57,11 +65,14 @@ const readU32 = (bytes: Uint8Array, at: number): number =>
 
 const counterBytes = (counters: RecordCounters): Uint8Array => concatBytes(u32(counters.sent), u32(counters.received));
 
-const requestMac = (keys: ResumeKeys, counters: RecordCounters): Uint8Array =>
-  hmac(blake2s, keys.mac, concatBytes(REQUEST_LABEL, keys.id, counterBytes(counters)));
+const requestBytes = (request: ResumeRequest): Uint8Array =>
+  concatBytes(u32(request.generation), counterBytes(request));
 
-const answerMac = (keys: ResumeKeys, request: RecordCounters, answer: RecordCounters): Uint8Array =>
-  hmac(blake2s, keys.mac, concatBytes(ANSWER_LABEL, keys.id, counterBytes(request), counterBytes(answer)));
+const requestMac = (keys: ResumeKeys, request: ResumeRequest): Uint8Array =>
+  hmac(blake2s, keys.mac, concatBytes(REQUEST_LABEL, keys.id, requestBytes(request)));
+
+const answerMac = (keys: ResumeKeys, request: ResumeRequest, answer: RecordCounters): Uint8Array =>
+  hmac(blake2s, keys.mac, concatBytes(ANSWER_LABEL, keys.id, requestBytes(request), counterBytes(answer)));
 
 /** Whether `bytes` has the shape of a resume request: the first client message on a session that is one. */
 export const isResumeRequest = (bytes: Uint8Array): boolean =>
@@ -72,28 +83,32 @@ export function resumeRequestId(bytes: Uint8Array): Uint8Array | undefined {
   return isResumeRequest(bytes) ? bytes.slice(1, 1 + RESUME_ID_LENGTH) : undefined;
 }
 
-export function encodeResumeRequest(keys: ResumeKeys, counters: RecordCounters): Uint8Array {
-  return concatBytes(Uint8Array.of(RESUME_KIND), keys.id, counterBytes(counters), requestMac(keys, counters));
+export function encodeResumeRequest(keys: ResumeKeys, request: ResumeRequest): Uint8Array {
+  return concatBytes(Uint8Array.of(RESUME_KIND), keys.id, requestBytes(request), requestMac(keys, request));
 }
 
-/** The counters of a request under `keys`, or undefined when it is not one, names another session or fails its MAC. */
-export function decodeResumeRequest(keys: ResumeKeys, bytes: Uint8Array): RecordCounters | undefined {
+/** The request under `keys`, or undefined when it is not one, names another session or fails its MAC. */
+export function decodeResumeRequest(keys: ResumeKeys, bytes: Uint8Array): ResumeRequest | undefined {
   if (!isResumeRequest(bytes)) return undefined;
   if (!bytesEqual(bytes.subarray(1, 1 + RESUME_ID_LENGTH), keys.id)) return undefined;
   const at = 1 + RESUME_ID_LENGTH;
-  const counters = { sent: readU32(bytes, at), received: readU32(bytes, at + COUNTER_LENGTH) };
-  const mac = bytes.subarray(at + 2 * COUNTER_LENGTH);
-  return bytesEqual(mac, requestMac(keys, counters)) ? counters : undefined;
+  const request = {
+    generation: readU32(bytes, at),
+    sent: readU32(bytes, at + COUNTER_LENGTH),
+    received: readU32(bytes, at + 2 * COUNTER_LENGTH),
+  };
+  const mac = bytes.subarray(at + 3 * COUNTER_LENGTH);
+  return bytesEqual(mac, requestMac(keys, request)) ? request : undefined;
 }
 
-export function encodeResumeAnswer(keys: ResumeKeys, request: RecordCounters, answer: RecordCounters): Uint8Array {
+export function encodeResumeAnswer(keys: ResumeKeys, request: ResumeRequest, answer: RecordCounters): Uint8Array {
   return concatBytes(Uint8Array.of(RESUME_KIND), counterBytes(answer), answerMac(keys, request, answer));
 }
 
 /** The host's counters from its answer to `request`, or undefined when the bytes are no answer to that request. */
 export function decodeResumeAnswer(
   keys: ResumeKeys,
-  request: RecordCounters,
+  request: ResumeRequest,
   bytes: Uint8Array,
 ): RecordCounters | undefined {
   if (bytes.byteLength !== RESUME_ANSWER_LENGTH || bytes[0] !== RESUME_KIND) return undefined;
