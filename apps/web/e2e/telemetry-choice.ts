@@ -4,7 +4,15 @@
  * including a spec's own browser.newContext(). A spec about the first-run choice itself starts undecided with
  * `test.use({ storageState: UNDECIDED_TELEMETRY })`.
  */
+import type { BrowserContext } from "@playwright/test";
+
 export const TELEMETRY_PREFERENCES_KEY = "doriface.telemetry.preferences.v1";
+
+const DECLINED_PREFERENCES = JSON.stringify({
+  consent: "declined",
+  analyticsEnabled: false,
+  crashReportingEnabled: false,
+});
 
 export const declinedTelemetry = (origin: string) => ({
   cookies: [],
@@ -14,7 +22,7 @@ export const declinedTelemetry = (origin: string) => ({
       localStorage: [
         {
           name: TELEMETRY_PREFERENCES_KEY,
-          value: JSON.stringify({ consent: "declined", analyticsEnabled: false, crashReportingEnabled: false }),
+          value: DECLINED_PREFERENCES,
         },
       ],
     },
@@ -22,3 +30,14 @@ export const declinedTelemetry = (origin: string) => ({
 });
 
 export const UNDECIDED_TELEMETRY = { cookies: [], origins: [] };
+
+/**
+ * The same choice for a page served from another origin (a spec's own server): written before the app reads it, kept
+ * when the page already holds one. The fixture skips it when the spec starts undecided.
+ */
+export async function decideTelemetryOnEveryOrigin(context: BrowserContext): Promise<void> {
+  await context.addInitScript(([key, value]) => localStorage.getItem(key) ?? localStorage.setItem(key, value), [
+    TELEMETRY_PREFERENCES_KEY,
+    DECLINED_PREFERENCES,
+  ] as const);
+}
