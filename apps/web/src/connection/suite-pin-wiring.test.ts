@@ -26,6 +26,8 @@ const refused: KeyValueStore = {
   get: () => Promise.reject(new DOMException("IndexedDB is not available", "SecurityError")),
   put: () => Promise.reject(new DOMException("IndexedDB is not available", "SecurityError")),
 };
+/** These deps with a pin store that refuses, as a blocked or missing IndexedDB does. */
+const closed = (): RelayDeps => ({ ...deps, pins: new SuitePins(refused) });
 const pushRoute = () => ({ mode: "relay" as const, relayUrl: relay.url, hostId, hostKey: relay.hostKey });
 const signing = generateEd25519();
 const identity = {
@@ -112,6 +114,31 @@ describe("every browser entry to a host dials what its pin calls for and keeps t
     await run();
     expect(relay.dials.map((dial) => dial.suite)).toEqual(["hybrid"]);
     expect(await keptSeq()).toBe(2);
+  });
+});
+
+describe("every entry fails closed when its pin store is missing or refused: it rejects, and the host sees no hello", () => {
+  test.each<[string, () => Promise<unknown>]>([
+    ["pairing", () => pairWithHost(offer("device"), "Safari", closed())],
+    [
+      "mesh join",
+      () =>
+        joinMesh(offer("mesh"), "Safari", {
+          ...closed(),
+          loadSignKey: async () => generateEd25519(),
+          membership: new MembershipStore(memoryStore()),
+        }),
+    ],
+    ["push", () => openPushLink(pushRoute(), { deps: closed() })],
+    ["MCP", () => openBrowserMcp(relaySettings(), new AbortController().signal, closed())],
+    ["restore", () => restoreOwner(relay.url, { hostId, hostKey: relay.hostKey }, identity, {}, closed().pins)],
+    [
+      "roster",
+      () => openRosterSession({ hostId, hostKey: relay.hostKey, relayUrl: relay.url }, identity, closed().pins),
+    ],
+  ])("%s, with its pin store refused", async (_entry, run) => {
+    await expect(run()).rejects.toThrow();
+    expect(relay.dials).toEqual([]);
   });
 });
 
