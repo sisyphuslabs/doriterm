@@ -42,7 +42,7 @@ describe("observeConnectionTelemetry", () => {
     const fakeConn = {} as HcConnection;
 
     store.emit({ phase: "connecting", attempt: 0, stale: null });
-    store.emit({ phase: "open", connection: fakeConn, path: "relay", connectMs: 180 });
+    store.emit({ phase: "open", connection: fakeConn, path: "relay", connectMs: 180, kex: "hybrid" });
     clock += 12_000;
     store.emit({
       phase: "failed",
@@ -74,6 +74,7 @@ describe("observeConnectionTelemetry", () => {
           "omo.is_reconnect": false,
           "omo.transport": "relay",
           "omo.latency_ms": 180,
+          "omo.kex": "hybrid",
         },
       },
       {

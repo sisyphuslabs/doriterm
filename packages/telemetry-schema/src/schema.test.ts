@@ -36,10 +36,10 @@ const VALID_UID = "11111111-2222-4333-8444-555555555555";
 describe("closed telemetry schema artifact", () => {
   test("artifact metadata, canonical sha256, and closed structure are intact", async () => {
     expect(DORITERM_PRODUCT).toBe("doriterm");
-    expect(DORITERM_SCHEMA_VERSION).toBe(1);
+    expect(DORITERM_SCHEMA_VERSION).toBe(2);
     expect(TELEMETRY_SCHEMA.artifact_format).toBe(1);
     expect(TELEMETRY_SCHEMA.product).toBe("doriterm");
-    expect(TELEMETRY_SCHEMA.schema_version).toBe(1);
+    expect(TELEMETRY_SCHEMA.schema_version).toBe(2);
     expect(TELEMETRY_SCHEMA.identity).toBe("install");
     expect(TELEMETRY_SCHEMA.relay).toBe(true);
     expect(TELEMETRY_SCHEMA.scope.name).toEqual(["doriterm"]);
