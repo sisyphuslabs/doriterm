@@ -102,8 +102,8 @@ describe("sendFeatureUsed", () => {
     const daily = new DailyOnce(memoryStorage(), () => 0);
     await Promise.all(ALL.map((feature) => sendFeatureUsed(daily, send, feature)));
     await sendFeatureUsed(daily, send, "keys_bar");
-    expect(sent).toHaveLength(12);
-    expect(new Set(sent.map(({ attrs }) => attrs["omo.feature"])).size).toBe(12);
+    expect(sent).toHaveLength(ALL.length);
+    expect(new Set(sent.map(({ attrs }) => attrs["omo.feature"])).size).toBe(ALL.length);
     expect(sent.map(valid).every((result) => result.ok)).toBe(true);
   });
 });
