@@ -57,19 +57,19 @@ SHA-256, `omo.install.hash`, is sent. It is unrelated to the relay's host keys a
 Every event also carries `log.record.uid` (a random UUID that lets the collector drop a retried copy) and `omo.traffic`
 (`product`, `internal` or `test`).
 
-| Event                              | Attributes                                                                                                                       |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `omo.doriterm_app_started`         | `omo.channel` (release channel), `omo.launch_kind` (`cold`, `warm`, `background`), `omo.paired_hosts_count`                      |
-| `omo.doriterm_consent_decided`     | `omo.analytics_enabled`, `omo.crash_reports_enabled`, `omo.consent_source` (dialog, Settings, CLI banner or env opt-out)         |
-| `omo.doriterm_daily_active`        | `omo.day_utc` (the UTC date), `omo.mesh_member_count`, `omo.paired_hosts_count`                                                  |
-| `omo.doriterm_feature_used`        | `omo.feature`: one of a fixed list of feature names (open a terminal, split, browser pane, dictation and similar)                |
-| `omo.doriterm_host_started`        | `omo.launch_mode` (`bundled`, `standalone`, `service`, `cli`), `omo.mesh_enabled`, `omo.paired_devices_count`                    |
-| `omo.doriterm_mesh_action`         | `omo.action` (create, join, approve, leave, revoke), `omo.member_count`, `omo.outcome`                                           |
-| `omo.doriterm_pairing_attempted`   | `omo.pairing_method` (QR, link, code, deep link, mesh invite), `omo.outcome`, `omo.error_code` (a close code), `omo.duration_ms` |
-| `omo.doriterm_session_connected`   | `omo.transport` (`relay`, `direct`, `local`), `omo.is_reconnect`, `omo.latency_ms`                                               |
-| `omo.doriterm_session_closed`      | `omo.transport`, `omo.close_category` (normal, host offline, timeout and similar), `omo.duration_s`                              |
-| `omo.doriterm_session_reconnected` | `omo.transport`, `omo.attempt_count`, `omo.outcome`, `omo.recovery_ms`                                                           |
-| `omo.doriterm_update_result`       | `omo.channel`, `omo.outcome` (available, downloaded, installed, failed, up to date)                                              |
+| Event                              | Attributes                                                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `omo.doriterm_app_started`         | `omo.channel` (release channel), `omo.launch_kind` (`cold`, `warm`, `background`), `omo.paired_hosts_count`                          |
+| `omo.doriterm_consent_decided`     | `omo.analytics_enabled`, `omo.crash_reports_enabled`, `omo.consent_source` (dialog, Settings, CLI banner or env opt-out)             |
+| `omo.doriterm_daily_active`        | `omo.day_utc` (the UTC date), `omo.mesh_member_count`, `omo.paired_hosts_count`                                                      |
+| `omo.doriterm_feature_used`        | `omo.feature`: one of a fixed list of feature names (open a terminal, split, browser pane, dictation and similar)                    |
+| `omo.doriterm_host_started`        | `omo.launch_mode` (`bundled`, `standalone`, `service`, `cli`), `omo.mesh_enabled`, `omo.paired_devices_count`                        |
+| `omo.doriterm_mesh_action`         | `omo.action` (create, join, approve, leave, revoke), `omo.member_count`, `omo.outcome`                                               |
+| `omo.doriterm_pairing_attempted`   | `omo.pairing_method` (QR, link, code, deep link, mesh invite), `omo.outcome`, `omo.error_code` (a close code), `omo.duration_ms`     |
+| `omo.doriterm_session_connected`   | `omo.transport` (`relay`, `direct`, `local`), `omo.is_reconnect`, `omo.latency_ms`, `omo.kex` (`x25519`, `hybrid`: the key exchange) |
+| `omo.doriterm_session_closed`      | `omo.transport`, `omo.close_category` (normal, host offline, timeout and similar), `omo.duration_s`                                  |
+| `omo.doriterm_session_reconnected` | `omo.transport`, `omo.attempt_count`, `omo.outcome`, `omo.recovery_ms`                                                               |
+| `omo.doriterm_update_result`       | `omo.channel`, `omo.outcome` (available, downloaded, installed, failed, up to date)                                                  |
 
 Counts are capped at 1000 and durations at their schema maximum. Every text value is chosen from a fixed list.
 

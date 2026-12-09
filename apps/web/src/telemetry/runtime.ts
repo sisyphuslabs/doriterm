@@ -191,6 +191,7 @@ export function observeConnectionTelemetry(
         "omo.is_reconnect": hadOpen,
         "omo.transport": transport,
         ...(latency === undefined ? {} : { "omo.latency_ms": latency }),
+        ...(next.kex === undefined ? {} : { "omo.kex": next.kex }),
       });
       if (hadOpen) reconnected("success", transport);
       hadOpen = true;

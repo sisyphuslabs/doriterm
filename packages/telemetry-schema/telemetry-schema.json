@@ -1,7 +1,7 @@
 {
   "artifact_format": 1,
   "product": "doriterm",
-  "schema_version": 1,
+  "schema_version": 2,
   "proto_tag": "v1.7.0",
   "identity": "install",
   "relay": true,
@@ -403,6 +403,12 @@
         "required": true,
         "posthog_name": "is_reconnect"
       },
+      "omo.kex": {
+        "type": "string",
+        "values": ["x25519", "hybrid"],
+        "required": false,
+        "posthog_name": "kex"
+      },
       "omo.latency_ms": {
         "type": "number",
         "integer": true,
@@ -544,5 +550,5 @@
       ]
     }
   },
-  "sha256": "43df6def648ab25381c56dfba8d202732984fd534d7a4f0df5d8206fad6966e0"
+  "sha256": "da054f0321609b5507fd9a036171b5f7653a62f79d1de36761defa14a64dacbc"
 }

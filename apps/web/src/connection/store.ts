@@ -58,6 +58,8 @@ export type ConnectionState =
        * store did not dial the session itself (one pairing proved and handed over, #1271): no figure rather than a guess.
        */
       readonly connectMs?: number | undefined;
+      /** The key exchange the session's keys came from (contract v1.14); absent on the loopback path, which has none. */
+      readonly kex?: "x25519" | "hybrid" | undefined;
       /** A wake is asking this link to prove itself (#1370): input typed meanwhile waits rather than going into it. */
       readonly proving?: boolean | undefined;
       /**
@@ -344,6 +346,7 @@ export class ConnectionStore {
       path: opened.path,
       ...(opened.directReason === undefined ? {} : { directReason: opened.directReason }),
       ...(connectMs === undefined ? {} : { connectMs }),
+      ...(opened.session === undefined ? {} : { kex: opened.session.secure.suite ?? "x25519" }),
     });
   }
 
