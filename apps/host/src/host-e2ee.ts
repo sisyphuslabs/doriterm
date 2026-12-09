@@ -7,6 +7,8 @@ import type { RelayUsage } from "./relay/relay-usage.ts";
 import { meshDeps } from "./mesh/host-deps.ts";
 import { type PairingSlotRegistrar, PairingSlots } from "./pairing-slots.ts";
 import { DeviceStore } from "./state/devices.ts";
+import { HybridDevices } from "./state/hybrid-devices.ts";
+import { SuiteKeyStore } from "./state/suite-keys.ts";
 import { hasMcpPrincipals, McpSwitch } from "./state/mcp-switch.ts";
 import { MeshStore } from "./state/mesh.ts";
 import { PairingStore } from "./state/pairing.ts";
@@ -20,6 +22,7 @@ export function e2eeDeps(
   usage?: RelayUsage,
 ) {
   const devices = new DeviceStore(stateDir);
+  const suiteKeys = new SuiteKeyStore(stateDir, identity, { requireHybrid: options.requirePq });
   const mcp = new McpSwitch(stateDir);
   const policy = options.policy ?? policyFromEnv(process.env);
   const pairing = new PairingStore(stateDir, options.log);
@@ -73,6 +76,11 @@ export function e2eeDeps(
     },
     ...meshParts,
     approvals: meshParts.hostMesh.pending,
+    suite: {
+      requireHybrid: suiteKeys.requireHybrid,
+      devices: new HybridDevices(stateDir),
+      hostSuite: () => suiteKeys.suite(),
+    },
     rekeyInterval: options.rekeyInterval,
     log: options.log,
   };

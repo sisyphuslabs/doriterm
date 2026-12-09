@@ -28,6 +28,8 @@ export interface HostOptions {
   readonly unsafeListen?: boolean | undefined;
   /** Where the host keys, paired devices and pending pairing live; enables `/v1/e2ee`. */
   readonly stateDir?: string | undefined;
+  /** Refuse every X25519 kind: only the hybrid key exchange (contract v1.14) is accepted. */
+  readonly requirePq?: boolean | undefined;
   /** A second listener serving only healthz and `/v1/e2ee`; it may bind any address. */
   readonly lanListen?: ListenAddress | undefined;
   /** For tests: messages per direction between rekeys. */

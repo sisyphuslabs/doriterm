@@ -64,6 +64,8 @@ export const PRIVATE_STATE_FILES = [
   "resume.json",
   "restore-blobs.json",
   "relay-usage.json",
+  "suite-keys.json",
+  "hybrid-devices.json",
 ] as const;
 
 /** The temporary files this host's writers leave only when a crash interrupts them. */

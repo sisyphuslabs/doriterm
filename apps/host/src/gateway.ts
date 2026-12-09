@@ -46,6 +46,14 @@ export function createGateway(options: GatewayOptions): Gateway {
   for (const target of [app, lanApp]) {
     target.get("/healthz", (c) => c.json({ ok: true, hostVersion: options.hostVersion, hcVersion: options.hcVersion }));
     if (e2ee === undefined) continue;
+    const suite = e2ee.suite;
+    // The host's suite record (contract v1.14): public and self-verifying, so it needs no token on either listener.
+    if (suite !== undefined) {
+      target.get(
+        "/v1/suite",
+        () => new Response(suite.hostSuite().record, { headers: { "content-type": "application/octet-stream" } }),
+      );
+    }
     target.get(
       "/v1/e2ee",
       async (c, next) => {
