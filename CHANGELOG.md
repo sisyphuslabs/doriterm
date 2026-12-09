@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## v0.1.47 - 2026-12-09
+
+### Terminal
+
+- In a program that reads the mouse, a quick spin of the wheel scrolls as far as macOS's wheel acceleration says, and
+  Scroll sensitivity scales it as it scales history. (#3608)
+- On macOS, in a program that reads the mouse, a trackpad flick slows down as its momentum does instead of scrolling
+  at one steady pace until it stops. (#3608)
+
+### Phone
+
+- A phone turned on its side gives its terminal the new width at once, instead of showing it at the upright width for a
+  moment first. (#3588)
+
+### Connection and offline wording
+
+- Devices and hosts now agree a hybrid post-quantum key exchange (X25519 with ML-KEM-768) when both are updated. Once a
+  device has connected to a host this way, it never falls back to the older exchange with that host. A device that is
+  not updated yet connects as before. (#3643)
+- A host started with `--require-pq` accepts only the hybrid exchange. Turn it on only after every device that uses the
+  host is updated: a device that is not is refused. (#3643)
+
 ## v0.1.46 - 2026-12-09
 
 ### Fonts, Korean text and the terminal
