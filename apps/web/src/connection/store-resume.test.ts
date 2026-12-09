@@ -150,3 +150,11 @@ test("a wake while the session is being carried on dials again instead of probin
   expect(store.state).toMatchObject({ phase: "open", resuming: false });
   store.stop();
 });
+
+test("the open state names the key exchange of the session under it: X25519 unless the session is hybrid", async () => {
+  const x25519 = await openStore(opened("ok"), new UnprovenLinks());
+  expect(x25519.state).toMatchObject({ phase: "open", kex: "x25519" });
+  const hybrid = opened("ok");
+  Object.assign(hybrid.open.session?.secure ?? {}, { suite: "hybrid" });
+  expect((await openStore(hybrid, new UnprovenLinks())).state).toMatchObject({ phase: "open", kex: "hybrid" });
+});

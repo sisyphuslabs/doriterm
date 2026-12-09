@@ -42,7 +42,7 @@ describe("observeConnectionTelemetry", () => {
     const fakeConn = {} as HcConnection;
 
     store.emit({ phase: "connecting", attempt: 0, stale: null });
-    store.emit({ phase: "open", connection: fakeConn, path: "relay", connectMs: 180 });
+    store.emit({ phase: "open", connection: fakeConn, path: "relay", connectMs: 180, kex: "hybrid" });
     clock += 12_000;
     store.emit({
       phase: "failed",
@@ -50,6 +50,7 @@ describe("observeConnectionTelemetry", () => {
       retryInMs: 250,
       retryAt: clock + 250,
       stale: fakeConn,
+      drop: { code: 4404, byClient: false },
     });
     clock += 500;
     store.emit({ phase: "connecting", attempt: 2, stale: fakeConn });
@@ -74,12 +75,13 @@ describe("observeConnectionTelemetry", () => {
           "omo.is_reconnect": false,
           "omo.transport": "relay",
           "omo.latency_ms": 180,
+          "omo.kex": "hybrid",
         },
       },
       {
         name: "omo.doriterm_session_closed",
         attrs: {
-          "omo.close_category": "network_error",
+          "omo.close_category": "host_offline",
           "omo.transport": "relay",
           "omo.duration_s": 12,
         },
@@ -104,7 +106,7 @@ describe("observeConnectionTelemetry", () => {
       {
         name: "omo.doriterm_session_closed",
         attrs: {
-          "omo.close_category": "network_error",
+          "omo.close_category": "client_closed",
           "omo.transport": "local",
           "omo.duration_s": 5,
         },
@@ -122,5 +124,30 @@ describe("observeConnectionTelemetry", () => {
     const serialized = JSON.stringify(events);
     expect(serialized).not.toContain("alice");
     expect(serialized).not.toContain("supersecret");
+  });
+
+  test("a drop's close category comes from the store's drop: the client's own close, or none known", () => {
+    const store = fakeConnectionStore({ phase: "unconfigured" });
+    const categories: unknown[] = [];
+    const unsubscribe = observeConnectionTelemetry(
+      store,
+      (name, attrs) => {
+        if (name === "omo.doriterm_session_closed") categories.push(attrs["omo.close_category"]);
+      },
+      () => 0,
+    );
+    const fakeConn = {} as HcConnection;
+    const open: ConnectionState = { phase: "open", connection: fakeConn, path: "relay" };
+    const failed = { phase: "failed", error: new Error("x"), retryInMs: 250, retryAt: 250, stale: fakeConn } as const;
+
+    store.emit(open);
+    store.emit({ ...failed, drop: { code: undefined, byClient: true } });
+    store.emit({ ...open });
+    store.emit({ ...failed, drop: { code: 4409, byClient: false } });
+    store.emit({ ...open });
+    store.emit({ ...failed });
+    unsubscribe();
+
+    expect(categories).toEqual(["client_closed", "uplink_replaced", "network_error"]);
   });
 });

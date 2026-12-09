@@ -53,15 +53,17 @@ function watch(version = "0.1.16", check?: () => Promise<unknown>) {
   const statuses: UpdateStatus[] = [];
   const ready: unknown[] = [];
   const logged: string[] = [];
+  const reports: string[] = [];
   const updates = new UpdateWatch(fake.updater, {
     currentVersion: version,
     channel: "stable",
     onReady: (staged) => ready.push(staged),
     onStatus: (status) => statuses.push(status),
     log: (line) => logged.push(line),
+    report: (outcome, channel) => reports.push(`${channel} ${outcome}`),
     timer: timer.start,
   });
-  return { ...fake, timer, statuses, ready, logged, updates };
+  return { ...fake, timer, statuses, ready, logged, reports, updates };
 }
 
 describe("UpdateWatch", () => {
@@ -145,6 +147,23 @@ describe("UpdateWatch", () => {
     w.emit("update-available", { version: "0.1.17" });
     w.emit("error", new Error("sha512 checksum mismatch"));
     expect(w.statuses.at(-1)).toEqual({ state: "failed", reason: "download", message: "sha512 checksum mismatch" });
+  });
+
+  test("telemetry hears each step once as it is entered, on the channel it ran on, and never a version or message", () => {
+    const w = watch();
+    w.updates.start();
+    w.emit("update-not-available");
+    w.updates.setChannel("beta");
+    w.emit("update-available", { version: "0.1.17" });
+    w.emit("download-progress", { percent: 10 });
+    w.emit("download-progress", { percent: 90 });
+    w.emit("update-downloaded", { version: "0.1.17" });
+    w.updates.install();
+    expect(w.reports).toEqual(["stable up_to_date", "beta available", "beta downloaded", "beta installed"]);
+    const failing = watch("0.1.9");
+    failing.updates.start();
+    failing.emit("update-available", { version: "0.1.17", minimumVersion: "0.1.10" });
+    expect(failing.reports).toEqual(["stable failed"]);
   });
 
   test("choosing beta points the feed at the beta channel and checks it at once", () => {

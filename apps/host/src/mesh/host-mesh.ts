@@ -31,6 +31,7 @@ import { finishJoin, JoinResumes } from "./join-resumes.ts";
 import { LocalOnlyError } from "./local-only.ts";
 import { spendMeshOffer } from "../e2ee/accept.ts";
 import type { RelayUsage } from "../relay/relay-usage.ts";
+import { type HostEvents, meshMemberCount, recordMeshAction } from "../telemetry/host-events.ts";
 
 export interface HostMeshOptions {
   readonly stateDir: string;
@@ -61,7 +62,15 @@ export interface HostMeshOptions {
   readonly changed?: (() => void) | undefined;
   /** The highest claim a peer's `hello` holds on this host's counter (section 10.1): a join's admit waits for it. */
   readonly floor: () => CounterFloor | undefined;
+  /** Records each join this host runs and each one it serves: the first admission founds its mesh. */
+  readonly events?: HostEvents | undefined;
   readonly log: (line: string) => void;
+}
+
+export interface MeshJoined {
+  readonly meshId: string;
+  readonly hostId: string;
+  readonly withdrewOffer: boolean;
 }
 
 export interface MeshJoinRequest {
@@ -192,7 +201,8 @@ export class HostMesh {
   /** Serves a session on the mesh stream: a join on a mesh offer, or a member's sync session for the sync hook. */
   serve(secure: SecureLink): void {
     if (secure.kind === SessionKind.Session) return this.#options.sync?.(secure);
-    const { identity, mesh, floor, log, policy } = this.#options;
+    const { identity, mesh, floor, log, policy, events } = this.#options;
+    const founding = mesh.read() === undefined;
     const expiresAt = this.#offerExpiresAt > 0 ? this.#offerExpiresAt : Date.now() + PAIRING_TTL_MS;
     const deps = {
       identity,
@@ -210,8 +220,11 @@ export class HostMesh {
       changed: this.#options.changed,
       ...(this.#options.formatReady === undefined ? {} : { formatReady: this.#options.formatReady }),
     };
-    serveJoin(new MeshLines(secure, INVITER_EXPECTS), secure.remoteStatic, deps).then(
+    const members = (): number | undefined => meshMemberCount(mesh);
+    const served = () => serveJoin(new MeshLines(secure, INVITER_EXPECTS), secure.remoteStatic, deps);
+    recordMeshAction(events, "approve", served, members).then(
       (card) => {
+        if (founding) events?.meshAction("create", "success", members());
         this.sweepRoster();
         if (card.kind === "client") return secure.close(1000, "the join is complete");
         return this.#keep(secure);
@@ -221,10 +234,12 @@ export class HostMesh {
   }
 
   /** `mesh join` run by this host: refusals, the pairing handshake with the host key, the welcome, then it stays up. */
-  async join(
-    request: MeshJoinRequest,
-    confirm?: (code: string) => Promise<boolean>,
-  ): Promise<{ readonly meshId: string; readonly hostId: string; readonly withdrewOffer: boolean }> {
+  join(request: MeshJoinRequest, confirm?: (code: string) => Promise<boolean>): Promise<MeshJoined> {
+    const members = (): number | undefined => meshMemberCount(this.#options.mesh);
+    return recordMeshAction(this.#options.events, "join", () => this.#join(request, confirm), members);
+  }
+
+  async #join(request: MeshJoinRequest, confirm?: (code: string) => Promise<boolean>): Promise<MeshJoined> {
     this.#refuseLocalOnly();
     const { stateDir, identity, relay, log } = this.#options;
     const own = await this.#own(request.name);

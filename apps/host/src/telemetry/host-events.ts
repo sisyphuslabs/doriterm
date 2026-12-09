@@ -1,0 +1,185 @@
+import type { TelemetryAttributes, TrackResult } from "@doriface/telemetry";
+import { viewOf } from "@doriface/mesh";
+import { JoinRefused } from "@doriface/mesh/join";
+import { LocalOnlyError } from "../mesh/local-only.ts";
+import type { UpdateChannel, UpdateOutcome } from "../self-update/self-update.ts";
+import type { MeshStore } from "../state/mesh.ts";
+import type { HostTelemetrySurface } from "./host-telemetry.ts";
+
+/** How this host was started (schema v2 `omo.launch_mode`). */
+export type LaunchMode = "bundled" | "standalone" | "service" | "cli";
+/** Where an update check or download ended (schema v2 `omo.outcome` of `update_result`). */
+export type UpdateResultOutcome = "available" | "downloaded" | "installed" | "failed" | "up_to_date";
+export type MeshActionName = "create" | "join" | "approve" | "leave" | "revoke";
+/** The `mesh_action` outcomes the host can tell apart without reading an error's words. */
+export type MeshActionOutcome = "success" | "refused" | "other";
+/** A device pairing the host serves: a link (or the QR code that carries it), or a typed code over the relay. */
+export type PairingMethod = "link" | "code";
+
+export interface HostStartFacts {
+  readonly launchMode: LaunchMode;
+  readonly meshEnabled: boolean;
+  readonly pairedDevices: number;
+}
+
+/** A pairing the host refused or that failed; `code` is the close code that went out, when one did. */
+export interface PairingRefusal {
+  readonly code: number | undefined;
+}
+
+const MAX_COUNT = 1000;
+const PAIRING_ERROR_CODES: ReadonlySet<string> = new Set(["4400", "4401", "4402", "4408", "4409", "4410", "4411"]);
+
+/** A count inside the schema's bounds; undefined (left out) below `min`, which an optional count may be. */
+const bounded = (value: number | undefined, min: number): number | undefined =>
+  value === undefined || value < min ? undefined : Math.min(MAX_COUNT, Math.trunc(value));
+
+function pairingOutcome(refusal: PairingRefusal | undefined): string {
+  if (refusal === undefined) return "success";
+  switch (refusal.code) {
+    case 4400:
+      return "invalid_code";
+    case 4408:
+      return "timeout";
+    case 4401:
+    case 4429:
+      return "refused";
+    default:
+      return "other";
+  }
+}
+
+function pairingErrorCode(refusal: PairingRefusal | undefined): string {
+  if (refusal === undefined) return "none";
+  const code = String(refusal.code);
+  return PAIRING_ERROR_CODES.has(code) ? code : "other";
+}
+
+/** How a mesh action that threw ended: a refusal the mesh or a local-only host gave, or something else. */
+export const meshOutcomeOf = (error: unknown): MeshActionOutcome =>
+  error instanceof JoinRefused || error instanceof LocalOnlyError ? "refused" : "other";
+
+/** How many members this host's mesh has now; undefined while it is in none. */
+export function meshMemberCount(store: Pick<MeshStore, "read">): number | undefined {
+  const file = store.read();
+  return file === undefined ? undefined : viewOf(file.records).members.size;
+}
+
+/**
+ * The host's product events, each built only from the v2 schema's closed values, bounded counts and booleans: no name,
+ * path, address, code or error text reaches an attribute. `queued` runs after each event the consent gate let through.
+ */
+export class HostEvents {
+  readonly #sink: Pick<HostTelemetrySurface, "track">;
+  readonly #queued: () => void;
+
+  constructor(sink: Pick<HostTelemetrySurface, "track">, queued: () => void = () => undefined) {
+    this.#sink = sink;
+    this.#queued = queued;
+  }
+
+  hostStarted(facts: HostStartFacts): TrackResult {
+    return this.#track("omo.doriterm_host_started", {
+      "omo.launch_mode": facts.launchMode,
+      "omo.mesh_enabled": facts.meshEnabled,
+      "omo.paired_devices_count": bounded(facts.pairedDevices, 0) ?? 0,
+    });
+  }
+
+  dailyActive(dayUtc: string, meshMembers: number | undefined): TrackResult {
+    const members = bounded(meshMembers, 0);
+    return this.#track("omo.doriterm_daily_active", {
+      "omo.day_utc": dayUtc,
+      ...(members === undefined ? {} : { "omo.mesh_member_count": members }),
+    });
+  }
+
+  updateResult(channel: UpdateChannel, outcome: UpdateResultOutcome): TrackResult {
+    return this.#track("omo.doriterm_update_result", { "omo.channel": channel, "omo.outcome": outcome });
+  }
+
+  pairingAttempted(method: PairingMethod, refusal: PairingRefusal | undefined): TrackResult {
+    return this.#track("omo.doriterm_pairing_attempted", {
+      "omo.pairing_method": method,
+      "omo.outcome": pairingOutcome(refusal),
+      "omo.error_code": pairingErrorCode(refusal),
+    });
+  }
+
+  meshAction(action: MeshActionName, outcome: MeshActionOutcome, memberCount?: number): TrackResult {
+    const members = bounded(memberCount, 1);
+    return this.#track("omo.doriterm_mesh_action", {
+      "omo.action": action,
+      "omo.outcome": outcome,
+      ...(members === undefined ? {} : { "omo.member_count": members }),
+    });
+  }
+
+  /** `telemetry enable` from the headless notice: the one consent source a host records itself. */
+  consentDecided(analytics: boolean, crashReports: boolean): TrackResult {
+    return this.#track("omo.doriterm_consent_decided", {
+      "omo.consent_source": "cli_banner",
+      "omo.analytics_enabled": analytics,
+      "omo.crash_reports_enabled": crashReports,
+    });
+  }
+
+  #track(eventName: string, attributes: TelemetryAttributes): TrackResult {
+    const result = this.#sink.track(eventName, attributes);
+    if (result.kind === "queued") this.#queued();
+    return result;
+  }
+}
+
+/**
+ * Runs a mesh action and records how it ended: success with the mesh's size after it, or the kind of refusal. The
+ * action's own result or error passes through unchanged.
+ */
+export async function recordMeshAction<T>(
+  events: HostEvents | undefined,
+  action: MeshActionName,
+  run: () => Promise<T>,
+  members: () => number | undefined,
+): Promise<T> {
+  let result: T;
+  try {
+    result = await run();
+  } catch (error) {
+    events?.meshAction(action, meshOutcomeOf(error));
+    throw error;
+  }
+  events?.meshAction(action, "success", members());
+  return result;
+}
+
+/** A self-update check's v2 outcome; a release its rollout holds back has none in v2, so it records nothing. */
+export function updateResultOf(outcome: UpdateOutcome): UpdateResultOutcome | undefined {
+  switch (outcome.kind) {
+    case "current":
+      return "up_to_date";
+    case "updated":
+      return "installed";
+    case "below-minimum":
+      return "failed";
+    case "held":
+      return undefined;
+  }
+}
+
+/** Runs one self-update check and records how it ended; a check that throws is `failed`, and still throws. */
+export async function recordUpdate(
+  events: HostEvents | undefined,
+  channel: UpdateChannel,
+  check: () => Promise<UpdateOutcome>,
+): Promise<UpdateOutcome> {
+  let outcome: UpdateOutcome;
+  try {
+    outcome = await check();
+  } catch (error) {
+    events?.updateResult(channel, "failed");
+    throw error;
+  }
+  const result = updateResultOf(outcome);
+  if (result !== undefined) events?.updateResult(channel, result);
+  return outcome;
+}

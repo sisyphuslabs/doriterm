@@ -57,6 +57,45 @@ export function meshOutcomeFromCloseCode(closeCode: number | undefined): string 
   }
 }
 
+export type CloseCategory =
+  | "normal"
+  | "client_closed"
+  | "host_offline"
+  | "uplink_replaced"
+  | "backpressure"
+  | "auth_refused"
+  | "timeout"
+  | "network_error"
+  | "other";
+
+/**
+ * Maps how a live session ended to `omo.close_category`: a close this client made itself, else the socket's close code.
+ * No code at all (the network went, a socket died without a close frame) is a network error.
+ */
+export function closeCategoryOf(code: number | undefined, byClient = false): CloseCategory {
+  if (byClient) return "client_closed";
+  switch (code) {
+    case CloseCode.Normal:
+      return "normal";
+    case CloseCode.HostOffline:
+      return "host_offline";
+    case CloseCode.UplinkReplaced:
+      return "uplink_replaced";
+    case CloseCode.CryptoFailure:
+    case CloseCode.UnknownDevice:
+    case CloseCode.RelayAuthFailed:
+      return "auth_refused";
+    case CloseCode.IdleTimeout:
+      return "timeout";
+    case CloseCode.MessageTooBig:
+      return "backpressure";
+    case undefined:
+      return "network_error";
+    default:
+      return "other";
+  }
+}
+
 /** Maps a connection path (`relay | direct | loopback`) to the session transport (`relay | direct | local`). */
 export function sessionTransportOf(path: "relay" | "direct" | "loopback"): "relay" | "direct" | "local" {
   return path === "loopback" ? "local" : path;
@@ -72,6 +111,12 @@ export function clampLatencyMs(ms: number | undefined): number | undefined {
 export function clampDurationSeconds(seconds: number | undefined): number | undefined {
   if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return undefined;
   return Math.min(8_640_000, Math.round(seconds));
+}
+
+/** Clamps a machine count (paired hosts, mesh members) to the schema's integer range `0..1000`. */
+export function clampCount(count: number | undefined): number | undefined {
+  if (count === undefined || !Number.isFinite(count)) return undefined;
+  return Math.min(1_000, Math.max(0, Math.round(count)));
 }
 
 /** Clamps a reconnect attempt count to the schema's integer range `1..1000`. */

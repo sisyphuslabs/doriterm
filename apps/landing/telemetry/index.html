@@ -128,8 +128,9 @@
           <h2 id="summary">In short</h2>
           <ul>
             <li>
-              Usage analytics and crash reports are <strong>off until you choose</strong> in the first-run dialog.
-              Before that, nothing is sent and no install id exists.
+              Usage analytics and crash reports are <strong>off until you choose</strong> in the first-run dialog, where
+              both switches start off. Before that, nothing is sent and no install id exists. A headless host sends
+              nothing until you run <code>doriface-host telemetry enable</code>.
             </li>
             <li>
               Nothing either sends contains terminal content, commands, paths, host names, tokens or pairing codes.
@@ -158,7 +159,10 @@
               <tbody>
                 <tr>
                   <td><code>app_started</code></td>
-                  <td>release channel, cold or warm start, number of paired hosts</td>
+                  <td>
+                    release channel, cold or warm start, number of paired hosts, browser tab or installed app, and
+                    whether storage was cleared (when the app can tell)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>consent_decided</code></td>
@@ -198,14 +202,55 @@
                 </tr>
                 <tr>
                   <td><code>update_result</code></td>
-                  <td>release channel and the update's outcome</td>
+                  <td>release channel, the update's outcome, and which stage failed</td>
+                </tr>
+                <tr>
+                  <td><code>onboarding_step</code></td>
+                  <td>which first-run step you reached after turning analytics on, and how long it took</td>
+                </tr>
+                <tr>
+                  <td><code>host_start_result</code></td>
+                  <td>whether "Use this computer" started the host, the failure class, how long it took</td>
+                </tr>
+                <tr>
+                  <td><code>scan_result</code></td>
+                  <td>how a QR scan ended, in a fixed category; how long the camera was open</td>
+                </tr>
+                <tr>
+                  <td><code>connect_failed</code></td>
+                  <td>why a connection never opened, in a fixed category; attempt number</td>
+                </tr>
+                <tr>
+                  <td><code>attention_answered</code></td>
+                  <td>
+                    the kind of answer to an agent's prompt (never its text), how long the agent waited, whether you
+                    answered from another machine
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>notification_step</code></td>
+                  <td>notification permission, subscription and tap steps; the delivery family</td>
+                </tr>
+                <tr>
+                  <td><code>usage_day</code></td>
+                  <td>one row per day: counts of sessions, machines reached, terminals, answers and similar</td>
+                </tr>
+                <tr>
+                  <td><code>host_usage_day</code></td>
+                  <td>one row per host per day: uptime, sleeps, terminals, notices and similar counts</td>
+                </tr>
+                <tr>
+                  <td><code>agent_access_changed</code></td>
+                  <td>outside-agent access turned on or off, its level, and where</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <p>
             Each also carries the app version, operating system and version, processor architecture, which app sent it
-            (desktop, web, mobile or host), and whether it came from a test. The exact field list is in
+            (desktop, web, mobile or host), and whether it came from a test. Counts stop at 1,000, except three daily
+            totals that stop at 100,000: outside-agent tool calls, runs for other mesh machines and key bar presses. The
+            exact field list is in
             <a href="https://github.com/sisyphuslabs/doriterm/blob/dev/docs/telemetry-and-privacy.md"
               >docs/telemetry-and-privacy.md</a
             >, which CI checks against the code.
@@ -222,8 +267,9 @@
           <p>
             The relay cannot read your sessions. To count how many hosts and clients use it, it adds salted values to
             daily HyperLogLog counters and destroys the salt each month, so a count cannot be traced back to a host or
-            an address. It keeps which proven hosts share a mesh pool, as pseudonyms, until day 7 of the next month. It
-            reports numbers only.
+            an address. It keeps which proven hosts share a mesh pool, as pseudonyms, until day 7 of the next month. The
+            totals stay on the relay's own access-protected statistics page and are not sent to usage analytics or
+            PostHog.
           </p>
           <h2 id="push">Push notifications</h2>
           <p>

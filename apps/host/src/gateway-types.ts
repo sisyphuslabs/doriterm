@@ -95,7 +95,7 @@ export type MeshStreamHandler = (secure: SecureLink) => void;
 export interface Gateway {
   /** Every route: healthz, the loopback-only plaintext `/v1/hc`, and `/v1/e2ee` when enabled. */
   readonly app: Hono;
-  /** For a non-loopback listener: healthz and `/v1/e2ee` only, since every byte there is authenticated. */
+  /** For a non-loopback listener: healthz, `/v1/e2ee` and the public `/v1/suite` only, since nothing there needs a token. */
   readonly lanApp: Hono;
   readonly websocket: WebSocketHandler<BunWebSocketData>;
   /**

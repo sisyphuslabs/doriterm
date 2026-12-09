@@ -19,6 +19,7 @@ import { useDarkScheme } from "./use-dark-scheme.ts";
 import { useTerminalPalette } from "./use-terminal-palette.ts";
 import { useBehaviors, type PendingPaste } from "./use-behaviors.ts";
 import { useFocusAfterSelect } from "./use-focus-after-select.ts";
+import { useProgramWheel } from "./program-wheel.ts";
 import { useTouchWheel } from "./touch-wheel.ts";
 import { useWheelScroll } from "./use-wheel-scroll.ts";
 import { useSelectionCells } from "./use-selection-cells.ts";
@@ -217,6 +218,7 @@ export function TerminalView(props: TerminalViewProps) {
   useFocusAfterSelect(wt, options.trimCopy);
   useTouchWheel(wt);
   useWheelScroll(wt, options.scrollMultiplier, browsing);
+  useProgramWheel(wt, options.scrollMultiplier, browsing);
   useShiftDragSelect(wt);
   useSelectionCells(wt);
   useBrowseMode(wt, browsing);

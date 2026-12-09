@@ -25,7 +25,8 @@ export interface TelemetryBackend {
     preferences: TelemetryPreferences,
   ): Promise<{ readonly status: TelemetryStatus; readonly hostSync?: HostSyncStatus }>;
   forget(): Promise<TelemetryForgetAnswer>;
-  track(eventName: string, attributes: TelemetryAttributes): void;
+  /** Settles true once the client queued the event; false when consent, a gate or the schema kept it out. */
+  track(eventName: string, attributes: TelemetryAttributes): Promise<boolean>;
 }
 
 /** What a surface shows before it has read its client: collection off, no first-run prompt. */
@@ -119,8 +120,8 @@ export class TelemetryConsentStore {
     return answer;
   }
 
-  track(eventName: string, attributes: TelemetryAttributes): void {
-    this.#backend.track(eventName, attributes);
+  track(eventName: string, attributes: TelemetryAttributes): Promise<boolean> {
+    return this.#backend.track(eventName, attributes);
   }
 
   #publish(status: TelemetryStatus, hostSync: HostSyncStatus): void {

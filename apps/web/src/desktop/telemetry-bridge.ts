@@ -52,8 +52,15 @@ export function desktopTelemetryBackend(scope: object = globalThis): TelemetryBa
       if (result === undefined) throw new Error("the desktop app returned no forget result");
       return { result, hostForgotten: isRecord(answer) && answer["hostForgotten"] === true };
     },
-    track(eventName: string, attributes: TelemetryAttributes) {
-      track(eventName, attributes).catch((error: unknown) => console.error(`telemetry track: ${String(error)}`));
+    async track(eventName: string, attributes: TelemetryAttributes) {
+      // The main process answers with its client's TrackResult; only a queued one counts as sent.
+      try {
+        const answer = await track(eventName, attributes);
+        return isRecord(answer) && answer["kind"] === "queued";
+      } catch (error) {
+        console.error(`telemetry track: ${String(error)}`);
+        return false;
+      }
     },
   };
 }

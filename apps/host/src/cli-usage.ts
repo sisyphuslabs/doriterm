@@ -34,6 +34,7 @@ export const USAGE = `usage: doriface-host [options]
                         service manager to restart it; off (the default) leaves updates to you
   --push-test-origin <origin>  for tests: also post web push notices to this push service origin (port 0: any port)
   --no-resume           bring no program back after a restart, and give terminals no OSC 7577 token
+  --require-pq          refuse every X25519 handshake: devices connect only with the hybrid key exchange
   --version             print this host's version
   -h, --help            show this help
 

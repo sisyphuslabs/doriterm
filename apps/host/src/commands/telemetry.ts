@@ -2,6 +2,7 @@ import type { ClientForgetResult, HttpFetch, TelemetryEnv, TelemetryStatus } fro
 import { parseArgs } from "node:util";
 import { requestControl } from "../control.ts";
 import { defaultStateDir, isRecord } from "../state/files.ts";
+import { HostEvents } from "../telemetry/host-events.ts";
 import { HostTelemetrySurface } from "../telemetry/host-telemetry.ts";
 
 export const TELEMETRY_USAGE = `usage: doriface-host telemetry status [--json] [--state-dir <dir>]
@@ -102,11 +103,11 @@ export async function telemetryCommand(
   if (action === "enable") {
     const analyticsEnabled = !values["crash-only"];
     const crashReportingEnabled = !values["analytics-only"];
-    const status = surface.setPreferences({
-      consent: "accepted",
-      analyticsEnabled,
-      crashReportingEnabled,
-    });
+    surface.setPreferences({ consent: "accepted", analyticsEnabled, crashReportingEnabled });
+    // The headless notice's consent path: queued here, and sent by the running host this change reaches (or its next
+    // start). A declined or crash-only choice records nothing, which the consent gate also guarantees.
+    if (analyticsEnabled) new HostEvents(surface).consentDecided(analyticsEnabled, crashReportingEnabled);
+    const status = surface.status();
     await callControl(stateDir, { op: "telemetry-changed" }).catch(() => undefined);
     out(values.json ? `${JSON.stringify(status)}\n` : `${formatStatus(status)}\n`);
     return 0;

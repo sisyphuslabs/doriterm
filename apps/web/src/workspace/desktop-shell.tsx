@@ -24,6 +24,7 @@ import { machineOf, type Session, tabTitleKey } from "./model.ts";
 import { NewTabMenu } from "./new-tab-menu.tsx";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { guideStore } from "../pair/first-run-guide.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { NoTerminal } from "./no-terminal.tsx";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { usePaneSends } from "./pane-sends.ts";
@@ -302,6 +303,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const nothingOpen = layout.restored || (loaded && live.length === 0);
   const openTerminal = (address: string): void => {
     guideStore.opened(address, ids);
+    trackFeatureUsed("terminal_open");
     if (findTerminal(layout.tabs, address) === null) {
       attachAhead(connection, openingCallsOf(connection), address, readDisplay(document.documentElement));
     }

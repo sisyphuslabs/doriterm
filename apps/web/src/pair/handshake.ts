@@ -95,7 +95,9 @@ export async function pairWithHost(
       remoteStatic: offer.noiseStaticPub,
       pairing,
       recordBatching: true,
+      suite: await deps.pins.quietSuite(offer.hostId),
     });
+    await deps.pins.remember(offer.hostId, secure.suiteRecord);
     const connection = await HcConnection.open(secure);
     trackPairingAttempted(secret.mode, "success", "none", Date.now() - startedAt);
     // Carried on over an ordinary session: the pairing is done, and a slot is for a pairing handshake only.

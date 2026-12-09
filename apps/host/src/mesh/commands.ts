@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { withStateLock } from "../state/lock.ts";
 import { MESH_FILE } from "../state/mesh-file.ts";
 import type { MeshStore, MeshTx } from "../state/mesh.ts";
+import { type HostEvents, meshMemberCount } from "../telemetry/host-events.ts";
 import type { LeaveReply, MemberRef, RenameReply, RevokeReply } from "./command-replies.ts";
 import { machineKeysOf, meshViewOf } from "./mesh-view.ts";
 import { findMember, memberRef, planRevoke } from "./revoke-plan.ts";
@@ -23,6 +24,8 @@ export interface MeshCommandDeps {
   /** `LiveSessions.closeRevoked()`: closes every session the stores no longer authorize, with 4401. */
   readonly closeRevoked: () => void;
   readonly hooks: MeshHooks;
+  /** Records each revoke this host signs and each leave it completes. */
+  readonly events?: HostEvents | undefined;
   readonly log: (line: string) => void;
 }
 
@@ -88,7 +91,9 @@ export class MeshCommands {
       const signed = this.#sign(tx, meshId, "revoke", { signPubs: plan.keys, reason });
       return { reply: { written: true, ...preview }, record: signed };
     });
-    if (record !== undefined) this.#wrote(record);
+    if (record === undefined) return reply;
+    this.#wrote(record);
+    this.deps.events?.meshAction("revoke", "success", meshMemberCount(this.deps.store));
     return reply;
   }
 
@@ -166,6 +171,7 @@ export class MeshCommands {
       },
     );
     const name = view.name.get(this.#self) ?? this.deps.identity.hostId;
+    this.deps.events?.meshAction("leave", "success", others.length);
     return {
       signed: record !== undefined,
       members: others.map((key) => memberRef(view, key)),

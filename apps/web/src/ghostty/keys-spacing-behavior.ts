@@ -40,7 +40,8 @@ export const BEHAVIOR_KEYS: readonly KeyDef[] = [
     kind: { type: "number", min: 0.25, max: 5, step: 0.25 },
     repeatable: false,
     defaults: ["1"],
-    description: "How far the mouse wheel or trackpad moves through terminal history. 1 keeps the usual speed.",
+    description:
+      "How far the mouse wheel or trackpad moves through terminal history, and how many wheel steps a program that reads the mouse receives. 1 keeps the usual speed.",
     support: LIVE,
   },
   {

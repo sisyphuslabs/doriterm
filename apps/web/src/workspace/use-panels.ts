@@ -23,7 +23,10 @@ import {
   type UiDoc,
 } from "@doriface/protocol/panels";
 import { useCallback } from "react";
+import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { tabKey } from "../layout/view.ts";
+import { type TelemetryFeature, trackFeatureUsed } from "../telemetry/track.ts";
+import { VIEWER_MODS } from "../viewer/viewer-kind.ts";
 import { localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
 import { transientSplitWrite, written } from "./pane-writes.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
@@ -62,6 +65,12 @@ export interface Panels {
   /** Removes the agent's hold on a pane: the person took it back. */
   readonly takeBack: (key: string, pane: string) => Promise<unknown>;
 }
+
+/** The panes whose opening counts as a feature put to use (`omo.feature`): the browser and the file viewers. */
+const PANE_FEATURES = new Map<string, TelemetryFeature>([
+  [BROWSER_MOD, "browser_pane"],
+  ...Object.values(VIEWER_MODS).map((mod): [string, TelemetryFeature] => [mod, "file_viewer"]),
+]);
 
 export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps): Panels {
   const openBeside = useCallback(
@@ -114,6 +123,8 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
 
   const openPanel = useCallback(
     (mod: string, name: string, props?: JsonObject, options?: OpenPanelOptions): Promise<unknown> => {
+      const feature = PANE_FEATURES.get(mod);
+      if (feature !== undefined) trackFeatureUsed(feature);
       if (options?.beside === true) {
         const opened = openBeside(mod, props, (each) => each.mod === mod);
         if (opened !== null) return opened;

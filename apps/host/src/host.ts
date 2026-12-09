@@ -24,8 +24,8 @@ import { openHostRelayUsage } from "./relay/relay-usage.ts";
 import { loadHostIdentity } from "./state/host-keys.ts";
 import { hostPushOf } from "./push/host-push.ts";
 import { ownerSurfaces } from "./host-surfaces.ts";
-import { startHostCrashReporting } from "./telemetry/crash-reporting.ts";
-import { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
+import { meshMemberCount } from "./telemetry/host-events.ts";
+import { openHostTelemetry } from "./telemetry/host-start.ts";
 
 export { HOST_VERSION, type E2eeEndpoint, type Host, type HostOptions } from "./host-types.ts";
 
@@ -84,10 +84,13 @@ async function serve(
           log: options.log,
         });
   const usage = openHostRelayUsage(stateDir, options.relay, options.log, started);
+  const hostTelemetry =
+    stateDir === undefined ? undefined : openHostTelemetry(stateDir, options.env ?? process.env, options.log, started);
+  const telemetry = hostTelemetry?.surface;
   const e2ee =
     stateDir === undefined || identity === undefined
       ? undefined
-      : e2eeDeps(stateDir, identity, options.pairingSlots ?? uplink, options, proofs, usage);
+      : e2eeDeps(stateDir, identity, options.pairingSlots ?? uplink, options, proofs, usage, hostTelemetry?.events);
   if (e2ee !== undefined) started("mesh sync", () => e2ee.sync.stop());
   if (e2ee !== undefined && stateDir !== undefined)
     started(
@@ -147,12 +150,6 @@ async function serve(
   // The skill reaches MCP sessions as their manual; it is loaded here, as the skill command loads it, not at import.
   const skill = (await import("./commands/skill.ts")).BUNDLED_SKILL.files;
   const meshJoined = writers.startIfInMesh;
-  const telemetry =
-    stateDir === undefined ? undefined : new HostTelemetrySurface({ stateDir, env: options.env ?? process.env });
-  if (telemetry !== undefined) {
-    const crashes = startHostCrashReporting({ telemetry, env: options.env ?? process.env });
-    started("crash reports", () => crashes.stop());
-  }
   const surfaces = ownerSurfaces({ options, e2ee, push, meshStatus, refreshMeshLines, skill, meshJoined, telemetry });
   const gateway = createGateway({
     e2ee,
@@ -250,6 +247,13 @@ async function serve(
   writers.startIfInMesh();
   const stopWatch = stateDir === undefined ? undefined : watchRevocations(stateDir, writers.stateChanged, options.log);
   if (stopWatch !== undefined) started("state watch", stopWatch);
+  const stopTelemetry = hostTelemetry?.start({
+    stdinIsTty: process.stdin.isTTY === true,
+    facts: () => ({
+      meshMembers: e2ee === undefined ? undefined : meshMemberCount(e2ee.mesh),
+      pairedDevices: e2ee?.devices.list().length ?? 0,
+    }),
+  });
   const boundPort = server.port ?? port;
   const base = `ws://${formatHost(hostname)}:${boundPort}`;
   let stopping: Promise<void> | undefined;
@@ -270,9 +274,11 @@ async function serve(
     hostInfoSettled: writers.hostInfoSettled,
     gitFactsSettled: writers.gitFactsSettled,
     meshStatusSettled: writers.meshStatusSettled,
+    events: hostTelemetry?.events,
     stop() {
       // First: a state change from now on must start nothing (a writer's hc connect would bring the core back).
       stopWatch?.();
+      stopTelemetry?.();
       const pushStopped = push?.stop();
       e2ee?.slots.stop();
       control?.stop();

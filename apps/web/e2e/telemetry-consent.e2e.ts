@@ -107,6 +107,14 @@ test.describe("telemetry first-run consent and Settings > Privacy (#3471)", () =
     await page.goto("/");
     const modal = page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
     await expect(modal).toBeVisible();
+    // Both choices start off: nothing is shared until the person turns it on.
+    const modalUsage = modal.getByRole("switch", { name: "Usage analytics" });
+    const modalCrash = modal.getByRole("switch", { name: "Crash reports" });
+    await expect(modalUsage).toHaveAttribute("aria-checked", "false");
+    await expect(modalCrash).toHaveAttribute("aria-checked", "false");
+    await expect(modal.getByRole("button", { name: "Continue without sending" })).toBeVisible();
+    await modalUsage.click();
+    await modalCrash.click();
     await modal.getByRole("button", { name: "Allow selected" }).click();
     await expect(modal).toHaveCount(0);
 

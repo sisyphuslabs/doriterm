@@ -189,11 +189,13 @@
           <h2 id="choices">Your choices</h2>
           <p>
             The first time you open Doriterm, it asks whether to send usage analytics and crash reports. Until you
-            choose, it sends neither and creates no install id. <strong>Decline all</strong> is one click. You can
-            change either choice at any time in Settings &gt; Privacy, and
-            <strong>Delete my telemetry data</strong> deletes what we hold under your install id. On a headless host,
-            <code>doriface-host telemetry disable</code> and <code>doriface-host telemetry forget</code> do the same,
-            and <code>DORITERM_DISABLE_TELEMETRY=1</code> or <code>DO_NOT_TRACK=1</code> turn both off.
+            choose, it sends neither and creates no install id; both switches start off. <strong>Decline all</strong>
+            is one click. A headless host sends nothing until you run
+            <code>doriface-host telemetry enable</code>. You can change either choice at any time in Settings &gt;
+            Privacy, and <strong>Delete my telemetry data</strong> deletes what we hold under your install id. On a
+            headless host, <code>doriface-host telemetry disable</code> and
+            <code>doriface-host telemetry forget</code> do the same, and <code>DORITERM_DISABLE_TELEMETRY=1</code> or
+            <code>DO_NOT_TRACK=1</code> turn both off.
           </p>
           <h2 id="recipients">Who receives it and where</h2>
           <p>We do not sell data or share it for advertising. These providers process it for us, under contract:</p>

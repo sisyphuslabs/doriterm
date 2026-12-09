@@ -2,11 +2,12 @@ import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
 import { CommandPalette } from "@doriface/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { resolveKeymap } from "../keys/keymap.ts";
 import { useOverrides } from "../keys/keymap-store.ts";
 import { runAction } from "../keys/dispatcher.ts";
 import { currentPlatform } from "../keys/trigger.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { useOverlayActive } from "../keys/use-overlay-active.ts";
 import { choiceOf, paletteCommands, spaceNameOf } from "./palette-commands.ts";
 import { type FileRoot, fileOfRow, filesGroup } from "./palette-files.ts";
@@ -59,6 +60,7 @@ export function Palette({
   onClose,
 }: PaletteProps) {
   const terminals = useShown(listed);
+  useEffect(() => trackFeatureUsed("command_palette"), []);
   const active = useOverlayActive(onClose);
   const { select: selectSpace } = useSpaceSelection();
   const navigate = useNavigate();

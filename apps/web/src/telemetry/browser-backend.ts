@@ -44,12 +44,13 @@ export function browserTelemetryBackend(options: BrowserTelemetryOptions): Brows
     status: async () => client.status(),
     setPreferences: async (preferences) => ({ status: client.updatePreferences(preferences) }),
     forget: async () => ({ result: await client.forget(), hostForgotten: false }),
-    track(eventName, attributes) {
-      if (client.track(eventName, attributes).kind !== "queued") return;
+    async track(eventName, attributes) {
+      if (client.track(eventName, attributes).kind !== "queued") return false;
       timer ??= setTimeout(() => {
         timer = undefined;
         void client.flush();
       }, options.flushDelayMs ?? FLUSH_DELAY_MS);
+      return true;
     },
   };
 }

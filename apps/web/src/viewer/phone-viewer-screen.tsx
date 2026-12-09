@@ -5,6 +5,7 @@ import { FileImage, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { readMarks } from "../files/read-folder.ts";
 import { relativeTo } from "../files/use-file-tree.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { PhonePaneFrame } from "../workspace/phone-pane-screen.tsx";
 import { ViewerNamesFile } from "./viewer-header.tsx";
 import type { ViewerPatch } from "./viewer-control.ts";
@@ -51,6 +52,8 @@ export interface PhoneViewerScreenProps {
  */
 export function PhoneViewerScreen(props: PhoneViewerScreenProps) {
   const { connection, root, file, on } = props;
+  // The phone opens a file as a screen of its own rather than a pane, so the viewer counts as used where it shows.
+  useEffect(() => trackFeatureUsed("file_viewer"), []);
   const path = `${root.replace(/\/+$/, "")}/${file}`;
   const git = useMark(connection, root, file, on);
   const kind = viewerKind(path);

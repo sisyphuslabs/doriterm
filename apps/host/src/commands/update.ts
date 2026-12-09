@@ -7,6 +7,8 @@ import { describeOutcome } from "../self-update/schedule.ts";
 import { selfUpdate, SelfUpdateError, UPDATE_ORIGIN, type UpdateChannel } from "../self-update/self-update.ts";
 import { updaterId } from "../self-update/rollout.ts";
 import { defaultStateDir } from "../state/files.ts";
+import { HostEvents, recordUpdate } from "../telemetry/host-events.ts";
+import { HostTelemetrySurface } from "../telemetry/host-telemetry.ts";
 
 export const UPDATE_USAGE = `usage: doriface-host update [--channel stable|beta] [--state-dir <dir>]
        doriface-host verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>`;
@@ -58,20 +60,34 @@ export async function updateCommand(args: readonly string[], out: (text: string)
     out(`doriface-host update: ${notUpdatable(process.execPath)}\n`);
     return 1;
   }
+  const channel = parseChannel(values.channel);
+  const origin = updateOrigin(process.env);
+  const stateDir = values["state-dir"] ?? defaultStateDir();
+  const telemetry = new HostTelemetrySurface({ stateDir, env: process.env });
+  let queued = false;
+  const events = new HostEvents(telemetry, () => {
+    queued = true;
+  });
   try {
-    const outcome = await selfUpdate({
-      channel: parseChannel(values.channel),
-      origin: updateOrigin(process.env),
-      currentVersion: HOST_VERSION,
-      binary,
-      updaterId: updaterId(values["state-dir"] ?? defaultStateDir()),
-    });
+    const outcome = await recordUpdate(events, channel, () =>
+      selfUpdate({
+        channel,
+        origin,
+        currentVersion: HOST_VERSION,
+        binary,
+        updaterId: updaterId(stateDir),
+      }),
+    );
     out(`${describeOutcome(outcome)}\n`);
     return 0;
   } catch (error) {
     if (!(error instanceof SelfUpdateError)) throw error;
     out(`doriface-host update: ${error.message}\n`);
     return 1;
+  } finally {
+    // The check's result is sent now: no running host flushes what this one-shot command queued.
+    if (queued)
+      await telemetry.flush().catch((error: unknown) => out(`doriface-host update: telemetry: ${String(error)}\n`));
   }
 }
 

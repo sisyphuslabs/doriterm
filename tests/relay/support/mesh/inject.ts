@@ -2,6 +2,7 @@ import { type HostIdentity, rawStaticKey, SecureLinkError, secureLink, type Secu
 import { connectRelayClient } from "@doriface/relay-client";
 import { socketFrom, testIp } from "../probe.ts";
 import { within } from "../watch.ts";
+import { HYBRID } from "./dial.ts";
 import { identityOf } from "./identity.ts";
 import type { Mesh } from "./mesh.ts";
 import type { MeshHost } from "./mesh-host.ts";
@@ -53,6 +54,8 @@ export async function deliver(options: DeliverOptions): Promise<Delivery> {
     staticKey: rawStaticKey(carrier.noise),
     remoteStatic: identityOf(target).noise.publicKey,
     stream: "mesh",
+    // Hybrid, as a member's own sync dial is once it pinned the target (dial.ts says why).
+    suite: HYBRID,
   };
   const secure = await secureLink(link, handshake).catch((error: unknown) => {
     if (error instanceof SecureLinkError) return error;

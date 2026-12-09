@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RESUME_ANSWER_LENGTH, RESUME_REQUEST_LENGTH } from "@doriface/crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./relay-route.ts";
@@ -12,9 +13,9 @@ import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./re
 test.use({ serviceWorkers: "block" });
 
 const SETTINGS_KEY = "doriface.connection";
-/** The resume request and its answer, in bytes (contract v1.11): the only two messages an idle reconnect needs. */
-const REQUEST_BYTES = 57;
-const ANSWER_BYTES = 41;
+/** The resume request and its answer, in bytes ("Session resume"): the only two messages an idle reconnect needs. */
+const REQUEST_BYTES = RESUME_REQUEST_LENGTH;
+const ANSWER_BYTES = RESUME_ANSWER_LENGTH;
 /** The smallest attach replay is one screen (13 KB measured in #639); a heartbeat record is well under this. */
 const REPLAY_FLOOR_BYTES = 1024;
 

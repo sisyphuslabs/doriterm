@@ -31,8 +31,32 @@ export {
   RESTORE_SECOND_BYTES,
 } from "./noise/restore-nk.ts";
 export { SessionKind } from "./kinds.ts";
-export type { PairingSecret } from "./client-flight.ts";
-export type { HostPairingSecret } from "./host-flight.ts";
+export {
+  checkHybridReplySize,
+  HYBRID_FIRST_BOUNDS,
+  HYBRID_PATTERNS,
+  HybridKind,
+  hybridPrologue,
+  isHybridKind,
+  kemKeyFor,
+  splitHybridFirstMessage,
+  type HybridFirstMessage,
+} from "./hybrid-kinds.ts";
+export { KEM_ID_LENGTH, kemIdOf, kemKeygen, type KemKeyPair } from "./noise/kem.ts";
+export { dialWithSuite, earlyAllowed, PqHandshakeRefusedError, pinAfter, suiteFor } from "./suite-pin.ts";
+export {
+  encodeSuiteRecord,
+  readSuiteRecord,
+  SUITE_RECORD_LENGTH,
+  SUITE_RECORD_MAX,
+  type SuiteRecord,
+  type SuiteRecordInput,
+  type SuiteRecordRefusal,
+  type SuiteRecordResult,
+  usableForSessionPq,
+} from "./suite-record.ts";
+export type { ClientSuite, PairingSecret } from "./client-flight.ts";
+export type { HostPairingSecret, HostSuite } from "./host-flight.ts";
 export {
   buildPairingDeepLink,
   buildPairingUrl,
@@ -92,7 +116,8 @@ export {
   type ResponderOptions,
   type SecureLinkOptions,
 } from "./secure-link.ts";
-export type { SecureLink, SecureSession, SessionInfo } from "./secured-link.ts";
+export type { SecureLink, SecureSession } from "./secured-link.ts";
+export type { SessionInfo } from "./session-info.ts";
 export {
   DEFAULT_BATCH_WINDOW_MS,
   MAX_BATCH_BYTES,
@@ -110,6 +135,7 @@ export { RECORD_RING_BYTES } from "./record-ring.ts";
 export {
   encodeResumeRequest,
   isResumeRequest,
+  RESUME_ANSWER_LENGTH,
   RESUME_ANSWER_TIMEOUT_MS,
   RESUME_KIND,
   RESUME_REQUEST_LENGTH,

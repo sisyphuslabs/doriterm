@@ -13,6 +13,11 @@ export interface WindowResizeDeps {
    * WebKit delivers the resize of a box changed while away after the page is visible again.
    */
   readonly away: () => boolean;
+  /**
+   * The screen's orientation (`screen.orientation.type`; empty where the engine has none). A device turned on its side
+   * changes it; a Split View divider, Stage Manager or a desktop window's edge never does, however wide the window goes.
+   */
+  readonly orientation: () => string;
   readonly after: (ms: number, run: () => void) => void;
   readonly frame: (run: () => void) => void;
 }
@@ -22,7 +27,9 @@ export interface WindowResizeDeps {
  * the gesture settles once, when WINDOW_SETTLE_MS pass with no later step; a settle whose generation is no longer the
  * latest does nothing, so a quick crossing of several widths settles at the last one only. A change of height alone (a
  * soft keyboard, a browser bar) is no gesture, nor is a resize while the page is out of view (a rotation or a toolbar
- * that moved while the app was away, #2987): those are passed on at once.
+ * that moved while the app was away, #2987), nor a rotation on screen: the system turns the page in one step, and a
+ * terminal held at its upright box would show its old width, clipped, until the quiet period ran out (#3588). Those are
+ * passed on at once.
  *
  * The settle comes in two steps. The window's shape (the width tier, which shell is drawn) settles first; the grids
  * held while the window moved settle two frames later, once the shell the new tier brings has been laid out, so each
@@ -32,6 +39,7 @@ export interface WindowResizeDeps {
 export class WindowResize {
   readonly #deps: WindowResizeDeps;
   #width: number;
+  #orientation: string;
   #generation = 0;
   #shapeHeld = false;
   #moving = false;
@@ -42,12 +50,16 @@ export class WindowResize {
   constructor(deps: WindowResizeDeps) {
     this.#deps = deps;
     this.#width = deps.width();
+    this.#orientation = deps.orientation();
   }
 
   /** The window fired `resize`. */
   resized(): void {
     const width = this.#deps.width();
-    if (!this.#moving && (width === this.#width || this.#deps.away())) {
+    const orientation = this.#deps.orientation();
+    const rotated = orientation !== this.#orientation;
+    this.#orientation = orientation;
+    if (!this.#moving && (width === this.#width || rotated || this.#deps.away())) {
       this.#width = width;
       for (const listener of this.#immediate) listener();
       return;
@@ -116,6 +128,7 @@ export function windowResize(): WindowResize {
   const made = new WindowResize({
     width: () => window.innerWidth,
     away: () => document.visibilityState === "hidden" || performance.now() - shownAt < WINDOW_SETTLE_MS,
+    orientation: () => window.screen.orientation?.type ?? "",
     after: (ms, run) => void setTimeout(run, ms),
     frame: (run) => void requestAnimationFrame(run),
   });

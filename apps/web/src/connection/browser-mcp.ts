@@ -2,13 +2,17 @@ import type { ByteLink } from "@doriface/client";
 import { base64urlDecode, secureLink } from "@doriface/crypto";
 import { isJsonObject } from "@doriface/protocol";
 import { connectRelayClient } from "@doriface/relay-client";
-import { BROWSER_DEPS } from "./relay-deps.ts";
+import { BROWSER_DEPS, type RelayDeps } from "./relay-deps.ts";
 import { resolveRelayTraffic } from "./relay-traffic.ts";
 import { isConfigured, type ConnectionSettings } from "./settings.ts";
 
 const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28" };
 
-export async function openBrowserMcp(settings: ConnectionSettings, signal: AbortSignal): Promise<ByteLink> {
+export async function openBrowserMcp(
+  settings: ConnectionSettings,
+  signal: AbortSignal,
+  deps: RelayDeps = BROWSER_DEPS,
+): Promise<ByteLink> {
   if (settings.mode !== "relay" || settings.viewMember || !isConfigured(settings)) {
     throw new Error("Pair this browser with a host first.");
   }
@@ -28,11 +32,13 @@ export async function openBrowserMcp(settings: ConnectionSettings, signal: Abort
     const session = await secureLink(link, {
       role: "initiator",
       hostId: settings.hostId,
-      staticKey: await BROWSER_DEPS.loadDeviceKey(),
+      staticKey: await deps.loadDeviceKey(),
       remoteStatic: base64urlDecode(settings.hostKey),
       stream: "mcp",
       recordBatching: true,
+      suite: await deps.pins.quietSuite(settings.hostId),
     });
+    await deps.pins.remember(settings.hostId, session.suiteRecord);
     signal.throwIfAborted();
     return session;
   } catch (error) {

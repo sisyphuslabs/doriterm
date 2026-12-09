@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { join } from "node:path";
 import { type FakeGl, fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist } from "./wterm-gpu-fakes.ts";
 
@@ -95,8 +95,9 @@ test("a context that keeps getting lost leaves the page on DOM text for good", a
   expect(GpuGrid.recovering).toBe(false);
 });
 
-const { Renderer } = (await import(join(wtermDist, "renderer.js"))) as {
+const { Renderer, BITMAP_RELEASE_MS } = (await import(join(wtermDist, "renderer.js"))) as {
   Renderer: new (container: object, options?: { renderer?: string; colorHost?: object }) => Record<string, unknown>;
+  BITMAP_RELEASE_MS: number;
 };
 const { GpuGrid: SharedGpuGrid } = (await import(join(wtermDist, "gpu-renderer.js"))) as { GpuGrid: GridClass };
 
@@ -150,6 +151,100 @@ test("a context lost while the terminal sits idle shows DOM text at its next bli
   expect(renderer["gpuAllDirty"]).toBe(true);
   expect([...(renderer["staleRows"] as Set<number>)].toSorted()).toEqual([0, 1, 2]);
   expect(rendered).toEqual([[core, viewport]]);
+});
+
+/** A renderer whose container is laid out only once `show()` is called, with the resize observers it made. */
+function makeHiddenRenderer() {
+  const resized: ((entries: { target: object }[]) => void)[] = [];
+  restoreGlobals = swapGlobals({
+    document: { createElement: makeEl },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    ResizeObserver: class {
+      constructor(callback: (entries: { target: object }[]) => void) {
+        resized.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+  let laidOut = false;
+  const host = makeEl();
+  const container = { ...makeEl(), parentElement: host, getClientRects: () => (laidOut ? [{}] : []) };
+  const renderer = new Renderer(container, { renderer: "webgl", colorHost: host });
+  renderer["cols"] = 10;
+  renderer["rows"] = 3;
+  const show = () => {
+    laidOut = true;
+    for (const callback of resized) callback([{ target: container }]);
+  };
+  return { renderer, show };
+}
+
+test("a context lost while the terminal is hidden with its canvas freed shows DOM text in the frame that shows it again", () => {
+  const { renderer, show } = makeHiddenRenderer();
+  const calls: string[] = [];
+  const canvas = { hidden: false, style: {} };
+  const gpu = {
+    contextLost: false,
+    atlasStale: false,
+    canvas,
+    release: () => calls.push("release"),
+    draw: () => calls.push("draw"),
+    drawNow: () => calls.push("drawNow"),
+    destroy: () => calls.push("destroy"),
+  };
+  renderer["gpu"] = gpu;
+  renderer["gpuShown"] = true;
+  const core = { kind: "core" };
+  const viewport = { live: true, rowHeight: 16, charWidth: 7, scrollTop: 0, clientHeight: 48 };
+  renderer["gpuCore"] = core;
+  renderer["gpuViewport"] = viewport;
+  const rendered: unknown[][] = [];
+  renderer["render"] = (...args: unknown[]) => {
+    rendered.push(args);
+    expect(renderer["_skipGpuOnce"]).toBe(true);
+  };
+
+  jest.useFakeTimers();
+  try {
+    (renderer["releaseBitmaps"] as () => void).call(renderer);
+    jest.advanceTimersByTime(BITMAP_RELEASE_MS);
+  } finally {
+    jest.useRealTimers();
+  }
+  expect(calls).toEqual(["release"]);
+  gpu.contextLost = true;
+  show();
+
+  expect(calls).toEqual(["release", "destroy"]);
+  expect(canvas.hidden).toBe(true);
+  expect(renderer["gpu"]).toBeNull();
+  expect(renderer["gpuShown"]).toBe(false);
+  expect([...(renderer["staleRows"] as Set<number>)].toSorted()).toEqual([0, 1, 2]);
+  expect(rendered).toEqual([[core, viewport]]);
+});
+
+test("a grid made again after a lost context clips no rows until its own canvas is placed over them", () => {
+  const { renderer } = makeRenderer();
+  const container = renderer["container"] as ReturnType<typeof makeEl>;
+  renderer["gpu"] = { contextLost: true, atlasStale: false, canvas: { hidden: false, style: {} }, destroy() {} };
+  renderer["gpuShown"] = true;
+  // The lost grid's canvas sat over the rows.
+  renderer["gpuPlaced"] = true;
+  renderer["render"] = () => {};
+  (renderer["_drawGpu"] as () => void).call(renderer);
+  expect(renderer["gpu"]).toBeNull();
+
+  // The grid made on the restored context holds a frame, but no frame has laid its rows out to place its new canvas
+  // (a terminal rendered while it is not laid out): its canvas sits at the top of the history, not over the rows.
+  renderer["gpu"] = { framed: true, canvas: { hidden: false, style: {} } };
+  renderer["gpuShown"] = true;
+  (renderer["_syncGpuFramed"] as () => void).call(renderer);
+  expect(container.classList.contains("term-gpu-framed")).toBe(false);
 });
 
 test("while the context waits to be restored the terminal keeps wanting WebGL; with no WebGL at all it stops asking", () => {

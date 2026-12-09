@@ -1,5 +1,5 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bf..fae2430 100644
+index 67c54bf..604c4d7 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
 @@ -4,13 +4,24 @@ export interface GpuMetrics {
@@ -27,17 +27,27 @@ index 67c54bf..fae2430 100644
  export type GpuCursor = {
      row: number;
      col: number;
-@@ -37,6 +48,9 @@ export declare class GpuGrid {
+@@ -37,6 +48,19 @@ export declare class GpuGrid {
      private metrics;
      private palette;
      private cursor;
 +    private selection;
++    /** The canvas holds this grid's cells, cursor and selection as they are; see draw(). */
++    private drawn;
 +    /** No grid can be made now because the shared context is lost, but one can once the browser restores it. */
 +    static get recovering(): boolean;
++    /** Whether the canvas holds a frame: set by a copy into it, cleared when it is sized anew, released or lost. */
++    readonly framed: boolean;
++    /** Hears each change of `framed`. */
++    onFramed: ((framed: boolean) => void) | null;
++    /** Hears the canvas's context, or the shared WebGL one, being lost. */
++    onLost: (() => void) | null;
++    /** Hears the canvas's context coming back. */
++    onRestored: (() => void) | null;
      static create(): GpuGrid | null;
      private constructor();
      get contextLost(): boolean;
-@@ -52,6 +66,9 @@ export declare class GpuGrid {
+@@ -52,7 +76,27 @@ export declare class GpuGrid {
      /** Whether a grid of this size fits the shared render target. */
      static fits(cols: number, rows: number, charWidth: number, rowHeight: number): boolean;
      setCursor(cursor: GpuCursor | null): void;
@@ -45,22 +55,61 @@ index 67c54bf..fae2430 100644
 +    setSelection(runs: readonly GpuSelectionRun[]): void;
 +    private _selected;
      draw(): void;
++    /**
++     * Frees the canvas's bitmap (a 2D canvas of no size holds none) while nothing shows it. The cells stay, so draw()
++     * or drawNow() puts the same frame back at its size.
++     */
++    release(): void;
++    private _frame;
++    private _lost;
++    /** Draws and copies the frame to the canvas at once, for a frame that must be on it before this paint. */
++    drawNow(): void;
++    /**
++     * Draws grids shown again in the same frame (the panes of a tab shown again): the shared target is grown once for
++     * all of them, and their frames are copied in the one flush their context runs after this task, rather than one
++     * flush for each (drawNow).
++     */
++    static drawTogether(grids: readonly GpuGrid[]): void;
++    private _willDraw;
++    private _tileSize;
      destroy(): void;
  }
+ //# sourceMappingURL=gpu-renderer.d.ts.map
+\ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..5c2a720 100644
+index b754b37..087d6e9 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
-@@ -31,6 +31,8 @@ uniform vec2 cellSize;
+@@ -17,8 +17,17 @@ const DECO_CURSOR_HOLLOW = 32;
+ // block element mask and decorations (mask | deco << 16), span in cells.
+ const STRIDE = 6;
+ const ATLAS_SIZE = 2048;
++/** The height a glyph atlas starts at, before its glyphs need more. */
++const ATLAS_MIN_HEIGHT = 256;
+ // Shared render target; one browser frame of terminals packs into it.
+ const TILE_SIZE = 4096;
++/** The shared target grows and shrinks in steps of this many pixels, up to TILE_SIZE. */
++const TILE_STEP = 256;
++const tileStep = (px) => Math.min(TILE_SIZE, Math.max(TILE_STEP, Math.ceil(px / TILE_STEP) * TILE_STEP));
++/** Flushes in a row whose tiles need at most half the shared target in a side before that side shrinks. */
++const TILE_SHRINK_FRAMES = 120;
++/** How long no terminal draws before the shared target goes back to its least size. */
++const TILE_TRIM_MS = 1000;
+ const VERTEX = `#version 300 es
+ layout(location = 0) in vec2 corner;
+ layout(location = 1) in uint cell;
+@@ -30,7 +39,9 @@ layout(location = 6) in uint span;
+ uniform vec2 cellSize;
  uniform vec2 viewSize;
  uniform vec2 slotSize;
- uniform float atlasSize;
+-uniform float atlasSize;
++uniform vec2 atlasSize;
 +uniform float glyphPad;
 +uniform highp int stage;
  out vec2 vLocal;
  out vec2 vUv;
  flat out vec4 vBg;
-@@ -42,19 +44,45 @@ vec4 unpack(uint c) {
+@@ -42,19 +53,45 @@ vec4 unpack(uint c) {
  }
  void main() {
    float w = float(span);
@@ -109,7 +158,7 @@ index b754b37..5c2a720 100644
  in vec2 vLocal;
  in vec2 vUv;
  flat in vec4 vBg;
-@@ -64,6 +92,7 @@ flat in float vSpan;
+@@ -64,6 +101,7 @@ flat in float vSpan;
  uniform sampler2D atlas;
  uniform vec2 cellSize;
  uniform vec4 cursorColor;
@@ -117,7 +166,7 @@ index b754b37..5c2a720 100644
  out vec4 color;
  float block(uint mask, vec2 p) {
    // Eighths of the cell, bit per region: see blockMask().
-@@ -83,26 +112,40 @@ float block(uint mask, vec2 p) {
+@@ -83,26 +121,40 @@ float block(uint mask, vec2 p) {
  void main() {
    uint mask = vMisc & 65535u;
    uint deco = vMisc >> 16;
@@ -172,7 +221,16 @@ index b754b37..5c2a720 100644
    color = c;
  }`;
  /** Returns the procedural block mask for U+2580–U+259F, or 0 for glyphs. */
-@@ -160,10 +203,17 @@ class GlyphAtlas {
+@@ -153,6 +205,8 @@ function cubeColor(index) {
+ class GlyphAtlas {
+     constructor(gl, font, dpr, charWidth, rowHeight) {
+         this.gl = gl;
++        /** The grids drawing with this atlas; once none does it is freed (GpuContext.freeAtlases). */
++        this.users = 0;
+         this.font = font;
+         this.dpr = dpr;
+         this.slots = new Map();
+@@ -160,15 +214,26 @@ class GlyphAtlas {
          this.dirty = true;
          /** Bumped when the atlas is cleared; grids rebuild their slot references. */
          this.generation = 0;
@@ -187,11 +245,28 @@ index b754b37..5c2a720 100644
 +        this.slotStride = this.slotW + 2 * this.pad;
          // Wide glyphs take two adjacent slots, so rows hold an even number.
 -        this.slotsPerRow = Math.floor(ATLAS_SIZE / this.slotW) & ~1;
+-        this.canvas = new OffscreenCanvas(ATLAS_SIZE, ATLAS_SIZE);
 +        this.slotsPerRow = Math.floor(ATLAS_SIZE / this.slotStride) & ~1;
-         this.canvas = new OffscreenCanvas(ATLAS_SIZE, ATLAS_SIZE);
++        // The atlas is as tall as the glyphs drawn so far need, doubling up to ATLAS_SIZE: a terminal draws a few hundred
++        // glyphs, and a full 2048x2048 canvas and texture held 32 MiB of GPU memory for them. Slots keep their place as it
++        // grows, and every height is a power of two, so a slot's texture coordinates stay exact.
++        this.height = ATLAS_MIN_HEIGHT;
++        this.canvas = new OffscreenCanvas(ATLAS_SIZE, this.height);
          this.ctx = this.canvas.getContext("2d");
          this.texture = gl.createTexture();
-@@ -183,8 +233,8 @@ class GlyphAtlas {
+         gl.bindTexture(gl.TEXTURE_2D, this.texture);
+-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_SIZE, ATLAS_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
++        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_SIZE, this.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+@@ -178,39 +243,44 @@ class GlyphAtlas {
+         // Slots 0 and 1 stay empty: blank cells sample nothing.
+         this.slots.clear();
+         this.nextSlot = 2;
+-        this.ctx.clearRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
++        this.ctx.clearRect(0, 0, ATLAS_SIZE, this.height);
+         this.dirty = true;
          this.generation++;
      }
      /** Packed slot coordinate, with bit 31 set for color (emoji) glyphs. */
@@ -202,7 +277,15 @@ index b754b37..5c2a720 100644
          const known = this.slots.get(key);
          if (known !== undefined)
              return known;
-@@ -196,21 +246,24 @@ class GlyphAtlas {
+         const span = wide ? 2 : 1;
+         if (span === 2 && this.nextSlot % this.slotsPerRow === this.slotsPerRow - 1)
+             this.nextSlot++;
+-        const capacity = this.slotsPerRow * Math.floor(ATLAS_SIZE / this.slotH);
+-        if (this.nextSlot + span > capacity)
++        const capacity = () => this.slotsPerRow * Math.floor(this.height / this.slotH);
++        while (this.nextSlot + span > capacity() && this.height < ATLAS_SIZE)
++            this._grow();
++        if (this.nextSlot + span > capacity())
              this.clear();
          const index = this.nextSlot;
          this.nextSlot += span;
@@ -235,10 +318,26 @@ index b754b37..5c2a720 100644
          ctx.restore();
          const color = /\p{Extended_Pictographic}/u.test(text) &&
              !/^[\u0000-\u024f]+$/.test(text);
-@@ -220,6 +273,31 @@ class GlyphAtlas {
+@@ -220,6 +290,53 @@ class GlyphAtlas {
          this.dirty = true;
          return packed;
      }
++    /** Doubles the atlas's height, keeping every slot drawn so far where it is. */
++    _grow() {
++        const height = Math.min(ATLAS_SIZE, this.height * 2);
++        const canvas = new OffscreenCanvas(ATLAS_SIZE, height);
++        const ctx = canvas.getContext("2d");
++        ctx.drawImage(this.canvas, 0, 0);
++        this.canvas.width = 0;
++        this.canvas.height = 0;
++        this.canvas = canvas;
++        this.ctx = ctx;
++        this.height = height;
++        const gl = this.gl;
++        gl.bindTexture(gl.TEXTURE_2D, this.texture);
++        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_SIZE, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
++        this.dirty = true;
++    }
 +    /**
 +     * Where the page's line layout puts the baseline of `font` (a CSS font shorthand) in a row, in CSS px. Each engine
 +     * rounds the half-leading its own way (Blink floors it to a whole pixel, WebKit keeps the half), and a font box
@@ -264,10 +363,16 @@ index b754b37..5c2a720 100644
 +        }
 +        return baseline;
 +    }
++    /** Frees the texture and the canvas's bitmap. */
++    dispose() {
++        this.gl.deleteTexture(this.texture);
++        this.canvas.width = 0;
++        this.canvas.height = 0;
++    }
      bind(unit) {
          const gl = this.gl;
          gl.activeTexture(gl.TEXTURE0 + unit);
-@@ -230,12 +308,24 @@ class GlyphAtlas {
+@@ -230,12 +347,24 @@ class GlyphAtlas {
          }
      }
  }
@@ -292,7 +397,7 @@ index b754b37..5c2a720 100644
          if (GpuContext.shared === undefined) {
              try {
                  GpuContext.shared = GpuContext.create();
-@@ -244,10 +334,13 @@ class GpuContext {
+@@ -244,14 +373,17 @@ class GpuContext {
                  GpuContext.shared = null;
              }
          }
@@ -308,24 +413,45 @@ index b754b37..5c2a720 100644
      static create() {
          if (typeof OffscreenCanvas === "undefined")
              return null;
-@@ -274,18 +367,25 @@ class GpuContext {
+-        const canvas = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
++        const canvas = new OffscreenCanvas(TILE_STEP, TILE_STEP);
+         if (typeof canvas.transferToImageBitmap !== "function")
+             return null;
+         const gl = canvas.getContext("webgl2", {
+@@ -270,15 +402,32 @@ class GpuContext {
+         this.shelfX = 0;
+         this.shelfY = 0;
+         this.shelfH = 0;
++        /** How far the tiles queued since the last flush reach across and down the target, and how many flushes in a row needed half of it. */
++        this.frameW = 0;
++        this.frameH = 0;
++        this.smallFrames = 0;
++        /** When a terminal last drew into the target, and the timer that trims it once none has for TILE_TRIM_MS. */
++        this.presentedAt = 0;
++        this.trimTimer = null;
++        this.reader = null;
+         this.probe = null;
          this.probeObserver = null;
          this.flushScheduled = false;
          this.lost = false;
 +        this.restored = false;
++        /** The grids drawing on this context, told at once when it is lost; freeAtlases frees nothing once none is left. */
++        this.grids = new Set();
          this.canvas = canvas;
          this.gl = gl;
 +        // preventDefault asks the browser to restore the context; GpuContext.get() replaces it once it has.
          canvas.addEventListener("webglcontextlost", (e) => {
              e.preventDefault();
              this.lost = true;
-         });
++            for (const grid of this.grids)
++                grid._lost();
++        });
 +        canvas.addEventListener("webglcontextrestored", () => {
 +            this.restored = true;
-+        });
+         });
          this.program = link(gl, VERTEX, FRAGMENT);
          for (const name of [
-             "cellSize",
+@@ -286,6 +435,8 @@ class GpuContext {
              "viewSize",
              "slotSize",
              "atlasSize",
@@ -334,7 +460,147 @@ index b754b37..5c2a720 100644
              "atlas",
              "cursorColor",
          ])
-@@ -332,33 +432,23 @@ class GpuContext {
+@@ -304,65 +455,188 @@ class GpuContext {
+     tile(w, h) {
+         if (w > TILE_SIZE || h > TILE_SIZE)
+             return null;
+-        if (this.shelfX + w > TILE_SIZE) {
++        const canvas = this.canvas;
++        if (this.shelfX + w > canvas.width) {
+             this.shelfX = 0;
+             this.shelfY += this.shelfH;
+             this.shelfH = 0;
+         }
+-        if (this.shelfY + h > TILE_SIZE) {
++        if (w > canvas.width || this.shelfY + h > canvas.height) {
++            // The target is as large as one frame's tiles, not TILE_SIZE square: a drawImage from it snapshots the whole
++            // buffer, so a 4096x4096 target cost a 64 MiB copy per present and as much GPU memory for any pane size.
++            // Resizing clears it, so the tiles already queued are copied out first.
++            const width = tileStep(Math.max(canvas.width, w));
++            const height = tileStep(Math.max(canvas.height, this.shelfY + h));
+             this.flush();
++            this.resize(width, height);
+             return this.tile(w, h);
+         }
+         const at = { x: this.shelfX, y: this.shelfY };
+         this.shelfX += w;
+         this.shelfH = Math.max(this.shelfH, h);
++        this.frameW = Math.max(this.frameW, this.shelfX);
++        this.frameH = Math.max(this.frameH, this.shelfY + this.shelfH);
+         return at;
+     }
+-    present(target, x, y, w, h) {
+-        this.batch.push({ target, x, y, w, h });
++    /** Sizes the shared target; this clears it, so nothing may be queued in it. */
++    resize(width, height) {
++        if (width !== this.canvas.width)
++            this.canvas.width = width;
++        if (height !== this.canvas.height)
++            this.canvas.height = height;
++    }
++    /**
++     * Grows the target once for tiles about to be drawn together (GpuGrid.drawTogether): tile() grows it one tile at a
++     * time, copying out what is queued before each step, so drawing them would flush and resize it for each tile.
++     */
++    reserve(sizes) {
++        const tiles = sizes.filter((size) => size.w <= TILE_SIZE && size.h <= TILE_SIZE);
++        if (tiles.length === 0)
++            return;
++        let need = this._packed(tiles);
++        if (need.width === this.canvas.width && need.height === this.canvas.height)
++            return;
++        this.flush();
++        need = this._packed(tiles);
++        this.resize(need.width, need.height);
++    }
++    /** The size tile() leaves the target at once these tiles are placed from the current shelf on; never smaller. */
++    _packed(tiles) {
++        let width = this.canvas.width;
++        for (const tile of tiles)
++            width = Math.max(width, tile.w);
++        width = tileStep(width);
++        let x = this.shelfX;
++        let y = this.shelfY;
++        let h = this.shelfH;
++        for (const tile of tiles) {
++            if (x + tile.w > width) {
++                x = 0;
++                y += h;
++                h = 0;
++            }
++            x += tile.w;
++            h = Math.max(h, tile.h);
++        }
++        return { width, height: tileStep(Math.max(this.canvas.height, y + h)) };
++    }
++    /**
++     * After a flush has copied out the tiles drawn since the last one (one task's, as the flush runs from a microtask): a
++     * side that those tiles filled at most half of for TILE_SHRINK_FRAMES flushes in a row shrinks to what they needed,
++     * so a target grown for a moment (many panes drawn at once, a pane made large and small again) does not keep that
++     * size for good. Only a whole flush's need is weighed: a target shrunk part way through would grow again for the rest.
++     */
++    settle() {
++        this.freeAtlases();
++        const canvas = this.canvas;
++        const width = tileStep(this.frameW);
++        const height = tileStep(this.frameH);
++        this.frameW = 0;
++        this.frameH = 0;
++        if (width * 2 > canvas.width && height * 2 > canvas.height) {
++            this.smallFrames = 0;
++            return;
++        }
++        if (++this.smallFrames < TILE_SHRINK_FRAMES)
++            return;
++        this.smallFrames = 0;
++        this.resize(width * 2 > canvas.width ? canvas.width : width, height * 2 > canvas.height ? canvas.height : height);
++    }
++    present(grid, x, y, w, h) {
++        this.batch.push({ grid, x, y, w, h });
+         this.scheduleFlush();
++        this.presentedAt = performance.now();
++        this.trimTimer ?? (this.trimTimer = setTimeout(() => this.trim(), TILE_TRIM_MS));
++    }
++    /**
++     * Takes the target back to its least size once no terminal has drawn into it for TILE_TRIM_MS (every terminal
++     * idle or hidden, the page in the background): its drawing buffers are of the last size a frame needed, and no
++     * canvas shows them. The next draw grows it again.
++     */
++    trim() {
++        this.trimTimer = null;
++        const wait = this.presentedAt + TILE_TRIM_MS - performance.now();
++        if (wait > 0) {
++            this.trimTimer = setTimeout(() => this.trim(), wait);
++            return;
++        }
++        if (this.batch.length > 0)
++            this.flush();
++        this.freeAtlases();
++        if (this.canvas.width === TILE_STEP && this.canvas.height === TILE_STEP)
++            return;
++        this.resize(TILE_STEP, TILE_STEP);
++        this.smallFrames = 0;
++        // Chromium keeps a copy of the frame a 2D canvas last read from the target until one reads it again: one read of
++        // the small target lets the large copy go.
++        this.reader ?? (this.reader = new OffscreenCanvas(1, 1).getContext("2d"));
++        this.reader?.drawImage(this.canvas, 0, 0);
+     }
+     /** Copies every queued tile to its terminal canvas. */
+     flush() {
+         this.flushScheduled = false;
+-        for (const t of this.batch)
+-            t.target.drawImage(this.canvas, t.x, t.y, t.w, t.h, 0, 0, t.w, t.h);
++        for (const t of this.batch) {
++            // A lost context on either side copies nothing: the terminal's canvas does not hold this frame.
++            if (this.lost || t.grid.output.isContextLost?.()) {
++                t.grid._frame(false);
++                continue;
++            }
++            t.grid.output.drawImage(this.canvas, t.x, t.y, t.w, t.h, 0, 0, t.w, t.h);
++            t.grid._frame(true);
++        }
+         this.batch.length = 0;
+         this.shelfX = 0;
          this.shelfY = 0;
          this.shelfH = 0;
      }
@@ -363,8 +629,10 @@ index b754b37..5c2a720 100644
 -        }
 -        this.probe.style.width = this.probe.style.width === "1px" ? "2px" : "1px";
 +        queueMicrotask(() => {
-+            if (this.flushScheduled)
-+                this.flush();
++            if (!this.flushScheduled)
++                return;
++            this.flush();
++            this.settle();
 +        });
      }
      atlas(metrics, dpr) {
@@ -377,7 +645,36 @@ index b754b37..5c2a720 100644
              this.atlases.set(key, atlas);
          }
          return atlas;
-@@ -386,6 +476,10 @@ function link(gl, vs, fs) {
+     }
++    /**
++     * A grid stops drawing with `atlas` (it was destroyed, or its font, size or pixel ratio changed). Once the last one
++     * has, the atlas is freed after the next flush or at the idle trim (freeAtlases), while any grid is left on this
++     * context; a grid that takes it up again before then draws with it as it is.
++     */
++    releaseAtlas(atlas) {
++        if (--atlas.users > 0)
++            return;
++        this.trimTimer ?? (this.trimTimer = setTimeout(() => this.trim(), TILE_TRIM_MS));
++    }
++    /**
++     * Frees the texture and canvas of every atlas no grid draws with; a grid that needs that font again makes it anew.
++     * With no grid left on this context nothing is freed, and no GL call is made from the idle trim: the next grid of
++     * that font starts with its glyphs, and the first flush after it frees the rest.
++     */
++    freeAtlases() {
++        if (this.grids.size === 0)
++            return;
++        for (const [key, atlas] of this.atlases) {
++            if (atlas.users > 0)
++                continue;
++            this.atlases.delete(key);
++            atlas.dispose();
++        }
++    }
+ }
+ function link(gl, vs, fs) {
+     const compile = (type, src) => {
+@@ -386,6 +660,10 @@ function link(gl, vs, fs) {
   * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
   */
  export class GpuGrid {
@@ -388,16 +685,39 @@ index b754b37..5c2a720 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,6 +505,8 @@ export class GpuGrid {
+@@ -411,11 +689,31 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
 +        /** Selected cells as { row, from, to } runs of this grid, drawn in the palette's selection colours. */
 +        this.selection = [];
++        /**
++         * The canvas holds this grid's cells, cursor and selection as they are: nothing changed since its last frame was
++         * presented, so drawing again would put the same pixels there. A change of any of them, or a canvas sized anew,
++         * clears it.
++         */
++        this.drawn = false;
++        /**
++         * Whether the canvas holds a frame: set by a copy into it, cleared when it is sized anew, released or its context
++         * (or the shared WebGL one) is lost. `onFramed` hears each change, `onLost` a loss, `onRestored` the canvas's
++         * context coming back.
++         */
++        this.framed = false;
++        this.onFramed = null;
++        this.onLost = null;
++        this.onRestored = null;
          this.ctx = ctx;
          this.canvas = canvas;
          this.output = output;
-@@ -442,6 +538,8 @@ export class GpuGrid {
+         canvas.className = "term-gpu-canvas";
+         canvas.setAttribute("aria-hidden", "true");
++        canvas.addEventListener("contextlost", () => this._lost());
++        canvas.addEventListener("contextrestored", () => this.onRestored?.());
++        ctx.grids.add(this);
+         const gl = ctx.gl;
+         this.vao = gl.createVertexArray();
+         gl.bindVertexArray(this.vao);
+@@ -442,6 +740,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -406,7 +726,19 @@ index b754b37..5c2a720 100644
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -461,8 +559,10 @@ export class GpuGrid {
+@@ -452,6 +752,11 @@ export class GpuGrid {
+                     metrics.rowHeight !== this.metrics?.rowHeight));
+         this.palette = palette;
+         this.metrics = metrics;
++        if (atlas !== this.atlas) {
++            atlas.users++;
++            if (this.atlas)
++                this.ctx.releaseAtlas(this.atlas);
++        }
+         this.atlas = atlas;
+         this.atlasGeneration = atlas.generation;
+         if (sizeChanged) {
+@@ -461,13 +766,18 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -419,7 +751,24 @@ index b754b37..5c2a720 100644
              const gl = this.ctx.gl;
              gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
              gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
-@@ -488,6 +588,11 @@ export class GpuGrid {
+         }
+-        return sizeChanged || paletteChanged || atlasChanged;
++        const changed = sizeChanged || paletteChanged || atlasChanged;
++        if (changed)
++            this.drawn = false;
++        return changed;
+     }
+     rgb(index, rgb, fallback) {
+         if (rgb !== undefined)
+@@ -480,6 +790,7 @@ export class GpuGrid {
+     }
+     /** Rewrites one row's instances from the core. */
+     updateRow(core, row) {
++        this.drawn = false;
+         const p = this.palette;
+         const atlas = this.atlas;
+         const data = this.data;
+@@ -488,6 +799,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -431,7 +780,7 @@ index b754b37..5c2a720 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +620,8 @@ export class GpuGrid {
+@@ -515,7 +831,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -441,12 +790,27 @@ index b754b37..5c2a720 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -545,6 +651,26 @@ export class GpuGrid {
+@@ -543,28 +860,82 @@ export class GpuGrid {
+             Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
+     }
      setCursor(cursor) {
++        const was = this.cursor;
++        if (was === null ||
++            cursor === null ||
++            was.row !== cursor.row ||
++            was.col !== cursor.col ||
++            was.shape !== cursor.shape ||
++            was.visible !== cursor.visible ||
++            was.focused !== cursor.focused)
++            this.drawn = false;
          this.cursor = cursor;
      }
 +    /** The selected cells, drawn as Ghostty draws a selection: a block in the selection background, its text in the selection foreground. */
 +    setSelection(runs) {
++        const was = this.selection;
++        if (runs.length !== was.length ||
++            runs.some((run, i) => run.row !== was[i].row || run.from !== was[i].from || run.to !== was[i].to))
++            this.drawn = false;
 +        this.selection = runs;
 +    }
 +    /** The instances with the selection drawn over them: a copy, so the core's cells stay as they are. */
@@ -465,21 +829,57 @@ index b754b37..5c2a720 100644
 +        }
 +        return data;
 +    }
++    /**
++     * Draws grids shown again in the same frame (the panes of a tab shown again): the shared target is grown once for
++     * all of them, and their frames are copied in the one flush their context runs after this task, rather than one
++     * flush for each (drawNow).
++     */
++    static drawTogether(grids) {
++        for (const ctx of new Set(grids.map((grid) => grid.ctx))) {
++            const mine = grids.filter((grid) => grid.ctx === ctx);
++            ctx.reserve(mine.filter((grid) => grid._willDraw()).map((grid) => grid._tileSize()));
++            for (const grid of mine)
++                grid.draw();
++        }
++    }
++    _willDraw() {
++        return !(this.ctx.contextLost || !this.metrics || !this.atlas || this.drawn);
++    }
++    /** The frame's size in device pixels: the tile it takes in the shared target and its canvas's size. */
++    _tileSize() {
++        const m = this.metrics;
++        return { w: Math.round(this.cols * m.charWidth * this.dpr), h: Math.round(this.rows * m.rowHeight * this.dpr) };
++    }
      draw() {
          const ctx = this.ctx;
-         if (ctx.contextLost || !this.metrics || !this.atlas)
-@@ -563,8 +689,9 @@ export class GpuGrid {
+-        if (ctx.contextLost || !this.metrics || !this.atlas)
++        if (!this._willDraw())
+             return;
+         const gl = ctx.gl;
+         const m = this.metrics;
+-        const width = Math.round(this.cols * m.charWidth * this.dpr);
+-        const height = Math.round(this.rows * m.rowHeight * this.dpr);
++        const { w: width, h: height } = this._tileSize();
+         const tile = ctx.tile(width, height);
+         if (!tile)
+             return;
+         // GL's origin is bottom-left; tiles are addressed from the top for drawImage.
+-        gl.viewport(tile.x, TILE_SIZE - tile.y - height, width, height);
++        gl.viewport(tile.x, ctx.canvas.height - tile.y - height, width, height);
+         gl.useProgram(ctx.program);
+         this.atlas.bind(0);
          gl.uniform1i(ctx.uniforms.atlas, 0);
          gl.uniform2f(ctx.uniforms.cellSize, m.charWidth * this.dpr, m.rowHeight * this.dpr);
          gl.uniform2f(ctx.uniforms.viewSize, width, height);
 -        gl.uniform2f(ctx.uniforms.slotSize, this.atlas.slotW, this.atlas.slotH);
+-        gl.uniform1f(ctx.uniforms.atlasSize, ATLAS_SIZE);
 +        gl.uniform2f(ctx.uniforms.slotSize, this.atlas.slotStride, this.atlas.slotH);
-         gl.uniform1f(ctx.uniforms.atlasSize, ATLAS_SIZE);
++        gl.uniform2f(ctx.uniforms.atlasSize, ATLAS_SIZE, this.atlas.height);
 +        gl.uniform1f(ctx.uniforms.glyphPad, this.atlas.pad);
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,28 +700,43 @@ export class GpuGrid {
+@@ -573,39 +944,89 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -516,7 +916,7 @@ index b754b37..5c2a720 100644
 +        // Backgrounds, then glyphs over them, then the cursor's lines: a glyph that overhangs its cell is drawn over its
 +        // neighbours' backgrounds rather than under them. The scissor keeps an overhang at the grid's edge in this tile.
 +        gl.enable(gl.SCISSOR_TEST);
-+        gl.scissor(tile.x, TILE_SIZE - tile.y - height, width, height);
++        gl.scissor(tile.x, ctx.canvas.height - tile.y - height, width, height);
 +        const instances = this.cols * this.rows;
 +        gl.uniform1i(ctx.uniforms.stage, 0);
 +        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, instances);
@@ -534,6 +934,53 @@ index b754b37..5c2a720 100644
          gl.bindVertexArray(null);
          if (this.canvas.width !== width || this.canvas.height !== height) {
              this.canvas.width = width;
+             this.canvas.height = height;
++            // Sized anew, the canvas is empty until this frame is copied into it.
++            this._frame(false);
+         }
+-        ctx.present(this.output, tile.x, tile.y, width, height);
++        ctx.present(this, tile.x, tile.y, width, height);
++        this.drawn = true;
++    }
++    /**
++     * Frees the canvas's bitmap (a 2D canvas of no size holds none) while nothing shows it. The cells stay, so draw()
++     * or drawNow() puts the same frame back at its size.
++     */
++    release() {
++        this.canvas.width = 0;
++        this.canvas.height = 0;
++        // Empty, the canvas holds none of the frame: the next draw() must draw it.
++        this.drawn = false;
++        this._frame(false);
++    }
++    _frame(framed) {
++        if (framed === this.framed)
++            return;
++        this.framed = framed;
++        this.onFramed?.(framed);
++    }
++    _lost() {
++        this.drawn = false;
++        this._frame(false);
++        this.onLost?.();
++    }
++    /** Draws and copies the frame to the canvas at once, for a frame that must be on it before this paint. */
++    drawNow() {
++        this.draw();
++        this.ctx.flush();
+     }
+     destroy() {
+         const gl = this.ctx.gl;
+         gl.deleteBuffer(this.instances);
+         gl.deleteVertexArray(this.vao);
++        this.ctx.grids.delete(this);
++        if (this.atlas)
++            this.ctx.releaseAtlas(this.atlas);
++        this.atlas = null;
++        this.release();
+         this.canvas.remove();
+     }
+ }
 diff --git a/dist/graphics-layer.js b/dist/graphics-layer.js
 index 118caa6..c425e0a 100644
 --- a/dist/graphics-layer.js
@@ -1356,10 +1803,19 @@ index 78a86ff..66497a5 100644
   * xterm modifyOtherKeys level 2: keys whose legacy encoding loses their
   * modifiers become `CSI 27 ; modifier ; code ~`. Like xterm, and unlike
 diff --git a/dist/renderer.d.ts b/dist/renderer.d.ts
-index dbff026..5133b4d 100644
+index dbff026..5062b76 100644
 --- a/dist/renderer.d.ts
 +++ b/dist/renderer.d.ts
-@@ -15,6 +15,12 @@ export interface RenderViewport {
+@@ -1,6 +1,8 @@
+ import type { TerminalCore, TerminalPosition } from "@wterm/core";
+ import { type GraphicsLayerOptions } from "./graphics-layer.js";
+ import { type SelectionUnit } from "./selection-range.js";
++/** How long a terminal stays out of layout before its canvases' bitmaps are freed (releaseBitmaps). */
++export declare const BITMAP_RELEASE_MS = 5000;
+ export interface RenderViewport {
+     scrollTop: number;
+     clientHeight: number;
+@@ -15,6 +17,12 @@ export interface RenderViewport {
      /** Following live output at the bottom; lets the GPU path paint the grid. */
      live?: boolean;
  }
@@ -1372,7 +1828,46 @@ index dbff026..5133b4d 100644
  export declare class Renderer {
      private container;
      private rows;
-@@ -114,6 +120,8 @@ export declare class Renderer {
+@@ -83,6 +91,38 @@ export declare class Renderer {
+     private syncCellCanvas;
+     /** Frees the canvas bitmap and pixel buffer until a row needs them again. */
+     private releaseCellImage;
++    /** Asks the host for a render: after a lost context has handed its frame to the DOM. */
++    requestRender: (() => void) | null;
++    private gpuPlaced;
++    private _syncGpuFramed;
++    private bitmapsReleased;
++    private bitmapReleaseTimer;
++    private gpuReleaseTimer;
++    /**
++     * Frees the canvases' bitmaps once the terminal has stayed out of layout (a hidden tab, a pane a zoom hides) for
++     * BITMAP_RELEASE_MS: each held a bitmap of the grid's size in the GPU process for a pane nobody sees. Laid out again
++     * before then, it keeps them, so a quick round trip between tabs reallocates nothing and draws only what changed; a
++     * document that goes hidden frees them at once (releasePendingBitmaps). What a freed canvas showed is kept (the GPU
++     * grid's cells, the color canvas's pixels), and the frame that lays the terminal out again draws both back as they
++     * were before it paints (a resize observer runs between layout and paint), so a pane shown again never paints an
++     * empty frame. A terminal that is laid out keeps them, whatever else holds its paint.
++     */
++    releaseBitmaps(): void;
++    /** Frees the bitmaps now if their release is pending: the document went hidden, so no tab is shown again soon. */
++    releasePendingBitmaps(): void;
++    /**
++     * Frees the hidden GPU canvas once no GPU frame has shown it for BITMAP_RELEASE_MS: a terminal that flips between
++     * DOM and GPU frames (scrolled into the history and back, an image) keeps its canvas, while one left on DOM frames
++     * gives it back.
++     */
++    private _releaseGpuLater;
++    private _cancelGpuRelease;
++    private _cancelBitmapRelease;
++    private _releaseBitmapsNow;
++    private _onBitmapLayout;
++    private _resumeBitmaps;
++    private _drawGpu;
++    private _rebuildStaleGpu;
+     /** Allocates the canvas bitmap on the first row that has canvas cells. */
+     private ensureCellImage;
+     /** Expands one row's cell colors into its canvas band and uploads it. */
+@@ -114,6 +154,8 @@ export declare class Renderer {
      /** Turns the color canvas off so block cells keep their own colored spans. */
      setCanvasSuspended(suspended: boolean): void;
      requestSetup(): void;
@@ -1381,7 +1876,7 @@ index dbff026..5133b4d 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors(): void;
      /** Replaces decorations only, preserving native text selection. */
-@@ -122,8 +130,13 @@ export declare class Renderer {
+@@ -122,8 +164,13 @@ export declare class Renderer {
      get textStale(): boolean;
      /** The next render rebuilds DOM text even when the GPU path could paint. */
      requestText(): void;
@@ -1396,7 +1891,7 @@ index dbff026..5133b4d 100644
      /** The GPU path can show this frame: live output with nothing that needs DOM. */
      private _gpuEligible;
      private _gpuFrame;
-@@ -135,6 +148,7 @@ export declare class Renderer {
+@@ -135,6 +182,7 @@ export declare class Renderer {
      private _blinkedCursor;
      private _syncBlink;
      private _placeGpuCanvas;
@@ -1405,7 +1900,7 @@ index dbff026..5133b4d 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..2a26874 100644
+index 05c9353..3238167 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -1416,7 +1911,53 @@ index 05c9353..2a26874 100644
  import { getSelectionText, offsetAtCell, textPoint, } from "./selection.js";
  import { selectionRange } from "./selection-range.js";
  import { rectangleSelection } from "./rectangle-selection.js";
-@@ -158,8 +160,42 @@ function cellSpanPart(className, style, text) {
+@@ -16,6 +18,45 @@ const FLAG_REVERSE = 0x20;
+ const FLAG_INVISIBLE = 0x40;
+ const FLAG_STRIKETHROUGH = 0x80;
+ const DEFAULT_SCROLLBACK_OVERSCAN_ROWS = 10;
++/**
++ * How long a terminal stays out of layout before its canvases' bitmaps are freed (releaseBitmaps). Longer than a glance
++ * at another tab and back, so switching between two tabs reallocates nothing; a tab left in the background frees them
++ * a few seconds later. A wrong guess costs one reallocation and redraw when the terminal is shown again.
++ */
++export const BITMAP_RELEASE_MS = 5000;
++/**
++ * One resize observer for every terminal whose bitmaps wait to be freed or are freed: the terminals a tab shows again
++ * are laid out in the same frame, so they reach one callback, which draws them all and lets their shared context copy
++ * the frames in one flush after it (GpuGrid.drawTogether), rather than each terminal flushing on its own (drawNow).
++ */
++let bitmapObserver = null;
++const bitmapRenderers = new Map();
++function observeBitmaps(renderer) {
++    bitmapObserver ?? (bitmapObserver = new ResizeObserver((entries) => {
++        const shown = [];
++        for (const entry of entries) {
++            const each = bitmapRenderers.get(entry.target);
++            if (each?._onBitmapLayout())
++                shown.push(each);
++        }
++        if (shown.length === 0)
++            return;
++        GpuGrid.drawTogether(shown.map((each) => each.gpu));
++        for (const each of shown)
++            each._applyGpuCursor();
++    }));
++    bitmapRenderers.set(renderer.container, renderer);
++    bitmapObserver.observe(renderer.container);
++}
++function unobserveBitmaps(renderer) {
++    if (!bitmapRenderers.delete(renderer.container))
++        return;
++    bitmapObserver.unobserve(renderer.container);
++    if (bitmapRenderers.size > 0)
++        return;
++    bitmapObserver.disconnect();
++    bitmapObserver = null;
++}
+ function rgbToCSS(packed) {
+     const r = (packed >> 16) & 0xff;
+     const g = (packed >> 8) & 0xff;
+@@ -158,8 +199,42 @@ function cellSpanPart(className, style, text) {
          html: `${opening}${content}</span>`,
          opening: flat ? opening : undefined,
          text: flat ? text : undefined,
@@ -1459,7 +2000,7 @@ index 05c9353..2a26874 100644
  function safeLinkHref(uri) {
      if (!uri)
          return undefined;
-@@ -395,7 +431,12 @@ export class Renderer {
+@@ -395,7 +470,12 @@ export class Renderer {
          this.searchActive = false;
          this.gpuPalette = null;
          this.gpuCursor = null;
@@ -1472,7 +2013,137 @@ index 05c9353..2a26874 100644
          this.hostObserver = null;
          this.blinkTimer = null;
          this.cellContext = null;
-@@ -571,6 +612,8 @@ export class Renderer {
+@@ -409,6 +489,16 @@ export class Renderer {
+         this.cellSuspended = false;
+         this.cellRowHeight = 0;
+         this.cellCharWidth = 0;
++        /** Asks the host for a render: after a lost context has handed its frame to the DOM. */
++        this.requestRender = null;
++        /** The GPU canvas sits over the live rows: placed from rows laid out, since it was last released. */
++        this.gpuPlaced = false;
++        /** The canvases' bitmaps are freed while the terminal is not laid out (releaseBitmaps). */
++        this.bitmapsReleased = false;
++        /** Pending while the terminal is out of layout and its bitmaps are not freed yet. */
++        this.bitmapReleaseTimer = null;
++        /** Pending while DOM frames show the terminal and its GPU canvas is hidden but not freed yet. */
++        this.gpuReleaseTimer = null;
+         this.container = container;
+         this.gpuWanted = options.renderer === "webgl";
+         this.colorHost = options.colorHost ?? container;
+@@ -482,6 +572,10 @@ export class Renderer {
+             charWidth > 0 &&
+             !this.hasImageFlow &&
+             !this.cellSuspended &&
++            // The GPU frame draws the live rows' colors while it is shown: the text rows under it keep them as span styles,
++            // and no grid-sized ImageData and canvas bitmap is held for a layer it covers. The first DOM frame hides the GPU
++            // before this runs, so the canvas comes back and every live row is rebuilt onto it in that frame.
++            !this.gpuShown &&
+             (this.cellContext ?? (this.cellContext = this.cellCanvas.getContext("2d"))) !== null;
+         if (!enabled) {
+             const changed = this.cellEnabled;
+@@ -515,6 +609,101 @@ export class Renderer {
+         this.cellCanvas.height = 0;
+         this.cellCanvas.hidden = true;
+     }
++    /**
++     * Frees the canvases' bitmaps once the terminal has stayed out of layout (a hidden tab, a pane a zoom hides) for
++     * BITMAP_RELEASE_MS: each held a bitmap of the grid's size in the GPU process for a pane nobody sees. Laid out again
++     * before then, it keeps them, so a quick round trip between tabs reallocates nothing and draws only what changed; a
++     * document that goes hidden frees them at once (releasePendingBitmaps). What a freed canvas showed is kept (the GPU
++     * grid's cells, the color canvas's pixels), and the frame that lays the terminal out again draws both back as they
++     * were before it paints (a resize observer runs between layout and paint), so a pane shown again never paints an
++     * empty frame. A terminal that is laid out keeps them, whatever else holds its paint.
++     */
++    releaseBitmaps() {
++        if (this.bitmapsReleased || this.bitmapReleaseTimer !== null || this.container.getClientRects().length > 0)
++            return;
++        this.bitmapReleaseTimer = setTimeout(() => this._releaseBitmapsNow(), BITMAP_RELEASE_MS);
++        observeBitmaps(this);
++    }
++    /** Frees the bitmaps now if their release is pending: the document went hidden, so no tab is shown again soon. */
++    releasePendingBitmaps() {
++        if (this.bitmapReleaseTimer !== null)
++            this._releaseBitmapsNow();
++    }
++    /**
++     * Frees the hidden GPU canvas once no GPU frame has shown it for BITMAP_RELEASE_MS: a terminal that flips between
++     * DOM and GPU frames (scrolled into the history and back, an image) keeps its canvas, while one left on DOM frames
++     * gives it back.
++     */
++    _releaseGpuLater() {
++        if (!this.gpu || this.gpuReleaseTimer !== null)
++            return;
++        this.gpuReleaseTimer = setTimeout(() => {
++            this.gpuReleaseTimer = null;
++            if (!this.gpuShown)
++                this.gpu?.release();
++        }, BITMAP_RELEASE_MS);
++    }
++    _cancelGpuRelease() {
++        clearTimeout(this.gpuReleaseTimer);
++        this.gpuReleaseTimer = null;
++    }
++    _cancelBitmapRelease() {
++        clearTimeout(this.bitmapReleaseTimer);
++        this.bitmapReleaseTimer = null;
++    }
++    _releaseBitmapsNow() {
++        this._cancelBitmapRelease();
++        if (this.container.getClientRects().length > 0) {
++            unobserveBitmaps(this);
++            return;
++        }
++        this.bitmapsReleased = true;
++        this._syncBlink(false);
++        this.gpuPlaced = false;
++        this.gpu?.release();
++        this.gpuAllDirty = true;
++        if (this.cellImage) {
++            this.cellCanvas.width = 0;
++            this.cellCanvas.height = 0;
++        }
++    }
++    /**
++     * The container's size changed while its bitmaps wait to be freed or are freed (observeBitmaps): true when it was
++     * laid out again with a GPU frame to draw back, which the observer draws with the others shown in the same frame.
++     */
++    _onBitmapLayout() {
++        // Laid out again before the delay ran out: the bitmaps stay, and the frame that shows it draws what changed.
++        if (this.bitmapReleaseTimer !== null) {
++            if (this.container.getClientRects().length > 0) {
++                this._cancelBitmapRelease();
++                unobserveBitmaps(this);
++            }
++            return false;
++        }
++        if (!this.bitmapsReleased || !this._resumeBitmaps() || !this.gpu || !this.gpuShown)
++            return false;
++        // A context lost while the terminal was hidden shows the DOM text at once, as a blink or focus redraw does (#3619).
++        if (this.gpu.contextLost) {
++            this._drawGpu();
++            return false;
++        }
++        this._placeGpuCanvas();
++        // Another terminal may have cleared the shared atlas while this one was hidden: its rows are written again first.
++        return this._rebuildStaleGpu();
++    }
++    /** Gives the color canvas its pixels back once the terminal is laid out again; false while it is not. */
++    _resumeBitmaps() {
++        if (this.container.getClientRects().length === 0)
++            return false;
++        this.bitmapsReleased = false;
++        unobserveBitmaps(this);
++        if (this.cellImage) {
++            this.cellCanvas.width = this.cellImage.width;
++            this.cellCanvas.height = this.cellImage.height;
++            this.cellContext.putImageData(this.cellImage, 0, 0);
++        }
++        return true;
++    }
+     /** Allocates the canvas bitmap on the first row that has canvas cells. */
+     ensureCellImage() {
+         if (this.cellImage)
+@@ -571,6 +760,8 @@ export class Renderer {
          // Keeping their boundaries lets a redraw preserve unchanged Unicode cells.
          const parts = [];
          let linkHtml = "";
@@ -1481,7 +2152,7 @@ index 05c9353..2a26874 100644
          const content = {
              text: "",
              specialCells: [],
-@@ -612,14 +655,18 @@ export class Renderer {
+@@ -612,14 +803,18 @@ export class Renderer {
              const nextLinkKey = href ? linkKey : "";
              if (nextLinkKey !== outputLinkKey) {
                  if (outputLinkKey)
@@ -1502,7 +2173,7 @@ index 05c9353..2a26874 100644
              else
                  parts.push(content);
          };
-@@ -768,7 +815,10 @@ export class Renderer {
+@@ -768,7 +963,10 @@ export class Renderer {
                  }
                  const ch = cell.chars ?? (cp >= 32 ? String.fromCodePoint(cp) : " ");
                  recordText(ch, col, 2);
@@ -1514,7 +2185,7 @@ index 05c9353..2a26874 100644
                  const cursor = cursorCol >= col && cursorCol < col + 2;
                  const cls = cursor ? "term-wide term-cursor" : "term-wide";
                  appendStyledSpan(cls, cursor ? cursorCellStyle(style) : style, ch, cellLinkKey, cellLinkUri);
-@@ -840,7 +890,7 @@ export class Renderer {
+@@ -840,7 +1038,7 @@ export class Renderer {
          flushRun(this.cols);
          flushCanvasRun();
          if (outputLinkKey)
@@ -1523,7 +2194,7 @@ index 05c9353..2a26874 100644
          this.updateRowParts(rowEl, parts);
          this.rowText.set(rowEl, content);
          if (canvasTop)
-@@ -893,9 +943,9 @@ export class Renderer {
+@@ -893,9 +1091,9 @@ export class Renderer {
          }
          const retained = start + parts.length - newEnd;
          const replaced = Math.max(oldEnd - start, newEnd - start);
@@ -1535,7 +2206,7 @@ index 05c9353..2a26874 100644
          }
          else {
              // Replace only the changed middle, retaining the native text nodes and
-@@ -904,12 +954,12 @@ export class Renderer {
+@@ -904,12 +1102,12 @@ export class Renderer {
              range.setStart(row, start);
              range.setEnd(row, oldEnd);
              range.deleteContents();
@@ -1554,7 +2225,7 @@ index 05c9353..2a26874 100644
          }
          this.rowParts.set(row, parts);
      }
-@@ -1054,6 +1104,33 @@ export class Renderer {
+@@ -1054,6 +1252,33 @@ export class Renderer {
              this._scrollbackBottomSpacer.style.height = `${ordered.length ? (scrollbackCount - ordered[ordered.length - 1] - 1) * rowHeight : 0}px`;
          }
      }
@@ -1588,7 +2259,7 @@ index 05c9353..2a26874 100644
      /** Applies application color overrides; true when any changed. */
      syncColorOverrides(colors = {}) {
          let changed = false;
-@@ -1149,14 +1226,18 @@ export class Renderer {
+@@ -1149,15 +1374,22 @@ export class Renderer {
              this.needsSetup = false;
              resized = true;
          }
@@ -1610,11 +2281,15 @@ index 05c9353..2a26874 100644
 -        // DOM frame, including one the GPU path declined, shows the DOM text.
 -        if (!gpuEligible || !this.forceText)
 +        // A frame the GPU path declined shows the DOM text.
-+        if (!drawn)
++        if (!drawn) {
              this._hideGpu();
++            // The DOM shows this frame, and the next GPU frame draws the whole grid before the canvas is shown again.
++            this._releaseGpuLater();
++        }
          this.syncScrollback(core, viewport && {
              ...viewport,
-@@ -1218,7 +1299,9 @@ export class Renderer {
+             selectedRows: positions
+@@ -1218,7 +1450,9 @@ export class Renderer {
          // Newly mounted history moves the live rows; keep the canvas over them.
          if (this.gpuShown)
              this._placeGpuCanvas();
@@ -1625,7 +2300,7 @@ index 05c9353..2a26874 100644
          this.colorsChanged = false;
          this.selection.afterRender(this.selectionRows(), positions);
          this.painted = true;
-@@ -1330,6 +1413,11 @@ export class Renderer {
+@@ -1330,6 +1564,11 @@ export class Renderer {
      requestSetup() {
          this.needsSetup = true;
      }
@@ -1637,7 +2312,7 @@ index 05c9353..2a26874 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1349,15 +1437,34 @@ export class Renderer {
+@@ -1349,15 +1588,34 @@ export class Renderer {
      requestText() {
          this.forceText = true;
      }
@@ -1675,7 +2350,7 @@ index 05c9353..2a26874 100644
              !this.searchActive &&
              viewport?.live === true &&
              !!viewport.charWidth &&
-@@ -1372,28 +1479,33 @@ export class Renderer {
+@@ -1372,28 +1630,47 @@ export class Renderer {
          if (!this.gpu) {
              this.gpu = GpuGrid.create();
              if (!this.gpu) {
@@ -1688,6 +2363,19 @@ index 05c9353..2a26874 100644
              // Hidden until a GPU frame paints it; a declined first frame keeps DOM.
              this.gpu.canvas.hidden = true;
 +            this.gpu.setSelection(this.selectedRuns);
++            // The rows paint nothing only while the canvas holds a frame (terminal.css): a canvas sized anew, released or
++            // lost gives them back at once, and a lost context hands the frame to the DOM before the next paint.
++            this.gpu.onFramed = () => this._syncGpuFramed();
++            this.gpu.onLost = () => {
++                this._hideGpu();
++                this.requestRender?.();
++            };
++            this.gpu.onRestored = () => {
++                if (!this.gpu || !this.gpuShown)
++                    this.requestRender?.();
++                else if (this._rebuildStaleGpu())
++                    this.gpu.drawNow();
++            };
              this.container.appendChild(this.gpu.canvas);
              this._observeHost();
          }
@@ -1695,6 +2383,7 @@ index 05c9353..2a26874 100644
 -            this.gpu.destroy();
 -            this.gpu = null;
 -            this.gpuWanted = false;
++            // Hidden first (_dropGpu): the DOM shows the frame from now on, and the color canvas comes back for it.
 +            this._dropGpu();
              return false;
          }
@@ -1713,7 +2402,7 @@ index 05c9353..2a26874 100644
          }, this.gpuPalette);
          const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
          for (let r = 0; r < this.rows; r++) {
-@@ -1417,16 +1529,39 @@ export class Renderer {
+@@ -1417,16 +1694,41 @@ export class Renderer {
                  return false;
              }
          }
@@ -1749,12 +2438,25 @@ index 05c9353..2a26874 100644
          this.gpuAllDirty = false;
          this.colorsChanged = false;
          this.prevCursorRow = -1;
-         this.gpu.draw();
+-        this.gpu.draw();
++        // Not drawn while its bitmap is released and the terminal is still not laid out.
++        if (!this.bitmapsReleased || this._resumeBitmaps())
++            this.gpu.draw();
 +        this.onGpuDraw?.();
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1460,10 +1595,14 @@ export class Renderer {
+@@ -1440,6 +1742,9 @@ export class Renderer {
+             this.gpu.canvas.hidden = false;
+             this.container.classList.add("term-gpu-active");
+             this.gpuShown = true;
++            this._cancelGpuRelease();
++            // A canvas kept through DOM frames still holds a frame: the rows under it stop painting again (_hideGpu).
++            this._syncGpuFramed();
+         }
+         this.painted = true;
+         return true;
+@@ -1460,10 +1765,14 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -1771,7 +2473,7 @@ index 05c9353..2a26874 100644
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1475,7 +1614,7 @@ export class Renderer {
+@@ -1475,7 +1784,7 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this._applyGpuCursor();
@@ -1780,7 +2482,7 @@ index 05c9353..2a26874 100644
          });
          this.hostObserver.observe(host, {
              attributes: true,
-@@ -1500,7 +1639,7 @@ export class Renderer {
+@@ -1500,23 +1809,110 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -1789,16 +2491,33 @@ index 05c9353..2a26874 100644
          }, 500));
      }
      _placeGpuCanvas() {
-@@ -1511,8 +1650,68 @@ export class Renderer {
+         const first = this.rowEls[0];
+-        if (!first || !this.gpu)
++        // A row that is not laid out (a hidden tab or pane, rendered all the same) reads offsets of zero: placed there, the
++        // canvas sat the whole history above the live rows once the terminal was shown again. It keeps where it was.
++        if (!first || !this.gpu || first.offsetParent === null)
+             return;
+         const transform = `translate(${first.offsetLeft}px, ${first.offsetTop}px)`;
          if (this.gpu.canvas.style.transform !== transform)
              this.gpu.canvas.style.transform = transform;
-     }
++        if (!this.gpuPlaced) {
++            this.gpuPlaced = true;
++            this._syncGpuFramed();
++        }
++    }
++    /** The rows stop painting (terminal.css) only while the GPU canvas holds a frame and sits over them. */
++    _syncGpuFramed() {
++        this.container.classList.toggle("term-gpu-framed", this.gpuShown && this.gpuPlaced && (this.gpu?.framed ?? false));
++    }
 +    /**
 +     * Draws the live GPU frame from cached row instances, rebuilding every row first when another terminal cleared
 +     * the shared glyph atlas (atlasStale, #3600). Falls back to DOM if rebuilding still overflows the fresh atlas.
++     * Nothing is drawn while its bitmap is released and the terminal is still not laid out.
 +     */
 +    _drawGpu() {
 +        if (!this.gpu || !this.gpuShown)
++            return;
++        if (this.bitmapsReleased && !this._resumeBitmaps())
 +            return;
 +        // A context lost while the terminal sat idle: its next blink or focus change shows the DOM text at once, rather
 +        // than a dead frame with a frozen cursor until output arrives (#3619).
@@ -1812,31 +2531,40 @@ index 05c9353..2a26874 100644
 +            }
 +            return;
 +        }
-+        if (this.gpu.atlasStale) {
-+            const core = this.gpuCore;
-+            if (!core) {
-+                this._hideGpu();
-+                this.gpuAllDirty = true;
-+                return;
-+            }
-+            this.gpu.acknowledgeAtlas();
-+            for (let r = 0; r < this.rows; r++)
-+                this.gpu.updateRow(core, r);
-+            if (this.gpu.atlasStale) {
-+                const viewport = this.gpuViewport;
-+                this.gpu.acknowledgeAtlas();
-+                this.gpuAllDirty = true;
-+                this._hideGpu();
-+                for (let r = 0; r < this.rows; r++)
-+                    this.staleRows.add(r);
-+                if (viewport) {
-+                    this._skipGpuOnce = true;
-+                    this.render(core, viewport);
-+                }
-+                return;
-+            }
++        if (this._rebuildStaleGpu())
++            this.gpu.draw();
++    }
++    /**
++     * Before a grid is drawn from its cached rows: when another terminal cleared the shared glyph atlas since they were
++     * written (atlasStale, #3600), every row is written again against it. False when the frame went to the DOM instead
++     * (no core to write them from, or they still overflow the fresh atlas).
++     */
++    _rebuildStaleGpu() {
++        if (!this.gpu.atlasStale)
++            return true;
++        const core = this.gpuCore;
++        if (!core) {
++            this._hideGpu();
++            this.gpuAllDirty = true;
++            return false;
 +        }
-+        this.gpu.draw();
++        this.gpu.acknowledgeAtlas();
++        for (let r = 0; r < this.rows; r++)
++            this.gpu.updateRow(core, r);
++        if (this.gpu.atlasStale) {
++            const viewport = this.gpuViewport;
++            this.gpu.acknowledgeAtlas();
++            this.gpuAllDirty = true;
++            this._hideGpu();
++            for (let r = 0; r < this.rows; r++)
++                this.staleRows.add(r);
++            if (viewport) {
++                this._skipGpuOnce = true;
++                this.render(core, viewport);
++            }
++            return false;
++        }
++        return true;
 +    }
 +    /**
 +     * The shared context was lost: this grid's GL objects are gone, so it is hidden (while there is still a grid to hide,
@@ -1847,10 +2575,13 @@ index 05c9353..2a26874 100644
 +        this._hideGpu();
 +        this.gpu.destroy();
 +        this.gpu = null;
++        // Its canvas went with it: a grid made again on a restored context places a canvas of its own over the rows
++        // before they stop painting (_syncGpuFramed).
++        this.gpuPlaced = false;
 +        this.gpuAllDirty = true;
 +        for (let r = 0; r < this.rows; r++)
 +            this.staleRows.add(r);
-+    }
+     }
      _hideGpu() {
          this._syncBlink(false);
 +        this.gpuCore = null;
@@ -1858,7 +2589,13 @@ index 05c9353..2a26874 100644
          if (!this.gpuShown || !this.gpu)
              return;
          this.gpu.canvas.hidden = true;
-@@ -1534,6 +1733,9 @@ export class Renderer {
+         this.container.classList.remove("term-gpu-active");
++        // The DOM shows this frame: its rows paint again at once, whatever frees the canvas after.
++        this.container.classList.remove("term-gpu-framed");
+         this.gpuShown = false;
+     }
+     /** Resolves the theme's CSS colors to RGB for the GPU path. */
+@@ -1534,6 +1930,9 @@ export class Renderer {
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
@@ -1868,6 +2605,16 @@ index 05c9353..2a26874 100644
              ansi: Array.from({ length: 16 }, (_, i) => read(`--term-color-${i}`, "#000")),
          };
          probe.remove();
+@@ -1542,6 +1941,9 @@ export class Renderer {
+     destroy() {
+         this.hostObserver?.disconnect();
+         this.hostObserver = null;
++        this._cancelBitmapRelease();
++        this._cancelGpuRelease();
++        unobserveBitmaps(this);
+         this._syncBlink(false);
+         this.gpu?.destroy();
+         this.gpu = null;
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
 index f4a9d5d..6e79745 100644
 --- a/dist/wterm.d.ts
@@ -1960,7 +2707,7 @@ index f4a9d5d..6e79745 100644
      private _keyboardSpacer;
      private _keyboardInset;
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e..db802c6 100644
+index 581372e..01518a6 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -14,6 +14,8 @@ import { registerWebMCPTerminal, } from "./webmcp.js";
@@ -2105,7 +2852,18 @@ index 581372e..db802c6 100644
                      this._pendingResizeScrollTop = null;
                      this._setScrollTop((match.start.row + 0.5) * this._rowHeight -
                          this.element.clientHeight / 2);
-@@ -326,6 +366,16 @@ export class WTerm {
+@@ -263,6 +303,10 @@ export class WTerm {
+                 this._rectangleDrag.cancel();
+                 this._cancelScheduledRender();
+                 this._outputAnnouncements.invalidate();
++                // A document gone hidden shows no tab again soon: a terminal waiting out its release delay frees its
++                // canvases' bitmaps now (releaseBitmaps).
++                if (this.element.ownerDocument.visibilityState === "hidden")
++                    this.renderer?.releasePendingBitmaps();
+             }
+         };
+         this.element.ownerDocument.addEventListener("visibilitychange", this._onVisibilityChange);
+@@ -326,6 +370,16 @@ export class WTerm {
          this._onScroll = () => {
              if (this._pendingResizeScrollTop !== null)
                  return;
@@ -2122,7 +2880,7 @@ index 581372e..db802c6 100644
              const atBottom = this._isScrolledToBottom();
              if (this._shouldScrollToBottom && atBottom) {
                  this._programmaticScrollTop = null;
-@@ -339,6 +389,8 @@ export class WTerm {
+@@ -339,6 +393,8 @@ export class WTerm {
              }
              this._programmaticScrollTop = null;
              this._shouldScrollToBottom = false;
@@ -2131,7 +2889,7 @@ index 581372e..db802c6 100644
              this._scheduleRender();
          };
          this.element.addEventListener("scroll", this._onScroll, { passive: true });
-@@ -377,7 +429,7 @@ export class WTerm {
+@@ -377,7 +433,7 @@ export class WTerm {
              this.bridge.setUpdateListener?.(this._onCoreUpdate);
              const initialCols = this.cols;
              const initialRows = this.rows;
@@ -2140,7 +2898,7 @@ index 581372e..db802c6 100644
              if (this.autoResize) {
                  const size = this._measureGridSize();
                  if (size) {
-@@ -408,8 +460,13 @@ export class WTerm {
+@@ -408,8 +464,14 @@ export class WTerm {
                  maxImageHeight: this.maxImageHeight,
                  renderer: this._rendererOption,
              });
@@ -2148,6 +2906,7 @@ index 581372e..db802c6 100644
 +                for (const listener of this._gpuDrawListeners)
 +                    listener();
 +            };
++            this.renderer.requestRender = () => this._scheduleRender();
 +            this.renderer.setWideGlyphScale(this._wideGlyphScale ?? null);
              this.renderer.setup(this.cols, this.rows);
 -            this.input = new InputHandler(this.element, (data, preserveScroll = false) => this._deliverInput(data, preserveScroll), () => this.bridge, () => this._charWidth > 0 && this._rowHeight > 0
@@ -2155,7 +2914,7 @@ index 581372e..db802c6 100644
                  ? { charWidth: this._charWidth, rowHeight: this._rowHeight }
                  : null, () => {
                  this._rectangleDrag.cancel();
-@@ -439,11 +496,11 @@ export class WTerm {
+@@ -439,11 +501,11 @@ export class WTerm {
                      this._historySelection.clear();
                  },
              });
@@ -2168,7 +2927,7 @@ index 581372e..db802c6 100644
              this._initialRender();
              this._registerWebMCP();
              if (this.cols !== initialCols || this.rows !== initialRows)
-@@ -455,12 +512,44 @@ export class WTerm {
+@@ -455,12 +517,44 @@ export class WTerm {
          }
          return this;
      }
@@ -2213,7 +2972,7 @@ index 581372e..db802c6 100644
          this._setScrollTop(this.element.scrollHeight);
      }
      _setScrollTop(value, frame) {
-@@ -498,6 +587,39 @@ export class WTerm {
+@@ -498,6 +592,39 @@ export class WTerm {
              throw new Error("This terminal core cannot change its scrollback");
          this.bridge.setScrollbackLines(this._scrollbackLines);
      }
@@ -2253,7 +3012,7 @@ index 581372e..db802c6 100644
      /**
       * Apply host colors without writing terminal input or restarting the session.
       * Pass `null` to drop them and answer color queries from the page's CSS again.
-@@ -554,7 +676,7 @@ export class WTerm {
+@@ -554,7 +681,7 @@ export class WTerm {
          this.renderer?.beforeMutation(this.bridge);
          if (this.debug)
              this.debug.traceWrite(data);
@@ -2262,7 +3021,7 @@ index 581372e..db802c6 100644
          // Answer theme color queries with the colors the page shows right now.
          // The scanner carries sequence state across writes. A reply that reports
          // the new scheme on its own is enough, so only then does the update skip
-@@ -597,7 +719,7 @@ export class WTerm {
+@@ -597,7 +724,7 @@ export class WTerm {
              listener();
          for (const query of windowSizeQueries) {
              try {
@@ -2271,7 +3030,7 @@ index 581372e..db802c6 100644
              }
              catch (error) {
                  recordDeliveryError(error);
-@@ -714,6 +836,8 @@ export class WTerm {
+@@ -714,6 +841,8 @@ export class WTerm {
      fit() {
          if (!this.bridge || this._destroyed)
              return;
@@ -2280,7 +3039,7 @@ index 581372e..db802c6 100644
          const size = this._measureGridSize();
          if (size && (size.cols !== this.cols || size.rows !== this.rows))
              this.resize(size.cols, size.rows);
-@@ -741,7 +865,10 @@ export class WTerm {
+@@ -741,7 +870,10 @@ export class WTerm {
              scrollbarHeight;
          if (width <= 0 || height <= 0)
              return null;
@@ -2292,7 +3051,7 @@ index 581372e..db802c6 100644
          const rows = Math.max(1, Math.floor(height / measured.rowHeight));
          return { cols, rows };
      }
-@@ -753,9 +880,30 @@ export class WTerm {
+@@ -753,9 +885,30 @@ export class WTerm {
          this._rectangleDrag.cancel();
          this._historySelection.invalidate();
          this.renderer?.beforeMutation(this.bridge);
@@ -2325,7 +3084,7 @@ index 581372e..db802c6 100644
          this._outputAnnouncements.invalidate();
          this.cols = this.bridge.getCols();
          this.rows = this.bridge.getRows();
-@@ -772,6 +920,19 @@ export class WTerm {
+@@ -772,6 +925,19 @@ export class WTerm {
          if (this.onResize)
              this.onResize(this.cols, this.rows);
      }
@@ -2345,7 +3104,7 @@ index 581372e..db802c6 100644
      /** Search retained history and the active screen, using plain text. */
      search(query, options = {}) {
          if (this._destroyed)
-@@ -819,6 +980,7 @@ export class WTerm {
+@@ -819,6 +985,7 @@ export class WTerm {
              return false;
          const before = this.element.scrollTop;
          this._shouldScrollToBottom = false;
@@ -2353,7 +3112,7 @@ index 581372e..db802c6 100644
          this._searchReveal = false;
          this._pendingResizeScrollTop = target * this._rowHeight;
          this._doRender();
-@@ -890,6 +1052,11 @@ export class WTerm {
+@@ -890,6 +1057,11 @@ export class WTerm {
              },
          };
      }
@@ -2365,7 +3124,22 @@ index 581372e..db802c6 100644
      _deliverInput(data, preserveScroll = false) {
          if (!preserveScroll) {
              this._outputAnnouncements.input();
-@@ -914,6 +1081,22 @@ export class WTerm {
+@@ -904,7 +1076,13 @@ export class WTerm {
+     }
+     /** Pause pane painting without buffering output or stopping terminal effects. */
+     setRenderingPaused(paused) {
+-        if (this._destroyed || paused === this._renderingPaused)
++        if (this._destroyed)
++            return;
++        // A terminal paused out of view (a hidden tab, a pane a zoom hides) frees its canvases' bitmaps until it is laid
++        // out again; one paused on screen (a replay or a synchronized update held) keeps them (releaseBitmaps).
++        if (paused)
++            this.renderer?.releaseBitmaps();
++        if (paused === this._renderingPaused)
+             return;
+         this._renderingPaused = paused;
+         this._onVisibilityChange();
+@@ -914,6 +1092,22 @@ export class WTerm {
              !this._renderingPaused &&
              this.element.ownerDocument.visibilityState !== "hidden");
      }
@@ -2388,7 +3162,7 @@ index 581372e..db802c6 100644
      /** Capture retained history and the active screen without changing selection. */
      readText(options = {}) {
          if (this._destroyed || !this.renderer || !this.bridge)
-@@ -1070,12 +1253,24 @@ export class WTerm {
+@@ -1070,12 +1264,24 @@ export class WTerm {
      }
      /** Brings the DOM text current once GPU-painted output goes quiet. */
      _scheduleTextSync() {
@@ -2415,7 +3189,7 @@ index 581372e..db802c6 100644
      }
      _syncText() {
          if (!this.renderer?.textStale || this._destroyed)
-@@ -1148,14 +1343,20 @@ export class WTerm {
+@@ -1148,14 +1354,20 @@ export class WTerm {
              this._synchronizedOutputState = "idle";
              return false;
          }
@@ -2438,7 +3212,7 @@ index 581372e..db802c6 100644
          }
          if (this._synchronizedOutputState !== "idle") {
              return this._synchronizedOutputState === "held";
-@@ -1165,9 +1366,10 @@ export class WTerm {
+@@ -1165,9 +1377,10 @@ export class WTerm {
          this._armSynchronizedOutputFallback(generation);
          return true;
      }
@@ -2450,7 +3224,7 @@ index 581372e..db802c6 100644
          this._synchronizedOutputTimer = setTimeout(() => {
              if (this._synchronizedOutputState !== "held" ||
                  this._synchronizedOutputGeneration !== generation) {
-@@ -1178,7 +1380,7 @@ export class WTerm {
+@@ -1178,7 +1391,7 @@ export class WTerm {
              this._setupRendererIfNeeded();
              this._cancelScheduledRender();
              this._doRender();
@@ -2459,7 +3233,7 @@ index 581372e..db802c6 100644
      }
      _cancelSynchronizedOutputFallback() {
          if (this._synchronizedOutputTimer == null)
-@@ -1325,6 +1527,8 @@ export class WTerm {
+@@ -1325,6 +1538,8 @@ export class WTerm {
              !this._canRender() ||
              this._synchronizedOutputState === "held")
              return;
@@ -2468,7 +3242,7 @@ index 581372e..db802c6 100644
          this.input?.syncInputPosition();
          if (this._searchReveal) {
              this._searchReveal = false;
-@@ -1364,8 +1568,7 @@ export class WTerm {
+@@ -1364,8 +1579,7 @@ export class WTerm {
          let hasError = false;
          while ((response = this.bridge.getResponse()) !== null) {
              try {
@@ -2478,7 +3252,7 @@ index 581372e..db802c6 100644
              }
              catch (error) {
                  if (!hasError) {
-@@ -1471,21 +1674,27 @@ export class WTerm {
+@@ -1471,21 +1685,27 @@ export class WTerm {
          }
          this.element.style.height = `${gridHeight + extra}px`;
      }
@@ -2520,7 +3294,7 @@ index 581372e..db802c6 100644
          const row = document.createElement("div");
          row.className = "term-row";
          row.style.visibility = "hidden";
-@@ -1500,11 +1709,18 @@ export class WTerm {
+@@ -1500,11 +1720,18 @@ export class WTerm {
          block.style.letterSpacing = "0";
          block.textContent = "\u2580";
          row.appendChild(block);
@@ -2540,7 +3314,7 @@ index 581372e..db802c6 100644
          if (charWidth === 0 || rowHeight === 0)
              return null;
          const changed = this._charWidth > 0 &&
-@@ -1516,7 +1732,20 @@ export class WTerm {
+@@ -1516,7 +1743,20 @@ export class WTerm {
          this.element.style.setProperty("--term-block-spacing", Math.abs(drift) > 0.01 ? `${drift}px` : "0px");
          if (changed && this.renderer)
              this._scheduleRender();
@@ -2562,7 +3336,7 @@ index 581372e..db802c6 100644
      }
      _setupResizeObserver() {
          // This probe survives grid rebuilds and changes size when a web font loads
-@@ -1527,14 +1756,24 @@ export class WTerm {
+@@ -1527,14 +1767,24 @@ export class WTerm {
          probe.textContent = "W";
          this.element.appendChild(probe);
          let containerRect;
@@ -2587,7 +3361,7 @@ index 581372e..db802c6 100644
              this._fitAutoResize();
          });
          this.resizeObserver.observe(probe);
-@@ -1595,16 +1834,21 @@ export class WTerm {
+@@ -1595,16 +1845,21 @@ export class WTerm {
          const { charWidth, rowHeight } = measured;
          const contentHeight = containerRect.height;
          const height = this._visibleContentHeight(contentHeight);
@@ -2613,7 +3387,7 @@ index 581372e..db802c6 100644
      }
      destroy() {
          this._destroyed = true;
-@@ -1625,8 +1869,10 @@ export class WTerm {
+@@ -1625,8 +1880,10 @@ export class WTerm {
          if (this._textSyncTimer !== null)
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
@@ -2626,3 +3400,28 @@ index 581372e..db802c6 100644
          if (this.resizeObserver)
              this.resizeObserver.disconnect();
          if (this._visualViewportFrame)
+diff --git a/src/terminal.css b/src/terminal.css
+index f6e2168..641be33 100644
+--- a/src/terminal.css
++++ b/src/terminal.css
+@@ -477,3 +477,20 @@
+   /* Above the grid rows, below images, search marks and selection. */
+   z-index: 0;
+ }
++
++/* The WebGL frame covers the live rows while it is shown and its canvas holds a frame and sits over them
++   (term-gpu-framed: a copy into it, placed from rows laid out), so they paint nothing under it: no tiles are
++   rasterised for text nobody sees. The cells are clipped, not hidden: every row keeps its box and text for selection,
++   copy, find and assistive technology, and the row and a link's own box stay what a pointer lands on. A selection's
++   own highlight (a row's ::after) still shows. A printout, the first DOM frame and a canvas sized anew, released or lost
++   (each takes the class away) show the cells again. */
++@media screen {
++  .term-grid.term-gpu-active.term-gpu-framed > .term-row:not(.term-scrollback-row) {
++    background: none !important;
++  }
++
++  .term-grid.term-gpu-active.term-gpu-framed > .term-row:not(.term-scrollback-row) > :not(.term-link),
++  .term-grid.term-gpu-active.term-gpu-framed > .term-row:not(.term-scrollback-row) > .term-link > * {
++    clip-path: inset(50%);
++  }
++}

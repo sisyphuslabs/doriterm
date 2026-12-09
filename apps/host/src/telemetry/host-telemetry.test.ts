@@ -7,6 +7,7 @@ import { telemetryCommand } from "../commands/telemetry.ts";
 import { listenControl } from "../control.ts";
 import { mountOwnerRoutes } from "../owner-routes.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
+import { DAILY_ACTIVE_FILE } from "./daily-active.ts";
 import { HostTelemetrySurface } from "./host-telemetry.ts";
 
 function withStateDir<T>(run: (stateDir: string) => Promise<T> | T): Promise<T> {
@@ -73,7 +74,7 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
           analyticsAllowed: true,
         });
 
-        // Queue one event so an install_id and disk spool record exist before forget.
+        // `enable` queued its consent_decided; one more event, and both are on the disk spool before forget.
         const surface = new HostTelemetrySurface({ stateDir, env: {}, endpoint, featureEnabled: true });
         expect(
           surface.track("omo.doriterm_host_started", {
@@ -83,7 +84,7 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
           }).kind,
         ).toBe("queued");
         expect(surface.hasInstallId()).toBe(true);
-        expect(surface.queuedCount()).toBe(1);
+        expect(surface.queuedCount()).toBe(2);
 
         const forgotten = await runTelemetryCli(
           ["forget", "--json", "--state-dir", stateDir, "--endpoint", endpoint],
@@ -93,7 +94,7 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
         expect(JSON.parse(forgotten.stdout)).toMatchObject({
           kind: "forgotten",
           hadInstallId: true,
-          purgedQueueCount: 1,
+          purgedQueueCount: 2,
           remoteScheduled: true,
           deadlineDays: 30,
           localAction: "deleted",
@@ -290,4 +291,18 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
       expect(loadHostIdentity(stateDir).hostId).toBe(identityBefore.hostId);
     });
   });
+});
+
+describe("forget and the daily_active day marker", () => {
+  test("a forgotten install drops the last day sent, so the next install counts today", () =>
+    withStateDir(async (stateDir) => {
+      const surface = new HostTelemetrySurface({ stateDir, env: {}, featureEnabled: true });
+      surface.setPreferences({ consent: "accepted", analyticsEnabled: true });
+      surface.track("omo.doriterm_daily_active", { "omo.day_utc": "2026-12-09" });
+      const marker = join(stateDir, "telemetry", DAILY_ACTIVE_FILE);
+      await Bun.write(marker, JSON.stringify({ day: "2026-12-09" }));
+      const result = await surface.forget({ localOnly: true, rotate: true });
+      expect(result.kind).toBe("forgotten");
+      expect(existsSync(marker)).toBe(false);
+    }));
 });
