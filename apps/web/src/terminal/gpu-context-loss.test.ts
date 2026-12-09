@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { join } from "node:path";
 import { type FakeGl, fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist } from "./wterm-gpu-fakes.ts";
 
@@ -95,8 +95,9 @@ test("a context that keeps getting lost leaves the page on DOM text for good", a
   expect(GpuGrid.recovering).toBe(false);
 });
 
-const { Renderer } = (await import(join(wtermDist, "renderer.js"))) as {
+const { Renderer, BITMAP_RELEASE_MS } = (await import(join(wtermDist, "renderer.js"))) as {
   Renderer: new (container: object, options?: { renderer?: string; colorHost?: object }) => Record<string, unknown>;
+  BITMAP_RELEASE_MS: number;
 };
 const { GpuGrid: SharedGpuGrid } = (await import(join(wtermDist, "gpu-renderer.js"))) as { GpuGrid: GridClass };
 
@@ -208,7 +209,13 @@ test("a context lost while the terminal is hidden with its canvas freed shows DO
     expect(renderer["_skipGpuOnce"]).toBe(true);
   };
 
-  (renderer["releaseBitmaps"] as () => void).call(renderer);
+  jest.useFakeTimers();
+  try {
+    (renderer["releaseBitmaps"] as () => void).call(renderer);
+    jest.advanceTimersByTime(BITMAP_RELEASE_MS);
+  } finally {
+    jest.useRealTimers();
+  }
   expect(calls).toEqual(["release"]);
   gpu.contextLost = true;
   show();
