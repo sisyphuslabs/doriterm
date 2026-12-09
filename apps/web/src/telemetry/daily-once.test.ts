@@ -92,12 +92,15 @@ describe("DailyOnce", () => {
 /** Lets every queued promise callback run. */
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-/** A lock that runs one holder at a time, in order, as the Web Locks API does for one name. */
+/** A lock that runs one holder of a name at a time, in order, as the Web Locks API does; other names run freely. */
 function serialLock(): (name: string, run: () => Promise<void>) => Promise<void> {
-  let held: Promise<void> = Promise.resolve();
-  return (_name, run) => {
-    const next = held.then(run);
-    held = next.catch(() => undefined);
+  const held = new Map<string, Promise<void>>();
+  return (name, run) => {
+    const next = (held.get(name) ?? Promise.resolve()).then(run);
+    held.set(
+      name,
+      next.catch(() => undefined),
+    );
     return next;
   };
 }
