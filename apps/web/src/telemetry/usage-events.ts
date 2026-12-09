@@ -16,7 +16,15 @@ export type TelemetryFeature =
   | "theme_change"
   | "skill_install"
   | "mcp_connect"
-  | "push_enable";
+  | "push_enable"
+  | "terminal_find"
+  | "files_browse"
+  | "changes_view"
+  | "tab_rename"
+  | "custom_key_saved"
+  | "link_open"
+  | "worktree_create"
+  | "agent_grant";
 
 /** Sends one event; settles true once it was queued. */
 export type SendEvent = (eventName: string, attributes: TelemetryAttributes) => Promise<boolean>;
