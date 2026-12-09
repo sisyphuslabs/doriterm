@@ -31,6 +31,29 @@ export {
   RESTORE_SECOND_BYTES,
 } from "./noise/restore-nk.ts";
 export { SessionKind } from "./kinds.ts";
+export {
+  checkHybridReplySize,
+  HYBRID_FIRST_BOUNDS,
+  HYBRID_PATTERNS,
+  HybridKind,
+  hybridPrologue,
+  isHybridKind,
+  kemKeyFor,
+  splitHybridFirstMessage,
+  type HybridFirstMessage,
+} from "./hybrid-kinds.ts";
+export { KEM_ID_LENGTH, kemIdOf, kemKeygen, type KemKeyPair } from "./noise/kem.ts";
+export {
+  encodeSuiteRecord,
+  readSuiteRecord,
+  SUITE_RECORD_LENGTH,
+  SUITE_RECORD_MAX,
+  type SuiteRecord,
+  type SuiteRecordInput,
+  type SuiteRecordRefusal,
+  type SuiteRecordResult,
+  usableForSessionPq,
+} from "./suite-record.ts";
 export type { PairingSecret } from "./client-flight.ts";
 export type { HostPairingSecret } from "./host-flight.ts";
 export {
