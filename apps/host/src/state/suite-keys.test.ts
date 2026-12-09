@@ -84,4 +84,24 @@ describe("the host's suite keys", () => {
     chmodSync(join(dir, "suite-keys.json"), 0o644);
     expect(() => store(T0).suite()).toThrow(PrivateStateRefused);
   });
+
+  test.skipIf(process.platform === "win32")(
+    "a refused key file: no suite, one log line however often it is asked, and the suite again once the file is fixed",
+    () => {
+      const first = store(T0).suite();
+      chmodSync(join(dir, "suite-keys.json"), 0o644);
+      const lines: string[] = [];
+      const refusing = new SuiteKeyStore(dir, identity, { now: () => T0, log: (line) => lines.push(line) });
+      expect([refusing.available(), refusing.available(), refusing.available()]).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("suite keys unavailable");
+      chmodSync(join(dir, "suite-keys.json"), 0o600);
+      expect(refusing.available()).toEqual(first);
+      expect(lines).toHaveLength(1);
+    },
+  );
 });

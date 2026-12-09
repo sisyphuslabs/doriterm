@@ -9,7 +9,7 @@ import {
   type SecureSession,
 } from "@doriface/crypto";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "./auth.ts";
@@ -27,7 +27,7 @@ let stateDir: string;
 let session: HcSession;
 let host: Host;
 
-async function start(requirePq = false): Promise<void> {
+async function start(requirePq = false, log: (line: string) => void = () => undefined): Promise<void> {
   host = await startHost({
     listen: { hostname: "127.0.0.1", port: 0 },
     token: generateToken(),
@@ -37,7 +37,7 @@ async function start(requirePq = false): Promise<void> {
     stateDir,
     lanListen: { hostname: "127.0.0.1", port: 0 },
     requirePq,
-    log: () => undefined,
+    log,
   });
 }
 
@@ -167,4 +167,23 @@ describe("a host that publishes a suite record", () => {
     expect(hybrid.secure.suite).toBe("hybrid");
     hybrid.secure.close();
   });
+
+  test.skipIf(process.platform === "win32")(
+    "a host whose key file is refused publishes no record: 404 on every /v1/suite, one log line, X25519 unchanged",
+    async () => {
+      await start();
+      await servedRecord(suiteUrl(lanUrl()));
+      await host.stop();
+      chmodSync(join(stateDir, "suite-keys.json"), 0o644);
+      const lines: string[] = [];
+      await start(false, (line) => lines.push(line));
+      const statuses = await Promise.all([1, 2, 3].map(async () => (await fetch(suiteUrl(lanUrl()))).status));
+      expect(statuses).toEqual([404, 404, 404]);
+      const plain = await dial({});
+      expect(plain.secure.suiteRecord).toBeUndefined();
+      plain.secure.close();
+      expect(await refusedCode(dial({ suite: { kind: "hybrid" } }))).toBe(CloseCode.CryptoFailure);
+      expect(lines.filter((line) => line.includes("suite keys unavailable"))).toHaveLength(1);
+    },
+  );
 });
