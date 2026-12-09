@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { agentRow, endAgent, IDLE_SHELL, startAgent } from "./agents.ts";
 import { expect, laidOutBox, opened, test } from "./fixtures.ts";
 import { gridSize } from "./core-size.ts";
@@ -21,6 +21,21 @@ async function homeInset(page: Page, px: number): Promise<void> {
       document.head.append(style);
     });
   }, px);
+}
+
+/** Arms a read of the terminal's width on the second frame after the window's next resize; the result awaits it. */
+async function widthTwoFramesAfterResize(page: Page, terminal: Locator): Promise<() => Promise<number>> {
+  const read = await terminal.evaluateHandle(
+    (element) =>
+      new Promise<number>((done) =>
+        addEventListener(
+          "resize",
+          () => requestAnimationFrame(() => requestAnimationFrame(() => done(element.getBoundingClientRect().width))),
+          { once: true },
+        ),
+      ),
+  );
+  return () => page.evaluate((width) => width, read);
 }
 
 /** DESIGN.md's pane gutter, between the phone terminal and its header and the screen's edges. */
@@ -49,16 +64,12 @@ for (const { name, width, height, inset } of [
       await homeInset(page, inset);
       // Opened upright, then turned, as a phone is: a touch screen whose short side is a phone's keeps the phone shell.
       const terminal = await openPhoneTerminal(page, Math.min(width, height), "resize");
+      // The system turns the page in one step, so the terminal has its new width two frames after the turn, not held at
+      // its upright box until a resize gesture's quiet period and its frames have run out (#3588). Counted from the
+      // page's own resize event, so a slow host cannot let the hold end before the read.
+      const turned = width > height ? await widthTwoFramesAfterResize(page, terminal) : null;
       await page.setViewportSize({ width, height });
-      // The system turns the page in one step, so the terminal has its new width two frames on, not held at its upright
-      // box until a resize gesture's quiet period runs out (#3588).
-      const turned = await terminal.evaluate(
-        (element) =>
-          new Promise<number>((done) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => done(element.getBoundingClientRect().width))),
-          ),
-      );
-      expect(Math.abs(turned - (width - 2 * GUTTER))).toBeLessThanOrEqual(1);
+      if (turned !== null) expect(Math.abs((await turned()) - (width - 2 * GUTTER))).toBeLessThanOrEqual(1);
       await expect(key(page, "Show keyboard")).toBeVisible();
       await settledGrid(page, terminal);
       const [header, screen, bar] = await Promise.all([
