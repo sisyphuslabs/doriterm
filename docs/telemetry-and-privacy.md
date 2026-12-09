@@ -11,13 +11,13 @@ path, an environment variable, a host name or a pairing code.
 
 ## The five surfaces
 
-| Surface                    | Default                              | Who receives it                                       | Identity                                      |
-| -------------------------- | ------------------------------------ | ----------------------------------------------------- | --------------------------------------------- |
-| 1. Product analytics       | off until you choose, then your call | `t.omo.dev` (our collector), mirrored to PostHog      | SHA-256 of a random install id                |
-| 2. Crash and error reports | off until you choose, then your call | Sentry                                                | none                                          |
-| 3. Relay active counts     | always, anonymous                    | the reference relay, numbers to our product analytics | none (salted sketches, monthly salt)          |
-| 4. Push bridge             | only when you turn on notifications  | `push-doriface.omo.dev`, then Apple or Google         | the device's push token, used only to deliver |
-| 5. Release download counts | each download                        | `get.doriterm.com` (Cloudflare Analytics Engine)      | none                                          |
+| Surface                    | Default                              | Who receives it                                        | Identity                                      |
+| -------------------------- | ------------------------------------ | ------------------------------------------------------ | --------------------------------------------- |
+| 1. Product analytics       | off until you choose, then your call | `t.omo.dev` (our collector), mirrored to PostHog       | SHA-256 of a random install id                |
+| 2. Crash and error reports | off until you choose, then your call | Sentry                                                 | none                                          |
+| 3. Relay active counts     | always, anonymous                    | the reference relay only (its own access-checked page) | none (salted sketches, monthly salt)          |
+| 4. Push bridge             | only when you turn on notifications  | `push-doriface.omo.dev`, then Apple or Google          | the device's push token, used only to deliver |
+| 5. Release download counts | each download                        | `get.doriterm.com` (Cloudflare Analytics Engine)       | none                                          |
 
 The client switches for 1 and 2 also stay off in every build until the collector and the public notice pages are live
 (`DEFAULT_TELEMETRY_FEATURE_FLAG` in `packages/telemetry/src/env.ts`). Before you make a choice in the first-run dialog,
@@ -100,8 +100,9 @@ The reference relay (`relay-doriface.omo.dev`) cannot read your sessions. To kno
 adds each authenticated host id, each host id that gets a client session and the source address of each session without
 a relay pass to daily HyperLogLog sketches as an HMAC under a monthly salt, and destroys the salt with the month. As its
 only per-host rows it keeps each month's mesh pool pseudonyms (which proven hosts share a pool, not who connected when)
-until day 7 of the following month. It sends the daily totals and pool counts, numbers only, to our product analytics as
-`relay_daily_counts`; test and internal traffic (`?traffic=test|internal`) is counted apart. Details: `docs/transport.md`,
+until day 7 of the following month. The daily totals and pool counts, numbers only, are read on the relay's own
+access-protected statistics page; they are not sent to our product analytics or to PostHog. Test and internal traffic
+(`?traffic=test|internal`) is counted apart. Details: `docs/transport.md`,
 Relay passes. This surface needs no consent because it holds nothing that identifies a person or a device.
 
 ## 4. Push bridge

@@ -128,8 +128,9 @@
           <h2 id="summary">In short</h2>
           <ul>
             <li>
-              Usage analytics and crash reports are <strong>off until you choose</strong> in the first-run dialog.
-              Before that, nothing is sent and no install id exists.
+              Usage analytics and crash reports are <strong>off until you choose</strong> in the first-run dialog, where
+              both switches start off. Before that, nothing is sent and no install id exists. A headless host sends
+              nothing until you run <code>doriface-host telemetry enable</code>.
             </li>
             <li>
               Nothing either sends contains terminal content, commands, paths, host names, tokens or pairing codes.
@@ -222,8 +223,9 @@
           <p>
             The relay cannot read your sessions. To count how many hosts and clients use it, it adds salted values to
             daily HyperLogLog counters and destroys the salt each month, so a count cannot be traced back to a host or
-            an address. It keeps which proven hosts share a mesh pool, as pseudonyms, until day 7 of the next month. It
-            reports numbers only.
+            an address. It keeps which proven hosts share a mesh pool, as pseudonyms, until day 7 of the next month. The
+            totals stay on the relay's own access-protected statistics page and are not sent to usage analytics or
+            PostHog.
           </p>
           <h2 id="push">Push notifications</h2>
           <p>
