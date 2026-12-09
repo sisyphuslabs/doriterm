@@ -25,17 +25,19 @@ async function homeInset(page: Page, px: number): Promise<void> {
 
 /** Arms a read of the terminal's width on the second frame after the window's next resize; the result awaits it. */
 async function widthTwoFramesAfterResize(page: Page, terminal: Locator): Promise<() => Promise<number>> {
-  const read = await terminal.evaluateHandle(
-    (element) =>
-      new Promise<number>((done) =>
+  // Kept on the window, not returned: Playwright would wait for a returned promise, and so for a resize not sent yet.
+  await terminal.evaluate((element) => {
+    Object.assign(window, {
+      turnedWidth: new Promise<number>((done) =>
         addEventListener(
           "resize",
           () => requestAnimationFrame(() => requestAnimationFrame(() => done(element.getBoundingClientRect().width))),
           { once: true },
         ),
       ),
-  );
-  return () => page.evaluate((width) => width, read);
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { turnedWidth: Promise<number> }).turnedWidth);
 }
 
 /** DESIGN.md's pane gutter, between the phone terminal and its header and the screen's edges. */
