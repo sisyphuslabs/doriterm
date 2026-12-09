@@ -36,6 +36,7 @@ import { resolveRelayTraffic } from "./relay/traffic.ts";
 import { RESUME_EXEC, resumeExecCommand } from "./resume/resume-exec.ts";
 import { TOKEN_VAR } from "./resume/run-tokens.ts";
 import { hostProfile, serveDefaults } from "./state/profile.ts";
+import { recordUpdate } from "./telemetry/host-events.ts";
 import { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 import { USAGE } from "./cli-usage.ts";
 
@@ -205,13 +206,15 @@ async function serve(args: readonly string[]): Promise<void> {
   if (autoUpdate !== undefined && binary !== undefined) {
     scheduleSelfUpdate({
       check: () =>
-        selfUpdate({
-          channel: autoUpdate,
-          origin,
-          currentVersion: HOST_VERSION,
-          binary,
-          updaterId: updaterId(stateDir),
-        }),
+        recordUpdate(host.events, autoUpdate, () =>
+          selfUpdate({
+            channel: autoUpdate,
+            origin,
+            currentVersion: HOST_VERSION,
+            binary,
+            updaterId: updaterId(stateDir),
+          }),
+        ),
       onUpdated: () => shutdown("self-update"),
       log,
     });
