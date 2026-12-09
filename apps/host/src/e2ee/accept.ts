@@ -4,9 +4,9 @@ import {
   type ByteLink,
   type ClientHello,
   CloseCode,
+  closeCodeOf,
   type HostIdentity,
   type HostSuite,
-  PAIRING_CODE_ATTEMPTS,
   rawStaticKey,
   type SecureLink,
   secureLink,
@@ -21,8 +21,10 @@ import type { DeviceStore } from "../state/devices.ts";
 import type { McpSwitch } from "../state/mcp-switch.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { type ClaimRefusal, JOIN_ON_DEVICE_OFFER, type PairingClaim, type PairingStore } from "../state/pairing.ts";
+import type { HostEvents } from "../telemetry/host-events.ts";
 import { type Admission, type AgentApprovals, admitPairing, approveAgent } from "./admit.ts";
 import { authorizationOf, handshakeRefusalLine, sessionPeer } from "./authorize.ts";
+import { logRetired, reportPairing } from "./pairing-report.ts";
 import { rememberClass, sessionClassOf } from "./session-class.ts";
 import { rememberSuite, suiteRefusal, type SuitePolicy } from "./suite-policy.ts";
 import type { SpeculativeHello } from "./speculative-hello.ts";
@@ -66,6 +68,8 @@ export interface E2eeDeps {
    * still use X25519; absent, X25519 only.
    */
   readonly suite?: (SuitePolicy & { readonly hostSuite: () => HostSuite | undefined }) | undefined;
+  /** Records how each device pairing ended. */
+  readonly events?: Pick<HostEvents, "pairingAttempted"> | undefined;
 }
 
 /** Settles when the session closes, whoever closes it. */
@@ -122,6 +126,7 @@ export async function acceptE2ee(
   transport: E2eeTransport,
 ): Promise<SecureSession | undefined> {
   let claim: PairingClaim | undefined;
+  let asked: ClientHello | undefined;
   let deviceName = "";
   let sessionClass: SessionClass | undefined;
   const classified = (found: SessionClass | undefined): void => {
@@ -218,7 +223,9 @@ export async function acceptE2ee(
       hostId: deps.identity.hostId,
       staticKey: rawStaticKey(deps.identity.noise),
       authorize: (hello) => {
+        asked = hello;
         const verdict = suiteRefusal(hello, deps.suite) ?? authorize(hello);
+        if (!verdict.accept) reportPairing(deps, hello, { code: verdict.closeCode });
         if (
           !verdict.accept &&
           (verdict.closeCode === CloseCode.UnknownDevice || verdict.closeCode === CloseCode.MeshCodeRefused)
@@ -236,6 +243,9 @@ export async function acceptE2ee(
       },
     });
   } catch (error) {
+    // A pairing accepted at its hello whose handshake then failed: a wrong code or secret, or a peer that went quiet.
+    if (claim !== undefined && asked !== undefined)
+      reportPairing(deps, asked, { code: error instanceof Error ? closeCodeOf(error) : undefined });
     deps.log(`e2ee handshake refused: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
   }
@@ -268,10 +278,12 @@ export async function acceptE2ee(
             )
           : admitPairing(claim, deps.devices, secure.remoteStatic, deviceName, index.index, deps.policy);
     if (!admitted.ok) {
+      reportPairing(deps, secure, { code: admitted.code });
       deps.log(`e2ee: close code=${admitted.code} source=pairing-admission: ${admitted.reason}`);
       secure.close(admitted.code, admitted.reason);
       return undefined;
     }
+    reportPairing(deps, secure, undefined);
     deps.log(`paired device "${deviceName}"`);
   }
   rememberSuite(secure, deps.suite);
@@ -287,14 +299,6 @@ function meshIndex(deps: E2eeDeps): { readonly index: AuthorizeIndex | undefined
     deps.log(`cannot read the mesh state: ${String(error)}`);
     return { refused: "cannot read the mesh state" };
   }
-}
-
-function logRetired(deps: E2eeDeps): void {
-  const expiresAt = deps.pairing.read()?.expiresAt;
-  const until = expiresAt === undefined ? "it expires" : new Date(expiresAt).toISOString();
-  deps.log(
-    `pairing code retired after ${PAIRING_CODE_ATTEMPTS} failed attempts; the link still works until ${until}; run doriface-host pair for a new code`,
-  );
 }
 
 const REFUSED_CLAIM: Admission = { ok: false, code: CloseCode.UnknownDevice, reason: "no pairing claim" };

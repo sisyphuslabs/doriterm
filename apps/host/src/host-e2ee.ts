@@ -12,6 +12,7 @@ import { SuiteKeyStore } from "./state/suite-keys.ts";
 import { hasMcpPrincipals, McpSwitch } from "./state/mcp-switch.ts";
 import { MeshStore } from "./state/mesh.ts";
 import { PairingStore } from "./state/pairing.ts";
+import type { HostEvents } from "./telemetry/host-events.ts";
 
 export function e2eeDeps(
   stateDir: string,
@@ -20,6 +21,7 @@ export function e2eeDeps(
   options: HostOptions,
   proofs: RelayProofs | undefined,
   usage?: RelayUsage,
+  events?: HostEvents,
 ) {
   const devices = new DeviceStore(stateDir);
   const suiteKeys = new SuiteKeyStore(stateDir, identity, { requireHybrid: options.requirePq, log: options.log });
@@ -56,6 +58,7 @@ export function e2eeDeps(
     },
     program: options.meshProgram,
     hooks: options.meshHooks,
+    events,
     log: options.log,
   });
   return {
@@ -82,6 +85,7 @@ export function e2eeDeps(
       hostSuite: () => suiteKeys.available(),
     },
     rekeyInterval: options.rekeyInterval,
+    events,
     log: options.log,
   };
 }

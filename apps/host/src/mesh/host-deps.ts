@@ -6,6 +6,7 @@ import type { RelayUsage } from "../relay/relay-usage.ts";
 import type { PairingSlots } from "../pairing-slots.ts";
 import { RestoreService } from "../restore/service.ts";
 import type { MeshStore } from "../state/mesh.ts";
+import type { HostEvents } from "../telemetry/host-events.ts";
 import { monotonicClock } from "./clock.ts";
 import { MeshCommands } from "./commands.ts";
 import type { MeshHooks } from "./host-hooks.ts";
@@ -38,6 +39,8 @@ export interface MeshDepsOptions {
   readonly program?: string | undefined;
   /** The running mesh parts the commands and status reach; defaults to this host's own sync (`syncHooks`). */
   readonly hooks?: MeshHooks | undefined;
+  /** Records each join, admission, leave and revoke this host runs. */
+  readonly events?: HostEvents | undefined;
   readonly log: (line: string) => void;
 }
 
@@ -46,7 +49,7 @@ export interface MeshDepsOptions {
  * control socket serves (sections 6 and 8.6), all over this host's one mesh.json.
  */
 export function meshDeps(options: MeshDepsOptions) {
-  const { stateDir, identity, mesh, slots, sessions, hc, relay, log } = options;
+  const { stateDir, identity, mesh, slots, sessions, hc, relay, events, log } = options;
   const program = options.program ?? meshProgram(stateDir);
   const closeRevoked = (): void => sessions.closeRevoked();
   const openFrom = (noisePub: string): boolean => sessions.has(noisePub);
@@ -65,6 +68,7 @@ export function meshDeps(options: MeshDepsOptions) {
     changed: () => sync.changed(),
     floor: () => hooks.floor(),
     formatReady: (records, view) => hooks.formatReady(records, view),
+    events,
     log,
   });
   const pending = (): readonly PendingJoinFact[] =>
@@ -93,7 +97,7 @@ export function meshDeps(options: MeshDepsOptions) {
     rosterStream: (secure: SecureLink) => hostMesh.roster(secure),
     attachedStream: (secure: SecureLink) => sync.attached(secure),
     meshPresence: (secure: SecureLink) => sync.presence(secure),
-    meshCommands: new MeshCommands({ store: mesh, stateDir, identity, closeRevoked, hooks, log }),
+    meshCommands: new MeshCommands({ store: mesh, stateDir, identity, closeRevoked, hooks, events, log }),
     meshStatus: () => storedMeshStatus(mesh, identity, hooks),
     soloJoins: () => storedSoloJoins(mesh, identity, hooks),
     refreshMeshLines: () => hooks.refreshLines(),
