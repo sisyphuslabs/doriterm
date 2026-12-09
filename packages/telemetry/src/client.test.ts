@@ -239,3 +239,30 @@ describe("closed-schema enforcement before the queue", () => {
     expect(calls).toBe(0);
   });
 });
+
+describe("flush while a flush is in flight", () => {
+  test("a second flush joins the first, so a queued record is posted once", async () => {
+    const posted: string[] = [];
+    let answer: ((response: Response) => void) | undefined;
+    const { client } = makeClient({
+      preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false },
+      featureEnabled: true,
+      fetch: async (url) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/v1/register") return new Response(JSON.stringify({ key: "k" }), { status: 200 });
+        posted.push(path);
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        });
+      },
+    });
+    client.track("omo.doriterm_feature_used", { "omo.feature": "dictation" });
+    const first = client.flush();
+    const second = client.flush();
+    expect(second).toBe(first);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    answer?.(new Response("{}", { status: 200 }));
+    expect(await first).toEqual({ kind: "flushed", sent: 1, remaining: 0 });
+    expect(posted).toEqual(["/v1/logs"]);
+  });
+});

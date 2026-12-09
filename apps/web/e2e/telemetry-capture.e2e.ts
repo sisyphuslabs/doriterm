@@ -128,6 +128,57 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
     expect(records.filter((record) => record.event === "omo.doriterm_daily_active")).toHaveLength(1);
   });
 
+  test("schema v3: the day's summary goes once at UTC midnight with the day's counts, all valid", async ({ page }) => {
+    const { records } = await captureCollector(page);
+    await page.addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
+    await page.clock.install({ time: new Date("2026-12-09T23:58:00Z") });
+
+    await page.goto("/");
+    await acceptUsageAnalytics(page);
+    await expect(await openNewTerminal(page)).toBeVisible();
+    await page.clock.runFor(4 * 60_000);
+
+    await expect
+      .poll(() => records.map((record) => record.event), { timeout: 20_000 })
+      .toContain("omo.doriterm_usage_day");
+    const day = records.find((record) => record.event === "omo.doriterm_usage_day");
+    expect(day?.attributes["omo.day_utc"]).toBe("2026-12-09");
+    expect(Number(day?.attributes["omo.terminals_opened_count"])).toBeGreaterThanOrEqual(1);
+
+    for (const record of records) {
+      const allowed = Object.keys(TELEMETRY_SCHEMA.events[record.event] ?? {});
+      expect(Object.keys(record.attributes).filter((key) => !allowed.includes(key))).toEqual([]);
+      expect(validateEvent(record.event, record.attributes)).toEqual({ ok: true });
+    }
+    // A retried post keeps its log.record.uid, which the collector drops as a repeat: count distinct records.
+    const days = records.filter((record) => record.event === "omo.doriterm_usage_day");
+    expect(new Set(days.map((record) => record.attributes["log.record.uid"])).size).toBe(1);
+  });
+
+  test.describe("with the host unreachable", () => {
+    test.use({ loopbackUrl: "ws://127.0.0.1:9/v1/hc" });
+
+    test("schema v3: a connection that never opens is reported with its failure class, and is valid", async ({
+      page,
+    }) => {
+      const { records } = await captureCollector(page);
+      await page.addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
+      await page.goto("/");
+      await acceptUsageAnalytics(page);
+      // The first failure came before the choice and was not recorded; a Retry after it is the next one reported.
+      await page.getByRole("button", { name: "Try now" }).click();
+      await expect
+        .poll(() => records.map((record) => record.event), { timeout: 30_000 })
+        .toContain("omo.doriterm_connect_failed");
+      expect(
+        records.find((record) => record.event === "omo.doriterm_connect_failed")?.attributes["omo.manual_retry"],
+      ).toBe(true);
+      const failed = records.find((record) => record.event === "omo.doriterm_connect_failed");
+      expect(failed?.attributes["omo.failure"]).toBe("network");
+      for (const record of records) expect(validateEvent(record.event, record.attributes)).toEqual({ ok: true });
+    });
+  });
+
   test("Do Not Track sends nothing and shows no consent dialog", async ({ page }) => {
     const { requests } = await captureCollector(page);
     await page.addInitScript(() => {
