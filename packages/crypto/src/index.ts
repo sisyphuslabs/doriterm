@@ -111,6 +111,7 @@ export { RECORD_RING_BYTES } from "./record-ring.ts";
 export {
   encodeResumeRequest,
   isResumeRequest,
+  RESUME_ANSWER_LENGTH,
   RESUME_ANSWER_TIMEOUT_MS,
   RESUME_KIND,
   RESUME_REQUEST_LENGTH,
