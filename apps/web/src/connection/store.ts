@@ -12,7 +12,7 @@ import {
 } from "./connect.ts";
 import type { DirectReason } from "./direct-attempt.ts";
 import { helloName } from "./hello-name.ts";
-import { isFinal, isHostOffline } from "./host-failure.ts";
+import { closeCodeOf, isFinal, isHostOffline } from "./host-failure.ts";
 import { MeshConnections, type MemberEntry } from "./mesh-connections.ts";
 import { reconnectDelay } from "./reconnect-delay.ts";
 import { type ResumeWiring, wireResume } from "./resume-wiring.ts";
@@ -34,6 +34,12 @@ import {
 } from "./visibility-watch.ts";
 import { resumeOnWake, unprovenLinks } from "./wake.ts";
 import { WakeProbe, type WakeProbing } from "./wake-probe.ts";
+
+/** How a live link ended: the close code its socket gave, and whether this client closed it itself (a wake check). */
+export interface LinkDrop {
+  readonly code: number | undefined;
+  readonly byClient: boolean;
+}
 
 /**
  * `stale` is the connection that dropped while this one retries: its workspace stays on screen meanwhile.
@@ -80,6 +86,8 @@ export type ConnectionState =
       /** When the next attempt starts (Date.now() epoch ms), or null with retryInMs. */
       readonly retryAt: number | null;
       readonly stale: HcConnection | null;
+      /** Set when this failure is the open link dropping, rather than an attempt that never opened. */
+      readonly drop?: LinkDrop | undefined;
     };
 
 /**
@@ -333,7 +341,8 @@ export class ConnectionStore {
       const closedFor = this.#closedFor;
       this.#closedFor = null;
       const reason = error ?? closedFor ?? new Error("the host closed the connection");
-      this.#retry(reason, this.#stable ? 0 : attempt + 1);
+      const drop = { code: closeCodeOf(error), byClient: closedFor !== null };
+      this.#retry(reason, this.#stable ? 0 : attempt + 1, drop);
     });
     this.#stale = null;
     this.#lastHostOffline = false;
@@ -490,8 +499,9 @@ export class ConnectionStore {
     this.#save(this.#settings);
   }
 
-  #retry(error: Error, attempt: number): void {
+  #retry(error: Error, attempt: number, drop?: LinkDrop): void {
     this.#disarmStable();
+    const dropped = drop === undefined ? {} : { drop };
     const settling =
       this.#settings.viewMember === true &&
       (error instanceof DeviceNotPairedError || ("code" in error && error.code === 4401));
@@ -499,7 +509,7 @@ export class ConnectionStore {
     const asksForToken = error instanceof LoopbackTokenError && this.#localHost !== null;
     if (isFinal(error) && !settling && !asksForToken) {
       this.#stale = null;
-      this.#set({ phase: "failed", error, retryInMs: null, retryAt: null, stale: null });
+      this.#set({ phase: "failed", error, retryInMs: null, retryAt: null, stale: null, ...dropped });
       return;
     }
     // One host stopping must not end the app: the next attempt asks the next member this app knows (design of #942).
@@ -519,6 +529,7 @@ export class ConnectionStore {
       retryInMs: delay,
       retryAt: Date.now() + delay,
       stale: this.#stale,
+      ...dropped,
     });
     this.#wait(attempt, delay);
   }

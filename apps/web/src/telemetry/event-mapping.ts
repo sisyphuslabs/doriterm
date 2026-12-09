@@ -57,6 +57,45 @@ export function meshOutcomeFromCloseCode(closeCode: number | undefined): string 
   }
 }
 
+export type CloseCategory =
+  | "normal"
+  | "client_closed"
+  | "host_offline"
+  | "uplink_replaced"
+  | "backpressure"
+  | "auth_refused"
+  | "timeout"
+  | "network_error"
+  | "other";
+
+/**
+ * Maps how a live session ended to `omo.close_category`: a close this client made itself, else the socket's close code.
+ * No code at all (the network went, a socket died without a close frame) is a network error.
+ */
+export function closeCategoryOf(code: number | undefined, byClient = false): CloseCategory {
+  if (byClient) return "client_closed";
+  switch (code) {
+    case CloseCode.Normal:
+      return "normal";
+    case CloseCode.HostOffline:
+      return "host_offline";
+    case CloseCode.UplinkReplaced:
+      return "uplink_replaced";
+    case CloseCode.CryptoFailure:
+    case CloseCode.UnknownDevice:
+    case CloseCode.RelayAuthFailed:
+      return "auth_refused";
+    case CloseCode.IdleTimeout:
+      return "timeout";
+    case CloseCode.MessageTooBig:
+      return "backpressure";
+    case undefined:
+      return "network_error";
+    default:
+      return "other";
+  }
+}
+
 /** Maps a connection path (`relay | direct | loopback`) to the session transport (`relay | direct | local`). */
 export function sessionTransportOf(path: "relay" | "direct" | "loopback"): "relay" | "direct" | "local" {
   return path === "loopback" ? "local" : path;

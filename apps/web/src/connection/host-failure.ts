@@ -54,6 +54,13 @@ export function isFinal(error: Error): boolean {
   );
 }
 
+/** The WebSocket close code `error` (or the first cause it wraps) carries; undefined when no socket said why it closed. */
+export function closeCodeOf(error: unknown): number | undefined {
+  if (!(error instanceof Error)) return undefined;
+  if ("code" in error && typeof error.code === "number") return error.code;
+  return "cause" in error ? closeCodeOf(error.cause) : undefined;
+}
+
 /**
  * Whether `error` (or its wrapped cause, e.g. `ResumeAbandonedError`) means the host has no live uplink on the relay
  * (4404 HostOffline). Used to drop retries to a single socket (`bestOf: 1`) and back off unselected offline peers.

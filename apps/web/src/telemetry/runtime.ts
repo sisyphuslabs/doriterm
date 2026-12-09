@@ -11,6 +11,8 @@ import {
   clampAttemptCount,
   clampDurationSeconds,
   clampLatencyMs,
+  type CloseCategory,
+  closeCategoryOf,
   meshOutcomeFromCloseCode,
   pairErrorFromCloseCode,
   safeServiceVersion,
@@ -156,12 +158,12 @@ export function observeConnectionTelemetry(
   let reconnectAttempts = 0;
   let lastTransport = previous.phase === "open" ? sessionTransportOf(previous.path) : "relay";
 
-  const closed = (): void => {
+  const closed = (category: CloseCategory): void => {
     const durationS = openedAt === null ? undefined : clampDurationSeconds((nowMs() - openedAt) / 1_000);
     openedAt = null;
     disconnectedAt = nowMs();
     emit("omo.doriterm_session_closed", {
-      "omo.close_category": "network_error",
+      "omo.close_category": category,
       "omo.transport": lastTransport,
       ...(durationS === undefined ? {} : { "omo.duration_s": durationS }),
     });
@@ -182,7 +184,8 @@ export function observeConnectionTelemetry(
     if (next === previous) return;
     if (next.phase === "connecting") {
       if (hadOpen) reconnectAttempts = Math.max(reconnectAttempts, next.attempt + 1);
-      if (previous.phase === "open") closed();
+      // An open link goes straight to a new attempt only when this client started over (new settings, another machine).
+      if (previous.phase === "open") closed("client_closed");
     } else if (next.phase === "open" && previous.phase !== "open") {
       const transport = sessionTransportOf(next.path);
       lastTransport = transport;
@@ -199,7 +202,7 @@ export function observeConnectionTelemetry(
       disconnectedAt = null;
       reconnectAttempts = 0;
     } else if (next.phase === "failed") {
-      if (previous.phase === "open") closed();
+      if (previous.phase === "open") closed(closeCategoryOf(next.drop?.code, next.drop?.byClient));
       if (next.retryInMs === null && hadOpen && previous.phase !== "failed") {
         reconnected("failed", lastTransport);
         disconnectedAt = null;
