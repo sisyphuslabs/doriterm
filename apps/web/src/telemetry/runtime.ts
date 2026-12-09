@@ -244,6 +244,7 @@ export function followConnections(connections: AppConnections): void {
       return pressed;
     },
     sessionOpened: () => usageDay.add("sessions"),
+    consent: { allowed: usageAllowed, subscribe: telemetryConsentStore.subscribe },
   });
   followUsage({
     usage: usageDay,

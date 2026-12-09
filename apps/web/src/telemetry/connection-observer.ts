@@ -20,6 +20,8 @@ export interface ConnectionFacts {
   readonly takeManualRetry?: (() => boolean) | undefined;
   /** A session opened that is not a reconnect of one before it (`omo.sessions_count`). */
   readonly sessionOpened?: (() => void) | undefined;
+  /** Whether usage analytics is allowed; `subscribe` fires on each consent change. */
+  readonly consent?: { readonly allowed: () => boolean; subscribe(listener: () => void): () => void } | undefined;
 }
 
 /**
@@ -45,6 +47,9 @@ export function observeConnectionTelemetry(
   let lastTransport = previous.phase === "open" ? sessionTransportOf(previous.path) : "relay";
   let streak = 0;
   let streakManual = false;
+  /** The outage under way began while consent held: its attempts and recovery time may be reported. */
+  let outageSeen = true;
+  let allowed = facts.consent?.allowed();
 
   const firstEver = (): boolean | undefined =>
     facts.freshInstall === undefined ? undefined : facts.freshInstall && !hadOpen;
@@ -61,6 +66,7 @@ export function observeConnectionTelemetry(
   };
 
   const reconnected = (outcome: "success" | "failed", transport: string): void => {
+    if (!outageSeen) return;
     const recoveryMs = disconnectedAt === null ? undefined : clampLatencyMs(nowMs() - disconnectedAt);
     emit("omo.doriterm_session_reconnected", {
       "omo.attempt_count": clampAttemptCount(reconnectAttempts),
@@ -85,7 +91,24 @@ export function observeConnectionTelemetry(
     });
   };
 
-  return store.subscribe(() => {
+  /**
+   * Consent turned on or off: a session, an outage or a failure streak under way began on the other side of it, so
+   * its length, recovery time and attempts are not reported; what happens from here on is.
+   */
+  const consentChanged = (): void => {
+    const now = facts.consent?.allowed();
+    if (now === allowed) return;
+    allowed = now;
+    openedAt = null;
+    disconnectedAt = null;
+    reconnectAttempts = 0;
+    outageSeen = store.state.phase === "open";
+    streak = 0;
+    streakManual = false;
+  };
+  const stopConsent = facts.consent?.subscribe(consentChanged);
+
+  const stopStore = store.subscribe(() => {
     const next = store.state;
     if (next === previous) return;
     if (next.phase === "connecting") {
@@ -115,6 +138,7 @@ export function observeConnectionTelemetry(
       hadOpen = true;
       openedAt = nowMs();
       disconnectedAt = null;
+      outageSeen = true;
       reconnectAttempts = 0;
       streak = 0;
       streakManual = false;
@@ -129,6 +153,10 @@ export function observeConnectionTelemetry(
     }
     previous = next;
   });
+  return () => {
+    stopStore();
+    stopConsent?.();
+  };
 }
 
 /**

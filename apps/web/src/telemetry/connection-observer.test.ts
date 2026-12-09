@@ -229,3 +229,97 @@ describe("observeConnectionTelemetry", () => {
     }
   });
 });
+
+test("a session or an outage that began before consent reports no length after it", () => {
+  let clock = 10_000;
+  const store = fakeConnectionStore({ phase: "unconfigured" });
+  const consentListeners = new Set<() => void>();
+  let allowed = false;
+  const events: EmittedEvent[] = [];
+  const stop = observeConnectionTelemetry(
+    store,
+    (name, attrs) => void events.push({ name, attrs }),
+    () => clock,
+    {
+      consent: {
+        allowed: () => allowed,
+        subscribe: (listener) => (consentListeners.add(listener), () => void consentListeners.delete(listener)),
+      },
+    },
+  );
+  const optIn = (): void => {
+    allowed = true;
+    consentListeners.forEach((listener) => listener());
+  };
+  const conn = {} as HcConnection;
+  store.emit({ phase: "connecting", attempt: 0, stale: null });
+  store.emit({ phase: "open", connection: conn, path: "relay", connectMs: 100 });
+  // An hour in the session before opting in, then a minute after.
+  clock += 3_600_000;
+  optIn();
+  clock += 60_000;
+  store.emit({
+    phase: "failed",
+    error: new Error("drop"),
+    retryInMs: 250,
+    retryAt: clock + 250,
+    stale: conn,
+    drop: { code: 4404, byClient: false },
+  });
+  // A consented outage: its recovery is reported.
+  clock += 2_000;
+  store.emit({ phase: "connecting", attempt: 1, stale: conn });
+  store.emit({ phase: "open", connection: conn, path: "relay", connectMs: 100 });
+  stop();
+  const closed = events.find((event) => event.name === "omo.doriterm_session_closed");
+  expect(closed?.attrs).not.toHaveProperty(["omo.duration_s"]);
+  const reconnected = events.find((event) => event.name === "omo.doriterm_session_reconnected");
+  expect(reconnected?.attrs).toMatchObject({ "omo.recovery_ms": 2_000, "omo.attempt_count": 2 });
+});
+
+test("an outage that began before consent is not reported as a recovery after it", () => {
+  let clock = 10_000;
+  const store = fakeConnectionStore({ phase: "unconfigured" });
+  const consentListeners = new Set<() => void>();
+  let allowed = true;
+  const events: EmittedEvent[] = [];
+  const stop = observeConnectionTelemetry(
+    store,
+    (name, attrs) => void events.push({ name, attrs }),
+    () => clock,
+    {
+      consent: {
+        allowed: () => allowed,
+        subscribe: (listener) => (consentListeners.add(listener), () => void consentListeners.delete(listener)),
+      },
+    },
+  );
+  const flip = (to: boolean): void => {
+    allowed = to;
+    consentListeners.forEach((listener) => listener());
+  };
+  const conn = {} as HcConnection;
+  store.emit({ phase: "connecting", attempt: 0, stale: null });
+  store.emit({ phase: "open", connection: conn, path: "relay", connectMs: 100 });
+  flip(false);
+  store.emit({
+    phase: "failed",
+    error: new Error("drop"),
+    retryInMs: 250,
+    retryAt: clock + 250,
+    stale: conn,
+    drop: { code: 4404, byClient: false },
+  });
+  clock += 600_000;
+  store.emit({ phase: "connecting", attempt: 7, stale: conn });
+  flip(true);
+  clock += 1_000;
+  store.emit({ phase: "open", connection: conn, path: "relay", connectMs: 100 });
+  stop();
+  // The reconnect itself is a consented session_connected; the outage behind it began before consent.
+  expect(events.map((event) => event.name)).toEqual([
+    "omo.doriterm_session_connected",
+    "omo.doriterm_session_closed",
+    "omo.doriterm_session_connected",
+  ]);
+});
