@@ -6,6 +6,7 @@ import { activeEntries, specialEntries } from "../keybar/entries.ts";
 import { toExtra } from "../keybar/render.tsx";
 import { rowOf } from "../keybar/settings.ts";
 import { useKeyBarSettings } from "../keybar/store.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { HostPlatform } from "../terminal/keys.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { InputBox } from "./input-box.tsx";
@@ -180,6 +181,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
   const press = (id: string): void => {
     const entry = entries.get(id);
     if (entry === undefined) return;
+    trackFeatureUsed("keys_bar");
     if (entry.bytes === null) sticky.press(id);
     else sticky.send(entry.bytes);
   };

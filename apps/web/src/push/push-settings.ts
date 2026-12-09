@@ -14,6 +14,7 @@ import {
   savePushRoute,
 } from "./push-route.ts";
 import { browserScope, type PushSupport, pushSupport } from "./push-support.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { reconcile } from "./reconcile.ts";
 import { pushRegistrar } from "./registrar.ts";
 
@@ -140,6 +141,7 @@ class PushSettings {
       await this.#register(routeOf(connectionStore.settings), this.#view.prefs);
       this.#settled(null);
       this.#set({ on: true });
+      trackFeatureUsed("push_enable");
     });
   }
 

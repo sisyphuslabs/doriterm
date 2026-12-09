@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { desktopDevices } from "../desktop/device-bridge.ts";
 import { desktopMcp, type DesktopMcpAnswer, type DesktopMcpClient } from "../desktop/mcp-bridge.ts";
 import { desktopPairOffer } from "../desktop/pair-bridge.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { McpConnectDialog } from "./mcp-connect-dialog.tsx";
 import { clientName, mcpView, turnOffLine, type McpView } from "./mcp-view.ts";
 import { listRowClass } from "./settings-layout.tsx";
@@ -212,7 +213,8 @@ export function McpSection() {
         <McpConnectDialog
           open={connecting}
           pair={pair}
-          onClose={() => {
+          onClose={(paired) => {
+            if (paired) trackFeatureUsed("mcp_connect");
             setConnecting(false);
             void ask("state");
           }}

@@ -26,6 +26,7 @@ import { useSystemReducedMotion } from "../appearance/use-system-reduced-motion.
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { isDefault, single } from "../ghostty/config.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { useDarkScheme } from "../terminal/use-dark-scheme.ts";
 import { stepTerminalFont } from "../workspace/terminal-text-size.ts";
 import { importThemeFile } from "./import-theme.ts";
@@ -162,9 +163,10 @@ export function AppearanceSection() {
         dark={appearance.dark}
         light={appearance.light}
         defaultKind={shownKind}
-        onPick={(id, kind) =>
-          appearanceStore.update({ [kind]: id, mode: appearance.mode === "system" ? "system" : kind })
-        }
+        onPick={(id, kind) => {
+          trackFeatureUsed("theme_change");
+          appearanceStore.update({ [kind]: id, mode: appearance.mode === "system" ? "system" : kind });
+        }}
         className={faint.length === 0 ? "border-b border-border" : ""}
       />
       {faint.length === 0 ? null : (

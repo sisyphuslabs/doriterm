@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { voiceBlocked } from "../settings/voice-support.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { DictationHandle, DictationState } from "./dictation.ts";
 import type { Unavailable } from "./recognizer.ts";
 import { voiceStore } from "./voice-store.ts";
@@ -157,7 +158,11 @@ export function createLazyDictation(loadRuntime: RuntimeLoader = defaultRuntimeL
 export function useDictation(): Voice {
   const [voice] = useState(() => {
     const dictation = createLazyDictation();
-    const toggle = (): void => (dictation.state.kind === "idle" ? void dictation.start() : dictation.close());
+    const start = (): void => {
+      trackFeatureUsed("dictation");
+      void dictation.start();
+    };
+    const toggle = (): void => (dictation.state.kind === "idle" ? start() : dictation.close());
     return { dictation, unavailable: computeUnavailable(), toggle };
   });
   const state = useSyncExternalStore(voice.dictation.subscribe, () => voice.dictation.state);

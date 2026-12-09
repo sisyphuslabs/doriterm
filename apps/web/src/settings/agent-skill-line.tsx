@@ -3,6 +3,7 @@ import { HOST_INFO_DOC, type SkillStatus } from "@doriface/protocol";
 import { Button } from "@doriface/ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { rosterFor } from "../roster/roster.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { readSkill, requestSkill, type SkillLink, skillLine } from "./agent-skill.ts";
 
 type Read = { readonly skill: SkillStatus | undefined } | null;
@@ -93,6 +94,7 @@ export function useAgentSkill(connection: HcConnection | null, machine: string |
       try {
         // The host's own answer is the status after the install; its document is written again only after it.
         setRead({ skill: await requestSkill(link, machine) });
+        trackFeatureUsed("skill_install");
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause));
       } finally {

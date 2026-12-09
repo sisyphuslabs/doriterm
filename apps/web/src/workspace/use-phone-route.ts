@@ -2,6 +2,7 @@ import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { hasLaunchNotice, hasPendingNotice, useLaunchTapPending } from "../push/notice-open.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { keepsPlace, loadPhonePlace, placeStart, savePhonePlace } from "./phone-place.ts";
 import {
   PHONE_LIST,
@@ -203,6 +204,7 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     (address: string) => {
       // Opening a terminal is what the first-run guide is waiting for (#668); this stays even when no entry is pushed.
       guideStore.opened(address, ids);
+      trackFeatureUsed("terminal_open");
       // A desktop keeps no history entries of its own: its New tab and its notices are not navigations, and pushing one
       // made Back step through no-op entries and a landing run close the screen behind it.
       if (!narrow) return;

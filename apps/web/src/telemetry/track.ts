@@ -2,6 +2,8 @@ import { followCrashReporting } from "./crash-loader.ts";
 import type * as RuntimeModule from "./runtime.ts";
 import type { TelemetryFeature } from "./usage-events.ts";
 
+export type { TelemetryFeature };
+
 type Runtime = typeof RuntimeModule;
 
 /** The app's connections as telemetry reads them: their state, and the saved roster of machines it reaches. */

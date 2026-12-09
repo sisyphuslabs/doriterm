@@ -12,6 +12,7 @@ import {
 } from "@doriface/protocol";
 import type { ApprovalBannerState } from "@doriface/ui";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { mirroredScreen, onMirroredScreen } from "../terminal/mirrored-screens.ts";
 import type { Session } from "../workspace/model.ts";
 import { approvalCore } from "./approval-core.ts";
@@ -150,6 +151,7 @@ export function useApproval(
     ...view,
     answer: (choice) => {
       if (view.state.kind !== "waiting" && view.state.kind !== "failed") return;
+      trackFeatureUsed("approval_card");
       const { retake, confirmed } = view;
       setView({ mark: view.mark, state: { kind: "sending", choice } });
       const self = thisAnswerer();
