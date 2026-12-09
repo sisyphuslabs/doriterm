@@ -8,9 +8,14 @@ import { runsInstalled } from "../device/install.ts";
 import { isNativeShell } from "../native/shell.ts";
 import { browserStorage, guardedLocalStorage, keepsWrites } from "../storage/guarded.ts";
 import { storageMarkStore } from "../storage/storage-mark.ts";
-import { browserTelemetryBackend } from "./browser-backend.ts";
+import { type BrowserTelemetryBackend, browserTelemetryBackend, followOtherTabs } from "./browser-backend.ts";
 import { observeConnectionTelemetry, type TrackEvent } from "./connection-observer.ts";
-import { TelemetryConsentStore, type TelemetryConsentSnapshot, type TelemetryForgetAnswer } from "./consent.ts";
+import {
+  type TelemetryBackend,
+  TelemetryConsentStore,
+  type TelemetryConsentSnapshot,
+  type TelemetryForgetAnswer,
+} from "./consent.ts";
 import { DailyOnce } from "./daily-once.ts";
 import { browserTelemetryEnv, detectAppVersion, detectChannel, detectOsType } from "./environment.ts";
 import { clampCount, clampLatencyMs, meshOutcomeFromCloseCode, pairErrorFromCloseCode } from "./event-mapping.ts";
@@ -31,9 +36,11 @@ import { followUsage, type UsageConnections } from "./usage-follow.ts";
 
 export { browserTelemetryEnv };
 
-const backend =
-  desktopTelemetryBackend() ??
-  browserTelemetryBackend({
+/** The desktop app's bridge, else the page's own SDK client (also returned as `page`, which reads the shared choice). */
+function chooseBackend(): { readonly backend: TelemetryBackend; readonly page?: BrowserTelemetryBackend } {
+  const desktop = desktopTelemetryBackend();
+  if (desktop !== null) return { backend: desktop };
+  const page = browserTelemetryBackend({
     storage: guardedLocalStorage(),
     env: browserTelemetryEnv(),
     // A browser that cannot keep the choice or an install id could only ask again on every start and never send:
@@ -43,6 +50,10 @@ const backend =
     serviceVersion: detectAppVersion(),
     osType: detectOsType(),
   });
+  return { backend: page, page };
+}
+
+const { backend, page: pageBackend } = chooseBackend();
 
 export const telemetryConsentStore = new TelemetryConsentStore(backend);
 
@@ -54,7 +65,10 @@ const reportError = (error: unknown): void => console.error(`telemetry: ${String
 
 /** Usage analytics is on and no gate holds it: only then does anything count toward the day (usage-day.ts). */
 export const usageAllowed = (): boolean =>
-  telemetryConsentStore.snapshot.usageOn && telemetryConsentStore.snapshot.status.analyticsAllowed;
+  telemetryConsentStore.snapshot.usageOn &&
+  telemetryConsentStore.snapshot.status.analyticsAllowed &&
+  // The page's client reads the choice every tab shares: another tab's opt-out holds here before this tab hears of it.
+  (pageBackend?.client.status().analyticsAllowed ?? true);
 
 export const usageDay = new UsageDay({ storage, allowed: usageAllowed });
 export const onboardingClock = new OnboardingClock(storage);
@@ -69,8 +83,13 @@ let freshInstall: boolean | undefined;
 /** The person pressed Retry since the connection observer last asked. */
 let manualRetry = false;
 
-export function startTelemetry(): void {
+const refreshConsent = (): void => {
   telemetryConsentStore.refresh().catch((error: unknown) => console.error(`telemetry status: ${String(error)}`));
+};
+
+export function startTelemetry(): void {
+  refreshConsent();
+  if (pageBackend !== undefined && typeof window === "object") followOtherTabs(window, refreshConsent);
 }
 
 export function useTelemetryConsent(): TelemetryConsentSnapshot {

@@ -1,6 +1,12 @@
 import { type HttpFetch, TelemetryClient, type TelemetryEnv, type TelemetryOsType } from "@doriface/telemetry";
 import type { StorageLike } from "../storage/guarded.ts";
-import { sha256Hex, StorageInstallIdStore, StoragePreferencesStore, StorageTelemetryQueue } from "./browser-stores.ts";
+import {
+  sha256Hex,
+  StorageInstallIdStore,
+  StoragePreferencesStore,
+  StorageTelemetryQueue,
+  TELEMETRY_PREFERENCES_KEY,
+} from "./browser-stores.ts";
 import type { TelemetryBackend } from "./consent.ts";
 
 const FLUSH_DELAY_MS = 2_000;
@@ -53,4 +59,16 @@ export function browserTelemetryBackend(options: BrowserTelemetryOptions): Brows
       return true;
     },
   };
+}
+
+/**
+ * Another tab of this origin changed the telemetry choice: `refresh` re-reads it, so this tab stops counting and
+ * deletes its day's counts as the tab that opted out did. Answers how to stop listening.
+ */
+export function followOtherTabs(target: Pick<Window, "addEventListener" | "removeEventListener">, refresh: () => void) {
+  const changed = (event: StorageEvent): void => {
+    if (event.key === null || event.key === TELEMETRY_PREFERENCES_KEY) refresh();
+  };
+  target.addEventListener("storage", changed);
+  return (): void => target.removeEventListener("storage", changed);
 }

@@ -37,7 +37,8 @@ export function followUsage(deps: UsageFollowDeps): () => void {
       .flush((attributes) => deps.send("omo.doriterm_usage_day", attributes))
       .catch((error: unknown) => console.error(`telemetry usage day: ${String(error)}`));
   const follow = (): void => {
-    active.set(page?.visibilityState !== "hidden" && connections.state.phase === "open");
+    // Only time with consent counts: a session opened before the choice is timed from the moment consent is given.
+    active.set(consent.allowed() && page?.visibilityState !== "hidden" && connections.state.phase === "open");
     for (const entry of connections.entries()) {
       // The key stays on this device: the summary carries the count alone.
       if (entry.state.phase === "open") usage.reach(entry.target.hostId === "" ? "this-computer" : entry.target.hostId);
