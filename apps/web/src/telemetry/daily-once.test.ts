@@ -88,3 +88,32 @@ describe("DailyOnce", () => {
     expect(utcDay(LATE)).toBe("2026-12-09");
   });
 });
+
+describe("DailyOnce across tabs", () => {
+  test("two tabs sharing one install send the day once: the second waits for the lock and reads the first's mark", async () => {
+    const storage = memoryStorage();
+    let held: Promise<void> = Promise.resolve();
+    const lock = (_name: string, run: () => Promise<void>): Promise<void> => {
+      const next = held.then(run);
+      held = next.catch(() => undefined);
+      return next;
+    };
+    const sent: string[] = [];
+    let release: ((queued: boolean) => void) | undefined;
+    const slowSend = (day: string): Promise<boolean> =>
+      new Promise((resolve) => {
+        sent.push(day);
+        release = resolve;
+      });
+    const firstTab = new DailyOnce(storage, () => LATE, lock);
+    const secondTab = new DailyOnce(storage, () => LATE, lock);
+
+    const first = firstTab.send("daily_active", slowSend);
+    const second = secondTab.send("daily_active", slowSend);
+    await Promise.resolve();
+    release?.(true);
+    await Promise.all([first, second]);
+
+    expect(sent).toEqual(["2026-12-09"]);
+  });
+});
