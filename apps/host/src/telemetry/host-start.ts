@@ -4,6 +4,7 @@ import { DailyActive, realTimer, type StartTimer } from "./daily-active.ts";
 import { HostEvents, type LaunchMode } from "./host-events.ts";
 import { HostTelemetrySurface } from "./host-telemetry.ts";
 import { LAUNCH_AGENT, servicePersistentOf, systemProbe } from "./service-persistent.ts";
+import { HostUsageDay, type UplinkPhase } from "./usage-day.ts";
 
 /**
  * How this host was started: by the desktop app (`bundled`), by hand from a terminal (`cli`), by the service install.sh
@@ -45,11 +46,14 @@ export interface HostTelemetry {
   readonly surface: HostTelemetrySurface;
   readonly events: HostEvents;
   readonly flush: () => void;
+  /** The day's usage, which the host's parts count into through `events.usage`. */
+  readonly usage: HostUsageDay;
 }
 
 /**
- * Opens the host's telemetry before its other parts, so they can record events: the surface, crash reporting, and the
- * events, each queued one followed by a flush. `start` records the host as started once it serves; it answers the stop.
+ * Opens the host's telemetry before its other parts, so they can record events and count usage: the surface, crash
+ * reporting, and the events, each queued one followed by a flush. `start` records the host as started once it serves,
+ * and starts the day's usage; it answers the stop.
  */
 export function openHostTelemetry(
   stateDir: string,
@@ -61,8 +65,16 @@ export function openHostTelemetry(
   const crashes = startHostCrashReporting({ telemetry: surface, env });
   started("crash reports", () => crashes.stop());
   const flush = serialFlush(surface, log);
-  const telemetry: HostTelemetry = { surface, events: new HostEvents(surface, flush), flush };
-  const start = (host: Pick<HostStartOptions, "stdinIsTty" | "facts">): (() => void) =>
+  const usage = new HostUsageDay({
+    stateDir,
+    now: Date.now,
+    preferencesChangedAt: () => surface.preferencesChangedAt(),
+    send: (day) => events.hostUsageDay(day),
+    log,
+  });
+  const events = new HostEvents(surface, flush, usage);
+  const telemetry: HostTelemetry = { surface, events, flush, usage };
+  const start = (host: Pick<HostStartOptions, "facts" | "uplink">): (() => void) =>
     startHostTelemetry(telemetry, { ...host, stateDir, env, log });
   return { ...telemetry, start };
 }
@@ -70,7 +82,10 @@ export function openHostTelemetry(
 export interface HostStartOptions {
   readonly stateDir: string;
   readonly env: TelemetryEnv;
-  readonly stdinIsTty: boolean;
+  /** Whether this process reads a terminal; its own stdin unless a test answers it. */
+  readonly stdinIsTty?: boolean | undefined;
+  /** The relay uplink, whose line the day's up time and reconnects are counted from; none without a relay. */
+  readonly uplink?: { watch(listener: (phase: UplinkPhase) => void): () => void } | undefined;
   /** This host's mesh and devices as it starts; read once for `host_started`, then by each `daily_active`. */
   readonly facts: () => { readonly meshMembers: number | undefined; readonly pairedDevices: number };
   readonly log: (line: string) => void;
@@ -81,17 +96,19 @@ export interface HostStartOptions {
 }
 
 /**
- * Records a started host: `host_started`, then `daily_active` now and on each UTC day while it runs. A preferences
- * change (a `telemetry enable` the CLI told this host about, or the app's switch) ticks the day again and flushes what
- * the CLI queued, so a consent given while the host runs is sent without waiting for its next start. Answers the stop.
+ * Records a started host: `host_started`, then `daily_active` now and on each UTC day while it runs, and its usage of
+ * each day (a day that ended while it was stopped is sent now). A preferences change (a `telemetry enable` the CLI
+ * told this host about, or the app's switch) ticks the day again, starts or deletes the usage count, and flushes what
+ * the CLI queued, so a consent given while the host runs is sent without waiting for its next start. A forget drops the
+ * day's count. Answers the stop.
  */
 export function startHostTelemetry(telemetry: HostTelemetry, options: HostStartOptions): () => void {
-  const { events, surface, flush } = telemetry;
+  const { events, surface, flush, usage } = telemetry;
   const { stateDir, env, log } = options;
   try {
     const facts = options.facts();
     events.hostStarted({
-      launchMode: launchModeOf(env, options.stdinIsTty),
+      launchMode: launchModeOf(env, options.stdinIsTty ?? process.stdin.isTTY === true),
       meshEnabled: facts.meshMembers !== undefined,
       pairedDevices: facts.pairedDevices,
       servicePersistent: (options.servicePersistent ?? (() => servicePersistentOf(systemProbe(env))))(),
@@ -108,12 +125,22 @@ export function startHostTelemetry(telemetry: HostTelemetry, options: HostStartO
     log,
   });
   daily.start();
+  const stopUsage = usage.start(surface.status().analyticsAllowed, options.timer ?? realTimer);
+  const unwatch = options.uplink?.watch((phase) => usage.uplink(phase));
   const unsubscribe = surface.onStatus((status) => {
     daily.tick();
+    usage.consent(status.analyticsAllowed);
     if (status.analyticsAllowed) flush();
+  });
+  const unforget = surface.onForget(() => {
+    usage.consent(false);
+    usage.consent(surface.status().analyticsAllowed);
   });
   return () => {
     unsubscribe();
+    unforget();
+    unwatch?.();
     daily.stop();
+    stopUsage();
   };
 }

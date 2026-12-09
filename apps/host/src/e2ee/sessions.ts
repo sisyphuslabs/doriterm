@@ -15,13 +15,22 @@ export class LiveSessions {
   readonly #mcp: McpSwitch | undefined;
   readonly #byKey = new Map<string, Set<SecureLink>>();
   readonly #log: (line: string) => void;
+  readonly #connected: ((session: SecureLink) => void) | undefined;
   #mcpFailure: string | undefined;
 
-  constructor(devices: DeviceStore, log: (line: string) => void, mesh?: MeshStore, mcp?: McpSwitch) {
+  /** `connected` hears each session once it is registered and not revoked. */
+  constructor(
+    devices: DeviceStore,
+    log: (line: string) => void,
+    mesh?: MeshStore,
+    mcp?: McpSwitch,
+    connected?: (session: SecureLink) => void,
+  ) {
     this.#devices = devices;
     this.#mesh = mesh;
     this.#log = log;
     this.#mcp = mcp;
+    this.#connected = connected;
   }
 
   /** Whether an authenticated session from the remote static key `key` (base64url) is open now. */
@@ -104,7 +113,9 @@ export class LiveSessions {
       sessions.delete(session);
       if (sessions.size === 0 && this.#byKey.get(key) === sessions) this.#byKey.delete(key);
     });
-    return !this.#closeRevoked().has(session);
+    if (this.#closeRevoked().has(session)) return false;
+    this.#connected?.(session);
+    return true;
   }
 
   /**

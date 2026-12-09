@@ -9,6 +9,9 @@ import { LocalOnlyError } from "../mesh/local-only.ts";
 import { SelfUpdateError, type UpdateOutcome } from "../self-update/self-update.ts";
 import { HostEvents, recordMeshAction, recordUpdate } from "./host-events.ts";
 import { HostTelemetrySurface } from "./host-telemetry.ts";
+import { freshUsage, summaryOf, USAGE_COUNTS } from "./usage-counts.ts";
+
+const USAGE = summaryOf(freshUsage("2026-12-09", 2));
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -58,9 +61,10 @@ describe("the host's product events", () => {
       events.consentDecided(true, false),
       events.agentAccessChanged(true, "cli"),
       events.agentAccessChanged(false, "settings"),
+      events.hostUsageDay(USAGE),
     ];
-    expect(results.map((result) => result.kind)).toEqual(Array(14).fill("queued"));
-    expect(flushes).toBe(14);
+    expect(results.map((result) => result.kind)).toEqual(Array(15).fill("queued"));
+    expect(flushes).toBe(15);
     expect(queued().map((record) => record.eventName)).toEqual([
       "omo.doriterm_host_started",
       "omo.doriterm_host_started",
@@ -76,7 +80,34 @@ describe("the host's product events", () => {
       "omo.doriterm_consent_decided",
       "omo.doriterm_agent_access_changed",
       "omo.doriterm_agent_access_changed",
+      "omo.doriterm_host_usage_day",
     ]);
+  });
+
+  test("a usage day sends every count, each inside its schema bound: 1440 minutes, 100,000 calls and runs, else 1000", () => {
+    const { sink, events } = recorder();
+    const counts = Object.fromEntries(USAGE_COUNTS.map((name) => [name, 250_000]));
+    new HostEvents(sink).hostUsageDay({
+      day: "2026-12-09",
+      uptimeMinutes: 2000,
+      agentTerminalsMax: 5000,
+      devicesConnected: 2,
+      counts: { ...USAGE.counts, ...counts },
+    });
+    expect(events[0]?.attributes).toEqual({
+      "omo.day_utc": "2026-12-09",
+      "omo.uptime_minutes": 1440,
+      "omo.agent_terminals_max": 1000,
+      "omo.devices_connected_count": 2,
+      "omo.terminals_started_count": 1000,
+      "omo.notices_sent_count": 1000,
+      "omo.notices_failed_count": 1000,
+      "omo.agent_tool_sessions_count": 1000,
+      "omo.agent_tool_calls_count": 100_000,
+      "omo.mesh_runs_count": 100_000,
+      "omo.uplink_reconnects_count": 1000,
+      "omo.sleep_gaps_count": 1000,
+    });
   });
 
   test("the MCP switch turned on grants act; turned off it names no scope", () => {

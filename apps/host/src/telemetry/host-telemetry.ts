@@ -22,6 +22,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_VERSION } from "../host-types.ts";
 import { DAILY_ACTIVE_FILE } from "./daily-active.ts";
+import { USAGE_COUNTS_FILE, USAGE_SENT_FILE } from "./usage-counts.ts";
 import { defaultStateDir } from "../state/files.ts";
 
 export const TELEMETRY_NOTICE_URL = "https://doriterm.com/telemetry/";
@@ -58,6 +59,7 @@ export class HostTelemetrySurface {
   readonly #env: TelemetryEnv;
   readonly #stateDir: string;
   readonly #listeners = new Set<(status: TelemetryStatus) => void>();
+  readonly #forgotten = new Set<() => void>();
 
   constructor(options: HostTelemetryOptions) {
     this.#env = options.env ?? process.env;
@@ -88,6 +90,12 @@ export class HostTelemetrySurface {
 
   preferences(): TelemetryPreferences {
     return this.#preferencesStore.read();
+  }
+
+  /** When the preferences were last written, in ms; undefined when they never were (or name no valid time). */
+  preferencesChangedAt(): number | undefined {
+    const at = Date.parse(this.#preferencesStore.read().updatedAt ?? "");
+    return Number.isNaN(at) ? undefined : at;
   }
 
   setPreferences(update: HostTelemetryUpdate): TelemetryStatus {
@@ -124,11 +132,24 @@ export class HostTelemetrySurface {
     return this.#client.flush(signal);
   }
 
-  /** Forgets the install; once its local id is gone, the last day `daily_active` was sent goes with it. */
+  /**
+   * Forgets the install; once its local id is gone, the daily events' last days and the day's usage counts go with it,
+   * and each {@link onForget} listener drops what it counted in memory.
+   */
   async forget(options?: ForgetOptions): Promise<ClientForgetResult> {
     const result = await this.#client.forget(options);
-    if (result.kind === "forgotten") rmSync(join(this.#stateDir, TELEMETRY_SUBDIR, DAILY_ACTIVE_FILE), { force: true });
+    if (result.kind !== "forgotten") return result;
+    for (const file of [DAILY_ACTIVE_FILE, USAGE_COUNTS_FILE, USAGE_SENT_FILE]) {
+      rmSync(join(this.#stateDir, TELEMETRY_SUBDIR, file), { force: true });
+    }
+    for (const listener of this.#forgotten) listener();
     return result;
+  }
+
+  /** Calls `listener` after every forget this surface made. */
+  onForget(listener: () => void): () => void {
+    this.#forgotten.add(listener);
+    return () => this.#forgotten.delete(listener);
   }
 
   hasInstallId(): boolean {

@@ -15,6 +15,7 @@ import type { HostPush } from "./push/host-push.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { SkillFile } from "./skill/bundle-macro.ts";
 import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
+import { NO_USAGE } from "./telemetry/usage-counts.ts";
 
 export interface SurfaceParts {
   readonly options: HostOptions;
@@ -54,10 +55,14 @@ export function ownerSurfaces({
             push?.prune();
           },
         });
+  // An outside agent's sessions and tool calls count toward the day: how many, never what they ran.
+  const usage = e2ee?.events?.usage ?? NO_USAGE;
   return {
-    mcp: (link: PushLink) =>
+    mcp: (link: PushLink) => {
+      usage.count("agent_tool_sessions");
       serveMcpLines(link, {
         hostVersion: HOST_VERSION,
+        called: () => usage.count("agent_tool_calls"),
         runHc: hcCli({ hc: options.hc, session: options.session, env: options.env }),
         skill,
         plan: {
@@ -97,7 +102,8 @@ export function ownerSurfaces({
             throw error;
           }
         },
-      }),
+      });
+    },
     pair:
       e2ee === undefined
         ? undefined

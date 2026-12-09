@@ -124,7 +124,7 @@ async function serve(
     env: options.env,
     handshakeTimeoutMs: options.hcHandshakeTimeoutMs,
   };
-  const watches = coreWatches(core, options, started);
+  const watches = coreWatches(core, { ...options, dayUsage: hostTelemetry?.events.usage }, started);
   // One expression for the status: the publisher and the control channel must answer from the same function (review #761).
   // It carries this host's relay uplink, which decides whether the other members reach it at all (#2378).
   const meshOnly = options.meshStatus ?? e2ee?.meshStatus;
@@ -248,7 +248,7 @@ async function serve(
   const stopWatch = stateDir === undefined ? undefined : watchRevocations(stateDir, writers.stateChanged, options.log);
   if (stopWatch !== undefined) started("state watch", stopWatch);
   const stopTelemetry = hostTelemetry?.start({
-    stdinIsTty: process.stdin.isTTY === true,
+    uplink,
     facts: () => ({
       meshMembers: e2ee === undefined ? undefined : meshMemberCount(e2ee.mesh),
       pairedDevices: e2ee?.devices.list().length ?? 0,

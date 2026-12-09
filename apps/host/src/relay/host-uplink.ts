@@ -59,6 +59,14 @@ const finalReason = ({ code, reason }: { readonly code: number; readonly reason:
  */
 export const UPLINK_BATCH_WINDOW_MS = 8;
 
+/** The uplink state a {@link MeshUplink} stands for, for a watch that starts after the uplink did. */
+const NOW: Readonly<Record<MeshUplink["state"], UplinkState["state"]>> = {
+  up: "answered",
+  reconnecting: "connecting",
+  stopped: "stopped",
+  unknown: "connecting",
+};
+
 const REFUSALS: Readonly<Record<SessionRefusal["reason"], string>> = {
   pending_cap: "8 sessions were already waiting for the host's answer (the relay should not have opened it)",
   active_cap: "32 sessions were already active",
@@ -70,9 +78,20 @@ export class HostUplink implements PairingSlotRegistrar {
   #uplink: Uplink | undefined;
   #releasing: Promise<void> = Promise.resolve();
   #status: MeshUplink = { state: "reconnecting", since: new Date().toISOString(), reason: null };
+  readonly #watchers = new Set<(phase: UplinkState["state"]) => void>();
 
   constructor(options: HostUplinkOptions) {
     this.#options = options;
+  }
+
+  /**
+   * Calls `listener` with the state the uplink is in now, then with each state it enters: only its name, never a code,
+   * reason or address. Answers the stop.
+   */
+  watch(listener: (phase: UplinkState["state"]) => void): () => void {
+    this.#watchers.add(listener);
+    listener(NOW[this.#status.state]);
+    return () => this.#watchers.delete(listener);
   }
 
   /** Whether the relay holds this host's uplink now, which is whether the other members can reach it (#2378). */
@@ -110,6 +129,7 @@ export class HostUplink implements PairingSlotRegistrar {
         if (state.state === "answered") told = new Set();
         this.#report(state);
         if (this.#track(state)) handlers.onStatus?.();
+        for (const watcher of this.#watchers) watcher(state.state);
         if (state.state === "answered") handlers.onConnected();
         if (state.state === "waiting") handlers.onDropped?.();
         if (state.state === "stopped" && state.code !== 1000) handlers.onFinalClose?.();

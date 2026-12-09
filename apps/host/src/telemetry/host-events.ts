@@ -5,6 +5,7 @@ import { LocalOnlyError } from "../mesh/local-only.ts";
 import { SelfUpdateError, type UpdateChannel, type UpdateOutcome } from "../self-update/self-update.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import type { HostTelemetrySurface } from "./host-telemetry.ts";
+import { type HostUsageSummary, NO_USAGE, USAGE_COUNTS, type UsageCount, type UsageRecorder } from "./usage-counts.ts";
 
 /** How this host was started (schema v2 `omo.launch_mode`). */
 export type LaunchMode = "bundled" | "standalone" | "service" | "cli";
@@ -41,11 +42,14 @@ export interface PairingRefusal {
 }
 
 const MAX_COUNT = 1000;
+const MINUTES_A_DAY = 1440;
+/** The daily totals the schema bounds higher than a count's 1000. */
+const DAILY_TOTAL_MAX: Partial<Record<UsageCount, number>> = { agent_tool_calls: 100_000, mesh_runs: 100_000 };
 const PAIRING_ERROR_CODES: ReadonlySet<string> = new Set(["4400", "4401", "4402", "4408", "4409", "4410", "4411"]);
 
 /** A count inside the schema's bounds; undefined (left out) below `min`, which an optional count may be. */
-const bounded = (value: number | undefined, min: number): number | undefined =>
-  value === undefined || value < min ? undefined : Math.min(MAX_COUNT, Math.trunc(value));
+const bounded = (value: number | undefined, min: number, max = MAX_COUNT): number | undefined =>
+  value === undefined || value < min ? undefined : Math.min(max, Math.trunc(value));
 
 function pairingOutcome(refusal: PairingRefusal | undefined): string {
   if (refusal === undefined) return "success";
@@ -80,15 +84,22 @@ export function meshMemberCount(store: Pick<MeshStore, "read">): number | undefi
 
 /**
  * The host's product events, each built only from the v3 schema's closed values, bounded counts and booleans: no name,
- * path, address, code or error text reaches an attribute. `queued` runs after each event the consent gate let through.
+ * path, address, code or error text reaches an attribute. `queued` runs after each event the consent gate let through;
+ * `usage` is where the host's parts count toward the day's `host_usage_day`.
  */
 export class HostEvents {
   readonly #sink: Pick<HostTelemetrySurface, "track">;
   readonly #queued: () => void;
+  readonly usage: UsageRecorder;
 
-  constructor(sink: Pick<HostTelemetrySurface, "track">, queued: () => void = () => undefined) {
+  constructor(
+    sink: Pick<HostTelemetrySurface, "track">,
+    queued: () => void = () => undefined,
+    usage: UsageRecorder = NO_USAGE,
+  ) {
     this.#sink = sink;
     this.#queued = queued;
+    this.usage = usage;
   }
 
   hostStarted(facts: HostStartFacts): TrackResult {
@@ -105,6 +116,20 @@ export class HostEvents {
     return this.#track("omo.doriterm_daily_active", {
       "omo.day_utc": dayUtc,
       ...(members === undefined ? {} : { "omo.mesh_member_count": members }),
+    });
+  }
+
+  hostUsageDay(usage: HostUsageSummary): TrackResult {
+    const counts = USAGE_COUNTS.map((name) => [
+      `omo.${name}_count`,
+      bounded(usage.counts[name], 0, DAILY_TOTAL_MAX[name]) ?? 0,
+    ]);
+    return this.#track("omo.doriterm_host_usage_day", {
+      "omo.day_utc": usage.day,
+      "omo.uptime_minutes": bounded(usage.uptimeMinutes, 0, MINUTES_A_DAY) ?? 0,
+      "omo.agent_terminals_max": bounded(usage.agentTerminalsMax, 0) ?? 0,
+      "omo.devices_connected_count": bounded(usage.devicesConnected, 0) ?? 0,
+      ...Object.fromEntries(counts),
     });
   }
 
