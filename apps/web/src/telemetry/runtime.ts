@@ -1,14 +1,17 @@
 import { Capacitor } from "@capacitor/core";
 import type { TelemetryAttributes, TelemetryEnv, TelemetryOsType } from "@doriface/telemetry";
 import { useSyncExternalStore } from "react";
+import type { PageSight } from "../connection/poll-while-visible.ts";
 import type { ConnectionState } from "../connection/store.ts";
 import { desktopTelemetryBackend } from "../desktop/telemetry-bridge.ts";
 import { isNativeShell } from "../native/shell.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
 import { browserTelemetryBackend } from "./browser-backend.ts";
 import { TelemetryConsentStore, type TelemetryConsentSnapshot, type TelemetryForgetAnswer } from "./consent.ts";
+import { DailyOnce } from "./daily-once.ts";
 import {
   clampAttemptCount,
+  clampCount,
   clampDurationSeconds,
   clampLatencyMs,
   type CloseCategory,
@@ -19,6 +22,14 @@ import {
   sessionTransportOf,
 } from "./event-mapping.ts";
 import { isBrowserDoNotTrack, isTelemetryFeatureEnabled } from "./feature-flag.ts";
+import {
+  followForeground,
+  type SendEvent,
+  sendDailyActive,
+  sendFeatureUsed,
+  type TelemetryFeature,
+  type UsageCounts,
+} from "./usage-events.ts";
 
 export type TrackEvent = (eventName: string, attributes: TelemetryAttributes) => void;
 
@@ -78,7 +89,10 @@ const backend =
 
 export const telemetryConsentStore = new TelemetryConsentStore(backend);
 
-const track: TrackEvent = (eventName, attributes) => telemetryConsentStore.track(eventName, attributes);
+const send: SendEvent = (eventName, attributes) => telemetryConsentStore.track(eventName, attributes);
+const track: TrackEvent = (eventName, attributes) => void send(eventName, attributes);
+const daily = new DailyOnce(guardedLocalStorage());
+const reportError = (error: unknown): void => console.error(`telemetry: ${String(error)}`);
 
 export function startTelemetry(): void {
   telemetryConsentStore.refresh().catch((error: unknown) => console.error(`telemetry status: ${String(error)}`));
@@ -89,13 +103,41 @@ export function useTelemetryConsent(): TelemetryConsentSnapshot {
 }
 
 export function trackAppLaunch(kind: "cold" | "warm" | "background" = "cold", pairedHostsCount?: number): void {
+  const paired = clampCount(pairedHostsCount);
   track("omo.doriterm_app_started", {
     "omo.channel": detectChannel(),
     "omo.launch_kind": kind,
-    ...(pairedHostsCount === undefined
-      ? {}
-      : { "omo.paired_hosts_count": Math.min(1_000, Math.max(0, Math.round(pairedHostsCount))) }),
+    ...(paired === undefined ? {} : { "omo.paired_hosts_count": paired }),
   });
+}
+
+/**
+ * Counts this run of the app: its cold start and the day's activity now, a warm start and the day's activity again on
+ * each return to the foreground (the day may have turned meanwhile), and the day's activity once consent is given.
+ */
+export function followAppUsage(
+  counts: () => UsageCounts,
+  page: PageSight | undefined = typeof document === "undefined" ? undefined : document,
+): () => void {
+  const active = (): void => void sendDailyActive(daily, send, counts()).catch(reportError);
+  trackAppLaunch("cold", counts().pairedHosts);
+  active();
+  const stopConsent = telemetryConsentStore.subscribe(active);
+  const stopPage =
+    page === undefined
+      ? undefined
+      : followForeground(page, () => {
+          trackAppLaunch("warm", counts().pairedHosts);
+          active();
+        });
+  return () => {
+    stopConsent();
+    stopPage?.();
+  };
+}
+
+export function trackFeatureUsed(feature: TelemetryFeature): void {
+  sendFeatureUsed(daily, send, feature).catch(reportError);
 }
 
 /** Emits `omo.doriterm_consent_decided` ONLY when usage analytics is accepted (never when declined). */
@@ -137,8 +179,11 @@ export function trackMeshAction(action: string, outcome: string, memberCount?: n
   });
 }
 
-export function forgetTelemetryData(): Promise<TelemetryForgetAnswer> {
-  return telemetryConsentStore.forget();
+/** Forgets this install; its once-a-day marks go with it, since the new install has sent nothing today. */
+export async function forgetTelemetryData(): Promise<TelemetryForgetAnswer> {
+  const answer = await telemetryConsentStore.forget();
+  daily.clear();
+  return answer;
 }
 
 /**

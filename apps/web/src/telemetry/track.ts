@@ -1,7 +1,13 @@
 import { followCrashReporting } from "./crash-loader.ts";
 import type * as RuntimeModule from "./runtime.ts";
+import type { TelemetryFeature } from "./usage-events.ts";
 
 type Runtime = typeof RuntimeModule;
+
+/** The app's connections as telemetry reads them: their state, and the saved roster of machines it reaches. */
+type AppConnections = Parameters<Runtime["observeConnectionTelemetry"]>[0] & {
+  readonly settings: { readonly members: readonly unknown[] };
+};
 
 let loading: Promise<Runtime> | undefined;
 
@@ -14,12 +20,17 @@ function withRuntime(use: (runtime: Runtime) => void): void {
   loading.then(use).catch((error: unknown) => console.error(`telemetry: ${String(error)}`));
 }
 
-export function startTelemetry(connections: Parameters<Runtime["observeConnectionTelemetry"]>[0]): void {
+export function startTelemetry(connections: AppConnections): void {
   withRuntime((runtime) => {
     runtime.startTelemetry();
     runtime.observeConnectionTelemetry(connections);
-    runtime.trackAppLaunch("cold");
+    runtime.followAppUsage(() => ({ pairedHosts: connections.settings.members.length }));
   });
+}
+
+/** A feature put to use: counted at most once per feature per install per UTC day (usage-events.ts). */
+export function trackFeatureUsed(feature: TelemetryFeature): void {
+  withRuntime((runtime) => runtime.trackFeatureUsed(feature));
 }
 
 /** Crash reporting follows the consent store; Sentry's chunk loads only once crash reports are allowed (crash-loader.ts). */

@@ -113,6 +113,12 @@ export function clampDurationSeconds(seconds: number | undefined): number | unde
   return Math.min(8_640_000, Math.round(seconds));
 }
 
+/** Clamps a machine count (paired hosts, mesh members) to the schema's integer range `0..1000`. */
+export function clampCount(count: number | undefined): number | undefined {
+  if (count === undefined || !Number.isFinite(count)) return undefined;
+  return Math.min(1_000, Math.max(0, Math.round(count)));
+}
+
 /** Clamps a reconnect attempt count to the schema's integer range `1..1000`. */
 export function clampAttemptCount(attempt: number): number {
   if (!Number.isFinite(attempt) || attempt < 1) return 1;
