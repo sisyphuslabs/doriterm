@@ -2,14 +2,23 @@ import type { TelemetryAttributes, TrackResult } from "@doriface/telemetry";
 import { viewOf } from "@doriface/mesh";
 import { JoinRefused } from "@doriface/mesh/join";
 import { LocalOnlyError } from "../mesh/local-only.ts";
-import type { UpdateChannel, UpdateOutcome } from "../self-update/self-update.ts";
+import { SelfUpdateError, type UpdateChannel, type UpdateOutcome } from "../self-update/self-update.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import type { HostTelemetrySurface } from "./host-telemetry.ts";
 
 /** How this host was started (schema v2 `omo.launch_mode`). */
 export type LaunchMode = "bundled" | "standalone" | "service" | "cli";
-/** Where an update check or download ended (schema v2 `omo.outcome` of `update_result`). */
-export type UpdateResultOutcome = "available" | "downloaded" | "installed" | "failed" | "up_to_date";
+/** Where an update check or download ended (schema v3 `omo.outcome` of `update_result`). */
+export type UpdateResultOutcome =
+  | "available"
+  | "downloaded"
+  | "installed"
+  | "failed"
+  | "up_to_date"
+  | "held"
+  | "below_minimum";
+/** The step a failed update stopped at (schema v3 `omo.failure_stage`): a self-update's own phase names one. */
+export type UpdateFailureStage = SelfUpdateError["phase"];
 export type MeshActionName = "create" | "join" | "approve" | "leave" | "revoke";
 /** The `mesh_action` outcomes the host can tell apart without reading an error's words. */
 export type MeshActionOutcome = "success" | "refused" | "other";
@@ -66,7 +75,7 @@ export function meshMemberCount(store: Pick<MeshStore, "read">): number | undefi
 }
 
 /**
- * The host's product events, each built only from the v2 schema's closed values, bounded counts and booleans: no name,
+ * The host's product events, each built only from the v3 schema's closed values, bounded counts and booleans: no name,
  * path, address, code or error text reaches an attribute. `queued` runs after each event the consent gate let through.
  */
 export class HostEvents {
@@ -94,8 +103,12 @@ export class HostEvents {
     });
   }
 
-  updateResult(channel: UpdateChannel, outcome: UpdateResultOutcome): TrackResult {
-    return this.#track("omo.doriterm_update_result", { "omo.channel": channel, "omo.outcome": outcome });
+  updateResult(channel: UpdateChannel, outcome: UpdateResultOutcome, stage?: UpdateFailureStage): TrackResult {
+    return this.#track("omo.doriterm_update_result", {
+      "omo.channel": channel,
+      "omo.outcome": outcome,
+      ...(stage === undefined ? {} : { "omo.failure_stage": stage }),
+    });
   }
 
   pairingAttempted(method: PairingMethod, refusal: PairingRefusal | undefined): TrackResult {
@@ -152,21 +165,24 @@ export async function recordMeshAction<T>(
   return result;
 }
 
-/** A self-update check's v2 outcome; a release its rollout holds back has none in v2, so it records nothing. */
-export function updateResultOf(outcome: UpdateOutcome): UpdateResultOutcome | undefined {
+/** A self-update check's v3 outcome: a release the rollout holds back is `held`, one this host is too old for `below_minimum`. */
+export function updateResultOf(outcome: UpdateOutcome): UpdateResultOutcome {
   switch (outcome.kind) {
     case "current":
       return "up_to_date";
     case "updated":
       return "installed";
     case "below-minimum":
-      return "failed";
+      return "below_minimum";
     case "held":
-      return undefined;
+      return "held";
   }
 }
 
-/** Runs one self-update check and records how it ended; a check that throws is `failed`, and still throws. */
+/**
+ * Runs one self-update check and records how it ended; a check that throws is `failed`, at the phase a self-update error
+ * names (any other error names none), and still throws.
+ */
 export async function recordUpdate(
   events: HostEvents | undefined,
   channel: UpdateChannel,
@@ -176,10 +192,9 @@ export async function recordUpdate(
   try {
     outcome = await check();
   } catch (error) {
-    events?.updateResult(channel, "failed");
+    events?.updateResult(channel, "failed", error instanceof SelfUpdateError ? error.phase : undefined);
     throw error;
   }
-  const result = updateResultOf(outcome);
-  if (result !== undefined) events?.updateResult(channel, result);
+  events?.updateResult(channel, updateResultOf(outcome));
   return outcome;
 }

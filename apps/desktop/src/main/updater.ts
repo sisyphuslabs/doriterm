@@ -1,5 +1,5 @@
 import type { UpdateReady } from "../shared/bridge.ts";
-import type { UpdateChannel, UpdateStatus } from "../shared/update.ts";
+import type { UpdateChannel, UpdateFailure, UpdateStatus } from "../shared/update.ts";
 
 /** The update host the packaged app reads its feed from (#1969); `/desktop/<channel>/latest*.yml` under it. */
 export const UPDATE_ORIGIN = "https://get.doriterm.com";
@@ -34,8 +34,19 @@ export interface Updater {
   quitAndInstall(): void;
 }
 
-/** Where an update got to, as telemetry's `update_result` names it (schema v2 `omo.outcome`). */
+/** Where an update got to, as telemetry's `update_result` names it (schema v3 `omo.outcome`). */
 export type UpdateResultOutcome = "available" | "downloaded" | "installed" | "failed" | "up_to_date";
+
+/** One `update_result`'s attributes: the channel, the step reached and, for a failure, its stage. */
+export type UpdateResultAttributes = Readonly<Record<string, string>>;
+
+/** The stage a failure names (schema v3 `omo.failure_stage`), from the reason Settings shows it under. */
+const FAILURE_STAGES: Readonly<Record<UpdateFailure, string>> = {
+  check: "check",
+  download: "download",
+  stalled: "stalled",
+  "below-floor": "below_floor",
+};
 
 /** The states that end a step of an update, each recorded once as the watch enters it. */
 const RESULTS: Partial<Record<UpdateStatus["state"], UpdateResultOutcome>> = {
@@ -61,7 +72,7 @@ export interface WatchOptions {
   readonly onStatus: (status: UpdateStatus) => void;
   readonly log: (line: string) => void;
   /** Hears each step an update reached, once per entry into it: never its version or its error's words. */
-  readonly report?: (outcome: UpdateResultOutcome, channel: UpdateChannel) => void;
+  readonly report?: (attributes: UpdateResultAttributes) => void;
   readonly timer?: StartTimer;
 }
 
@@ -112,7 +123,15 @@ export class UpdateWatch {
     this.#status = status;
     this.#options.onStatus(status);
     const result = RESULTS[status.state];
-    if (entered && result !== undefined) this.#options.report?.(result, this.#channel);
+    if (entered && result !== undefined) this.#report(result, status.state === "failed" ? status.reason : undefined);
+  }
+
+  #report(outcome: UpdateResultOutcome, failure?: UpdateFailure): void {
+    this.#options.report?.({
+      "omo.channel": this.#channel,
+      "omo.outcome": outcome,
+      ...(failure === undefined ? {} : { "omo.failure_stage": FAILURE_STAGES[failure] }),
+    });
   }
 
   #fail(reason: "check" | "download" | "stalled" | "below-floor", message: string): void {
@@ -207,7 +226,7 @@ export class UpdateWatch {
   /** Quits and installs the staged update; false when none is staged. */
   install(): boolean {
     if (this.#status.state !== "ready") return false;
-    this.#options.report?.("installed", this.#channel);
+    this.#report("installed");
     this.#updater.quitAndInstall();
     return true;
   }

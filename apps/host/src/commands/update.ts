@@ -7,8 +7,8 @@ import { describeOutcome } from "../self-update/schedule.ts";
 import { selfUpdate, SelfUpdateError, UPDATE_ORIGIN, type UpdateChannel } from "../self-update/self-update.ts";
 import { updaterId } from "../self-update/rollout.ts";
 import { defaultStateDir } from "../state/files.ts";
-import { HostEvents, recordUpdate } from "../telemetry/host-events.ts";
-import { HostTelemetrySurface } from "../telemetry/host-telemetry.ts";
+import { commandEvents } from "../telemetry/command-events.ts";
+import { recordUpdate } from "../telemetry/host-events.ts";
 
 export const UPDATE_USAGE = `usage: doriface-host update [--channel stable|beta] [--state-dir <dir>]
        doriface-host verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>`;
@@ -63,11 +63,7 @@ export async function updateCommand(args: readonly string[], out: (text: string)
   const channel = parseChannel(values.channel);
   const origin = updateOrigin(process.env);
   const stateDir = values["state-dir"] ?? defaultStateDir();
-  const telemetry = new HostTelemetrySurface({ stateDir, env: process.env });
-  let queued = false;
-  const events = new HostEvents(telemetry, () => {
-    queued = true;
-  });
+  const { events, send } = commandEvents(stateDir);
   try {
     const outcome = await recordUpdate(events, channel, () =>
       selfUpdate({
@@ -85,9 +81,7 @@ export async function updateCommand(args: readonly string[], out: (text: string)
     out(`doriface-host update: ${error.message}\n`);
     return 1;
   } finally {
-    // The check's result is sent now: no running host flushes what this one-shot command queued.
-    if (queued)
-      await telemetry.flush().catch((error: unknown) => out(`doriface-host update: telemetry: ${String(error)}\n`));
+    await send((error) => out(`doriface-host update: telemetry: ${String(error)}\n`));
   }
 }
 

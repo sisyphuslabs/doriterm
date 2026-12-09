@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalOnlyError } from "../mesh/local-only.ts";
-import type { UpdateOutcome } from "../self-update/self-update.ts";
+import { SelfUpdateError, type UpdateOutcome } from "../self-update/self-update.ts";
 import { HostEvents, recordMeshAction, recordUpdate } from "./host-events.ts";
 import { HostTelemetrySurface } from "./host-telemetry.ts";
 
@@ -154,7 +154,7 @@ describe("recording an action's outcome around it", () => {
     ).toBe(1);
   });
 
-  test("a self-update check records its v2 outcome; a held release records none; a thrown check is failed", async () => {
+  test("a self-update check records its v3 outcome; a thrown check is failed, at the phase a self-update names", async () => {
     const { sink, events } = recorder();
     const host = new HostEvents(sink);
     const outcomes: UpdateOutcome[] = [
@@ -170,11 +170,17 @@ describe("recording an action's outcome around it", () => {
     expect(await recordUpdate(host, "beta", () => Promise.reject(failure)).catch((error: unknown) => error)).toBe(
       failure,
     );
-    expect(events.map(({ attributes }) => `${attributes["omo.channel"]} ${attributes["omo.outcome"]}`)).toEqual([
+    const unsigned = new SelfUpdateError("signature", "the manifest's signature is not one this host trusts");
+    expect(await recordUpdate(host, "beta", () => Promise.reject(unsigned)).catch((error: unknown) => error)).toBe(
+      unsigned,
+    );
+    expect(events.map(({ attributes }) => Object.values(attributes).join(" "))).toEqual([
       "stable up_to_date",
       "stable installed",
-      "stable failed",
+      "stable below_minimum",
+      "stable held",
       "beta failed",
+      "beta failed signature",
     ]);
   });
 });
