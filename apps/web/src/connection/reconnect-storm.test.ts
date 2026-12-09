@@ -11,6 +11,8 @@ import { fakeSession, turns } from "./session-resume.test-support.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS, type MemberTarget } from "./settings.ts";
 import type { ReconnectSight, WakeWindow } from "./visibility-watch.ts";
 import { resumeOnWake } from "./wake.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load.
 Object.assign(globalThis, { localStorage: { getItem: () => null, setItem: () => undefined } });
@@ -325,7 +327,12 @@ describe("bestOf socket counts on initial connect vs reconnect and post-4404 ret
       hostKey: base64urlEncode(generateX25519().publicKey),
     };
     const budget = new DialBudget(45);
-    const deps = { loadDeviceKey: () => Promise.resolve(device), dials: budget, createSocket: redirect };
+    const deps = {
+      loadDeviceKey: () => Promise.resolve(device),
+      dials: budget,
+      createSocket: redirect,
+      pins: new SuitePins(memoryStore()),
+    };
     try {
       // Initial online connect (bestOf unset -> 3 sockets raced, fastest kept).
       mode = "online";

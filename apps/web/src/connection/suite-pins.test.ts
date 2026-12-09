@@ -1,6 +1,6 @@
 import { CloseCode, encodeSuiteRecord, generateHostIdentity, kemKeygen, SecureLinkError } from "@doriface/crypto";
 import { describe, expect, test } from "bun:test";
-import type { StorageLike } from "../storage/guarded.ts";
+import { type KeyValueStore, memoryStore } from "../storage/idb.ts";
 import { SuitePins, SuitePinsUnreadableError } from "./suite-pins.ts";
 
 const DAY = 86_400_000;
@@ -21,27 +21,23 @@ const record = (seq: number, hybrid = true): Uint8Array =>
     host.sign.secretKey,
   );
 
-function memoryStorage(initial: Record<string, string> = {}): StorageLike {
-  const items = new Map(Object.entries(initial));
-  return {
-    getItem: (key) => items.get(key) ?? null,
-    setItem: (key, value) => void items.set(key, value),
-    removeItem: (key) => void items.delete(key),
-  };
-}
+const refused: KeyValueStore = {
+  get: () => Promise.reject(new DOMException("IndexedDB is not available", "SecurityError")),
+  put: () => Promise.reject(new DOMException("IndexedDB is not available", "SecurityError")),
+};
 
 describe("this browser's pins", () => {
-  test("a quiet session offers the opt-in to an unpinned host and session-pq-eph to a pinned one", () => {
-    const pins = new SuitePins(memoryStorage(), () => T0);
-    expect(pins.quietSuite(host.hostId)).toEqual({ kind: "opt-in" });
-    pins.remember(host.hostId, record(1));
-    expect(pins.get(host.hostId)).toEqual(record(1));
-    expect(pins.quietSuite(host.hostId)).toEqual({ kind: "hybrid" });
+  test("a quiet session offers the opt-in to an unpinned host and session-pq-eph to a pinned one", async () => {
+    const pins = new SuitePins(memoryStore(), () => T0);
+    expect(await pins.quietSuite(host.hostId)).toEqual({ kind: "opt-in" });
+    await pins.remember(host.hostId, record(1));
+    expect(await pins.get(host.hostId)).toEqual(record(1));
+    expect(await pins.quietSuite(host.hostId)).toEqual({ kind: "hybrid" });
   });
 
   test("a dial offers session-pq to a pinned host and, after a 4414, session-pq-eph once", async () => {
-    const pins = new SuitePins(memoryStorage(), () => T0);
-    pins.remember(host.hostId, record(1));
+    const pins = new SuitePins(memoryStore(), () => T0);
+    await pins.remember(host.hostId, record(1));
     const offered: unknown[] = [];
     const opened = await pins.dial(
       host.hostId,
@@ -54,40 +50,60 @@ describe("this browser's pins", () => {
     );
     expect(opened.suiteRecord).toEqual(record(2));
     expect(offered).toEqual([{ kind: "hybrid", kemKey: kem.publicKey }, { kind: "hybrid" }]);
-    expect(pins.get(host.hostId)).toEqual(record(2));
+    expect(await pins.get(host.hostId)).toEqual(record(2));
   });
 
-  test("only the host's signed rollback unpins", () => {
-    const pins = new SuitePins(memoryStorage(), () => T0);
-    pins.remember(host.hostId, record(1));
+  test("only the host's signed rollback unpins", async () => {
+    const pins = new SuitePins(memoryStore(), () => T0);
+    await pins.remember(host.hostId, record(1));
     const forged = record(2, false).slice();
     forged[forged.length - 1] = (forged[forged.length - 1] ?? 0) ^ 1;
-    pins.remember(host.hostId, forged);
-    expect(pins.get(host.hostId)).toEqual(record(1));
-    pins.remember(host.hostId, record(2, false));
-    expect(pins.get(host.hostId)).toBeUndefined();
+    await pins.remember(host.hostId, forged);
+    expect(await pins.get(host.hostId)).toEqual(record(1));
+    await pins.remember(host.hostId, record(2, false));
+    expect(await pins.get(host.hostId)).toBeUndefined();
   });
 
-  test.each(["{not json", "null", "[]", '"pins"', `{"${host.hostId}":1}`])(
-    "stored pins that do not read (%s) fail closed: no suite, no dial, no rewrite",
-    async (stored) => {
-      const storage = memoryStorage({ "doriface.suite-pins": stored });
-      const pins = new SuitePins(storage, () => T0);
-      expect(() => pins.get(host.hostId)).toThrow(SuitePinsUnreadableError);
-      expect(() => pins.quietSuite(host.hostId)).toThrow(SuitePinsUnreadableError);
-      expect(() => pins.remember(host.hostId, record(1))).toThrow(SuitePinsUnreadableError);
-      let dialed = false;
-      const dial = pins.dial(
+  test.each<[string, unknown]>([
+    ["a string", "pin"],
+    ["an object", { record: [1, 2] }],
+    ["a number", 1],
+    ["another byte view", new Uint16Array(4)],
+  ])("a pin entry that is %s fails closed: no suite, no dial, the entry kept", async (_what, entry) => {
+    const store = memoryStore();
+    await store.put(`suite-pin:${host.hostId}`, entry);
+    const pins = new SuitePins(store, () => T0);
+    await expect(pins.quietSuite(host.hostId)).rejects.toThrow(SuitePinsUnreadableError);
+    await expect(pins.remember(host.hostId, record(1))).rejects.toThrow(SuitePinsUnreadableError);
+    let dialed = false;
+    await expect(
+      pins.dial(
         host.hostId,
         async () => {
           dialed = true;
           return { suiteRecord: record(1) };
         },
         (session) => session,
-      );
-      await expect(dial).rejects.toThrow(SuitePinsUnreadableError);
-      expect(dialed).toBe(false);
-      expect(storage.getItem("doriface.suite-pins")).toBe(stored);
-    },
-  );
+      ),
+    ).rejects.toThrow(SuitePinsUnreadableError);
+    expect(dialed).toBe(false);
+    expect(await store.get(`suite-pin:${host.hostId}`)).toBe(entry);
+  });
+
+  test("storage that is missing or refused fails closed too: the dial rejects and nothing is dialed", async () => {
+    const pins = new SuitePins(refused, () => T0);
+    let dialed = false;
+    await expect(
+      pins.dial(
+        host.hostId,
+        async () => {
+          dialed = true;
+          return { suiteRecord: record(1) };
+        },
+        (session) => session,
+      ),
+    ).rejects.toThrow("IndexedDB is not available");
+    await expect(pins.quietSuite(host.hostId)).rejects.toThrow("IndexedDB is not available");
+    expect(dialed).toBe(false);
+  });
 });

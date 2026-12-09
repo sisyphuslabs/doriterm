@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { connect } from "../../apps/web/src/connection/connect.ts";
 import { MeshConnections } from "../../apps/web/src/connection/mesh-connections.ts";
 import { DEFAULT_SETTINGS } from "../../apps/web/src/connection/settings.ts";
+import { SuitePins } from "../../apps/web/src/connection/suite-pins.ts";
 import { ConnectionStore } from "../../apps/web/src/connection/store.ts";
 import { loadBrowserIdentity } from "../../apps/web/src/mesh/identity.ts";
 import { openRosterSession } from "../../apps/web/src/mesh/join.ts";
@@ -46,6 +47,7 @@ async function joinedBrowser(a: MeshHost, relayUrl: string, name: string) {
     devicePub: base64urlEncode(identity.device.publicKey),
   };
   const membership = new MembershipStore(storage, keys);
+  const pins = new SuitePins(storage);
   const joined = await joinComparedBrowser(a, await browserInvite(a, relayUrl), name, {
     device: identity.device,
     sign: identity.card,
@@ -59,7 +61,8 @@ async function joinedBrowser(a: MeshHost, relayUrl: string, name: string) {
     (settings) =>
       new ConnectionStore(
         settings,
-        (target, options) => connect({ ...target, relayUrl }, options, { loadDeviceKey: async () => identity.device }),
+        (target, options) =>
+          connect({ ...target, relayUrl }, options, { loadDeviceKey: async () => identity.device, pins }),
         () => undefined,
       ),
   );
@@ -71,7 +74,7 @@ async function joinedBrowser(a: MeshHost, relayUrl: string, name: string) {
     shown: () => (sessions.state.phase === "open" ? sessions.state.connection : undefined),
     bundle: () => membership,
     refresh: async () => {
-      const secure = await openRosterSession({ ...toA, relayUrl }, identity);
+      const secure = await openRosterSession({ ...toA, relayUrl }, identity, pins);
       await exchangeRoster(new MeshLines(secure, JOINER_EXPECTS), {
         identity,
         bundle: membership,

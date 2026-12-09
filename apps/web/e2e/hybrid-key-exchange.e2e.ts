@@ -1,10 +1,26 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type RelayObserver, startFakeRelayHost } from "./relay-route.ts";
 
 // The hybrid key exchange end to end (contract v1.14): a browser pairs with a real host as before, keeps the suite
 // record each host hands it in message 2, and from then on opens every session to a host it pinned with a hybrid kind.
 
-const PINS_KEY = "doriface.suite-pins";
+/** How many hosts the page pinned: the `suite-pin:` entries in the device store it shares with its service worker. */
+const pinnedHosts = (page: Page): Promise<number> =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const opened = indexedDB.open("doriface", 1);
+        opened.addEventListener("error", () => reject(opened.error));
+        opened.addEventListener("success", () => {
+          const keys = opened.result.transaction("device").objectStore("device").getAllKeys();
+          keys.addEventListener("error", () => reject(keys.error));
+          keys.addEventListener("success", () =>
+            resolve(keys.result.filter((key) => String(key).startsWith("suite-pin:")).length),
+          );
+        });
+      }),
+  );
 // The relay shows a spec each message's size. The contract's bounds tell the kinds apart: an X25519 hc session's first
 // message with its early hello is well under the smallest hybrid one (session-pq-eph, 1305 bytes), and session-pq's
 // is at least 2425. A resume request (61 bytes) opens no handshake.
@@ -59,9 +75,7 @@ test("a browser pins each host from message 2, then opens every session to it hy
     await expect(page.locator("[data-terminal]").first()).toBeVisible({ timeout: 60_000 });
     // Every host the page reached handed over its record, so every one of them is pinned now.
     const reached = new Set([...first.values()].map((entry) => entry.path));
-    await expect
-      .poll(() => page.evaluate((key) => Object.keys(JSON.parse(localStorage.getItem(key) ?? "{}")).length, PINS_KEY))
-      .toBe(reached.size);
+    await expect.poll(() => pinnedHosts(page)).toBe(reached.size);
 
     const since = first.size;
     await page.reload();
