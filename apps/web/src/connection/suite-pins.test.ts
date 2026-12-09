@@ -1,7 +1,7 @@
 import { CloseCode, encodeSuiteRecord, generateHostIdentity, kemKeygen, SecureLinkError } from "@doriface/crypto";
 import { describe, expect, test } from "bun:test";
 import type { StorageLike } from "../storage/guarded.ts";
-import { SuitePins } from "./suite-pins.ts";
+import { SuitePins, SuitePinsUnreadableError } from "./suite-pins.ts";
 
 const DAY = 86_400_000;
 const T0 = 1_800_000_000_000;
@@ -57,7 +57,7 @@ describe("this browser's pins", () => {
     expect(pins.get(host.hostId)).toEqual(record(2));
   });
 
-  test("only the host's signed rollback unpins; storage that does not parse reads as unpinned", () => {
+  test("only the host's signed rollback unpins", () => {
     const pins = new SuitePins(memoryStorage(), () => T0);
     pins.remember(host.hostId, record(1));
     const forged = record(2, false).slice();
@@ -66,8 +66,28 @@ describe("this browser's pins", () => {
     expect(pins.get(host.hostId)).toEqual(record(1));
     pins.remember(host.hostId, record(2, false));
     expect(pins.get(host.hostId)).toBeUndefined();
-    expect(
-      new SuitePins(memoryStorage({ "doriface.suite-pins": "{not json" }), () => T0).get(host.hostId),
-    ).toBeUndefined();
   });
+
+  test.each(["{not json", "null", "[]", '"pins"', `{"${host.hostId}":1}`])(
+    "stored pins that do not read (%s) fail closed: no suite, no dial, no rewrite",
+    async (stored) => {
+      const storage = memoryStorage({ "doriface.suite-pins": stored });
+      const pins = new SuitePins(storage, () => T0);
+      expect(() => pins.get(host.hostId)).toThrow(SuitePinsUnreadableError);
+      expect(() => pins.quietSuite(host.hostId)).toThrow(SuitePinsUnreadableError);
+      expect(() => pins.remember(host.hostId, record(1))).toThrow(SuitePinsUnreadableError);
+      let dialed = false;
+      const dial = pins.dial(
+        host.hostId,
+        async () => {
+          dialed = true;
+          return { suiteRecord: record(1) };
+        },
+        (session) => session,
+      );
+      await expect(dial).rejects.toThrow(SuitePinsUnreadableError);
+      expect(dialed).toBe(false);
+      expect(storage.getItem("doriface.suite-pins")).toBe(stored);
+    },
+  );
 });

@@ -13,7 +13,7 @@ import {
 } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SuitePins } from "./suite-pins.ts";
@@ -139,4 +139,16 @@ describe("this machine's pins", () => {
     await pins().dial(host.hostId, hostWith({ record: foreign, kemKeys: [kemOne] }).attempt, dialed);
     expect(pins().get(host.hostId)).toBeUndefined();
   });
+
+  test.each(["{not json", '{"version":2,"pins":{}}', `{"version":1,"pins":{"${host.hostId}":1}}`])(
+    "a pins file that does not read (%s) fails closed: nothing is dialed and the file is left as it was",
+    async (stored) => {
+      const path = join(dir, "suite-pins.json");
+      writeFileSync(path, stored, { mode: 0o600 });
+      const { offered, attempt } = hostWith({ record: recordFor(kemOne.publicKey, 1), kemKeys: [kemOne] });
+      await expect(pins().dial(host.hostId, attempt, dialed)).rejects.toThrow();
+      expect(offered).toEqual([]);
+      expect(readFileSync(path, "utf8")).toBe(stored);
+    },
+  );
 });
