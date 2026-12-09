@@ -1,5 +1,5 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bf..fae2430 100644
+index 67c54bf..7a1a6b0 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
 @@ -4,13 +4,24 @@ export interface GpuMetrics {
@@ -27,17 +27,19 @@ index 67c54bf..fae2430 100644
  export type GpuCursor = {
      row: number;
      col: number;
-@@ -37,6 +48,9 @@ export declare class GpuGrid {
+@@ -37,6 +48,11 @@ export declare class GpuGrid {
      private metrics;
      private palette;
      private cursor;
 +    private selection;
++    /** The canvas holds this grid's cells, cursor and selection as they are; see draw(). */
++    private drawn;
 +    /** No grid can be made now because the shared context is lost, but one can once the browser restores it. */
 +    static get recovering(): boolean;
      static create(): GpuGrid | null;
      private constructor();
      get contextLost(): boolean;
-@@ -52,6 +66,9 @@ export declare class GpuGrid {
+@@ -52,6 +68,9 @@ export declare class GpuGrid {
      /** Whether a grid of this size fits the shared render target. */
      static fits(cols: number, rows: number, charWidth: number, rowHeight: number): boolean;
      setCursor(cursor: GpuCursor | null): void;
@@ -48,7 +50,7 @@ index 67c54bf..fae2430 100644
      destroy(): void;
  }
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..61c2c4d 100644
+index b754b37..f723f1e 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,17 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -596,16 +598,22 @@ index b754b37..61c2c4d 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,6 +637,8 @@ export class GpuGrid {
+@@ -411,6 +637,14 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
 +        /** Selected cells as { row, from, to } runs of this grid, drawn in the palette's selection colours. */
 +        this.selection = [];
++        /**
++         * The canvas holds this grid's cells, cursor and selection as they are: nothing changed since its last frame was
++         * presented, so drawing again would put the same pixels there. A change of any of them, or a canvas sized anew,
++         * clears it.
++         */
++        this.drawn = false;
          this.ctx = ctx;
          this.canvas = canvas;
          this.output = output;
-@@ -442,6 +670,8 @@ export class GpuGrid {
+@@ -442,6 +676,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -614,7 +622,7 @@ index b754b37..61c2c4d 100644
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -452,6 +682,11 @@ export class GpuGrid {
+@@ -452,6 +688,11 @@ export class GpuGrid {
                      metrics.rowHeight !== this.metrics?.rowHeight));
          this.palette = palette;
          this.metrics = metrics;
@@ -626,7 +634,7 @@ index b754b37..61c2c4d 100644
          this.atlas = atlas;
          this.atlasGeneration = atlas.generation;
          if (sizeChanged) {
-@@ -461,8 +696,10 @@ export class GpuGrid {
+@@ -461,13 +702,18 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -639,7 +647,24 @@ index b754b37..61c2c4d 100644
              const gl = this.ctx.gl;
              gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
              gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
-@@ -488,6 +725,11 @@ export class GpuGrid {
+         }
+-        return sizeChanged || paletteChanged || atlasChanged;
++        const changed = sizeChanged || paletteChanged || atlasChanged;
++        if (changed)
++            this.drawn = false;
++        return changed;
+     }
+     rgb(index, rgb, fallback) {
+         if (rgb !== undefined)
+@@ -480,6 +726,7 @@ export class GpuGrid {
+     }
+     /** Rewrites one row's instances from the core. */
+     updateRow(core, row) {
++        this.drawn = false;
+         const p = this.palette;
+         const atlas = this.atlas;
+         const data = this.data;
+@@ -488,6 +735,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -651,7 +676,7 @@ index b754b37..61c2c4d 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +757,8 @@ export class GpuGrid {
+@@ -515,7 +767,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -661,12 +686,27 @@ index b754b37..61c2c4d 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -545,6 +788,26 @@ export class GpuGrid {
+@@ -543,11 +796,44 @@ export class GpuGrid {
+             Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
+     }
      setCursor(cursor) {
++        const was = this.cursor;
++        if (was === null ||
++            cursor === null ||
++            was.row !== cursor.row ||
++            was.col !== cursor.col ||
++            was.shape !== cursor.shape ||
++            was.visible !== cursor.visible ||
++            was.focused !== cursor.focused)
++            this.drawn = false;
          this.cursor = cursor;
      }
 +    /** The selected cells, drawn as Ghostty draws a selection: a block in the selection background, its text in the selection foreground. */
 +    setSelection(runs) {
++        const was = this.selection;
++        if (runs.length !== was.length ||
++            runs.some((run, i) => run.row !== was[i].row || run.from !== was[i].from || run.to !== was[i].to))
++            this.drawn = false;
 +        this.selection = runs;
 +    }
 +    /** The instances with the selection drawn over them: a copy, so the core's cells stay as they are. */
@@ -687,8 +727,12 @@ index b754b37..61c2c4d 100644
 +    }
      draw() {
          const ctx = this.ctx;
-         if (ctx.contextLost || !this.metrics || !this.atlas)
-@@ -557,14 +820,15 @@ export class GpuGrid {
+-        if (ctx.contextLost || !this.metrics || !this.atlas)
++        if (ctx.contextLost || !this.metrics || !this.atlas || this.drawn)
+             return;
+         const gl = ctx.gl;
+         const m = this.metrics;
+@@ -557,14 +843,15 @@ export class GpuGrid {
          if (!tile)
              return;
          // GL's origin is bottom-left; tiles are addressed from the top for drawImage.
@@ -707,7 +751,7 @@ index b754b37..61c2c4d 100644
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,28 +837,43 @@ export class GpuGrid {
+@@ -573,39 +860,58 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -762,7 +806,12 @@ index b754b37..61c2c4d 100644
          gl.bindVertexArray(null);
          if (this.canvas.width !== width || this.canvas.height !== height) {
              this.canvas.width = width;
-@@ -606,6 +885,9 @@ export class GpuGrid {
+             this.canvas.height = height;
+         }
+         ctx.present(this.output, tile.x, tile.y, width, height);
++        this.drawn = true;
+     }
+     destroy() {
          const gl = this.ctx.gl;
          gl.deleteBuffer(this.instances);
          gl.deleteVertexArray(this.vao);
