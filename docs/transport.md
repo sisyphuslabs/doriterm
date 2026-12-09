@@ -1,4 +1,4 @@
-# Doriterm transport contract v1.13.1
+# Doriterm transport contract v1.14
 
 This is the binding wire contract for every Doriterm package. Each rule below is the current one; the change log at the end records what each revision changed.
 
@@ -34,7 +34,7 @@ Layering, outermost first:
 
 ### This host's own offer
 
-The app that runs a host asks it for the offer it would otherwise print (v1.9.5), so a person can pair a phone without a terminal. These two routes sit on the host's plaintext listener beside `/v1/hc`, behind the same per-launch token presented as `Authorization: Bearer <token>`; a request without it is answered 401 and nothing else. The LAN listener does not serve them: it serves only `/healthz` and `/v1/e2ee`. A host started without a state directory (no identity, no pairing store) serves neither route.
+The app that runs a host asks it for the offer it would otherwise print (v1.9.5), so a person can pair a phone without a terminal. These two routes sit on the host's plaintext listener beside `/v1/hc`, behind the same per-launch token presented as `Authorization: Bearer <token>`; a request without it is answered 401 and nothing else. The LAN listener does not serve them: it serves only `/healthz`, `/v1/e2ee` and, from v1.14, `/v1/suite`. A host started without a state directory (no identity, no pairing store) serves neither route.
 
 - `GET /v1/devices` answers this computer's paired devices in the shape the pair route names one with: `{"devices":[{"name":"…","id":"…","pairedAt":"…"}]}`, and `{"devices":[]}` when none is paired.
 - `DELETE /v1/devices/<id>` revokes the device whose 8-character id this is (v1.9.6) and answers `{"revoked":[{"name":"…","id":"…","pairedAt":"…"}]}`. It is the same act as `doriface-host devices revoke`: the device leaves the store, its live sessions close with 4401, its push subscription is dropped, and its key is refused on every path from then on. An id no device has is answered 404 with `{"error":"…"}`, and an id two devices share is answered 409 with the same shape and the instruction to revoke one by its full fingerprint from the terminal (this route takes the short id only). Both routes sit behind the same per-launch token as `/v1/pair`, and the LAN listener serves neither.
@@ -70,6 +70,54 @@ A v1.2 first message is never answered. It has no kind byte, so its first byte i
   - The host accepts kind `0x02` only on a relay session opened with `?pair=<slot>` whose slot belongs to its live, unretired offer. On the direct path or on an ordinary relay session it closes with 4401 without answering; for another slot it closes without answering with 4401, or with 4411 for a refused mesh join (see Pairing). Before answering it checks `Ya` and message 1, then records the attempt durably. If the host cannot record the attempt it closes with 1011 and answers nothing. Reaching 10 retires the code for new attempts; sessions the host has already answered may still complete.
 
 Message sizes: a client's first message is at most 4449 bytes for kind `0x01`, 401 for `0x02` and 353 for `0x03`. The host's first message is at most 304 bytes (336 for `0x02`).
+
+### Post-quantum key exchange (v1.14)
+
+Four more session kinds add an ML-KEM-768 (FIPS 203) key exchange to the X25519 one, so a session's keys hold unless both are broken. Authentication is unchanged: every static key, signature and pairing secret stays as it is, and no device re-pairs. This revision fixes the wire; no released peer sends kinds `0x05`-`0x08` until a release says so, and a peer that does not know them closes them with 4400 as an unknown kind, as before.
+
+| kind   | Name           | Rest of the first message                      | Noise protocol                                      | Prologue                                              |
+| ------ | -------------- | ---------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------- |
+| `0x05` | session-pq     | `kemId` (16) \|\| Noise message 1              | `Noise_IKhfsskem_25519+MLKEM768_ChaChaPoly_BLAKE2s` | `doriface/1` \|\| hostId \|\| `0x05` \|\| kemId       |
+| `0x06` | pair-code-pq   | `sid` (16) \|\| `Ya` (32) \|\| Noise message 1 | `Noise_IKpsk2hfs_25519+MLKEM768_ChaChaPoly_BLAKE2s` | `doriface/1` \|\| hostId \|\| `0x06` \|\| sid \|\| Ya |
+| `0x07` | pair-link-pq   | Noise message 1                                | `Noise_IKpsk2hfs_25519+MLKEM768_ChaChaPoly_BLAKE2s` | `doriface/1` \|\| hostId \|\| `0x07`                  |
+| `0x08` | session-pq-eph | Noise message 1                                | `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_BLAKE2s`     | `doriface/1` \|\| hostId \|\| `0x08`                  |
+
+Token order, with the host's X25519 static key as the `<- s` pre-message as in IK:
+
+- `0x05`: `-> e, es, skem, e1, s, ss` / `<- e, ee, ekem1, se`. `skem`: the client encapsulates to the host's current static ML-KEM key named by `kemId` (`ct_s, ss_s = Encaps(kemKey)`), sends `EncryptAndHash(ct_s)` (1088 + 16 bytes) and calls `MixKey(ss_s)`, so message 1's payload, early stream bytes included, is protected by both exchanges.
+- `0x08`: `-> e, es, e1, s, ss` / `<- e, ee, ekem1, se`. Message 1 carries no early stream bytes (4400 otherwise); the first stream bytes follow message 2.
+- `0x06`, `0x07`: as `0x08`, with the psk mixed after `se` as in IKpsk2. A pairing carries no early bytes, so it needs no static ML-KEM key.
+- `e1`: a fresh ML-KEM-768 encapsulation key, sent as `EncryptAndHash(ek)` (1184 + 16 bytes). `ekem1`: the host encapsulates to it (`ct_e, ss_e = Encaps(ek)`), sends `EncryptAndHash(ct_e)` (1088 + 16 bytes) and both sides call `MixKey(ss_e)`. A ciphertext that fails decapsulation yields ML-KEM's implicit-rejection secret, so the next AEAD fails and the handshake closes with 4400.
+
+`kemId` is the first 16 bytes of BLAKE2s(kemKey). The host holds at most two static ML-KEM keys: the current one, and the previous one for 7 days after a rotation. It finds the key by `kemId` and does no trial decapsulation. A `kemId` it does not hold is closed with 4414 before any KEM work.
+
+**Suite record.** A host that speaks these kinds publishes a suite record, signed with its Ed25519 signing key. The record is fixed binary, at most `SUITE_RECORD_MAX` = 1536 bytes:
+
+| field     | bytes | value                                                                 |
+| --------- | ----- | --------------------------------------------------------------------- |
+| version   | 1     | `0x01`                                                                |
+| hostId    | 26    | ASCII                                                                 |
+| signPub   | 32    | the host's Ed25519 signing public key                                 |
+| seq       | 8     | u64 LE, grows with every record the host signs                        |
+| issuedAt  | 8     | u64 LE, ms since the epoch                                            |
+| expiresAt | 8     | u64 LE, ms since the epoch, at most 35 days after issuedAt            |
+| suites    | 1     | bit 0: X25519 kinds; bit 1: hybrid kinds                              |
+| require   | 1     | `0x00` any listed suite, `0x01` hybrid kinds only                     |
+| kemId     | 16    | id of the current static ML-KEM key                                   |
+| kemKey    | 1184  | the current static ML-KEM-768 encapsulation key                       |
+| signature | 64    | Ed25519 over `doriterm suite record v1` (UTF-8) \|\| every byte above |
+
+That is 1349 bytes. The previous ML-KEM key is never in the record: a client always encapsulates to the current one, and the host keeps the previous one only to finish dials made under it. A client accepts a record only when `hostIdOf(signPub)` equals the hostId it stores for that host and equals the record's `hostId`, the signature verifies under `signPub`, and `seq` is not below the last one it accepted; it uses a record for `0x05` only before `expiresAt`. A paired device needs nothing it does not store today: the record brings `signPub` and the hostId binds it.
+
+**Getting a record.**
+
+- Message 1 of kinds `0x01`-`0x03` may carry `"pq":1`. A host that publishes records then appends its current record to message 2, after the JSON line (`{"v":1,…,"pq":1}` and LF, the record's raw bytes). Without `"pq":1` in message 1 the host never appends one, so a client that does not know records gets message 2 exactly as before. A host that does not publish records ignores the member, as it ignores any unknown one.
+- Message 2 of kinds `0x05`-`0x08` always carries the host's current record after the JSON line.
+- `GET /v1/suite` on the host's LAN listener and plaintext listener answers the current record (`application/octet-stream`), 404 when the host publishes none. It needs no token: the record is public and verifies itself.
+
+**Choosing a kind.** A client offers a hybrid kind only to a host whose valid record lists the hybrid suite, and from then on (pinned) never offers that host an X25519 kind or falls back to one. With a record not yet expired it dials `0x05`. With an expired record it first reads `/v1/suite` from the URL it is about to dial, and if it gets no valid record, it dials `0x08`, which needs no static ML-KEM key. On 4414 it gets a fresh record the same way and dials again once. A newer valid record whose `suites` omits the hybrid bit unpins the host. A host refuses (4401) an X25519 kind from a device that has completed a hybrid session, and every X25519 kind while its record says `require` = `0x01`.
+
+Message sizes: a client's first message is at most 6769 bytes for kind `0x05`, 1601 for `0x06`, 1553 for `0x07` and 1553 for `0x08`. The host's first message is at most 2944 bytes for `0x05`, `0x07` and `0x08` (2976 for `0x06`), and at most 1840 bytes (1872 for `0x02`) for an X25519 kind whose message 1 carried `"pq":1`.
 
 ### Handshake payloads
 
@@ -389,10 +437,12 @@ One more stream for a device (v1.12): the Model Context Protocol in place of her
 - 4411: a typed-code mesh join refused before any answer for any reason but a device offer (which stays 4401): no live offer, an expired one, a slot that is not the offer's, or the plan's refusal (v1.10.3)
 - 4412: relay pass refused: the upgrade's proof was malformed, forged, expired, stale or replayed, or its key id is no longer accepted; dial again without it (never final)
 - 4413 (v1.11): resume refused: the host does not hold the session the request names, or one side cannot join the other's position; final for that session, the client opens a new one with a fresh handshake
+- 4414 (v1.14): the `kemId` of a kind `0x05` first message names no static ML-KEM key the host holds; the client gets a fresh suite record and dials again once (see "Post-quantum key exchange")
 - 4429: rate limited, including a typed code whose 10 answered attempts are spent
 
 ## Change log
 
+- v1.14 (wire, opt-in): hybrid X25519 + ML-KEM-768 session kinds `0x05`-`0x08`, the host's signed suite record (in message 2 when message 1 carries `"pq":1`, and at `GET /v1/suite`), close code 4414. Peers that do not use them keep v1.13 exactly: no member, kind or reply length they would see changes.
 - v1.13.1 (host and client behaviour, no relay change): resume keys are derived from the session's key schedule (see "Session resume": a session secret exported at the split, then `doriface-resume-v2`) instead of the v1.11 derivation, and a resume request carries a per-session generation the host accepts at most once (61 bytes, was 57). A resume between a build before and a build after this change names an id the other side does not hold, so it is refused with 4413 and the client opens a new session with a fresh handshake, as for any session the host no longer holds.
 - v1.13 (wire, opt-in): the BATCH mux frame (type 8) on an uplink that dials `?batch=1`, so a burst of frames across sessions costs one relay message instead of one per frame. A relay older than v1.13 ignores the query but refuses BATCH frames, so hosts dial it only when configured to (`batch: true`, off by default); peers without the opt-in keep v1.12 exactly.
 - v1.12.13 (relay and host behaviour, no wire change; #3488): a person's device is never locked out of a host by its mesh. The relay opens a dial while 32 sessions are active as a pending session instead of refusing it at the upgrade, and a host whose 32 active sessions include a mesh line closes the newest such line with 4429 to admit a device's session; a mesh line or an unclassified session is still refused with 4429, and a device's session is never closed for another. An older host refuses the 33rd with 4429 a moment later than an older relay did; a newer host behind an older relay behaves as before. `mesh status` gains `sessions` (`devices`, `peers`, `other`), which older readers ignore.
