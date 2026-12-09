@@ -89,7 +89,16 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   phoneProfile = mkdtempSync(join(tmpdir(), "dd-hosted-phone-"));
   phone = await electron.launch({ args: [BROWSER_APP, phoneUrl.toString(), `--user-data-dir=${phoneProfile}`], env });
   const browser = await phone.firstWindow();
-  await expect(browser.getByRole("heading", { name: "Check the host's key" })).toBeVisible({ timeout: 120_000 });
+  // A fresh browser on the hosted web app is a first visit: with telemetry on there (#3652) it asks the first-run
+  // telemetry choice over the pair page, and a user answers it before checking the key, as this browser does.
+  const keyCheck = browser.getByRole("heading", { name: "Check the host's key" });
+  const consent = browser.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
+  await expect(keyCheck.or(consent)).toBeVisible({ timeout: 120_000 });
+  if (await consent.isVisible()) {
+    await consent.getByRole("button", { name: "Decline all" }).click();
+    await expect(consent).toHaveCount(0);
+  }
+  await expect(keyCheck).toBeVisible({ timeout: 120_000 });
   await expect(browser.locator("body")).toContainText(fingerprint.slice(0, 4));
   await browser.getByRole("button", { name: "They match", exact: true }).click();
   // The pair page answers within seconds either way; a refusal is reported as itself, not as a 120 s timeout (#3520).
