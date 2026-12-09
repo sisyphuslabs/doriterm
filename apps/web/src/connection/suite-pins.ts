@@ -12,6 +12,17 @@ import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
 const KEY = "doriface.suite-pins";
 
 /**
+ * This browser's pins are stored but do not read as pins. Like the host's `suite-pins.json`, that fails closed: a pin it
+ * can no longer read might have been the one that keeps a host hybrid, so nothing is dialed or rewritten from it.
+ */
+export class SuitePinsUnreadableError extends Error {
+  override readonly name = "SuitePinsUnreadableError";
+  constructor(options?: ErrorOptions) {
+    super(`${KEY} in this browser's storage is unreadable`, options);
+  }
+}
+
+/**
  * The suite records this browser pinned for the hosts it reaches (contract v1.14 "Choosing a kind"), by hostId. A pinned
  * host is only ever dialed with a hybrid kind, whichever stream; only its signed rollback unpins it.
  */
@@ -60,20 +71,31 @@ export class SuitePins {
   }
 
   #read(): Readonly<Record<string, string>> {
+    const stored = this.#storage.getItem(KEY);
+    if (stored === null) return {};
     let parsed: unknown;
     try {
-      parsed = JSON.parse(this.#storage.getItem(KEY) ?? "{}");
-    } catch {
-      parsed = {};
+      parsed = JSON.parse(stored);
+    } catch (error) {
+      throw new SuitePinsUnreadableError({ cause: error });
     }
-    if (typeof parsed !== "object" || parsed === null) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-    );
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new SuitePinsUnreadableError();
+    const entries = Object.entries(parsed);
+    if (!entries.every((entry): entry is [string, string] => typeof entry[1] === "string")) {
+      throw new SuitePinsUnreadableError();
+    }
+    return Object.fromEntries(entries);
   }
 }
+
+/** The page's local storage, looked up on every call rather than once, so the shared pins follow the one there now. */
+const pageStorage: StorageLike = {
+  getItem: (key) => guardedLocalStorage().getItem(key),
+  setItem: (key, value) => guardedLocalStorage().setItem(key, value),
+  removeItem: (key) => guardedLocalStorage().removeItem(key),
+};
 
 let shared: SuitePins | undefined;
 
 /** This page's pins, over its own local storage. */
-export const browserSuitePins = (): SuitePins => (shared ??= new SuitePins());
+export const browserSuitePins = (): SuitePins => (shared ??= new SuitePins(pageStorage));
