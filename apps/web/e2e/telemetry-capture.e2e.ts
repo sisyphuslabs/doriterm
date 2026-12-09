@@ -2,8 +2,9 @@ import { TELEMETRY_SCHEMA, validateEvent } from "@doriface/telemetry-schema";
 import type { Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
+import { UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 
-test.use({ serviceWorkers: "block" });
+test.use({ serviceWorkers: "block", storageState: UNDECIDED_TELEMETRY });
 
 const COLLECTOR = "https://t.omo.dev";
 
