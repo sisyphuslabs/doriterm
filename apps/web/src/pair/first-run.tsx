@@ -1,10 +1,11 @@
 import { Button, EmptyState } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { Monitor } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { desktopBridge, type DesktopBridge, type HostStartFailure } from "../desktop/bridge.ts";
 import { startFailure, startThisComputer } from "../desktop/local-host.ts";
+import { trackHostStart, trackOnboardingStep } from "../telemetry/track.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
 import { HostStartNotice } from "./host-start-notice.tsx";
 
@@ -30,7 +31,12 @@ function PairAHost({
     );
   }
   return (
-    <Button variant={primary ? "primary" : undefined} size="lg" render={<Link to="/pair" />}>
+    <Button
+      variant={primary ? "primary" : undefined}
+      size="lg"
+      render={<Link to="/pair" />}
+      onClick={() => trackOnboardingStep("pair_a_host_chosen")}
+    >
       {label}
     </Button>
   );
@@ -40,13 +46,23 @@ function PairAHost({
 function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; readonly offline: boolean }) {
   const [starting, setStarting] = useState(false);
   const [failure, setFailure] = useState<HostStartFailure | null>(null);
+  const attempts = useRef(0);
   // The notice stays up while a retry runs, so its Retry button shows the attempt instead of vanishing.
   const start = (): void => {
+    attempts.current += 1;
+    const attempt = attempts.current;
+    if (attempt === 1) trackOnboardingStep("use_this_computer_chosen");
+    const startedAt = performance.now();
     setStarting(true);
-    startThisComputer(bridge, connectionStore).catch((cause: unknown) => {
-      setStarting(false);
-      setFailure(startFailure(cause));
-    });
+    startThisComputer(bridge, connectionStore).then(
+      () => trackHostStart(null, performance.now() - startedAt, attempt),
+      (cause: unknown) => {
+        const why = startFailure(cause);
+        trackHostStart(why.code, performance.now() - startedAt, attempt);
+        setStarting(false);
+        setFailure(why);
+      },
+    );
   };
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-6 px-4 py-10 md:px-6">
@@ -78,6 +94,7 @@ function LocalFirstRun({ bridge, offline }: { readonly bridge: DesktopBridge; re
  * elsewhere, the command that starts pairing, which does need a network, so an offline device says so above it.
  */
 export function FirstRun({ offline = false }: { readonly offline?: boolean }) {
+  useEffect(() => trackOnboardingStep("entry_shown"), []);
   const bridge = desktopBridge();
   if (bridge !== null) return <LocalFirstRun bridge={bridge} offline={offline} />;
   return (
