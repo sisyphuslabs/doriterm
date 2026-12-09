@@ -22,7 +22,7 @@ export function e2eeDeps(
   usage?: RelayUsage,
 ) {
   const devices = new DeviceStore(stateDir);
-  const suiteKeys = new SuiteKeyStore(stateDir, identity, { requireHybrid: options.requirePq });
+  const suiteKeys = new SuiteKeyStore(stateDir, identity, { requireHybrid: options.requirePq, log: options.log });
   const mcp = new McpSwitch(stateDir);
   const policy = options.policy ?? policyFromEnv(process.env);
   const pairing = new PairingStore(stateDir, options.log);
@@ -79,7 +79,7 @@ export function e2eeDeps(
     suite: {
       requireHybrid: suiteKeys.requireHybrid,
       devices: new HybridDevices(stateDir),
-      hostSuite: () => suiteKeys.suite(),
+      hostSuite: () => suiteKeys.available(),
     },
     rekeyInterval: options.rekeyInterval,
     log: options.log,

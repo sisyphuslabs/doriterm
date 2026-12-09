@@ -24,7 +24,7 @@ import { type ClaimRefusal, JOIN_ON_DEVICE_OFFER, type PairingClaim, type Pairin
 import { type Admission, type AgentApprovals, admitPairing, approveAgent } from "./admit.ts";
 import { authorizationOf, handshakeRefusalLine, sessionPeer } from "./authorize.ts";
 import { rememberClass, sessionClassOf } from "./session-class.ts";
-import { offeredSuite, rememberSuite, suiteRefusal, type SuitePolicy } from "./suite-policy.ts";
+import { rememberSuite, suiteRefusal, type SuitePolicy } from "./suite-policy.ts";
 import type { SpeculativeHello } from "./speculative-hello.ts";
 
 /**
@@ -61,8 +61,11 @@ export interface E2eeDeps {
   readonly speculative?: Pick<SpeculativeHello, "answer"> | undefined;
   /** Where an agent offer's pairing waits for an owner's approval (#2939); absent, such a pairing is refused. */
   readonly approvals?: AgentApprovals | undefined;
-  /** The hybrid key exchange (contract v1.14): the host's suite and who may still use X25519; absent, X25519 only. */
-  readonly suite?: (SuitePolicy & { readonly hostSuite: () => HostSuite }) | undefined;
+  /**
+   * The hybrid key exchange (contract v1.14): the host's suite (undefined while its key file is refused) and who may
+   * still use X25519; absent, X25519 only.
+   */
+  readonly suite?: (SuitePolicy & { readonly hostSuite: () => HostSuite | undefined }) | undefined;
 }
 
 /** Settles when the session closes, whoever closes it. */
@@ -227,7 +230,7 @@ export async function acceptE2ee(
       lanUrls: deps.lanUrls,
       rekeyInterval: deps.rekeyInterval,
       recordBatching: true,
-      suite: offeredSuite(deps.suite, deps.log),
+      suite: deps.suite?.hostSuite(),
       answerEarly: (early, session) => {
         if (isHelloLine(early)) deps.speculative?.answer(early, session);
       },

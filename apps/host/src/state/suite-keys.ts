@@ -33,6 +33,8 @@ export interface SuiteKeyOptions {
   readonly now?: (() => number) | undefined;
   /** For tests: where new seeds come from. */
   readonly seed?: (() => Uint8Array) | undefined;
+  /** Where a refused key file is reported, once per state of the file on disk. */
+  readonly log?: ((line: string) => void) | undefined;
 }
 
 /**
@@ -47,6 +49,9 @@ export class SuiteKeyStore {
   readonly #requireHybrid: boolean;
   readonly #now: () => number;
   readonly #seed: () => Uint8Array;
+  readonly #log: (line: string) => void;
+  /** The key file's stamp when it was last refused: while it is unchanged, the refusal stands without a read or a lock. */
+  #refusedAt: string | undefined;
   #cached: { readonly stamp: string | undefined; readonly stored: Stored; readonly suite: HostSuite } | undefined;
 
   constructor(stateDir: string, identity: HostIdentity, options: SuiteKeyOptions = {}) {
@@ -56,6 +61,26 @@ export class SuiteKeyStore {
     this.#requireHybrid = options.requireHybrid === true;
     this.#now = options.now ?? Date.now;
     this.#seed = options.seed ?? (() => crypto.getRandomValues(new Uint8Array(SEED_BYTES)));
+    this.#log = options.log ?? (() => undefined);
+  }
+
+  /**
+   * The suite, or undefined when the key file is refused (shared with other users, or unreadable): the host then speaks
+   * X25519 only and publishes no record. A refusal is logged once and held until the file changes on disk, so neither a
+   * handshake nor an unauthenticated `/v1/suite` request can make the host lock or log again for it.
+   */
+  available(): HostSuite | undefined {
+    const stamp = fileStamp(this.#path);
+    if (this.#refusedAt !== undefined && this.#refusedAt === stamp) return undefined;
+    try {
+      const suite = this.suite();
+      this.#refusedAt = undefined;
+      return suite;
+    } catch (error) {
+      this.#refusedAt = fileStamp(this.#path) ?? stamp;
+      this.#log(`suite keys unavailable, X25519 only: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
   }
 
   get requireHybrid(): boolean {
