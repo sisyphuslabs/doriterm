@@ -65,6 +65,7 @@ export class TelemetryClient {
   readonly #now: () => number;
   #cachedKey: { readonly installHash: string; readonly key: string } | undefined;
   #flushing: Promise<FlushResult> | undefined;
+  #flushAgain = false;
 
   constructor(options: TelemetryClientOptions) {
     this.#options = options;
@@ -144,12 +145,19 @@ export class TelemetryClient {
   }
 
   /**
-   * Sends the next batch. A flush asked for while one is in flight joins it: two flushes reading the same queued batch
-   * would send each record twice.
+   * Sends the next batch. A flush asked for while one is in flight joins it, since two flushes reading the same queued
+   * batch would send each record twice; that batch was read before the request, so one more flush runs after it.
    */
   flush(signal?: AbortSignal): Promise<FlushResult> {
-    this.#flushing ??= this.#flushOnce(signal).finally(() => {
+    if (this.#flushing !== undefined) {
+      this.#flushAgain = true;
+      return this.#flushing;
+    }
+    this.#flushing = this.#flushOnce(signal).finally(() => {
       this.#flushing = undefined;
+      if (!this.#flushAgain) return;
+      this.#flushAgain = false;
+      void this.flush(signal);
     });
     return this.#flushing;
   }

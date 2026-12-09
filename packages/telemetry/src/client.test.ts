@@ -266,3 +266,31 @@ describe("flush while a flush is in flight", () => {
     expect(posted).toEqual(["/v1/logs"]);
   });
 });
+
+test("a record queued while a flush is in flight goes out in one more flush after it", async () => {
+  const posted: number[] = [];
+  const answers: ((response: Response) => void)[] = [];
+  const { client, queue } = makeClient({
+    preferences: { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false },
+    featureEnabled: true,
+    fetch: async (url, init) => {
+      if (new URL(String(url)).pathname === "/v1/register")
+        return new Response(JSON.stringify({ key: "k" }), { status: 200 });
+      posted.push(String(init?.body ?? "").split('"logRecords"').length - 1);
+      return new Promise<Response>((resolve) => answers.push(resolve));
+    },
+  });
+  client.track("omo.doriterm_feature_used", { "omo.feature": "dictation" });
+  const first = client.flush();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  client.track("omo.doriterm_feature_used", { "omo.feature": "keys_bar" });
+  expect(client.flush()).toBe(first);
+  answers.shift()?.(new Response("{}", { status: 200 }));
+  await first;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(posted).toHaveLength(2);
+  answers.shift()?.(new Response("{}", { status: 200 }));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(queue.size()).toBe(0);
+});

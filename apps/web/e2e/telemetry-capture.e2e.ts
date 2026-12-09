@@ -138,7 +138,8 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
     await page.goto("/");
     await acceptUsageAnalytics(page);
     await expect(await openNewTerminal(page)).toBeVisible();
-    await page.clock.runFor(4 * 60_000);
+    // Just past midnight, not further: a longer jump would also pass the post's 10 s timeout while it is in flight.
+    await page.clock.runFor(Date.parse("2026-12-10T00:00:05Z") - (await page.evaluate(() => Date.now())));
 
     await expect
       .poll(() => records.map((record) => record.event), { timeout: 20_000 })
@@ -181,7 +182,8 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
     await page.bringToFront();
     await expect(await openNewTerminal(page)).toBeVisible();
 
-    await page.context().clock.runFor(20 * 60_000);
+    // Just past midnight, so the summary's post is not cut by its own timeout in the same jump.
+    await page.context().clock.runFor(Date.parse("2026-12-10T00:00:05Z") - (await page.evaluate(() => Date.now())));
     await expect
       .poll(() => records.map((record) => record.event), { timeout: 20_000 })
       .toContain("omo.doriterm_usage_day");
@@ -199,16 +201,15 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
       await page.addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
       await page.goto("/");
       await acceptUsageAnalytics(page);
-      // The first failure came before the choice and was not recorded; a Retry after it is the next one reported.
+      // The failure before the choice is not recorded; after it, the first failure and the one after Try now are.
       await page.getByRole("button", { name: "Try now" }).click();
-      await expect
-        .poll(() => records.map((record) => record.event), { timeout: 30_000 })
-        .toContain("omo.doriterm_connect_failed");
-      expect(
-        records.find((record) => record.event === "omo.doriterm_connect_failed")?.attributes["omo.manual_retry"],
-      ).toBe(true);
-      const failed = records.find((record) => record.event === "omo.doriterm_connect_failed");
-      expect(failed?.attributes["omo.failure"]).toBe("network");
+      const retried = (): boolean =>
+        records.some(
+          (record) => record.event === "omo.doriterm_connect_failed" && record.attributes["omo.manual_retry"] === true,
+        );
+      await expect.poll(retried, { timeout: 30_000 }).toBe(true);
+      const failed = records.filter((record) => record.event === "omo.doriterm_connect_failed");
+      expect(new Set(failed.map((record) => record.attributes["omo.failure"]))).toEqual(new Set(["network"]));
       for (const record of records) expect(validateEvent(record.event, record.attributes)).toEqual({ ok: true });
     });
   });
