@@ -71,26 +71,30 @@ export async function dial(target: ConnectTarget, options: DialOptions): Promise
   const host = await resolveHost(target, options);
   const relayUrl = options.relayUrl ?? host.relayUrl;
   try {
-    return await new SuitePins(options.stateDir).dial(host.hostId, async (suite) => {
-      const link = await connectRelayClient({
-        relayUrl,
-        hostId: host.hostId,
-        ...socketOf(options),
-        wakeClock: systemWakeClock,
-        ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
-      });
-      try {
-        const held = new HeldLink(link);
-        const session = { ...initiator(host, options.device), suite };
-        const secure = await secureLink(
-          held,
-          options.stream === undefined ? session : { ...session, stream: options.stream },
-        );
-        return { secure, link, held };
-      } catch (error) {
-        throw refusal(host.hostId, error, options.stream);
-      }
-    }, (dialed) => dialed.secure);
+    return await new SuitePins(options.stateDir).dial(
+      host.hostId,
+      async (suite) => {
+        const link = await connectRelayClient({
+          relayUrl,
+          hostId: host.hostId,
+          ...socketOf(options),
+          wakeClock: systemWakeClock,
+          ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
+        });
+        try {
+          const held = new HeldLink(link);
+          const session = { ...initiator(host, options.device), suite };
+          const secure = await secureLink(
+            held,
+            options.stream === undefined ? session : { ...session, stream: options.stream },
+          );
+          return { secure, link, held };
+        } catch (error) {
+          throw refusal(host.hostId, error, options.stream);
+        }
+      },
+      (dialed) => dialed.secure,
+    );
   } catch (error) {
     throw new HostUnreachableError(error instanceof Error ? error : new Error(String(error)));
   }
@@ -268,20 +272,24 @@ async function pair(
 ): Promise<KnownHost> {
   const checked = known.get(host.hostId);
   confirmReplacement(checked, host, options);
-  const secure = await new SuitePins(options.stateDir).dial(host.hostId, async (suite) => {
-    const link = await connectRelayClient({
-      relayUrl: host.relayUrl,
-      hostId: host.hostId,
-      ...socketOf(options),
-      ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
-      ...(pairSlot === undefined ? {} : { pairSlot }),
-      // One socket: the pairing session closes once the host stored this machine (#1418).
-      bestOf: 1,
-    });
-    return secureLink(link, { ...initiator(host, options.device, pairing), suite }).catch((error: unknown) => {
-      throw refusal(host.hostId, error);
-    });
-  }, (paired) => paired);
+  const secure = await new SuitePins(options.stateDir).dial(
+    host.hostId,
+    async (suite) => {
+      const link = await connectRelayClient({
+        relayUrl: host.relayUrl,
+        hostId: host.hostId,
+        ...socketOf(options),
+        ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
+        ...(pairSlot === undefined ? {} : { pairSlot }),
+        // One socket: the pairing session closes once the host stored this machine (#1418).
+        bestOf: 1,
+      });
+      return secureLink(link, { ...initiator(host, options.device, pairing), suite }).catch((error: unknown) => {
+        throw refusal(host.hostId, error);
+      });
+    },
+    (paired) => paired,
+  );
   await awaitPairingAnswer(secure, agent, options.log);
   known.replace(host, checked, (saved) => confirmReplacement(saved, host, options));
   options.log(`paired with host ${host.hostId}, fingerprint ${fingerprintOf(host.hostKey)}`);

@@ -1,17 +1,6 @@
-import {
-  base64urlEncode,
-  type HostIdentity,
-  type SecureLink,
-  SessionKind,
-  type Stream,
-} from "@doriface/crypto";
+import { base64urlEncode, type HostIdentity, type SecureLink, SessionKind, type Stream } from "@doriface/crypto";
 import { hashOf, type Signed, type View, viewOf } from "@doriface/mesh";
-import {
-  type CreateSocket,
-  type RelayProofs,
-  type TrafficClass,
-  type WakeClock,
-} from "@doriface/relay-client";
+import { type CreateSocket, type RelayProofs, type TrafficClass, type WakeClock } from "@doriface/relay-client";
 import type { RelayUsage } from "../relay/relay-usage.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { SuitePins } from "../state/suite-pins.ts";

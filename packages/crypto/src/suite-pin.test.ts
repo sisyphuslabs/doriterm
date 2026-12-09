@@ -43,10 +43,9 @@ describe("choosing what to offer a host", () => {
   });
 
   test("early bytes go out on every kind but session-pq-eph", () => {
-    expect([{ kind: "opt-in" } as const, { kind: "hybrid", kemKey: kem.publicKey } as const].map(earlyAllowed)).toEqual([
-      true,
-      true,
-    ]);
+    expect([{ kind: "opt-in" } as const, { kind: "hybrid", kemKey: kem.publicKey } as const].map(earlyAllowed)).toEqual(
+      [true, true],
+    );
     expect(earlyAllowed({ kind: "hybrid" })).toBe(false);
   });
 });

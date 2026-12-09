@@ -55,7 +55,8 @@ export function pinAfter(
   return { record: received.slice(), changed: true };
 }
 
-const stale = (error: unknown): boolean => error instanceof SecureLinkError && error.code === CloseCode.StaleSuiteRecord;
+const stale = (error: unknown): boolean =>
+  error instanceof SecureLinkError && error.code === CloseCode.StaleSuiteRecord;
 
 /**
  * Dials with what {@link suiteFor} chose; a 4414 (the host no longer holds the key it named) is retried once, on a fresh
@@ -76,7 +77,8 @@ export async function dialWithSuite<T>(
   try {
     return await attempt(suiteFor(pinned, hostId, now, { staleKey: true }));
   } catch (error) {
-    if (stale(error)) throw new PqHandshakeRefusedError("the host refused the hybrid key exchange twice", { cause: error });
+    if (stale(error))
+      throw new PqHandshakeRefusedError("the host refused the hybrid key exchange twice", { cause: error });
     throw error;
   }
 }

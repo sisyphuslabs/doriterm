@@ -86,7 +86,11 @@ describe("this machine's pins", () => {
   });
 
   test("after the host rotated its key: 4414, then session-pq-eph once, and the new record becomes the pin", async () => {
-    await pins().dial(host.hostId, hostWith({ record: recordFor(kemOne.publicKey, 1), kemKeys: [kemOne] }).attempt, dialed);
+    await pins().dial(
+      host.hostId,
+      hostWith({ record: recordFor(kemOne.publicKey, 1), kemKeys: [kemOne] }).attempt,
+      dialed,
+    );
     const rotated = recordFor(kemTwo.publicKey, 2);
     const reached = hostWith({ record: rotated, kemKeys: [kemTwo] });
     const secure = await pins().dial(host.hostId, reached.attempt, dialed);
@@ -96,22 +100,40 @@ describe("this machine's pins", () => {
   });
 
   test("a pinned host that dropped the hybrid kinds is never dialed with X25519: the dial fails instead", async () => {
-    await pins().dial(host.hostId, hostWith({ record: recordFor(kemOne.publicKey, 1), kemKeys: [kemOne] }).attempt, dialed);
+    await pins().dial(
+      host.hostId,
+      hostWith({ record: recordFor(kemOne.publicKey, 1), kemKeys: [kemOne] }).attempt,
+      dialed,
+    );
     const old = hostWith(undefined);
-    await expect(pins().dial(host.hostId, old.attempt, dialed)).rejects.toMatchObject({ code: CloseCode.CryptoFailure });
+    await expect(pins().dial(host.hostId, old.attempt, dialed)).rejects.toMatchObject({
+      code: CloseCode.CryptoFailure,
+    });
     expect(old.offered).toEqual([{ kind: "hybrid", kemKey: kemOne.publicKey }]);
     expect(pins().get(host.hostId)).toEqual(recordFor(kemOne.publicKey, 1));
   });
 
   test("the host's signed rollback unpins it; a record another host signed pins nothing", async () => {
-    await pins().dial(host.hostId, hostWith({ record: recordFor(kemOne.publicKey, 1), kemKeys: [kemOne] }).attempt, dialed);
+    await pins().dial(
+      host.hostId,
+      hostWith({ record: recordFor(kemOne.publicKey, 1), kemKeys: [kemOne] }).attempt,
+      dialed,
+    );
     const rollback = recordFor(kemOne.publicKey, 2, false);
     expect(readSuiteRecord(rollback, { hostId: host.hostId }).ok).toBe(true);
     await pins().dial(host.hostId, hostWith({ record: rollback, kemKeys: [kemOne] }).attempt, dialed);
     expect(pins().get(host.hostId)).toBeUndefined();
     const other = generateHostIdentity();
     const foreign = encodeSuiteRecord(
-      { hostId: other.hostId, seq: 9, issuedAt: T0, expiresAt: T0 + DAY, suites: { x25519: true, hybrid: true }, requireHybrid: false, kemKey: kemOne.publicKey },
+      {
+        hostId: other.hostId,
+        seq: 9,
+        issuedAt: T0,
+        expiresAt: T0 + DAY,
+        suites: { x25519: true, hybrid: true },
+        requireHybrid: false,
+        kemKey: kemOne.publicKey,
+      },
       other.sign.secretKey,
     );
     await pins().dial(host.hostId, hostWith({ record: foreign, kemKeys: [kemOne] }).attempt, dialed);

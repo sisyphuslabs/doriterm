@@ -66,6 +66,8 @@ describe("this browser's pins", () => {
     expect(pins.get(host.hostId)).toEqual(record(1));
     pins.remember(host.hostId, record(2, false));
     expect(pins.get(host.hostId)).toBeUndefined();
-    expect(new SuitePins(memoryStorage({ "doriface.suite-pins": "{not json" }), () => T0).get(host.hostId)).toBeUndefined();
+    expect(
+      new SuitePins(memoryStorage({ "doriface.suite-pins": "{not json" }), () => T0).get(host.hostId),
+    ).toBeUndefined();
   });
 });

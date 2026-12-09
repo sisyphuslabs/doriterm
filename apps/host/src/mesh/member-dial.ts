@@ -71,7 +71,10 @@ async function dialOnce(
 }
 
 /** A socket that has not opened by CONNECT_MS fails the dial; if it opens later, it is closed at once. */
-function opened<T extends { close(code?: number, reason?: string): void }>(clock: Clock, pending: Promise<T>): Promise<T> {
+function opened<T extends { close(code?: number, reason?: string): void }>(
+  clock: Clock,
+  pending: Promise<T>,
+): Promise<T> {
   const { promise, resolve, reject } = Promise.withResolvers<T>();
   let late = false;
   const cancel = clock.after(CONNECT_MS, () => {
