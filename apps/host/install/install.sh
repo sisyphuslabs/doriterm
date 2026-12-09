@@ -277,6 +277,10 @@ fi
 # it carries goes into the agent skill directories found here (#2653); one that cannot be written does not stop this.
 host_help="$("$host_bin" --help 2>/dev/null || true)"
 case "$host_help" in *"skill install"*) "$host_bin" skill install --state-dir "$state_dir" || say "the agent skill was not installed; install it later with: ${host_bin} skill install" ;; esac
+# The headless host's consent line (cli_banner): analytics stay off, and nothing is sent, until this command is run.
+telemetry_note() {
+  case "$host_help" in *"telemetry enable"*) say "usage analytics are off and nothing is sent until you run: ${host_bin} telemetry enable --state-dir ${state_dir}" ;; esac
+}
 
 # The link admits one machine into the mesh, so mesh join reads it from a file only this user can read, never from its
 # command line, where other local users can read it while it runs (#1201). The file is gone when the install exits.
@@ -288,11 +292,13 @@ join_file() {
 if [ "$service" -eq 0 ] && [ -n "$join" ]; then
   "$host_bin" mesh join --yes --hc "$hc_path" --state-dir "$state_dir" --from-file "$(join_file)"
   say "joined; start the host with: ${host_bin} --hc ${hc_path}"
+  telemetry_note
   exit 0
 fi
 if [ "$service" -eq 0 ]; then
   say "start the host with: ${host_bin} --hc ${hc_path} --state-dir ${state_dir}"
   say "then pair a device with: ${host_bin} pair --state-dir ${state_dir}"
+  telemetry_note
   exit 0
 fi
 
@@ -412,3 +418,4 @@ elif [ "$pair" -eq 1 ]; then
   echo
   say "pair another device later with: ${host_bin} pair --state-dir ${state_dir}"
 fi
+telemetry_note

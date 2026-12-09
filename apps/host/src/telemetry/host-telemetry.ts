@@ -18,6 +18,7 @@ import {
   type FilePreferencesStore,
 } from "@doriface/telemetry/node";
 import { HOST_VERSION } from "../host-types.ts";
+import { defaultStateDir } from "../state/files.ts";
 
 export const TELEMETRY_NOTICE_URL = "https://doriterm.com/telemetry/";
 export const PRIVACY_POLICY_URL = "https://doriterm.com/privacy/";
@@ -51,10 +52,12 @@ export class HostTelemetrySurface {
   readonly #queue: DiskTelemetryQueue;
   readonly #preferencesStore: FilePreferencesStore;
   readonly #env: TelemetryEnv;
+  readonly #stateDir: string;
   readonly #listeners = new Set<(status: TelemetryStatus) => void>();
 
   constructor(options: HostTelemetryOptions) {
     this.#env = options.env ?? process.env;
+    this.#stateDir = options.stateDir;
     const bundle = createNodeTelemetryClient({
       stateDir: options.stateDir,
       surface: "host",
@@ -139,9 +142,15 @@ export class HostTelemetrySurface {
     if (this.#preferencesStore.headlessNoticeShown()) return undefined;
     this.#preferencesStore.markHeadlessNoticeShown();
     return (
-      "Doriterm telemetry: optional usage analytics are OFF by default until enabled. " +
+      `Doriterm telemetry: optional usage analytics are off, and nothing is sent until you run \`${this.#enableCommand()}\`. ` +
       "Set DORITERM_DISABLE_TELEMETRY=1 or DO_NOT_TRACK=1, or run `doriface-host telemetry disable|forget`. " +
       `Details: ${TELEMETRY_NOTICE_URL} (${PRIVACY_POLICY_URL})`
     );
+  }
+
+  /** The command that turns this host's analytics on: its state dir is named when it is not the default one. */
+  #enableCommand(): string {
+    const command = "doriface-host telemetry enable";
+    return this.#stateDir === defaultStateDir(this.#env) ? command : `${command} --state-dir ${this.#stateDir}`;
   }
 }

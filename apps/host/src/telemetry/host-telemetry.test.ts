@@ -73,7 +73,7 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
           analyticsAllowed: true,
         });
 
-        // Queue one event so an install_id and disk spool record exist before forget.
+        // `enable` queued its consent_decided; one more event, and both are on the disk spool before forget.
         const surface = new HostTelemetrySurface({ stateDir, env: {}, endpoint, featureEnabled: true });
         expect(
           surface.track("omo.doriterm_host_started", {
@@ -83,7 +83,7 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
           }).kind,
         ).toBe("queued");
         expect(surface.hasInstallId()).toBe(true);
-        expect(surface.queuedCount()).toBe(1);
+        expect(surface.queuedCount()).toBe(2);
 
         const forgotten = await runTelemetryCli(
           ["forget", "--json", "--state-dir", stateDir, "--endpoint", endpoint],
@@ -93,7 +93,7 @@ describe("host telemetry CLI, owner routes, control socket, and relay independen
         expect(JSON.parse(forgotten.stdout)).toMatchObject({
           kind: "forgotten",
           hadInstallId: true,
-          purgedQueueCount: 1,
+          purgedQueueCount: 2,
           remoteScheduled: true,
           deadlineDays: 30,
           localAction: "deleted",
