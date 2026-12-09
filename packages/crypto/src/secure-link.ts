@@ -10,7 +10,8 @@ import { type ByteLink, CloseCode, closeCodeOf, SecureLinkError } from "./link.t
 import type { Handshake } from "./noise/handshake.ts";
 import { PayloadError, type Stream } from "./payloads.ts";
 import { type RecordBatchingOptions, resolveBatchingOptions } from "./record-batch.ts";
-import { MAX_HELD_BYTES, type SecureLink, SecuredLink, type SecureSession, type SessionInfo } from "./secured-link.ts";
+import { MAX_HELD_BYTES, type SecureLink, SecuredLink, type SecureSession } from "./secured-link.ts";
+import type { SessionInfo } from "./session-info.ts";
 import type { StaticKey } from "./static-key.ts";
 import { REKEY_INTERVAL, Transport } from "./transport.ts";
 
@@ -125,7 +126,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
     handshake: Handshake,
     info: Pick<SessionInfo, "peerName" | "lanUrls" | "stream" | "recordBatching">,
   ): SecuredLink => {
-    const { send, receive, handshakeHash, remoteStatic } = handshake.finish(rekeyInterval);
+    const { send, receive, handshakeHash, sessionSecret, remoteStatic } = handshake.finish(rekeyInterval);
     return new SecuredLink(
       link,
       new Transport(send, receive),
@@ -133,6 +134,7 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
         kind,
         remoteStatic,
         handshakeHash,
+        sessionSecret,
         ...info,
       },
       {

@@ -92,7 +92,8 @@ export {
   type ResponderOptions,
   type SecureLinkOptions,
 } from "./secure-link.ts";
-export type { SecureLink, SecureSession, SessionInfo } from "./secured-link.ts";
+export type { SecureLink, SecureSession } from "./secured-link.ts";
+export type { SessionInfo } from "./session-info.ts";
 export {
   DEFAULT_BATCH_WINDOW_MS,
   MAX_BATCH_BYTES,

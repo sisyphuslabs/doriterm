@@ -1,5 +1,5 @@
 import { x25519 } from "@noble/curves/ed25519.js";
-import { concatBytes } from "../encoding.ts";
+import { concatBytes, utf8 } from "../encoding.ts";
 import { generateX25519, type KeyPair, x25519FromSecret } from "../identity.ts";
 import type { StaticKey } from "../static-key.ts";
 import { type CipherState, MAX_MESSAGE, TAG_LENGTH } from "./cipher-state.ts";
@@ -14,6 +14,7 @@ export const PROTOCOL_NAMES = {
 } as const;
 
 const KEY_LENGTH = 32;
+const SESSION_SECRET_LABEL = utf8("doriface-session-secret-v1");
 
 export interface HandshakeOptions {
   readonly pattern: Pattern;
@@ -33,6 +34,8 @@ export interface HandshakeResult {
   readonly send: CipherState;
   readonly receive: CipherState;
   readonly handshakeHash: Uint8Array;
+  /** A secret only the two ends hold, from the key schedule; what keys derived beyond the transport (resume) come from. */
+  readonly sessionSecret: Uint8Array;
   readonly remoteStatic: Uint8Array;
 }
 
@@ -137,6 +140,7 @@ export class Handshake {
       send: initiator ? first : second,
       receive: initiator ? second : first,
       handshakeHash: this.#symmetric.handshakeHash,
+      sessionSecret: this.#symmetric.exportSecret(SESSION_SECRET_LABEL),
       remoteStatic: this.#required(this.#remoteStatic, "remote static"),
     };
   }

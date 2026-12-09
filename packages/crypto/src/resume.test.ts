@@ -14,22 +14,22 @@ import {
   resumeRequestId,
 } from "./resume.ts";
 
-const hash = (fill: number): Uint8Array => new Uint8Array(32).fill(fill);
+const secret = (fill: number): Uint8Array => new Uint8Array(32).fill(fill);
 
 describe("resume keys", () => {
-  test("come from the handshake hash alone: the same hash gives the same id and mac key, another hash others", () => {
-    const a = resumeKeys(hash(1));
-    expect(resumeKeys(hash(1))).toEqual(a);
+  test("come from the session secret alone: the same secret gives the same id and mac key, another secret others", () => {
+    const a = resumeKeys(secret(1));
+    expect(resumeKeys(secret(1))).toEqual(a);
     expect(a.id.byteLength).toBe(RESUME_ID_LENGTH);
     expect(a.mac.byteLength).toBe(32);
-    const b = resumeKeys(hash(2));
+    const b = resumeKeys(secret(2));
     expect(b.id).not.toEqual(a.id);
     expect(b.mac).not.toEqual(a.mac);
   });
 });
 
 describe("resume request", () => {
-  const keys = resumeKeys(hash(3));
+  const keys = resumeKeys(secret(3));
 
   test("round-trips its counters, names the session, and is recognised by shape", () => {
     const request = encodeResumeRequest(keys, { sent: 7, received: 1_000_000 });
@@ -42,7 +42,7 @@ describe("resume request", () => {
 
   test("is refused under another session's keys, with a flipped counter, with a flipped mac, or at the wrong length", () => {
     const request = encodeResumeRequest(keys, { sent: 7, received: 9 });
-    expect(decodeResumeRequest(resumeKeys(hash(4)), request)).toBeUndefined();
+    expect(decodeResumeRequest(resumeKeys(secret(4)), request)).toBeUndefined();
     const flipped = (at: number): Uint8Array => {
       const copy = request.slice();
       copy[at] = (copy[at] ?? 0) ^ 1;
@@ -59,7 +59,7 @@ describe("resume request", () => {
 });
 
 describe("resume answer", () => {
-  const keys = resumeKeys(hash(5));
+  const keys = resumeKeys(secret(5));
   const request = { sent: 3, received: 4 };
 
   test("round-trips the host's counters and is bound to the request it answers", () => {
@@ -67,7 +67,7 @@ describe("resume answer", () => {
     expect(answer.byteLength).toBe(RESUME_ANSWER_LENGTH);
     expect(decodeResumeAnswer(keys, request, answer)).toEqual({ sent: 10, received: 2 });
     expect(decodeResumeAnswer(keys, { sent: 3, received: 5 }, answer)).toBeUndefined();
-    expect(decodeResumeAnswer(resumeKeys(hash(6)), request, answer)).toBeUndefined();
+    expect(decodeResumeAnswer(resumeKeys(secret(6)), request, answer)).toBeUndefined();
     expect(decodeResumeAnswer(keys, request, encodeResumeRequest(keys, request))).toBeUndefined();
   });
 });

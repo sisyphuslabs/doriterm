@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Connection
+
+- Session resume keys are now derived from the session's own key schedule. A reconnect between an updated and a not-yet-updated side opens a fresh session instead of carrying the old one on; once both sides are updated, reconnects resume as before.
+
 ## v0.1.45 - 2026-12-08
 
 ### Terminal

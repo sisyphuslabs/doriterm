@@ -10,6 +10,7 @@ import {
 } from "./record-batch.ts";
 import { RecordRing } from "./record-ring.ts";
 import { type RecordCounters, resumeKeys, type ResumeKeys } from "./resume.ts";
+import type { EstablishedSession, SessionInfo } from "./session-info.ts";
 import { acceptResume, type ResumableSession, resumeOn } from "./session-resume.ts";
 import type { Transport } from "./transport.ts";
 
@@ -20,20 +21,6 @@ const NORMAL_CLOSE = 1000;
 /** WebSocket 1001: the peer said it is going away (a host shutting down), so its close is meant, not a drop. */
 const GOING_AWAY = 1001;
 const goingAway = (error: Error): boolean => closeCodeOf(error) === GOING_AWAY;
-
-export interface SessionInfo {
-  readonly kind: SessionKind;
-  readonly remoteStatic: Uint8Array;
-  readonly handshakeHash: Uint8Array;
-  /** Responder, pairing sessions: the device name from message 1. */
-  readonly peerName: string | undefined;
-  /** Initiator: the host's LAN URLs from message 2 (IP literals). */
-  readonly lanUrls: readonly string[];
-  /** What the plaintext carries: absent (the hc stream, or a device pairing), `"hc"` or `"mesh"`. */
-  readonly stream: Stream | undefined;
-  /** True when both peers negotiated Noise-record batching (`"batch":1`) in the handshake. */
-  readonly recordBatching?: boolean;
-}
 
 /** A ByteLink whose bytes travel as Noise transport records over another ByteLink. */
 export interface SecureLink extends ByteLink, SessionInfo {
@@ -125,7 +112,12 @@ export class SecuredLink implements SecureSession, ResumableSession {
   #closed = false;
   #closeError: Error | undefined;
 
-  constructor(link: ByteLink, transport: Transport, info: SessionInfo, batchOptions: SecuredLinkBatchOptions = {}) {
+  constructor(
+    link: ByteLink,
+    transport: Transport,
+    info: EstablishedSession,
+    batchOptions: SecuredLinkBatchOptions = {},
+  ) {
     this.#link = link;
     this.#transport = transport;
     this.kind = info.kind;
@@ -149,7 +141,7 @@ export class SecuredLink implements SecureSession, ResumableSession {
           },
         )
       : undefined;
-    this.resumeKeys = resumeKeys(info.handshakeHash);
+    this.resumeKeys = resumeKeys(info.sessionSecret);
   }
 
   get closed(): boolean {

@@ -19,7 +19,7 @@ export const RESUME_ANSWER_LENGTH = 1 + 2 * COUNTER_LENGTH + MAC_LENGTH;
 /** How long a resume waits for the host's answer on the new socket: the handshake's own deadline. */
 export const RESUME_ANSWER_TIMEOUT_MS = 10_000;
 
-/** A session's resume identity: `id` names it on the wire, `mac` keys both messages. Both come from the handshake hash. */
+/** A session's resume identity: `id` names it on the wire, `mac` keys both messages. Both come from the session secret. */
 export interface ResumeKeys {
   readonly id: Uint8Array;
   readonly mac: Uint8Array;
@@ -31,16 +31,16 @@ export interface RecordCounters {
   readonly received: number;
 }
 
-const INFO = utf8("doriface-resume-v1");
+const INFO = utf8("doriface-resume-v2");
 const REQUEST_LABEL = utf8("resume-request");
 const ANSWER_LABEL = utf8("resume-answer");
 
 /**
- * Derives the resume identity from the handshake hash, which only the two ends of the session know (the relay never sees
- * it): two HKDF outputs under a fixed label, the first truncated to the id.
+ * Derives the resume identity from the session secret the handshake exported (`HandshakeResult.sessionSecret`): two HKDF
+ * outputs under a fixed label, the first truncated to the id.
  */
-export function resumeKeys(handshakeHash: Uint8Array): ResumeKeys {
-  const [id, mac] = noiseHkdf(handshakeHash, INFO, 2);
+export function resumeKeys(sessionSecret: Uint8Array): ResumeKeys {
+  const [id, mac] = noiseHkdf(sessionSecret, INFO, 2);
   if (id === undefined || mac === undefined) throw new Error("HKDF returned too few outputs");
   return { id: id.slice(0, RESUME_ID_LENGTH), mac };
 }
