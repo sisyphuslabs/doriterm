@@ -159,7 +159,10 @@
               <tbody>
                 <tr>
                   <td><code>app_started</code></td>
-                  <td>release channel, cold or warm start, number of paired hosts</td>
+                  <td>
+                    release channel, cold or warm start, number of paired hosts, browser tab or installed app, and
+                    whether storage was cleared (when the app can tell)
+                  </td>
                 </tr>
                 <tr>
                   <td><code>consent_decided</code></td>
@@ -199,7 +202,46 @@
                 </tr>
                 <tr>
                   <td><code>update_result</code></td>
-                  <td>release channel and the update's outcome</td>
+                  <td>release channel, the update's outcome, and which stage failed</td>
+                </tr>
+                <tr>
+                  <td><code>onboarding_step</code></td>
+                  <td>which first-run step you reached after turning analytics on, and how long it took</td>
+                </tr>
+                <tr>
+                  <td><code>host_start_result</code></td>
+                  <td>whether "Use this computer" started the host, the failure class, how long it took</td>
+                </tr>
+                <tr>
+                  <td><code>scan_result</code></td>
+                  <td>how a QR scan ended, in a fixed category; how long the camera was open</td>
+                </tr>
+                <tr>
+                  <td><code>connect_failed</code></td>
+                  <td>why a connection never opened, in a fixed category; attempt number</td>
+                </tr>
+                <tr>
+                  <td><code>attention_answered</code></td>
+                  <td>
+                    the kind of answer to an agent's prompt (never its text), how long the agent waited, whether you
+                    answered from another machine
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>notification_step</code></td>
+                  <td>notification permission, subscription and tap steps; the delivery family</td>
+                </tr>
+                <tr>
+                  <td><code>usage_day</code></td>
+                  <td>one row per day: counts of sessions, machines reached, terminals, answers and similar</td>
+                </tr>
+                <tr>
+                  <td><code>host_usage_day</code></td>
+                  <td>one row per host per day: uptime, sleeps, terminals, notices and similar counts</td>
+                </tr>
+                <tr>
+                  <td><code>agent_access_changed</code></td>
+                  <td>outside-agent access turned on or off, its level, and where</td>
                 </tr>
               </tbody>
             </table>

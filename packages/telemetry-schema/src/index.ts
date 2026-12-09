@@ -58,17 +58,26 @@ export const DORITERM_TRAFFIC_CLASSES = ["product", "internal", "test"] as const
 export type DoritermTrafficClass = (typeof DORITERM_TRAFFIC_CLASSES)[number];
 
 export const DORITERM_EVENTS = [
+  "omo.doriterm_agent_access_changed",
   "omo.doriterm_app_started",
+  "omo.doriterm_attention_answered",
+  "omo.doriterm_connect_failed",
   "omo.doriterm_consent_decided",
   "omo.doriterm_daily_active",
   "omo.doriterm_feature_used",
+  "omo.doriterm_host_start_result",
   "omo.doriterm_host_started",
+  "omo.doriterm_host_usage_day",
   "omo.doriterm_mesh_action",
+  "omo.doriterm_notification_step",
+  "omo.doriterm_onboarding_step",
   "omo.doriterm_pairing_attempted",
+  "omo.doriterm_scan_result",
   "omo.doriterm_session_closed",
   "omo.doriterm_session_connected",
   "omo.doriterm_session_reconnected",
   "omo.doriterm_update_result",
+  "omo.doriterm_usage_day",
 ] as const;
 export type DoritermEventName = (typeof DORITERM_EVENTS)[number];
 
