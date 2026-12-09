@@ -2,7 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkPrivacyDocs, interfaceFields, pageProblems, schemaNames, unionMembers } from "./check-privacy-docs.ts";
+import {
+  checkPrivacyDocs,
+  countCapExceptions,
+  interfaceFields,
+  pageProblems,
+  schemaNames,
+  unionMembers,
+} from "./check-privacy-docs.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const COPIED = [
@@ -133,5 +140,26 @@ describe("source readers", () => {
     ]);
     expect(unionMembers('export type P = "a" | "b";', "P")).toEqual(["a", "b"]);
     expect(schemaNames({ resource: { r: {} }, events: { e: { a: {} } } })).toEqual(["r", "e", "a"]);
+  });
+});
+
+describe("count cap disclosure", () => {
+  test("the schema's counts above 1000 are exactly the three named exceptions", async () => {
+    const schema = JSON.parse(await Bun.file(join(ROOT, "packages/telemetry-schema/telemetry-schema.json")).text());
+    expect(countCapExceptions(schema)).toEqual([
+      "omo.agent_tool_calls_count",
+      "omo.key_bar_presses_count",
+      "omo.mesh_runs_count",
+    ]);
+  });
+
+  test("a notice that drops an exception from the count-cap sentence fails", async () => {
+    const root = copyOfRepo();
+    const path = join(root, "docs/telemetry-and-privacy.md");
+    const doc = await Bun.file(path).text();
+    await Bun.write(path, doc.replace("`omo.mesh_runs_count` and ", ""));
+    expect(await checkPrivacyDocs(root)).toContain(
+      "docs/telemetry-and-privacy.md: `omo.mesh_runs_count` allows more than 1000; name it in the count-cap sentence",
+    );
   });
 });

@@ -53,6 +53,29 @@ export function schemaNames(schema: Schema): readonly string[] {
 
 const documented = (doc: string, name: string): boolean => doc.includes(`\`${name}\``);
 
+/** The cap the notice states for counts ("Counts are capped at 1000"). */
+export const DOCUMENTED_COUNT_CAP = 1000;
+
+/** Count attributes (`*_count`, `*_max`) whose schema maximum is above the stated cap, so the notice must name them. */
+export function countCapExceptions(schema: Schema): readonly string[] {
+  const names = new Set<string>();
+  for (const attributes of Object.values(schema.events)) {
+    for (const [name, spec] of Object.entries(attributes)) {
+      const max = (spec as { readonly max?: unknown }).max;
+      if (/_(?:count|max)$/.test(name) && typeof max === "number" && max > DOCUMENTED_COUNT_CAP) names.add(name);
+    }
+  }
+  return [...names].toSorted();
+}
+
+/** The notice's count-cap sentence: the paragraph that starts with "Counts are capped". */
+export function countCapSentence(doc: string): string {
+  const start = doc.search(/^Counts are capped/m);
+  if (start === -1) return "";
+  const end = doc.indexOf("\n\n", start);
+  return doc.slice(start, end === -1 ? undefined : end);
+}
+
 /** Landing pages that carry the site footer: the home page and every folder index under the docs and notice folders. */
 function landingPages(root: string): readonly string[] {
   const landing = join(root, "apps", "landing");
@@ -108,6 +131,13 @@ export async function checkPrivacyDocs(root: string): Promise<readonly string[]>
   const schema = JSON.parse((await read(root, "packages/telemetry-schema/telemetry-schema.json")) ?? "{}") as Schema;
   for (const name of schemaNames(schema)) {
     if (!documented(doc, name)) problems.push(`${DOC}: telemetry schema name \`${name}\` is not documented`);
+  }
+  const capSentence = countCapSentence(doc);
+  if (!capSentence.includes(`${DOCUMENTED_COUNT_CAP}`)) problems.push(`${DOC}: no "Counts are capped at" sentence`);
+  for (const name of countCapExceptions(schema)) {
+    if (!documented(capSentence, name)) {
+      problems.push(`${DOC}: \`${name}\` allows more than ${DOCUMENTED_COUNT_CAP}; name it in the count-cap sentence`);
+    }
   }
 
   const vite = (await read(root, "apps/landing/vite.config.ts")) ?? "";

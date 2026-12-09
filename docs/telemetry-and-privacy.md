@@ -80,7 +80,9 @@ Every event also carries `log.record.uid` (a random UUID that lets the collector
 | `omo.doriterm_update_result`        | `omo.channel`, `omo.outcome` (available, downloaded, installed, failed, up to date, held, below the minimum version), `omo.failure_stage`                                                                                                                                                                                                                                                     |
 | `omo.doriterm_usage_day`            | one row per install per UTC day, counts only: `omo.day_utc`, `omo.active_minutes`, `omo.sessions_count`, `omo.machines_reached_count`, `omo.terminals_opened_count`, `omo.agent_terminals_max`, `omo.answers_count`, `omo.remote_answers_count`, `omo.notices_tapped_count`, `omo.splits_count`, `omo.browser_loads_count` (never the address), `omo.key_bar_presses_count` (never which key) |
 
-Counts are capped at 1000 and durations at their schema maximum. Every text value is chosen from a fixed list.
+Counts are capped at 1000, except three daily totals capped at 100,000: `omo.agent_tool_calls_count`,
+`omo.mesh_runs_count` and `omo.key_bar_presses_count`. Durations are capped at their schema maximum. Every text value is
+chosen from a fixed list.
 
 What these numbers can and cannot say:
 
