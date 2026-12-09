@@ -5,11 +5,13 @@ import { WINDOW_SETTLE_MS, WindowResize } from "./window-resize.ts";
 function rig(start: number) {
   let width = start;
   let hidden = false;
+  let orientation = "portrait-primary";
   const due: { readonly ms: number; readonly run: () => void }[] = [];
   const frames: (() => void)[] = [];
   const resize = new WindowResize({
     width: () => width,
     away: () => hidden,
+    orientation: () => orientation,
     after: (ms, run) => void due.push({ ms, run }),
     frame: (run) => void frames.push(run),
   });
@@ -25,6 +27,11 @@ function rig(start: number) {
     },
     to: (next: number) => {
       width = next;
+      resize.resized();
+    },
+    turn: (next: number, to: string) => {
+      width = next;
+      orientation = to;
       resize.resized();
     },
     runTimers: () => {
@@ -77,6 +84,23 @@ test("a change of height alone (a soft keyboard) is passed on at once, with no g
   window.to(390);
   expect(window.seen).toEqual(["immediate"]);
   expect(window.resize.moving).toBe(false);
+});
+
+test("a phone turned on its side is passed on at once: the terminal takes its new width with no hold (#3588)", () => {
+  const window = rig(390);
+  window.turn(844, "landscape-primary");
+  expect(window.seen).toEqual(["immediate"]);
+  expect([window.resize.shapeHeld, window.resize.moving]).toEqual([false, false]);
+  window.turn(390, "portrait-primary");
+  expect(window.seen).toEqual(["immediate", "immediate"]);
+});
+
+test("a width change with no turn of the screen is still a gesture, after a rotation as before it", () => {
+  const window = rig(1024);
+  window.turn(1366, "landscape-primary");
+  window.to(678);
+  expect(window.seen).toEqual(["immediate", "step"]);
+  expect(window.resize.moving).toBe(true);
 });
 
 test("a resize while the page is out of view is passed on at once: nobody watches it move (#2987)", () => {
