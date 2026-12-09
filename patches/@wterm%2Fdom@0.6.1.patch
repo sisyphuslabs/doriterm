@@ -50,7 +50,7 @@ index 67c54bf..7a1a6b0 100644
      destroy(): void;
  }
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..f723f1e 100644
+index b754b37..1dfc6c3 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,17 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -391,7 +391,7 @@ index b754b37..f723f1e 100644
          if (typeof canvas.transferToImageBitmap !== "function")
              return null;
          const gl = canvas.getContext("webgl2", {
-@@ -270,22 +402,37 @@ class GpuContext {
+@@ -270,22 +402,39 @@ class GpuContext {
          this.shelfX = 0;
          this.shelfY = 0;
          this.shelfH = 0;
@@ -408,6 +408,8 @@ index b754b37..f723f1e 100644
          this.flushScheduled = false;
          this.lost = false;
 +        this.restored = false;
++        /** The grids drawing on this context; freeAtlases frees nothing once none is left. */
++        this.grids = new Set();
          this.canvas = canvas;
          this.gl = gl;
 +        // preventDefault asks the browser to restore the context; GpuContext.get() replaces it once it has.
@@ -429,7 +431,7 @@ index b754b37..f723f1e 100644
              "atlas",
              "cursorColor",
          ])
-@@ -304,23 +451,87 @@ class GpuContext {
+@@ -304,23 +453,87 @@ class GpuContext {
      tile(w, h) {
          if (w > TILE_SIZE || h > TILE_SIZE)
              return null;
@@ -519,7 +521,7 @@ index b754b37..f723f1e 100644
      }
      /** Copies every queued tile to its terminal canvas. */
      flush() {
-@@ -332,37 +543,48 @@ class GpuContext {
+@@ -332,37 +545,54 @@ class GpuContext {
          this.shelfY = 0;
          this.shelfH = 0;
      }
@@ -567,16 +569,22 @@ index b754b37..f723f1e 100644
      }
 +    /**
 +     * A grid stops drawing with `atlas` (it was destroyed, or its font, size or pixel ratio changed). Once the last one
-+     * has, the atlas is freed after the next flush or at the idle trim (freeAtlases); a grid that takes it up again
-+     * before then draws with it as it is.
++     * has, the atlas is freed after the next flush or at the idle trim (freeAtlases), while any grid is left on this
++     * context; a grid that takes it up again before then draws with it as it is.
 +     */
 +    releaseAtlas(atlas) {
 +        if (--atlas.users > 0)
 +            return;
 +        this.trimTimer ?? (this.trimTimer = setTimeout(() => this.trim(), TILE_TRIM_MS));
 +    }
-+    /** Frees the texture and canvas of every atlas no grid draws with; a grid that needs that font again makes it anew. */
++    /**
++     * Frees the texture and canvas of every atlas no grid draws with; a grid that needs that font again makes it anew.
++     * With no grid left on this context nothing is freed, and no GL call is made from the idle trim: the next grid of
++     * that font starts with its glyphs, and the first flush after it frees the rest.
++     */
 +    freeAtlases() {
++        if (this.grids.size === 0)
++            return;
 +        for (const [key, atlas] of this.atlases) {
 +            if (atlas.users > 0)
 +                continue;
@@ -587,7 +595,7 @@ index b754b37..f723f1e 100644
  }
  function link(gl, vs, fs) {
      const compile = (type, src) => {
-@@ -386,6 +608,10 @@ function link(gl, vs, fs) {
+@@ -386,6 +616,10 @@ function link(gl, vs, fs) {
   * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
   */
  export class GpuGrid {
@@ -598,7 +606,7 @@ index b754b37..f723f1e 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,6 +637,14 @@ export class GpuGrid {
+@@ -411,11 +645,20 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -613,7 +621,13 @@ index b754b37..f723f1e 100644
          this.ctx = ctx;
          this.canvas = canvas;
          this.output = output;
-@@ -442,6 +676,8 @@ export class GpuGrid {
+         canvas.className = "term-gpu-canvas";
+         canvas.setAttribute("aria-hidden", "true");
++        ctx.grids.add(this);
+         const gl = ctx.gl;
+         this.vao = gl.createVertexArray();
+         gl.bindVertexArray(this.vao);
+@@ -442,6 +685,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -622,7 +636,7 @@ index b754b37..f723f1e 100644
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -452,6 +688,11 @@ export class GpuGrid {
+@@ -452,6 +697,11 @@ export class GpuGrid {
                      metrics.rowHeight !== this.metrics?.rowHeight));
          this.palette = palette;
          this.metrics = metrics;
@@ -634,7 +648,7 @@ index b754b37..f723f1e 100644
          this.atlas = atlas;
          this.atlasGeneration = atlas.generation;
          if (sizeChanged) {
-@@ -461,13 +702,18 @@ export class GpuGrid {
+@@ -461,13 +711,18 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -656,7 +670,7 @@ index b754b37..f723f1e 100644
      }
      rgb(index, rgb, fallback) {
          if (rgb !== undefined)
-@@ -480,6 +726,7 @@ export class GpuGrid {
+@@ -480,6 +735,7 @@ export class GpuGrid {
      }
      /** Rewrites one row's instances from the core. */
      updateRow(core, row) {
@@ -664,7 +678,7 @@ index b754b37..f723f1e 100644
          const p = this.palette;
          const atlas = this.atlas;
          const data = this.data;
-@@ -488,6 +735,11 @@ export class GpuGrid {
+@@ -488,6 +744,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -676,7 +690,7 @@ index b754b37..f723f1e 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +767,8 @@ export class GpuGrid {
+@@ -515,7 +776,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -686,7 +700,7 @@ index b754b37..f723f1e 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -543,11 +796,44 @@ export class GpuGrid {
+@@ -543,11 +805,44 @@ export class GpuGrid {
              Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
      }
      setCursor(cursor) {
@@ -732,7 +746,7 @@ index b754b37..f723f1e 100644
              return;
          const gl = ctx.gl;
          const m = this.metrics;
-@@ -557,14 +843,15 @@ export class GpuGrid {
+@@ -557,14 +852,15 @@ export class GpuGrid {
          if (!tile)
              return;
          // GL's origin is bottom-left; tiles are addressed from the top for drawImage.
@@ -751,7 +765,7 @@ index b754b37..f723f1e 100644
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,39 +860,58 @@ export class GpuGrid {
+@@ -573,39 +869,59 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -815,6 +829,7 @@ index b754b37..f723f1e 100644
          const gl = this.ctx.gl;
          gl.deleteBuffer(this.instances);
          gl.deleteVertexArray(this.vao);
++        this.ctx.grids.delete(this);
 +        if (this.atlas)
 +            this.ctx.releaseAtlas(this.atlas);
 +        this.atlas = null;
