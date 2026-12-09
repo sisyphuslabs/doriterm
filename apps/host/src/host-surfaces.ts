@@ -147,6 +147,7 @@ export function ownerSurfaces({
             changed: async () => {
               await e2ee.sessions.closeRevoked();
             },
+            events: e2ee.events,
           }),
     telemetrySurface: telemetry,
   };

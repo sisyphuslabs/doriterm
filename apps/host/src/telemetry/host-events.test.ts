@@ -39,33 +39,54 @@ function recorder() {
 }
 
 describe("the host's product events", () => {
-  test("every event the host builds passes the v2 schema, and each queued one asks for a flush", () => {
+  test("every event the host builds passes the v3 schema, and each queued one asks for a flush", () => {
     const { telemetry, queued } = surface(true);
     let flushes = 0;
     const events = new HostEvents(telemetry, () => void flushes++);
     const results = [
       events.hostStarted({ launchMode: "service", meshEnabled: true, pairedDevices: 3 }),
+      events.hostStarted({ launchMode: "service", meshEnabled: true, pairedDevices: 3, servicePersistent: false }),
       events.dailyActive("2026-12-09", 4),
       events.dailyActive("2026-12-10", undefined),
       events.updateResult("beta", "installed"),
+      events.updateResult("stable", "held"),
+      events.updateResult("stable", "failed", "verify"),
       events.pairingAttempted("link", undefined),
       events.pairingAttempted("code", { code: 4400 }),
       events.meshAction("join", "success", 2),
       events.meshAction("leave", "success", 0),
       events.consentDecided(true, false),
+      events.agentAccessChanged(true, "cli"),
+      events.agentAccessChanged(false, "settings"),
     ];
-    expect(results.map((result) => result.kind)).toEqual(Array(9).fill("queued"));
-    expect(flushes).toBe(9);
+    expect(results.map((result) => result.kind)).toEqual(Array(14).fill("queued"));
+    expect(flushes).toBe(14);
     expect(queued().map((record) => record.eventName)).toEqual([
+      "omo.doriterm_host_started",
       "omo.doriterm_host_started",
       "omo.doriterm_daily_active",
       "omo.doriterm_daily_active",
+      "omo.doriterm_update_result",
+      "omo.doriterm_update_result",
       "omo.doriterm_update_result",
       "omo.doriterm_pairing_attempted",
       "omo.doriterm_pairing_attempted",
       "omo.doriterm_mesh_action",
       "omo.doriterm_mesh_action",
       "omo.doriterm_consent_decided",
+      "omo.doriterm_agent_access_changed",
+      "omo.doriterm_agent_access_changed",
+    ]);
+  });
+
+  test("the MCP switch turned on grants act; turned off it names no scope", () => {
+    const { sink, events } = recorder();
+    const host = new HostEvents(sink);
+    host.agentAccessChanged(true, "cli");
+    host.agentAccessChanged(false, "settings");
+    expect(events.map((event) => event.attributes)).toEqual([
+      { "omo.enabled": true, "omo.origin": "cli", "omo.scope": "act" },
+      { "omo.enabled": false, "omo.origin": "settings" },
     ]);
   });
 

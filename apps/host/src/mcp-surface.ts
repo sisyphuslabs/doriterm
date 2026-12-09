@@ -1,6 +1,7 @@
 import { base64urlDecode, fingerprintOf } from "@doriface/crypto";
 import { type DeviceStore, deviceIdOf } from "./state/devices.ts";
 import type { McpSwitch } from "./state/mcp-switch.ts";
+import type { HostEvents } from "./telemetry/host-events.ts";
 
 /** One live MCP session as a surface shows it; `name` is null for a mesh client, which this computer did not pair. */
 export interface McpClientView {
@@ -20,6 +21,8 @@ export interface McpSurfaceOptions {
   readonly sessions: () => readonly { readonly key: string }[];
   /** Runs after the switch went off: the MCP sessions close (4401), as `doriface-host mcp off` has them closed. */
   readonly changed: () => Promise<void>;
+  /** Records each change of the switch as made in Settings. */
+  readonly events?: Pick<HostEvents, "agentAccessChanged"> | undefined;
 }
 
 /**
@@ -46,7 +49,7 @@ export class McpSurface {
   }
 
   async set(enabled: boolean): Promise<McpState> {
-    this.#options.mcp.setEnabled(enabled);
+    if (this.#options.mcp.setEnabled(enabled)) this.#options.events?.agentAccessChanged(enabled, "settings");
     if (!enabled) await this.#options.changed();
     return this.state();
   }

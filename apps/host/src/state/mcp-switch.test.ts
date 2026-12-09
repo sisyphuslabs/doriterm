@@ -63,6 +63,15 @@ test("when who uses the host cannot be read, MCP stays off, the reason is logged
   expect(mcp.enabled()).toBe(true);
 });
 
+test("a write says whether it changed the switch; one over a switch that cannot be read changes it", () => {
+  expect(mcp.setEnabled(false)).toBe(false);
+  expect(mcp.setEnabled(true)).toBe(true);
+  expect(mcp.setEnabled(true)).toBe(false);
+  writeFileSync(file, "{not json");
+  expect(mcp.setEnabled(true)).toBe(true);
+  expect(mcp.enabled()).toBe(true);
+});
+
 test("an explicit off outlives the process that wrote it, as it does across an update", () => {
   mcp.setEnabled(false);
   expect(new McpSwitch(dir).enabled()).toBe(false);

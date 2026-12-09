@@ -24,6 +24,8 @@ export type MeshActionName = "create" | "join" | "approve" | "leave" | "revoke";
 export type MeshActionOutcome = "success" | "refused" | "other";
 /** A device pairing the host serves: a link (or the QR code that carries it), or a typed code over the relay. */
 export type PairingMethod = "link" | "code";
+/** Where outside-agent access (the MCP switch) was flipped: `doriface-host mcp on|off`, or the app's Settings. */
+export type AgentAccessOrigin = "cli" | "settings";
 
 export interface HostStartFacts {
   readonly launchMode: LaunchMode;
@@ -128,6 +130,18 @@ export class HostEvents {
       "omo.action": action,
       "omo.outcome": outcome,
       ...(members === undefined ? {} : { "omo.member_count": members }),
+    });
+  }
+
+  /**
+   * The MCP switch turned on or off. On grants a paired device's MCP session every scope this host serves, so its scope
+   * is `act` (which includes `read`); off grants none and names no scope.
+   */
+  agentAccessChanged(enabled: boolean, origin: AgentAccessOrigin): TrackResult {
+    return this.#track("omo.doriterm_agent_access_changed", {
+      "omo.enabled": enabled,
+      "omo.origin": origin,
+      ...(enabled ? { "omo.scope": "act" } : {}),
     });
   }
 
