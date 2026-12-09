@@ -4,6 +4,7 @@ import type { WTerm } from "@wterm/react";
 import { Copy, ExternalLink, FileText } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { linkKind, linkTargetStore, usableTarget } from "../links/link-targets.ts";
 import { isFile } from "../viewer/read-file.ts";
@@ -133,6 +134,7 @@ export function TerminalLinks({
       const chosen =
         kind === null ? "ask" : usableTarget(kind, linkTargetStore.targets[kind], desktopBrowser() !== null);
       const target = external && kind === "web" ? "open" : chosen;
+      if (target === "pane" || target === "open") trackFeatureUsed("link_open");
       if (target === "pane" && link.href !== null) openUrl(link.href, machine);
       else if (target === "open" && link.path !== undefined) openFile(link.path, machine, link.line);
       else if (target === "open" && link.href !== null) openTerminalLink(link.href);

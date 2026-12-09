@@ -2,6 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { IconButton } from "@doriface/ui";
 import { ChevronLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { CHANGES_MOD } from "./changes-kind.ts";
 import { ChangesList } from "./changes-list.tsx";
 import { DiffCard } from "./diff-pane.tsx";
@@ -47,6 +48,7 @@ function UnknownFolder() {
 
 export function ChangesInspector(ctx: ChangesTabContext) {
   const onDraft = useDraftWriter(ctx.setChanges);
+  useEffect(() => trackFeatureUsed("changes_view"), []);
   const { folder } = ctx;
   if (folder === null) return <UnknownFolder />;
   return (
@@ -74,6 +76,7 @@ export function ChangesInspector(ctx: ChangesTabContext) {
 /** Design screen 10: the phone's Changes destination, with the selected file's diff under its row. */
 export function ChangesPhone(ctx: ChangesTabContext & { readonly onBack: () => void }) {
   const onDraft = useDraftWriter(ctx.setChanges);
+  useEffect(() => trackFeatureUsed("changes_view"), []);
   const { folder } = ctx;
   return (
     <section aria-label="Changes" className="flex min-h-0 flex-1 flex-col bg-background pt-(--safe-top)">
