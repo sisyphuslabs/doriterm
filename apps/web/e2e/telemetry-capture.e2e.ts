@@ -50,7 +50,9 @@ function recordsOf(body: string): readonly Captured[] {
 }
 
 /** Routes the collector to a local capture; answers register and logs like the real one. */
-async function captureCollector(page: Page): Promise<{ readonly records: Captured[]; readonly requests: string[] }> {
+async function captureCollector(
+  page: Pick<Page, "route">,
+): Promise<{ readonly records: Captured[]; readonly requests: string[] }> {
   const records: Captured[] = [];
   const requests: string[] = [];
   await page.route(`${COLLECTOR}/**`, (route) => {
@@ -153,6 +155,38 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
     // A retried post keeps its log.record.uid, which the collector drops as a repeat: count distinct records.
     const days = records.filter((record) => record.event === "omo.doriterm_usage_day");
     expect(new Set(days.map((record) => record.attributes["log.record.uid"])).size).toBe(1);
+  });
+
+  test("an opt-out in another tab stops this tab counting at once, and nothing it did meanwhile comes back after re-consent", async ({
+    page,
+  }) => {
+    // Both tabs send, and either may flush the shared queue: capture the whole context.
+    const { records } = await captureCollector(page.context());
+    await page.context().addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
+    await page.context().clock.install({ time: new Date("2026-12-09T23:50:00Z") });
+
+    await page.goto("/");
+    await acceptUsageAnalytics(page);
+    const other = await page.context().newPage();
+    await other.goto("/settings#privacy");
+    const usage = other.getByRole("dialog", { name: "Settings" }).getByRole("switch", { name: "Usage analytics" });
+    await expect(usage).toBeChecked();
+
+    await usage.click();
+    await expect(usage).not.toBeChecked();
+    await expect(await openNewTerminal(page)).toBeVisible();
+    await usage.click();
+    await expect(usage).toBeChecked();
+    // After the re-consent one more terminal: the day counts it, and only it.
+    await page.bringToFront();
+    await expect(await openNewTerminal(page)).toBeVisible();
+
+    await page.context().clock.runFor(20 * 60_000);
+    await expect
+      .poll(() => records.map((record) => record.event), { timeout: 20_000 })
+      .toContain("omo.doriterm_usage_day");
+    const days = records.filter((record) => record.event === "omo.doriterm_usage_day");
+    expect(new Set(days.map((day) => day.attributes["omo.terminals_opened_count"]))).toEqual(new Set([1]));
   });
 
   test.describe("with the host unreachable", () => {
