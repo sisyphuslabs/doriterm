@@ -6,6 +6,7 @@ import type { ListenAddress } from "./listen.ts";
 import type { MeshHooks } from "./mesh/host-hooks.ts";
 import type { AgentSkill } from "./skill/skill-host.ts";
 import type { PairingSlotRegistrar } from "./pairing-slots.ts";
+import type { HostEvents } from "./telemetry/host-events.ts";
 
 /** Set by apps/desktop/scripts/build-host.ts (`bun build --define`) to the version a release builds, prerelease included. */
 declare const DORIFACE_BUILD_VERSION: string | undefined;
@@ -117,6 +118,8 @@ export interface Host {
    * no client has opened a pipe yet. Its next tick waits on a timer, like the git facts'.
    */
   meshStatusSettled(): Promise<void>;
+  /** The host's product events, when it keeps state: what its own self-update records through. */
+  readonly events?: HostEvents | undefined;
   /** Closes every client and `hc connect` child, then the listener. */
   stop(): Promise<void>;
 }
