@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { checkHybridReplySize, HYBRID_FIRST_BOUNDS, HybridKind } from "./hybrid-kinds.ts";
+import { KEM_CIPHERTEXT_LENGTH, KEM_ID_LENGTH as CODE_KEM_ID, KEM_PUBLIC_LENGTH } from "./noise/kem.ts";
+import { SUITE_RECORD_LENGTH, SUITE_RECORD_MAX as CODE_RECORD_MAX } from "./suite-record.ts";
 
 const contract = await Bun.file(new URL("../../../docs/transport.md", import.meta.url)).text();
 const section = contract.slice(contract.indexOf("### Post-quantum key exchange (v1.14)"));
@@ -58,5 +61,22 @@ describe("transport contract v1.14, post-quantum key exchange", () => {
     expect(section).toContain(
       `at most ${classicReply + SUITE_RECORD_MAX} bytes (${classicReply + 32 + SUITE_RECORD_MAX} for \`0x02\`)`,
     );
+  });
+
+  test("the code's constants are the contract's", () => {
+    expect([KEM_PUBLIC_LENGTH, KEM_CIPHERTEXT_LENGTH, CODE_KEM_ID, CODE_RECORD_MAX]).toEqual([
+      MLKEM768_EK,
+      MLKEM768_CT,
+      KEM_ID,
+      SUITE_RECORD_MAX,
+    ]);
+    expect(SUITE_RECORD_LENGTH).toBe(suiteRecordFields().reduce((sum, [, bytes]) => sum + bytes, 0));
+    const maxima = Object.values(HybridKind).map((kind) => HYBRID_FIRST_BOUNDS[kind][1]);
+    expect(section).toContain(
+      `at most ${maxima[0]} bytes for kind \`0x05\`, ${maxima[1]} for \`0x06\`, ${maxima[2]} for \`0x07\` and ${maxima[3]} for \`0x08\``,
+    );
+    const reply = 32 + 1104 + 16 + LINE + SUITE_RECORD_MAX;
+    expect(() => checkHybridReplySize(HybridKind.SessionPq, new Uint8Array(reply))).not.toThrow();
+    expect(() => checkHybridReplySize(HybridKind.SessionPq, new Uint8Array(reply + 1))).toThrow();
   });
 });
