@@ -19,9 +19,9 @@ path, an environment variable, a host name or a pairing code.
 | 4. Push bridge             | only when you turn on notifications  | `push-doriface.omo.dev`, then Apple or Google          | the device's push token, used only to deliver |
 | 5. Release download counts | each download                        | `get.doriterm.com` (Cloudflare Analytics Engine)       | none                                          |
 
-The client switches for 1 and 2 also stay off in every build until the collector and the public notice pages are live
-(`DEFAULT_TELEMETRY_FEATURE_FLAG` in `packages/telemetry/src/env.ts`). Before you make a choice in the first-run dialog,
-the app sends nothing for 1 or 2 and creates no install id.
+Before you make a choice in the first-run dialog, the app sends nothing for 1 or 2 and creates no install id; both
+switches in that dialog start off. A build can still remove 1 and 2 entirely (`DEFAULT_TELEMETRY_FEATURE_FLAG` in
+`packages/telemetry/src/env.ts`, `VITE_DORITERM_TELEMETRY_ENABLED=0` for the web app).
 
 ## 1. Product analytics (OpenTelemetry over HTTP)
 

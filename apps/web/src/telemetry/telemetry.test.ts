@@ -84,8 +84,9 @@ function setup(options: { featureEnabled?: boolean; env?: Readonly<Record<string
 const launch = { "omo.channel": "stable", "omo.launch_kind": "cold" } as const;
 
 describe("telemetry feature flag and links", () => {
-  test("feature flag is OFF by default and notice links target doriterm.com", () => {
-    expect(isTelemetryFeatureEnabled({})).toBe(false);
+  test("feature flag is ON by default and notice links target doriterm.com", () => {
+    expect(isTelemetryFeatureEnabled({})).toBe(true);
+    expect(isTelemetryFeatureEnabled({ __DORITERM_TELEMETRY_ENABLED__: false })).toBe(false);
     expect(isTelemetryFeatureEnabled({ __DORITERM_TELEMETRY_ENABLED__: true })).toBe(true);
     expect(TELEMETRY_LINKS.privacy).toBe("https://doriterm.com/privacy/");
     expect(TELEMETRY_LINKS.telemetry).toBe("https://doriterm.com/telemetry/");
