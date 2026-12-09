@@ -89,15 +89,23 @@ describe("DailyOnce", () => {
   });
 });
 
+/** Lets every queued promise callback run. */
+const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+/** A lock that runs one holder at a time, in order, as the Web Locks API does for one name. */
+function serialLock(): (name: string, run: () => Promise<void>) => Promise<void> {
+  let held: Promise<void> = Promise.resolve();
+  return (_name, run) => {
+    const next = held.then(run);
+    held = next.catch(() => undefined);
+    return next;
+  };
+}
+
 describe("DailyOnce across tabs", () => {
   test("two tabs sharing one install send the day once: the second waits for the lock and reads the first's mark", async () => {
     const storage = memoryStorage();
-    let held: Promise<void> = Promise.resolve();
-    const lock = (_name: string, run: () => Promise<void>): Promise<void> => {
-      const next = held.then(run);
-      held = next.catch(() => undefined);
-      return next;
-    };
+    const lock = serialLock();
     const sent: string[] = [];
     let release: ((queued: boolean) => void) | undefined;
     const slowSend = (day: string): Promise<boolean> =>
@@ -115,5 +123,31 @@ describe("DailyOnce across tabs", () => {
     await Promise.all([first, second]);
 
     expect(sent).toEqual(["2026-12-09"]);
+  });
+});
+
+describe("DailyOnce with two keys at once", () => {
+  test("two different keys sent at the same moment both keep their mark for the day", async () => {
+    const storage = memoryStorage();
+    const lock = serialLock();
+    const releases: ((queued: boolean) => void)[] = [];
+    const slowSend = (): Promise<boolean> => new Promise((resolve) => releases.push(resolve));
+    const firstTab = new DailyOnce(storage, () => LATE, lock);
+    const secondTab = new DailyOnce(storage, () => LATE, lock);
+
+    const palette = firstTab.send("feature:command_palette", slowSend);
+    const split = secondTab.send("feature:terminal_split", slowSend);
+    await settle();
+    expect(releases).toHaveLength(1);
+    releases[0]?.(true);
+    await settle();
+    expect(releases).toHaveLength(2);
+    releases[1]?.(true);
+    await Promise.all([palette, split]);
+
+    expect(JSON.parse(storage.getItem(TELEMETRY_DAILY_KEY) ?? "{}")).toEqual({
+      "feature:command_palette": "2026-12-09",
+      "feature:terminal_split": "2026-12-09",
+    });
   });
 });

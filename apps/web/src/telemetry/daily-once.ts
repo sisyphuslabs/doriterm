@@ -40,14 +40,15 @@ export class DailyOnce {
   }
 
   /**
-   * Tabs share the install and its marks, so the check, the send and the mark run under one origin-wide lock per key:
-   * a second tab waits, then reads the first tab's mark and sends nothing.
+   * Tabs share the install and its marks, so the check, the send and the mark run under one origin-wide lock: a second
+   * tab waits, then reads the first tab's mark and sends nothing, and two keys never write over each other's mark.
    */
   async send(key: string, send: (day: string) => Promise<boolean>): Promise<void> {
     if (this.#marks()[key] === utcDay(this.#now()) || this.#pending.has(key)) return;
     this.#pending.add(key);
     try {
-      await this.#lock(`${TELEMETRY_DAILY_KEY}:${key}`, async () => {
+      // One lock for every key: all marks share one stored object, so each read-and-write of it must be alone.
+      await this.#lock(TELEMETRY_DAILY_KEY, async () => {
         const day = utcDay(this.#now());
         if (this.#marks()[key] === day) return;
         if (await send(day)) {
