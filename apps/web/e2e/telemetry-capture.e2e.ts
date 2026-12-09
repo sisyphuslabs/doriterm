@@ -184,11 +184,6 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
 
     // Just past midnight, so the summary's post is not cut by its own timeout in the same jump.
     await page.context().clock.runFor(Date.parse("2026-12-10T00:00:05Z") - (await page.evaluate(() => Date.now())));
-    // Then a few short steps, each under the post's timeout, so either tab's flush timer gets its turn.
-    for (const _ of [1, 2, 3]) {
-      // oxlint-disable-next-line no-await-in-loop -- each step must land before the next one starts
-      await page.context().clock.runFor(3_000);
-    }
     await expect
       .poll(() => records.map((record) => record.event), { timeout: 20_000 })
       .toContain("omo.doriterm_usage_day");

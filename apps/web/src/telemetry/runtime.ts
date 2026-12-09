@@ -65,10 +65,11 @@ const reportError = (error: unknown): void => console.error(`telemetry: ${String
 
 /** Usage analytics is on and no gate holds it: only then does anything count toward the day (usage-day.ts). */
 export const usageAllowed = (): boolean =>
-  telemetryConsentStore.snapshot.usageOn &&
-  telemetryConsentStore.snapshot.status.analyticsAllowed &&
-  // The page's client reads the choice every tab shares: another tab's opt-out holds here before this tab hears of it.
-  (pageBackend?.client.status().analyticsAllowed ?? true);
+  // In a page, its client reads the choice every tab shares, at once and in both directions: another tab's opt-out holds
+  // before this tab hears of it, and its re-consent counts before this tab's snapshot catches up.
+  pageBackend === undefined
+    ? telemetryConsentStore.snapshot.usageOn && telemetryConsentStore.snapshot.status.analyticsAllowed
+    : pageBackend.client.status().analyticsAllowed;
 
 export const usageDay = new UsageDay({ storage, allowed: usageAllowed });
 export const onboardingClock = new OnboardingClock(storage);
