@@ -1,27 +1,24 @@
-import { Capacitor } from "@capacitor/core";
-import type { TelemetryAttributes, TelemetryEnv, TelemetryOsType } from "@doriface/telemetry";
 import { useSyncExternalStore } from "react";
+import { bootState } from "../connection/boot-state.ts";
 import type { PageSight } from "../connection/poll-while-visible.ts";
-import type { ConnectionState } from "../connection/store.ts";
+import { type ConnectionSettings, isConfigured } from "../connection/settings.ts";
+import { desktopBridge } from "../desktop/bridge.ts";
 import { desktopTelemetryBackend } from "../desktop/telemetry-bridge.ts";
+import { runsInstalled } from "../device/install.ts";
 import { isNativeShell } from "../native/shell.ts";
 import { browserStorage, guardedLocalStorage, keepsWrites } from "../storage/guarded.ts";
+import { storageMarkStore } from "../storage/storage-mark.ts";
 import { browserTelemetryBackend } from "./browser-backend.ts";
+import { observeConnectionTelemetry, type TrackEvent } from "./connection-observer.ts";
 import { TelemetryConsentStore, type TelemetryConsentSnapshot, type TelemetryForgetAnswer } from "./consent.ts";
 import { DailyOnce } from "./daily-once.ts";
-import {
-  clampAttemptCount,
-  clampCount,
-  clampDurationSeconds,
-  clampLatencyMs,
-  type CloseCategory,
-  closeCategoryOf,
-  meshOutcomeFromCloseCode,
-  pairErrorFromCloseCode,
-  safeServiceVersion,
-  sessionTransportOf,
-} from "./event-mapping.ts";
-import { isBrowserDoNotTrack, isTelemetryFeatureEnabled } from "./feature-flag.ts";
+import { browserTelemetryEnv, detectAppVersion, detectChannel, detectOsType } from "./environment.ts";
+import { clampCount, clampLatencyMs, meshOutcomeFromCloseCode, pairErrorFromCloseCode } from "./event-mapping.ts";
+import { isTelemetryFeatureEnabled } from "./feature-flag.ts";
+import type { FeatureEntry } from "./feature-entry.ts";
+import { displayModeOf, type StartState, startStateOf } from "./launch-facts.ts";
+import { OnboardingClock } from "./onboarding-clock.ts";
+import { type UsageCounter, UsageDay } from "./usage-day.ts";
 import {
   followForeground,
   type SendEvent,
@@ -30,51 +27,9 @@ import {
   type TelemetryFeature,
   type UsageCounts,
 } from "./usage-events.ts";
+import { followUsage, type UsageConnections } from "./usage-follow.ts";
 
-export type TrackEvent = (eventName: string, attributes: TelemetryAttributes) => void;
-
-export function detectOsType(scope: object = globalThis): TelemetryOsType {
-  const nav: unknown = Reflect.get(scope, "navigator");
-  const ua = typeof nav === "object" && nav !== null ? String(Reflect.get(nav, "userAgent") ?? "") : "";
-  if (isNativeShell()) {
-    const cap = Capacitor.getPlatform();
-    if (cap === "ios") return "ios";
-    if (cap === "android") return "android";
-  }
-  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
-  if (/Android/i.test(ua)) return "android";
-  if (/Mac OS X|Macintosh/i.test(ua)) return "darwin";
-  if (/Windows/i.test(ua)) return "windows";
-  if (/Linux/i.test(ua)) return "linux";
-  return "other";
-}
-
-export function detectAppVersion(scope: object = globalThis): string {
-  const bridge: unknown = Reflect.get(scope, "doriface");
-  const desktopVersion: unknown =
-    typeof bridge === "object" && bridge !== null ? Reflect.get(bridge, "version") : undefined;
-  if (typeof desktopVersion === "string" && desktopVersion !== "") return safeServiceVersion(desktopVersion);
-  const envVersion = typeof import.meta.env === "object" ? String(import.meta.env["VITE_BUILD_VERSION"] ?? "") : "";
-  return safeServiceVersion(envVersion);
-}
-
-function detectChannel(): string {
-  if (typeof import.meta.env === "object" && import.meta.env.DEV) return "dev";
-  const version = detectAppVersion();
-  if (version.includes("-beta.")) return "beta";
-  if (version.includes("-nightly.")) return "nightly";
-  return "stable";
-}
-
-export function browserTelemetryEnv(scope: object = globalThis): TelemetryEnv {
-  const env = typeof import.meta.env === "object" ? import.meta.env : undefined;
-  const traffic = String(env?.["VITE_DORITERM_TRAFFIC"] ?? "");
-  return {
-    ...(isBrowserDoNotTrack(scope) ? { DO_NOT_TRACK: "1" } : {}),
-    ...(traffic === "test" ? { DORITERM_TEST: "1" } : {}),
-    ...(traffic === "internal" || (traffic === "" && env?.DEV === true) ? { DORITERM_TRAFFIC_CLASS: "internal" } : {}),
-  };
-}
+export { browserTelemetryEnv };
 
 const backend =
   desktopTelemetryBackend() ??
@@ -93,8 +48,26 @@ export const telemetryConsentStore = new TelemetryConsentStore(backend);
 
 const send: SendEvent = (eventName, attributes) => telemetryConsentStore.track(eventName, attributes);
 const track: TrackEvent = (eventName, attributes) => void send(eventName, attributes);
-const daily = new DailyOnce(guardedLocalStorage());
+const storage = guardedLocalStorage();
+const daily = new DailyOnce(storage);
 const reportError = (error: unknown): void => console.error(`telemetry: ${String(error)}`);
+
+/** Usage analytics is on and no gate holds it: only then does anything count toward the day (usage-day.ts). */
+export const usageAllowed = (): boolean =>
+  telemetryConsentStore.snapshot.usageOn && telemetryConsentStore.snapshot.status.analyticsAllowed;
+
+export const usageDay = new UsageDay({ storage, allowed: usageAllowed });
+export const onboardingClock = new OnboardingClock(storage);
+export { send as sendTelemetry, track as trackTelemetry };
+
+/** The app's connections as telemetry reads them: their state, every member's, and the saved settings. */
+export type AppConnections = UsageConnections & { readonly settings: ConnectionSettings };
+
+let appConnections: AppConnections | undefined;
+/** The settings had no connection as this run began: the install had opened no session before it. */
+let freshInstall: boolean | undefined;
+/** The person pressed Retry since the connection observer last asked. */
+let manualRetry = false;
 
 export function startTelemetry(): void {
   telemetryConsentStore.refresh().catch((error: unknown) => console.error(`telemetry status: ${String(error)}`));
@@ -104,12 +77,42 @@ export function useTelemetryConsent(): TelemetryConsentSnapshot {
   return useSyncExternalStore(telemetryConsentStore.subscribe, () => telemetryConsentStore.snapshot);
 }
 
-export function trackAppLaunch(kind: "cold" | "warm" | "background" = "cold", pairedHostsCount?: number): void {
+export function trackAppLaunch(
+  kind: "cold" | "warm" | "background" = "cold",
+  pairedHostsCount?: number,
+  startState?: StartState,
+): void {
   const paired = clampCount(pairedHostsCount);
   track("omo.doriterm_app_started", {
     "omo.channel": detectChannel(),
     "omo.launch_kind": kind,
+    "omo.display_mode": displayModeOf({
+      desktop: desktopBridge() !== null,
+      native: isNativeShell(),
+      installed: runsInstalled(),
+    }),
     ...(paired === undefined ? {} : { "omo.paired_hosts_count": paired }),
+    ...(startState === undefined ? {} : { "omo.start_state": startState }),
+  });
+}
+
+/**
+ * How this start found its storage, once the boot settled: a membership the boot restored is a connection too. Only a
+ * browser or Home Screen app still without one reads the storage mark (main.tsx), so only there can a wipe be told from
+ * a new device.
+ */
+function whenStartStateKnown(use: (state: StartState | undefined) => void): void {
+  const known = (): void => {
+    const configured = freshInstall === false || (appConnections?.state.phase ?? "unconfigured") !== "unconfigured";
+    const readsMark = !isNativeShell() && desktopBridge() === null;
+    const cleared = storageMarkStore.value.kind === "cleared";
+    use(startStateOf(configured, readsMark ? (cleared ? "cleared" : "not_cleared") : undefined));
+  };
+  if (freshInstall === false || bootState.settled) return known();
+  const stop = bootState.subscribe(() => {
+    if (!bootState.settled) return;
+    stop();
+    known();
   });
 }
 
@@ -122,7 +125,7 @@ export function followAppUsage(
   page: PageSight | undefined = typeof document === "undefined" ? undefined : document,
 ): () => void {
   const active = (): void => void sendDailyActive(daily, send, counts()).catch(reportError);
-  trackAppLaunch("cold", counts().pairedHosts);
+  whenStartStateKnown((state) => trackAppLaunch("cold", counts().pairedHosts, state));
   active();
   const stopConsent = telemetryConsentStore.subscribe(active);
   const stopPage =
@@ -138,8 +141,17 @@ export function followAppUsage(
   };
 }
 
-export function trackFeatureUsed(feature: TelemetryFeature): void {
-  sendFeatureUsed(daily, send, feature).catch(reportError);
+/** The day's counter a feature's use also adds to (`omo.doriterm_usage_day`). */
+const COUNTED: Partial<Record<TelemetryFeature, UsageCounter>> = {
+  terminal_open: "terminals_opened",
+  terminal_split: "splits",
+  keys_bar: "key_bar_presses",
+};
+
+export function trackFeatureUsed(feature: TelemetryFeature, entry?: FeatureEntry): void {
+  const counter = COUNTED[feature];
+  if (counter !== undefined) usageDay.add(counter);
+  sendFeatureUsed(daily, send, feature, entry).catch(reportError);
 }
 
 /** Emits `omo.doriterm_consent_decided` ONLY when usage analytics is accepted (never when declined). */
@@ -152,13 +164,16 @@ export function trackConsentDecided(source: string, analyticsEnabled: boolean, c
   });
 }
 
+/** `omo.is_first_pairing`: this device held no connection when it paired (a pairing is tracked before it is saved). */
 export function trackPairingAttempted(method: string, outcome: string, errorCode: string, durationMs?: number): void {
   const duration = clampLatencyMs(durationMs);
+  const settings = appConnections?.settings;
   track("omo.doriterm_pairing_attempted", {
     "omo.pairing_method": method,
     "omo.outcome": outcome,
     "omo.error_code": errorCode,
     ...(duration === undefined ? {} : { "omo.duration_ms": duration }),
+    ...(settings === undefined ? {} : { "omo.is_first_pairing": !isConfigured(settings) }),
   });
 }
 
@@ -181,81 +196,42 @@ export function trackMeshAction(action: string, outcome: string, memberCount?: n
   });
 }
 
-/** Forgets this install; its once-a-day marks go with it, since the new install has sent nothing today. */
+/** Forgets this install; its once-a-day marks and its usage counts go with it, since the new install has sent nothing. */
 export async function forgetTelemetryData(): Promise<TelemetryForgetAnswer> {
   const answer = await telemetryConsentStore.forget();
   daily.clear();
+  usageDay.forget();
+  onboardingClock.clear();
   return answer;
 }
 
+/** The person pressed Retry on a connection that has not opened: its next failure says so (`omo.manual_retry`). */
+export function noteManualRetry(): void {
+  manualRetry = true;
+}
+
 /**
- * Observes a connection store's phase transitions and emits the closed-schema session events
- * (`omo.doriterm_session_connected`, `omo.doriterm_session_closed`, `omo.doriterm_session_reconnected`)
- * without ever recording host IDs, URLs, hostnames, or raw error text.
+ * Follows the app's connections: the session events, and the day's counts. Whether this install is new is read once,
+ * here, before anything can save a connection.
  */
-export function observeConnectionTelemetry(
-  store: { readonly state: ConnectionState; subscribe(listener: () => void): () => void },
-  emit: TrackEvent = track,
-  nowMs: () => number = () => Date.now(),
-): () => void {
-  let previous: ConnectionState = store.state;
-  let hadOpen = previous.phase === "open";
-  let openedAt: number | null = previous.phase === "open" ? nowMs() : null;
-  let disconnectedAt: number | null = null;
-  let reconnectAttempts = 0;
-  let lastTransport = previous.phase === "open" ? sessionTransportOf(previous.path) : "relay";
-
-  const closed = (category: CloseCategory): void => {
-    const durationS = openedAt === null ? undefined : clampDurationSeconds((nowMs() - openedAt) / 1_000);
-    openedAt = null;
-    disconnectedAt = nowMs();
-    emit("omo.doriterm_session_closed", {
-      "omo.close_category": category,
-      "omo.transport": lastTransport,
-      ...(durationS === undefined ? {} : { "omo.duration_s": durationS }),
-    });
-  };
-
-  const reconnected = (outcome: "success" | "failed", transport: string): void => {
-    const recoveryMs = disconnectedAt === null ? undefined : clampLatencyMs(nowMs() - disconnectedAt);
-    emit("omo.doriterm_session_reconnected", {
-      "omo.attempt_count": clampAttemptCount(reconnectAttempts),
-      "omo.outcome": outcome,
-      "omo.transport": transport,
-      ...(recoveryMs === undefined ? {} : { "omo.recovery_ms": recoveryMs }),
-    });
-  };
-
-  return store.subscribe(() => {
-    const next = store.state;
-    if (next === previous) return;
-    if (next.phase === "connecting") {
-      if (hadOpen) reconnectAttempts = Math.max(reconnectAttempts, next.attempt + 1);
-      // An open link goes straight to a new attempt only when this client started over (new settings, another machine).
-      if (previous.phase === "open") closed("client_closed");
-    } else if (next.phase === "open" && previous.phase !== "open") {
-      const transport = sessionTransportOf(next.path);
-      lastTransport = transport;
-      const latency = clampLatencyMs(next.connectMs);
-      emit("omo.doriterm_session_connected", {
-        "omo.is_reconnect": hadOpen,
-        "omo.transport": transport,
-        ...(latency === undefined ? {} : { "omo.latency_ms": latency }),
-        ...(next.kex === undefined ? {} : { "omo.kex": next.kex }),
-      });
-      if (hadOpen) reconnected("success", transport);
-      hadOpen = true;
-      openedAt = nowMs();
-      disconnectedAt = null;
-      reconnectAttempts = 0;
-    } else if (next.phase === "failed") {
-      if (previous.phase === "open") closed(closeCategoryOf(next.drop?.code, next.drop?.byClient));
-      if (next.retryInMs === null && hadOpen && previous.phase !== "failed") {
-        reconnected("failed", lastTransport);
-        disconnectedAt = null;
-        reconnectAttempts = 0;
-      }
-    }
-    previous = next;
+export function followConnections(connections: AppConnections): void {
+  appConnections = connections;
+  freshInstall = !isConfigured(connections.settings);
+  observeConnectionTelemetry(connections, track, Date.now, {
+    freshInstall,
+    takeManualRetry: () => {
+      const pressed = manualRetry;
+      manualRetry = false;
+      return pressed;
+    },
+    sessionOpened: () => usageDay.add("sessions"),
+  });
+  followUsage({
+    usage: usageDay,
+    consent: { allowed: usageAllowed, subscribe: telemetryConsentStore.subscribe },
+    send,
+    connections,
+    page: typeof document === "undefined" ? undefined : document,
+    revoked: () => onboardingClock.clear(),
   });
 }

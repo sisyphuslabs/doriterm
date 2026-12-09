@@ -37,6 +37,8 @@ export const RESUME_OFFLINE_BACKOFF_MS = [3_000, 5_000, 10_000] as const;
 export interface ResumeHooks {
   /** The session is being carried on (true) or is carried on or given up (false). */
   readonly resuming: (on: boolean) => void;
+  /** The session was carried on over a new socket (just before `resuming(false)`); a session given up never says so. */
+  readonly carried?: (() => void) | undefined;
   /** A dial or resume failed and another follows: why, so the page can say the host is not back yet. */
   readonly failed?: ((error: Error) => void) | undefined;
   readonly log?: ((line: string) => void) | undefined;
@@ -262,6 +264,7 @@ export class SessionResumer {
 
   #carriedOn(): void {
     this.#hooks.log?.("session resumed");
+    if (this.#running) this.#hooks.carried?.();
     this.#end();
   }
 

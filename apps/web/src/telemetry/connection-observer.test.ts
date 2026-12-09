@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { HcConnection } from "@doriface/client";
+import { validateEvent } from "@doriface/telemetry-schema";
+import { DeviceNotPairedError } from "../connection/connect.ts";
 import type { ConnectionState } from "../connection/store.ts";
-import { observeConnectionTelemetry } from "./runtime.ts";
+import { observeConnectionTelemetry } from "./connection-observer.ts";
 import type { TelemetryAttributes } from "@doriface/telemetry";
 
 interface EmittedEvent {
@@ -74,6 +76,7 @@ describe("observeConnectionTelemetry", () => {
         attrs: {
           "omo.is_reconnect": false,
           "omo.transport": "relay",
+          "omo.resumed": false,
           "omo.latency_ms": 180,
           "omo.kex": "hybrid",
         },
@@ -91,6 +94,7 @@ describe("observeConnectionTelemetry", () => {
         attrs: {
           "omo.is_reconnect": true,
           "omo.transport": "local",
+          "omo.resumed": false,
           "omo.latency_ms": 800,
         },
       },
@@ -110,6 +114,10 @@ describe("observeConnectionTelemetry", () => {
           "omo.transport": "local",
           "omo.duration_s": 5,
         },
+      },
+      {
+        name: "omo.doriterm_connect_failed",
+        attrs: { "omo.failure": "network", "omo.attempt": 1, "omo.final": true, "omo.manual_retry": false },
       },
       {
         name: "omo.doriterm_session_reconnected",
@@ -149,5 +157,75 @@ describe("observeConnectionTelemetry", () => {
     unsubscribe();
 
     expect(categories).toEqual(["client_closed", "uplink_replaced", "network_error"]);
+  });
+
+  test("a failure streak reports its first failure, a failure after Retry, and the last; the first session is the first ever", () => {
+    const store = fakeConnectionStore({ phase: "unconfigured" });
+    const events: EmittedEvent[] = [];
+    let retried = false;
+    let sessions = 0;
+    const unsubscribe = observeConnectionTelemetry(
+      store,
+      (name, attrs) => void events.push({ name, attrs }),
+      () => 0,
+      {
+        freshInstall: true,
+        takeManualRetry: () => {
+          const pressed = retried;
+          retried = false;
+          return pressed;
+        },
+        sessionOpened: () => void (sessions += 1),
+      },
+    );
+    const offline = Object.assign(new Error("host gone"), { code: 4404 });
+    const failed = (retryInMs: number | null) =>
+      ({ phase: "failed", error: offline, retryInMs, retryAt: retryInMs, stale: null }) as const;
+
+    store.emit({ phase: "connecting", attempt: 0, stale: null });
+    store.emit(failed(1_000));
+    store.emit({ phase: "connecting", attempt: 1, stale: null });
+    store.emit(failed(2_000));
+    retried = true;
+    store.emit({ phase: "connecting", attempt: 2, stale: null });
+    store.emit(failed(4_000));
+    store.emit({ phase: "connecting", attempt: 3, stale: null });
+    store.emit({ phase: "open", connection: {} as HcConnection, path: "relay" });
+    store.emit({ phase: "connecting", attempt: 0, stale: null });
+    store.emit({ ...failed(null), error: new DeviceNotPairedError() });
+    unsubscribe();
+
+    const failures = events.filter((event) => event.name === "omo.doriterm_connect_failed").map((event) => event.attrs);
+    expect(failures).toEqual([
+      {
+        "omo.failure": "host_offline",
+        "omo.attempt": 1,
+        "omo.final": false,
+        "omo.manual_retry": false,
+        "omo.is_first_connect": true,
+      },
+      {
+        "omo.failure": "host_offline",
+        "omo.attempt": 3,
+        "omo.final": false,
+        "omo.manual_retry": true,
+        "omo.is_first_connect": true,
+      },
+      {
+        "omo.failure": "device_not_paired",
+        "omo.attempt": 1,
+        "omo.final": true,
+        "omo.manual_retry": false,
+        "omo.is_first_connect": false,
+      },
+    ]);
+    const connected = events.find((event) => event.name === "omo.doriterm_session_connected");
+    expect(connected?.attrs["omo.is_first_session"]).toBe(true);
+    expect(sessions).toBe(1);
+    for (const event of events) {
+      expect(
+        validateEvent(event.name, { ...event.attrs, "log.record.uid": crypto.randomUUID(), "omo.traffic": "test" }).ok,
+      ).toBe(true);
+    }
   });
 });

@@ -10,6 +10,7 @@ import { FirstRun } from "../pair/first-run.tsx";
 import { HostStartNotice } from "../pair/host-start-notice.tsx";
 import { useOnline } from "../pwa/use-online.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
+import { trackManualRetry } from "../telemetry/track.ts";
 import { ConnectingState } from "./connecting-state.tsx";
 import { useBootSettled } from "../connection/boot-state.ts";
 import { Suspense, useContext, useState } from "react";
@@ -143,7 +144,13 @@ export function WorkspaceRoute() {
                   settings
                 ) : (
                   <>
-                    <Button variant="primary" onClick={() => connectionStore.start()}>
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        trackManualRetry();
+                        connectionStore.start();
+                      }}
+                    >
                       Try now
                     </Button>
                     {settings}
