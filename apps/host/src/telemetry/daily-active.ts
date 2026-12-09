@@ -1,8 +1,7 @@
 import type { TrackResult } from "@doriface/telemetry";
 import { TELEMETRY_SUBDIR } from "@doriface/telemetry/node";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { isRecord, readJson, writePrivateJson } from "../state/files.ts";
 
 export const DAILY_ACTIVE_FILE = "daily-active.json";
 const DAY_MS = 86_400_000;
@@ -63,7 +62,7 @@ export class DailyActive {
       if (this.#lastDay() === day) return;
       if (send(day).kind !== "queued") return;
       mkdirSync(dirname(this.#file), { recursive: true, mode: 0o700 });
-      writePrivateJson(this.#file, { day }, false);
+      writeFileSync(this.#file, JSON.stringify({ day }), { mode: 0o600 });
     } catch (error) {
       log(`telemetry: daily active: ${String(error)}`);
     }
@@ -77,15 +76,18 @@ export class DailyActive {
     }, untilNextUtcDay(now()));
   }
 
-  /** The last day sent; a file that does not parse names none, and is written over once a day is sent. */
+  /**
+   * The last day sent. It lives in the telemetry folder beside the install id and preferences, written as that folder's
+   * files are; a missing or unreadable file names no day, and is written over once a day is sent.
+   */
   #lastDay(): string | undefined {
     let saved: unknown;
     try {
-      saved = readJson(this.#file);
-    } catch (error) {
-      if (error instanceof SyntaxError) return undefined;
-      throw error;
+      saved = JSON.parse(readFileSync(this.#file, "utf8"));
+    } catch {
+      return undefined;
     }
-    return isRecord(saved) && typeof saved["day"] === "string" ? saved["day"] : undefined;
+    const day: unknown = typeof saved === "object" && saved !== null ? Reflect.get(saved, "day") : undefined;
+    return typeof day === "string" ? day : undefined;
   }
 }
