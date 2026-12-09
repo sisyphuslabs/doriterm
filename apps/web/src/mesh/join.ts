@@ -11,6 +11,7 @@ import { JoinRefused, type JoinTarget, type MeshInvite, meshInviteOf } from "@do
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
+import { browserSuitePins } from "../connection/suite-pins.ts";
 import { slotOf } from "../pair/code.ts";
 import type { OfferSecret, PairingOffer } from "../pair/fragment.ts";
 import { loadSignKey } from "./identity.ts";
@@ -142,7 +143,9 @@ async function dialInviter(offer: PairingOffer, name: string, deps: JoinDeps): P
       remoteStatic: offer.noiseStaticPub,
       pairing,
       stream: "mesh",
+      suite: browserSuitePins().quietSuite(offer.hostId),
     });
+    browserSuitePins().remember(offer.hostId, secure.suiteRecord);
     return { secure, sign, device };
   } catch (error) {
     throw dialRefusalOf(offer, error) ?? error;
@@ -216,13 +219,16 @@ export async function openRosterSession(
     ...(traffic === undefined ? {} : { traffic }),
   });
   try {
-    return await secureLink(link, {
+    const secure = await secureLink(link, {
       role: "initiator",
       hostId: member.hostId,
       staticKey: identity.device,
       remoteStatic: base64urlDecode(member.hostKey),
       stream: "roster",
+      suite: browserSuitePins().quietSuite(member.hostId),
     });
+    browserSuitePins().remember(member.hostId, secure.suiteRecord);
+    return secure;
   } catch (error) {
     link.close();
     throw error;

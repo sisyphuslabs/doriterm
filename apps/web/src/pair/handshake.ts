@@ -4,6 +4,7 @@ import { CloseCode, connectRelayClient } from "@doriface/relay-client";
 import type { OpenConnection } from "../connection/connect.ts";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
+import { browserSuitePins } from "../connection/suite-pins.ts";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { slotOf } from "./code.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
@@ -95,7 +96,9 @@ export async function pairWithHost(
       remoteStatic: offer.noiseStaticPub,
       pairing,
       recordBatching: true,
+      suite: browserSuitePins().quietSuite(offer.hostId),
     });
+    browserSuitePins().remember(offer.hostId, secure.suiteRecord);
     const connection = await HcConnection.open(secure);
     trackPairingAttempted(secret.mode, "success", "none", Date.now() - startedAt);
     // Carried on over an ordinary session: the pairing is done, and a slot is for a pairing handshake only.

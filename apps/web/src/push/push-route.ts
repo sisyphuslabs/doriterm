@@ -1,5 +1,5 @@
 import type { ByteLink } from "@doriface/client";
-import { base64urlDecode, secureLink } from "@doriface/crypto";
+import { base64urlDecode, type SecureSession, secureLink } from "@doriface/crypto";
 import { connectRelayClient, parseTrafficClass, type TrafficClass } from "@doriface/relay-client";
 import { directDial, pageAccess, parseDirectAddress } from "../connection/direct-address.ts";
 import { attemptDirect } from "../connection/direct-attempt.ts";
@@ -7,6 +7,7 @@ import { canForwardPlainWs } from "../connection/direct-forward.ts";
 import { DIRECT_PATH_ENABLED, directPathAvailable } from "../connection/direct-switch.ts";
 import { BROWSER_DEPS, type RelayDeps } from "../connection/relay-deps.ts";
 import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
+import { browserSuitePins } from "../connection/suite-pins.ts";
 import type { ConnectionSettings } from "../connection/settings.ts";
 import { loopbackOnly } from "../connection/loopback-address.ts";
 import { openWebSocketLink } from "../connection/ws-link.ts";
@@ -160,13 +161,7 @@ export async function openPushLink(route: PushRoute, options: PushLinkOptions = 
     ...(traffic === undefined ? {} : { traffic }),
   });
   try {
-    return await secureLink(link, {
-      role: "initiator",
-      hostId: route.hostId,
-      staticKey: await deps.loadDeviceKey(route.keySlot),
-      remoteStatic: base64urlDecode(route.hostKey),
-      stream: "push",
-    });
+    return await pushSession(link, route, deps);
   } catch (error) {
     link.close();
     throw error;
@@ -194,16 +189,27 @@ async function openDirectPush(
     return await attemptDirect({
       url: dial.url,
       ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
-      secure: async (link) =>
-        await secureLink(link, {
-          role: "initiator",
-          hostId: route.hostId,
-          staticKey: await deps.loadDeviceKey(route.keySlot),
-          remoteStatic: base64urlDecode(route.hostKey),
-          stream: "push",
-        }),
+      secure: (link) => pushSession(link, route, deps),
     });
   } catch {
     return undefined;
   }
+}
+
+/** The push stream's session: it carries no early bytes, so it offers what the host's pin calls for without a key. */
+async function pushSession(
+  link: ByteLink,
+  route: Extract<PushRoute, { readonly mode: "relay" }>,
+  deps: RelayDeps,
+): Promise<SecureSession> {
+  const secure = await secureLink(link, {
+    role: "initiator",
+    hostId: route.hostId,
+    staticKey: await deps.loadDeviceKey(route.keySlot),
+    remoteStatic: base64urlDecode(route.hostKey),
+    stream: "push",
+    suite: browserSuitePins().quietSuite(route.hostId),
+  });
+  browserSuitePins().remember(route.hostId, secure.suiteRecord);
+  return secure;
 }

@@ -3,6 +3,7 @@ import { base64urlDecode, secureLink } from "@doriface/crypto";
 import { isJsonObject } from "@doriface/protocol";
 import { connectRelayClient } from "@doriface/relay-client";
 import { BROWSER_DEPS } from "./relay-deps.ts";
+import { browserSuitePins } from "./suite-pins.ts";
 import { resolveRelayTraffic } from "./relay-traffic.ts";
 import { isConfigured, type ConnectionSettings } from "./settings.ts";
 
@@ -32,7 +33,9 @@ export async function openBrowserMcp(settings: ConnectionSettings, signal: Abort
       remoteStatic: base64urlDecode(settings.hostKey),
       stream: "mcp",
       recordBatching: true,
+      suite: browserSuitePins().quietSuite(settings.hostId),
     });
+    browserSuitePins().remember(settings.hostId, session.suiteRecord);
     signal.throwIfAborted();
     return session;
   } catch (error) {

@@ -43,6 +43,7 @@ export {
   type HybridFirstMessage,
 } from "./hybrid-kinds.ts";
 export { KEM_ID_LENGTH, kemIdOf, kemKeygen, type KemKeyPair } from "./noise/kem.ts";
+export { dialWithSuite, earlyAllowed, PqHandshakeRefusedError, pinAfter, suiteFor } from "./suite-pin.ts";
 export {
   encodeSuiteRecord,
   readSuiteRecord,
