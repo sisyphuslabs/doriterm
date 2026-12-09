@@ -1,7 +1,8 @@
 import { devices } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 
-test.use({ serviceWorkers: "block", telemetryConsent: "undecided" });
+test.use({ serviceWorkers: "block", storageState: UNDECIDED_TELEMETRY });
 
 const COLLECTOR_ORIGIN = "https://t.omo.dev";
 

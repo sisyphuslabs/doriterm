@@ -5,7 +5,7 @@ import type { PageSight } from "../connection/poll-while-visible.ts";
 import type { ConnectionState } from "../connection/store.ts";
 import { desktopTelemetryBackend } from "../desktop/telemetry-bridge.ts";
 import { isNativeShell } from "../native/shell.ts";
-import { guardedLocalStorage } from "../storage/guarded.ts";
+import { browserStorage, guardedLocalStorage, keepsWrites } from "../storage/guarded.ts";
 import { browserTelemetryBackend } from "./browser-backend.ts";
 import { TelemetryConsentStore, type TelemetryConsentSnapshot, type TelemetryForgetAnswer } from "./consent.ts";
 import { DailyOnce } from "./daily-once.ts";
@@ -81,7 +81,9 @@ const backend =
   browserTelemetryBackend({
     storage: guardedLocalStorage(),
     env: browserTelemetryEnv(),
-    featureEnabled: isTelemetryFeatureEnabled(),
+    // A browser that cannot keep the choice or an install id could only ask again on every start and never send:
+    // telemetry is off there, with no first-run dialog.
+    featureEnabled: isTelemetryFeatureEnabled() && keepsWrites(browserStorage("localStorage")),
     surface: isNativeShell() ? "mobile" : "web",
     serviceVersion: detectAppVersion(),
     osType: detectOsType(),

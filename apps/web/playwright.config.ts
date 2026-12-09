@@ -3,6 +3,7 @@ import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 import { join } from "node:path";
 import { E2E_LAYOUT_PORT, E2E_WEB_PORT } from "./e2e/config.ts";
+import { declinedTelemetry } from "./e2e/telemetry-choice.ts";
 
 /** This run's build, apart from any other run's in the same checkout. */
 const WEB_OUT = join(RUN_DIR, `doriface-web-e2e-${E2E_WEB_PORT}-dist`);
@@ -64,6 +65,7 @@ export default defineConfig({
   // between Playwright releases would move them silently. e2eProjects() carries the same pin into every engine.
   use: {
     baseURL: `http://127.0.0.1:${E2E_WEB_PORT}`,
+    storageState: declinedTelemetry(`http://127.0.0.1:${E2E_WEB_PORT}`),
     trace: "retain-on-failure",
     viewport: { width: 1280, height: 720 },
     deviceScaleFactor: 1,

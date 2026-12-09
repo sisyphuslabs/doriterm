@@ -15,14 +15,7 @@ import { startWorkerHost } from "./worker-host.ts";
  * as its host stops, is checked for terminals left on that host's core (terminal-guard.ts).
  */
 export const test = base.extend<
-  {
-    loopbackUrl: string;
-    ownTerminals: undefined;
-    ownPages: undefined;
-    macPage: boolean;
-    pinnedFonts: boolean;
-    telemetryConsent: "declined" | "undecided";
-  },
+  { loopbackUrl: string; ownTerminals: undefined; ownPages: undefined; macPage: boolean; pinnedFonts: boolean },
   { e2eHost: undefined }
 >({
   // Every page draws with the pinned faces unless a spec opts out to see the platform's own stack (#862).
@@ -73,16 +66,7 @@ export const test = base.extend<
   // A spec that sets the platform itself still can. A spec that imports `test` straight from @playwright/test is not
   // switched.
   macPage: [process.env["E2E_PAGE_PLATFORM"] === "mac", { option: true }],
-  // Pages start as an install that already declined telemetry, so the first-run consent dialog does not cover specs
-  // about something else; a spec about that choice sets `undecided`. A choice the page records later is kept.
-  telemetryConsent: ["declined", { option: true }],
-  context: async ({ context, macPage, telemetryConsent }, use) => {
-    if (telemetryConsent === "declined") {
-      await context.addInitScript(([key, value]) => localStorage.getItem(key) ?? localStorage.setItem(key, value), [
-        "doriface.telemetry.preferences.v1",
-        JSON.stringify({ consent: "declined", analyticsEnabled: false, crashReportingEnabled: false }),
-      ] as const);
-    }
+  context: async ({ context, macPage }, use) => {
     // Every terminal's screen as its last WebGL frame drew it, for specs that read what a frame showed (#2810): WebGL
     // keeps the rows' text out of the DOM until output goes quiet. See use-terminal-attach.ts.
     await context.addInitScript(() => Object.assign(window, { __dorifaceTerminalScreens: {} }));
