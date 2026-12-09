@@ -50,6 +50,15 @@ for (const { name, width, height, inset } of [
       // Opened upright, then turned, as a phone is: a touch screen whose short side is a phone's keeps the phone shell.
       const terminal = await openPhoneTerminal(page, Math.min(width, height), "resize");
       await page.setViewportSize({ width, height });
+      // The system turns the page in one step, so the terminal has its new width two frames on, not held at its upright
+      // box until a resize gesture's quiet period runs out (#3588).
+      const turned = await terminal.evaluate(
+        (element) =>
+          new Promise<number>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done(element.getBoundingClientRect().width))),
+          ),
+      );
+      expect(Math.abs(turned - (width - 2 * GUTTER))).toBeLessThanOrEqual(1);
       await expect(key(page, "Show keyboard")).toBeVisible();
       await settledGrid(page, terminal);
       const [header, screen, bar] = await Promise.all([
