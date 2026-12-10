@@ -6,7 +6,20 @@ name: Render bench
 # its table and runs are attached to the release (release.yml's attach-bench). Run it by hand (Actions > Render bench), or push a bench/** branch to bench that branch
 # against the last published release; a branch ending in -noise benches the branch against itself, which is how the
 # noise floor in the thresholds file is measured.
+# A pull request into dev that changes what the web client draws with runs it at 50 panes against the last published
+# release, so a regression there fails the pull request, not the release made from it later (#3676: v0.1.48's 50-pane
+# regression reached the release gate through a merged pull request that no check had benched).
 on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "apps/web/**"
+      - "packages/ui/**"
+      - "packages/ghostty-wasm/**"
+      - "patches/**"
+      - "bun.lock"
+      - ".github/workflows/render-bench.yml"
   push:
     branches: ["bench/**"]
   workflow_dispatch:
@@ -46,13 +59,21 @@ defaults:
 
 jobs:
   bench:
-    name: Render bench (1, 15, 50 panes)
+    name: "${{ github.event_name == 'pull_request' && 'Render bench (50 panes)' || 'Render bench (1, 15, 50 panes)' }}"
+    # A draft pull request runs no bench; ready_for_review starts it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # A pull request's newer push replaces its running bench; release, bench/** and manual runs each keep their own.
+    concurrency:
+      group: render-bench-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
       ROUNDS: ${{ inputs.rounds || '5' }}
-      LABEL: ${{ inputs.label || github.ref_name }}
+      LABEL: ${{ inputs.label || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || github.ref_name }}
+      # A pull request benches the pane count that the release gate has caught regressions at; the release benches all three.
+      PANES: ${{ github.event_name == 'pull_request' && '50' || '1,15,50' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,7 +164,7 @@ jobs:
           else
             builds=(--build "$BASELINE=$RUNNER_TEMP/web-baseline" --build "candidate=$RUNNER_TEMP/web-candidate" --compare "$BASELINE")
           fi
-          bun run bench:render -- --rounds "$ROUNDS" --out "$RUNNER_TEMP/bench" "${builds[@]}"
+          bun run bench:render -- --panes "$PANES" --rounds "$ROUNDS" --out "$RUNNER_TEMP/bench" "${builds[@]}"
       - name: Name the results for the release
         if: always()
         run: |
@@ -178,7 +199,8 @@ jobs:
   # equality, so the condition compares the input's JSON text, as release-mirror.yml does.
   relay-latency:
     name: Keystroke latency through the relay
-    if: toJSON(inputs.relay_latency) != 'false'
+    # Never on a pull request: it is a measurement, and Relay e2e already runs there.
+    if: github.event_name != 'pull_request' && toJSON(inputs.relay_latency) != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
