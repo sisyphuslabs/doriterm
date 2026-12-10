@@ -500,7 +500,9 @@ jobs:
   smoke-linux:
     name: Smoke Linux x64 AppImage
     needs: [version, release]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # GitHub's runner on purpose: this smoke stands for a stock Ubuntu 24.04 desktop, AppArmor's user-namespace
+    # restriction included, which a Blacksmith microVM's kernel does not have.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       # A draft release is only visible to a token that can write to the repository.
