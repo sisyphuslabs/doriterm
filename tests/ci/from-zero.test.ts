@@ -143,6 +143,18 @@ test("a step that keeps printing is not stopped, and its exit and output come ba
   expect(run).toEqual({ code: 3, output: "tick\ntick\ntick\ntick\n", hung: false });
 });
 
+test("a stderr chunk without a newline does not swallow the next step's marker, so the failed step is named", async () => {
+  const script = [
+    "echo '::group::from zero, step 1 of 2: setup'",
+    "sleep 0.05; printf partial-stderr >&2; sleep 0.05",
+    "echo '::group::from zero, step 2 of 2: cd apps/web'",
+    "sleep 0.05; echo failed >&2; exit 1",
+  ].join("\n");
+  const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 3_000);
+  expect(run.output.split("\n")).toContain("::group::from zero, step 2 of 2: cd apps/web");
+  expect(failure(run, 0)).toBe("from zero step 2 of 2: cd apps/web failed (exit 1) after 0 min");
+});
+
 type Step = {
   uses?: string;
   run?: string;

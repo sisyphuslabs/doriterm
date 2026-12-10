@@ -145,15 +145,22 @@ export async function runGuide(
   };
   const drain = async (reader: (typeof readers)[number], sink: NodeJS.WriteStream) => {
     const decoder = new TextDecoder();
+    // Each stream keeps its own unfinished line, so the two streams only ever interleave at line boundaries and a
+    // `::group::` marker always starts a line of `output`.
+    let partial = "";
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- one chunk after another, as the step prints them
       const { done, value } = await reader.read();
       if (done) break;
       sink.write(value);
-      output += decoder.decode(value, { stream: true });
+      partial += decoder.decode(value, { stream: true });
+      const end = partial.lastIndexOf("\n") + 1;
+      output += partial.slice(0, end);
+      partial = partial.slice(end);
       heard();
     }
-    output += decoder.decode();
+    partial += decoder.decode();
+    if (partial !== "") output += `${partial}\n`;
   };
   heard();
   await Promise.all([drain(readers[0], process.stdout), drain(readers[1], process.stderr)]);
