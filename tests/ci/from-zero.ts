@@ -9,8 +9,10 @@
  * `FROM_ZERO_REV` with an anonymous fetch from the same public URL. Nothing else is added to what the guide says.
  * The run fails when a step fails, when bun or hc were already there before the guide installed them (so the run would
  * not prove the guide installs them), and when `bun run check` did not say, in its one line, why the private relay suites
- * did not run.
+ * did not run. A failure's one error line names the step, how long it ran and the tests Playwright listed as failed, and a
+ * step that prints nothing for SILENCE_MS is stopped as hung instead of riding out the job's limit (#3541).
  */
+import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +33,30 @@ export const RELAY_NOTICE = "tests/relay skipped: ";
 export const SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
 
 const PASSED = ["USER", "LANG", "TERM"] as const;
+
+/** How long a step may print nothing before it counts as hung. The slowest step, the browser suite, prints every test. */
+export const SILENCE_MS = 10 * 60_000;
+
+const GROUP = /^::group::from zero, (step \d+ of \d+: .*)$/;
+/** A test in Playwright's closing list of failures: `  1) [chromium] › e2e/spec.e2e.ts:45:1 › title`. */
+const FAILED_TEST = /^\s+\d+\) \[[\w-]+\] › (.+?)\s*$/;
+
+export type GuideRun = { readonly code: number; readonly output: string; readonly hung: boolean };
+
+/** The error line of a failed run: the step its output opened last, how long the run took, and the failed tests. */
+export function failure(run: GuideRun, seconds: number, silenceMs = SILENCE_MS): string {
+  let step = "before its first step";
+  const failed = new Set<string>();
+  for (const line of run.output.split("\n")) {
+    step = GROUP.exec(line)?.[1] ?? step;
+    const test = FAILED_TEST.exec(line)?.[1];
+    if (test !== undefined) failed.add(test);
+  }
+  const took = `${Math.round(seconds / 60)} min`;
+  if (run.hung) return `from zero ${step} printed nothing for ${silenceMs / 1000} s and was stopped as hung (${took} in)`;
+  const tests = failed.size === 0 ? "" : `; failed: ${[...failed].join("; ")}`;
+  return `from zero ${step} failed (exit ${run.code}) after ${took}${tests}`;
+}
 
 /** The fenced blocks tagged `sh from-zero`, in order, without their fences. */
 export function guideSteps(markdown: string): string[] {
@@ -93,20 +119,47 @@ export function guideScript(steps: readonly string[], rev: string): string {
   return `${lines.join("\n")}\n`;
 }
 
-async function collect(stream: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream): Promise<string> {
-  const decoder = new TextDecoder();
-  let text = "";
-  for await (const chunk of stream) {
-    sink.write(chunk);
-    text += decoder.decode(chunk, { stream: true });
-  }
-  return text + decoder.decode();
-}
-
-async function run(argv: readonly string[], cwd: string, env: Record<string, string>): Promise<[number, string]> {
-  const proc = Bun.spawn([...argv], { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-  const [out, err] = await Promise.all([collect(proc.stdout, process.stdout), collect(proc.stderr, process.stderr)]);
-  return [await proc.exited, out + err];
+/**
+ * Runs `argv` in a process group of its own, echoing its output. When it prints nothing for `silenceMs` the whole group
+ * is killed, so a step's children (a browser, a server) go with it and the run ends instead of waiting on them.
+ */
+export function runGuide(
+  argv: readonly [string, ...string[]],
+  cwd: string,
+  env: Record<string, string>,
+  silenceMs = SILENCE_MS,
+): Promise<GuideRun> {
+  return new Promise((resolve, reject) => {
+    const [command, ...args] = argv;
+    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    let output = "";
+    let hung = false;
+    let silence: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      clearTimeout(silence);
+      silence = setTimeout(() => {
+        hung = true;
+        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+      }, silenceMs);
+    };
+    for (const [stream, sink] of [
+      [child.stdout, process.stdout],
+      [child.stderr, process.stderr],
+    ] as const) {
+      stream.setEncoding("utf8");
+      stream.on("data", (text: string) => {
+        sink.write(text);
+        output += text;
+        heard();
+      });
+    }
+    child.on("error", reject);
+    child.on("close", (code) => {
+      clearTimeout(silence);
+      resolve({ code: code ?? 1, output, hung });
+    });
+    heard();
+  });
 }
 
 async function main(guide: string): Promise<number> {
@@ -121,19 +174,20 @@ async function main(guide: string): Promise<number> {
   const env = guideEnv(home, process.env);
   console.log(`from zero: ${steps.length} steps from ${guide}, in ${work}, HOME=${home}, PATH=${SYSTEM_PATH}`);
 
-  const [already] = await run(["bash", "-c", "command -v bun || command -v hc"], work, env);
-  if (already === 0) {
+  const already = await runGuide(["bash", "-c", "command -v bun || command -v hc"], work, env);
+  if (already.code === 0) {
     console.error(
       "::error::bun or hc is already on the guide's PATH, so this run cannot show the guide installs them.",
     );
     return 1;
   }
-  const [code, output] = await run(["bash", scriptPath], work, env);
-  if (code !== 0) {
-    console.error(`::error::a step of the from-zero guide failed (exit ${code}); the log group above names it.`);
-    return code;
+  const started = Date.now();
+  const guideRun = await runGuide(["bash", scriptPath], work, env);
+  if (guideRun.code !== 0 || guideRun.hung) {
+    console.error(`::error::${failure(guideRun, (Date.now() - started) / 1000)}`);
+    return guideRun.code === 0 ? 1 : guideRun.code;
   }
-  const notice = output.split("\n").find((line) => line.startsWith(RELAY_NOTICE));
+  const notice = guideRun.output.split("\n").find((line) => line.startsWith(RELAY_NOTICE));
   if (notice === undefined) {
     console.error(
       `::error::bun run check never printed '${RELAY_NOTICE}…', the line that says why tests/relay did not run.`,

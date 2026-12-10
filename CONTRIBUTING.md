@@ -50,13 +50,14 @@ bun run check
 
 Run the browser suite against a real `hc`. `playwright install --with-deps` installs Chromium's system libraries with
 `sudo apt-get` each time it runs. The few specs that need the private relay are skipped, each with the same one-line
-reason:
+reason. The suite takes most of an hour on a 4-core machine, so it stops at its first failing test and names it instead
+of running on to the end; `bun run test:e2e --last-failed` runs that test again:
 
 ```sh from-zero
 cd apps/web
 bun run build
 bunx playwright install --with-deps chromium
-bun run test:e2e
+bun run test:e2e --max-failures=1
 bun run test:e2e:two-runs
 ```
 
