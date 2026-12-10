@@ -162,6 +162,13 @@ export async function seed(label: Label, scale: number, forceScale: boolean): Pr
     const attached = await attach(app);
     browser = attached.browser;
     const { page } = attached;
+    // A fresh profile is a first run: with telemetry on by default (#3652) the app asks the first-run telemetry choice
+    // over the window, in a chunk of its own that can mount before or after the start screen. Answered whenever it
+    // shows, as a user would; the answer is kept in the profile, so later launches of this label never see it.
+    const consent = page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
+    await page.addLocatorHandler(consent, (choice) => choice.getByRole("button", { name: "Decline all" }).click(), {
+      times: 1,
+    });
     await page.waitForSelector("#root > *", { timeout: 60_000 });
     const use = page.getByRole("button", { name: "Use this computer" });
     if (await use.isVisible({ timeout: 30_000 }).catch(() => false)) await use.click();
