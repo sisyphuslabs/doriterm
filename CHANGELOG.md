@@ -23,7 +23,6 @@
 
 - A scroll area's hidden scrollbar, as in the sidebar's lists, no longer makes the window hold an extra layer as large
   as the window in GPU memory. (#3645)
-- A terminal's scrollbar no longer makes its pane hold an extra layer as large as the pane. (#3645)
 - Swiping sideways on a trackpad over the tab strip scrolls it with your fingers instead of switching tabs and making
   the strip jump; a mouse wheel's notch still selects the next or previous tab. (#3672)
 
