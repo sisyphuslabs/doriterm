@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CLONE_LINE, guideEnv, guideScript, guideSteps, RELAY_NOTICE, SYSTEM_PATH } from "./from-zero.ts";
+import {
+  CLONE_LINE,
+  failure,
+  guideEnv,
+  guideScript,
+  guideSteps,
+  RELAY_NOTICE,
+  runGuide,
+  SYSTEM_PATH,
+} from "./from-zero.ts";
 import { executableName } from "./support/electron-builder.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -80,7 +89,8 @@ test("CONTRIBUTING.md's from-zero path installs the tools, clones, checks and ru
     "bun run check",
     "bunx playwright install --with-deps chromium",
     "bun run build",
-    "bun run test:e2e",
+    // The browser suite stops at its first failure instead of running most of an hour past it (#3541).
+    "bun run test:e2e --max-failures=1",
     "bun run test:e2e:two-runs",
   ]) {
     expect({ wanted, found: all.includes(wanted) }).toEqual({ wanted, found: true });
@@ -89,6 +99,40 @@ test("CONTRIBUTING.md's from-zero path installs the tools, clones, checks and ru
     expect({ privateStep, found: all.includes(privateStep) }).toEqual({ privateStep, found: false });
   }
   expect(() => guideScript(steps, REV)).not.toThrow();
+});
+
+test("a failed run's error line names the step, how long it ran and every test Playwright listed as failed", () => {
+  const output = [
+    "::group::from zero, step 5 of 6: bun run check",
+    "::endgroup::",
+    "::group::from zero, step 6 of 6: cd apps/web",
+    "  ✘   498 [chromium] › e2e/first-run-guide.e2e.ts:45:1 › from the QR code's link (9.5s)",
+    "  1) [chromium] › e2e/devices-count.e2e.ts:126:1 › a machine keeps its last count ",
+    "  2) [chromium] › e2e/first-run-guide.e2e.ts:45:1 › from the QR code's link ",
+    "  2 failed",
+    "    [chromium] › e2e/devices-count.e2e.ts:126:1 › a machine keeps its last count ",
+  ].join("\n");
+  expect(failure({ code: 1, output, hung: false }, 2580)).toBe(
+    "from zero step 6 of 6: cd apps/web failed (exit 1) after 43 min; failed: " +
+      "e2e/devices-count.e2e.ts:126:1 › a machine keeps its last count; " +
+      "e2e/first-run-guide.e2e.ts:45:1 › from the QR code's link",
+  );
+  expect(failure({ code: 7, output: "", hung: false }, 30)).toBe("from zero before its first step failed (exit 7) after 1 min");
+});
+
+// The bound is the behaviour under test: a step that goes quiet ends the run, children and all, long before bun test's 5 s.
+test("a step that prints nothing past the bound is stopped with its whole process group and named as hung", async () => {
+  const script = 'echo "::group::from zero, step 2 of 2: sleep"; sleep 60 & wait';
+  const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 300);
+  expect(run.hung).toBe(true);
+  expect(run.code).not.toBe(0);
+  expect(failure(run, 0, 300)).toBe("from zero step 2 of 2: sleep printed nothing for 0.3 s and was stopped as hung (0 min in)");
+});
+
+test("a step that keeps printing is not stopped, and its exit and output come back", async () => {
+  const script = "for i in 1 2 3 4; do echo tick; sleep 0.1; done; exit 3";
+  const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 3_000);
+  expect(run).toEqual({ code: 3, output: "tick\ntick\ntick\ntick\n", hung: false });
 });
 
 type Step = {
