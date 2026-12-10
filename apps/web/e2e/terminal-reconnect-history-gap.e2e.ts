@@ -182,7 +182,9 @@ test.describe("on a large screen", () => {
     link.restore();
     await page.keyboard.type("echo back-$((1+1))");
     await page.keyboard.press("Enter");
-    await expect(terminal).toContainText("back-2", { timeout: 30_000 });
+    // Read from the view's own grid, not the DOM: a screen of cells each in its own colours is a span per cell, and a
+    // DOM text match over it (and Playwright's snapshot when one fails) keeps the page too busy to draw.
+    await expect.poll(async () => (await viewLines(page, address)).includes("back-2"), { timeout: 30_000 }).toBe(true);
 
     const lines = await viewLines(page, address);
     expectAllInOrder(lines, "kept", 200);
