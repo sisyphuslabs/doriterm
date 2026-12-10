@@ -1,0 +1,1109 @@
+{
+  "kind": "app-probe",
+  "platform": "linux",
+  "arch": "x64",
+  "scale": 1,
+  "forceScale": false,
+  "gpu": {
+    "a1": {
+      "devices": [
+        {
+          "vendorId": 0,
+          "deviceId": 0,
+          "vendorString": "",
+          "deviceString": "",
+          "driverVendor": "",
+          "driverVersion": ""
+        }
+      ],
+      "featureStatus": {
+        "2d_canvas": "disabled_software",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "disabled_software",
+        "multiple_raster_threads": "disabled_off",
+        "opengl": "disabled_off",
+        "rasterization": "disabled_software",
+        "raw_draw": "disabled_off_ok",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "disabled_software",
+        "video_encode": "disabled_software",
+        "vulkan": "disabled_off",
+        "webgl": "disabled_off",
+        "webgpu": "disabled_off",
+        "webgpu_on_vk_via_gl_interop": "disabled_off",
+        "webnn": "disabled_off"
+      },
+      "driverBugWorkarounds": [],
+      "aux": {
+        "amdSwitchable": false,
+        "canSupportThreadedTextureMailbox": false,
+        "directRenderingVersion": "",
+        "displayType": "",
+        "glExtensions": "",
+        "glImplementationParts": "(gl=disabled,angle=none)",
+        "glRenderer": "Disabled",
+        "glResetNotificationStrategy": 0,
+        "glVendor": "Disabled",
+        "glVersion": "Disabled",
+        "glWsExtensions": "",
+        "glWsVendor": "",
+        "glWsVersion": "",
+        "hardwareSupportsVulkan": false,
+        "inProcessGpu": false,
+        "initializationTime": 0,
+        "isAsan": false,
+        "isClangCoverage": false,
+        "jpegDecodeAcceleratorSupported": false,
+        "maxMsaaSamples": "",
+        "optimus": false,
+        "passthroughCmdDecoder": true,
+        "pixelShaderVersion": "",
+        "processCrashCount": 0,
+        "sandboxed": true,
+        "skiaBackendType": "None",
+        "subpixelFontRendering": true,
+        "targetCpuBits": 64,
+        "vertexShaderVersion": "",
+        "visibilityCallbackCallCount": 0
+      }
+    },
+    "a2": {
+      "devices": [
+        {
+          "vendorId": 0,
+          "deviceId": 0,
+          "vendorString": "",
+          "deviceString": "",
+          "driverVendor": "",
+          "driverVersion": ""
+        }
+      ],
+      "featureStatus": {
+        "2d_canvas": "disabled_software",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "disabled_software",
+        "multiple_raster_threads": "disabled_off",
+        "opengl": "disabled_off",
+        "rasterization": "disabled_software",
+        "raw_draw": "disabled_off_ok",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "disabled_software",
+        "video_encode": "disabled_software",
+        "vulkan": "disabled_off",
+        "webgl": "disabled_off",
+        "webgpu": "disabled_off",
+        "webgpu_on_vk_via_gl_interop": "disabled_off",
+        "webnn": "disabled_off"
+      },
+      "driverBugWorkarounds": [],
+      "aux": {
+        "amdSwitchable": false,
+        "canSupportThreadedTextureMailbox": false,
+        "directRenderingVersion": "",
+        "displayType": "",
+        "glExtensions": "",
+        "glImplementationParts": "(gl=disabled,angle=none)",
+        "glRenderer": "Disabled",
+        "glResetNotificationStrategy": 0,
+        "glVendor": "Disabled",
+        "glVersion": "Disabled",
+        "glWsExtensions": "",
+        "glWsVendor": "",
+        "glWsVersion": "",
+        "hardwareSupportsVulkan": false,
+        "inProcessGpu": false,
+        "initializationTime": 0,
+        "isAsan": false,
+        "isClangCoverage": false,
+        "jpegDecodeAcceleratorSupported": false,
+        "maxMsaaSamples": "",
+        "optimus": false,
+        "passthroughCmdDecoder": true,
+        "pixelShaderVersion": "",
+        "processCrashCount": 0,
+        "sandboxed": true,
+        "skiaBackendType": "None",
+        "subpixelFontRendering": true,
+        "targetCpuBits": 64,
+        "vertexShaderVersion": "",
+        "visibilityCallbackCallCount": 0
+      }
+    }
+  },
+  "records": [
+    {
+      "label": "a1",
+      "round": 0,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 131,
+        "windowMs": 151.199951171875,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 288.300048828125,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "memory1": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 639.890625,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 5,
+          "rssMB": 82.53125,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 3,
+          "rssMB": 13.625,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 174.6796875,
+          "zygote": 107.77734375,
+          "utility": 79.4453125,
+          "gpu-process": 73.48828125,
+          "renderer": 188.96875,
+          "broker": 15.53125
+        }
+      },
+      "memory15": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 709.35546875,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 5,
+          "rssMB": 83.203125,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 17,
+          "rssMB": 71.5234375,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 175.5234375,
+          "zygote": 107.77734375,
+          "utility": 79.5234375,
+          "gpu-process": 72.98046875,
+          "renderer": 258.01953125,
+          "broker": 15.53125
+        }
+      },
+      "census": {
+        "herdr-core": 17,
+        "sshd-session:": 16,
+        "Doriterm": 7,
+        "bash": 6,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a2",
+      "round": 0,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 129,
+        "windowMs": 147.89990234375,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 286.2998046875,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "memory1": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 639.63671875,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 6,
+          "rssMB": 87.19921875,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 3,
+          "rssMB": 13.671875,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 170.64453125,
+          "zygote": 110.0546875,
+          "utility": 76.83984375,
+          "gpu-process": 72.578125,
+          "renderer": 194.09375,
+          "broker": 15.42578125
+        }
+      },
+      "memory15": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 712.8984375,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 6,
+          "rssMB": 89.84375,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 17,
+          "rssMB": 71.5390625,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 172.37109375,
+          "zygote": 110.0546875,
+          "utility": 76.87890625,
+          "gpu-process": 72.50390625,
+          "renderer": 265.6640625,
+          "broker": 15.42578125
+        }
+      },
+      "census": {
+        "herdr-core": 17,
+        "sshd-session:": 16,
+        "Doriterm": 7,
+        "bash": 6,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a2",
+      "round": 1,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 198,
+        "windowMs": 225.60009765625,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 341.10009765625,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "memory1": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 634.50390625,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 6,
+          "rssMB": 86.3828125,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 3,
+          "rssMB": 10.4921875,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 167.046875,
+          "zygote": 109.39453125,
+          "utility": 77.03125,
+          "gpu-process": 71.890625,
+          "renderer": 193.5703125,
+          "broker": 15.5703125
+        }
+      },
+      "memory15": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 714.953125,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 6,
+          "rssMB": 88.77734375,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 17,
+          "rssMB": 68.6953125,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 168.56640625,
+          "zygote": 109.39453125,
+          "utility": 77.0703125,
+          "gpu-process": 71.75390625,
+          "renderer": 272.59765625,
+          "broker": 15.5703125
+        }
+      },
+      "census": {
+        "herdr-core": 17,
+        "sshd-session:": 16,
+        "Doriterm": 7,
+        "bash": 6,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a1",
+      "round": 1,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 381,
+        "windowMs": 502.10009765625,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 795.5,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "memory1": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 609.64453125,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 5,
+          "rssMB": 75.1875,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 3,
+          "rssMB": 10.1328125,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 163.6171875,
+          "zygote": 107.8203125,
+          "utility": 76.12109375,
+          "gpu-process": 69.4140625,
+          "renderer": 177.19140625,
+          "broker": 15.48046875
+        }
+      },
+      "memory15": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 684.015625,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 5,
+          "rssMB": 76.0703125,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 17,
+          "rssMB": 68.5546875,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 165.2109375,
+          "zygote": 107.8203125,
+          "utility": 76.2421875,
+          "gpu-process": 69.6953125,
+          "renderer": 249.56640625,
+          "broker": 15.48046875
+        }
+      },
+      "census": {
+        "herdr-core": 17,
+        "sshd-session:": 16,
+        "Doriterm": 7,
+        "bash": 6,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a1",
+      "round": 2,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 142,
+        "windowMs": 165.39990234375,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 279.89990234375,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "memory1": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 628.546875,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 5,
+          "rssMB": 76.23046875,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 3,
+          "rssMB": 11.3046875,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 169.37109375,
+          "zygote": 111.94921875,
+          "utility": 77.2734375,
+          "gpu-process": 72.24609375,
+          "renderer": 182.2265625,
+          "broker": 15.48046875
+        }
+      },
+      "memory15": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 705.12890625,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 5,
+          "rssMB": 77.1640625,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 17,
+          "rssMB": 68.859375,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 171.01171875,
+          "zygote": 111.94921875,
+          "utility": 77.34765625,
+          "gpu-process": 72.078125,
+          "renderer": 257.26171875,
+          "broker": 15.48046875
+        }
+      },
+      "census": {
+        "herdr-core": 17,
+        "sshd-session:": 16,
+        "Doriterm": 7,
+        "bash": 6,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a2",
+      "round": 2,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 393,
+        "windowMs": 451.60009765625,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 622.900146484375,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "memory1": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 564.796875,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 6,
+          "rssMB": 75.140625,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 3,
+          "rssMB": 10.3359375,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 147.84375,
+          "zygote": 98.66015625,
+          "utility": 70.41796875,
+          "gpu-process": 64.47265625,
+          "renderer": 169.12109375,
+          "broker": 14.28125
+        }
+      },
+      "memory15": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 642.99609375,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 6,
+          "rssMB": 77.24609375,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 17,
+          "rssMB": 68.8359375,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 149.27734375,
+          "zygote": 98.66015625,
+          "utility": 70.4609375,
+          "gpu-process": 65.04296875,
+          "renderer": 245.2734375,
+          "broker": 14.28125
+        }
+      },
+      "census": {
+        "herdr-core": 17,
+        "sshd-session:": 16,
+        "Doriterm": 7,
+        "bash": 6,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a2",
+      "round": 3,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 138,
+        "windowMs": 162.5,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 262.199951171875,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "memory1": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 600.3203125,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 6,
+          "rssMB": 76.66796875,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 3,
+          "rssMB": 10.6796875,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 157.86328125,
+          "zygote": 107.71484375,
+          "utility": 74.95703125,
+          "gpu-process": 70.34765625,
+          "renderer": 173.9921875,
+          "broker": 15.4453125
+        }
+      },
+      "memory15": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 689.58984375,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 6,
+          "rssMB": 78.19921875,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 17,
+          "rssMB": 68.79296875,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 159.046875,
+          "zygote": 107.71484375,
+          "utility": 74.9921875,
+          "gpu-process": 70.19921875,
+          "renderer": 262.19140625,
+          "broker": 15.4453125
+        }
+      },
+      "census": {
+        "herdr-core": 17,
+        "sshd-session:": 16,
+        "Doriterm": 7,
+        "bash": 6,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a1",
+      "round": 3,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 135,
+        "windowMs": 154.39990234375,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 251.2998046875,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "memory1": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 626.57421875,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 5,
+          "rssMB": 79.37890625,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 3,
+          "rssMB": 10.55078125,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 168.453125,
+          "zygote": 110.2734375,
+          "utility": 76.91796875,
+          "gpu-process": 72.7421875,
+          "renderer": 182.45703125,
+          "broker": 15.73046875
+        }
+      },
+      "memory15": {
+        "electron": {
+          "processes": 7,
+          "rssMB": 707.765625,
+          "privateMB": null
+        },
+        "host": {
+          "processes": 5,
+          "rssMB": 78.00390625,
+          "privateMB": null
+        },
+        "core": {
+          "processes": 17,
+          "rssMB": 68.61328125,
+          "privateMB": null
+        },
+        "byType": {
+          "browser": 169.83984375,
+          "zygote": 110.2734375,
+          "utility": 76.99609375,
+          "gpu-process": 72.48046875,
+          "renderer": 262.4453125,
+          "broker": 15.73046875
+        }
+      },
+      "census": {
+        "herdr-core": 17,
+        "sshd-session:": 16,
+        "Doriterm": 7,
+        "bash": 6,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    }
+  ],
+  "benches": [
+    {
+      "build": "a1",
+      "panes": 1,
+      "visible": {
+        "frames": 368,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.80000000000001,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.054147708342010395,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 116.39804300000833,
+        "heapMB": 13.128608703613281,
+        "domNodes": 802
+      },
+      "hidden": {
+        "busyShare": 0.015773734401312033,
+        "showCatchUpMs": 67.13875800000096
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 856508.8572012477
+      },
+      "round": 0,
+      "scale": 1
+    },
+    {
+      "build": "a2",
+      "panes": 1,
+      "visible": {
+        "frames": 367,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.04810028469888063,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 106.96616499999072,
+        "heapMB": 14.476238250732422,
+        "domNodes": 802
+      },
+      "hidden": {
+        "busyShare": 0.01348134732701014,
+        "showCatchUpMs": 68.33521799999289
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 862397.5309635911
+      },
+      "round": 0,
+      "scale": 1
+    },
+    {
+      "build": "a2",
+      "panes": 1,
+      "visible": {
+        "frames": 369,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.054386494523927284,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 113.40145000000484,
+        "heapMB": 14.453964233398438,
+        "domNodes": 802
+      },
+      "hidden": {
+        "busyShare": 0.013613696479574217,
+        "showCatchUpMs": 67.86476800002856
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 860982.5825868463
+      },
+      "round": 1,
+      "scale": 1
+    },
+    {
+      "build": "a1",
+      "panes": 1,
+      "visible": {
+        "frames": 367,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.055459800059918955,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 109.78105800005142,
+        "heapMB": 13.178848266601562,
+        "domNodes": 802
+      },
+      "hidden": {
+        "busyShare": 0.014897154095765287,
+        "showCatchUpMs": 10.00167699996382
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 843660.1959220154
+      },
+      "round": 1,
+      "scale": 1
+    },
+    {
+      "build": "a1",
+      "panes": 1,
+      "visible": {
+        "frames": 370,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.06119442744239719,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 109.13597699999809,
+        "heapMB": 13.27646255493164,
+        "domNodes": 802
+      },
+      "hidden": {
+        "busyShare": 0.01662747699425177,
+        "showCatchUpMs": 9.186776000075042
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 869893.9823655332
+      },
+      "round": 2,
+      "scale": 1
+    },
+    {
+      "build": "a2",
+      "panes": 1,
+      "visible": {
+        "frames": 369,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.799999999999955,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.050168823659585096,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 119.24324500001967,
+        "heapMB": 14.594154357910156,
+        "domNodes": 802
+      },
+      "hidden": {
+        "busyShare": 0.01593200479761212,
+        "showCatchUpMs": 8.496246000053361
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 868963.2445964479
+      },
+      "round": 2,
+      "scale": 1
+    },
+    {
+      "build": "a2",
+      "panes": 1,
+      "visible": {
+        "frames": 371,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.799999999999727,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.05315068935195255,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 116.68014299985953,
+        "heapMB": 14.601173400878906,
+        "domNodes": 802
+      },
+      "hidden": {
+        "busyShare": 0.014382821319625698,
+        "showCatchUpMs": 67.88763800007291
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 857404.6469476303
+      },
+      "round": 3,
+      "scale": 1
+    },
+    {
+      "build": "a1",
+      "panes": 1,
+      "visible": {
+        "frames": 370,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.0669129641804944,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 108.41279700002633,
+        "heapMB": 13.332138061523438,
+        "domNodes": 802
+      },
+      "hidden": {
+        "busyShare": 0.01843152928572874,
+        "showCatchUpMs": 67.04355800012127
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 862097.1895891507
+      },
+      "round": 3,
+      "scale": 1
+    }
+  ],
+  "benchErrors": [
+    {
+      "label": "a1",
+      "round": 0,
+      "panes": 15,
+      "error": "Error: 0/15 panes show \"bench-ready-\" ({\"showing\":0,\"mounted\":15,\"viewport\":\"1280x793\",\"firstMissing\":\"                                                                                                                                                                \"})"
+    },
+    {
+      "label": "a2",
+      "round": 0,
+      "panes": 15,
+      "error": "Error: 0/15 panes show \"bench-ready-\" ({\"showing\":0,\"mounted\":15,\"viewport\":\"1280x793\",\"firstMissing\":\"                                                                                                                                                                \"})"
+    },
+    {
+      "label": "a2",
+      "round": 1,
+      "panes": 15,
+      "error": "Error: 0/15 panes show \"bench-ready-\" ({\"showing\":0,\"mounted\":15,\"viewport\":\"1280x793\",\"firstMissing\":\"                                                                                                                                                                \"})"
+    },
+    {
+      "label": "a1",
+      "round": 1,
+      "panes": 15,
+      "error": "Error: 0/15 panes show \"bench-ready-\" ({\"showing\":0,\"mounted\":15,\"viewport\":\"1280x793\",\"firstMissing\":\"                                                                                                                                                                \"})"
+    },
+    {
+      "label": "a1",
+      "round": 2,
+      "panes": 15,
+      "error": "Error: 0/15 panes show \"bench-ready-\" ({\"showing\":0,\"mounted\":15,\"viewport\":\"1280x793\",\"firstMissing\":\"                                                                                                                                                                \"})"
+    },
+    {
+      "label": "a2",
+      "round": 2,
+      "panes": 15,
+      "error": "Error: 0/15 panes show \"bench-ready-\" ({\"showing\":0,\"mounted\":15,\"viewport\":\"1280x793\",\"firstMissing\":\"                                                                                                                                                                \"})"
+    },
+    {
+      "label": "a2",
+      "round": 3,
+      "panes": 15,
+      "error": "Error: 0/15 panes show \"bench-ready-\" ({\"showing\":0,\"mounted\":15,\"viewport\":\"1280x793\",\"firstMissing\":\"                                                                                                                                                                \"})"
+    },
+    {
+      "label": "a1",
+      "round": 3,
+      "panes": 15,
+      "error": "Error: 0/15 panes show \"bench-ready-\" ({\"showing\":0,\"mounted\":15,\"viewport\":\"1280x793\",\"firstMissing\":\"                                                                                                                                                                \"})"
+    }
+  ]
+}

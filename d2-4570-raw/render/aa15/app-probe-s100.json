@@ -1,0 +1,660 @@
+{
+  "kind": "app-probe",
+  "platform": "linux",
+  "arch": "x64",
+  "scale": 1,
+  "forceScale": false,
+  "gpu": {
+    "a1": {
+      "devices": [
+        {
+          "vendorId": 0,
+          "deviceId": 0,
+          "vendorString": "",
+          "deviceString": "",
+          "driverVendor": "",
+          "driverVersion": ""
+        }
+      ],
+      "featureStatus": {
+        "2d_canvas": "disabled_software",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "disabled_software",
+        "multiple_raster_threads": "disabled_off",
+        "opengl": "disabled_off",
+        "rasterization": "disabled_software",
+        "raw_draw": "disabled_off_ok",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "disabled_software",
+        "video_encode": "disabled_software",
+        "vulkan": "disabled_off",
+        "webgl": "disabled_off",
+        "webgpu": "disabled_off",
+        "webgpu_on_vk_via_gl_interop": "disabled_off",
+        "webnn": "disabled_off"
+      },
+      "driverBugWorkarounds": [],
+      "aux": {
+        "amdSwitchable": false,
+        "canSupportThreadedTextureMailbox": false,
+        "directRenderingVersion": "",
+        "displayType": "",
+        "glExtensions": "",
+        "glImplementationParts": "(gl=disabled,angle=none)",
+        "glRenderer": "Disabled",
+        "glResetNotificationStrategy": 0,
+        "glVendor": "Disabled",
+        "glVersion": "Disabled",
+        "glWsExtensions": "",
+        "glWsVendor": "",
+        "glWsVersion": "",
+        "hardwareSupportsVulkan": false,
+        "inProcessGpu": false,
+        "initializationTime": 0,
+        "isAsan": false,
+        "isClangCoverage": false,
+        "jpegDecodeAcceleratorSupported": false,
+        "maxMsaaSamples": "",
+        "optimus": false,
+        "passthroughCmdDecoder": true,
+        "pixelShaderVersion": "",
+        "processCrashCount": 0,
+        "sandboxed": true,
+        "skiaBackendType": "None",
+        "subpixelFontRendering": true,
+        "targetCpuBits": 64,
+        "vertexShaderVersion": "",
+        "visibilityCallbackCallCount": 0
+      }
+    },
+    "a2": {
+      "devices": [
+        {
+          "vendorId": 0,
+          "deviceId": 0,
+          "vendorString": "",
+          "deviceString": "",
+          "driverVendor": "",
+          "driverVersion": ""
+        }
+      ],
+      "featureStatus": {
+        "2d_canvas": "disabled_software",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "disabled_software",
+        "multiple_raster_threads": "disabled_off",
+        "opengl": "disabled_off",
+        "rasterization": "disabled_software",
+        "raw_draw": "disabled_off_ok",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "disabled_software",
+        "video_encode": "disabled_software",
+        "vulkan": "disabled_off",
+        "webgl": "disabled_off",
+        "webgpu": "disabled_off",
+        "webgpu_on_vk_via_gl_interop": "disabled_off",
+        "webnn": "disabled_off"
+      },
+      "driverBugWorkarounds": [],
+      "aux": {
+        "amdSwitchable": false,
+        "canSupportThreadedTextureMailbox": false,
+        "directRenderingVersion": "",
+        "displayType": "",
+        "glExtensions": "",
+        "glImplementationParts": "(gl=disabled,angle=none)",
+        "glRenderer": "Disabled",
+        "glResetNotificationStrategy": 0,
+        "glVendor": "Disabled",
+        "glVersion": "Disabled",
+        "glWsExtensions": "",
+        "glWsVendor": "",
+        "glWsVersion": "",
+        "hardwareSupportsVulkan": false,
+        "inProcessGpu": false,
+        "initializationTime": 0,
+        "isAsan": false,
+        "isClangCoverage": false,
+        "jpegDecodeAcceleratorSupported": false,
+        "maxMsaaSamples": "",
+        "optimus": false,
+        "passthroughCmdDecoder": true,
+        "pixelShaderVersion": "",
+        "processCrashCount": 0,
+        "sandboxed": true,
+        "skiaBackendType": "None",
+        "subpixelFontRendering": true,
+        "targetCpuBits": 64,
+        "vertexShaderVersion": "",
+        "visibilityCallbackCallCount": 0
+      }
+    }
+  },
+  "records": [
+    {
+      "label": "a1",
+      "round": 0,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 136,
+        "windowMs": 156.60009765625,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 299.5,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "census": {
+        "herdr-core": 23,
+        "sshd-session:": 16,
+        "bash": 13,
+        "Doriterm": 7,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a2",
+      "round": 0,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 131,
+        "windowMs": 150.89990234375,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 293.099853515625,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "census": {
+        "herdr-core": 23,
+        "sshd-session:": 16,
+        "bash": 13,
+        "Doriterm": 7,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a2",
+      "round": 1,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 132,
+        "windowMs": 151.60009765625,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 248.7001953125,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "census": {
+        "herdr-core": 23,
+        "sshd-session:": 16,
+        "bash": 13,
+        "Doriterm": 7,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a1",
+      "round": 1,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 135,
+        "windowMs": 154.699951171875,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 247.800048828125,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "census": {
+        "herdr-core": 23,
+        "sshd-session:": 16,
+        "bash": 13,
+        "Doriterm": 7,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a1",
+      "round": 2,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 133,
+        "windowMs": 152,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 247.39990234375,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "census": {
+        "herdr-core": 23,
+        "sshd-session:": 16,
+        "bash": 13,
+        "Doriterm": 7,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a2",
+      "round": 2,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 133,
+        "windowMs": 153,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 247.699951171875,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "census": {
+        "herdr-core": 23,
+        "sshd-session:": 16,
+        "bash": 13,
+        "Doriterm": 7,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a2",
+      "round": 3,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 130,
+        "windowMs": 149.5,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 247.89990234375,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "census": {
+        "herdr-core": 23,
+        "sshd-session:": 16,
+        "bash": 13,
+        "Doriterm": 7,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    },
+    {
+      "label": "a1",
+      "round": 3,
+      "scale": 1,
+      "forceScale": false,
+      "launch": {
+        "browserMs": 133,
+        "windowMs": 153.10009765625,
+        "firstPaintMs": null,
+        "fcpMs": null,
+        "rootMs": 247.2001953125,
+        "hostReadyMs": null,
+        "terminalMs": null,
+        "promptMs": null
+      },
+      "renderer": {
+        "drawnWith": "dom",
+        "webglRenderer": "no WebGL2",
+        "webglVendor": "",
+        "majorCaveat": false,
+        "devicePixelRatio": 1,
+        "screen": "1920x1080",
+        "viewport": "1280x793",
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Doriterm/0.1.47 Chrome/156.0.8078.75 Electron/45.2.1 Safari/537.36"
+      },
+      "census": {
+        "herdr-core": 23,
+        "sshd-session:": 16,
+        "bash": 13,
+        "Doriterm": 7,
+        "0]": 4,
+        "1]": 3,
+        "2]": 3,
+        "3]": 3,
+        "4]": 3,
+        "5]": 3,
+        "6]": 3,
+        "7]": 3
+      }
+    }
+  ],
+  "benches": [
+    {
+      "build": "a1",
+      "panes": 15,
+      "visible": {
+        "frames": 368,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.799999999999272,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.2574517271504307,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 71.42398000000685,
+        "heapMB": 18.071434020996094,
+        "domNodes": 2422
+      },
+      "hidden": {
+        "busyShare": 0.017049375939121102,
+        "showCatchUpMs": 17.967442999986815
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 5357658.085888973
+      },
+      "round": 0,
+      "scale": 1
+    },
+    {
+      "build": "a2",
+      "panes": 15,
+      "visible": {
+        "frames": 367,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.2098467991516967,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 66.88991699999315,
+        "heapMB": 19.833526611328125,
+        "domNodes": 2536
+      },
+      "hidden": {
+        "busyShare": 0.01718602252568078,
+        "showCatchUpMs": 14.891149999995832
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 5783524.7572267605
+      },
+      "round": 0,
+      "scale": 1
+    },
+    {
+      "build": "a2",
+      "panes": 15,
+      "visible": {
+        "frames": 368,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.208186286805081,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 58.30268100000103,
+        "heapMB": 19.719463348388672,
+        "domNodes": 2536
+      },
+      "hidden": {
+        "busyShare": 0.017781346130995614,
+        "showCatchUpMs": 15.074090000009164
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 6090812.553578403
+      },
+      "round": 1,
+      "scale": 1
+    },
+    {
+      "build": "a1",
+      "panes": 15,
+      "visible": {
+        "frames": 368,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.799999999999955,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.227802009667027,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 68.08433800000057,
+        "heapMB": 18.087451934814453,
+        "domNodes": 2422
+      },
+      "hidden": {
+        "busyShare": 0.016930566300235567,
+        "showCatchUpMs": 17.86344200000167
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 5940289.460672514
+      },
+      "round": 1,
+      "scale": 1
+    },
+    {
+      "build": "a1",
+      "panes": 15,
+      "visible": {
+        "frames": 367,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.22276916230236263,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 66.3363970000064,
+        "heapMB": 18.097251892089844,
+        "domNodes": 2422
+      },
+      "hidden": {
+        "busyShare": 0.016567131526145445,
+        "showCatchUpMs": 19.740844000014476
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 6023562.083149102
+      },
+      "round": 2,
+      "scale": 1
+    },
+    {
+      "build": "a2",
+      "panes": 15,
+      "visible": {
+        "frames": 367,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.211822310333891,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 63.24681499999133,
+        "heapMB": 19.86727523803711,
+        "domNodes": 2536
+      },
+      "hidden": {
+        "busyShare": 0.017626426348972244,
+        "showCatchUpMs": 25.227516999992076
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 6093463.281514369
+      },
+      "round": 2,
+      "scale": 1
+    },
+    {
+      "build": "a2",
+      "panes": 15,
+      "visible": {
+        "frames": 367,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.20959128846151814,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 56.517170000006445,
+        "heapMB": 19.920616149902344,
+        "domNodes": 2536
+      },
+      "hidden": {
+        "busyShare": 0.017624922200559952,
+        "showCatchUpMs": 14.744630000001052
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 5783913.156073961
+      },
+      "round": 3,
+      "scale": 1
+    },
+    {
+      "build": "a1",
+      "panes": 15,
+      "visible": {
+        "frames": 367,
+        "frameP50": 16.699999999999818,
+        "frameP95": 16.700000000000728,
+        "frameMax": 16.800000000000182,
+        "busyShare": 0.22234235891495258,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "catchUpMs": 62.53806500000064,
+        "heapMB": 18.16101837158203,
+        "domNodes": 2422
+      },
+      "hidden": {
+        "busyShare": 0.017017926785281412,
+        "showCatchUpMs": 15.040189999999711
+      },
+      "unpaced": {
+        "drawnBytesPerSec": 6104212.546407803
+      },
+      "round": 3,
+      "scale": 1
+    }
+  ],
+  "benchErrors": []
+}
