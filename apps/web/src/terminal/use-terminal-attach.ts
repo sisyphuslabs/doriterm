@@ -382,14 +382,15 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         const credit = (count: number): void => {
           creditReturn.add(count);
         };
-        const waiting: Uint8Array[] = [];
-        const deliver = (bytes: Uint8Array): void => {
+        const waiting: { readonly bytes: Uint8Array; readonly credited: boolean }[] = [];
+        /** `credited`: the stream already had its credit back for these bytes (read while the repaint was collected). */
+        const deliver = (bytes: Uint8Array, credited = false): void => {
           // A cursor reset (the attach replay starts with one) means the default shape: the configured cursor-style,
           // put in right after the reset, never where the chunk ends, which may be inside an image still arriving.
           const shape = encoder.encode(rendererOptions(terminalConfigStore.config).cursorSequence);
           const shaped = resets.insert(bytes, shape);
           // The stream is owed credit for what it sent, not for the shape put in: each chunk hands back its own length.
-          let owed = bytes.byteLength;
+          let owed = credited ? 0 : bytes.byteLength;
           pacer.push(shaped, (count) => {
             const due = Math.min(count, owed);
             owed -= due;
@@ -399,14 +400,22 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         attached.onData((bytes) => {
           if (catchingUp === null) deliver(bytes);
           else {
+            // The catch-up waits for the repaint's end (#3655), and a repaint larger than the stream's credit window only
+            // comes whole when the bytes before it are credited: those are credited as they arrive, not when written.
+            // Live output after the repaint waits uncredited, as before.
+            const collecting = repaint?.reading === true;
             repaint?.read(bytes);
-            waiting.push(bytes);
+            if (collecting) {
+              creditReturn.add(bytes.byteLength);
+              creditReturn.flush();
+            }
+            waiting.push({ bytes, credited: collecting });
           }
         });
         void catchingUp?.finally(() => {
           catchingUp = null;
           replay();
-          for (const bytes of waiting.splice(0)) deliver(bytes);
+          for (const { bytes, credited } of waiting.splice(0)) deliver(bytes, credited);
         });
         attached.onClose((close) => {
           repaint?.close();

@@ -26,6 +26,11 @@ export class RepaintLines {
     this.#settle = resolve;
   }
 
+  /** Still reading the paint: it has neither ended nor been found not to be one. */
+  get reading(): boolean {
+    return this.#settle !== null;
+  }
+
   /** Reads the stream's next chunk; once the paint has ended, the rest is live output and is not read. */
   read(chunk: Uint8Array): void {
     if (this.#settle === null) return;

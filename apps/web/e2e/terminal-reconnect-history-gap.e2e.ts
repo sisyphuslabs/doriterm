@@ -152,6 +152,44 @@ test("output that reaches the core between the repaint and the history read show
   await expect(note(page)).toHaveCount(0);
 });
 
+test.describe("on a large screen", () => {
+  test.use({ viewport: { width: 2560, height: 1440 } });
+
+  /**
+   * The reattach's catch-up waits for the repaint's end (#3655): a screen of cells each in its own colours repaints in
+   * more bytes than the stream's credit window, so the repaint only arrives whole when the bytes before it are credited
+   * while the catch-up waits. Lines printed meanwhile make the backfill nonempty, the case that waits (#3668 review).
+   */
+  test("a repaint larger than the stream's credit window still lands after a reattach with lines to add (#3655)", async ({
+    page,
+  }) => {
+    test.slow();
+    const link = await routeHcSocket(page);
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    const address = (await terminal.getAttribute("data-terminal")) ?? "";
+    opened.push(address);
+    await terminal.getByRole("textbox").focus();
+    await page.keyboard.type("for i in $(seq 1 200); do echo kept-$i; done");
+    await page.keyboard.press("Enter");
+    await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
+    await watchViewText(page);
+    const paint = String.raw`awk -v r=$(($(tput lines)-1)) -v c=$(tput cols) 'BEGIN{for(y=0;y<r;y++){for(x=0;x<c;x++)printf "\033[38;2;%d;%d;%d;48;2;%d;%d;%dm#",x%256,y%256,(x*7+y)%256,(x*3)%256,(y*5)%256,(x+y)%256;printf "\033[0m\n"}}'; echo painted-$((2+1))`;
+    await page.keyboard.type(`sleep 1; for i in $(seq 1 100); do echo away-$i; done; ${paint}`);
+    await page.keyboard.press("Enter");
+    await link.drop(true);
+    await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toMatch(/^painted-3$/m);
+    link.restore();
+    await page.keyboard.type("echo back-$((1+1))");
+    await page.keyboard.press("Enter");
+    await expect(terminal).toContainText("back-2", { timeout: 30_000 });
+
+    const lines = await viewLines(page, address);
+    expectAllInOrder(lines, "kept", 200);
+    expectAllInOrder(lines, "away", 100);
+  });
+});
+
 /**
  * Past what the reattach reads back from the core (history-backfill.ts READ_STEPS), the view's place is not found: the
  * lines it did read are added, and only then does the status bar say output may be missing, for that terminal alone,
