@@ -177,3 +177,4 @@ export { VOICE_ERROR_COPY, type VoiceError } from "./components/voice-copy.ts";
 export { VoiceServerConsent, type VoiceServerConsentProps } from "./components/voice-server-consent.tsx";
 export { VoiceStrip, type VoiceState, type VoiceStripProps } from "./components/voice-strip.tsx";
 export * from "./theme/index.ts";
+export { scrollsByPixels } from "./lib/wheel-device.ts";
