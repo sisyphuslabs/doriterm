@@ -119,6 +119,40 @@ test("a blip with no output adds nothing and says nothing (#2033)", async ({ pag
 });
 
 /**
+ * The reattach's history read is answered after its repaint was taken: output that reaches the core in between scrolls
+ * the repaint's top rows into the core's history, and the read back stops where the repaint begins, so those rows show
+ * once (#3655). The read is held here until that output is on the core's screen, the order a busy machine leaves to
+ * chance.
+ */
+test("output that reaches the core between the repaint and the history read shows each line once (#3655)", async ({
+  page,
+}) => {
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const address = (await terminal.getAttribute("data-terminal")) ?? "";
+  opened.push(address);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type("for i in $(seq 1 200); do echo kept-$i; done");
+  await page.keyboard.press("Enter");
+  await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
+  await watchViewText(page);
+  const release = link.hold("terminal.read");
+  await link.drop(true);
+  link.restore();
+  await page.keyboard.type("echo back-$((1+1))");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toMatch(/^back-2$/m);
+  release();
+  await expect(terminal).toContainText("back-2", { timeout: 30_000 });
+
+  const lines = await viewLines(page, address);
+  expectAllInOrder(lines, "kept", 200);
+  expect(lines.filter((line) => line === "back-2")).toHaveLength(1);
+  await expect(note(page)).toHaveCount(0);
+});
+
+/**
  * Past what the reattach reads back from the core (history-backfill.ts READ_STEPS), the view's place is not found: the
  * lines it did read are added, and only then does the status bar say output may be missing, for that terminal alone,
  * outside it, until dismissed (#2257).
