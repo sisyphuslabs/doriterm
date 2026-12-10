@@ -2,6 +2,56 @@
 
 ## Unreleased
 
+## v0.1.48 - 2026-12-10
+
+### Terminal
+
+- Terminals that print many different colors use less memory, and the memory they used goes to new terminals once
+  they are closed. (#3621)
+- The desktop app's helper processes use less memory with several terminals open. Terminals drawn with WebGL share a
+  drawing surface only as large as the terminals on screen need, which shrinks when nothing draws; each font's glyph
+  atlas grows with the glyphs drawn and is freed once no terminal uses that font while another terminal is open; and a
+  terminal drawn with WebGL keeps no second canvas of its cell colors. (#3645)
+- A terminal left in a background tab, or in a pane hidden by a zoom, gives back the memory of its drawing surfaces a
+  few seconds after it leaves the screen and draws them back when it is shown again; switching back and forth between
+  tabs keeps them, so a quick switch costs nothing extra. (#3649)
+- A terminal drawn with WebGL no longer paints its text rows a second time beneath the WebGL frame. (#3649)
+- After the link comes back, lines that scrolled past while it was down appear once. Before, output that landed during
+  the reconnect could make the last lines read back appear twice. (#3655)
+
+### Workspace
+
+- A scroll area's hidden scrollbar, as in the sidebar's lists, no longer makes the window hold an extra layer as large
+  as the window in GPU memory. (#3645)
+- A terminal's scrollbar no longer makes its pane hold an extra layer as large as the pane. (#3645)
+- Swiping sideways on a trackpad over the tab strip scrolls it with your fingers instead of switching tabs and making
+  the strip jump; a mouse wheel's notch still selects the next or previous tab. (#3672)
+
+### Settings
+
+- The first-run privacy dialog now starts with usage analytics and crash reports both off, and a headless host prints
+  the one command that turns usage analytics on. (#3651)
+- Usage analytics and crash reports can now be turned on from the first-run dialog. Nothing is sent until you choose,
+  both switches start off, and `DO_NOT_TRACK=1` or `DORITERM_DISABLE_TELEMETRY=1` still turn them off. (#3652)
+- With usage analytics on, Doriterm now also reports where first run stops, why a connection never opened, how an
+  agent's question was answered (the kind only, never the text) and one row of counts per day; a host reports its own
+  day. Nothing is counted before you turn it on, and turning it off deletes the day's counts. (#3656)
+
+### Connection and offline wording
+
+- With usage data on, a session's "connected" event also says which key exchange it used (X25519 or the hybrid
+  post-quantum one), so we can see when every device has moved to the hybrid exchange. (#3648)
+
+### Website
+
+- The Browser section's heading now says what its scene shows: an agent opening a page in a browser pane beside its
+  terminal and driving it. The other sections' copy was rewritten to read plainer. (#3662)
+
+### Documentation
+
+- The telemetry notice lists the events the next release can send with usage analytics on, such as first-run steps and
+  daily counts, and says what those numbers can and cannot tell us. Nothing new is sent yet. (#3653)
+
 ## v0.1.47 - 2026-12-09
 
 ### Terminal
