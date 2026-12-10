@@ -143,7 +143,7 @@ export async function runGuide(
       for (const reader of readers) void reader.cancel();
     }, silenceMs);
   };
-  const drain = async (reader: ReadableStreamDefaultReader<Uint8Array>, sink: NodeJS.WriteStream) => {
+  const drain = async (reader: (typeof readers)[number], sink: NodeJS.WriteStream) => {
     const decoder = new TextDecoder();
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- one chunk after another, as the step prints them
