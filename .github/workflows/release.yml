@@ -117,11 +117,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS arm64, runner: blacksmith-6vcpu-macos-15, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
+          - {
+              name: macOS arm64,
+              runner: blacksmith-6vcpu-macos-15,
+              os: mac,
+              arch: arm64,
+              targets: dmg zip,
+              files: dmg zip,
+            }
           - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
           - { name: Windows x64, runner: blacksmith-4vcpu-windows-2025, os: win, arch: x64, targets: nsis, files: exe }
           - { name: Windows arm64, runner: windows-11-arm, os: win, arch: arm64, targets: nsis, files: exe }
-          - { name: Linux x64, runner: blacksmith-4vcpu-ubuntu-2404, os: linux, arch: x64, targets: AppImage deb, files: AppImage deb }
+          - {
+              name: Linux x64,
+              runner: blacksmith-4vcpu-ubuntu-2404,
+              os: linux,
+              arch: x64,
+              targets: AppImage deb,
+              files: AppImage deb,
+            }
           - {
               name: Linux arm64,
               runner: blacksmith-4vcpu-ubuntu-2404-arm,
