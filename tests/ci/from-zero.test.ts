@@ -122,10 +122,14 @@ test("a failed run's error line names the step, how long it ran and every test P
   );
 });
 
-// The bound is the behaviour under test: a step that goes quiet ends the run, children and all, long before bun test's 5 s.
-test("a step that prints nothing past the bound is stopped with its whole process group and named as hung", async () => {
-  const script = 'echo "::group::from zero, step 2 of 2: sleep"; sleep 60 & wait';
+// The bound is the behaviour under test: a quiet step ends the run long before bun test's 5 s, even while a child it
+// started still holds the output pipe (as a browser or a server would).
+test("a step that prints nothing past the bound is stopped as hung, without waiting on the child holding its output", async () => {
+  const script = 'echo "::group::from zero, step 2 of 2: sleep"; sleep 30 & echo "child $!"; wait';
   const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 300);
+  const child = Number(/child (\d+)/.exec(run.output)?.[1]);
+  if (child > 0) process.kill(child, "SIGKILL");
+  expect(child).toBeGreaterThan(0);
   expect(run.hung).toBe(true);
   expect(run.code).not.toBe(0);
   expect(failure(run, 0, 300)).toBe(

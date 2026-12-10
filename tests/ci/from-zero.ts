@@ -12,7 +12,6 @@
  * did not run. A failure's one error line names the step, how long it ran and the tests Playwright listed as failed, and a
  * step that prints nothing for SILENCE_MS is stopped as hung instead of riding out the job's limit (#3541).
  */
-import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -121,46 +120,46 @@ export function guideScript(steps: readonly string[], rev: string): string {
 }
 
 /**
- * Runs `argv` in a process group of its own, echoing its output. When it prints nothing for `silenceMs` the whole group
- * is killed, so a step's children (a browser, a server) go with it and the run ends instead of waiting on them.
+ * Runs `argv`, echoing its output. When it prints nothing for `silenceMs` the run is stopped: the shell is killed and its
+ * output is no longer waited on, so a step's child that still holds the pipe (a browser, a server) cannot keep the run
+ * going. The runner ends what such a child leaves when the job ends.
  */
-export function runGuide(
-  argv: readonly [string, ...string[]],
+export async function runGuide(
+  argv: readonly string[],
   cwd: string,
   env: Record<string, string>,
   silenceMs = SILENCE_MS,
 ): Promise<GuideRun> {
-  return new Promise((resolve, reject) => {
-    const [command, ...args] = argv;
-    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-    let output = "";
-    let hung = false;
-    let silence: ReturnType<typeof setTimeout> | undefined;
-    const heard = () => {
-      clearTimeout(silence);
-      silence = setTimeout(() => {
-        hung = true;
-        if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
-      }, silenceMs);
-    };
-    for (const [stream, sink] of [
-      [child.stdout, process.stdout],
-      [child.stderr, process.stderr],
-    ] as const) {
-      stream.setEncoding("utf8");
-      stream.on("data", (text: string) => {
-        sink.write(text);
-        output += text;
-        heard();
-      });
+  const proc = Bun.spawn([...argv], { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const readers = [proc.stdout.getReader(), proc.stderr.getReader()] as const;
+  let output = "";
+  let hung = false;
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  const heard = () => {
+    clearTimeout(silence);
+    silence = setTimeout(() => {
+      hung = true;
+      proc.kill("SIGKILL");
+      for (const reader of readers) void reader.cancel();
+    }, silenceMs);
+  };
+  const drain = async (reader: ReadableStreamDefaultReader<Uint8Array>, sink: NodeJS.WriteStream) => {
+    const decoder = new TextDecoder();
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- one chunk after another, as the step prints them
+      const { done, value } = await reader.read();
+      if (done) break;
+      sink.write(value);
+      output += decoder.decode(value, { stream: true });
+      heard();
     }
-    child.on("error", reject);
-    child.on("close", (code: number | null) => {
-      clearTimeout(silence);
-      resolve({ code: code ?? 1, output, hung });
-    });
-    heard();
-  });
+    output += decoder.decode();
+  };
+  heard();
+  await Promise.all([drain(readers[0], process.stdout), drain(readers[1], process.stderr)]);
+  const code = await proc.exited;
+  clearTimeout(silence);
+  return { code, output, hung };
 }
 
 async function main(guide: string): Promise<number> {
