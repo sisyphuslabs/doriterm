@@ -5,7 +5,8 @@ name: Deploy web
 # https://doriface.omo.dev); each run builds once (the build job) and every host it deploys is probed and read back
 # (.github/scripts/probe-web.ts). Where jobs run (#3296): with DORITERM_DEPLOY_RUNNER=on, a dev run's staging and production
 # jobs run on the fleet's self-hosted doriterm-deploy runner, whose runner group admits only this workflow on
-# refs/heads/dev; with DORITERM_DEPLOY_E2B=on, a dev run's gate, check and build run on E2B (they hold no secret). Each
+# refs/heads/dev; with DORITERM_DEPLOY_E2B=on, a dev run's gate, check and build run on E2B (they hold no secret), a re-run
+# attempt only while the hosted E2B dispatcher is on, since no other dispatcher serves one (ci.yml, #3687). Each
 # variable set to anything else sends its jobs back to ubuntu-latest, but only jobs queued after the change: a job already
 # queued for the self-hosted runner keeps its labels, and a Production job among them holds deploy-web-production for
 # every later run until a runner takes it. Turning DORITERM_DEPLOY_RUNNER off therefore ends with the drain step: cancel
@@ -89,7 +90,7 @@ jobs:
       (github.event.action == 'in_progress' ||
       github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' ||
       github.event.workflow_run.conclusion == 'cancelled'))
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -123,7 +124,7 @@ jobs:
     # Runs beside staging: production waits for CI's Check job on this commit, never for the rest of CI (#3296).
     needs: gate
     if: needs.gate.outputs.production == 'true'
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 35
     # actions: write starts the production run for dev's head when this run steps aside for it (#3533).
     permissions:
@@ -152,7 +153,7 @@ jobs:
     # One build per run, which staging and production both deploy; it names the commit it was built from (build.json).
     needs: gate
     if: needs.gate.outputs.staging == 'true' || needs.gate.outputs.production == 'true'
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
