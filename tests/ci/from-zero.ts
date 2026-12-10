@@ -154,7 +154,7 @@ export function runGuide(
       });
     }
     child.on("error", reject);
-    child.on("close", (code) => {
+    child.on("close", (code: number | null) => {
       clearTimeout(silence);
       resolve({ code: code ?? 1, output, hung });
     });
