@@ -117,7 +117,9 @@ test("a failed run's error line names the step, how long it ran and every test P
       "e2e/devices-count.e2e.ts:126:1 › a machine keeps its last count; " +
       "e2e/first-run-guide.e2e.ts:45:1 › from the QR code's link",
   );
-  expect(failure({ code: 7, output: "", hung: false }, 30)).toBe("from zero before its first step failed (exit 7) after 1 min");
+  expect(failure({ code: 7, output: "", hung: false }, 30)).toBe(
+    "from zero before its first step failed (exit 7) after 1 min",
+  );
 });
 
 // The bound is the behaviour under test: a step that goes quiet ends the run, children and all, long before bun test's 5 s.
@@ -126,7 +128,9 @@ test("a step that prints nothing past the bound is stopped with its whole proces
   const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 300);
   expect(run.hung).toBe(true);
   expect(run.code).not.toBe(0);
-  expect(failure(run, 0, 300)).toBe("from zero step 2 of 2: sleep printed nothing for 0.3 s and was stopped as hung (0 min in)");
+  expect(failure(run, 0, 300)).toBe(
+    "from zero step 2 of 2: sleep printed nothing for 0.3 s and was stopped as hung (0 min in)",
+  );
 });
 
 test("a step that keeps printing is not stopped, and its exit and output come back", async () => {

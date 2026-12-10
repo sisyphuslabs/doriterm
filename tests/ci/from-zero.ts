@@ -53,7 +53,8 @@ export function failure(run: GuideRun, seconds: number, silenceMs = SILENCE_MS):
     if (test !== undefined) failed.add(test);
   }
   const took = `${Math.round(seconds / 60)} min`;
-  if (run.hung) return `from zero ${step} printed nothing for ${silenceMs / 1000} s and was stopped as hung (${took} in)`;
+  if (run.hung)
+    return `from zero ${step} printed nothing for ${silenceMs / 1000} s and was stopped as hung (${took} in)`;
   const tests = failed.size === 0 ? "" : `; failed: ${[...failed].join("; ")}`;
   return `from zero ${step} failed (exit ${run.code}) after ${took}${tests}`;
 }
