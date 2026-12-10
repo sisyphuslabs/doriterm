@@ -39,7 +39,7 @@ env:
 jobs:
   version:
     name: Version
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
       version: ${{ steps.resolve.outputs.version }}
@@ -111,18 +111,20 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Notarizing the app and then the dmg can take Apple a while.
     timeout-minutes: ${{ matrix.os == 'mac' && 120 || 45 }}
+    # Blacksmith runners (sisyphuslabs org), except macOS x64 and Windows arm64: Blacksmith has no Intel Mac and no
+    # Windows on ARM, so those two stay on GitHub's runners.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS arm64, runner: macos-15, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
+          - { name: macOS arm64, runner: blacksmith-6vcpu-macos-15, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
           - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
-          - { name: Windows x64, runner: windows-2025, os: win, arch: x64, targets: nsis, files: exe }
+          - { name: Windows x64, runner: blacksmith-4vcpu-windows-2025, os: win, arch: x64, targets: nsis, files: exe }
           - { name: Windows arm64, runner: windows-11-arm, os: win, arch: arm64, targets: nsis, files: exe }
-          - { name: Linux x64, runner: ubuntu-24.04, os: linux, arch: x64, targets: AppImage deb, files: AppImage deb }
+          - { name: Linux x64, runner: blacksmith-4vcpu-ubuntu-2404, os: linux, arch: x64, targets: AppImage deb, files: AppImage deb }
           - {
               name: Linux arm64,
-              runner: ubuntu-24.04-arm,
+              runner: blacksmith-4vcpu-ubuntu-2404-arm,
               os: linux,
               arch: arm64,
               targets: AppImage deb,
@@ -334,7 +336,7 @@ jobs:
   web:
     name: Web
     needs: version
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -403,7 +405,7 @@ jobs:
   release:
     name: Draft release
     needs: [version, desktop, web]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     permissions:
       contents: write
@@ -484,7 +486,7 @@ jobs:
   smoke-linux:
     name: Smoke Linux x64 AppImage
     needs: [version, release]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 20
     permissions:
       # A draft release is only visible to a token that can write to the repository.
@@ -573,7 +575,7 @@ jobs:
   smoke-mac:
     name: Smoke macOS arm64 zip and dmg
     needs: [version, release]
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 25
     permissions:
       contents: write
@@ -655,7 +657,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, runner: windows-2025 }
+          - { arch: x64, runner: blacksmith-4vcpu-windows-2025 }
           - { arch: arm64, runner: windows-11-arm }
     permissions:
       contents: write
@@ -746,7 +748,7 @@ jobs:
   attach-bench:
     name: Attach the render bench
     needs: [version, release, render-bench, smoke-linux, smoke-mac, smoke-windows]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     permissions:
       contents: write
@@ -825,7 +827,7 @@ jobs:
     name: Sign the draft's checksums
     if: github.event_name == 'push'
     needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     environment: release-mirror-staging
     permissions:
@@ -855,7 +857,7 @@ jobs:
     # The sign job puts SHA256SUMS.txt.sig on the draft, and the first step refuses without it: a release is never public
     # unsigned (#2297).
     needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sign]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
       contents: write
