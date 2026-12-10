@@ -48,6 +48,7 @@ const headerLines = (page: Page) =>
           offset: (i.top + i.bottom) / 2 - (t.top + t.bottom) / 2,
           header: header.getBoundingClientRect().height,
           hitHeight: button.getBoundingClientRect().height - 2 * Number.parseFloat(after.top),
+          width: button.getBoundingClientRect().width,
         },
       ];
     }),
@@ -56,7 +57,7 @@ const headerLines = (page: Page) =>
 test.describe("iPad UX PR 2: landscape 1180x820 sidebar polish", () => {
   test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
 
-  test("header icons sit on their title's line and keep a 44 px hit area", async ({ page }) => {
+  test("header icons sit on their title's line, keep a 44 px hit area and their 44 px width", async ({ page }) => {
     const agents = [namedAgent(`${TAG}-wait`, "blocked", "website"), namedAgent(`${TAG}-work`, "working", "website")];
     try {
       await fold(page, { width: 1180, height: 820 });
@@ -70,6 +71,9 @@ test.describe("iPad UX PR 2: landscape 1180x820 sidebar polish", () => {
         expect(Math.abs(line.offset), line.title).toBeLessThanOrEqual(4);
         expect(line.header, line.title).toBeLessThanOrEqual(28);
         expect(line.hitHeight, line.title).toBeGreaterThanOrEqual(44);
+        // Neighbouring header actions (Filter and New space with one machine) sit 2 px apart: keeping the 44 px width
+        // keeps them as far apart as before, so no halo reaches into its neighbour's drawn box.
+        expect(line.width, line.title).toBeGreaterThanOrEqual(44);
       }
     } finally {
       for (const agent of agents) endAgent("host", agent);
