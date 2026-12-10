@@ -21,7 +21,7 @@ async function grid(): Promise<GhosttyCore> {
 
 function screenOf(core: GhosttyCore): string[] {
   return Array.from({ length: core.getRows() }, (_, row) =>
-    Array.from({ length: core.getCols() }, (_, col) => {
+    Array.from({ length: core.getCols() }, (_cell, col) => {
       const cell = core.getCell(row, col);
       return cell.chars ?? (cell.char === 0 ? " " : String.fromCodePoint(cell.char));
     })

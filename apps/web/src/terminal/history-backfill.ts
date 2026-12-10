@@ -99,7 +99,7 @@ export function missedLines(view: readonly string[], core: readonly string[]): s
 }
 
 /** What a reattach adds to the view, from the view's history and the core's (read with readCoreHistory). */
-export function backfillOf(view: readonly string[], core: CoreHistory): Backfill {
+export function backfillOf(view: readonly string[], core: Pick<CoreHistory, "lines" | "whole">): Backfill {
   const missed = missedLines(view, core.lines);
   if (missed !== null) return missed.length === 0 ? { kind: "none" } : { kind: "recovered", lines: missed };
   // The view's place is not in what the core holds: either the core dropped its oldest history to stay within its bound
