@@ -72,14 +72,24 @@ export function SidebarSplit({ spaces, agents, rail = false }: SidebarSplitProps
 
   const spacesPane = (
     <div data-sidebar-pane="spaces" className="flex min-h-0 flex-1 flex-col">
-      <ScrollArea slot="spaces-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
+      <ScrollArea
+        slot="spaces-list"
+        fadeEdges={!rail}
+        className={cn("flex-1", rail && RAIL_LIST)}
+        {...(rail ? RAIL_VIEW : {})}
+      >
         {spaces}
       </ScrollArea>
     </div>
   );
   const agentsPane = (
     <div data-sidebar-pane="agents" className="flex min-h-0 flex-col pt-2" style={{ flex: `0 0 ${shown * 100}%` }}>
-      <ScrollArea slot="agents-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
+      <ScrollArea
+        slot="agents-list"
+        fadeEdges={!rail}
+        className={cn("flex-1", rail && RAIL_LIST)}
+        {...(rail ? RAIL_VIEW : {})}
+      >
         {agents}
       </ScrollArea>
     </div>

@@ -1,10 +1,17 @@
-import { type ReactNode, type Ref, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../lib/cn.ts";
 
 const MIN_THUMB_PX = 16;
 const SCROLL_HIDE_MS = 500;
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 const roundPx = (value: number): number => Math.round(value * 100) / 100;
+
+/** The tab strip's edge fades (tab-bar.tsx), turned upright: an edge fades only while content sits past it. */
+const EDGE_FADES = cn(
+  "data-overflow-start:[mask-image:linear-gradient(to_bottom,transparent,black_24px)]",
+  "data-overflow-end:[mask-image:linear-gradient(to_bottom,black_calc(100%-24px),transparent)]",
+  "data-overflow-start:data-overflow-end:[mask-image:linear-gradient(to_bottom,transparent,black_24px,black_calc(100%-24px),transparent)]",
+);
 
 export interface ScrollAreaProps {
   readonly children: ReactNode;
@@ -14,6 +21,52 @@ export interface ScrollAreaProps {
   readonly slot?: string;
   /** The element that scrolls, for a screen that keeps its offset across a remount. */
   readonly viewportRef?: Ref<HTMLDivElement>;
+  /**
+   * Fades the top or bottom edge while content is hidden past it. With the scrollbar hidden at rest, a row cut by the
+   * edge otherwise reads as clipped rather than as more to scroll to (doriterm#3564 review).
+   */
+  readonly fadeEdges?: boolean;
+}
+
+interface Edges {
+  readonly start: boolean;
+  readonly end: boolean;
+}
+
+/**
+ * Which ends of the viewport hide content, read from two empty marks at the content's start and end: the browser reports
+ * a mark leaving or entering view as the list scrolls or changes size, so a scroll reads no layout (#3180). A pixel of
+ * slack keeps a fractional offset from leaving a fade at rest. Off, it watches nothing.
+ */
+function useEdgeMarks(on: boolean): {
+  readonly edges: Edges;
+  readonly viewport: (node: HTMLDivElement | null) => void;
+  readonly start: (node: HTMLDivElement | null) => void;
+  readonly end: (node: HTMLDivElement | null) => void;
+} {
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const [start, setStart] = useState<HTMLDivElement | null>(null);
+  const [end, setEnd] = useState<HTMLDivElement | null>(null);
+  const [edges, setEdges] = useState<Edges>({ start: false, end: false });
+  useEffect(() => {
+    if (!on || viewport === null || start === null || end === null) return undefined;
+    const hidden = new Map<Element, boolean>([
+      [start, false],
+      [end, false],
+    ]);
+    const seen = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) hidden.set(entry.target, !entry.isIntersecting);
+        const next = { start: hidden.get(start) ?? false, end: hidden.get(end) ?? false };
+        setEdges((was) => (was.start === next.start && was.end === next.end ? was : next));
+      },
+      { root: viewport, rootMargin: "1px 0px" },
+    );
+    seen.observe(start);
+    seen.observe(end);
+    return () => seen.disconnect();
+  }, [on, viewport, start, end]);
+  return { edges: on ? edges : { start: false, end: false }, viewport: setViewport, start: setStart, end: setEnd };
 }
 
 interface DragState {
@@ -212,20 +265,29 @@ function attachBehavior(root: HTMLDivElement, vp: HTMLDivElement, track: HTMLDiv
  * An overlay scrollbar that appears while hovering or scrolling; content never loses a gutter to it. The viewport
  * scrolls only vertically, and as `auto` rather than Base UI's inline `scroll` (#343), without style or attribute writes.
  */
-export function ScrollArea({ children, className, viewportClassName, slot, viewportRef }: ScrollAreaProps) {
+export function ScrollArea({
+  children,
+  className,
+  viewportClassName,
+  slot,
+  viewportRef,
+  fadeEdges = false,
+}: ScrollAreaProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const vpRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
   const thumbRef = useRef<HTMLDivElement | null>(null);
+  const marks = useEdgeMarks(fadeEdges);
 
   const attachViewport = useCallback(
     (node: HTMLDivElement | null) => {
       vpRef.current = node;
+      marks.viewport(node);
       if (typeof viewportRef === "function") return viewportRef(node);
       if (viewportRef !== undefined && viewportRef !== null) viewportRef.current = node;
       return undefined;
     },
-    [viewportRef],
+    [viewportRef, marks.viewport],
   );
 
   useEffect(() => {
@@ -240,12 +302,17 @@ export function ScrollArea({ children, className, viewportClassName, slot, viewp
         ref={attachViewport}
         data-slot={slot}
         data-scroll-viewport=""
+        data-overflow-start={marks.edges.start ? "" : undefined}
+        data-overflow-end={marks.edges.end ? "" : undefined}
         className={cn(
           "size-full overflow-x-hidden overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          fadeEdges && EDGE_FADES,
           viewportClassName,
         )}
       >
+        {fadeEdges ? <div ref={marks.start} aria-hidden="true" className="h-0" /> : null}
         {children}
+        {fadeEdges ? <div ref={marks.end} aria-hidden="true" className="h-0" /> : null}
       </div>
       {/* Hidden, not only transparent, at rest: a transparent track over the composited viewport is still composited for
           the overlap, and what the page paints after it was squashed into one layer as large as the window. Visibility
