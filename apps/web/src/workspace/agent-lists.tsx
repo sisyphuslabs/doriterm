@@ -1,4 +1,7 @@
 import type { Terminal } from "@doriface/protocol";
+import { useEffect } from "react";
+import { trackAgentTerminals } from "../telemetry/track.ts";
+import { isAgentSession } from "./agent-kind.ts";
 import { AgentsGroup } from "./agents-group.tsx";
 import { RAIL_PAD, SidebarSplit } from "./sidebar-split.tsx";
 import { useMachinesContext } from "./use-machines.ts";
@@ -21,6 +24,11 @@ export interface AgentListsProps {
 export function AgentLists({ terminals, active, onOpen, rail = false, heading = true, query = "" }: AgentListsProps) {
   // Nothing until the terminal list is in: the agents then draw in their final place, so nothing already drawn moves.
   const { terminalsLoaded, terminalsError, retryTerminals } = useMachinesContext();
+  // How many agent terminals the list shows: a count for the day's most, never which agents they are.
+  const agents = terminals.filter((terminal) => terminal.state === "live" && isAgentSession(terminal)).length;
+  useEffect(() => {
+    if (terminalsLoaded) trackAgentTerminals(agents);
+  }, [agents, terminalsLoaded]);
   if (!terminalsLoaded && terminalsError !== null)
     return <TerminalsLoadError cause={terminalsError} onRetry={retryTerminals} />;
   if (!terminalsLoaded) return <div aria-busy="true" className="px-2 pb-3" />;

@@ -1,6 +1,7 @@
 import { docSpaces, type Axis } from "@doriface/protocol/layout";
 import { useRef, useState, type RefObject } from "react";
 import { placeWords } from "../sessions/place-words.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import { findTerminal } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
@@ -51,7 +52,10 @@ function panelActions(latest: RefObject<{ readonly layout: Layout }>): PanelActi
       return layout.edit((doc) => (doc === null ? null : edit(doc)));
     },
     openPanel: (mod, name, panel, options) => latest.current.layout.openPanel(mod, name, panel, options),
-    answerGrant: (tab, pane, key, endpoint) => void latest.current.layout.answerGrant(tab, pane, key, endpoint),
+    answerGrant: (tab, pane, key, endpoint) => {
+      trackFeatureUsed("agent_grant", "agent");
+      void latest.current.layout.answerGrant(tab, pane, key, endpoint);
+    },
     takeBack: (tab, pane) => void latest.current.layout.takeBack(tab, pane),
   };
 }

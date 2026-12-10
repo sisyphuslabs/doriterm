@@ -82,7 +82,7 @@ export function TerminalMenus({ wt, handle, trimCopy, pasteFiles, browsing }: Te
       giveBack();
       return;
     }
-    runAction(action);
+    runAction(action, "context_menu");
   };
   return (
     <>

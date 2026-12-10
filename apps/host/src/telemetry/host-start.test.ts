@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { TrackResult } from "@doriface/telemetry";
 import { DiskTelemetryQueue } from "@doriface/telemetry/node";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DAILY_ACTIVE_FILE, DailyActive, untilNextUtcDay, utcDay } from "./daily-active.ts";
 import { HostEvents } from "./host-events.ts";
 import { launchModeOf, startHostTelemetry } from "./host-start.ts";
 import { HostTelemetrySurface } from "./host-telemetry.ts";
+import { type HostUsageSummary, USAGE_COUNTS_FILE } from "./usage-counts.ts";
+import { HostUsageDay } from "./usage-day.ts";
+import { virtualTime } from "./virtual-time.test-support.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -21,28 +24,6 @@ const stateDir = (): string => {
 };
 
 const DEC_9 = Date.UTC(2026, 11, 9, 22, 15);
-
-/** A clock and a timer the test moves by hand: a UTC day passes without waiting for it. */
-function virtualTime(start: number) {
-  let now = start;
-  let pending: { readonly run: () => void; readonly at: number } | undefined;
-  const timer = (run: () => void, ms: number) => {
-    const entry = { run, at: now + ms };
-    pending = entry;
-    return () => {
-      if (pending === entry) pending = undefined;
-    };
-  };
-  /** Moves the clock to the armed timer's deadline and runs it. */
-  const fire = (): void => {
-    const due = pending;
-    if (due === undefined) throw new Error("no timer is armed");
-    pending = undefined;
-    now = due.at;
-    due.run();
-  };
-  return { now: () => now, timer, fire, armedAt: () => pending?.at };
-}
 
 describe("daily_active once per UTC day", () => {
   test("a UTC day starts at midnight UTC", () => {
@@ -110,38 +91,73 @@ describe("a started host's telemetry", () => {
     expect(launchModeOf({}, false)).toBe("standalone");
   });
 
-  test("host_started and the day's daily_active are queued and flushed; consent later ticks the day again", () => {
+  test("host_started, the day's daily_active and host_usage_day are queued and flushed; consent later ticks the day", () => {
     const dir = stateDir();
-    const surface = new HostTelemetrySurface({ stateDir: dir, env: {}, featureEnabled: true });
+    const time = virtualTime(DEC_9);
+    const surface = new HostTelemetrySurface({ stateDir: dir, env: {}, featureEnabled: true, now: time.now });
     let flushes = 0;
     const flush = (): void => void flushes++;
-    const telemetry = { surface, events: new HostEvents(surface, flush), flush };
-    const time = virtualTime(DEC_9);
+    const usage = new HostUsageDay({
+      stateDir: dir,
+      now: time.now,
+      preferencesChangedAt: () => surface.preferencesChangedAt(),
+      send: (day) => events.hostUsageDay(day),
+      log: () => {},
+    });
+    const events = new HostEvents(surface, flush, usage);
+    const telemetry = { surface, events, flush, usage };
+    let uplink: ((phase: "answered") => void) | undefined;
     const queued = () => new DiskTelemetryQueue(dir).peekBatch(100).map((r) => [r.eventName, r.attributes]);
     const stop = startHostTelemetry(telemetry, {
       stateDir: dir,
       env: { INVOCATION_ID: "unit" },
       stdinIsTty: false,
+      uplink: {
+        watch: (listener) => {
+          uplink = listener;
+          return () => (uplink = undefined);
+        },
+      },
       facts: () => ({ meshMembers: 3, pairedDevices: 2 }),
       log: () => {},
       now: time.now,
       timer: time.timer,
     });
-    // Before consent nothing is kept: no host_started waits for a later consent.
+    // Before consent nothing is kept: no host_started waits for a later consent, and nothing is counted.
+    events.usage.count("terminals_started");
     expect(queued()).toEqual([]);
     surface.setPreferences({ consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false });
-    time.fire();
-    expect(queued()).toEqual([
+    uplink?.("answered");
+    events.usage.count("terminals_started");
+    time.advanceTo(Date.UTC(2026, 11, 10, 0, 1));
+    const sent = queued();
+    expect(sent.slice(0, 1)).toEqual([
       [
         "omo.doriterm_daily_active",
         expect.objectContaining({ "omo.day_utc": "2026-12-09", "omo.mesh_member_count": 3 }),
       ],
-      ["omo.doriterm_daily_active", expect.objectContaining({ "omo.day_utc": "2026-12-10" })],
     ]);
-    expect(flushes).toBe(3);
+    // Both are due at midnight; which goes first is the timers' order, not the test's.
+    expect(sent.slice(1)).toEqual(
+      expect.arrayContaining([
+        ["omo.doriterm_daily_active", expect.objectContaining({ "omo.day_utc": "2026-12-10" })],
+        [
+          "omo.doriterm_host_usage_day",
+          expect.objectContaining({
+            "omo.day_utc": "2026-12-09",
+            "omo.uptime_minutes": 105,
+            "omo.terminals_started_count": 1,
+          }),
+        ],
+      ]),
+    );
+    expect(sent).toHaveLength(3);
+    expect(flushes).toBe(4);
     stop();
     expect(time.armedAt()).toBeUndefined();
+    expect(uplink).toBeUndefined();
 
+    // A restart the same day goes on with the day it kept: nothing is sent for it yet.
     const restarted = startHostTelemetry(telemetry, {
       stateDir: dir,
       env: { INVOCATION_ID: "unit" },
@@ -150,17 +166,69 @@ describe("a started host's telemetry", () => {
       log: () => {},
       now: time.now,
       timer: time.timer,
+      servicePersistent: () => true,
     });
-    expect(queued().slice(2)).toEqual([
+    expect(queued().slice(3)).toEqual([
       [
         "omo.doriterm_host_started",
         expect.objectContaining({
           "omo.launch_mode": "service",
           "omo.mesh_enabled": false,
           "omo.paired_devices_count": 2,
+          "omo.service_persistent": true,
         }),
       ],
     ]);
     restarted();
+  });
+
+  test("a forget drops the day's usage counts, on disk and in memory; one that opts out stops the count", async () => {
+    const dir = stateDir();
+    const time = virtualTime(DEC_9);
+    const surface = new HostTelemetrySurface({ stateDir: dir, env: {}, featureEnabled: true, now: time.now });
+    surface.setPreferences({ consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false });
+    const sent: HostUsageSummary[] = [];
+    const usage = new HostUsageDay({
+      stateDir: dir,
+      now: time.now,
+      preferencesChangedAt: () => surface.preferencesChangedAt(),
+      send: (day) => {
+        sent.push(day);
+        return { kind: "queued", id: day.day };
+      },
+      log: () => {},
+    });
+    const events = new HostEvents(surface, () => {}, usage);
+    const stop = startHostTelemetry(
+      { surface, events, flush: () => {}, usage },
+      {
+        stateDir: dir,
+        env: {},
+        stdinIsTty: false,
+        facts: () => ({ meshMembers: undefined, pairedDevices: 0 }),
+        log: () => {},
+        now: time.now,
+        timer: time.timer,
+        servicePersistent: () => undefined,
+      },
+    );
+    const file = join(dir, "telemetry", USAGE_COUNTS_FILE);
+    events.usage.count("terminals_started");
+    time.advanceTo(DEC_9 + 5 * 60_000);
+    expect(existsSync(file)).toBe(true);
+    // A forget that keeps consent (a new install id) starts the day from nothing.
+    expect((await surface.forget({ localOnly: true, rotate: true })).kind).toBe("forgotten");
+    events.usage.count("agent_tool_calls");
+    time.advanceTo(Date.UTC(2026, 11, 10, 0, 1));
+    expect(sent.map(({ day, counts }) => [day, counts.terminals_started, counts.agent_tool_calls])).toEqual([
+      ["2026-12-09", 0, 1],
+    ]);
+    // A forget that opts out deletes the count and keeps nothing more.
+    await surface.forget({ localOnly: true });
+    events.usage.count("terminals_started");
+    time.advanceTo(Date.UTC(2026, 11, 11, 0, 1));
+    expect(existsSync(file)).toBe(false);
+    expect(sent).toHaveLength(1);
+    stop();
   });
 });

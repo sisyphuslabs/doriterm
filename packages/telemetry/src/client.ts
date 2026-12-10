@@ -64,6 +64,8 @@ export class TelemetryClient {
   readonly #random: () => number;
   readonly #now: () => number;
   #cachedKey: { readonly installHash: string; readonly key: string } | undefined;
+  #flushing: Promise<FlushResult> | undefined;
+  #flushAgain = false;
 
   constructor(options: TelemetryClientOptions) {
     this.#options = options;
@@ -142,7 +144,25 @@ export class TelemetryClient {
     return { kind: "queued", id: uid };
   }
 
-  async flush(signal?: AbortSignal): Promise<FlushResult> {
+  /**
+   * Sends the next batch. A flush asked for while one is in flight joins it, since two flushes reading the same queued
+   * batch would send each record twice; that batch was read before the request, so one more flush runs after it.
+   */
+  flush(signal?: AbortSignal): Promise<FlushResult> {
+    if (this.#flushing !== undefined) {
+      this.#flushAgain = true;
+      return this.#flushing;
+    }
+    this.#flushing = this.#flushOnce(signal).finally(() => {
+      this.#flushing = undefined;
+      if (!this.#flushAgain) return;
+      this.#flushAgain = false;
+      void this.flush(signal);
+    });
+    return this.#flushing;
+  }
+
+  async #flushOnce(signal?: AbortSignal): Promise<FlushResult> {
     const gate = this.#currentGate();
     if (!gate.analyticsAllowed) {
       const purged = gate.reason === "opted_out" || gate.reason === "env_disabled" ? this.#purgeQueue() : 0;

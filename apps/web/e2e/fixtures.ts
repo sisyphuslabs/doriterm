@@ -7,6 +7,7 @@ import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { pinFonts } from "./pinned-fonts.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { beginTest, endTest } from "./terminal-guard.ts";
+import { decideTelemetryOnEveryOrigin, UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 import { startWorkerHost } from "./worker-host.ts";
 
 /**
@@ -66,7 +67,8 @@ export const test = base.extend<
   // A spec that sets the platform itself still can. A spec that imports `test` straight from @playwright/test is not
   // switched.
   macPage: [process.env["E2E_PAGE_PLATFORM"] === "mac", { option: true }],
-  context: async ({ context, macPage }, use) => {
+  context: async ({ context, macPage, storageState }, use) => {
+    if (storageState !== UNDECIDED_TELEMETRY) await decideTelemetryOnEveryOrigin(context);
     // Every terminal's screen as its last WebGL frame drew it, for specs that read what a frame showed (#2810): WebGL
     // keeps the rows' text out of the DOM until output goes quiet. See use-terminal-attach.ts.
     await context.addInitScript(() => Object.assign(window, { __dorifaceTerminalScreens: {} }));

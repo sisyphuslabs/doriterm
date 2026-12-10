@@ -164,7 +164,7 @@ if (desktopBridge() !== null) {
   setActionFallback("tab.close", () => closeDesktopWindow());
   setActionFallback("pane.close", () => closeDesktopWindow());
   // The Shell menu runs the page's own actions and shows the page's own keys for them.
-  onDesktopRunAction((action) => void runAction(action));
+  onDesktopRunAction((action) => void runAction(action, "menu"));
   // A clicked notification opens its pane in the workspace, from Settings too.
   listenForDesktopNotices(toWorkspace);
   reportMenuKeys();

@@ -4,6 +4,7 @@ import { requestControl } from "../control.ts";
 import { deviceIdOf, DeviceStore } from "../state/devices.ts";
 import { defaultStateDir, isRecord } from "../state/files.ts";
 import { McpSwitch } from "../state/mcp-switch.ts";
+import { commandEvents } from "../telemetry/command-events.ts";
 import { printable } from "./devices.ts";
 
 export const MCP_USAGE = "usage: doriface-host mcp on|off|status [--state-dir <dir>]";
@@ -50,7 +51,11 @@ export async function mcpCommand(args: readonly string[], out: (text: string) =>
     await showSessions(stateDir, out);
     return 0;
   }
-  mcp.setEnabled(action === "on");
+  if (mcp.setEnabled(action === "on")) {
+    const { events, send } = commandEvents(stateDir);
+    events.agentAccessChanged(action === "on", "cli");
+    await send((error) => out(`doriface-host mcp: telemetry: ${String(error)}\n`));
+  }
   if (action === "on") {
     out("MCP is on: a paired device may open an MCP session on this machine\n");
   } else {

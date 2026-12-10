@@ -1,3 +1,4 @@
+import { trackSessionResumed } from "../telemetry/track.ts";
 import type { OpenConnection } from "./connect.ts";
 import { SessionResumer } from "./session-resume.ts";
 import type { ReconnectSight } from "./visibility-watch.ts";
@@ -38,6 +39,7 @@ export function wireResume(opened: OpenConnection, hooks: ResumeWiringHooks): Re
       // to the next one's stream.
       if (!on) hooks.links.settle(connection, !session.secure.closed);
     },
+    carried: () => trackSessionResumed(opened.path),
     failed: hooks.failed,
     log: hooks.log,
     sight: hooks.sight,

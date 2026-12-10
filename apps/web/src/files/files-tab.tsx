@@ -2,7 +2,9 @@ import type { HcConnection } from "@doriface/client";
 import type { FilesState } from "@doriface/protocol/panels";
 import { EmptyState } from "@doriface/ui";
 import { FolderX, Unplug } from "lucide-react";
+import { useEffect } from "react";
 import { useConnection } from "../connection/store.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { InspectorContext, InspectorTabSpec } from "../inspector/inspector-registry.ts";
 import { resolveInspectorFiles } from "./files-state.ts";
 import { FilesView } from "./files-view.tsx";
@@ -16,6 +18,7 @@ interface FilesTabProps {
 }
 
 function FilesTab({ context, folder, on, saved, connection }: FilesTabProps) {
+  useEffect(() => trackFeatureUsed("files_browse"), []);
   return (
     <FilesView
       connection={connection}

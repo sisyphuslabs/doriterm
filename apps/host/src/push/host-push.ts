@@ -2,6 +2,7 @@ import type { HostOptions } from "../host-types.ts";
 import type { HcTarget } from "../mesh/hc-machines.ts";
 import type { DeviceStore } from "../state/devices.ts";
 import type { MeshStore } from "../state/mesh.ts";
+import type { UsageRecorder } from "../telemetry/usage-counts.ts";
 import { type CoreFeed, startCoreFeed } from "./core-feed.ts";
 import { PushService } from "./push-service.ts";
 import { type PushLink, servePushRefusal, servePushStream } from "./push-stream.ts";
@@ -26,6 +27,8 @@ export interface HostPushOptions {
   readonly mesh?: MeshStore | undefined;
   readonly hc: HcTarget;
   readonly extraOrigins?: readonly string[] | undefined;
+  /** Where the notices sent and refused count toward the day. */
+  readonly usage?: UsageRecorder | undefined;
   readonly log: (line: string) => void;
 }
 
@@ -56,6 +59,7 @@ export async function startHostPush(options: HostPushOptions): Promise<HostPush>
           "a paired device"),
     extraOrigins: options.extraOrigins,
     onSubscribe: () => follow(),
+    notices: options.usage,
     log,
   });
   let feed: CoreFeed | undefined;
@@ -93,7 +97,12 @@ export const LOCAL_ONLY_PUSH = "this host runs local-only (--local-only): it sen
 export async function hostPushOf(
   options: HostOptions,
   e2ee:
-    | { readonly identity: { readonly hostId: string }; readonly devices: DeviceStore; readonly mesh: MeshStore }
+    | {
+        readonly identity: { readonly hostId: string };
+        readonly devices: DeviceStore;
+        readonly mesh: MeshStore;
+        readonly events?: { readonly usage: UsageRecorder } | undefined;
+      }
     | undefined,
 ): Promise<HostPush | undefined> {
   const stateDir = options.stateDir;
@@ -118,6 +127,7 @@ export async function hostPushOf(
       handshakeTimeoutMs: options.hcHandshakeTimeoutMs,
     },
     extraOrigins: options.pushTestOrigins,
+    usage: e2ee.events?.usage,
     log: options.log,
   });
 }

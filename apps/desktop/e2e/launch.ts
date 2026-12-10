@@ -1,8 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
+import { DESKTOP_TELEMETRY_FILE } from "../src/main/telemetry.ts";
 import { RUN_DIR } from "./run-dir.ts";
 
 export const appDir = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -113,6 +115,22 @@ export async function stopHostRig(): Promise<void> {
   }
 }
 
+const DECLINED_TELEMETRY = { consent: "declined", analyticsEnabled: false, crashReportingEnabled: false };
+
+/**
+ * Starts a launch's profile as an install that already made its first-run telemetry choice (declined), so the consent
+ * dialog does not cover the window in specs about something else. A profile that already holds a choice keeps it; a
+ * spec about the first-run choice passes `consent: "undecided"`.
+ */
+function seedDeclinedTelemetry(extra: readonly string[]): void {
+  const profile = extra.find((arg) => arg.startsWith("--user-data-dir="))?.slice("--user-data-dir=".length);
+  if (profile === undefined) return;
+  const file = join(profile, DESKTOP_TELEMETRY_FILE);
+  if (existsSync(file)) return;
+  mkdirSync(profile, { recursive: true });
+  writeFileSync(file, JSON.stringify(DECLINED_TELEMETRY));
+}
+
 /**
  * What every electron.launch() takes. The packaged app always starts through attach-after-first-load: attached
  * directly, Playwright can land while the first navigation is in flight and then waits forever (#13). `env` defaults
@@ -121,7 +139,11 @@ export async function stopHostRig(): Promise<void> {
  */
 export async function launchOptions(
   extra: readonly string[] = [],
-  { env, gpu = false }: { env?: Record<string, string>; gpu?: boolean } = {},
+  {
+    env,
+    gpu = false,
+    consent = "declined",
+  }: { env?: Record<string, string>; gpu?: boolean; consent?: "declined" | "undecided" } = {},
 ): Promise<
   | { readonly args: string[]; readonly env: Record<string, string> }
   | {
@@ -130,6 +152,7 @@ export async function launchOptions(
       readonly env: Record<string, string>;
     }
 > {
+  if (consent === "declined") seedDeclinedTelemetry(extra);
   const args = appArgs(extra, { gpu });
   const guarded = await guardedEnv(
     env ??

@@ -6,9 +6,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalOnlyError } from "../mesh/local-only.ts";
-import type { UpdateOutcome } from "../self-update/self-update.ts";
+import { SelfUpdateError, type UpdateOutcome } from "../self-update/self-update.ts";
 import { HostEvents, recordMeshAction, recordUpdate } from "./host-events.ts";
 import { HostTelemetrySurface } from "./host-telemetry.ts";
+import { freshUsage, summaryOf, USAGE_COUNTS } from "./usage-counts.ts";
+
+const USAGE = summaryOf(freshUsage("2026-12-09", 2));
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -39,33 +42,82 @@ function recorder() {
 }
 
 describe("the host's product events", () => {
-  test("every event the host builds passes the v2 schema, and each queued one asks for a flush", () => {
+  test("every event the host builds passes the v3 schema, and each queued one asks for a flush", () => {
     const { telemetry, queued } = surface(true);
     let flushes = 0;
     const events = new HostEvents(telemetry, () => void flushes++);
     const results = [
       events.hostStarted({ launchMode: "service", meshEnabled: true, pairedDevices: 3 }),
+      events.hostStarted({ launchMode: "service", meshEnabled: true, pairedDevices: 3, servicePersistent: false }),
       events.dailyActive("2026-12-09", 4),
       events.dailyActive("2026-12-10", undefined),
       events.updateResult("beta", "installed"),
+      events.updateResult("stable", "held"),
+      events.updateResult("stable", "failed", "verify"),
       events.pairingAttempted("link", undefined),
       events.pairingAttempted("code", { code: 4400 }),
       events.meshAction("join", "success", 2),
       events.meshAction("leave", "success", 0),
       events.consentDecided(true, false),
+      events.agentAccessChanged(true, "cli"),
+      events.agentAccessChanged(false, "settings"),
+      events.hostUsageDay(USAGE),
     ];
-    expect(results.map((result) => result.kind)).toEqual(Array(9).fill("queued"));
-    expect(flushes).toBe(9);
+    expect(results.map((result) => result.kind)).toEqual(Array(15).fill("queued"));
+    expect(flushes).toBe(15);
     expect(queued().map((record) => record.eventName)).toEqual([
+      "omo.doriterm_host_started",
       "omo.doriterm_host_started",
       "omo.doriterm_daily_active",
       "omo.doriterm_daily_active",
+      "omo.doriterm_update_result",
+      "omo.doriterm_update_result",
       "omo.doriterm_update_result",
       "omo.doriterm_pairing_attempted",
       "omo.doriterm_pairing_attempted",
       "omo.doriterm_mesh_action",
       "omo.doriterm_mesh_action",
       "omo.doriterm_consent_decided",
+      "omo.doriterm_agent_access_changed",
+      "omo.doriterm_agent_access_changed",
+      "omo.doriterm_host_usage_day",
+    ]);
+  });
+
+  test("a usage day sends every count, each inside its schema bound: 1440 minutes, 100,000 calls and runs, else 1000", () => {
+    const { sink, events } = recorder();
+    const counts = Object.fromEntries(USAGE_COUNTS.map((name) => [name, 250_000]));
+    new HostEvents(sink).hostUsageDay({
+      day: "2026-12-09",
+      uptimeMinutes: 2000,
+      agentTerminalsMax: 5000,
+      devicesConnected: 2,
+      counts: { ...USAGE.counts, ...counts },
+    });
+    expect(events[0]?.attributes).toEqual({
+      "omo.day_utc": "2026-12-09",
+      "omo.uptime_minutes": 1440,
+      "omo.agent_terminals_max": 1000,
+      "omo.devices_connected_count": 2,
+      "omo.terminals_started_count": 1000,
+      "omo.notices_sent_count": 1000,
+      "omo.notices_failed_count": 1000,
+      "omo.agent_tool_sessions_count": 1000,
+      "omo.agent_tool_calls_count": 100_000,
+      "omo.mesh_runs_count": 100_000,
+      "omo.uplink_reconnects_count": 1000,
+      "omo.sleep_gaps_count": 1000,
+    });
+  });
+
+  test("the MCP switch turned on grants act; turned off it names no scope", () => {
+    const { sink, events } = recorder();
+    const host = new HostEvents(sink);
+    host.agentAccessChanged(true, "cli");
+    host.agentAccessChanged(false, "settings");
+    expect(events.map((event) => event.attributes)).toEqual([
+      { "omo.enabled": true, "omo.origin": "cli", "omo.scope": "act" },
+      { "omo.enabled": false, "omo.origin": "settings" },
     ]);
   });
 
@@ -154,7 +206,7 @@ describe("recording an action's outcome around it", () => {
     ).toBe(1);
   });
 
-  test("a self-update check records its v2 outcome; a held release records none; a thrown check is failed", async () => {
+  test("a self-update check records its v3 outcome; a thrown check is failed, at the phase a self-update names", async () => {
     const { sink, events } = recorder();
     const host = new HostEvents(sink);
     const outcomes: UpdateOutcome[] = [
@@ -170,11 +222,17 @@ describe("recording an action's outcome around it", () => {
     expect(await recordUpdate(host, "beta", () => Promise.reject(failure)).catch((error: unknown) => error)).toBe(
       failure,
     );
-    expect(events.map(({ attributes }) => `${attributes["omo.channel"]} ${attributes["omo.outcome"]}`)).toEqual([
+    const unsigned = new SelfUpdateError("signature", "the manifest's signature is not one this host trusts");
+    expect(await recordUpdate(host, "beta", () => Promise.reject(unsigned)).catch((error: unknown) => error)).toBe(
+      unsigned,
+    );
+    expect(events.map(({ attributes }) => Object.values(attributes).join(" "))).toEqual([
       "stable up_to_date",
       "stable installed",
-      "stable failed",
+      "stable below_minimum",
+      "stable held",
       "beta failed",
+      "beta failed signature",
     ]);
   });
 });

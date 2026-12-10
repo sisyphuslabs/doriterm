@@ -1,6 +1,7 @@
-import type { HostIdentity } from "@doriface/crypto";
+import { base64urlEncode, type HostIdentity, type SecureLink } from "@doriface/crypto";
 import type { RelayProofs } from "@doriface/relay-client";
 import { policyFromEnv } from "@doriface/policy";
+import { classOfSession } from "./e2ee/session-class.ts";
 import { LiveSessions } from "./e2ee/sessions.ts";
 import type { HostOptions } from "./host-types.ts";
 import type { RelayUsage } from "./relay/relay-usage.ts";
@@ -34,7 +35,11 @@ export function e2eeDeps(
   /** Filled in once the LAN listener has its port. */
   const lanUrls: string[] = [];
   const slots = new PairingSlots(pairing, identity.noise.publicKey, registrar, options.log);
-  const sessions = new LiveSessions(devices, options.log, mesh, mcp);
+  // A person's device (paired, or a mesh client) counts toward the day's devices, once however many sessions it opens.
+  const connected = (session: SecureLink): void => {
+    if (classOfSession(session) === "device") events?.usage.deviceConnected(base64urlEncode(session.remoteStatic));
+  };
+  const sessions = new LiveSessions(devices, options.log, mesh, mcp, connected);
   const meshParts = meshDeps({
     stateDir,
     identity,

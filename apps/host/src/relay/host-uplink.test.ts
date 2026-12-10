@@ -136,3 +136,23 @@ test("the uplink dials ?batch=1 and sends what several sessions send at once as 
     await uplink.stop();
   }
 });
+
+test("a watch hears the state the uplink is in when it starts, then each state the uplink enters, by name only", async () => {
+  answered = Promise.withResolvers();
+  const uplink = new HostUplink({ relayUrl: `http://127.0.0.1:${relay.port}`, identity, log: () => {} });
+  const phases: string[] = [];
+  const unwatch = uplink.watch((phase) => phases.push(phase));
+  const up = Promise.withResolvers<void>();
+  await uplink.start({ onSession: () => {}, onConnected: () => up.resolve() });
+  try {
+    await up.promise;
+    expect(phases).toEqual(["connecting", "connecting", "answered"]);
+    const late: string[] = [];
+    uplink.watch((phase) => late.push(phase));
+    expect(late).toEqual(["answered"]);
+    unwatch();
+  } finally {
+    await uplink.stop();
+  }
+  expect(phases).toEqual(["connecting", "connecting", "answered"]);
+});

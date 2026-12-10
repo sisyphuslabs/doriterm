@@ -12,6 +12,7 @@ import { placementOf, ViewPlacer } from "./view-placement.ts";
 import { usePageKeys } from "./use-page-keys.ts";
 import { useBrowserKeys } from "./use-browser-keys.ts";
 import { PageFindBar } from "./page-find-bar.tsx";
+import { trackBrowserLoad } from "../telemetry/track.ts";
 
 /** The page as it looked when a drag began, at the box width it was captured at. */
 interface Still {
@@ -159,11 +160,15 @@ export function BrowserPane({
   }, [browser, id, loads, zoom]);
   useEffect(() => {
     if (browser === null) return undefined;
+    // A load counts as it finishes (a count for the day, never its address).
+    let loading = false;
     return browser.onState((state) => {
       if (state.id !== id) return;
       setPage(state);
       setTyped(shownAddress(state.url));
       if (!state.loading) onNavigated(state.url);
+      if (loading && !state.loading) trackBrowserLoad();
+      loading = state.loading;
     });
   }, [browser, id, onNavigated]);
   const focus = useRef(onFocus);

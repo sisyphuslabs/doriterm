@@ -306,8 +306,7 @@ function ready(): void {
           origin: updateOrigin(),
           onReady: () => liveWindow()?.webContents.send(Channel.updateReady),
           onStatus: (status) => liveWindow()?.webContents.send(Channel.updateStatus, status),
-          report: (outcome, channel) => {
-            const attributes = { "omo.channel": channel, "omo.outcome": outcome };
+          report: (attributes) => {
             if (telemetry.track("omo.doriterm_update_result", attributes).kind === "queued") flushTelemetrySoon();
           },
           log: (line) => console.log(line),

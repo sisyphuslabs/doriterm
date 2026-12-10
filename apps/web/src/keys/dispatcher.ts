@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import { browserKeyAt } from "../browser/browser-keys.ts";
+import { type FeatureEntry, withFeatureEntry } from "../telemetry/feature-entry.ts";
 import { actionFor, type Scope } from "./actions.ts";
 import { resolveKeymap } from "./keymap.ts";
 import { useOverrides } from "./keymap-store.ts";
@@ -37,15 +38,15 @@ let chosen = false;
  */
 export const actionChosen = (): boolean => chosen;
 
-/** Runs a bound action as if its key was pressed; false when no handler took it. */
-export function runAction(id: string): boolean {
+/** Runs a bound action as if its key was pressed; false when no handler took it. `entry`: where it was chosen. */
+export function runAction(id: string, entry?: FeatureEntry): boolean {
   const action = actionFor(id);
   if (action === null) return false;
   chosen = true;
   try {
     // A chosen action has no key to leave to the program, so a pane move at a split edge counts as handled and the
     // palette closes (#2119, #1850).
-    return dispatch(action.scope, id, false);
+    return withFeatureEntry(entry, () => dispatch(action.scope, id, false));
   } finally {
     chosen = false;
   }
@@ -150,7 +151,7 @@ export function useKeymapDispatcher(): void {
       // A terminal's input stops at any Meta chord (Cmd on macOS, the Super key elsewhere) without sending bytes, so a
       // Meta key an action does not take would run the browser's or the desktop's own shortcut instead (#1172, #1850).
       const programReceives = !event.metaKey;
-      if (dispatch(action.scope, id, programReceives)) {
+      if (withFeatureEntry("shortcut", () => dispatch(action.scope, id, programReceives))) {
         event.preventDefault();
         event.stopPropagation();
       } else if (BROWSER_RUNS.has(id)) event.stopPropagation();

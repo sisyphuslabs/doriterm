@@ -89,6 +89,13 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   phoneProfile = mkdtempSync(join(tmpdir(), "dd-hosted-phone-"));
   phone = await electron.launch({ args: [BROWSER_APP, phoneUrl.toString(), `--user-data-dir=${phoneProfile}`], env });
   const browser = await phone.firstWindow();
+  // A fresh browser on the hosted web app is a first visit: with telemetry on there (#3652) it asks the first-run
+  // telemetry choice over the pair page, and a user answers it, as this browser does. The dialog loads in a chunk of its
+  // own, so it can mount before or after the pair page: the handler answers it whenever it shows, through pairing.
+  const consent = browser.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
+  await browser.addLocatorHandler(consent, (choice) => choice.getByRole("button", { name: "Decline all" }).click(), {
+    times: 1,
+  });
   await expect(browser.getByRole("heading", { name: "Check the host's key" })).toBeVisible({ timeout: 120_000 });
   await expect(browser.locator("body")).toContainText(fingerprint.slice(0, 4));
   await browser.getByRole("button", { name: "They match", exact: true }).click();

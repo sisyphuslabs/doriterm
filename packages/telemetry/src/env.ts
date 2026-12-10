@@ -9,10 +9,11 @@ import type {
 export const DEFAULT_OTLP_ENDPOINT = "https://t.omo.dev";
 
 /**
- * Client product telemetry stays OFF by default until the collector schema pin (T1) and public privacy/telemetry
- * notice pages (T5) are live.
+ * Client product telemetry is available by default now that the collector serves the schema pin and the public
+ * privacy/telemetry notice pages are live. Nothing is sent until the person opts in (consent gate), and
+ * `DORITERM_DISABLE_TELEMETRY`, `DO_NOT_TRACK` and CI/test environments still turn it off.
  */
-export const DEFAULT_TELEMETRY_FEATURE_FLAG = false;
+export const DEFAULT_TELEMETRY_FEATURE_FLAG = true;
 
 const TRUTHY_VALUES = new Set(["1", "true", "yes"]);
 const FALSY_VALUES = new Set(["0", "false", "no"]);

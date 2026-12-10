@@ -1,14 +1,18 @@
 import { devices } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 
-test.use({ serviceWorkers: "block" });
+test.use({ serviceWorkers: "block", storageState: UNDECIDED_TELEMETRY });
 
 const COLLECTOR_ORIGIN = "https://t.omo.dev";
 
 test.describe("telemetry first-run consent and Settings > Privacy (#3471)", () => {
-  test("default feature flag OFF hides consent modal, makes zero external requests, and renders Settings > Privacy cleanly", async ({
+  test("a build with the feature flag OFF hides consent modal, makes zero external requests, and renders Settings > Privacy cleanly", async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", false);
+    });
     const externalRequests: string[] = [];
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());

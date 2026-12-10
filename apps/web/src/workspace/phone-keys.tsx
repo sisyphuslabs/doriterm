@@ -181,7 +181,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
   const press = (id: string): void => {
     const entry = entries.get(id);
     if (entry === undefined) return;
-    trackFeatureUsed("keys_bar");
+    trackFeatureUsed("keys_bar", "key_bar");
     if (entry.bytes === null) sticky.press(id);
     else sticky.send(entry.bytes);
   };

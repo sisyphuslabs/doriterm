@@ -1,13 +1,13 @@
 import { Button, Fingerprint, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { deviceName } from "./device-name.ts";
 import type { OfferSecret, PairingOffer } from "./fragment.ts";
 import { pairAndOpen } from "./handshake.ts";
 import { guideStore } from "./first-run-guide.ts";
 import { Steps } from "./steps.tsx";
-import { trackPairingAttempted } from "../telemetry/track.ts";
+import { trackOnboardingStep, trackPairingAttempted } from "../telemetry/track.ts";
 
 type Outcome =
   | { readonly kind: "pending" }
@@ -25,7 +25,9 @@ export const MISMATCH: Readonly<Record<OfferSecret["mode"], string>> = {
 /** The person compares the host key with what the host printed; only a match runs the pairing handshake. */
 export function VerifyStep({ offer }: { readonly offer: PairingOffer }) {
   const [outcome, setOutcome] = useState<Outcome>({ kind: "pending" });
+  useEffect(() => trackOnboardingStep("key_check_shown"), []);
   const match = async (): Promise<void> => {
+    trackOnboardingStep("key_check_matched");
     setOutcome({ kind: "pairing" });
     try {
       await pairAndOpen(offer, deviceName(), connectionStore);
@@ -54,6 +56,7 @@ export function VerifyStep({ offer }: { readonly offer: PairingOffer }) {
         outcome={outcome}
         onMatch={() => void match()}
         onReject={() => {
+          trackOnboardingStep("key_check_mismatched");
           trackPairingAttempted(offer.secret.mode, "cancelled", "cancelled");
           setOutcome({ kind: "rejected" });
         }}

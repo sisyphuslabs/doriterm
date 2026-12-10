@@ -102,7 +102,7 @@ export function Palette({
     }
     const choice = choiceOf(id);
     // An action nobody took leaves the palette open on its row instead of closing on nothing.
-    if (choice.kind === "action") return void (runAction(choice.id) && onClose());
+    if (choice.kind === "action") return void (runAction(choice.id, "palette") && onClose());
     onClose();
     if (choice.kind === "agent") onOpenTerminal(choice.address);
     else if (choice.kind === "space") selectSpace(choice.key);

@@ -31,9 +31,10 @@ const DECLINED: TelemetryPreferences = {
 };
 
 describe("telemetry env and gate policy", () => {
-  test("feature flag defaults OFF and blocks analytics even with accepted consent", () => {
-    expect(DEFAULT_TELEMETRY_FEATURE_FLAG).toBe(false);
-    const gate = evaluateTelemetryGate({ env: {}, preferences: ACCEPTED });
+  test("feature flag defaults ON; a build that turns it off blocks analytics even with accepted consent", () => {
+    expect(DEFAULT_TELEMETRY_FEATURE_FLAG).toBe(true);
+    expect(evaluateTelemetryGate({ env: {}, preferences: ACCEPTED }).analyticsAllowed).toBe(true);
+    const gate = evaluateTelemetryGate({ env: {}, preferences: ACCEPTED, featureEnabled: false });
     expect(gate.analyticsAllowed).toBe(false);
     expect(gate.reason).toBe("feature_disabled");
   });

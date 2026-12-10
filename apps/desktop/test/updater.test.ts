@@ -60,7 +60,7 @@ function watch(version = "0.1.16", check?: () => Promise<unknown>) {
     onReady: (staged) => ready.push(staged),
     onStatus: (status) => statuses.push(status),
     log: (line) => logged.push(line),
-    report: (outcome, channel) => reports.push(`${channel} ${outcome}`),
+    report: (attributes) => reports.push(Object.values(attributes).join(" ")),
     timer: timer.start,
   });
   return { ...fake, timer, statuses, ready, logged, reports, updates };
@@ -163,7 +163,12 @@ describe("UpdateWatch", () => {
     const failing = watch("0.1.9");
     failing.updates.start();
     failing.emit("update-available", { version: "0.1.17", minimumVersion: "0.1.10" });
-    expect(failing.reports).toEqual(["stable failed"]);
+    expect(failing.reports).toEqual(["stable failed below_floor"]);
+    const broken = watch();
+    broken.updates.start();
+    broken.emit("update-available", { version: "0.1.17" });
+    broken.emit("error", new Error("sha512 checksum mismatch"));
+    expect(broken.reports).toEqual(["stable available", "stable failed download"]);
   });
 
   test("choosing beta points the feed at the beta channel and checks it at once", () => {

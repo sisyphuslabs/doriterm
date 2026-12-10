@@ -2,6 +2,7 @@ import type { TelemetryAttributes } from "@doriface/telemetry";
 import type { PageSight } from "../connection/poll-while-visible.ts";
 import type { DailyOnce } from "./daily-once.ts";
 import { clampCount } from "./event-mapping.ts";
+import type { FeatureEntry } from "./feature-entry.ts";
 
 /** `omo.feature`: the closed list of features the schema counts (telemetry-schema.json, `omo.doriterm_feature_used`). */
 export type TelemetryFeature =
@@ -48,9 +49,22 @@ export function sendDailyActive(daily: DailyOnce, send: SendEvent, counts: Usage
   );
 }
 
-/** `omo.doriterm_feature_used`, once per feature per install per UTC day: a key bar pressed all day is one event. */
-export function sendFeatureUsed(daily: DailyOnce, send: SendEvent, feature: TelemetryFeature): Promise<void> {
-  return daily.send(`feature:${feature}`, () => send("omo.doriterm_feature_used", { "omo.feature": feature }));
+/**
+ * `omo.doriterm_feature_used`, once per feature per install per UTC day: a key bar pressed all day is one event, and its
+ * entry is the way in of the day's first use.
+ */
+export function sendFeatureUsed(
+  daily: DailyOnce,
+  send: SendEvent,
+  feature: TelemetryFeature,
+  entry?: FeatureEntry,
+): Promise<void> {
+  return daily.send(`feature:${feature}`, () =>
+    send("omo.doriterm_feature_used", {
+      "omo.feature": feature,
+      ...(entry === undefined ? {} : { "omo.entry": entry }),
+    }),
+  );
 }
 
 /**
