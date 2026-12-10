@@ -443,7 +443,7 @@ type RunsOnJob = Job & { "runs-on"?: string };
 const runsOn = (id: string, event: Event, vars: Record<string, Value>): Value => {
   const value = String((workflow.jobs[id] as RunsOnJob | undefined)?.["runs-on"] ?? "");
   if (!value.trim().startsWith("${{")) return value;
-  return evaluate(value, { contexts: { ...event, github: { ...event.github, run_id: 9 }, vars } });
+  return evaluate(value, { contexts: { ...event, github: { run_attempt: 1, ...event.github, run_id: 9 }, vars } });
 };
 
 // #3296: hosted-runner starvation held production for hours. A dev run's deploy jobs run on the fleet's doriterm-deploy
@@ -468,6 +468,17 @@ test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, c
         id,
         on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
         off: "ubuntu-latest",
+      });
+      // Only the per-run hosted dispatcher serves a re-run attempt, so with it off a re-run stays hosted (#3687).
+      const rerun = { ...event, github: { ...event.github, run_attempt: 2 } };
+      expect({
+        id,
+        off: runsOn(id, rerun, on),
+        on: runsOn(id, rerun, { ...on, DORITERM_E2B_HOSTED_DISPATCH: "on" }),
+      }).toEqual({
+        id,
+        off: "ubuntu-latest",
+        on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
       });
     }
   }

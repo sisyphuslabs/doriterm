@@ -36,7 +36,11 @@ const jobOf = (id: string): Job => {
 const shards = (job: Job): (number | undefined)[] => job.strategy?.matrix?.shard ?? [undefined];
 const runsOn = (job: Job, github: Record<string, Value>, vars: Record<string, Value>, shard?: number): Value =>
   evaluate(job["runs-on"] ?? "", {
-    contexts: { github: { run_id: RUN_ID, ...github }, vars, matrix: shard === undefined ? {} : { shard } },
+    contexts: {
+      github: { run_id: RUN_ID, run_attempt: "1", ...github },
+      vars,
+      matrix: shard === undefined ? {} : { shard },
+    },
   });
 
 test("a dev push, the nightly and a manual run on dev run each Linux job on its own E2B runner, labelled with that job", () => {
@@ -88,6 +92,23 @@ test("pull requests, merge groups, other branches and the kill switch keep every
           runner: "ubuntu-latest",
         });
       }
+    }
+  }
+});
+
+// Only the per-run hosted dispatcher serves a re-run attempt: the dispatcher outside Actions drops a run once it
+// completes. A re-run that asked for an E2B runner with that dispatcher off waited for ever and, in a group shared
+// across dev pushes, held every newer push's copy of its job (doriterm#3687).
+test("a re-run attempt asks for ubuntu-latest while the hosted dispatcher is off, and for its E2B runner when it is on", () => {
+  const push = { event_name: "push", ref: "refs/heads/dev", run_attempt: "2" };
+  for (const [id, name] of Object.entries(ROUTED)) {
+    for (const shard of shards(jobOf(id))) {
+      expect({ id, shard, off: runsOn(jobOf(id), push, ON, shard) }).toEqual({ id, shard, off: "ubuntu-latest" });
+      expect({
+        id,
+        shard,
+        on: runsOn(jobOf(id), push, { ...ON, DORITERM_E2B_HOSTED_DISPATCH: "on" }, shard),
+      }).toEqual({ id, shard, on: [...RUNNER_LABELS, `doriterm-ci-${RUN_ID}-${name(shard)}`] });
     }
   }
 });
