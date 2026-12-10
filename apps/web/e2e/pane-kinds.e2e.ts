@@ -163,7 +163,10 @@ async function splitTab(page: Page, kind: Kind): Promise<{ readonly subject: Loc
   const heading = subject.locator("header h2");
   if (kind.title === null) await expect(heading).toBeVisible({ timeout: 15_000 });
   else await expect(heading).toHaveText(kind.title, { timeout: 15_000 });
-  return { subject, sibling: siblingOf(page, left) };
+  // The sibling terminal can draw after the subject's header: wait for it, so a count of the tab's terminals is whole.
+  const sibling = siblingOf(page, left);
+  await expect(sibling).toBeVisible({ timeout: 15_000 });
+  return { subject, sibling };
 }
 
 /** Tabs [terminal] and [subject alone], the terminal's in view; its address and the subject's own terminal, if any. */
