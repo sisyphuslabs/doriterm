@@ -25,6 +25,10 @@
   as the window in GPU memory. (#3645)
 - Swiping sideways on a trackpad over the tab strip scrolls it with your fingers instead of switching tabs and making
   the strip jump; a mouse wheel's notch still selects the next or previous tab. (#3672)
+- The sidebar's Spaces and Agents lists fade the edge that hides more content instead of cutting a group heading at
+  the pane's divider (seen at iPad landscape 1180x820). (#3684)
+- On a touch screen the sidebar's Spaces and Agents header icons sit on their title's line again and keep a 44 px tap
+  target (at iPad landscape 1180x820 they sat 13 px above the title). (#3677)
 
 ### Settings
 
