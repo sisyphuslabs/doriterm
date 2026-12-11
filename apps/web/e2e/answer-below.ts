@@ -156,7 +156,9 @@ interface ScrolledAgent {
 /**
  * An omo agent with 120 lines of history, more than a screen holds, taking its steps from a fifo. Asking, it draws
  * `footer` rows (`FOOTER-1`...) under its prompt and moves the cursor back up to the prompt, as Claude Code's input box
- * and status line do.
+ * and status line do. The agent holds the fifo open for reading and writing from its start, so a step written while it
+ * still prints the last one waits in the fifo instead of blocking the test's synchronous write until the agent reads
+ * again, and the agent never reads an end of file between steps.
  */
 function startScrolledAgent(footer: number): ScrolledAgent {
   const dir = mkdtempSync(join(tmpdir(), "df-scrolled-"));
@@ -167,7 +169,8 @@ function startScrolledAgent(footer: number): ScrolledAgent {
   const script = [
     osc("state=working:app=demo-agent"),
     `i=1; while [ $i -le 120 ]; do printf 'line-%03d\\n' $i; i=$((i+1)); done; n=0`,
-    `while read -r step < ${fifo}; do case $step in` +
+    `exec 3<> ${fifo}`,
+    "while read -r step <&3; do case $step in" +
       ` ask) ${osc("state=blocked:kind=permission:app=demo-agent")}; printf 'Continue? [Y/n] ${below}';;` +
       ` work) ${osc("state=working:app=demo-agent")}; n=$((n+1));` +
       ` i=1; while [ $i -le 30 ]; do printf '\\r\\nout-%d-%02d' $n $i; i=$((i+1)); done;;` +
