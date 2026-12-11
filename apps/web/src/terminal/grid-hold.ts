@@ -1,4 +1,5 @@
 import type { TerminalStream } from "@doriface/client";
+import { Renderer } from "@wterm/dom";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect } from "react";
 import type { HostSize } from "./host-size.ts";
@@ -115,9 +116,10 @@ export const registeredGridHoldSignals = (): ReadonlySet<HoldSignal> => sharedHo
 
 /**
  * Holds this terminal's grid and its host size while any of `signals` moves its box, and settles them once when every
- * move is over: one hold per terminal, however many kinds of move drive it. Starting a hold reads the box the element's
- * resize observer last saw, so it forces no layout however many terminals are open; only a terminal that mounts during a
- * move, before its first observation, measures itself.
+ * move is over: one hold per terminal, however many kinds of move drive it. The hold also keeps the shared WebGL
+ * target's size (Renderer.holdGpuTarget), so the redraw that settles the move does not grow it again from an idle trim.
+ * Starting a hold reads the box the element's resize observer last saw, so it forces no layout however many terminals
+ * are open; only a terminal that mounts during a move, before its first observation, measures itself.
  */
 export function useGridHold(
   wt: WTerm | null,
@@ -137,6 +139,7 @@ export function useGridHold(
     });
     observer.observe(element);
     let restore: (() => void) | null = null;
+    let releaseTarget: (() => void) | null = null;
     const hold = new GridHold({
       pin: () => {
         const { width, height } = seen ?? element.getBoundingClientRect();
@@ -167,8 +170,15 @@ export function useGridHold(
         restore?.();
         restore = null;
       },
-      hold: () => host.hold("move"),
-      release: () => host.release(stream.current, "move"),
+      hold: () => {
+        host.hold("move");
+        releaseTarget = Renderer.holdGpuTarget();
+      },
+      release: () => {
+        releaseTarget?.();
+        releaseTarget = null;
+        host.release(stream.current, "move");
+      },
       frame: (run) => void requestAnimationFrame(run),
     });
     const stops = new Map<HoldSignal, () => void>();
