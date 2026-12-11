@@ -1,4 +1,14 @@
-import { card, endAsking, expectBelowOutput, expectP4Card, openThenAsk, output } from "./answer-below.ts";
+import {
+  card,
+  endAsking,
+  expectAtEndAcrossToggles,
+  expectBelowOutput,
+  expectFooterRowsShown,
+  expectHeldViewAtEnd,
+  expectP4Card,
+  openThenAsk,
+  output,
+} from "./answer-below.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { PHONE } from "./phone-key-bar.ts";
@@ -72,4 +82,21 @@ test("an omo agent waiting on keys: the strip sits under the output, never resiz
   await expect(strip).toHaveCount(0, { timeout: 15_000 });
   await atRest(page);
   expect(resizes()).toBe(0);
+});
+
+test("with history above the screen the answer leaves the view at the end, still following output", async ({
+  page,
+}) => {
+  await expectHeldViewAtEnd(page);
+});
+
+test("the rows an agent draws under its cursor stay above the answer", async ({ page }, info) => {
+  await expectFooterRowsShown(page, info);
+});
+
+test("shown and removed 50 times with output on each removal, the answer leaves the view at the end", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await expectAtEndAcrossToggles(page);
 });

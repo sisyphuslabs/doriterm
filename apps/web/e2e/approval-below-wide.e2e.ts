@@ -1,6 +1,17 @@
-import { card, endAsking, expectBelowOutput, expectP4Card, openThenAsk, output } from "./answer-below.ts";
+import {
+  card,
+  endAsking,
+  expectAtEndAcrossToggles,
+  expectBelowOutput,
+  expectFooterRowsShown,
+  expectHeldViewAtEnd,
+  expectP4Card,
+  openThenAsk,
+  output,
+} from "./answer-below.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
+import { drawWithWebgl } from "./preedit-ink.ts";
 
 // On an iPad and on a desktop the answer to a waiting agent sits under the output too, never over it (mockup P4, the
 // rule "no overlay on the terminal", #3184), held as a phone holds it: no RESIZE as it appears, is answered or goes.
@@ -67,5 +78,34 @@ for (const layout of LAYOUTS) {
       await atRest(page);
       expect(resizes()).toBe(0);
     });
+
+    test("with history above the screen the answer leaves the view at the end, still following output", async ({
+      page,
+    }) => {
+      await expectHeldViewAtEnd(page);
+    });
+
+    test("the rows an agent draws under its cursor stay above the answer", async ({ page }, info) => {
+      await expectFooterRowsShown(page, info);
+    });
   });
 }
+
+test.describe("desktop 1440, the held view", () => {
+  test.use({ ...LAYOUTS[2].use, serviceWorkers: "block" });
+
+  test("shown and removed 50 times with output on each removal, the answer leaves the view at the end", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await expectAtEndAcrossToggles(page);
+  });
+
+  test("drawn with WebGL, the answer leaves the view at the end and the rows under the cursor above it", async ({
+    page,
+  }, info) => {
+    await drawWithWebgl(page);
+    const view = await expectFooterRowsShown(page, info);
+    await expect(view.locator(".term-grid")).toHaveClass(/\bterm-gpu-active\b/);
+  });
+});
