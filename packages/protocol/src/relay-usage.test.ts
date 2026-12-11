@@ -31,6 +31,16 @@ test("byte counts read in 1000s, one decimal under 10", () => {
   ]);
 });
 
+test("a count that rounds up to 1000 of a unit reads as 1.0 of the next", () => {
+  expect([999_499, 999_500, 999_999, 999_950_000, 999_999_999_999].map(formatBytes)).toEqual([
+    "999 kB",
+    "1.0 MB",
+    "1.0 MB",
+    "1.0 GB",
+    "1.0 TB",
+  ]);
+});
+
 test("a row's kind reads in words, and a kind a newer host added reads as itself", () => {
   expect(relayUsageKindWord("hc")).toBe("Terminal");
   expect(relayUsageKindWord("mesh")).toBe("Mesh sync");
