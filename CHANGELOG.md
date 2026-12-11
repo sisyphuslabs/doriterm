@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.1.50 - 2026-12-11
+
+### Desktop
+
+- When this computer loses its mesh connection, Try again waits for the replacement host to report that it is still
+  offline. Clicking it can no longer interrupt a host that is still starting. (#3720)
+
 ## v0.1.49 - 2026-12-11
 
 ### Workspace
