@@ -3,6 +3,7 @@ import { seedSpaces } from "./layout-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { fakeSoftKeyboard, key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 // The keys under a touch phone's terminal with its keyboard down (#1546, #2499), as the review of #1546 asked (#1555).
 test.use({ serviceWorkers: "block", ...PHONE });
@@ -47,6 +48,8 @@ test("in no tab, the jump button sits at the terminal's corner: nothing round fl
     // happens once the 200 lines are there and the view has something to scroll back through (#2477).
     await expect(terminal.locator(".term-row").filter({ hasText: /^\s*200\s*$/ })).toHaveCount(1, { timeout: 15_000 });
     const viewport = page.locator("[data-slot=terminal-viewport]");
+    // A following view goes back to its end after a scroll a script makes (#3618): the reader leaves it first.
+    await leaveEndAsReader(viewport);
     await viewport.evaluate((el) => {
       el.scrollTop = 0;
       el.dispatchEvent(new Event("scroll"));
