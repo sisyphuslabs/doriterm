@@ -160,12 +160,11 @@ interface ScrolledAgent {
  * still prints the last one waits in the fifo instead of blocking the test's synchronous write until the agent reads
  * again, and the agent never reads an end of file between steps.
  */
-function startScrolledAgent(footer: number): ScrolledAgent {
+function startScrolledAgent(footer: readonly string[]): ScrolledAgent {
   const dir = mkdtempSync(join(tmpdir(), "df-scrolled-"));
   const fifo = join(dir, "steps");
   execFileSync("mkfifo", [fifo]);
-  const rows = Array.from({ length: footer }, (_, i) => `FOOTER-${i + 1}`);
-  const below = footer === 0 ? "" : `\\r\\n${rows.join("\\r\\n")}\\033[${footer}A\\033[17G`;
+  const below = footer.length === 0 ? "" : `\\r\\n${footer.join("\\r\\n")}\\033[${footer.length}A\\033[17G`;
   const script = [
     osc("state=working:app=demo-agent"),
     `i=1; while [ $i -le 120 ]; do printf 'line-%03d\\n' $i; i=$((i+1)); done; n=0`,
@@ -176,7 +175,7 @@ function startScrolledAgent(footer: number): ScrolledAgent {
       ` i=1; while [ $i -le 30 ]; do printf '\\r\\nout-%d-%02d' $n $i; i=$((i+1)); done;;` +
       " esac; done",
   ].join("; ");
-  const name = `scrolled-${footer}-${crypto.randomUUID().slice(0, 6)}`;
+  const name = `scrolled-${footer.length}-${crypto.randomUUID().slice(0, 6)}`;
   const started: unknown = JSON.parse(hcOn("host", ["run", "--bg", "--name", name, "--", "sh", "-c", script]));
   if (typeof started !== "object" || started === null || !("address" in started)) throw new Error("no address");
   const address = String(started.address);
@@ -198,7 +197,10 @@ const fromEnd = (view: Locator): Promise<number> =>
   view.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
 
 /** Starts a scrolled agent and opens it, sized and resting at the end of its history; returns its view. */
-async function openScrolled(page: Page, footer: number): Promise<{ scrolled: ScrolledAgent; view: Locator }> {
+async function openScrolled(
+  page: Page,
+  footer: readonly string[],
+): Promise<{ scrolled: ScrolledAgent; view: Locator }> {
   const scrolled = startScrolledAgent(footer);
   agent = scrolled;
   await page.goto("/");
@@ -234,7 +236,7 @@ async function expectRowShown(view: Locator, text: string): Promise<void> {
  * view follows what the agent prints once it goes (a view moved off the end stops following).
  */
 export async function expectHeldViewAtEnd(page: Page): Promise<void> {
-  const { scrolled, view } = await openScrolled(page, 0);
+  const { scrolled, view } = await openScrolled(page, []);
   scrolled.step("ask");
   await expect(strip(page)).toBeVisible({ timeout: 15_000 });
   await expect(view).toContainText("Continue? [Y/n]");
@@ -252,7 +254,7 @@ export async function expectHeldViewAtEnd(page: Page): Promise<void> {
  * only the cursor's row; the shot of the screen is saved as `footer-rows.png`. Returns the view.
  */
 export async function expectFooterRowsShown(page: Page, info: TestInfo): Promise<Locator> {
-  const { scrolled, view } = await openScrolled(page, 2);
+  const { scrolled, view } = await openScrolled(page, ["FOOTER-1", "FOOTER-2"]);
   scrolled.step("ask");
   await expect(strip(page)).toBeVisible({ timeout: 15_000 });
   await expect(view).toContainText("FOOTER-2");
@@ -271,12 +273,42 @@ export async function expectFooterRowsShown(page: Page, info: TestInfo): Promise
   return view;
 }
 
+/** A row of spaces on a coloured background, as an agent paints a bar: no glyph, only a background. */
+const PAINTED = `\\033[44m${" ".repeat(24)}\\033[0m`;
+
+/**
+ * A row the agent paints with a background and no glyph (a coloured bar under its prompt) stays above the answer as a
+ * row of text does, and the blank row in the terminal's own colours under it is not kept in view: the answer covers it.
+ */
+export async function expectPaintedFooterShown(page: Page): Promise<void> {
+  const { scrolled, view } = await openScrolled(page, ["FOOTER-1", PAINTED, ""]);
+  scrolled.step("ask");
+  await expect(strip(page)).toBeVisible({ timeout: 15_000 });
+  await expect(view).toContainText("FOOTER-1");
+  await atRest(page);
+  await view.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+  await expect.poll(() => fromEnd(view)).toBeLessThan(5);
+  await atRest(page);
+  const at = await view.evaluate((element) => {
+    const rows = [...element.querySelectorAll(".term-row:not(.term-scrollback-row)")];
+    const index = rows.findIndex((row) => row.textContent?.trim() === "FOOTER-1");
+    const painted = rows[index + 1];
+    const clip = element.parentElement?.getBoundingClientRect();
+    if (index < 0 || painted === undefined || clip === undefined) throw new Error("no painted row under FOOTER-1");
+    const box = painted.getBoundingClientRect();
+    return { top: box.top, bottom: box.bottom, height: box.height, clipTop: clip.top, clipBottom: clip.bottom };
+  });
+  expect(at.top, "the painted row's top against the pane's").toBeGreaterThanOrEqual(at.clipTop - 1);
+  expect(at.bottom, "the painted row above the answer").toBeLessThanOrEqual(at.clipBottom + 1);
+  expect(at.clipBottom - at.bottom, "the blank row under it is left under the answer").toBeLessThan(at.height / 2);
+}
+
 /**
  * Shown and removed 50 times, 30 lines of output coming with each removal, the answer leaves the view at the end every
  * time.
  */
 export async function expectAtEndAcrossToggles(page: Page): Promise<void> {
-  const { scrolled, view } = await openScrolled(page, 0);
+  const { scrolled, view } = await openScrolled(page, []);
   for (let toggle = 1; toggle <= 50; toggle += 1) {
     scrolled.step("ask");
     // oxlint-disable-next-line no-await-in-loop -- each toggle waits for the answer the last step put up

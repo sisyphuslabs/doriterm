@@ -6,6 +6,7 @@ import {
   expectFooterRowsShown,
   expectHeldViewAtEnd,
   expectP4Card,
+  expectPaintedFooterShown,
   openThenAsk,
   output,
 } from "./answer-below.ts";
@@ -92,6 +93,12 @@ test("with history above the screen the answer leaves the view at the end, still
 
 test("the rows an agent draws under its cursor stay above the answer", async ({ page }, info) => {
   await expectFooterRowsShown(page, info);
+});
+
+test("a row the agent paints with only a background stays above the answer, a blank row under it does not", async ({
+  page,
+}) => {
+  await expectPaintedFooterShown(page);
 });
 
 test("shown and removed 50 times with output on each removal, the answer leaves the view at the end", async ({
