@@ -4,7 +4,9 @@
 // stood in: the host dials relay-doriface.omo.dev and the page is doriface.omo.dev, as for a user. The release smoke
 // runs it against the downloaded AppImage, and the From zero workflow against a packed build.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createWriteStream, mkdtempSync, rmSync } from "node:fs";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAIRING_WEB_ORIGIN } from "../src/config/deep-link.ts";
@@ -33,6 +35,22 @@ test.afterAll(async () => {
   if (phoneProfile !== undefined) rmSync(phoneProfile, { recursive: true, force: true });
 });
 
+/**
+ * Keeps what the app's main process prints, its host's stderr included ("relay: connecting to", "relay: connected to",
+ * "relay: uplink stopped"), in the test's output folder, which the From zero workflow uploads when the test fails: a
+ * 4404 from the hosted relay then shows whether and when this computer's host was attached.
+ */
+function keepAppLog(launched: ElectronApplication): void {
+  const file = createWriteStream(test.info().outputPath("desktop-main.log"));
+  const started = Date.now();
+  const keep = (stream: Readable | null, name: string): void => {
+    if (stream === null) return;
+    createInterface({ input: stream }).on("line", (line) => file.write(`+${Date.now() - started}ms ${name} ${line}\n`));
+  };
+  keep(launched.process().stdout, "out");
+  keep(launched.process().stderr, "err");
+}
+
 const originOf = (page: Page): string => {
   const url = new URL(page.url());
   return `${url.protocol}//${url.host}`;
@@ -50,6 +68,7 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   app = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
+  keepAppLog(app);
   const page = await app.firstWindow();
   const started = page.getByRole("button", { name: "Use this computer" });
   const workspace = page
