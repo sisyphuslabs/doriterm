@@ -38,6 +38,37 @@ function makeAnimation(label: string, keyframes: Keyframe[]): FakeAnimation {
   return { label, keyframes, finish: () => resolve(animation), animation };
 }
 
+/** Every getBoundingClientRect a test's elements answered: each one is a layout read in a browser. */
+const geometry = { reads: 0 };
+
+/** ResizeObservers the hook made; `resized` runs each callback, as the browser does once layout moved a watched box. */
+class FakeResizeObserver {
+  static made: FakeResizeObserver[] = [];
+  readonly boxes = new Set<unknown>();
+  readonly #run: ResizeObserverCallback;
+
+  constructor(run: ResizeObserverCallback) {
+    this.#run = run;
+    FakeResizeObserver.made.push(this);
+  }
+
+  observe(box: unknown): void {
+    this.boxes.add(box);
+  }
+
+  disconnect(): void {
+    this.boxes.clear();
+  }
+
+  resized(): void {
+    if (this.boxes.size > 0) this.#run([], this as unknown as ResizeObserver);
+  }
+}
+
+const resized = (): void => {
+  for (const observer of FakeResizeObserver.made) observer.resized();
+};
+
 function makeElement(label: string, left: number, width: number, recorded: FakeAnimation[]): FakeElement {
   const el: FakeElement = {
     style: { marginRight: "" },
@@ -45,7 +76,10 @@ function makeElement(label: string, left: number, width: number, recorded: FakeA
     left,
     width,
     children: new Map(),
-    getBoundingClientRect: () => ({ left: el.left, width: el.width, right: el.left + el.width }) as DOMRect,
+    getBoundingClientRect: () => {
+      geometry.reads += 1;
+      return { left: el.left, width: el.width, right: el.left + el.width } as DOMRect;
+    },
     querySelector: (selector: string) => el.children.get(selector) ?? null,
     getAnimations: () => [],
     animate: (keyframes: Keyframe[]) => {
@@ -57,7 +91,7 @@ function makeElement(label: string, left: number, width: number, recorded: FakeA
   return el;
 }
 
-const globals = ["IS_REACT_ACT_ENVIRONMENT", "window", "document", "matchMedia"] as const;
+const globals = ["IS_REACT_ACT_ENVIRONMENT", "window", "document", "matchMedia", "ResizeObserver"] as const;
 let root: Root;
 let mountedAside: FakeElement | null = null;
 const view = { HTMLIFrameElement: function NoFrame() {} };
@@ -85,6 +119,7 @@ function setupDom(): void {
     window: view,
     document: doc,
     matchMedia: () => ({ matches: false }),
+    ResizeObserver: FakeResizeObserver,
   });
   root = createRoot(container);
 }
@@ -103,6 +138,8 @@ function Probe({ shown, wide, content, shell }: ProbeProps): null {
 
 beforeEach(() => {
   mountedAside = null;
+  geometry.reads = 0;
+  FakeResizeObserver.made = [];
   setupDom();
 });
 
@@ -166,5 +203,57 @@ describe("useSidebarSlide closed-at-boot first Show regression (#3586)", () => {
     } finally {
       stopWatch();
     }
+  });
+});
+
+/** A wide shell with the sidebar shown at `asideWidth`, the content and its tab strip beside it. */
+function shownShell(asideWidth: number) {
+  const anims: FakeAnimation[] = [];
+  const content = makeElement("content", asideWidth, 1280 - asideWidth, anims);
+  const bar = makeElement("bar", asideWidth, 1280 - asideWidth, anims);
+  content.children.set(":scope > [data-titlebar]", bar);
+  const aside = makeElement("aside", 0, asideWidth, anims);
+  return {
+    anims,
+    content,
+    bar,
+    aside,
+    contentRef: { current: content as unknown as HTMLElement },
+    shellRef: { current: makeElement("shell", 0, 1280, anims) as unknown as HTMLElement },
+  };
+}
+
+describe("useSidebarSlide resting geometry (R3 C2)", () => {
+  test("a render that toggles nothing reads no geometry, so it forces no layout", async () => {
+    const { contentRef, shellRef, aside } = shownShell(268);
+    mountedAside = aside;
+    await act(async () => root.render(<Probe shown wide content={contentRef} shell={shellRef} />));
+    const atMount = geometry.reads;
+    expect(atMount).toBeGreaterThan(0);
+    await act(async () => root.render(<Probe shown wide content={contentRef} shell={shellRef} />));
+    await act(async () => root.render(<Probe shown wide content={contentRef} shell={shellRef} />));
+    await act(async () => root.render(<Probe shown wide content={contentRef} shell={shellRef} />));
+    expect(geometry.reads).toBe(atMount);
+  });
+
+  test("a sidebar resized between toggles hides by its new width, from what the ResizeObserver read", async () => {
+    const { anims, content, bar, aside, contentRef, shellRef } = shownShell(268);
+    mountedAside = aside;
+    await act(async () => root.render(<Probe shown wide content={contentRef} shell={shellRef} />));
+
+    // The person drags the sidebar to 320 px: the sidebar re-renders, this shell does not, and layout moves the boxes.
+    aside.width = 320;
+    content.left = 320;
+    bar.left = 320;
+    resized();
+
+    mountedAside = null;
+    content.left = 0;
+    bar.left = 106;
+    await act(async () => root.render(<Probe shown={false} wide content={contentRef} shell={shellRef} />));
+    expect(anims.map((entry) => [entry.label, entry.keyframes[0]])).toEqual([
+      ["content", { transform: "translateX(320px)" }],
+      ["bar", { transform: "translateX(-106px)" }],
+    ]);
   });
 });

@@ -69,6 +69,8 @@ export function useSidebarSlide(
   const last = useRef({ shown, wide });
   const sliding = useRef(false);
   const trackedBar = useRef<HTMLElement | null>(null);
+  const resting = useRef<ResizeObserver | null>(null);
+  const watched = useRef<readonly (HTMLElement | null)[]>([]);
 
   const stopAll = (element: HTMLElement | null, shellEl: HTMLElement | null): void => {
     if (element !== null) {
@@ -185,15 +187,45 @@ export function useSidebarSlide(
     });
   }, [shown, wide, content, shell]);
 
-  // Runs after the toggle effect so a `shown` flip reads the pre-toggle resting geometry before it updates.
+  // The resting geometry a toggle slides from, read once on mount and then in a ResizeObserver's callback, which runs
+  // once layout is done; reading it after every render forced a layout of the whole page (R3 C2). The content's and the
+  // tab strip's left edges move only with the aside's width, the window's or the strip's own, and each of those resizes
+  // an observed box. The callback comes after the commit that changed the boxes, so a toggle still slides from the
+  // geometry before it.
   useLayoutEffect(() => {
-    if (sliding.current) return;
-    const aside = document.querySelector<HTMLElement>(SIDEBAR);
-    if (aside !== null) width.current = aside.getBoundingClientRect().width;
+    const rest = (): void => {
+      if (sliding.current) return;
+      const aside = document.querySelector<HTMLElement>(SIDEBAR);
+      if (aside !== null) width.current = aside.getBoundingClientRect().width;
+      const element = content.current;
+      if (element === null) return;
+      const bar = element.querySelector<HTMLElement>(TABBAR);
+      const contentLeft = element.getBoundingClientRect().left;
+      laid.current = { contentLeft, tabLeft: bar?.getBoundingClientRect().left ?? contentLeft };
+    };
+    rest();
+    const observer = new ResizeObserver(rest);
+    resting.current = observer;
+    return () => {
+      observer.disconnect();
+      resting.current = null;
+      watched.current = [];
+    };
+  }, [content]);
+
+  // Watches the boxes the aside, the content and its tab strip are now; finding them reads no layout.
+  useLayoutEffect(() => {
+    const observer = resting.current;
+    if (observer === null) return;
     const element = content.current;
-    if (element === null) return;
-    const bar = element.querySelector<HTMLElement>(TABBAR);
-    const contentLeft = element.getBoundingClientRect().left;
-    laid.current = { contentLeft, tabLeft: bar?.getBoundingClientRect().left ?? contentLeft };
+    const boxes = [
+      document.querySelector<HTMLElement>(SIDEBAR),
+      element,
+      element?.querySelector<HTMLElement>(TABBAR) ?? null,
+    ];
+    if (boxes.every((box, at) => box === watched.current[at])) return;
+    observer.disconnect();
+    for (const box of boxes) if (box !== null) observer.observe(box);
+    watched.current = boxes;
   });
 }
