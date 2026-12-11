@@ -1,6 +1,7 @@
 // A local terminal's grid follows its box every frame of a move (live resize): a divider drag, a sidebar edge drag and
 // the sidebar's slide reflow it as they go, and its program hears one size once the move settles, none for a drag put
-// back.
+// back. A networked terminal (one on the added machine) keeps its grid until the move settles, under a veil once the hold
+// has lasted 120 ms; a local terminal never shows the veil.
 import type { Locator, Page } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
 import { startShell } from "./agents.ts";
@@ -8,8 +9,9 @@ import { atRest } from "./at-rest.ts";
 import { gridSize, sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
-import { seedLayout } from "./layout-doc.ts";
-import { hcOn } from "./machine-switch.ts";
+import { seedLayout, seedSpaces } from "./layout-doc.ts";
+import { MACHINE_NAME } from "./machine.ts";
+import { hcOn, machineRow } from "./machine-switch.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 
@@ -258,6 +260,7 @@ test("dragging the sidebar edge reflows a local grid every frame, and the host h
   const fits = await fitsOf(terminal);
   expect(lagging(fits)).toEqual([]);
   expect(new Set(fits.map((fit) => fit.cols)).size).toBeGreaterThan(2);
+  await expect(page.locator('[data-slot="terminal-resize-veil"]')).toHaveCount(0);
 });
 
 /** Slides the sidebar with `button`: the grid follows the content's width every frame, the host hears one size at rest. */
@@ -286,4 +289,63 @@ test("the sidebar's slide reflows a local grid with the content's width every fr
   const one = await openOne(page);
   await slideOnce(page, one, "Hide sidebar", true);
   await slideOnce(page, one, "Show sidebar", false);
+});
+
+const SPACE = "live-machine";
+
+test("a networked terminal keeps its grid through a sidebar drag, under the veil from 120 ms on, and sends one size once let go", async ({
+  page,
+}) => {
+  const started: unknown = JSON.parse(
+    hcOn("machine", ["run", "--bg", "--name", "live-veil", "--", "env", "PS1=$ ", "sh"]),
+  );
+  const own = typeof started === "object" && started !== null ? String(Reflect.get(started, "address")) : "";
+  shells.push({ core: "machine", address: own });
+  seedSpaces(
+    [{ id: `spc-${SPACE}`, name: SPACE, folder: "/tmp", tabs: [{ id: `tb-${SPACE}`, name: SPACE, terminal: own }] }],
+    MACHINE_NAME,
+  );
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  await expect(machineRow(page)).toContainText("connected", { timeout: 20_000 });
+  await page
+    .getByRole("region", { name: MACHINE_NAME })
+    .getByRole("button", { name: new RegExp(`^${SPACE}\\b`) })
+    .click({ timeout: 20_000 });
+  const terminal = page.locator(`[data-terminal="${MACHINE_NAME}/${own}"]`);
+  await expect(terminal).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
+  await expect(terminal).toContainText("$", { timeout: 20_000 });
+  await atRest(page);
+  const before = await gridSize(terminal);
+  const sent = resizesIn(link.sentFrames());
+  const separator = page.getByRole("separator", { name: "Resize sidebar" });
+  // When the hold began and when the veil came and went, on the page's clock.
+  await separator.evaluate((element) => {
+    const marks: { kind: string; t: number }[] = [];
+    Reflect.set(window, "__veilMarks", marks);
+    element.addEventListener("pointerdown", () => marks.push({ kind: "down", t: performance.now() }), true);
+    new MutationObserver(() => {
+      const shown = document.querySelector('[data-slot="terminal-resize-veil"]') !== null;
+      const last = marks.findLast((mark) => mark.kind !== "down");
+      if (shown !== (last?.kind === "shown")) marks.push({ kind: shown ? "shown" : "gone", t: performance.now() });
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const edge = await middleOf(separator);
+  await page.mouse.move(edge.x, edge.y);
+  await page.mouse.down();
+  await dragThrough(page, edge, [12, 24, 36, 48]);
+  await expect(page.locator('[data-slot="terminal-resize-veil"]')).toHaveCount(1);
+  await dragThrough(page, edge, [60, 72, 84, 96]);
+  // Held: the grid keeps its size, the host hears nothing.
+  expect(await gridSize(terminal)).toBe(before);
+  expect(resizesIn(link.sentFrames()) - sent).toBe(0);
+  await page.mouse.up();
+  await expect(page.locator('[data-slot="terminal-resize-veil"]')).toHaveCount(0);
+  await expect.poll(() => resizesIn(link.sentFrames()) - sent, { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => gridSize(terminal)).not.toBe(before);
+  const marks = await page.evaluate(() => Reflect.get(window, "__veilMarks") as { kind: string; t: number }[]);
+  const down = marks.find((mark) => mark.kind === "down");
+  const shown = marks.find((mark) => mark.kind === "shown");
+  expect(marks.map((mark) => mark.kind)).toEqual(["down", "shown", "gone"]);
+  expect((shown?.t ?? 0) - (down?.t ?? 0)).toBeGreaterThanOrEqual(120);
 });
