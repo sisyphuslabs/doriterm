@@ -4,6 +4,11 @@
 
 ## v0.1.50 - 2026-12-11
 
+### Terminal
+
+- A pane following output no longer gains blank space below its last painted row when it grows during a redraw.
+  (Fixes #3618) (#3722)
+
 ### Desktop
 
 - When this computer loses its mesh connection, Try again waits for the replacement host to report that it is still
