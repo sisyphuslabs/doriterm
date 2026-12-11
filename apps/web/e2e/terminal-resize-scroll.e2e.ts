@@ -252,7 +252,9 @@ const firstInView = (terminal: Locator): Promise<string> =>
     return (row?.textContent ?? "").trim();
   });
 
-test("a terminal scrolled into its history keeps the same line at the top through a resize", async ({ page }) => {
+test("a terminal scrolled into its history keeps the same line at the top through a resize and a font size", async ({
+  page,
+}) => {
   const shell = startShell("host", "resize-757-history");
   started.push(shell);
   seedLayout([{ id: "tb-757", name: "history", root: [{ pane: "p1", terminal: shell }] }]);
@@ -284,4 +286,23 @@ test("a terminal scrolled into its history keeps the same line at the top throug
   await resize(900, 800);
   await resize(900, 600);
   await resize(1280, 800);
+  // A font size from the page's CSS gives every row a new height, the rows above the reader's line included.
+  const shownRowHeight = (): Promise<number> =>
+    terminal.evaluate(
+      (element) => element.querySelector(".term-row:not(.term-scrollback-row)")?.getBoundingClientRect().height ?? 0,
+    );
+  const fontSize = async (css: string): Promise<void> => {
+    const before = await shownRowHeight();
+    await page.evaluate((text) => {
+      const style =
+        document.getElementById("e2e-757-font") ?? document.head.appendChild(document.createElement("style"));
+      style.id = "e2e-757-font";
+      style.textContent = text;
+    }, css);
+    await expect.poll(shownRowHeight).not.toBe(before);
+    await expect.poll(() => firstInView(terminal)).toBe(anchor);
+    expect(await fromBottom(terminal)).toBeGreaterThan(rowHeight);
+  };
+  await fontSize(".wterm.wterm { --term-font-pixels: 17px !important; }");
+  await fontSize("");
 });

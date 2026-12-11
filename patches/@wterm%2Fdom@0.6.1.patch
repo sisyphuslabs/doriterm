@@ -2707,7 +2707,7 @@ index f4a9d5d..6e79745 100644
      private _keyboardSpacer;
      private _keyboardInset;
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e..01518a6 100644
+index 581372e..4c1255b 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -14,6 +14,8 @@ import { registerWebMCPTerminal, } from "./webmcp.js";
@@ -3294,7 +3294,7 @@ index 581372e..01518a6 100644
          const row = document.createElement("div");
          row.className = "term-row";
          row.style.visibility = "hidden";
-@@ -1500,11 +1720,18 @@ export class WTerm {
+@@ -1500,15 +1720,23 @@ export class WTerm {
          block.style.letterSpacing = "0";
          block.textContent = "\u2580";
          row.appendChild(block);
@@ -3314,7 +3314,12 @@ index 581372e..01518a6 100644
          if (charWidth === 0 || rowHeight === 0)
              return null;
          const changed = this._charWidth > 0 &&
-@@ -1516,7 +1743,20 @@ export class WTerm {
+             (charWidth !== this._charWidth || rowHeight !== this._rowHeight);
++        this._keepReaderLine(rowHeight);
+         this._charWidth = charWidth;
+         this._rowHeight = rowHeight;
+         this.element.style.setProperty("--term-cell-width", `${charWidth}px`);
+@@ -1516,7 +1744,37 @@ export class WTerm {
          this.element.style.setProperty("--term-block-spacing", Math.abs(drift) > 0.01 ? `${drift}px` : "0px");
          if (changed && this.renderer)
              this._scheduleRender();
@@ -3322,6 +3327,23 @@ index 581372e..01518a6 100644
 +        this._cellMetrics = { charWidth, rowHeight };
 +        this._cellMetricsStyle = this._typographyStyle();
 +        return this._cellMetrics;
++    }
++    /**
++     * A reader away from the end keeps the line at the top of their view when the rows take a new height (a font size, a
++     * web font, a zoom): every row above that line takes the new height too, so it now starts as many rows down at the
++     * new height. Left at the old scrollTop, the next frame showed another line, and a refit then kept that one.
++     */
++    _keepReaderLine(rowHeight) {
++        const before = this._rowHeight;
++        if (before <= 0 ||
++            rowHeight === before ||
++            !this._scrolledAway ||
++            !this.renderer ||
++            this.renderer.hasImageFlow)
++            return;
++        const padTop = parseFloat(getComputedStyle(this.element).paddingTop) || 0;
++        const scrollTop = this._pendingResizeScrollTop ?? this.element.scrollTop;
++        this._pendingResizeScrollTop = padTop + ((scrollTop - padTop) * rowHeight) / before;
 +    }
 +    /** The element's own style but its colors and selection band, which never change the cell. */
 +    _typographyStyle() {
@@ -3336,7 +3358,7 @@ index 581372e..01518a6 100644
      }
      _setupResizeObserver() {
          // This probe survives grid rebuilds and changes size when a web font loads
-@@ -1527,14 +1767,24 @@ export class WTerm {
+@@ -1527,14 +1785,24 @@ export class WTerm {
          probe.textContent = "W";
          this.element.appendChild(probe);
          let containerRect;
@@ -3361,7 +3383,7 @@ index 581372e..01518a6 100644
              this._fitAutoResize();
          });
          this.resizeObserver.observe(probe);
-@@ -1595,16 +1845,21 @@ export class WTerm {
+@@ -1595,16 +1863,21 @@ export class WTerm {
          const { charWidth, rowHeight } = measured;
          const contentHeight = containerRect.height;
          const height = this._visibleContentHeight(contentHeight);
@@ -3387,7 +3409,7 @@ index 581372e..01518a6 100644
      }
      destroy() {
          this._destroyed = true;
-@@ -1625,8 +1880,10 @@ export class WTerm {
+@@ -1625,8 +1898,10 @@ export class WTerm {
          if (this._textSyncTimer !== null)
              clearTimeout(this._textSyncTimer);
          this._textSyncTimer = null;
