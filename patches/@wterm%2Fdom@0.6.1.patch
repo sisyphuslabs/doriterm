@@ -77,7 +77,7 @@ index 67c54bf..604c4d7 100644
  //# sourceMappingURL=gpu-renderer.d.ts.map
 \ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..087d6e9 100644
+index b754b37..e22f5a6 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,17 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -843,7 +843,7 @@ index b754b37..087d6e9 100644
 +        }
 +    }
 +    _willDraw() {
-+        return !(this.ctx.contextLost || !this.metrics || !this.atlas || this.drawn);
++        return !this.ctx.contextLost && !!this.metrics && !!this.atlas && !this.drawn;
 +    }
 +    /** The frame's size in device pixels: the tile it takes in the shared target and its canvas's size. */
 +    _tileSize() {
