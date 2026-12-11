@@ -1138,7 +1138,7 @@ index 3bc52a7..b274627 100644
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ff..66497a5 100644
+index 78a86ff..dddcaa8 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,56 @@ const FIXED_KEYS = {
@@ -1198,7 +1198,7 @@ index 78a86ff..66497a5 100644
  function isAltGraphTextInput(event, pressedModifiers) {
      if (event.metaKey ||
          !(event.getModifierState("AltGraph") ||
-@@ -84,8 +131,31 @@ export class InputHandler {
+@@ -84,8 +131,33 @@ export class InputHandler {
      constructor(element, onData, getBridge, getCellSize = () => null, prepareComposition = () => { }, onBinary, selectionActions) {
          this.selectionActions = selectionActions;
          this.composing = false;
@@ -1218,6 +1218,8 @@ index 78a86ff..66497a5 100644
 +        // The buffer row (history included) the field was last placed on: a field left below the buffer's end holds
 +        // the scroll area open past the last row.
 +        this.placedRow = null;
++        // The row height that place was measured at: rows a smaller font gives leave the field below the last row too.
++        this.placedRowHeight = 0;
 +        // Measures the field's text before that syllable, which the field scrolls past (positionTextarea).
 +        this.sentMeasure = null;
 +        // Whether the key being pressed is one whose edits the field makes (a Korean keyboard's jamo, or its Backspace
@@ -1231,7 +1233,7 @@ index 78a86ff..66497a5 100644
          // The first native deletion mirrors the Backspace already sent on keydown.
          this.suppressNextTouchDeleteInput = false;
          this.mouseButtons = 0;
-@@ -104,6 +174,10 @@ export class InputHandler {
+@@ -104,6 +176,10 @@ export class InputHandler {
          this.touchPrimary =
              element.ownerDocument.defaultView?.matchMedia?.("(pointer: coarse)")
                  .matches ?? false;
@@ -1242,7 +1244,7 @@ index 78a86ff..66497a5 100644
          this.textarea = document.createElement("textarea");
          this.textarea.setAttribute("autocapitalize", "off");
          this.textarea.setAttribute("autocomplete", "off");
-@@ -153,10 +227,14 @@ export class InputHandler {
+@@ -153,10 +229,14 @@ export class InputHandler {
              this.positionTextarea();
              this.element.classList.add("focused");
              if (this.getBridge()?.focusEvents?.())
@@ -1258,7 +1260,7 @@ index 78a86ff..66497a5 100644
              this.focused = false;
              this.composing = false;
              this.recentCompositionCommit = null;
-@@ -169,7 +247,7 @@ export class InputHandler {
+@@ -169,7 +249,7 @@ export class InputHandler {
              this.pressedModifiers.clear();
              this.deliveredKeys.clear();
              if (this.getBridge()?.focusEvents?.())
@@ -1267,14 +1269,27 @@ index 78a86ff..66497a5 100644
          };
          this._onMouseDown = (event) => {
              this.tabExitArmed = false;
-@@ -224,11 +302,38 @@ export class InputHandler {
+@@ -224,11 +304,51 @@ export class InputHandler {
          this.textarea.focus({ preventScroll: true });
      }
      syncInputPosition() {
 -        if (this.composing || this.touchPrimary)
-+        if (this.composing || this.touchPrimary || this.localPreedit !== "" || this.placedPastEnd())
++        if (this.composing ||
++            this.touchPrimary ||
++            this.localPreedit !== "" ||
++            this.placedPastEnd() ||
++            this.placedAtOldRowHeight())
              this.positionTextarea();
      }
++    /**
++     * The field's place was measured at a row height the rows no longer have (a font size, a web font): smaller rows
++     * leave it below the last row, holding the scroll area open past it as a shrunk buffer does, and a view that follows
++     * output stops that far above the area's end.
++     */
++    placedAtOldRowHeight() {
++        const rowHeight = this.getCellSize()?.rowHeight;
++        return this.placedRow !== null && rowHeight !== undefined && rowHeight !== this.placedRowHeight;
++    }
 +    /**
 +     * The field stays where it was placed while nothing is typed, but the buffer can shrink under it: a program that
 +     * clears the history and draws its transcript again, shorter (an agent compacting its context), or history trimmed
@@ -1307,7 +1322,7 @@ index 78a86ff..66497a5 100644
          this.textarea.removeEventListener("keydown", this._onKeyDown);
          this.textarea.removeEventListener("keyup", this._onKeyUp);
          this.textarea.removeEventListener("paste", this._onPaste);
-@@ -253,13 +358,46 @@ export class InputHandler {
+@@ -253,13 +373,46 @@ export class InputHandler {
          if (physicalModifier) {
              this.pressedModifiers.add(e.code);
          }
@@ -1356,7 +1371,7 @@ index 78a86ff..66497a5 100644
          const bridge = this.getBridge();
          const kittyFlags = bridge?.kittyKeyboardFlags?.() ?? 0;
          const kittyOwnsModifier = physicalModifier && Boolean(kittyFlags & KITTY_REPORT_ALL);
-@@ -320,8 +458,12 @@ export class InputHandler {
+@@ -320,8 +473,12 @@ export class InputHandler {
              this.selectionActions.clearSelection();
              return;
          }
@@ -1370,7 +1385,7 @@ index 78a86ff..66497a5 100644
              !e.altKey &&
              e.key.toLowerCase() === "c") {
              const sel = window.getSelection();
-@@ -345,6 +487,9 @@ export class InputHandler {
+@@ -345,6 +502,9 @@ export class InputHandler {
              this.suppressedKeyUps.add(keyId);
              if (e.key === "Backspace") {
                  e.preventDefault();
@@ -1380,7 +1395,7 @@ index 78a86ff..66497a5 100644
                  this.selectionActions?.clearSelection();
                  this.onData("\x15");
              }
-@@ -371,6 +516,8 @@ export class InputHandler {
+@@ -371,6 +531,8 @@ export class InputHandler {
          if (kittyFlags !== 0) {
              const seq = encodeKittyKey(e, kittyFlags, e.repeat ? "repeat" : "press", this.pressedModifiers, bridge?.cursorKeysApp?.() ?? false);
              if (seq) {
@@ -1389,7 +1404,7 @@ index 78a86ff..66497a5 100644
                  if (!physicalModifier)
                      this.selectionActions?.clearSelection();
                  if (nativeTouchDelete)
-@@ -385,6 +532,7 @@ export class InputHandler {
+@@ -385,6 +547,7 @@ export class InputHandler {
          }
          const seq = this.keyToSequence(e);
          if (seq) {
@@ -1397,7 +1412,7 @@ index 78a86ff..66497a5 100644
              this.selectionActions?.clearSelection();
              if (nativeTouchDelete)
                  this.suppressNextTouchDeleteInput = true;
-@@ -395,6 +543,9 @@ export class InputHandler {
+@@ -395,6 +558,9 @@ export class InputHandler {
          }
      }
      handleKeyUp(e) {
@@ -1407,7 +1422,7 @@ index 78a86ff..66497a5 100644
          const keyId = e.code || e.key;
          this.pressedModifiers.delete(e.code);
          const delivered = this.deliveredKeys.delete(keyId);
-@@ -421,6 +572,9 @@ export class InputHandler {
+@@ -421,6 +587,9 @@ export class InputHandler {
          this.recentCompositionCommit = null;
          this.suppressNextTouchDeleteInput = false;
          const text = e.clipboardData?.getData("text");
@@ -1417,7 +1432,7 @@ index 78a86ff..66497a5 100644
          // Some mobile browsers leave clipboardData empty but insert the paste
          // into the textarea. Let that input event carry the text instead.
          if (!text)
-@@ -462,6 +616,8 @@ export class InputHandler {
+@@ -462,6 +631,8 @@ export class InputHandler {
      }
      handleCompositionStart() {
          this.tabExitArmed = false;
@@ -1426,7 +1441,7 @@ index 78a86ff..66497a5 100644
          this.prepareComposition();
          this.composing = true;
          this.recentCompositionCommit = null;
-@@ -472,11 +628,22 @@ export class InputHandler {
+@@ -472,11 +643,22 @@ export class InputHandler {
          this.positionTextarea();
          const s = this.textarea.style;
          s.opacity = "1";
@@ -1452,7 +1467,7 @@ index 78a86ff..66497a5 100644
          this.composing = false;
          this.hideComposition();
          this.resetInputValue();
-@@ -485,9 +652,58 @@ export class InputHandler {
+@@ -485,9 +667,58 @@ export class InputHandler {
              this.onData(e.data);
          }
      }
@@ -1512,7 +1527,7 @@ index 78a86ff..66497a5 100644
          s.opacity = this.touchPrimary ? "1" : "0";
          s.width = this.touchPrimary ? "var(--term-cell-width, 1ch)" : "1px";
          s.height = this.touchPrimary ? "var(--term-row-height)" : "1px";
-@@ -502,8 +718,8 @@ export class InputHandler {
+@@ -502,8 +733,8 @@ export class InputHandler {
          if (!bridge || !cellSize || !firstRow || !bridge.getCursor) {
              this.textarea.style.left = "0px";
              this.textarea.style.top = "0px";
@@ -1523,7 +1538,7 @@ index 78a86ff..66497a5 100644
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -514,27 +730,174 @@ export class InputHandler {
+@@ -514,28 +745,176 @@ export class InputHandler {
          const cursor = bridge.getCursor();
          const col = Math.max(0, Math.min(cursor.col, bridge.getCols() - 1));
          const row = Math.max(0, Math.min(cursor.row, bridge.getRows() - 1));
@@ -1556,6 +1571,7 @@ index 78a86ff..66497a5 100644
 -            s.width = `${Math.min((bridge.getCols() - col) * charWidth, Math.max(charWidth, this.compositionWidth))}px`;
 +        s.left = `${base.left + col * charWidth}px`;
 +        s.top = `${base.top + row * rowHeight}px`;
++        this.placedRowHeight = rowHeight;
 +        if (this.composing || this.localPreedit !== "") {
 +            // The syllable being typed is drawn by the host's preedit overlay at the cells' own metrics; the field only
 +            // holds the text for the input method, painting none of it. A touch screen keeps the field's font at iOS's
@@ -1616,8 +1632,8 @@ index 78a86ff..66497a5 100644
 -            ? Math.max(charWidth, this.textarea.scrollWidth + charWidth)
 -            : charWidth;
 +        this.compositionCols = this.compositionCells();
-+        this.positionTextarea();
-+    }
+         this.positionTextarea();
+     }
 +    compositionCells() {
 +        const value = this.textarea.value;
 +        if (!value)
@@ -1704,15 +1720,16 @@ index 78a86ff..66497a5 100644
 +        s.caretColor = "transparent";
 +        // A syllable takes two cells; one more is left for the caret.
 +        this.compositionCols = 3;
-         this.positionTextarea();
++        this.positionTextarea();
 +        this.notifyPreedit();
 +    }
 +    notifyPreedit() {
 +        this.preeditListener?.(this.localPreedit);
-     }
++    }
      resetInputValue() {
          this.textarea.value = this.touchPrimary ? TOUCH_INPUT_PLACEHOLDER : "";
-@@ -556,6 +919,18 @@ export class InputHandler {
+         if (this.touchPrimary)
+@@ -556,6 +935,18 @@ export class InputHandler {
      }
      handleInput(event) {
          this.tabExitArmed = false;
@@ -1731,7 +1748,7 @@ index 78a86ff..66497a5 100644
          if (this.composing) {
              this.sizeComposition();
              return;
-@@ -565,6 +940,36 @@ export class InputHandler {
+@@ -565,6 +956,36 @@ export class InputHandler {
          const value = this.touchPrimary && rawValue.startsWith(TOUCH_INPUT_PLACEHOLDER)
              ? rawValue.slice(TOUCH_INPUT_PLACEHOLDER.length)
              : rawValue;
@@ -1768,7 +1785,7 @@ index 78a86ff..66497a5 100644
          this.resetInputValue();
          const recent = this.recentCompositionCommit;
          this.recentCompositionCommit = null;
-@@ -821,7 +1226,7 @@ export class InputHandler {
+@@ -821,7 +1242,7 @@ export class InputHandler {
                  return other;
          }
          if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -1777,7 +1794,7 @@ index 78a86ff..66497a5 100644
              if (control !== null)
                  return control;
              if (e.key === "Backspace")
-@@ -855,6 +1260,24 @@ export class InputHandler {
+@@ -855,6 +1276,24 @@ export class InputHandler {
          return null;
      }
  }
@@ -1900,7 +1917,7 @@ index dbff026..5062b76 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..3238167 100644
+index 05c9353..77c3246 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -2000,7 +2017,16 @@ index 05c9353..3238167 100644
  function safeLinkHref(uri) {
      if (!uri)
          return undefined;
-@@ -395,7 +470,12 @@ export class Renderer {
+@@ -371,6 +446,8 @@ export class Renderer {
+         this._scrollbackRowEls = [];
+         this._scrollbackKeys = [];
+         this._scrollbackRowHeight = 0;
++        // The row height the history's spacers were last sized at, by a DOM render or a GPU frame (_sizeScrollbackForGpu).
++        this._spacerRowHeight = 0;
+         this._scrollbackGapSpacers = [];
+         this._renderedScrollbackCount = -1;
+         this._renderedDiscardedCount = -1;
+@@ -395,7 +472,12 @@ export class Renderer {
          this.searchActive = false;
          this.gpuPalette = null;
          this.gpuCursor = null;
@@ -2013,7 +2039,7 @@ index 05c9353..3238167 100644
          this.hostObserver = null;
          this.blinkTimer = null;
          this.cellContext = null;
-@@ -409,6 +489,16 @@ export class Renderer {
+@@ -409,6 +491,16 @@ export class Renderer {
          this.cellSuspended = false;
          this.cellRowHeight = 0;
          this.cellCharWidth = 0;
@@ -2030,7 +2056,7 @@ index 05c9353..3238167 100644
          this.container = container;
          this.gpuWanted = options.renderer === "webgl";
          this.colorHost = options.colorHost ?? container;
-@@ -482,6 +572,10 @@ export class Renderer {
+@@ -482,6 +574,10 @@ export class Renderer {
              charWidth > 0 &&
              !this.hasImageFlow &&
              !this.cellSuspended &&
@@ -2041,7 +2067,7 @@ index 05c9353..3238167 100644
              (this.cellContext ?? (this.cellContext = this.cellCanvas.getContext("2d"))) !== null;
          if (!enabled) {
              const changed = this.cellEnabled;
-@@ -515,6 +609,101 @@ export class Renderer {
+@@ -515,6 +611,101 @@ export class Renderer {
          this.cellCanvas.height = 0;
          this.cellCanvas.hidden = true;
      }
@@ -2143,7 +2169,7 @@ index 05c9353..3238167 100644
      /** Allocates the canvas bitmap on the first row that has canvas cells. */
      ensureCellImage() {
          if (this.cellImage)
-@@ -571,6 +760,8 @@ export class Renderer {
+@@ -571,6 +762,8 @@ export class Renderer {
          // Keeping their boundaries lets a redraw preserve unchanged Unicode cells.
          const parts = [];
          let linkHtml = "";
@@ -2152,7 +2178,7 @@ index 05c9353..3238167 100644
          const content = {
              text: "",
              specialCells: [],
-@@ -612,14 +803,18 @@ export class Renderer {
+@@ -612,14 +805,18 @@ export class Renderer {
              const nextLinkKey = href ? linkKey : "";
              if (nextLinkKey !== outputLinkKey) {
                  if (outputLinkKey)
@@ -2173,7 +2199,7 @@ index 05c9353..3238167 100644
              else
                  parts.push(content);
          };
-@@ -768,7 +963,10 @@ export class Renderer {
+@@ -768,7 +965,10 @@ export class Renderer {
                  }
                  const ch = cell.chars ?? (cp >= 32 ? String.fromCodePoint(cp) : " ");
                  recordText(ch, col, 2);
@@ -2185,7 +2211,7 @@ index 05c9353..3238167 100644
                  const cursor = cursorCol >= col && cursorCol < col + 2;
                  const cls = cursor ? "term-wide term-cursor" : "term-wide";
                  appendStyledSpan(cls, cursor ? cursorCellStyle(style) : style, ch, cellLinkKey, cellLinkUri);
-@@ -840,7 +1038,7 @@ export class Renderer {
+@@ -840,7 +1040,7 @@ export class Renderer {
          flushRun(this.cols);
          flushCanvasRun();
          if (outputLinkKey)
@@ -2194,7 +2220,7 @@ index 05c9353..3238167 100644
          this.updateRowParts(rowEl, parts);
          this.rowText.set(rowEl, content);
          if (canvasTop)
-@@ -893,9 +1091,9 @@ export class Renderer {
+@@ -893,9 +1093,9 @@ export class Renderer {
          }
          const retained = start + parts.length - newEnd;
          const replaced = Math.max(oldEnd - start, newEnd - start);
@@ -2206,7 +2232,7 @@ index 05c9353..3238167 100644
          }
          else {
              // Replace only the changed middle, retaining the native text nodes and
-@@ -904,12 +1102,12 @@ export class Renderer {
+@@ -904,12 +1104,12 @@ export class Renderer {
              range.setStart(row, start);
              range.setEnd(row, oldEnd);
              range.deleteContents();
@@ -2225,19 +2251,28 @@ index 05c9353..3238167 100644
          }
          this.rowParts.set(row, parts);
      }
-@@ -1054,6 +1252,33 @@ export class Renderer {
+@@ -1047,6 +1247,7 @@ export class Renderer {
+         this._renderedScrollbackCount = scrollbackCount;
+         this._renderedDiscardedCount = discardedCount;
+         this._scrollbackRowHeight = rowHeight;
++        this._spacerRowHeight = rowHeight;
+         if (this._scrollbackTopSpacer) {
+             this._scrollbackTopSpacer.style.height = `${(ordered[0] ?? scrollbackCount) * rowHeight}px`;
+         }
+@@ -1054,6 +1255,34 @@ export class Renderer {
              this._scrollbackBottomSpacer.style.height = `${ordered.length ? (scrollbackCount - ordered[ordered.length - 1] - 1) * rowHeight : 0}px`;
          }
      }
 +    /**
 +     * A GPU frame leaves the history rows' text for later (staleScrollback), but the view scrolls to the new end in the
-+     * same frame: the spacers take the new row count now, so the scroll height matches the scrollTop the frame sets and
-+     * a view following output stays at the bottom instead of reading as scrolled away until the text catches up.
++     * same frame: the spacers take the new row count now, at the frame's row height, so the scroll height matches the
++     * scrollTop the frame sets and a view following output stays at the bottom instead of reading as scrolled away until
++     * the text catches up.
 +     */
-+    _sizeScrollbackForGpu(count) {
-+        const rowHeight = this._scrollbackRowHeight;
++    _sizeScrollbackForGpu(count, rowHeight) {
 +        if (!rowHeight || !this._scrollbackTopSpacer || !this._scrollbackBottomSpacer)
 +            return;
++        this._spacerRowHeight = rowHeight;
 +        const keys = this._scrollbackKeys;
 +        if (keys.length === 0) {
 +            this._scrollbackTopSpacer.style.height = `${count * rowHeight}px`;
@@ -2259,7 +2294,7 @@ index 05c9353..3238167 100644
      /** Applies application color overrides; true when any changed. */
      syncColorOverrides(colors = {}) {
          let changed = false;
-@@ -1149,15 +1374,22 @@ export class Renderer {
+@@ -1149,15 +1378,22 @@ export class Renderer {
              this.needsSetup = false;
              resized = true;
          }
@@ -2289,7 +2324,7 @@ index 05c9353..3238167 100644
          this.syncScrollback(core, viewport && {
              ...viewport,
              selectedRows: positions
-@@ -1218,7 +1450,9 @@ export class Renderer {
+@@ -1218,7 +1454,9 @@ export class Renderer {
          // Newly mounted history moves the live rows; keep the canvas over them.
          if (this.gpuShown)
              this._placeGpuCanvas();
@@ -2300,7 +2335,7 @@ index 05c9353..3238167 100644
          this.colorsChanged = false;
          this.selection.afterRender(this.selectionRows(), positions);
          this.painted = true;
-@@ -1330,6 +1564,11 @@ export class Renderer {
+@@ -1330,6 +1568,11 @@ export class Renderer {
      requestSetup() {
          this.needsSetup = true;
      }
@@ -2312,7 +2347,7 @@ index 05c9353..3238167 100644
      /** Re-read indexed colors in live and retained rows without rebuilding the grid. */
      invalidateColors() {
          this.colorsChanged = true;
-@@ -1349,15 +1588,34 @@ export class Renderer {
+@@ -1349,15 +1592,34 @@ export class Renderer {
      requestText() {
          this.forceText = true;
      }
@@ -2350,7 +2385,7 @@ index 05c9353..3238167 100644
              !this.searchActive &&
              viewport?.live === true &&
              !!viewport.charWidth &&
-@@ -1372,28 +1630,47 @@ export class Renderer {
+@@ -1372,28 +1634,47 @@ export class Renderer {
          if (!this.gpu) {
              this.gpu = GpuGrid.create();
              if (!this.gpu) {
@@ -2402,23 +2437,27 @@ index 05c9353..3238167 100644
          }, this.gpuPalette);
          const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
          for (let r = 0; r < this.rows; r++) {
-@@ -1417,16 +1694,41 @@ export class Renderer {
+@@ -1417,16 +1698,45 @@ export class Renderer {
                  return false;
              }
          }
 -        if (core.getScrollbackCount() !== this._renderedScrollbackCount)
 +        const scrollbackCount = core.getScrollbackCount();
-+        if (scrollbackCount !== this._renderedScrollbackCount) {
++        // Rows that took a new height (a font size) are sized at once too: spacers left at the old height hold the scroll
++        // area at another height than the end the frame scrolls to, until the text sync lays the history out again.
++        const rowHeightChanged = viewport.rowHeight !== this._spacerRowHeight;
++        if (scrollbackCount !== this._renderedScrollbackCount || rowHeightChanged) {
              this.staleScrollback = true;
 +            // A history that shrank (cleared and written again) is sized at once: its old height is taller than the new
 +            // end the frame scrolls to. A growing one is clamped to the old end, which is still the bottom, so it is sized
 +            // at most every GPU_HISTORY_SIZE_MS: a gesture always starts from the real end, and a wall of busy panes does
 +            // not lay out on every frame. The text sync sizes it exactly once output goes quiet.
 +            const now = performance.now();
-+            if (scrollbackCount < this._renderedScrollbackCount ||
++            if (rowHeightChanged ||
++                scrollbackCount < this._renderedScrollbackCount ||
 +                now - (this._gpuHistorySizedAt ?? 0) >= GPU_HISTORY_SIZE_MS) {
 +                this._gpuHistorySizedAt = now;
-+                this._sizeScrollbackForGpu(scrollbackCount);
++                this._sizeScrollbackForGpu(scrollbackCount, viewport.rowHeight);
 +            }
 +        }
          const cursor = core.getCursor();
@@ -2446,7 +2485,7 @@ index 05c9353..3238167 100644
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1440,6 +1742,9 @@ export class Renderer {
+@@ -1440,6 +1750,9 @@ export class Renderer {
              this.gpu.canvas.hidden = false;
              this.container.classList.add("term-gpu-active");
              this.gpuShown = true;
@@ -2456,7 +2495,7 @@ index 05c9353..3238167 100644
          }
          this.painted = true;
          return true;
-@@ -1460,10 +1765,14 @@ export class Renderer {
+@@ -1460,10 +1773,14 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -2473,7 +2512,7 @@ index 05c9353..3238167 100644
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1475,7 +1784,7 @@ export class Renderer {
+@@ -1475,7 +1792,7 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this._applyGpuCursor();
@@ -2482,7 +2521,7 @@ index 05c9353..3238167 100644
          });
          this.hostObserver.observe(host, {
              attributes: true,
-@@ -1500,23 +1809,110 @@ export class Renderer {
+@@ -1500,23 +1817,110 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -2595,7 +2634,7 @@ index 05c9353..3238167 100644
          this.gpuShown = false;
      }
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
-@@ -1534,6 +1930,9 @@ export class Renderer {
+@@ -1534,6 +1938,9 @@ export class Renderer {
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
@@ -2605,7 +2644,7 @@ index 05c9353..3238167 100644
              ansi: Array.from({ length: 16 }, (_, i) => read(`--term-color-${i}`, "#000")),
          };
          probe.remove();
-@@ -1542,6 +1941,9 @@ export class Renderer {
+@@ -1542,6 +1949,9 @@ export class Renderer {
      destroy() {
          this.hostObserver?.disconnect();
          this.hostObserver = null;
