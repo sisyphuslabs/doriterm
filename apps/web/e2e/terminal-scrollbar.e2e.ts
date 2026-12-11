@@ -4,6 +4,7 @@ import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { hcOn } from "./machine-switch.ts";
 import { key, keysBar, openPhoneTerminal, PHONE, settledGrid } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -126,10 +127,12 @@ async function expectApart(a: Locator, b: Locator): Promise<void> {
   expect(overlaps).toBe(false);
 }
 
-const scrollTo = (terminal: Locator, top: number) =>
-  terminal.evaluate((element, to) => {
+async function scrollTo(terminal: Locator, top: number): Promise<void> {
+  await leaveEndAsReader(terminal);
+  await terminal.evaluate((element, to) => {
     element.scrollTop = to;
   }, top);
+}
 
 /**
  * herdr-app's `scrollbar_lane`: from where the grid's text ends to the pane's right edge, or the last 8 px when the text

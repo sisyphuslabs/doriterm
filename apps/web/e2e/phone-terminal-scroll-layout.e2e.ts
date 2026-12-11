@@ -4,6 +4,7 @@
 // render, where the cursor is; only the measuring of a place that did not move is gone.
 import { expect, test } from "./fixtures.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
@@ -28,6 +29,7 @@ test("scrolling the terminal's history measures nothing to place its input field
   await expect.poll(() => terminal.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(1000);
   // Output has settled: two frames pass before the scroll begins.
   await terminal.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await leaveEndAsReader(terminal);
 
   const measured = await terminal.evaluate(async (el) => {
     const seen = Reflect.get(window, "__terminalMeasures") as { count: number; on: boolean };

@@ -7,6 +7,7 @@ import { expect, test } from "./fixtures.ts";
 import { seedLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { fakeSoftKeyboard, PHONE, showKeyboard } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 import { expectFollowed, sampleWhile } from "./transcript-follow.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -270,6 +271,7 @@ test("a terminal scrolled into its history keeps the same line at the top throug
   const rowHeight = await terminal.evaluate(
     (element) => element.querySelector(".term-row:not(.term-scrollback-row)")?.getBoundingClientRect().height ?? 0,
   );
+  await leaveEndAsReader(terminal);
   await terminal.evaluate((element, top) => {
     element.scrollTop = top;
   }, 1500 * rowHeight);

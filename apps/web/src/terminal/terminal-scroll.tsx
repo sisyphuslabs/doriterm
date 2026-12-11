@@ -140,13 +140,14 @@ function sameView(a: ScrollView | null, b: ScrollView | null): boolean {
 }
 
 /**
- * Puts the view at `top`. Landing on the bottom goes through wterm, as the reader reaching it: output written while the
- * view was up and not yet drawn is then drawn following to the new bottom, where a bare scrollTop left the view its rows
- * short of it (#3579).
+ * Puts the view at `top` for the reader (a scroll key, the scrollbar, a find result), through wterm: a bare scrollTop is
+ * not the reader's own scroll, and wterm puts a view that follows output back on its end (#3618). Landing on the bottom
+ * goes through wterm as the reader reaching it: output written while the view was up and not yet drawn is then drawn
+ * following to the new bottom, where a bare scrollTop left the view its rows short of it (#3579).
  */
-function scrollViewTo(wt: WTerm, box: ScrollBox, top: number): void {
+export function scrollViewTo(wt: WTerm, box: ScrollBox, top: number): void {
   if (top >= maxScrollTop(box)) wt.scrollToBottom();
-  else wt.element.scrollTop = top;
+  else wt.scrollViewTo(top);
 }
 
 /** Moves the view to a scroll target (Lines, Pages, Top, Bottom), in whole rows. */

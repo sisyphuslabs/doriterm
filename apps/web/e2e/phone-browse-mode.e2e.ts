@@ -3,6 +3,7 @@ import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { reportedRows, reportRowOf, startMouseTracking, stopMouseTracking } from "./mouse-tracking.ts";
 import { key, keysBar, openPhoneTerminal, PHONE, readOnlyButton, settledGrid, startBrowsing } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 import { pointOnRowStart, rowEnd, textCaughtUp } from "./terminal-points.ts";
 import { Touch } from "./touch.ts";
 
@@ -184,6 +185,7 @@ test("entering browse mode in history keeps its position and a held touch select
     ]);
     await expect(terminal).toContainText("history-300-copy", { timeout: 15_000 });
     const settled = await scrollEnd(terminal);
+    await leaveEndAsReader(terminal);
     await terminal.evaluate((element) => {
       const row = element.querySelector(".term-row");
       if (row === null) throw new Error("terminal has no rows");

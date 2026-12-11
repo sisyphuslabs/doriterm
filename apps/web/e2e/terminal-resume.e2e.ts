@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { RESUME_ANSWER_LENGTH, RESUME_REQUEST_LENGTH } from "@doriface/crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { leaveEndAsReader, scrolledRowsDrawn } from "./reader-scroll.ts";
 import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./relay-route.ts";
 
 // A relay blip no longer replays the terminal (#1995, contract v1.11 "Session resume"): the session is carried on over a
@@ -135,12 +136,14 @@ test("a relay blip with nothing new is one request and one answer: no attach, th
     // The screen alone, before the reader goes up: the rows a scroll into history then adds are what settles below.
     const screenRows = await renderedRows(terminal);
     // A reader up in history, so a scroll that moved would show.
+    await leaveEndAsReader(terminal);
     await terminal.evaluate((element) => {
       element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) / 2);
     });
     await expect.poll(() => terminal.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     // The scroll renders its window of history a frame later than scrollTop reads back. The snapshot waits for those
     // rows, so the comparison after the blip measures the resume, not whether a frame fell between scroll and snapshot.
+    await scrolledRowsDrawn(terminal);
     await expect.poll(() => renderedRows(terminal)).toBeGreaterThan(screenRows);
     const before = await snapshot(terminal);
     expect(before.attaches).toBeGreaterThanOrEqual(1);
@@ -208,6 +211,7 @@ test("a relay blip with nothing new is one request and one answer: no attach, th
     await page.keyboard.press("Enter");
     await expect(terminal).toContainText("seq -f 'late-%g' 1 20");
     // Typing follows the output to the end; the reader then goes back up, and must be left there by what arrives.
+    await leaveEndAsReader(terminal);
     await terminal.evaluate((element) => {
       element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) / 2);
     });

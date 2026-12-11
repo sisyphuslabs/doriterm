@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -65,6 +66,7 @@ test("output written right before Jump to bottom is pressed, and drawn after, is
   await page.keyboard.type("seq 1 300");
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await viewLines(page, address)).includes("300")).toBe(true);
+  await leaveEndAsReader(terminal);
   await terminal.evaluate((element) => {
     element.scrollTop = 0;
   });

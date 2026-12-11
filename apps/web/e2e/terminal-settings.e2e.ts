@@ -1,5 +1,6 @@
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 import { closeSettings } from "./terminal-settings.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -55,7 +56,7 @@ test("scroll sensitivity changes how far the same wheel input moves an open term
   });
 
   const wheelDistance = async (distance: number): Promise<void> => {
-    await terminal.hover();
+    await leaveEndAsReader(terminal);
     const start = await terminal.evaluate((element) => {
       element.scrollTop = 800;
       return element.scrollTop;
