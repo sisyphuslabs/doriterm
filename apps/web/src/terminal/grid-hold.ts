@@ -3,7 +3,7 @@ import { Renderer } from "@wterm/dom";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { machineOf } from "../workspace/model.ts";
-import type { HostSize } from "./host-size.ts";
+import { fitGrid, type HostSize } from "./host-size.ts";
 import { ResizeVeilState } from "./resize-veil.tsx";
 
 /** What a hold does to one terminal, apart from when it does it. */
@@ -197,6 +197,11 @@ export function useGridHold(wt: WTerm | null, view: GridHoldView): ResizeVeilSta
       if (size !== undefined) seen = { width: size.inlineSize, height: size.blockSize };
     });
     observer.observe(element);
+    /** Whether the observer above has reported the box the element has now: a pixel's difference is a box it has not. */
+    const observed = (): boolean =>
+      seen !== null &&
+      Math.abs(element.offsetWidth - seen.width) < 1 &&
+      Math.abs(element.offsetHeight - seen.height) < 1;
     let restore: (() => void) | null = null;
     /** A pin read in this task, whose write waits for the other terminals' reads; an unpin before it cancels it. */
     let pinning = false;
@@ -246,6 +251,10 @@ export function useGridHold(wt: WTerm | null, view: GridHoldView): ResizeVeilSta
       release: () => {
         releaseTarget?.();
         releaseTarget = null;
+        // The frame that unpinned the grid reported its box, and wterm refitted the grid to it, before this frame. Where
+        // frames run as timers (a test's paused clock), this one can come first: the grid then fits the box it has now,
+        // so the host hears the one size the move settled on, not the one a followed move left before a pin overtook it.
+        if (!observed()) fitGrid(wt);
         host.release(stream.current, "move");
         veil.held(false);
       },
