@@ -1138,7 +1138,7 @@ index 3bc52a7..b274627 100644
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ff..81df0fc 100644
+index 78a86ff..4c1ad5c 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,56 @@ const FIXED_KEYS = {
@@ -1440,7 +1440,7 @@ index 78a86ff..81df0fc 100644
          // Some mobile browsers leave clipboardData empty but insert the paste
          // into the textarea. Let that input event carry the text instead.
          if (!text)
-@@ -462,6 +631,8 @@ export class InputHandler {
+@@ -462,21 +631,31 @@ export class InputHandler {
      }
      handleCompositionStart() {
          this.tabExitArmed = false;
@@ -1449,7 +1449,10 @@ index 78a86ff..81df0fc 100644
          this.prepareComposition();
          this.composing = true;
          this.recentCompositionCommit = null;
-@@ -472,11 +643,22 @@ export class InputHandler {
+         this.suppressNextTouchDeleteInput = false;
+-        if (this.touchPrimary && this.textarea.value === TOUCH_INPUT_PLACEHOLDER) {
+-            this.textarea.value = "";
+-        }
          this.positionTextarea();
          const s = this.textarea.style;
          s.opacity = "1";
@@ -1475,7 +1478,7 @@ index 78a86ff..81df0fc 100644
          this.composing = false;
          this.hideComposition();
          this.resetInputValue();
-@@ -485,9 +667,58 @@ export class InputHandler {
+@@ -485,9 +664,58 @@ export class InputHandler {
              this.onData(e.data);
          }
      }
@@ -1535,7 +1538,7 @@ index 78a86ff..81df0fc 100644
          s.opacity = this.touchPrimary ? "1" : "0";
          s.width = this.touchPrimary ? "var(--term-cell-width, 1ch)" : "1px";
          s.height = this.touchPrimary ? "var(--term-row-height)" : "1px";
-@@ -502,8 +733,8 @@ export class InputHandler {
+@@ -502,8 +730,8 @@ export class InputHandler {
          if (!bridge || !cellSize || !firstRow || !bridge.getCursor) {
              this.textarea.style.left = "0px";
              this.textarea.style.top = "0px";
@@ -1546,7 +1549,7 @@ index 78a86ff..81df0fc 100644
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -514,27 +745,175 @@ export class InputHandler {
+@@ -514,27 +742,175 @@ export class InputHandler {
          const cursor = bridge.getCursor();
          const col = Math.max(0, Math.min(cursor.col, bridge.getCols() - 1));
          const row = Math.max(0, Math.min(cursor.row, bridge.getRows() - 1));
@@ -1736,7 +1739,7 @@ index 78a86ff..81df0fc 100644
      }
      resetInputValue() {
          this.textarea.value = this.touchPrimary ? TOUCH_INPUT_PLACEHOLDER : "";
-@@ -556,6 +935,18 @@ export class InputHandler {
+@@ -556,6 +932,18 @@ export class InputHandler {
      }
      handleInput(event) {
          this.tabExitArmed = false;
@@ -1755,7 +1758,7 @@ index 78a86ff..81df0fc 100644
          if (this.composing) {
              this.sizeComposition();
              return;
-@@ -565,6 +956,36 @@ export class InputHandler {
+@@ -565,6 +953,36 @@ export class InputHandler {
          const value = this.touchPrimary && rawValue.startsWith(TOUCH_INPUT_PLACEHOLDER)
              ? rawValue.slice(TOUCH_INPUT_PLACEHOLDER.length)
              : rawValue;
@@ -1792,7 +1795,7 @@ index 78a86ff..81df0fc 100644
          this.resetInputValue();
          const recent = this.recentCompositionCommit;
          this.recentCompositionCommit = null;
-@@ -821,7 +1242,7 @@ export class InputHandler {
+@@ -821,7 +1239,7 @@ export class InputHandler {
                  return other;
          }
          if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -1801,7 +1804,7 @@ index 78a86ff..81df0fc 100644
              if (control !== null)
                  return control;
              if (e.key === "Backspace")
-@@ -855,6 +1276,24 @@ export class InputHandler {
+@@ -855,6 +1273,24 @@ export class InputHandler {
          return null;
      }
  }
