@@ -1,4 +1,6 @@
+import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
+import type { ConnectionState } from "../connection/store.ts";
 
 /**
  * Where a terminal's prompt card stands: up, its screen still being read for one (#192 reads Claude Code's and Codex's
@@ -14,6 +16,17 @@ export type CardState = "shown" | "reading" | "none";
  */
 export function waitsOnKeys(terminal: Terminal, card: CardState): boolean {
   return terminal.state === "live" && terminal.status?.state === "blocked" && card === "none";
+}
+
+/**
+ * Whether `connection` is one of this app's links and takes a key now: open, and not being carried over a new socket.
+ * A link that is connecting, failed, or resuming after a drop still shows the terminal's last status, which may be
+ * stale, and a key pressed meanwhile reaches nothing.
+ */
+export function linkUp(entries: readonly { readonly state: ConnectionState }[], connection: HcConnection): boolean {
+  return entries.some(
+    ({ state }) => state.phase === "open" && state.connection === connection && state.resuming !== true,
+  );
 }
 
 /** What the pane's polite live region says as the strip appears. */
