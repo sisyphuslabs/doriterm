@@ -34,7 +34,12 @@ async function deployableSite(upstream: string): Promise<{ url: string; deploy()
     deploy: () => {
       deployed = true;
     },
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        // The page is still open in finally. Don't wait for it to release the proxy's HTTP connections.
+        server.closeAllConnections();
+      }),
   };
 }
 
