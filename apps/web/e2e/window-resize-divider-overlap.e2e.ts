@@ -74,6 +74,20 @@ async function openSplit(page: Page) {
   return { at, agree, grids, resizes, lineAt, fitted, before: await grids(), sent: resizes() };
 }
 
+/**
+ * The width of the last `resize` the page has handled. Playwright's `setViewportSize` returns before Chromium dispatches
+ * `resize`, and a settle the page schedules after a `page.clock.runFor` waits on the paused clock. This listener is added
+ * after the app's (width-tier.ts asks for the window at start), so it runs once the app has scheduled its settle.
+ */
+async function watchResizes(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() =>
+    addEventListener("resize", () => {
+      document.documentElement.dataset["resized"] = String(innerWidth);
+    }),
+  );
+  return () => page.evaluate(() => Number(document.documentElement.dataset["resized"] ?? 0));
+}
+
 test("a divider let go while the window is still resizing settles once, when the window stops: one size per terminal", async ({
   page,
 }) => {
@@ -111,15 +125,21 @@ test("a divider let go while the window is still resizing settles once, when the
 test("a window that stops resizing while the divider is still held settles nothing until the divider is let go", async ({
   page,
 }) => {
-  const { at, agree, grids, resizes, fitted, before, sent } = await openSplit(page);
+  const { at, agree, grids, resizes, lineAt, fitted, before, sent } = await openSplit(page);
+  const resized = await watchResizes(page);
+  // Each step is waited for until the page has handled it (Playwright returns before Chromium dispatches `pointermove`
+  // and `resize`), so what it schedules runs in the clock step after it, not once the clock resumes.
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x - 60, at.y);
+  await expect.poll(lineAt).toBeLessThan(at.x - 30);
   await page.setViewportSize({ width: 1400, height: HEIGHT });
   await page.setViewportSize({ width: 1360, height: HEIGHT });
+  await expect.poll(resized).toBe(1360);
   // The window stops: its settle, and the frames after it, run while the divider is still held.
   await page.clock.runFor(1_000);
   await page.mouse.move(at.x - 120, at.y);
+  await expect.poll(lineAt).toBeLessThan(at.x - 90);
   await page.clock.runFor(1_000);
   expect(resizes() - sent).toBe(0);
   // With the window still, the local grids follow the divider again (live resize): held, they would still be `before`.
