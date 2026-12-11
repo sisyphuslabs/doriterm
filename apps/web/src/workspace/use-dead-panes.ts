@@ -1,6 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { HcRpcError, type MachineView, type Terminal } from "@doriface/protocol";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRoster } from "../roster/use-roster.ts";
 import type { LayoutTab } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
 
@@ -131,18 +132,22 @@ export function stepMissing(
  *
  * An added machine's terminals can read as unknown while it reconnects or right after a rename, so its panes are asked
  * about only after `stepMissing`'s wait: absent across two machine.list reads, with the machine connected at both and
- * the feed agreeing with machine.list on its name (`absentRemotePanes`). `reads` counts machine.list answers.
+ * the feed agreeing with machine.list on its name (`absentRemotePanes`). The wait counts machine.list answers from the
+ * roster itself: a read that found the same machines draws nothing (`shownSnapshot`), so this hook follows the count, and
+ * re-renders on it, only while a pane waits.
  */
 export function useDeadPanes(
   connection: HcConnection,
   tabs: readonly LayoutTab[],
   terminals: readonly Terminal[] | null,
   machines: readonly MachineView[],
-  reads: number,
   drop: (address: string) => void,
 ): void {
+  const { roster } = useRoster(connection);
   const asked = useRef(new Set<string>());
   const missing = useRef<ReadonlyMap<string, Missing>>(new Map());
+  const [waiting, setWaiting] = useState(false);
+  const reads = useSyncExternalStore(roster.subscribe, () => (waiting ? roster.snapshot.machines.listed : 0));
   // A look repeated when a young terminal's grace ends, with no feed event to bring one.
   const [looks, lookAgain] = useState(0);
   useEffect(() => {
@@ -154,8 +159,13 @@ export function useDeadPanes(
     const feed = new Set(terminals.map((terminal) => terminal.address));
     const { settled, wake } = settledPanes(terminals, Date.now());
     for (const address of asked.current) if (settled.has(address)) asked.current.delete(address);
-    const step = stepMissing(missing.current, absentRemotePanes(tabs, settled, machines, feed), reads);
+    const step = stepMissing(
+      missing.current,
+      absentRemotePanes(tabs, settled, machines, feed),
+      roster.snapshot.machines.listed,
+    );
     missing.current = step.missing;
+    setWaiting(step.missing.size > 0);
     for (const address of [...absentPanes(tabs, settled), ...step.ask]) {
       if (asked.current.has(address)) continue;
       asked.current.add(address);
@@ -173,5 +183,5 @@ export function useDeadPanes(
     // No feed event may come when a young terminal's grace ends, so the look is repeated then.
     const timer = setTimeout(() => lookAgain((count) => count + 1), Math.max(0, wake - Date.now()));
     return () => clearTimeout(timer);
-  }, [connection, tabs, terminals, machines, reads, drop, looks]);
+  }, [connection, roster, tabs, terminals, machines, reads, drop, looks]);
 }

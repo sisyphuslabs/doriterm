@@ -190,7 +190,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // As a view's end does: an End of the session drops its pane only once it has removed the terminal (see afterEnd).
   const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);
   // A pane is asked about only on what hc said: a machine held connected through a redial may have no terminals listed.
-  useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, machineReads, dropDead);
+  useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, dropDead);
   const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);

@@ -93,7 +93,10 @@ export interface MachineState {
   readonly retry: (machine: string) => Promise<void>;
   /** Removes the machine, then reads machine.list again before it settles, so this page drops it at once; rejects as hc refused. */
   readonly remove: (machine: string) => Promise<void>;
-  /** How many machine.list reads have come back: a tab waits one read before taking a gone terminal as removed. */
+  /**
+   * How many machine.list reads had come back when what they show last changed (`shownSnapshot`): above 0 once one is
+   * in. A wait on every read, as a tab's before it takes a gone terminal as removed, counts them from the roster.
+   */
   readonly listed: number;
 }
 
