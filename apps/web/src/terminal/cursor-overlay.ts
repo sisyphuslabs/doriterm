@@ -24,6 +24,7 @@ export interface CursorSpot {
  */
 interface Origin {
   readonly row: Element;
+  readonly drawnRows: number;
   /** Lines of history above the live screen: output that scrolls pushes the same row element further down. */
   readonly history: number;
   readonly cell: number;
@@ -36,9 +37,11 @@ interface Origin {
 const cellWidth = (element: HTMLElement): number =>
   Number.parseFloat(element.style.getPropertyValue("--term-cell-width"));
 
+const SCREEN_ROW = ".term-row:not(.term-scrollback-row)";
+
 /** The origin for the terminal as it is, reusing `known` when nothing it was measured from changed. */
 function originOf(element: HTMLElement, history: number, known: Origin | null): Origin | null {
-  const row = element.querySelector(".term-row:not(.term-scrollback-row)");
+  const row = element.querySelector(SCREEN_ROW);
   const cell = cellWidth(element);
   if (row === null || !(cell > 0)) return null;
   if (known?.row === row && known.history === history && known.cell === cell) return known;
@@ -47,6 +50,7 @@ function originOf(element: HTMLElement, history: number, known: Origin | null): 
   if (!(first.height > 0)) return null;
   return {
     row,
+    drawnRows: known?.row === row ? known.drawnRows : element.querySelectorAll(SCREEN_ROW).length,
     history,
     cell,
     height: first.height,
@@ -60,7 +64,9 @@ function cursorSpot(view: WTerm, origin: Origin): CursorSpot | null {
   const bridge = view.bridge;
   if (bridge === null) return null;
   const cursor = bridge.getCursor();
-  if (!cursor.visible) return null;
+  // A resize can grow the core before the renderer replaces its rows. A layer on a not-yet-drawn row would
+  // extend the scroll area past the painted grid, pulling a pinned pane off its end until the next draw.
+  if (!cursor.visible || cursor.row >= origin.drawnRows) return null;
   const col = Math.min(cursor.col, bridge.getCols() - 1);
   const under = bridge.getCell(cursor.row, col);
   const wide = under.width === 2;
