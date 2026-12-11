@@ -179,14 +179,17 @@ export class PredictorView implements OverlaySource {
     this.#listeners.clear();
   }
 
-  /** Expiry and the display triggers move with time, so frames tick while a key may still be outstanding. */
+  /**
+   * Expiry and the display triggers move with time, so frames tick while a key may still be outstanding. The tick that
+   * finds none outstanding is the last: it has already handed the gate `active = false`, and the next would change nothing.
+   */
   #schedule(): void {
     if (this.#frame !== 0) return;
     this.#frame = requestAnimationFrame((now) => {
       this.#frame = 0;
       this.#predictor.tick(performance.now());
       this.#changed();
-      if (now < this.#tickUntil) this.#schedule();
+      if (now < this.#tickUntil && this.#predictor.pending) this.#schedule();
     });
   }
 
