@@ -181,12 +181,15 @@ function selectionRules(config: TerminalConfig): string[] {
     }).replace(/\n$/, " }\n"),
     // Inside rows the selected cells are painted whole by use-selection-cells.ts, as Ghostty does; the browser's
     // highlight would follow each glyph's box instead (#410). A cell with a background of its own is drawn over that
-    // layer, so it keeps the browser's highlight. The text takes the selection's foreground, from the document's
-    // selection while a drag makes it and from the held range's highlight once the press has ended.
+    // layer, so it keeps the browser's highlight: wterm marks a cell whose background is --term-cell-bg with the
+    // term-cell-bg class. A selector naming a substring of an ancestor's style attribute instead made Chromium restyle
+    // every terminal's whole subtree on each inline style write above it (a pane, divider or sidebar a drag moves).
+    // The text takes the selection's foreground, from the document's selection while a drag makes it and from the
+    // held range's highlight once the press has ended.
     // One rule per pseudo-element: an engine without ::highlight drops a whole selector list that names it.
     ...["::selection", "::highlight(term-selection)"].flatMap((pseudo) => [
       block(`${T} .term-row ${pseudo}`, { "background-color": "transparent", color: "var(--term-selection-fg)" }),
-      block(`${T} .term-row [style*="--term-cell-bg"]${pseudo}, ${T} .term-row [style*="--term-cell-bg"] ${pseudo}`, {
+      block(`${T} .term-row .term-cell-bg${pseudo}, ${T} .term-row .term-cell-bg ${pseudo}`, {
         "background-color": "var(--term-selection-bg)",
       }),
     ]),
