@@ -53,16 +53,26 @@ async function openSplit(page: Page) {
     const box = await page.locator('[role="separator"][data-container="tb-overlap"]').boundingBox();
     return Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
   };
-  /** Whether every grid is the one its box fits, by wterm's rule: the grids have caught up with where their boxes are. */
+  /**
+   * Whether every grid is the one its box fits, by wterm's rule: the grids have caught up with where their boxes are.
+   * The rule reads the box's fractional width (WTerm._measureGridSize). clientWidth rounds it to a whole pixel, which
+   * can fit one column more: off a Mac the cell is 10 px (fontPixels), and the left box's 509.688 px of content after
+   * the -120 move fits 50 columns, where clientWidth reads 510 and fits 51.
+   */
   const fitted = (): Promise<boolean> =>
     Promise.all(
       terminals.map((terminal) =>
-        terminal.evaluate((element) => {
+        terminal.evaluate((element: HTMLElement) => {
           const style = getComputedStyle(element);
+          const borders =
+            (Number.parseFloat(style.borderLeftWidth) || 0) + (Number.parseFloat(style.borderRightWidth) || 0);
+          const scrollbar = Math.max(0, element.offsetWidth - element.clientWidth - borders);
           const width =
-            element.clientWidth -
+            element.getBoundingClientRect().width -
             (Number.parseFloat(style.paddingLeft) || 0) -
-            (Number.parseFloat(style.paddingRight) || 0);
+            (Number.parseFloat(style.paddingRight) || 0) -
+            borders -
+            scrollbar;
           const cell = Number.parseFloat(element.style.getPropertyValue("--term-cell-width"));
           let fit = Math.max(1, Math.floor(width / cell));
           while (fit > 1 && Math.round(fit * cell * devicePixelRatio) / devicePixelRatio > width) fit -= 1;
