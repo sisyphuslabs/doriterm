@@ -15,7 +15,7 @@ import { HistoryGapStatus, UnsentStatus } from "./history-gap-status.tsx";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { useMachineDownWhy } from "./machine-down.tsx";
 import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
-import { useMeshRecovery } from "./mesh-recovery.ts";
+import { awaitingReplacementStatus, useMeshRecovery } from "./mesh-recovery.ts";
 import { useFocusedPanel } from "./focused-panel.ts";
 import { useMachinesContext } from "./use-machines.ts";
 import { reachableMachines } from "../devices/devices-model.ts";
@@ -83,9 +83,9 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
   const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
   const away = useAwayShown(useMachineLine(connection, watched ?? "", watched !== null));
   const awayWhy = useMachineDownWhy(connection, away ?? "");
-  const uplink = useMeshUplink(connection);
-  const meshOffline = useMeshOffline(uplink);
   const restart = staysOnThisComputer(useConnectionSettings()) ? restartThisHost : undefined;
+  const uplink = useMeshUplink(connection, restart !== undefined && awaitingReplacementStatus(connection));
+  const meshOffline = useMeshOffline(uplink);
   const recovery = useMeshRecovery(connection, uplink, meshOffline !== null && !reconnecting, restart);
   const { entries } = useMachinesContext();
   // With the Devices panel focused the place item says how many machines answer, as mockup 04's bar does (#3195).

@@ -28,6 +28,10 @@ export function recoveryStep({ shown, canRestart, attempted, restarting }: Recov
  */
 let attemptedFrom: WeakRef<HcConnection> | undefined;
 
+/** Only a replacement needs a relay-only read: an uncommitted first join can disappear with its host. */
+export const awaitingReplacementStatus = (connection: HcConnection): boolean =>
+  attemptedFrom !== undefined && attemptedFrom.deref() !== connection;
+
 export interface MeshRecovery {
   readonly step: RecoveryStep;
   readonly failure: string | null;
