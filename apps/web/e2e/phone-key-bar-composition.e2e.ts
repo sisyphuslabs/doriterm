@@ -20,6 +20,8 @@ async function compose(page: Page, text: string): Promise<void> {
 // The shell (dash on Linux) reads one line and prints its bytes in hex, so the order the program read is visible.
 const READ_LINE = "IFS= read -r l; printf '%s' \"$l\" | od -An -tx1\r";
 const HAN = "ed 95 9c";
+// wterm keeps this zero-width placeholder in a touch device's field, also through a composition (#3714).
+const PLACEHOLDER = "\u200b";
 
 async function pressReturn(page: Page): Promise<void> {
   await key(page, "Arrow keys").click();
@@ -36,10 +38,10 @@ test("a key-bar key tapped while a syllable composes sends the syllable first, o
   const terminal = await openReader(page);
   const field = terminal.getByRole("textbox");
   await compose(page, "한");
-  await expect(field).toHaveValue("한");
+  await expect(field).toHaveValue(`${PLACEHOLDER}한`);
 
   await key(page, "Escape").click();
-  await expect(field).not.toHaveValue("한");
+  await expect(field).toHaveValue(PLACEHOLDER);
   // WebKit still reports the end of a composition the page took; it must not send the syllable a second time.
   await field.evaluate((el) => el.dispatchEvent(new CompositionEvent("compositionend", { data: "한", bubbles: true })));
   await pressReturn(page);
@@ -58,7 +60,7 @@ test("a latched ctrl reads a jamo still composing as its key: ctrl then ㅊ inte
   // A Korean keyboard holds ㅊ as a preedit until the next jamo; the latched ctrl must not wait for that.
   await compose(page, "ㅊ");
   await expect(ctrl).toHaveAttribute("aria-pressed", "false");
-  await expect(terminal.getByRole("textbox")).not.toHaveValue("ㅊ");
+  await expect(terminal.getByRole("textbox")).toHaveValue(PLACEHOLDER);
   await page.keyboard.type("echo after-$((40+4))\r");
   await expect(terminal).toContainText("after-44", { timeout: 10_000 });
   await expect(terminal).not.toContainText("slept-2");
