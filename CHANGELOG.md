@@ -8,6 +8,8 @@
 
 - A pane following output no longer gains blank space below its last painted row when it grows during a redraw.
   (Fixes #3618) (#3722)
+- After splitting a terminal whose tab is still being saved, pane shortcuts act on the pane that has the keyboard,
+  without waiting for the save to finish. (Fixes #2743) (#3727)
 
 ### Desktop
 
