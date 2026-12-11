@@ -26,14 +26,15 @@ export function recoveryStep({ shown, canRestart, attempted, restarting }: Recov
  * Whether this outage's automatic restart was made, kept for the page: the bar may mount again while the host restarts,
  * and a remount must not restart it again. An uplink that is up again ends the outage.
  */
-let attemptedFrom: WeakRef<HcConnection> | undefined;
+let attemptedFrom: { from: WeakRef<HcConnection>; outage: MeshUplink } | undefined;
 
 /** Only a replacement needs a relay-only read: an uncommitted first join can disappear with its host. */
 export const awaitingReplacementStatus = (connection: HcConnection): boolean =>
-  attemptedFrom !== undefined && attemptedFrom.deref() !== connection;
+  attemptedFrom !== undefined && attemptedFrom.from.deref() !== connection;
 
 export interface MeshRecovery {
   readonly step: RecoveryStep;
+  readonly outage: MeshUplink | null;
   readonly failure: string | null;
   readonly retry: () => Promise<void>;
 }
@@ -47,7 +48,9 @@ export function useMeshRecovery(
   const [previous, setPrevious] = useState(attemptedFrom);
   const [restarting, setRestarting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const up = restart !== undefined && uplink?.state === "up";
+  const up = restart !== undefined && uplink?.state === "up" && previous?.from.deref() !== connection;
+  const held = restart !== undefined && !up ? previous?.outage : undefined;
+  const outage = shown && uplink !== undefined ? uplink : (held ?? null);
   useEffect(() => {
     if (!up) return;
     attemptedFrom = undefined;
@@ -55,8 +58,8 @@ export function useMeshRecovery(
     setFailure(null);
   }, [up]);
   const retry = useCallback(async (): Promise<void> => {
-    if (restart === undefined) return;
-    attemptedFrom = new WeakRef(connection);
+    if (restart === undefined || outage === null) return;
+    attemptedFrom = { from: new WeakRef(connection), outage };
     setPrevious(attemptedFrom);
     setRestarting(true);
     try {
@@ -67,16 +70,17 @@ export function useMeshRecovery(
     } finally {
       setRestarting(false);
     }
-  }, [connection, restart]);
+  }, [connection, restart, outage]);
   // The IPC promise resolves when the old host exits, not when this page has reached its replacement.
   const step = recoveryStep({
-    shown,
+    shown: outage !== null,
     canRestart: restart !== undefined,
     attempted: previous !== undefined,
-    restarting: restarting || (previous?.deref() === connection && failure === null),
+    restarting:
+      restarting || (previous !== undefined && (previous.from.deref() === connection || !shown) && failure === null),
   });
   useEffect(() => {
     if (step === "restart") void retry();
   }, [step, retry]);
-  return { step, failure, retry };
+  return { step, outage, failure, retry };
 }

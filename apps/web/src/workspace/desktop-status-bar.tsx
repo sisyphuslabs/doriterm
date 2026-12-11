@@ -145,17 +145,17 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
               )}
             </span>
           ) : null}
-          <ReconnectStatus />
+          {recovery.outage === null ? <ReconnectStatus /> : null}
           <HostDownHelp />
           {/* Past its grace the pane says the machine is offline in place, so the bar no longer says it reconnects. */}
           {reconnecting || away === null ? null : <MachineLineStatus machine={away} why={awayWhy} />}
           {offline === undefined ? null : <MachineOfflineStatus machine={offline} />}
           {/* One connection item at a time: the focused terminal's machine, when it is down, takes Connected's place, */}
           {/* and so does this machine's own host while the mesh cannot reach it (#2378). */}
-          {away !== null || offline !== undefined ? null : meshOffline === null || reconnecting ? (
+          {away !== null || offline !== undefined ? null : recovery.outage === null ? (
             <ConnectedStatus />
           ) : (
-            <MeshOfflineStatus uplink={meshOffline} recovery={recovery} />
+            <MeshOfflineStatus uplink={recovery.outage} recovery={recovery} />
           )}
           {reconnecting ? null : <HistoryGapStatus address={focusedAddress} />}
           <UnsentStatus address={focusedAddress} />
