@@ -22,6 +22,8 @@ const READ_LINE = "IFS= read -r l; printf '%s' \"$l\" | od -An -tx1\r";
 const HAN = "ed 95 9c";
 // wterm keeps this zero-width placeholder in a touch device's field, also through a composition (#3714).
 const PLACEHOLDER = "\u200b";
+// The placeholder in UTF-8 as od prints it: the program must never read it before or inside the syllable.
+const PLACEHOLDER_BYTES = "e2 80 8b";
 
 async function pressReturn(page: Page): Promise<void> {
   await key(page, "Arrow keys").click();
@@ -48,6 +50,7 @@ test("a key-bar key tapped while a syllable composes sends the syllable first, o
   await expect(terminal).toContainText(`${HAN} 1b`, { timeout: 10_000 });
   await expect(terminal).not.toContainText(`1b ${HAN}`);
   await expect(terminal).not.toContainText(`${HAN} ${HAN}`);
+  await expect(terminal).not.toContainText(PLACEHOLDER_BYTES);
 });
 
 test("a latched ctrl reads a jamo still composing as its key: ctrl then ㅊ interrupts (#652)", async ({ page }) => {
@@ -77,6 +80,7 @@ test("tapping a modifier while a syllable composes sends the syllable plain, bef
   await key(page, "Return").click();
   // 한, then alt+left as xterm encodes it (ESC [ 1 ; 3 D); an alt that reached the syllable would put ESC before it.
   await expect(terminal).toContainText(`${HAN} 1b 5b 31 3b 33 44`, { timeout: 10_000 });
+  await expect(terminal).not.toContainText(PLACEHOLDER_BYTES);
 });
 
 test("Paste while a syllable composes pastes after the syllable (#652)", async ({ page, context }) => {
@@ -87,6 +91,7 @@ test("Paste while a syllable composes pastes after the syllable (#652)", async (
   await key(page, "Paste").click();
   await pressReturn(page);
   await expect(terminal).toContainText(`${HAN} 7a 7a`, { timeout: 10_000 });
+  await expect(terminal).not.toContainText(PLACEHOLDER_BYTES);
 });
 
 test("text the input method puts back before ending a taken composition is not sent with the next key (#652)", async ({
@@ -109,4 +114,5 @@ test("text the input method puts back before ending a taken composition is not s
   await pressReturn(page);
   await expect(terminal).toContainText(`${HAN} 1b 7a`, { timeout: 10_000 });
   await expect(terminal).not.toContainText(`1b ${HAN}`);
+  await expect(terminal).not.toContainText(PLACEHOLDER_BYTES);
 });
