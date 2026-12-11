@@ -163,7 +163,8 @@ export const localTerminal = (remote: boolean | undefined, address: string): boo
 /**
  * Holds this terminal's host size while any of `signals` moves its box, and its grid too unless the move is `live` and
  * the terminal follows it (a local one that draws at its own box), and settles them once when every move is over: one
- * hold per terminal, however many kinds of move drive it. A `networked` terminal's held grid shows the
+ * hold per terminal, however many kinds of move drive it. Through the hold wterm draws what is in view
+ * (WTerm.liveResize) and the release asks for the rest. A `networked` terminal's held grid shows the
  * veil this returns once the hold has lasted VEIL_TIMING (resize-veil.tsx). The hold also keeps the shared WebGL
  * target's size (Renderer.holdGpuTarget), so the redraw that settles the move does not grow it again from an idle trim.
  * Starting a hold reads the box the element's resize observer last saw (only a terminal that mounts during a move,
@@ -234,10 +235,12 @@ export function useGridHold(
       hold: () => {
         host.hold("move");
         releaseTarget = Renderer.holdGpuTarget();
+        wt.liveResize = true;
       },
       release: () => {
         releaseTarget?.();
         releaseTarget = null;
+        wt.liveResize = false;
         host.release(stream.current, "move");
         veil.held(false);
       },
