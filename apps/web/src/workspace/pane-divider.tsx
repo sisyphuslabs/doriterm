@@ -24,6 +24,13 @@ export interface PaneDividerProps {
 /** Hit area beyond the gap's own width on each side, so the line is easy to catch without covering the panes. */
 const REACH = 4;
 
+/** Where a line is caught in its tab's box: the gap between its two sides, and REACH into each. */
+export function hitArea({ axis, rect }: Divider): Rect {
+  return axis === "row"
+    ? { x: rect.x - REACH, y: rect.y, width: rect.width + 2 * REACH, height: rect.height }
+    : { x: rect.x, y: rect.y - REACH, width: rect.width, height: rect.height + 2 * REACH };
+}
+
 /**
  * The line between two panes, a WAI-ARIA window splitter: drag it, or focus it and press the arrow keys along its
  * axis (one step each, Home and End for the ends), as Ghostty's resize keys move it from inside a pane. A double-click
@@ -84,7 +91,7 @@ export function PaneDivider(props: PaneDividerProps) {
     event.preventDefault();
     onResize(step);
   };
-  const { rect } = divider;
+  const area = hitArea(divider);
   return (
     <div
       role="separator"
@@ -95,6 +102,7 @@ export function PaneDivider(props: PaneDividerProps) {
       aria-valuemax={Math.round(position.max)}
       aria-valuenow={Math.round(position.now)}
       data-container={divider.container}
+      data-index={divider.index}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => finish(event, true)}
@@ -102,11 +110,7 @@ export function PaneDivider(props: PaneDividerProps) {
       onLostPointerCapture={(event) => finish(event, false)}
       onDoubleClick={onEqualize}
       onKeyDown={onKeyDown}
-      style={
-        row
-          ? { left: rect.x - REACH, top: rect.y, width: rect.width + 2 * REACH, height: rect.height }
-          : { left: rect.x, top: rect.y - REACH, width: rect.width, height: rect.height + 2 * REACH }
-      }
+      style={{ left: area.x, top: area.y, width: area.width, height: area.height }}
       className={cn(
         "group absolute z-10 flex touch-none items-center justify-center outline-none",
         row ? "cursor-col-resize" : "cursor-row-resize",
