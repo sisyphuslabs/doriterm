@@ -9,7 +9,7 @@ export const resizesIn = (frames: readonly Buffer[]): number =>
 export interface FrameSample {
   readonly sliding: boolean;
   readonly vert: readonly [number | null, number | null, number | null, number | null];
-  readonly width: number | null;
+  readonly held: readonly [number | null, number | null];
   readonly toggleZ: number;
   readonly ghostZ: number | null;
   readonly tabBarLeft: number | null;
@@ -52,7 +52,7 @@ export const startFrameSampler = (page: Page): Promise<void> =>
           mb === null ? null : Math.round(mb.y * 10) / 10,
           mb === null ? null : Math.round(mb.height * 10) / 10,
         ],
-        width: tb === null ? null : Math.round(tb.width * 10) / 10,
+        held: [tb === null ? null : Math.round(tb.width * 10) / 10, term?.scrollHeight ?? null],
         toggleZ: Number.isFinite(rawToggleZ) ? rawToggleZ : 0,
         ghostZ: rawGhostZ === null ? null : Number.isFinite(rawGhostZ) ? rawGhostZ : 0,
         tabBarLeft: tabb === null ? null : Math.round(tabb.left * 10) / 10,
@@ -106,20 +106,13 @@ export function expectSteadySlide(
   frames: readonly FrameSample[],
   phase: "hide" | "show",
   vert: readonly [number, number, number, number],
-  startWidth: number,
+  held: readonly [number, number],
 ): void {
   expect(frames.length).toBeGreaterThan(0);
-  let last = startWidth;
-  const slidingWidths = new Set<number>();
   for (const frame of frames) {
     expect(frame.vert, `0 px vertical delta during ${phase}`).toEqual(vert);
     if (frame.sliding) {
-      // A local terminal follows the content's width every frame (live resize): it only ever moves toward the slide's end.
-      const width = frame.width ?? last;
-      if (phase === "hide") expect(width, `terminal widens with the hide`).toBeGreaterThanOrEqual(last);
-      else expect(width, `terminal narrows with the show`).toBeLessThanOrEqual(last);
-      last = width;
-      slidingWidths.add(width);
+      expect(frame.held, `grid and scrollback held mid-${phase}`).toEqual(held);
       if (phase === "show" && frame.visibleBrandLeft !== null) {
         expect(frame.visibleBrandLeft, "visible Doriterm clears traffic lights and toggle").toBeGreaterThanOrEqual(104);
       }
@@ -132,5 +125,4 @@ export function expectSteadySlide(
       expect(frame.tabBarLeft).toBeLessThanOrEqual(269);
     }
   }
-  expect(slidingWidths.size, `terminal width moves mid-${phase}`).toBeGreaterThan(1);
 }

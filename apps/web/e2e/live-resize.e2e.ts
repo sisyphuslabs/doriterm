@@ -1,6 +1,6 @@
-// A local terminal's grid follows its box every frame of a move (live resize): a divider drag, a sidebar edge drag and
-// the sidebar's slide reflow it as they go, and its program hears one size once the move settles, none for a drag put
-// back. A networked terminal (one on the added machine) keeps its grid until the move settles, under a veil once the hold
+// A local terminal's grid follows its box every frame of a drag (live resize): a divider drag and a sidebar edge drag
+// reflow it as they go, and its program hears one size once the move settles, none for a drag put back. The sidebar's
+// slide keeps every grid until it settles, then refits it once. A networked terminal (one on the added machine) keeps its grid until the move settles, under a veil once the hold
 // has lasted 120 ms; a local terminal never shows the veil.
 import type { Locator, Page } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
@@ -263,8 +263,8 @@ test("dragging the sidebar edge reflows a local grid every frame, and the host h
   await expect(page.locator('[data-slot="terminal-resize-veil"]')).toHaveCount(0);
 });
 
-/** Slides the sidebar with `button`: the grid follows the content's width every frame, the host hears one size at rest. */
-async function slideOnce(page: Page, one: Awaited<ReturnType<typeof openOne>>, button: string, grows: boolean) {
+/** Slides the sidebar with `button`: the grid keeps its size until the slide settles, then the box and the host change once. */
+async function slideOnce(page: Page, one: Awaited<ReturnType<typeof openOne>>, button: string) {
   const { link, address, terminal } = one;
   const sent = resizesIn(link.sentFrames());
   await recordFits(terminal);
@@ -277,18 +277,16 @@ async function slideOnce(page: Page, one: Awaited<ReturnType<typeof openOne>>, b
   expect(resizesIn(link.sentFrames()) - sent).toBe(1);
   const fits = await fitsOf(terminal);
   expect(lagging(fits)).toEqual([]);
-  // The width went one way only, through several sizes: the slide, not one step at its start or end.
-  const widths = fits.map((fit) => fit.width);
-  expect(widths).toEqual(widths.toSorted((a, b) => (grows ? a - b : b - a)));
-  expect(new Set(fits.map((fit) => fit.cols)).size).toBeGreaterThan(2);
+  // The observer's first report is the box before the slide; the box changes once after it, as the slide settles.
+  expect(fits.slice(1)).toHaveLength(1);
 }
 
-test("the sidebar's slide reflows a local grid with the content's width every frame, one host size each way", async ({
+test("the sidebar's slide keeps a local grid until it settles, then refits it once, one host size each way", async ({
   page,
 }) => {
   const one = await openOne(page);
-  await slideOnce(page, one, "Hide sidebar", true);
-  await slideOnce(page, one, "Show sidebar", false);
+  await slideOnce(page, one, "Hide sidebar");
+  await slideOnce(page, one, "Show sidebar");
 });
 
 const SPACE = "live-machine";

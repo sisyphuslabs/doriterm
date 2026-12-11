@@ -2,12 +2,11 @@ import { MOTION, reducedMotion } from "@doriface/ui";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { cancelLeave } from "./leave-motion.ts";
 import { motionsOf } from "./motion-target.ts";
-import { setSidebarMoving } from "./sidebar-moving.ts";
+import { setSidebarSliding } from "./sidebar-moving.ts";
 
 const SIDEBAR = 'aside[aria-label="Workspace"]';
 const TABBAR = ":scope > [data-titlebar]";
 const BRAND = "[data-sidebar-brand]";
-const SLIDE_SOURCE = {};
 
 /** Brand chrome fades out early over wall time before crossing the stationary toggle (#3586). */
 export const SIDEBAR_BRAND_HIDE_KEYFRAMES: Keyframe[] = [
@@ -54,11 +53,9 @@ const translateXOf = (element: HTMLElement | null): number => {
 
 /**
  * Showing or hiding the sidebar on a wide screen slides it and the content beside it on desktop layout timing
- * (`MOTION.layout`). The content's left edge travels with the sidebar while its right edge stays at the window's (its
- * right margin moves with its translate), so its width follows the slide every frame: a local terminal in it reflows
- * as it goes, a networked one keeps its grid, and each sends its host one size once settled (`SIDEBAR_MOVE` ->
- * `GridHold`, #3586). Uses `motionsOf` (`motion-target.ts`) for generation-guarded retargeting on rapid toggle /
- * mid-reverse with zero orphan inline style or leaving ghosts.
+ * (`MOTION.layout`), holding every terminal grid via `SIDEBAR_SLIDE` -> `GridHold` so there is zero mid-slide vertical
+ * reflow or scrollback thrash and each terminal refits once when settled (#3586). Uses `motionsOf` (`motion-target.ts`)
+ * for generation-guarded retargeting on rapid toggle / mid-reverse with zero orphan `marginRight` or leaving ghosts.
  */
 export function useSidebarSlide(
   shown: boolean,
@@ -75,12 +72,15 @@ export function useSidebarSlide(
   const watched = useRef<readonly (HTMLElement | null)[]>([]);
 
   const stopAll = (element: HTMLElement | null, shellEl: HTMLElement | null): void => {
-    if (element !== null) motionsOf(element).stop();
+    if (element !== null) {
+      motionsOf(element).stop();
+      element.style.marginRight = "";
+    }
     if (trackedBar.current !== null) motionsOf(trackedBar.current).stop();
     cancelLeave("sidebar");
     sliding.current = false;
     if (shellEl !== null) delete shellEl.dataset["sidebarSliding"];
-    setSidebarMoving(SLIDE_SOURCE, false);
+    setSidebarSliding(false);
   };
 
   useEffect(() => () => stopAll(content.current, shell.current), [content, shell]);
@@ -120,6 +120,7 @@ export function useSidebarSlide(
     barMoves?.retarget();
     contentMoves.rest();
     barMoves?.rest();
+    element.style.marginRight = "";
     if (shown) cancelLeave("sidebar");
 
     const nextContentLeft = element.getBoundingClientRect().left;
@@ -137,12 +138,13 @@ export function useSidebarSlide(
     }
 
     sliding.current = true;
-    setSidebarMoving(SLIDE_SOURCE, true);
+    setSidebarSliding(true);
     if (shellEl !== null) shellEl.dataset["sidebarSliding"] = "true";
 
     const timing = MOTION.layout;
     const anims: Animation[] = [];
     if (shown) {
+      element.style.marginRight = `-${travel}px`;
       if (aside !== null) {
         for (const fade of aside.getAnimations()) if (fade instanceof CSSTransition) fade.finish();
         const asideMoves = motionsOf(aside);
@@ -165,16 +167,9 @@ export function useSidebarSlide(
       }
     }
 
-    // The margin equals the translate at every frame, which keeps the content's right edge on the window's.
     anims.push(
       contentMoves.play(
-        element.animate(
-          [
-            { transform: `translateX(${contentStartX}px)`, marginRight: `${contentStartX}px` },
-            { transform: "none", marginRight: "0px" },
-          ],
-          timing,
-        ),
+        element.animate([{ transform: `translateX(${contentStartX}px)` }, { transform: "none" }], timing),
       ),
     );
     if (bar !== null && barMoves !== null && Math.abs(tabStartX) >= 0.5) {
@@ -185,8 +180,9 @@ export function useSidebarSlide(
 
     contentMoves.whenDone(generation, anims, () => {
       sliding.current = false;
+      element.style.marginRight = "";
       if (shellEl !== null) delete shellEl.dataset["sidebarSliding"];
-      setSidebarMoving(SLIDE_SOURCE, false);
+      setSidebarSliding(false);
     });
   }, [shown, wide, content, shell]);
 
