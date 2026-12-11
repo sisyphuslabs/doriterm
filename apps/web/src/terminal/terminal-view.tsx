@@ -4,7 +4,8 @@ import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHeldGrid } from "./use-held-grid.ts";
-import { useGridHold } from "./grid-hold.ts";
+import { localTerminal, useGridHold } from "./grid-hold.ts";
+import { answersFromAnotherMachine } from "../approval/answerer.ts";
 import { DIVIDER_DRAG } from "../layout/pane-resizing.ts";
 import { WINDOW_RESIZE } from "../layout/window-resize.ts";
 import { LAYOUT_MOVE } from "../workspace/layout-motion.ts";
@@ -61,7 +62,7 @@ import { usePtyFitScale } from "./pty-fit-scale.ts";
 import { useCursor } from "./use-cursor.ts";
 import { useTerminalSizing } from "./use-terminal-sizing.ts";
 
-/** What moves a terminal's box while its grid and host size wait (grid-hold.ts). */
+/** What moves a terminal's box while its host size, and unless it follows the move its grid, wait (grid-hold.ts). */
 const MOVES = [DIVIDER_DRAG, WINDOW_RESIZE, LAYOUT_MOVE] as const;
 
 /** One libghostty terminal attached to one hc channel; output credit returns once it is written. */
@@ -81,7 +82,13 @@ export function TerminalView(props: TerminalViewProps) {
   const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
   const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
-  useGridHold(wt, pane, hostSize, stream, MOVES);
+  useGridHold(wt, {
+    pane,
+    host: hostSize,
+    stream,
+    signals: MOVES,
+    local: localTerminal(answersFromAnotherMachine(connection), address),
+  });
   const options = useMemo(() => rendererOptions(config), [config]);
   const dark = useDarkScheme();
   useScreenAwake();

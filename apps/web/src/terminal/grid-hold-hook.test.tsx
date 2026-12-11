@@ -60,6 +60,7 @@ test("a move reads the box and background of every terminal it holds before it p
   const signals: readonly HoldSignal[] = [
     {
       kind: "span",
+      live: true,
       active: () => moving,
       subscribe: (listener) => {
         listeners.add(listener);
@@ -72,7 +73,14 @@ test("a move reads the box and background of every terminal it holds before it p
   const terminals = elements.map((element) => ({ element }) as unknown as WTerm);
   const panes = elements.map(() => ({ current: { style: {} } }) as unknown as RefObject<HTMLDivElement | null>);
   function Terminal({ index }: { readonly index: number }): null {
-    useGridHold(terminals[index] ?? null, panes[index] ?? { current: null }, host, stream, signals);
+    // Networked terminals: a live move pins their grids, as every move pins one that does not follow it.
+    useGridHold(terminals[index] ?? null, {
+      pane: panes[index] ?? { current: null },
+      host,
+      stream,
+      signals,
+      local: false,
+    });
     return null;
   }
   root = createRoot(container);

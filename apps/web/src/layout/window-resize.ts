@@ -137,9 +137,13 @@ export function windowResize(): WindowResize {
   return made;
 }
 
-/** A window width change as a terminal's grid hold (grid-hold.ts): the grid and the host size wait for its settle. */
+/**
+ * A window width change as a terminal's grid hold (grid-hold.ts): the grid and the host size wait for its settle, a
+ * local terminal's grid too, since the shell the new width tier brings is laid out only once the window stops.
+ */
 export const WINDOW_RESIZE: HoldSignal = {
   kind: "span",
+  live: false,
   active: () => windowResize().moving,
   subscribe: (listener) => windowResize().subscribe(listener),
 };

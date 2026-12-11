@@ -183,11 +183,14 @@ describe("useSidebarSlide closed-at-boot first Show regression (#3586)", () => {
       expect(isSidebarMoving()).toBe(true);
       expect(holdTransitions).toEqual([true]);
       expect(shell.dataset["sidebarSliding"]).toBe("true");
-      expect(content.style.marginRight).toBe("-268px");
       expect(anims.map((entry) => entry.label)).toEqual(["aside", "brand", "content", "bar"]);
       expect(anims[0]?.keyframes).toEqual([{ transform: "translateX(-268px)" }, { transform: "none" }]);
       expect(anims[1]?.keyframes).toEqual(SIDEBAR_BRAND_SHOW_KEYFRAMES);
-      expect(anims[2]?.keyframes).toEqual([{ transform: "translateX(-268px)" }, { transform: "none" }]);
+      // The content's right margin moves with its translate: its right edge stays on the window's, its width follows.
+      expect(anims[2]?.keyframes).toEqual([
+        { transform: "translateX(-268px)", marginRight: "-268px" },
+        { transform: "none", marginRight: "0px" },
+      ]);
       expect(anims[3]?.keyframes).toEqual([{ transform: "translateX(106px)" }, { transform: "none" }]);
 
       // 3. Settling all animations releases GridHold and cleans inline state.
@@ -252,7 +255,7 @@ describe("useSidebarSlide resting geometry (R3 C2)", () => {
     bar.left = 106;
     await act(async () => root.render(<Probe shown={false} wide content={contentRef} shell={shellRef} />));
     expect(anims.map((entry) => [entry.label, entry.keyframes[0]])).toEqual([
-      ["content", { transform: "translateX(320px)" }],
+      ["content", { transform: "translateX(320px)", marginRight: "320px" }],
       ["bar", { transform: "translateX(-106px)" }],
     ]);
   });

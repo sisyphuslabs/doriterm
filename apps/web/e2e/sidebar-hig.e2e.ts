@@ -14,7 +14,7 @@ import {
 
 test.use({ serviceWorkers: "block", viewport: { width: 1280, height: 820 }, deviceScaleFactor: 1 });
 
-test("toggling the sidebar keeps 0 px vertical delta and 0 mid-slide cols/host resizes (1 on settle) (#3586)", async ({
+test("toggling the sidebar keeps 0 px vertical delta, reflows the local grid with the slide and sends 0 mid-slide host resizes (1 on settle) (#3586)", async ({
   page,
 }) => {
   const link = await routeHcSocket(page);
@@ -43,7 +43,7 @@ test("toggling the sidebar keeps 0 px vertical delta and 0 mid-slide cols/host r
         Math.round(mb.y * 10) / 10,
         Math.round(mb.height * 10) / 10,
       ] as const,
-      held: [Math.round(tb.width * 10) / 10, el.scrollHeight] as const,
+      width: Math.round(tb.width * 10) / 10,
       heights: [
         Math.round(tabBar.getBoundingClientRect().height),
         Math.round(asideHeader.getBoundingClientRect().height),
@@ -57,27 +57,24 @@ test("toggling the sidebar keeps 0 px vertical delta and 0 mid-slide cols/host r
   await startFrameSampler(page);
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await page.locator("[data-sidebar-sliding]").waitFor();
-  expect(await gridSize(term), "0 cols/rows change mid-hide").toBe(openGrid);
   expect(resizesIn(link.sentFrames()) - sentBeforeHide, "0 host RESIZE frames mid-hide").toBe(0);
   await atRest(page);
-  expectSteadySlide(await stopFrameSampler(page), "hide", baseline.vert, baseline.held);
+  expectSteadySlide(await stopFrameSampler(page), "hide", baseline.vert, baseline.width);
   await expect.poll(() => resizesIn(link.sentFrames()) - sentBeforeHide).toBe(1);
   await expect.poll(() => gridSize(term), { message: "cols refits wider once hide settles" }).not.toBe(openGrid);
-  const closedGrid = await gridSize(term);
   expect((await termRect(page)).atBottom, "prompt stays anchored at bottom after hide settle").toBe(true);
 
-  const closedHeld = await page.evaluate(() => {
+  const closedWidth = await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>('[data-focused="true"] [data-terminal]');
-    return [Math.round((el?.getBoundingClientRect().width ?? 0) * 10) / 10, el?.scrollHeight ?? 0] as const;
+    return Math.round((el?.getBoundingClientRect().width ?? 0) * 10) / 10;
   });
   const sentBeforeShow = resizesIn(link.sentFrames());
   await startFrameSampler(page);
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await page.locator("[data-sidebar-sliding]").waitFor();
-  expect(await gridSize(term), "0 cols/rows change mid-show").toBe(closedGrid);
   expect(resizesIn(link.sentFrames()) - sentBeforeShow, "0 host RESIZE frames mid-show").toBe(0);
   await atRest(page);
-  expectSteadySlide(await stopFrameSampler(page), "show", baseline.vert, closedHeld);
+  expectSteadySlide(await stopFrameSampler(page), "show", baseline.vert, closedWidth);
   await expect.poll(() => resizesIn(link.sentFrames()) - sentBeforeShow).toBe(1);
   await expect.poll(() => gridSize(term), { message: "cols restores to open width once show settles" }).toBe(openGrid);
   expect((await termRect(page)).atBottom, "prompt stays anchored at bottom after show settle").toBe(true);
@@ -164,7 +161,6 @@ test("booting with sidebar closed slides cleanly with GridHold on first Show (#3
   const sentBefore = resizesIn(link.sentFrames());
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await page.locator("[data-sidebar-sliding]").waitFor();
-  expect(await gridSize(term), "0 cols/rows change mid-first-show").toBe(closedGrid);
   expect(resizesIn(link.sentFrames()) - sentBefore, "0 host RESIZE frames mid-first-show").toBe(0);
   await atRest(page);
   await expect.poll(() => resizesIn(link.sentFrames()) - sentBefore).toBe(1);

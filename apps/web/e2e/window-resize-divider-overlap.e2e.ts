@@ -1,7 +1,8 @@
 // Two moves of a terminal's box at once (#3459 P1 with U5's grid hold): a window resized by its edge (Stage Manager, a
 // desktop window) while a divider is dragged. The grid hold settles only once both have ended: letting go of the divider
-// mid-resize sends nothing, and each terminal sends the host one size when the window stops. The page's clock is held
-// through the moves, so "the window stopped" is a step of the test, not a pause on a loaded runner.
+// mid-resize sends nothing, and each terminal sends the host one size when the window stops. A local grid follows the
+// divider as it moves (live resize) and holds while the window does. The page's clock is held through the moves, so "the
+// window stopped" is a step of the test, not a pause on a loaded runner.
 import type { Page } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
 import { startShell } from "./agents.ts";
@@ -48,18 +49,46 @@ async function openSplit(page: Page) {
   await page.clock.pauseAt(Date.now() + 1_000);
   const grids = (): Promise<string[]> => Promise.all(terminals.map((terminal) => gridSize(terminal)));
   const resizes = (): number => link.sentFrames().filter((frame) => frame[4] === FrameKind.Resize).length;
-  return { at, agree, grids, resizes, before: await grids(), sent: resizes() };
+  const lineAt = async (): Promise<number> => {
+    const box = await page.locator('[role="separator"][data-container="tb-overlap"]').boundingBox();
+    return Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
+  };
+  /** Whether every grid is the one its box fits, by wterm's rule: the grids have caught up with where their boxes are. */
+  const fitted = (): Promise<boolean> =>
+    Promise.all(
+      terminals.map((terminal) =>
+        terminal.evaluate((element) => {
+          const style = getComputedStyle(element);
+          const width =
+            element.clientWidth -
+            (Number.parseFloat(style.paddingLeft) || 0) -
+            (Number.parseFloat(style.paddingRight) || 0);
+          const cell = Number.parseFloat(element.style.getPropertyValue("--term-cell-width"));
+          let fit = Math.max(1, Math.floor(width / cell));
+          while (fit > 1 && Math.round(fit * cell * devicePixelRatio) / devicePixelRatio > width) fit -= 1;
+          const rows = element.querySelectorAll(".term-row:not(.term-scrollback-row)");
+          return (rows[rows.length - 1]?.textContent?.length ?? 0) === fit;
+        }),
+      ),
+    ).then((each) => each.every(Boolean));
+  return { at, agree, grids, resizes, lineAt, fitted, before: await grids(), sent: resizes() };
 }
 
 test("a divider let go while the window is still resizing settles once, when the window stops: one size per terminal", async ({
   page,
 }) => {
-  const { at, agree, grids, resizes, before, sent } = await openSplit(page);
+  const { at, agree, grids, resizes, lineAt, fitted, before, sent } = await openSplit(page);
 
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x - 60, at.y);
   await page.mouse.move(at.x - 120, at.y);
+  // The local grids follow the divider (live resize) before the window starts to move: the line is past where the first
+  // move put it, and each grid fits the box the second one gave it.
+  await expect.poll(lineAt).toBeLessThan(at.x - 90);
+  await expect.poll(fitted).toBe(true);
+  const dragged = await grids();
+  expect(dragged).not.toEqual(before);
   await page.setViewportSize({ width: 1400, height: HEIGHT });
   await page.setViewportSize({ width: 1360, height: HEIGHT });
   // The divider is let go; the window is still moving, so the hold stays on and the host hears nothing.
@@ -67,7 +96,8 @@ test("a divider let go while the window is still resizing settles once, when the
   await page.setViewportSize({ width: 1320, height: HEIGHT });
   await page.setViewportSize({ width: 1280, height: HEIGHT });
   expect(resizes() - sent).toBe(0);
-  expect(await grids()).toEqual(before);
+  // The window's move holds the grids where the divider left them.
+  expect(await grids()).toEqual(dragged);
 
   await page.clock.resume();
   await agree();
@@ -81,7 +111,7 @@ test("a divider let go while the window is still resizing settles once, when the
 test("a window that stops resizing while the divider is still held settles nothing until the divider is let go", async ({
   page,
 }) => {
-  const { at, agree, grids, resizes, before, sent } = await openSplit(page);
+  const { at, agree, grids, resizes, fitted, before, sent } = await openSplit(page);
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x - 60, at.y);
@@ -92,7 +122,9 @@ test("a window that stops resizing while the divider is still held settles nothi
   await page.mouse.move(at.x - 120, at.y);
   await page.clock.runFor(1_000);
   expect(resizes() - sent).toBe(0);
-  expect(await grids()).toEqual(before);
+  // With the window still, the local grids follow the divider again (live resize): held, they would still be `before`.
+  await expect.poll(fitted).toBe(true);
+  expect(await grids()).not.toEqual(before);
 
   await page.mouse.up();
   await page.clock.resume();
