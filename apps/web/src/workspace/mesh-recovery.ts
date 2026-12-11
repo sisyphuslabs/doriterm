@@ -1,4 +1,5 @@
 import type { MeshUplink } from "@doriface/protocol";
+import type { HcConnection } from "@doriface/client";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -25,7 +26,7 @@ export function recoveryStep({ shown, canRestart, attempted, restarting }: Recov
  * Whether this outage's automatic restart was made, kept for the page: the bar may mount again while the host restarts,
  * and a remount must not restart it again. An uplink that is up again ends the outage.
  */
-let attemptedThisOutage = false;
+let attemptedFrom: WeakRef<HcConnection> | undefined;
 
 export interface MeshRecovery {
   readonly step: RecoveryStep;
@@ -34,24 +35,25 @@ export interface MeshRecovery {
 }
 
 export function useMeshRecovery(
+  connection: HcConnection,
   uplink: MeshUplink | undefined,
   shown: boolean,
   restart: (() => Promise<void>) | undefined,
 ): MeshRecovery {
-  const [attempted, setAttempted] = useState(attemptedThisOutage);
+  const [previous, setPrevious] = useState(attemptedFrom);
   const [restarting, setRestarting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const up = uplink?.state === "up";
+  const up = restart !== undefined && uplink?.state === "up";
   useEffect(() => {
     if (!up) return;
-    attemptedThisOutage = false;
-    setAttempted(false);
+    attemptedFrom = undefined;
+    setPrevious(undefined);
     setFailure(null);
   }, [up]);
   const retry = useCallback(async (): Promise<void> => {
     if (restart === undefined) return;
-    attemptedThisOutage = true;
-    setAttempted(true);
+    attemptedFrom = new WeakRef(connection);
+    setPrevious(attemptedFrom);
     setRestarting(true);
     try {
       await restart();
@@ -61,8 +63,14 @@ export function useMeshRecovery(
     } finally {
       setRestarting(false);
     }
-  }, [restart]);
-  const step = recoveryStep({ shown, canRestart: restart !== undefined, attempted, restarting });
+  }, [connection, restart]);
+  // The IPC promise resolves when the old host exits, not when this page has reached its replacement.
+  const step = recoveryStep({
+    shown,
+    canRestart: restart !== undefined,
+    attempted: previous !== undefined,
+    restarting: restarting || (previous?.deref() === connection && failure === null),
+  });
   useEffect(() => {
     if (step === "restart") void retry();
   }, [step, retry]);

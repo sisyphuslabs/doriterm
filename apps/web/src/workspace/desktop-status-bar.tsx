@@ -3,6 +3,8 @@ import { DEVICES_MOD } from "@doriface/protocol/layout";
 import type { HcConnection } from "@doriface/client";
 import { Button, Kbd, StatusBar, StatusBarItem } from "@doriface/ui";
 import { Keyboard, KeyboardOff, Monitor } from "lucide-react";
+import { staysOnThisComputer } from "../connection/settings.ts";
+import { useConnectionSettings } from "../connection/store.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
 import { useMeshUplink } from "../mesh/use-mesh-uplink.ts";
@@ -83,7 +85,8 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
   const awayWhy = useMachineDownWhy(connection, away ?? "");
   const uplink = useMeshUplink(connection);
   const meshOffline = useMeshOffline(uplink);
-  const recovery = useMeshRecovery(uplink, meshOffline !== null && !reconnecting, restartThisHost);
+  const restart = staysOnThisComputer(useConnectionSettings()) ? restartThisHost : undefined;
+  const recovery = useMeshRecovery(connection, uplink, meshOffline !== null && !reconnecting, restart);
   const { entries } = useMachinesContext();
   // With the Devices panel focused the place item says how many machines answer, as mockup 04's bar does (#3195).
   const reachable = useFocusedPanel() === DEVICES_MOD ? reachableMachines(entries).spoken : null;

@@ -10,7 +10,7 @@ import { useRoster } from "../roster/use-roster.ts";
  */
 export function useMeshUplink(connection: HcConnection): MeshUplink | undefined {
   const { roster } = useRoster(connection);
-  const [uplink, setUplink] = useState<MeshUplink | undefined>(undefined);
+  const [readFrom, setReadFrom] = useState<{ connection: HcConnection; uplink: MeshUplink | undefined }>();
   useEffect(() => {
     let live = true;
     let asked = 0;
@@ -19,7 +19,8 @@ export function useMeshUplink(connection: HcConnection): MeshUplink | undefined 
       const mine = asked;
       // A read that fails keeps what the last one said; the next doc event or gap reads it again.
       void connection.call("doc.get", { name: MESH_STATUS_DOC }).then(
-        (doc) => (live && mine === asked ? setUplink(parseMeshStatus(doc.value)?.uplink) : undefined),
+        (doc) =>
+          live && mine === asked ? setReadFrom({ connection, uplink: parseMeshStatus(doc.value)?.uplink }) : undefined,
         () => undefined,
       );
     };
@@ -33,5 +34,5 @@ export function useMeshUplink(connection: HcConnection): MeshUplink | undefined 
       for (const stop of stops) stop();
     };
   }, [connection, roster]);
-  return uplink;
+  return readFrom?.connection === connection ? readFrom.uplink : undefined;
 }
