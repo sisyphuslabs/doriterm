@@ -338,6 +338,11 @@ export class ConnectionStore {
       this.#resume = null;
       if (opened.path === "direct") this.#relayFirst = true;
       this.#stale = connection;
+      if (opened.path === "loopback" && this.#localHost !== null) {
+        // A desktop child owns this endpoint for just one launch. Keep the workspace, not a dial to its dead host.
+        this.#settings = { ...this.#settings, loopbackUrl: "", token: "" };
+        this.#save(this.#settings);
+      }
       const closedFor = this.#closedFor;
       this.#closedFor = null;
       const reason = error ?? closedFor ?? new Error("the host closed the connection");
@@ -560,7 +565,6 @@ export class ConnectionStore {
   async #again(attempt: number): Promise<void> {
     const starter = this.#localHost;
     if (starter === null || this.#settings.mode !== "loopback") return this.#attempt(attempt);
-    const asked = this.#settings;
     const abort = new AbortController();
     this.#abort = abort;
     this.#redialing(attempt);
@@ -568,13 +572,14 @@ export class ConnectionStore {
     try {
       where = await starter.start();
     } catch (cause) {
-      if (abort.signal.aborted || this.#settings !== asked) return undefined;
+      if (abort.signal.aborted) return undefined;
       this.#stale = null;
       return this.#set({ phase: "host-failed", failure: starter.failure(cause) });
     }
-    if (abort.signal.aborted || this.#settings !== asked) return undefined;
-    if (where.url !== asked.loopbackUrl || where.token !== asked.token) {
-      this.#settings = { ...asked, loopbackUrl: where.url, token: where.token };
+    // A target change aborts this attempt. A relabel of this very host does not: keep the id it learned mid-start.
+    if (abort.signal.aborted) return undefined;
+    if (where.url !== this.#settings.loopbackUrl || where.token !== this.#settings.token) {
+      this.#settings = { ...this.#settings, loopbackUrl: where.url, token: where.token };
       this.#save(this.#settings);
     }
     return this.#attempt(attempt);
