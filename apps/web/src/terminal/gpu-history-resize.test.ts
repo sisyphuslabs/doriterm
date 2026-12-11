@@ -4,7 +4,8 @@ import { makeEl, swapGlobals, wtermDist as dist } from "./wterm-gpu-fakes.ts";
 
 /**
  * The installed (patched) @wterm/dom Renderer: a resize makes the history's spacers anew (setup()), so the GPU frame
- * that follows sizes them at once, at the grid's row height, however recently a frame sized the history. Left to the
+ * that follows builds the history rows in view at the end and sizes the spacers around them at once, at the grid's row
+ * height, however recently a frame sized the history. Left to the
  * GPU_HISTORY_SIZE_MS gate, they held no height for up to a second, and the live rows and the canvas over them sat at
  * the top of the history while the view stayed at its end: a terminal printing output went blank after each resize.
  * A history that drops its oldest lines is sized at once too, though the text has not synced since: the view follows
@@ -16,7 +17,14 @@ const { Renderer } = (await import(join(dist, "renderer.js"))) as {
 
 const HISTORY = 500;
 
-const element = () => ({ ...makeEl(), replaceChildren() {} });
+const page = { getSelection: () => null, addEventListener() {}, createElement: (): object => element() };
+const element = (): object => ({
+  ...makeEl(),
+  replaceChildren() {},
+  insertBefore() {},
+  nextSibling: null,
+  ownerDocument: page,
+});
 const noop = (): void => {};
 
 let restore = (): void => {};
@@ -59,6 +67,8 @@ function resized(): {
   let history = HISTORY;
   const core = {
     getScrollbackCount: () => history,
+    getScrollbackLineLen: () => 0,
+    getScrollbackCell: () => ({ char: 32, fg: 0, bg: 0, flags: 0 }),
     isDirtyRow: () => false,
     getCursor: () => ({ row: 0, col: 0, visible: true, shape: "block", blinking: false }),
     clearDirty: noop,
@@ -81,28 +91,37 @@ const spacers = (renderer: Record<string, unknown>): readonly (string | undefine
     (name) => (renderer[name] as { style: Record<string, string | undefined> }).style["height"],
   );
 
+/** The history rows the resized frame built: the newest ones, at the view's end. */
+const mounted = (renderer: Record<string, unknown>): number => {
+  const keys = renderer["_scrollbackKeys"] as number[];
+  expect(keys.at(-1)).toBe(HISTORY - 1);
+  return keys.length;
+};
+
 test("the GPU frame after a resize sizes the history at once, though a frame sized it under a second ago", () => {
   const { renderer, frame } = resized();
   frame(16);
-  expect(spacers(renderer)).toEqual([`${HISTORY * 16}px`, "0px"]);
+  expect(spacers(renderer)).toEqual([`${(HISTORY - mounted(renderer)) * 16}px`, "0px"]);
 });
 
 test("the GPU frame after a resize that changed the row height sizes the history at the new height", () => {
   const { renderer, frame } = resized();
   frame(18);
-  expect(spacers(renderer)).toEqual([`${HISTORY * 18}px`, "0px"]);
+  expect(spacers(renderer)).toEqual([`${(HISTORY - mounted(renderer)) * 18}px`, "0px"]);
 });
 
 test("a history that drops its oldest lines is sized at once, though its text has not synced since the resize", () => {
   const { renderer, frame } = resized();
   frame(16);
+  const rows = mounted(renderer);
   frame(16, { history: HISTORY - 328, resized: false });
-  expect(spacers(renderer)).toEqual([`${(HISTORY - 328) * 16}px`, "0px"]);
+  expect(spacers(renderer)).toEqual([`${(HISTORY - 328 - rows) * 16}px`, "0px"]);
 });
 
 test("a history that grows is still sized at most once a second", () => {
   const { renderer, frame } = resized();
   frame(16);
+  const rows = mounted(renderer);
   frame(16, { history: HISTORY + 40, resized: false });
-  expect(spacers(renderer)).toEqual([`${HISTORY * 16}px`, "0px"]);
+  expect(spacers(renderer)).toEqual([`${(HISTORY - rows) * 16}px`, "0px"]);
 });
