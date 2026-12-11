@@ -152,7 +152,14 @@ test("a settle whose frame comes before its box is reported fits the grid to tha
     requestAnimationFrame: (run: FrameRequestCallback) => frames.push(run),
   });
   const calls: string[] = [];
-  const wt = { element, autoResize: true, fit: () => void calls.push(`fit ${box.width}`) } as unknown as WTerm;
+  const wt = {
+    element,
+    autoResize: true,
+    fit: () => void calls.push(`fit ${box.width}`),
+    set liveResize(on: boolean) {
+      calls.push(on ? "live on" : "live off");
+    },
+  } as unknown as WTerm;
   const host = {
     hold: () => void calls.push("hold"),
     release: () => void calls.push("release"),
@@ -197,9 +204,9 @@ test("a settle whose frame comes before its box is reported fits the grid to tha
   report();
 
   await move(360, false);
-  expect(calls).toEqual(["hold", "fit 360", "release"]);
+  expect(calls).toEqual(["hold", "live on", "live off", "fit 360", "release"]);
 
   calls.length = 0;
   await move(320, true);
-  expect(calls).toEqual(["hold", "release"]);
+  expect(calls).toEqual(["hold", "live on", "live off", "release"]);
 });

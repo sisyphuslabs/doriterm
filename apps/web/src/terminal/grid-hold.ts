@@ -175,8 +175,9 @@ export interface GridHoldView {
 /**
  * Holds this terminal's host size while any of its moves goes on, and its grid too unless the terminal follows the move
  * (`live` on a local terminal that draws at its own box), and settles them once when every move is over: one hold per
- * terminal, however many kinds of move drive it. A networked terminal's held grid shows the veil this returns. The hold
- * also keeps the shared WebGL target's size (Renderer.holdGpuTarget), so neither a grid that follows the move nor the
+ * terminal, however many kinds of move drive it. A networked terminal's held grid shows the veil this returns. Through
+ * the hold wterm draws what is in view (WTerm.liveResize) and the release asks for the rest. The hold also keeps the
+ * shared WebGL target's size (Renderer.holdGpuTarget), so neither a grid that follows the move nor the
  * redraw that settles it grows the target again from an idle trim. Starting a hold reads the box the element's resize
  * observer last saw (only a terminal that mounts during a move, before its first observation, measures itself), and
  * every terminal's pin makes its reads before any pin is written (afterPinReads), so a move styles and lays out the page
@@ -247,10 +248,12 @@ export function useGridHold(wt: WTerm | null, view: GridHoldView): ResizeVeilSta
       hold: () => {
         host.hold("move");
         releaseTarget = Renderer.holdGpuTarget();
+        wt.liveResize = true;
       },
       release: () => {
         releaseTarget?.();
         releaseTarget = null;
+        wt.liveResize = false;
         // The frame that unpinned the grid reported its box, and wterm refitted the grid to it, before this frame. Where
         // frames run as timers (a test's paused clock), this one can come first: the grid then fits the box it has now,
         // so the host hears the one size the move settled on, not the one a followed move left before a pin overtook it.
