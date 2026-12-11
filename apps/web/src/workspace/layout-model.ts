@@ -238,11 +238,17 @@ export interface Picked {
  * the first. Without the take-over a loose tab adopted into its machine's layout would lose the selection to the first
  * tab while its terminal's view lived on, hidden (#495).
  */
-export function pick(tabs: readonly LayoutTab[], view: View): Picked {
-  const active =
-    tabs.find((tab) => tab.key === view.active) ?? tabs.find((tab) => tab.mount === view.active) ?? tabs[0] ?? null;
+export function pick(tabs: readonly LayoutTab[], view: View, fresh: string | null = null): Picked {
+  const selected = tabs.find((tab) => tab.key === view.active);
+  // A transient split may land in the tab that adopted its source. Its fresh pane is already on screen while the
+  // write is pending; viewInstead records the saved tab key on acknowledgement. Pane keys must work in between.
+  const split =
+    selected === undefined && fresh !== null && view.active !== null && view.focused[view.active] === fresh
+      ? tabs.find((tab) => tab.panes.some((pane) => pane.id === fresh))
+      : undefined;
+  const active = selected ?? split ?? tabs.find((tab) => tab.mount === view.active) ?? tabs[0] ?? null;
   if (active === null) return { active, focused: null, zoomed: null };
-  const remembered = view.focused[active.key];
+  const remembered = split === undefined ? view.focused[active.key] : fresh;
   const focused = active.panes.find((pane) => pane.id === remembered) ?? active.panes[0] ?? null;
   const zoomed = view.zoomed[active.key];
   return { active, focused, zoomed: active.panes.some((pane) => pane.id === zoomed) ? (zoomed ?? null) : null };
