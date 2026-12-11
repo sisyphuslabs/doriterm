@@ -11,13 +11,23 @@ export interface SidebarFooterItemProps {
   /** A count after the label, read as `spoken` ("3 of 4 machines reachable"); the rail leaves it out. */
   readonly count?: { readonly value: number; readonly spoken: string };
   readonly rail?: boolean;
+  readonly disabled?: boolean;
   readonly onClick?: () => void;
   /** Renders as another element, e.g. a router link. */
   readonly render?: ReactElement;
 }
 
 /** One entry in the sidebar's footer: icon and label, the icon alone with a tooltip on the rail. */
-export function SidebarFooterItem({ icon, label, dot, count, rail = false, onClick, render }: SidebarFooterItemProps) {
+export function SidebarFooterItem({
+  icon,
+  label,
+  dot,
+  count,
+  rail = false,
+  disabled = false,
+  onClick,
+  render,
+}: SidebarFooterItemProps) {
   const counted = count === undefined ? label : `${label}, ${count.spoken}`;
   const name = dot === undefined ? counted : `${counted}, ${dot}`;
   const mark =
@@ -31,6 +41,7 @@ export function SidebarFooterItem({ icon, label, dot, count, rail = false, onCli
   const button = (
     <Button
       variant="ghost"
+      disabled={disabled}
       aria-label={name}
       {...(onClick === undefined ? {} : { onClick })}
       {...(render === undefined ? {} : { render })}
