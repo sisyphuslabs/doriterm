@@ -5,6 +5,8 @@ import {
   equalizeAt,
   movePane,
   panesOf,
+  remoteTerminalBlock,
+  remoteTerminalOf,
   removePane,
   resizeAt,
   splitEvenly,
@@ -247,5 +249,26 @@ describe("opening a panel beside a pane (#3195)", () => {
     const next = splitEvenly(shares, "b", "column", block("c"), "s");
     expect(weights(next)).toEqual([3, 1]);
     expect(weights(((next?.["children"] ?? []) as Node[])[1] ?? null)).toEqual([1, 1]);
+  });
+});
+
+describe("a terminal another machine runs, shown as a pane", () => {
+  test("its block is a panel naming the machine and the terminal there, read back as written", () => {
+    const [pane] = panesOf(box("row", "r", [remoteTerminalBlock("p1", { on: "build-box", terminal: "t3" })]));
+    expect(pane?.terminal).toBeNull();
+    expect(pane === undefined ? null : remoteTerminalOf(pane)).toEqual({ on: "build-box", terminal: "t3" });
+  });
+
+  test("an empty machine names the reading core itself; another panel, or one naming no terminal, is not one", () => {
+    const [own, files, broken] = panesOf(
+      box("row", "r", [
+        remoteTerminalBlock("p1", { on: "", terminal: "t1" }),
+        { content: { mod: "files", props: { on: "build-box", terminal: "t3" } }, id: "p2", type: "block" },
+        { content: { mod: "doriterm.terminal", props: { on: "build-box" } }, id: "p3", type: "block" },
+      ]),
+    );
+    expect(own === undefined ? null : remoteTerminalOf(own)).toEqual({ on: "", terminal: "t1" });
+    expect(files === undefined ? null : remoteTerminalOf(files)).toBeNull();
+    expect(broken === undefined ? null : remoteTerminalOf(broken)).toBeNull();
   });
 });

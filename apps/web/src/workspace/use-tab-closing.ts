@@ -1,6 +1,6 @@
 import type { Terminal } from "@doriface/protocol";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from "react";
-import { findTerminal, type LayoutTab, TRANSIENT } from "./layout-model.ts";
+import { borrowed, endedWith, findTerminal, type LayoutTab, TRANSIENT } from "./layout-model.ts";
 import type { SessionAsk } from "./session-context.ts";
 import type { Layout } from "./use-layout.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
@@ -49,11 +49,13 @@ export interface TabClosing {
 
 /** Closing panes and tabs as herdr-app does: what asks first, what goes at once, and what waits for its tab. */
 export function useTabClosing(
-  layout: Pick<Layout, "tabs" | "closeTab">,
+  layout: Pick<Layout, "tabs" | "closeTab" | "dropPane">,
   terminals: readonly Pick<Terminal, "address" | "state">[],
   setAsk: Dispatch<SetStateAction<SessionAsk | null>>,
   /** Whether this page's start of the terminal has not settled yet (useMachineRuns). */
   opening: (address: string) => boolean,
+  /** Says an outcome the person would otherwise have to look for. */
+  told: (message: string) => void = () => undefined,
 ): TabClosing {
   const [closingTab, setClosingTab] = useState<string | null>(null);
   const [closingSet, setClosingSet] = useState<readonly string[]>([]);
@@ -73,7 +75,7 @@ export function useTabClosing(
     const alone = tab?.key === TRANSIENT ? tab.panes[0]?.address : undefined;
     if (alone != null && opening(alone)) return setHeld(alone);
     if (lastOfSpace(tab)) return setClosingTab(key);
-    const shown = tab?.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])) ?? [];
+    const shown = tab === undefined ? [] : endedWith(tab);
     const [only] = shown;
     if (shown.length === 1 && only !== undefined) setAsk({ kind: "close", address: only });
     else if (shown.length > 1) setClosingTab(key);
@@ -86,15 +88,19 @@ export function useTabClosing(
   // all of them, as closing one tab of several panes asks once.
   const closeTabs = (keys: readonly string[]): void => {
     const closing = layout.tabs.filter((tab) => keys.includes(tab.key));
-    const running = closing.some((tab) => tab.panes.some((pane) => pane.address !== null));
+    const running = closing.some((tab) => endedWith(tab).length > 0);
     if (running) setClosingSet(closing.map((tab) => tab.key));
     else for (const tab of closing) layout.closeTab(tab.key);
   };
-  // A tab's only pane closes as its tab, as herdr-app's pane.close does.
+  // A tab's only pane closes as its tab, as herdr-app's pane.close does. A pane borrowed from another machine only
+  // leaves the tab: its terminal keeps running and its own machine's layout shows it again (endedWith).
   const closePane = (address: string): void => {
     const found = findTerminal(layout.tabs, address);
     if (found !== null && found.tab.panes.length === 1) closeTab(found.tab.key);
-    else setAsk({ kind: "close", address });
+    else if (found !== null && borrowed(found.tab, found.pane)) {
+      layout.dropPane(address);
+      told("Closed the pane. Its terminal keeps running on its own machine.");
+    } else setAsk({ kind: "close", address });
   };
   const step = held === null ? null : heldClose(layout.tabs, terminals, held, opening(held));
   const placed = useStableCallback((address: string): void => {

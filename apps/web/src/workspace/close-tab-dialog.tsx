@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { single } from "../ghostty/config.ts";
 import { terminalInput } from "./focus-targets.ts";
-import type { LayoutTab } from "./layout-model.ts";
+import { endedWith, type LayoutTab } from "./layout-model.ts";
 import { asksBeforeClosing } from "./model.ts";
 import { titleAndProgram, useShown } from "./use-shown.ts";
 import { routedPendingEnds } from "./pending-ends.ts";
@@ -73,7 +73,7 @@ export function CloseTabDialog({
   const [opener] = useState(() => document.activeElement);
   const backTo = (): HTMLElement | true =>
     opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? true : (terminalInput() ?? true);
-  const shown = new Set(tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])));
+  const shown = new Set(endedWith(tab));
   const live = useShown(
     terminals.filter((terminal) => shown.has(terminal.address) && terminal.state === "live"),
     titleAndProgram,

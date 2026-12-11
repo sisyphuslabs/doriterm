@@ -4,6 +4,9 @@ import { describe, expect, test } from "bun:test";
 import {
   adoptLoose,
   afterClosing,
+  blockFor,
+  borrowed,
+  borrowedAddresses,
   buildTabs,
   keepMounts,
   keepTransient,
@@ -50,6 +53,50 @@ test("the first live terminal shown alone is kept when a new tab opens, on this 
   expect(keepTransient(tab, "t1", true)).toBeNull();
   const loose: LayoutTab | null = tab === null ? null : { ...tab, key: looseKey("t1", layoutIds([here])) };
   expect(keepTransient(loose, "build-box/t1", true)).toBeNull();
+});
+
+const rowOf = (...children: JsonObject[]): JsonObject => ({
+  spaces: [
+    { id: "spc", name: "", folder: "/w", tabs: [{ id: "tb", name: "", root: { id: "tb", type: "row", children } }] },
+  ],
+});
+
+describe("a pane that shows another machine's terminal", () => {
+  const box: MachineLayout = { ...here, machine: "build-box", machineId: "id-box" };
+
+  test("its block names the machine in this core's document, and this core in the machine's; a terminal at home is plain", () => {
+    expect(blockFor("p", "build-box/t3", null)["content"]).toEqual({
+      mod: "doriterm.terminal",
+      props: { on: "build-box", terminal: "t3" },
+    });
+    expect(blockFor("p", "t1", "build-box")["content"]).toEqual({
+      mod: "doriterm.terminal",
+      props: { on: "", terminal: "t1" },
+    });
+    expect(blockFor("p", "t1", null)["content"]).toEqual({ terminal: "t1" });
+    expect(blockFor("p", "build-box/t3", "build-box")["content"]).toEqual({ terminal: "t3" });
+  });
+
+  test("the tab shows it as a terminal by its own address, beside the tab's own, and only it reads as borrowed", () => {
+    const doc = rowOf(blockFor("p1", "t1", null), blockFor("p2", "build-box/t3", null));
+    const [tab] = buildTabs([{ ...here, doc }], []);
+    expect(tab?.panes).toEqual([
+      { id: "p1", address: "t1", mod: null, props: null },
+      { id: "p2", address: "build-box/t3", mod: null, props: null },
+    ]);
+    expect(tab?.panes.map((pane) => tab !== undefined && borrowed(tab, pane))).toEqual([false, true]);
+    const [away] = buildTabs([here, { ...box, doc: rowOf(blockFor("p1", "t1", "build-box")) }], []);
+    expect(away?.panes.map((pane) => [pane.address, borrowed(away, pane)])).toEqual([["t1", true]]);
+  });
+
+  test("every document's borrowed terminals are listed by address, and none of a machine's own", () => {
+    const local = { ...here, doc: rowOf(blockFor("p1", "t1", null), blockFor("p2", "build-box/t3", null)) };
+    const remote = {
+      ...box,
+      doc: rowOf(blockFor("p3", "build-box/t4", "build-box"), blockFor("p4", "t9", "build-box")),
+    };
+    expect([...borrowedAddresses([local, remote])].toSorted()).toEqual(["build-box/t3", "t9"]);
+  });
 });
 
 test("an added machine's loose tab keeps its key when the machine is renamed, so it stays the tab in view (#459)", () => {

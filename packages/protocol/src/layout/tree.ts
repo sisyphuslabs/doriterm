@@ -32,6 +32,32 @@ export function modBlock(id: string, mod: string, props?: JsonObject): Node {
   return { content: props === undefined ? { mod } : { mod, props }, id, type: "block" };
 }
 
+/**
+ * The panel kind of a terminal another machine runs, shown as a pane of this document (dragged into a split here). A
+ * machine's document names only its own terminals as `content.terminal`, so one from elsewhere is a panel that says
+ * where it runs. herdr-app and a build that does not know the kind keep the block as any panel they cannot draw.
+ */
+export const REMOTE_TERMINAL_MOD = "doriterm.terminal";
+
+/** A terminal shown outside its own machine's document: its local address there, and the machine it runs on. */
+export interface RemoteTerminal {
+  /** The machine as the core that reads the document names it; empty for that core itself (as a panel's `on`). */
+  readonly on: string;
+  readonly terminal: string;
+}
+
+export function remoteTerminalBlock(id: string, remote: RemoteTerminal): Node {
+  return modBlock(id, REMOTE_TERMINAL_MOD, { on: remote.on, terminal: remote.terminal });
+}
+
+/** The terminal a pane borrows from another machine, or null for any other pane (also a block that names none). */
+export function remoteTerminalOf(pane: Pick<PaneRef, "mod" | "props">): RemoteTerminal | null {
+  if (pane.mod !== REMOTE_TERMINAL_MOD) return null;
+  const on = pane.props?.["on"];
+  const terminal = pane.props?.["terminal"];
+  return typeof on === "string" && typeof terminal === "string" && terminal !== "" ? { on, terminal } : null;
+}
+
 function paneOf(node: Node): PaneRef | null {
   const content = node["content"];
   if (typeOf(node) !== "block" || !isJsonObject(content)) return null;

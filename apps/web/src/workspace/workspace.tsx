@@ -38,7 +38,7 @@ import { MachinesContext, useMachines } from "./use-machines.ts";
 import { runParamsFor, type StartSpace } from "./new-terminal.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
 import { machineIds } from "./tab-keys.ts";
-import { findTerminal } from "./layout-model.ts";
+import { endedWith, findTerminal } from "./layout-model.ts";
 import { useLayout, withoutClaim, type PaneTarget } from "./use-layout.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
 import { afterEnd, renameTerminalAndTab, sessionCalls } from "./session-actions.ts";
@@ -317,7 +317,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     closeTabs,
     closePane,
     holding,
-  } = useTabClosing(layout, terminals, setAsk, runs.opening);
+  } = useTabClosing(layout, terminals, setAsk, runs.opening, told);
   const onEnd = (address: string, end: TerminalEnd): void => {
     // An End of this session drops its pane only once it has removed the terminal (see afterEnd), and a program that
     // ended in its first seconds keeps its pane for the just-born grace, so its failure shows (afterGrace).
@@ -679,7 +679,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                       : {})}
                     onClosed={() => {
                       closed(closing.key);
-                      closingSessions(closing.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])));
+                      closingSessions(endedWith(closing));
                       layout.closeTab(closing.key);
                     }}
                     onDone={() => {
@@ -698,9 +698,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                     tab={closingSetTab}
                     tabs={closingTabs.length}
                     onClosed={() => {
-                      closingSessions(
-                        closingSetTab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])),
-                      );
+                      closingSessions(endedWith(closingSetTab));
                       for (const tab of closingTabs) layout.closeTab(tab.key);
                     }}
                     onDone={() => setClosingSet([])}

@@ -73,6 +73,16 @@ test("an added machine's panes are asked about only while machine.list says it i
   expect(absentRemotePanes(tabs, listed, []).size).toBe(0);
 });
 
+test("a pane this core's tab borrows from an added machine waits as that machine's panes do, and is kept while it is away", () => {
+  const tabs = [tab("a", ["t1", "box/t4"]), tab("box-a", ["t2"], false, "box")];
+  const listed = new Set(["t1"]);
+  // Not this core's terminal: it is never dropped on this core's say-so alone.
+  expect(absentPanes(tabs, listed)).toEqual(["t2"]);
+  expect([...absentRemotePanes(tabs, listed, [machine("box", "connected")])]).toEqual([["box/t4", "id-box"]]);
+  for (const state of ["connecting", "unreachable", "needs_login"])
+    expect(absentRemotePanes(tabs, listed, [machine("box", state)]).size).toBe(0);
+});
+
 test("while the feed still names a machine machine.list no longer does, no added machine's pane is asked about", () => {
   const tabs = [tab("new-a", ["new/t4"], false, "new")];
   expect(absentRemotePanes(tabs, new Set(["old/t4"]), [machine("new", "connected")]).size).toBe(0);

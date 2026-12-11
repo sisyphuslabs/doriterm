@@ -94,6 +94,46 @@ describe("a terminal dropped from the sidebar onto a pane", () => {
   });
 });
 
+const paneContents = (doc: JsonObject | null | undefined): unknown[] =>
+  doc === null || doc === undefined
+    ? []
+    : tabsOf(doc).flatMap((tab) => panesOf(tab.root).map((pane) => pane.terminal ?? pane.props));
+
+describe("a terminal of another machine dropped onto a pane", () => {
+  test("it lands as a borrowed pane naming its machine, beside the target or in its place, and no pane here is taken for it", () => {
+    // t2 here is not build-box's t2: the tab's own pane stays where it is.
+    const doc = docOf([["t1", "t2"]]);
+    const right = terminalDropWrite(doc, "t2", { tab: "tb0", target: "pt1", zone: "right" }, fresh, "build-box");
+    expect(paneContents(right?.doc)).toEqual(["t1", { on: "build-box", terminal: "t2" }, "t2"]);
+    expect(right?.pane).toBe("pnew");
+    const instead = terminalDropWrite(doc, "t2", { tab: "tb0", target: "pt1", zone: "swap" }, fresh, "build-box");
+    expect(paneContents(instead?.doc)).toEqual([{ on: "build-box", terminal: "t2" }, "t2"]);
+  });
+
+  test("dropped again in the same document it moves as any pane does, keeping its id, and never lands twice", () => {
+    const doc = docOf([["t1", "t2"], ["t3"]]);
+    const once = terminalDropWrite(doc, "t9", { tab: "tb0", target: "pt2", zone: "right" }, fresh, "build-box")?.doc;
+    const again = terminalDropWrite(
+      once ?? null,
+      "t9",
+      { tab: "tb1", target: "pt3", zone: "top" },
+      { pane: "p2", container: "s2" },
+      "build-box",
+    );
+    expect(paneContents(again?.doc)).toEqual(["t1", "t2", { on: "build-box", terminal: "t9" }, "t3"]);
+    expect(again?.pane).toBe("pnew");
+    // Another machine's t9 is another terminal: it gets a pane of its own.
+    const other = terminalDropWrite(
+      once ?? null,
+      "t9",
+      { tab: "tb1", target: "pt3", zone: "top" },
+      { pane: "p2", container: "s2" },
+      "far",
+    );
+    expect(other?.pane).toBe("p2");
+  });
+});
+
 describe("a split tab dragged from the strip onto a pane of another tab", () => {
   test("on an edge: all its panes, as arranged, split the target's place, and the tab goes", () => {
     const doc = docOf([

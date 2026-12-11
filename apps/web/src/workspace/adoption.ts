@@ -1,5 +1,5 @@
 import { END_LABEL, type JsonObject, type Terminal } from "@doriface/protocol";
-import { panesOf, tabsOf } from "@doriface/protocol/layout";
+import { panesOf, remoteTerminalOf, tabsOf } from "@doriface/protocol/layout";
 
 /**
  * How long a terminal first seen in no tab waits before it is adopted, the time herdr-app gives a terminal that was
@@ -17,13 +17,22 @@ export const BY_ADDRESS = new Intl.Collator("en", { numeric: true });
 /** A terminal as its own machine's document names it: `t7` for `build-box/t7`. */
 const local = (address: string): string => address.slice(address.indexOf("/") + 1);
 
-/** The pane of a machine's document that shows the terminal (as that machine names it), with its tab. */
+/**
+ * The pane of a machine's document that shows the terminal (as that machine names it), with its tab. With `on`, the
+ * terminal is another machine's (a borrowed pane's, by the machine its block names): `t3` there is not `t3` here.
+ */
 export function shownIn(
   doc: JsonObject | null,
   terminal: string,
+  on?: string,
 ): { readonly tab: string; readonly pane: string } | null {
+  const shows = (pane: Parameters<typeof remoteTerminalOf>[0] & { readonly terminal: string | null }): boolean => {
+    if (on === undefined) return pane.terminal === terminal;
+    const remote = remoteTerminalOf(pane);
+    return remote !== null && remote.on === on && remote.terminal === terminal;
+  };
   for (const tab of doc === null ? [] : tabsOf(doc)) {
-    const pane = panesOf(tab.root).find((each) => each.terminal === terminal);
+    const pane = panesOf(tab.root).find(shows);
     if (pane !== undefined) return { tab: tab.id, pane: pane.id };
   }
   return null;
@@ -36,9 +45,14 @@ export function shownIn(
  * was closed on purpose and its program is on its way out, so adopting it would bring the closed tab back until the kill
  * lands.
  * They come in the order they started, not the feed's: hc lists them by address as text, so `t10` came before `t9`
- * (#1269).
+ * (#1269). One another machine's document shows as a pane (`elsewhere`, by address) has its place there and is not
+ * loose: adopting it would show it twice.
  */
-export function looseTerminals(doc: JsonObject | null, terminals: readonly Terminal[]): Terminal[] {
+export function looseTerminals(
+  doc: JsonObject | null,
+  terminals: readonly Terminal[],
+  elsewhere: ReadonlySet<string> = new Set(),
+): Terminal[] {
   const shown = new Set(
     doc === null
       ? []
@@ -49,7 +63,10 @@ export function looseTerminals(doc: JsonObject | null, terminals: readonly Termi
   return terminals
     .filter(
       (terminal) =>
-        terminal.state === "live" && (terminal.labels[END_LABEL] ?? "") === "" && !shown.has(local(terminal.address)),
+        terminal.state === "live" &&
+        (terminal.labels[END_LABEL] ?? "") === "" &&
+        !shown.has(local(terminal.address)) &&
+        !elsewhere.has(terminal.address),
     )
     .toSorted((a, b) => a.created_ms - b.created_ms || BY_ADDRESS.compare(a.address, b.address));
 }

@@ -8,12 +8,13 @@ import {
   closeSet,
   pinEdit,
   placePinned,
-  terminalBlock,
 } from "@doriface/protocol/layout";
 import { loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
 import { trackFeatureUsed } from "../telemetry/track.ts";
 import { type PaneAt, splitWrite, stillInView, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
 import {
+  awayOn,
+  blockFor,
   buildTabs,
   landingPane,
   layoutIds,
@@ -374,7 +375,7 @@ export function useLayout(
       const layout = layoutOf(tab.machine);
       if (layout === undefined || layout.readOnly !== null) return undefined;
       const pane = made;
-      const block = terminalBlock(pane, localOf(address));
+      const block = blockFor(pane, address, tab.machine);
       const container = freshId("s");
       // Where the document shows the new pane instead of where it was asked, its terminal (or, for the transient tab,
       // the terminal it split) adopted while this write waited (#2122, #2146): the view goes there.
@@ -404,7 +405,14 @@ export function useLayout(
       let gone = false;
       void layout
         .edit((doc) => {
-          const write = splitWrite(doc, tab.id, from.id, localOf(address), { axis, block, container });
+          const write = splitWrite(
+            doc,
+            tab.id,
+            from.id,
+            localOf(address),
+            { axis, block, container },
+            awayOn(address, tab.machine),
+          );
           gone = write.gone;
           adopted = write.instead;
           return write.doc;

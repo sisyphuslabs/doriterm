@@ -1,5 +1,15 @@
 import type { JsonObject, Terminal } from "@doriface/protocol";
-import { addTab, freshId, type Node, panesOf, tabsOf, terminalBlock } from "@doriface/protocol/layout";
+import {
+  addTab,
+  freshId,
+  type Node,
+  type PaneRef,
+  panesOf,
+  remoteTerminalBlock,
+  remoteTerminalOf,
+  tabsOf,
+  terminalBlock,
+} from "@doriface/protocol/layout";
 import { spaceKey, tabKey, type View } from "../layout/view.ts";
 import { looseTerminals } from "./adoption.ts";
 import { offlineReason } from "./machine-state.ts";
@@ -153,6 +163,58 @@ export function localOf(address: string): string {
   return slash === -1 ? address : address.slice(slash + 1);
 }
 
+/**
+ * The terminal a document's pane shows, as this core names it: one of the document's own machine, or one it borrows from
+ * another (`remoteTerminalOf`, dragged into a split there); null for a panel.
+ */
+function shownBy(pane: PaneRef, machine: string | null): string | null {
+  const remote = remoteTerminalOf(pane);
+  if (remote !== null) return qualify(remote.terminal, remote.on === "" ? null : remote.on);
+  return pane.terminal === null ? null : qualify(pane.terminal, machine);
+}
+
+/** Whether a pane shows a terminal of another machine than the one whose document holds its tab. */
+export const borrowed = (tab: Pick<LayoutTab, "machine">, pane: Pick<LayoutPane, "address">): boolean =>
+  pane.address !== null && (machineOf(pane.address) ?? null) !== tab.machine;
+
+/**
+ * What a document of `machine` names the machine of `address` by when the terminal is not its own (a borrowed pane's
+ * `on`: empty for this core); undefined for one of the document's own machine.
+ */
+export function awayOn(address: string, machine: string | null): string | undefined {
+  const home = machineOf(address) ?? null;
+  return home === machine ? undefined : (home ?? "");
+}
+
+/**
+ * The terminals closing a tab ends: those its own machine runs. One it borrows from another machine goes back to that
+ * machine's layout still running, since the tab only showed it.
+ */
+export const endedWith = (tab: Pick<LayoutTab, "machine" | "panes">): string[] =>
+  tab.panes.flatMap((pane) => (pane.address === null || borrowed(tab, pane) ? [] : [pane.address]));
+
+/** The block that shows `address` in a document of `machine`: its own terminal by its local address, else a borrowed one. */
+export function blockFor(id: string, address: string, machine: string | null): Node {
+  const on = awayOn(address, machine);
+  return on === undefined
+    ? terminalBlock(id, localOf(address))
+    : remoteTerminalBlock(id, { on, terminal: localOf(address) });
+}
+
+/** Every terminal a document shows outside its own machine, as this core names it: its home adopts none of them. */
+export function borrowedAddresses(layouts: readonly Pick<MachineLayout, "doc" | "machine">[]): Set<string> {
+  const found = new Set<string>();
+  for (const layout of layouts) {
+    for (const tab of layout.doc === null ? [] : tabsOf(layout.doc)) {
+      for (const pane of panesOf(tab.root)) {
+        const address = remoteTerminalOf(pane) === null ? null : shownBy(pane, layout.machine);
+        if (address !== null && (machineOf(address) ?? null) !== layout.machine) found.add(address);
+      }
+    }
+  }
+  return found;
+}
+
 function docTabs(layout: MachineLayout): LayoutTab[] {
   if (layout.doc === null) return [];
   return tabsOf(layout.doc, layout.pins).map((tab) => ({
@@ -164,12 +226,15 @@ function docTabs(layout: MachineLayout): LayoutTab[] {
     name: tab.name,
     root: tab.root,
     pinned: tab.pinned,
-    panes: panesOf(tab.root).map((pane) => ({
-      id: pane.id,
-      address: pane.terminal === null ? null : qualify(pane.terminal, layout.machine),
-      mod: pane.mod,
-      props: pane.props,
-    })),
+    panes: panesOf(tab.root).map((pane) => {
+      const remote = remoteTerminalOf(pane) !== null;
+      return {
+        id: pane.id,
+        address: shownBy(pane, layout.machine),
+        mod: remote ? null : pane.mod,
+        props: remote ? null : pane.props,
+      };
+    }),
     readOnly: layout.readOnly,
     transient: false,
   }));
