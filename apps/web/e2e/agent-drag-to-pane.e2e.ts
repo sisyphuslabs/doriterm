@@ -5,6 +5,7 @@ import { expect, test } from "./fixtures.ts";
 import { fractionOf, LAYOUT_DOC, paneOf, savedTab, seedLayout } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { hcOn } from "./machine-switch.ts";
+import { pressShortcut } from "./platform-keys.ts";
 import { rows } from "./sidebar-measure.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -189,9 +190,7 @@ test("another machine's agent dragged onto a pane's edge becomes a pane beside t
   // The block names the machine by the id its own core has, the same for every core that reads this document: a name
   // (or none, for the reading core) would be another machine, or the reader's own terminal, on another core (#3695).
   expect(machineCore(MACHINE_NAME)).toBe(ownCoreId());
-  await expect
-    .poll(() => borrowedBy("tb-ma"), { timeout: 15_000 })
-    .toEqual([{ machine: ownCoreId(), terminal: away }]);
+  await expect.poll(() => borrowedBy("tb-ma"), { timeout: 15_000 }).toEqual([{ machine: ownCoreId(), terminal: away }]);
   expect(savedTab("tb-ma")).toMatch(/^tb-ma\(p-tb-ma-1,p-tb-ma-2@0\.5,[^,()]+@0\.5\)$/);
   const [second, third] = [await fractionOf(page, beside ?? ""), await fractionOf(page, far)];
   expect(third.x).toBeGreaterThan(second.x);
@@ -219,6 +218,56 @@ test("another machine's agent dragged onto a pane's edge becomes a pane beside t
   await expect.poll(() => savedTab("tb-ma"), { timeout: 15_000 }).toBe("tb-ma(p-tb-ma-1,p-tb-ma-2@1)");
   const state: unknown = JSON.parse(hcOn("machine", ["get", away, "--json"]));
   expect(typeof state === "object" && state !== null && "state" in state ? state.state : null).toBe("live");
+  await expect.poll(() => namedAtHome(away, MACHINE_NAME), { timeout: 30_000 }).toBe(true);
+});
+
+/** A terminal's state as its core says it, or "gone" once the core no longer has it. */
+function stateOn(core: "host" | "machine", address: string): string {
+  try {
+    const got: unknown = JSON.parse(hcOn(core, ["get", address, "--json"]));
+    const state = typeof got === "object" && got !== null && "state" in got ? got.state : undefined;
+    return typeof state === "string" ? state : "gone";
+  } catch {
+    return "gone";
+  }
+}
+
+test("closing a tab of one terminal of its own beside a borrowed pane takes the whole tab: its own ends, the borrowed one runs on", async ({
+  page,
+}) => {
+  const [home, other] = ["own-1", "own-2"].map((name) => shell(name));
+  const away = shell("away-9", "machine");
+  const far = `${MACHINE_NAME}/${away}`;
+  seedLayout([
+    { id: "tb-mx", root: [{ pane: "p-tb-mx-1", terminal: home ?? "" }] },
+    { id: "tb-keep", root: [{ pane: "p-tb-keep-1", terminal: other ?? "" }] },
+  ]);
+  await page.goto("/");
+  await expect(paneOf(page, home ?? "")).toBeVisible({ timeout: 15_000 });
+  await expect(rowOf(page, "away-9")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => namedAtHome(away, MACHINE_NAME), { timeout: 30_000 }).toBe(true);
+
+  await dragRowTo(page, rowOf(page, "away-9"), paneOf(page, home ?? ""), 0.92, 0.5);
+  await expect(overlay(page)).toHaveAttribute("data-pane-drop", "right");
+  await page.mouse.up();
+  await expect(paneOf(page, far)).toHaveAttribute("data-focused", "true", { timeout: 15_000 });
+  await expect.poll(() => borrowedBy("tb-mx"), { timeout: 15_000 }).toHaveLength(1);
+  await expect.poll(() => namedAtHome(away, MACHINE_NAME), { timeout: 15_000 }).toBe(false);
+
+  // Two idle shells ask nothing (confirm-close-surface): the close goes ahead as the whole tab's.
+  await pressShortcut(page, "tab.close");
+  await expect.poll(() => savedTab("tb-mx"), { timeout: 15_000 }).toBeNull();
+  await expect(paneOf(page, far)).toHaveCount(0);
+  await expect(paneOf(page, home ?? "")).toHaveCount(0);
+  expect(savedTab("tb-keep")).not.toBeNull();
+  // Only the tab's own terminal ended; the borrowed one runs on and its own machine's layout shows it again.
+  await expect.poll(() => stateOn("host", home ?? ""), { timeout: 15_000 }).not.toBe("live");
+  // It ended with its tab, so there is nothing left of it for the cleanup to kill.
+  shells.splice(
+    shells.findIndex((each) => each.core === "host" && each.address === home),
+    1,
+  );
+  expect(stateOn("machine", away)).toBe("live");
   await expect.poll(() => namedAtHome(away, MACHINE_NAME), { timeout: 30_000 }).toBe(true);
 });
 

@@ -182,6 +182,23 @@ describe("useTabClosing (#2913 review)", () => {
     expect([seen.closedTabs, seen.asks.length]).toEqual([[tabs[1]?.key ?? ""], 1]);
   });
 
+  test("a tab of one terminal of its own beside a borrowed pane closes as a whole tab, not as that one session (#3695)", async () => {
+    const doc = {
+      spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("mixed", "t1", "box/t3"), row("other", "t2")] }],
+    };
+    const tabs = buildTabs([{ ...here, doc }, box], [terminal]);
+    const mixed = tabs[0]?.key ?? "";
+    expect(tabs[0]?.panes.map((pane) => pane.address)).toEqual(["t1", "box/t3"]);
+    const seen = fresh();
+    const closing = await render(seen, tabs, [terminal], false);
+    await act(async () => closing.closeTab(mixed));
+    // The whole-tab question, which ends t1 alone (endedWith) and takes the tab away with its borrowed pane.
+    expect([seen.got?.closingTab, seen.asks, seen.closedTabs]).toEqual([mixed, [], []]);
+    // Its other tab, of one terminal and nothing borrowed, still closes as that session.
+    await act(async () => closing.closeTab(tabs[1]?.key ?? ""));
+    expect(seen.asks).toEqual([{ kind: "close", address: "t2" }]);
+  });
+
   test("what the phone does after the close moves to the placed tab, and runs when that close goes ahead (#1478)", async () => {
     const seen = fresh();
     const left: string[] = [];

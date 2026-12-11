@@ -77,8 +77,11 @@ export function useTabClosing(
     if (lastOfSpace(tab)) return setClosingTab(key);
     const shown = tab === undefined ? [] : endedWith(tab);
     const [only] = shown;
-    if (shown.length === 1 && only !== undefined) setAsk({ kind: "close", address: only });
-    else if (shown.length > 1) setClosingTab(key);
+    // One terminal to end beside panes borrowed from other machines is still a whole tab to close: the question about
+    // that one session would end it and leave the tab standing with the borrowed panes (#3695).
+    const mixed = tab !== undefined && tab.panes.some((pane) => borrowed(tab, pane));
+    if (shown.length === 1 && only !== undefined && !mixed) setAsk({ kind: "close", address: only });
+    else if (shown.length > 0) setClosingTab(key);
     else {
       closed(key);
       layout.closeTab(key);
