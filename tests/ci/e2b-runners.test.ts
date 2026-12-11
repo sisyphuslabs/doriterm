@@ -96,19 +96,24 @@ test("pull requests, merge groups, other branches and the kill switch keep every
   }
 });
 
-// Only the per-run hosted dispatcher serves a re-run attempt: the dispatcher outside Actions drops a run once it
-// completes. A re-run that asked for an E2B runner with that dispatcher off waited for ever and, in a group shared
-// across dev pushes, held every newer push's copy of its job (doriterm#3687).
-test("a re-run attempt asks for ubuntu-latest while the hosted dispatcher is off, and for its E2B runner when it is on", () => {
-  const push = { event_name: "push", ref: "refs/heads/dev", run_attempt: "2" };
-  for (const [id, name] of Object.entries(ROUTED)) {
-    for (const shard of shards(jobOf(id))) {
-      expect({ id, shard, off: runsOn(jobOf(id), push, ON, shard) }).toEqual({ id, shard, off: "ubuntu-latest" });
-      expect({
-        id,
-        shard,
-        on: runsOn(jobOf(id), push, { ...ON, DORITERM_E2B_HOSTED_DISPATCH: "on" }, shard),
-      }).toEqual({ id, shard, on: [...RUNNER_LABELS, `doriterm-ci-${RUN_ID}-${name(shard)}`] });
+// No dispatcher serves a re-run attempt: e2b-runners.yml starts on workflow_run `requested`, which GitHub does not send
+// for a re-run, and the dispatcher outside Actions drops a run once it completes. A re-run that asked for an E2B runner
+// waited for ever and, in a group shared across dev pushes, held every newer push's copy of its job (doriterm#3687).
+test("a re-run attempt asks for ubuntu-latest, whatever the hosted dispatcher switch says", () => {
+  for (const event_name of ["push", "schedule", "workflow_dispatch"]) {
+    const rerun = { event_name, ref: "refs/heads/dev", run_attempt: "2" };
+    for (const id of Object.keys(ROUTED)) {
+      for (const shard of shards(jobOf(id))) {
+        for (const vars of [ON, { ...ON, DORITERM_E2B_HOSTED_DISPATCH: "on" }]) {
+          expect({ id, shard, event_name, vars, runner: runsOn(jobOf(id), rerun, vars, shard) }).toEqual({
+            id,
+            shard,
+            event_name,
+            vars,
+            runner: "ubuntu-latest",
+          });
+        }
+      }
     }
   }
 });

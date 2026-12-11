@@ -469,17 +469,13 @@ test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, c
         on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
         off: "ubuntu-latest",
       });
-      // Only the per-run hosted dispatcher serves a re-run attempt, so with it off a re-run stays hosted (#3687).
+      // No dispatcher serves a re-run attempt (`requested` is not sent for one), so a re-run stays hosted (#3687).
       const rerun = { ...event, github: { ...event.github, run_attempt: 2 } };
       expect({
         id,
         off: runsOn(id, rerun, on),
         on: runsOn(id, rerun, { ...on, DORITERM_E2B_HOSTED_DISPATCH: "on" }),
-      }).toEqual({
-        id,
-        off: "ubuntu-latest",
-        on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
-      });
+      }).toEqual({ id, off: "ubuntu-latest", on: "ubuntu-latest" });
     }
   }
 });

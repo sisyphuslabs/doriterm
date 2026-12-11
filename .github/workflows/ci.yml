@@ -35,9 +35,10 @@ permissions:
 # Re-running an older dev run's expensive job puts it in that job's group as the newest waiting one, so it replaces the
 # newest push's waiting job: re-run only the newest dev run's jobs (macos-rerun.yml re-runs a run only when its macOS
 # jobs were lost and nothing else failed, and a run whose jobs a newer push replaced is never one).
-# A re-run attempt asks for an E2B runner only while the per-run hosted dispatcher is on (DORITERM_E2B_HOSTED_DISPATCH,
-# e2b-runners.yml); otherwise it runs on ubuntu-latest. The dispatcher outside Actions drops a run once it completes, so
-# a re-run that asked for E2B with the hosted one off was never served and held its group for every later push (#3687).
+# Only a run's first attempt asks for E2B runners; a re-run attempt runs on ubuntu-latest. No dispatcher sees a re-run:
+# e2b-runners.yml starts on workflow_run `requested`, which GitHub does not send for a re-run, and the dispatcher outside
+# Actions drops a run once it completes. A re-run that asked for E2B was never served and held its group for every later
+# push (#3687).
 #
 # A pull request into dev must pass three checks: Check, Relay e2e and Web e2e. The platform jobs — Desktop,
 # Desktop (macOS) and Windows private state — are gated to a push on dev, so they run after the merge and never on a
@@ -52,7 +53,7 @@ jobs:
   check:
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Check (draft: not run)' || 'Check' }}"
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-check"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-check"]', github.run_id)) || 'ubuntu-latest' }}
     # Twice the job's p95 (7.7 min over 23 runs since sharding, #2715).
     timeout-minutes: 16
     steps:
@@ -104,7 +105,7 @@ jobs:
     # typecheck, lint, format, size, docs and its tests. Not a required check.
     name: Skill (doriterm-ultimate)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-skill-doriterm-ultimate"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-skill-doriterm-ultimate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     defaults:
       run:
@@ -128,7 +129,7 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-install-linux' || format('ci-{0}-install-linux', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-install-linux"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-install-linux"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -170,7 +171,7 @@ jobs:
     # pull request is scoped the same way, for its Desktop jobs.
     name: macOS scope
     if: (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-macos-scope"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-macos-scope"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       desktop: ${{ steps.scope.outputs.desktop }}
@@ -243,7 +244,7 @@ jobs:
     # plan a different split from its siblings, and a file would then run twice or not at all (#2688 review).
     name: Shard plan
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-shard-plan"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-shard-plan"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       current: ${{ steps.head.outputs.current }}
@@ -306,7 +307,7 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && format('ci-dev-relay-e2e-part-{0}', matrix.shard) || format('ci-{0}-relay-e2e-part-{1}', github.run_id, matrix.shard) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
     # Twice the slowest part's p95 (6.0 min, #2715) plus the 12 min the Chromium install step may take on a slow
     # mirror in the part that runs it (#1012).
     timeout-minutes: 24
@@ -500,7 +501,7 @@ jobs:
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Relay e2e (fork: not run)' || github.event_name == 'pull_request' && github.event.pull_request.draft && 'Relay e2e (draft: not run)' || 'Relay e2e' }}"
     needs: [relay-e2e-part, shard-plan]
     if: ${{ !cancelled() && needs.relay-e2e-part.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
       FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -580,7 +581,7 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && format('ci-dev-web-e2e-shard-{0}', matrix.shard) || format('ci-{0}-web-e2e-shard-{1}', github.run_id, matrix.shard) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
     # Twice the slowest shard's p95 (11.9 min over 21 runs, #2715); it also covers the 12 min Chromium install bound.
     timeout-minutes: 24
     strategy:
@@ -713,7 +714,7 @@ jobs:
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Web e2e (draft: not run)' || 'Web e2e' }}"
     needs: [web-e2e-shard, shard-plan]
     if: ${{ !cancelled() && needs.web-e2e-shard.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Every Web e2e shard passed
@@ -752,7 +753,7 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-android' || format('ci-{0}-android', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-android"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-android"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -820,7 +821,7 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-desktop' || format('ci-{0}-desktop', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.run_attempt == 1 || vars.DORITERM_E2B_HOSTED_DISPATCH == 'on') && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

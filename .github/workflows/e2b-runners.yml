@@ -13,8 +13,8 @@ name: E2B runners
 # One dispatcher job per run does not hold under load: on 2026-12-01 about 17 of them, each reading its run every few
 # seconds, used up the App's hourly API limit. So the per-run job starts only while DORITERM_E2B_HOSTED_DISPATCH is
 # 'on' (unset by default); until a webhook-driven dispatcher replaces it, one process outside Actions serves every run
-# (dispatch.ts with several run ids). That process drops a run once it completes, so with the switch off ci.yml and
-# deploy-web.yml send a re-run attempt to ubuntu-latest instead of asking for a runner nothing would start (#3687). The
+# (dispatch.ts with several run ids). Neither serves a re-run (`requested` is not sent for one, and that process
+# drops a completed run), so ci.yml and deploy-web.yml send a re-run attempt to ubuntu-latest (#3687). The
 # hourly sweep and the manual run do not depend on that switch.
 on:
   workflow_run:
