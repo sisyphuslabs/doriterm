@@ -1,9 +1,15 @@
-import { Badge, Button, Sheet, TechnicalDetails } from "@doriface/ui";
+import { Button, Sheet, TechnicalDetails } from "@doriface/ui";
 import { Globe, Lock, Monitor, Server, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
-import { DEVICE_STATE_LABEL, STATE_LABEL, type DeviceRow, type MachineRow } from "./devices-model.ts";
-import { CHIP } from "./hub-rows.tsx";
+import {
+  DEVICE_STATE_LABEL,
+  DEVICE_STATE_TONE,
+  STATE_LABEL,
+  type DeviceRow,
+  type MachineRow,
+} from "./devices-model.ts";
+import { StatusText } from "./hub-rows.tsx";
 import { MachineActionButton } from "./machine-action.tsx";
 import { MACHINE_TONE } from "./machine-tone.ts";
 
@@ -82,9 +88,7 @@ function DetailBody({ subject, actions }: { readonly subject: MapSubject; readon
             name: subject.row.name,
             line: [subject.row.subline, subject.row.detail].filter((part) => part !== "").join(" · "),
             chip: (
-              <Badge tone={MACHINE_TONE[subject.row.state]} className={CHIP}>
-                {STATE_LABEL[subject.row.state]}
-              </Badge>
+              <StatusText status={{ label: STATE_LABEL[subject.row.state], tone: MACHINE_TONE[subject.row.state] }} />
             ),
             details: subject.row.problem?.details ?? null,
             action: (
@@ -109,9 +113,9 @@ function DetailBody({ subject, actions }: { readonly subject: MapSubject; readon
             name: subject.row.name,
             line: [subject.row.subline, subject.row.detail].filter((part) => part !== "").join(" · "),
             chip: (
-              <Badge tone={subject.row.state === "online" ? "done" : "neutral"} className={CHIP}>
-                {DEVICE_STATE_LABEL[subject.row.state]}
-              </Badge>
+              <StatusText
+                status={{ label: DEVICE_STATE_LABEL[subject.row.state], tone: DEVICE_STATE_TONE[subject.row.state] }}
+              />
             ),
             action: (
               <Button

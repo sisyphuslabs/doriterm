@@ -1,6 +1,6 @@
-import { Badge, SegmentedControl } from "@doriface/ui";
+import { SegmentedControl } from "@doriface/ui";
 import { use, useMemo, useState } from "react";
-import { CHIP, HubHeader, Row, Section } from "./hub-rows.tsx";
+import { HubHeader, Row, Section } from "./hub-rows.tsx";
 import { PairedSection } from "./paired-section.tsx";
 import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-devices.tsx";
 import { guardedLocalStorage } from "../storage/guarded.ts";
@@ -113,11 +113,7 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
                   name={row.name}
                   subline={row.subline}
                   detail={row.detail}
-                  chip={
-                    <Badge tone={MACHINE_TONE[row.state]} className={CHIP}>
-                      {STATE_LABEL[row.state]}
-                    </Badge>
-                  }
+                  status={{ label: STATE_LABEL[row.state], tone: MACHINE_TONE[row.state] }}
                   details={row.problem?.details ?? null}
                   action={<MachineRowActions row={row} revoke={revoke} onDisconnect={setLeaving} />}
                 />

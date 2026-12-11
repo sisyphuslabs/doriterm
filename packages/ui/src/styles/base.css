@@ -23,8 +23,9 @@
     overflow-wrap: anywhere;
   }
 
+  /* No background of its own: html's paints the whole canvas. One here would paint body's box over a screen sunk below
+     it for a push (the workspace under the phone's Settings sheet), so the sheet slid in over an empty page (#3704). */
   body {
-    background: var(--background);
     font-size: var(--type-base);
     line-height: 1.5;
     min-height: 100dvh;
