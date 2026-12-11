@@ -371,7 +371,9 @@ export function JumpToBottom({ wt, scroll, clearance }: OverlayProps & { readonl
       data-unread={unread ? "" : undefined}
       className={cn(
         "absolute grid size-8 place-items-center rounded-full pointer-coarse:size-11 border border-border bg-popover text-popover-foreground shadow-overlay",
-        "outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring",
+        // It floats over the terminal's text: every state keeps an opaque fill, and pressed lays the tint over it.
+        "outline-none hover:bg-raised active:bg-raised active:bg-[linear-gradient(var(--selected),var(--selected))]",
+        "focus-visible:outline-2 focus-visible:outline-ring",
         "transition-opacity duration-(--duration-micro) ease-out starting:opacity-0 motion-reduce:transition-none",
       )}
       style={{
