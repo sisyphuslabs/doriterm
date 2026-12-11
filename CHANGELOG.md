@@ -18,6 +18,8 @@
 - A terminal at the end of its output keeps following it when the keyboard comes back from the command palette, the
   sidebar or its filter: only your own scroll, with the wheel, a touch, the scrollbar or the scroll keys, takes it off
   the end, and one you scrolled up keeps its line through a new font size. (Fixes #3618) (#3698)
+- The Jump to bottom button stays solid when hovered or pressed, in light and dark, instead of going see-through over
+  the terminal's text. (Fixes #3711) (#3712)
 
 ### Settings
 
