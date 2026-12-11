@@ -129,7 +129,9 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
   }
 });
 
-test("a Files address opened cold shows that folder, and its Back still reaches the space", async ({ page: first }) => {
+test("a Files address opened cold shows that folder; Back walks up its folders, then leaves the space from Files' root tab (#3704)", async ({
+  page: first,
+}) => {
   let page = first;
   const dir = repo();
   const agent = startAgent("host", "filescold", "idle", "website");
@@ -153,7 +155,7 @@ test("a Files address opened cold shows that folder, and its Back still reaches 
       .getByRole("region", { name: `Files in ${basename(dir)}` })
       .getByRole("button", { name: "Back" })
       .click();
-    await expect(page.getByRole("heading", { level: 1, name: "website", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible();
   } finally {
     endAgent("host", agent);
   }
