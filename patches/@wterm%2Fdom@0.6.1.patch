@@ -1,5 +1,5 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bf..dda903f 100644
+index 67c54bff1d5dac142e242fe8b673f20f24fe0042..dda903fdae12d21c3a46251bda07f6924a893fab 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
 @@ -4,13 +4,24 @@ export interface GpuMetrics {
@@ -82,7 +82,7 @@ index 67c54bf..dda903f 100644
  //# sourceMappingURL=gpu-renderer.d.ts.map
 \ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..832d666 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..cf1f0f92d190d1bde86d82a20cd7175a7c142e0b 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,19 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -228,7 +228,7 @@ index b754b37..832d666 100644
    color = c;
  }`;
  /** Returns the procedural block mask for U+2580–U+259F, or 0 for glyphs. */
-@@ -153,6 +207,8 @@ function cubeColor(index) {
+@@ -153,22 +207,41 @@ function cubeColor(index) {
  class GlyphAtlas {
      constructor(gl, font, dpr, charWidth, rowHeight) {
          this.gl = gl;
@@ -237,8 +237,14 @@ index b754b37..832d666 100644
          this.font = font;
          this.dpr = dpr;
          this.slots = new Map();
-@@ -160,15 +216,26 @@ class GlyphAtlas {
+         this.nextSlot = 2;
          this.dirty = true;
++        /**
++         * The rows of the canvas drawn since the texture last took them, [dirtyTop, dirtyBottom): bind() uploads only
++         * those, rather than the whole canvas for each glyph a frame adds.
++         */
++        this.dirtyTop = 0;
++        this.dirtyBottom = ATLAS_MIN_HEIGHT;
          /** Bumped when the atlas is cleared; grids rebuild their slot references. */
          this.generation = 0;
 +        this.charWidth = charWidth;
@@ -267,13 +273,14 @@ index b754b37..832d666 100644
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-@@ -178,39 +245,44 @@ class GlyphAtlas {
+@@ -178,64 +251,141 @@ class GlyphAtlas {
          // Slots 0 and 1 stay empty: blank cells sample nothing.
          this.slots.clear();
          this.nextSlot = 2;
 -        this.ctx.clearRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
+-        this.dirty = true;
 +        this.ctx.clearRect(0, 0, ATLAS_SIZE, this.height);
-         this.dirty = true;
++        this._markDirty(0, this.height);
          this.generation++;
      }
      /** Packed slot coordinate, with bit 31 set for color (emoji) glyphs. */
@@ -325,10 +332,18 @@ index b754b37..832d666 100644
          ctx.restore();
          const color = /\p{Extended_Pictographic}/u.test(text) &&
              !/^[\u0000-\u024f]+$/.test(text);
-@@ -220,6 +292,53 @@ class GlyphAtlas {
-         this.dirty = true;
+         const coord = (index % this.slotsPerRow) | (Math.floor(index / this.slotsPerRow) << 16);
+         const packed = color ? (coord | 0x80000000) >>> 0 : coord;
+         this.slots.set(key, packed);
+-        this.dirty = true;
++        this._markDirty(y, y + this.slotH);
          return packed;
      }
++    _markDirty(top, bottom) {
++        this.dirtyTop = this.dirty ? Math.min(this.dirtyTop, top) : top;
++        this.dirtyBottom = this.dirty ? Math.max(this.dirtyBottom, bottom) : bottom;
++        this.dirty = true;
++    }
 +    /** Doubles the atlas's height, keeping every slot drawn so far where it is. */
 +    _grow() {
 +        const height = Math.min(ATLAS_SIZE, this.height * 2);
@@ -343,7 +358,9 @@ index b754b37..832d666 100644
 +        const gl = this.gl;
 +        gl.bindTexture(gl.TEXTURE_2D, this.texture);
 +        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_SIZE, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-+        this.dirty = true;
++        // The new texture holds nothing yet: every row is taken again.
++        this.dirty = false;
++        this._markDirty(0, height);
 +    }
 +    /**
 +     * Where the page's line layout puts the baseline of `font` (a CSS font shorthand) in a row, in CSS px. Each engine
@@ -379,7 +396,17 @@ index b754b37..832d666 100644
      bind(unit) {
          const gl = this.gl;
          gl.activeTexture(gl.TEXTURE0 + unit);
-@@ -230,12 +349,24 @@ class GlyphAtlas {
+         gl.bindTexture(gl.TEXTURE_2D, this.texture);
+         if (this.dirty) {
+-            gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.canvas);
++            const top = Math.max(0, this.dirtyTop);
++            const bottom = Math.min(this.height, this.dirtyBottom);
++            if (bottom > top) {
++                gl.pixelStorei(gl.UNPACK_SKIP_ROWS, top);
++                gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, top, ATLAS_SIZE, bottom - top, gl.RGBA, gl.UNSIGNED_BYTE, this.canvas);
++                gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
++            }
+             this.dirty = false;
          }
      }
  }
@@ -404,7 +431,7 @@ index b754b37..832d666 100644
          if (GpuContext.shared === undefined) {
              try {
                  GpuContext.shared = GpuContext.create();
-@@ -244,14 +375,17 @@ class GpuContext {
+@@ -244,14 +394,17 @@ class GpuContext {
                  GpuContext.shared = null;
              }
          }
@@ -425,7 +452,7 @@ index b754b37..832d666 100644
          if (typeof canvas.transferToImageBitmap !== "function")
              return null;
          const gl = canvas.getContext("webgl2", {
-@@ -270,15 +404,32 @@ class GpuContext {
+@@ -270,15 +423,32 @@ class GpuContext {
          this.shelfX = 0;
          this.shelfY = 0;
          this.shelfH = 0;
@@ -458,7 +485,7 @@ index b754b37..832d666 100644
          });
          this.program = link(gl, VERTEX, FRAGMENT);
          for (const name of [
-@@ -286,6 +437,8 @@ class GpuContext {
+@@ -286,6 +456,8 @@ class GpuContext {
              "viewSize",
              "slotSize",
              "atlasSize",
@@ -467,7 +494,7 @@ index b754b37..832d666 100644
              "atlas",
              "cursorColor",
          ])
-@@ -304,65 +457,190 @@ class GpuContext {
+@@ -304,65 +476,190 @@ class GpuContext {
      tile(w, h) {
          if (w > TILE_SIZE || h > TILE_SIZE)
              return null;
@@ -683,7 +710,7 @@ index b754b37..832d666 100644
  }
  function link(gl, vs, fs) {
      const compile = (type, src) => {
-@@ -386,6 +664,32 @@ function link(gl, vs, fs) {
+@@ -386,6 +683,32 @@ function link(gl, vs, fs) {
   * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
   */
  export class GpuGrid {
@@ -716,7 +743,7 @@ index b754b37..832d666 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,11 +715,31 @@ export class GpuGrid {
+@@ -411,11 +734,31 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -748,7 +775,7 @@ index b754b37..832d666 100644
          const gl = ctx.gl;
          this.vao = gl.createVertexArray();
          gl.bindVertexArray(this.vao);
-@@ -442,6 +766,8 @@ export class GpuGrid {
+@@ -442,6 +785,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -757,7 +784,7 @@ index b754b37..832d666 100644
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -452,6 +778,11 @@ export class GpuGrid {
+@@ -452,6 +797,11 @@ export class GpuGrid {
                      metrics.rowHeight !== this.metrics?.rowHeight));
          this.palette = palette;
          this.metrics = metrics;
@@ -769,7 +796,7 @@ index b754b37..832d666 100644
          this.atlas = atlas;
          this.atlasGeneration = atlas.generation;
          if (sizeChanged) {
-@@ -461,13 +792,18 @@ export class GpuGrid {
+@@ -461,13 +811,18 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -791,7 +818,7 @@ index b754b37..832d666 100644
      }
      rgb(index, rgb, fallback) {
          if (rgb !== undefined)
-@@ -480,6 +816,7 @@ export class GpuGrid {
+@@ -480,6 +835,7 @@ export class GpuGrid {
      }
      /** Rewrites one row's instances from the core. */
      updateRow(core, row) {
@@ -799,7 +826,7 @@ index b754b37..832d666 100644
          const p = this.palette;
          const atlas = this.atlas;
          const data = this.data;
-@@ -488,6 +825,11 @@ export class GpuGrid {
+@@ -488,6 +844,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -811,7 +838,7 @@ index b754b37..832d666 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +857,8 @@ export class GpuGrid {
+@@ -515,7 +876,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -821,7 +848,7 @@ index b754b37..832d666 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -543,28 +886,82 @@ export class GpuGrid {
+@@ -543,28 +905,82 @@ export class GpuGrid {
              Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
      }
      setCursor(cursor) {
@@ -910,7 +937,7 @@ index b754b37..832d666 100644
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,39 +970,89 @@ export class GpuGrid {
+@@ -573,39 +989,89 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -1013,7 +1040,7 @@ index b754b37..832d666 100644
      }
  }
 diff --git a/dist/graphics-layer.js b/dist/graphics-layer.js
-index 118caa6..c425e0a 100644
+index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8ab7d7fd45 100644
 --- a/dist/graphics-layer.js
 +++ b/dist/graphics-layer.js
 @@ -71,7 +71,9 @@ export class GraphicsLayer {
@@ -1101,7 +1128,7 @@ index 118caa6..c425e0a 100644
      }
      /** One reusable canvas for scaling and cropping; images paint one at a time. */
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 689b31a..31411db 100644
+index 689b31aa1aef3468aeff93c7fd331cbcd770880a..31411dbc89cae3da9c60dd89c66e32045f631298 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -3,6 +3,7 @@ export type { WTermOptions } from "./wterm.js";
@@ -1113,7 +1140,7 @@ index 689b31a..31411db 100644
  export { InputHandler } from "./input.js";
  export { DebugAdapter } from "./debug.js";
 diff --git a/dist/input.d.ts b/dist/input.d.ts
-index 3bc52a7..b274627 100644
+index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..b27462731291b37ad8479560339ab4e614111f06 100644
 --- a/dist/input.d.ts
 +++ b/dist/input.d.ts
 @@ -18,8 +18,10 @@ export declare class InputHandler {
@@ -1169,7 +1196,7 @@ index 3bc52a7..b274627 100644
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ff..81df0fc 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de89106336c98d13 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,56 @@ const FIXED_KEYS = {
@@ -1858,7 +1885,7 @@ index 78a86ff..81df0fc 100644
   * xterm modifyOtherKeys level 2: keys whose legacy encoding loses their
   * modifiers become `CSI 27 ; modifier ; code ~`. Like xterm, and unlike
 diff --git a/dist/renderer.d.ts b/dist/renderer.d.ts
-index dbff026..2e52ff7 100644
+index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..2e52ff7c307720b669d8829e801e16752462dc2f 100644
 --- a/dist/renderer.d.ts
 +++ b/dist/renderer.d.ts
 @@ -1,6 +1,8 @@
@@ -1970,7 +1997,7 @@ index dbff026..2e52ff7 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..6d086b9 100644
+index 05c93534c9ae3c6cde164329cd3ee0082c778f36..6d086b9d9f2003847de81567d324215eeaabae01 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -2765,7 +2792,7 @@ index 05c9353..6d086b9 100644
          this.gpu?.destroy();
          this.gpu = null;
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index f4a9d5d..12e6845 100644
+index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..12e6845fb07a58952171f082f00dbf0c9547e6e4 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -1,5 +1,6 @@
@@ -2863,7 +2890,7 @@ index f4a9d5d..12e6845 100644
      private _keyboardSpacer;
      private _keyboardInset;
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e..a2a5d92 100644
+index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a2a5d92d64eb61fd9a67ea0b858a2b145fc6ec12 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,7 +13,18 @@ import { SearchController, } from "./search.js";
@@ -3696,7 +3723,7 @@ index 581372e..a2a5d92 100644
          this.element.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
          this.element.ownerDocument.removeEventListener("keydown", this._onModifierChange);
 diff --git a/src/terminal.css b/src/terminal.css
-index f6e2168..641be33 100644
+index f6e216811bfde7dee96c02347c1cce55b91a498d..641be338b382a3e97c55721934763984a9e74031 100644
 --- a/src/terminal.css
 +++ b/src/terminal.css
 @@ -477,3 +477,20 @@

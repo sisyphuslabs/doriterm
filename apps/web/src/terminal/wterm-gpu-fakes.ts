@@ -84,6 +84,7 @@ export function makeFakeGl() {
     "SRC_ALPHA",
     "ONE_MINUS_SRC_ALPHA",
     "TRIANGLE_STRIP",
+    "UNPACK_SKIP_ROWS",
   ];
   const gl = {
     ...Object.fromEntries(constants.map((name, i) => [name, i + 1])),
@@ -120,6 +121,7 @@ export function makeFakeGl() {
     texParameteri: noop,
     texImage2D: noop,
     texSubImage2D: noop,
+    pixelStorei: noop,
     activeTexture: noop,
     viewport: noop,
     useProgram: noop,
