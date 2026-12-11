@@ -33,7 +33,8 @@ export function PairDeviceDialog({ open, onClose, pair }: PairDeviceDialogProps)
   const [round, setRound] = useState(0);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const now = useNow(POLL_MS);
+  // Only a live offer reads the clock (its expiry), so a closed dialog runs no timer (R3 C5).
+  const now = useNow(POLL_MS, open && answer?.state === "pending");
   const view: PairDeviceView =
     ask === null
       ? { kind: "unavailable", reason: "This build has no way to ask this computer's host for an offer." }
