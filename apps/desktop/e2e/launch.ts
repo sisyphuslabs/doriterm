@@ -47,6 +47,7 @@ interface HostRigAnswer {
 interface HostRig {
   /** What an app launch's env needs to run its host on the rig's relay: the wrapper as the host binary. */
   readonly env: Record<string, string>;
+  dropUplinkThroughRestart(hostId: string): void;
   stop(): Promise<void>;
 }
 
@@ -75,6 +76,9 @@ function startHostRig(): Promise<HostRig> {
       DORIFACE_E2E_RELAY: rig.relay,
       DORIFACE_E2E_HOST_RECORDS: rig.records,
     },
+    dropUplinkThroughRestart(hostId) {
+      child.stdin.write(`${hostId}\n`);
+    },
     async stop() {
       if (child.exitCode !== null) return;
       child.stdin?.end();
@@ -101,6 +105,12 @@ export async function guardedEnv(env: Record<string, string> = {}): Promise<Reco
     guarded["DORIFACE_RELAY_TRAFFIC"] = "test";
   }
   return guarded;
+}
+
+/** Closes the live uplink and refuses the automatic replacement; Try again gets a working relay. */
+export async function dropUplinkThroughRestart(hostId: string): Promise<void> {
+  if (hostRig === undefined) throw new Error("the app did not start a guarded host");
+  (await hostRig).dropUplinkThroughRestart(hostId);
 }
 
 /** Stops this process's stand-in relay, if it started one; the specs never need this (it dies with the runner). */

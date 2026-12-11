@@ -85,7 +85,7 @@ export class FakeRelay {
   #defaultHost = "";
   #nextSession = 100;
 
-  constructor() {
+  constructor(refuseUplink?: (hostId: string) => number | undefined) {
     this.#server = Bun.serve<Uplink>({
       hostname: "127.0.0.1",
       port: 0,
@@ -113,6 +113,11 @@ export class FakeRelay {
             ws.data.client = client;
             client.onData((bytes) => ws.send(bytes));
             void client.closed.then((code) => ws.close(code, ""));
+            return;
+          }
+          const refused = refuseUplink?.(ws.data.hostId);
+          if (refused !== undefined) {
+            ws.close(refused, "uplink refused by the test");
             return;
           }
           const previous = this.#hosts.get(ws.data.hostId);
