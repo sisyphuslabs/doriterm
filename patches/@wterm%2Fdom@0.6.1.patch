@@ -1924,7 +1924,7 @@ index dbff026..5062b76 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..a976f39 100644
+index 05c9353..a2ca456 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -2456,7 +2456,7 @@ index 05c9353..a976f39 100644
          }, this.gpuPalette);
          const all = this.gpuAllDirty || reconfigured || resized || this.colorsChanged;
          for (let r = 0; r < this.rows; r++) {
-@@ -1417,16 +1703,45 @@ export class Renderer {
+@@ -1417,16 +1703,48 @@ export class Renderer {
                  return false;
              }
          }
@@ -2470,9 +2470,12 @@ index 05c9353..a976f39 100644
 +            // A history that shrank (cleared and written again) is sized at once: its old height is taller than the new
 +            // end the frame scrolls to. A growing one is clamped to the old end, which is still the bottom, so it is sized
 +            // at most every GPU_HISTORY_SIZE_MS: a gesture always starts from the real end, and a wall of busy panes does
-+            // not lay out on every frame. The text sync sizes it exactly once output goes quiet.
++            // not lay out on every frame. The text sync sizes it exactly once output goes quiet. A resize sizes it at once
++            // too, at the grid's row height: setup() has just made the spacers anew with no height, and until they hold the
++            // history the live rows and the canvas over them sit at its top while the view stays at its end, blank.
 +            const now = performance.now();
-+            if (rowHeightChanged ||
++            if (resized ||
++                rowHeightChanged ||
 +                scrollbackCount < this._renderedScrollbackCount ||
 +                now - (this._gpuHistorySizedAt ?? 0) >= GPU_HISTORY_SIZE_MS) {
 +                this._gpuHistorySizedAt = now;
@@ -2504,7 +2507,7 @@ index 05c9353..a976f39 100644
          this.graphics.reconcile(core, {
              scrollTop: viewport.scrollTop,
              clientHeight: viewport.clientHeight,
-@@ -1440,6 +1755,9 @@ export class Renderer {
+@@ -1440,6 +1758,9 @@ export class Renderer {
              this.gpu.canvas.hidden = false;
              this.container.classList.add("term-gpu-active");
              this.gpuShown = true;
@@ -2514,7 +2517,7 @@ index 05c9353..a976f39 100644
          }
          this.painted = true;
          return true;
-@@ -1460,10 +1778,14 @@ export class Renderer {
+@@ -1460,10 +1781,14 @@ export class Renderer {
              row: cursor.row,
              col: cursor.col,
              shape: cursor.shape ?? "block",
@@ -2531,7 +2534,7 @@ index 05c9353..a976f39 100644
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1475,7 +1797,7 @@ export class Renderer {
+@@ -1475,7 +1800,7 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this._applyGpuCursor();
@@ -2540,7 +2543,7 @@ index 05c9353..a976f39 100644
          });
          this.hostObserver.observe(host, {
              attributes: true,
-@@ -1500,23 +1822,110 @@ export class Renderer {
+@@ -1500,23 +1825,110 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -2653,7 +2656,7 @@ index 05c9353..a976f39 100644
          this.gpuShown = false;
      }
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
-@@ -1534,6 +1943,9 @@ export class Renderer {
+@@ -1534,6 +1946,9 @@ export class Renderer {
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
@@ -2663,7 +2666,7 @@ index 05c9353..a976f39 100644
              ansi: Array.from({ length: 16 }, (_, i) => read(`--term-color-${i}`, "#000")),
          };
          probe.remove();
-@@ -1542,6 +1954,9 @@ export class Renderer {
+@@ -1542,6 +1957,9 @@ export class Renderer {
      destroy() {
          this.hostObserver?.disconnect();
          this.hostObserver = null;
