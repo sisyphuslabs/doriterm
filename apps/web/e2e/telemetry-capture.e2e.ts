@@ -1,5 +1,6 @@
 import { TELEMETRY_SCHEMA, validateEvent } from "@doriface/telemetry-schema";
 import type { Page } from "@playwright/test";
+import { TELEMETRY_PREFERENCES_KEY } from "../src/telemetry/browser-stores.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
@@ -173,11 +174,33 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
     const usage = other.getByRole("dialog", { name: "Settings" }).getByRole("switch", { name: "Usage analytics" });
     await expect(usage).toBeChecked();
 
-    await usage.click();
-    await expect(usage).not.toBeChecked();
+    const toggleFromOtherTab = async (enabled: boolean): Promise<void> => {
+      // Return a handle only after the counting tab has subscribed. The writer's switch says nothing about delivery.
+      const next = await page.evaluateHandle(
+        (key) => ({
+          choice: new Promise<string | null>((resolve) => {
+            const changed = (event: StorageEvent): void => {
+              if (event.storageArea !== localStorage || event.key !== key) return;
+              window.removeEventListener("storage", changed);
+              resolve(event.newValue);
+            };
+            window.addEventListener("storage", changed);
+          }),
+        }),
+        TELEMETRY_PREFERENCES_KEY,
+      );
+      try {
+        await usage.click();
+        const received = await next.evaluate(({ choice }) => choice);
+        expect(JSON.parse(received ?? "{}")).toMatchObject({ analyticsEnabled: enabled });
+        await expect(usage).toBeChecked({ checked: enabled });
+      } finally {
+        await next.dispose();
+      }
+    };
+    await toggleFromOtherTab(false);
     await expect(await openNewTerminal(page)).toBeVisible();
-    await usage.click();
-    await expect(usage).toBeChecked();
+    await toggleFromOtherTab(true);
     // After the re-consent one more terminal: the day counts it, and only it.
     await page.bringToFront();
     await expect(await openNewTerminal(page)).toBeVisible();
