@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+## v0.1.49 - 2026-12-11
+
+### Workspace
+
+- After an update, a skill update that went fine on your machines no longer shows a popup per machine; only copies
+  an update could not reach are announced, as one notice for every machine, once. (#3709)
+- Switching tabs and opening or closing Settings no longer make the whole window lay out again an extra time. (#3697)
+- The window no longer redraws itself every 10 seconds when the list of machines has not changed. (#3697)
+
+### Terminal
+
+- After you stop typing, the terminal stops redrawing once no typed character is still waiting for its echo, instead of
+  redrawing at the display's rate for 11 seconds. (#3697)
+- A terminal at the end of its output keeps following it when the keyboard comes back from the command palette, the
+  sidebar or its filter: only your own scroll, with the wheel, a touch, the scrollbar or the scroll keys, takes it off
+  the end, and one you scrolled up keeps its line through a new font size. (Fixes #3618) (#3698)
+
+### Settings
+
+- Settings no longer ticks a clock every second for pairing dialogs that are closed. (#3697)
+
+### Phone
+
+- The Waiting for input keys no longer show while a terminal is still opening or reconnecting; they come back once its
+  session and screen are. (#3702)
+- Opening Settings slides it in over the screen you were on, which moves aside and dims, instead of over an empty page. (#3708)
+- Devices in a space's bottom bar is now a tab of the space: the screen and the bar stay put instead of jumping to another screen. (#3706)
+- Switching tabs keeps each tab where you left it (its scroll and state), and Back goes to where you came from instead of stepping through tabs or landing on Agents. (#3706)
+- The Devices tab of the lists no longer shows a Back to Agents or a Close button. (#3706)
+
+### Devices
+
+- The list of machines and paired devices uses the same grouped rows as Settings, and each state shows as a dot with its name. (#3708)
+
 ## v0.1.48 - 2026-12-10
 
 ### Terminal
