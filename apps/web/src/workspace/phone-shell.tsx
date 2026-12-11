@@ -125,7 +125,7 @@ export function PhoneShell(props: PhoneShellProps) {
     back: null,
     node: (
       <div className={`flex h-dvh min-h-0 min-w-0 flex-col ${listBg} pr-(--safe-right) pl-(--safe-left)`}>
-        <TabPanel activeKey={section}>
+        <TabPanel activeKey={section} keep={section !== "sessions"}>
           {sectionView ?? (
             <PhoneListScreen
               embedded

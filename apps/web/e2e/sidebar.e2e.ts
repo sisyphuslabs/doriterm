@@ -198,7 +198,11 @@ for (const { name, use } of VIEWPORTS) {
       const machines = page.getByRole("region", { name: "Spaces" });
       await expect(machines.getByTitle(LONG_MACHINE, { exact: true }).first()).toHaveText(LONG_MACHINE);
       if (phoneList) {
-        await page.goBack();
+        // The lists' tabs switch in place, with no history entry to go back through (#3704).
+        await page
+          .getByRole("navigation", { name: "Sections" })
+          .getByRole("button", { name: /^Agents\b/ })
+          .click();
         await expect(page.getByRole("region", { name: "Idle" })).toBeVisible();
       }
 

@@ -173,7 +173,8 @@ const SECTION_MODS: Partial<Record<PhoneSection, string>> = { devices: DEVICES_M
 
 /**
  * The lists' Devices or Sessions as the pane it is: the layout's pane of that kind when a tab has one (its Close takes it
- * out), else the kind drawn with no pane behind it. Null for the lists that are not a pane (Agents, Spaces).
+ * out), else the kind drawn with no pane behind it. Null for the lists that are not a pane (Agents, Spaces). Devices is a
+ * tab of the lists' bar, a root with no Back or Close; Sessions is reached from elsewhere and goes Back to Agents.
  */
 export function phoneSectionView(view: {
   readonly layout: Layout;
@@ -197,7 +198,7 @@ export function phoneSectionView(view: {
       props={pane?.props ?? null}
       actions={view.actions}
       sends={{ typeWhenShown: holdTyping }}
-      backTo={view.embedded === true ? null : "Agents"}
+      backTo={view.section === "devices" ? null : "Agents"}
       arrive={false}
       onBack={view.onBack}
       footer={view.footer}

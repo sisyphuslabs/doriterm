@@ -105,7 +105,10 @@ test("on the phone an agent row draws More alone, which takes a tap just inside 
     if (spaceMoreBox === null) throw new Error("no box for the space's More");
     expect(spaceEdge, "nothing the space row draws runs under its More").toBeLessThanOrEqual(spaceMoreBox.x);
     await expect(spaceRow.locator("[data-row-meta]")).toHaveCSS("visibility", "visible");
-    await page.goBack();
+    await page
+      .getByRole("navigation", { name: "Sections" })
+      .getByRole("button", { name: /^Agents\b/ })
+      .tap();
     await expect(more).toBeVisible();
 
     // Pin is More's first item, so the action the row no longer draws is one tap further.

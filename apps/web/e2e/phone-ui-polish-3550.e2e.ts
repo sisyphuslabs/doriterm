@@ -511,7 +511,7 @@ test("fix 4: Home 3-tab and Space 4-tab share one unified persistent bar, MOTION
   }
 });
 
-test("edge-swipe back from Space Files (/) and Changes exits cleanly to list while in-header Back returns to Terminals", async ({
+test("edge-swipe back and in-header Back from Space Files (/) and Changes both leave the space for the list (#3704)", async ({
   page,
 }) => {
   const dir = makeRepo();
@@ -542,18 +542,17 @@ test("edge-swipe back from Space Files (/) and Changes exits cleanly to list whi
 
     await enterSpace();
 
-    // --- 1. Space Files (/): in-header Back returns to Terminals; edge-swipe exits cleanly to Spaces list ---
+    // --- 1. Space Files (/): a tab of the space, so in-header Back and the edge swipe both leave for the Spaces list ---
     const spaceNav = page.getByRole("navigation", { name: "This space" });
+    const spacesTitle = page.getByRole("heading", { level: 1, name: "Spaces", exact: true });
     await spaceNav.getByRole("button", { name: "Files", exact: true }).click();
     await expect(spaceNav.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-current", "page");
     await atRest(page);
 
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await expect(spaceNav.getByRole("button", { name: "Terminals", exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expect(spacesTitle).toBeVisible({ timeout: 10_000 });
     await atRest(page);
+    await enterSpace();
 
     await spaceNav.getByRole("button", { name: "Files", exact: true }).click();
     await expect(spaceNav.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-current", "page");
@@ -572,7 +571,7 @@ test("edge-swipe back from Space Files (/) and Changes exits cleanly to list whi
     await expect(page.getByRole("heading", { level: 1, name: "Agents", exact: true })).toBeVisible();
     await atRest(page);
 
-    // --- 2. Space Changes: in-header Back returns to Terminals; edge-swipe exits cleanly to Spaces list ---
+    // --- 2. Space Changes: in-header Back and the edge swipe both leave for the Spaces list ---
     await enterSpace();
     await spaceNav.getByRole("button", { name: "Changes", exact: true }).click();
     await expect(spaceNav.getByRole("button", { name: "Changes", exact: true })).toHaveAttribute(
@@ -582,11 +581,9 @@ test("edge-swipe back from Space Files (/) and Changes exits cleanly to list whi
     await atRest(page);
 
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await expect(spaceNav.getByRole("button", { name: "Terminals", exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expect(spacesTitle).toBeVisible({ timeout: 10_000 });
     await atRest(page);
+    await enterSpace();
 
     await spaceNav.getByRole("button", { name: "Changes", exact: true }).click();
     await expect(spaceNav.getByRole("button", { name: "Changes", exact: true })).toHaveAttribute(

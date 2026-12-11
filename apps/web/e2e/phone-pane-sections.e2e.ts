@@ -13,7 +13,7 @@ const PHONE = { width: 390, height: 844 };
 const framed = (page: Page, kind: string) => page.locator(`section[data-phone-pane][data-pane-kind="${kind}"]`);
 const sections = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 
-test("at 390 px the Devices tab opens the Devices pane in the phone's pane frame, over the tab bar", async ({
+test("at 390 px the Devices tab opens the Devices pane in the phone's pane frame, over the tab bar, as a tab root (#3704)", async ({
   page,
 }) => {
   await page.setViewportSize(PHONE);
@@ -21,15 +21,16 @@ test("at 390 px the Devices tab opens the Devices pane in the phone's pane frame
   await sections(page).getByRole("button", { name: "Devices" }).click();
   const pane = framed(page, "devices");
   await expect(pane.locator("header").getByRole("heading", { name: "Devices", level: 1 })).toBeVisible();
-  await expect(pane.locator("header").getByRole("button", { name: "Back to Agents" })).toBeVisible();
-  await expect(pane.locator("header").getByRole("button", { name: "Close pane" })).toBeVisible();
+  // A tab of the bar is a root: no Back to another tab and no Close; the bar is how it is left (HIG Tab bars).
+  await expect(pane.locator("header").getByRole("button", { name: "Back to Agents" })).toHaveCount(0);
+  await expect(pane.locator("header").getByRole("button", { name: "Close pane" })).toHaveCount(0);
   await expect(pane.locator('[data-slot="devices-hub"]').getByRole("button", { name: "Add machine" })).toBeVisible();
   await expect(sections(page).getByRole("button", { name: "Devices" })).toHaveAttribute("aria-current", "page");
 
-  // With no Devices pane in the layout, Close only goes Back.
-  await pane.locator("header").getByRole("button", { name: "Close pane" }).click();
-  await expect(framed(page, "devices")).toHaveCount(0);
-  await expect(sections(page).getByRole("button", { name: "Agents" })).toHaveAttribute("aria-current", "page");
+  await sections(page)
+    .getByRole("button", { name: /^Agents\b/ })
+    .click();
+  await expect(sections(page).getByRole("button", { name: /^Agents\b/ })).toHaveAttribute("aria-current", "page");
 });
 
 test("at 390 px Sessions opens the layout's Sessions pane in the pane frame, and its Close takes it out", async ({

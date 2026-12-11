@@ -123,15 +123,21 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
  */
 export function TabPanel({
   activeKey,
+  keep = true,
   className,
   children,
 }: {
   readonly activeKey: string;
+  /** False for a screen in view that is none of the bar's tabs (Sessions): it is dropped once left, never kept. */
+  readonly keep?: boolean;
   readonly className?: string;
   /** The tab in view's content; the others keep the content they last showed while hidden. */
   readonly children: ReactNode;
 }) {
   const kept = useRef(new Map<string, ReactNode>());
+  const transient = useRef<string | null>(null);
+  if (transient.current !== null && transient.current !== activeKey) kept.current.delete(transient.current);
+  transient.current = keep ? null : activeKey;
   kept.current.set(activeKey, children);
   const panels = useRef(new Map<string, HTMLDivElement>());
   const previous = useRef(activeKey);
