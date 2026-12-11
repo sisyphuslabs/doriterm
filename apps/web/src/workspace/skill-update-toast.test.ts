@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { SkillUpdate } from "@doriface/protocol";
 import type { StorageLike } from "../storage/guarded.ts";
-import { RECENT_MS, skillNotice, unannounced } from "./skill-update-toast.ts";
+import {
+  mergeFailures,
+  RECENT_MS,
+  REMEMBER_MS,
+  skillNotice,
+  skillNotifier,
+  type Toasts,
+  unannounced,
+} from "./skill-update-toast.ts";
 
 const AT = "2026-12-04T00:00:00.000Z";
 const NOW = Date.parse(AT) + 60_000;
@@ -15,6 +23,9 @@ const update = (over: Partial<SkillUpdate> = {}): SkillUpdate => ({
   ...over,
 });
 
+const leftAlone = (over: Partial<SkillUpdate> = {}): SkillUpdate =>
+  update({ kept: [{ skill: "doriterm-ultimate", dir: "~/.agents/skills", kept: "unmanaged" }], ...over });
+
 const memory = (): StorageLike => {
   const items = new Map<string, string>();
   return {
@@ -24,72 +35,139 @@ const memory = (): StorageLike => {
   };
 };
 
-describe("what the toast says", () => {
-  test("an update that left nothing out is a success naming what it updated", () => {
-    expect(skillNotice(update(), null)).toEqual({
-      type: "success",
-      title: "Agent skills updated to v0.1.37",
-      description: "Updated: Agent skill in ~/.agents/skills.",
-    });
-  });
-
-  test("a copy changed by hand or one Doriterm did not install makes it a warning that says why each was left", () => {
-    const notice = skillNotice(
-      update({
-        kept: [
-          { skill: "doriterm", dir: "~/.claude/skills", kept: "edited" },
-          { skill: "doriterm-ultimate", dir: "~/.agents/skills", kept: "unmanaged" },
-        ],
-      }),
-      "build-1",
-    );
-
-    expect(notice).toEqual({
-      type: "warning",
-      title: "Agent skills on build-1 updated to v0.1.37",
-      description:
-        "Updated: Agent skill in ~/.agents/skills. " +
-        "Not updated, since you changed it: Agent skill in ~/.claude/skills. " +
-        "Not updated, since Doriterm did not install it: SDK skill in ~/.agents/skills.",
-    });
-  });
-
-  test("an update that updated nothing says so in its title", () => {
-    const kept = [{ skill: "doriterm", dir: "~/.agents/skills", kept: "edited" as const }];
-    expect(skillNotice(update({ updated: [], kept }), null).title).toBe("Agent skills not updated to v0.1.37");
-  });
-});
+const machines = (count: number, make: () => SkillUpdate, prefix = "m") =>
+  Array.from({ length: count }, (_, index) => ({
+    machine: `${prefix}${index}`,
+    key: `${prefix}${index}`,
+    update: make(),
+  }));
 
 describe("which updates are announced", () => {
-  test("each update once on this device, a second render and another core's toast kept apart", () => {
-    const storage = memory();
-    const entry = { machine: null, key: "local", update: update() };
-    const one = [entry];
-
-    expect(unannounced("core-a", one, NOW, storage)).toHaveLength(1);
-    expect(unannounced("core-a", one, NOW, storage)).toEqual([]);
-    expect(unannounced("core-b", one, NOW, storage)).toHaveLength(1);
-    expect(unannounced("core-a", [{ ...entry, update: update({ id: "0.1.38@x" }) }], NOW, storage)).toHaveLength(1);
+  test("every machine updating every copy is silent: no notice at all", () => {
+    expect(unannounced("core", machines(6, update), NOW, memory())).toEqual([]);
   });
 
-  test("a recent update shown once is not shown again however many others came after it", () => {
-    const storage = memory();
-    const first = { machine: null, key: "local", update: update() };
-    unannounced("core-a", [first], NOW, storage);
-    const others = Array.from({ length: 80 }, (_, index) => ({
-      machine: `m${index}`,
-      key: `m${index}`,
-      update: update({ id: `u${index}` }),
-    }));
-    unannounced("core-a", others, NOW, storage);
+  test("failures on several machines at once are one notice naming each machine", () => {
+    const fresh = unannounced("core", [...machines(3, leftAlone), ...machines(5, update, "ok")], NOW, memory());
 
-    expect(unannounced("core-a", [first], NOW, storage)).toEqual([]);
+    expect(fresh.map((failure) => failure.machine)).toEqual(["m0", "m1", "m2"]);
+    expect(skillNotice(fresh)).toEqual({
+      type: "warning",
+      title: "Agent skills not updated on 3 machines",
+      description:
+        "m0: SDK skill in ~/.agents/skills, not installed by Doriterm. " +
+        "m1: SDK skill in ~/.agents/skills, not installed by Doriterm. " +
+        "m2: SDK skill in ~/.agents/skills, not installed by Doriterm.",
+    });
+  });
+
+  test("failures heard one after another merge into the notice already open", () => {
+    const storage = memory();
+    const first = unannounced("core", machines(1, leftAlone), NOW, storage);
+    const later = unannounced("core", machines(3, leftAlone), NOW, storage);
+
+    const merged = mergeFailures(first, later);
+    expect(merged).toHaveLength(3);
+    expect(mergeFailures(merged, first)).toEqual(merged);
+    expect(skillNotice(merged).title).toBe("Agent skills not updated on 3 machines");
+  });
+
+  test("a copy left alone again by a later release is told once, not on every release", () => {
+    const storage = memory();
+    const one = [{ machine: null, key: "local", update: leftAlone() }];
+    expect(unannounced("core", one, NOW, storage)).toHaveLength(1);
+    expect(unannounced("core", one, NOW, storage)).toEqual([]);
+
+    const next = [{ machine: null, key: "local", update: leftAlone({ id: "0.1.38@x", version: "0.1.38" }) }];
+    expect(unannounced("core", next, NOW, storage)).toEqual([]);
+    expect(unannounced("core", next, NOW + REMEMBER_MS, storage)).toEqual([]);
+    expect(unannounced("other-core", one, NOW, storage)).toHaveLength(1);
+  });
+
+  test("a different copy left alone on a machine already told about is news", () => {
+    const storage = memory();
+    unannounced("core", [{ machine: null, key: "local", update: leftAlone() }], NOW, storage);
+    const edited = leftAlone({ kept: [{ skill: "doriterm", dir: "~/.claude/skills", kept: "edited" }] });
+
+    expect(unannounced("core", [{ machine: null, key: "local", update: edited }], NOW, storage)).toEqual([
+      { machine: null, key: "local", left: [{ skill: "doriterm", dir: "~/.claude/skills", kept: "edited" }] },
+    ]);
   });
 
   test("an update older than a week, or one with no readable time, is not news to a device that never saw it", () => {
-    const entry = { machine: null, key: "local", update: update() };
-    const old = [entry];
-    expect(unannounced("core-a", old, Date.parse(AT) + RECENT_MS + 1, memory())).toEqual([]);
-    expect(unannounced("core-a", [{ ...entry, update: update({ at: "never" }) }], NOW, memory())).toEqual([]);
+    const entry = { machine: null, key: "local", update: leftAlone() };
+    expect(unannounced("core", [entry], Date.parse(AT) + RECENT_MS + 1, memory())).toEqual([]);
+    expect(unannounced("core", [{ ...entry, update: leftAlone({ at: "never" }) }], NOW, memory())).toEqual([]);
+  });
+});
+
+const fakeToasts = () => {
+  const added: { readonly title: string; readonly onRemove: () => void }[] = [];
+  const updated: string[] = [];
+  const toasts = {
+    add: (options: Parameters<Toasts["add"]>[0]) => {
+      added.push({ title: options.title, onRemove: options.onRemove });
+      return `t${added.length}`;
+    },
+    update: (_id: string, options: Parameters<Toasts["update"]>[1]) => void updated.push(options.title),
+  };
+  return { added, updated, notify: skillNotifier(toasts, () => undefined) };
+};
+
+describe("how many notices show", () => {
+  test("N machines updating at once raise no notice", () => {
+    const { added, updated, notify } = fakeToasts();
+    notify(unannounced("core", machines(5, update), NOW, memory()));
+    expect([added.length, updated.length]).toEqual([0, 0]);
+  });
+
+  test("K failures heard at different times are exactly one notice, grown in place", () => {
+    const { added, updated, notify } = fakeToasts();
+    const storage = memory();
+    notify(unannounced("core", machines(2, leftAlone), NOW, storage));
+    notify(unannounced("core", machines(4, leftAlone), NOW, storage));
+    notify(unannounced("core", machines(4, leftAlone), NOW, storage));
+
+    expect(added.map((toast) => toast.title)).toEqual(["Agent skills not updated on 2 machines"]);
+    expect(updated).toEqual(["Agent skills not updated on 4 machines"]);
+  });
+
+  test("after the person dismisses it, a new failure opens one new notice", () => {
+    const { added, notify } = fakeToasts();
+    const storage = memory();
+    notify(unannounced("core", machines(1, leftAlone), NOW, storage));
+    added[0]?.onRemove();
+    notify(unannounced("core", machines(1, leftAlone, "n"), NOW, storage));
+
+    expect(added).toHaveLength(2);
+  });
+});
+
+describe("what the notice says", () => {
+  test("one machine's failure names it and says why each copy was left", () => {
+    expect(
+      skillNotice([
+        {
+          machine: "build-1",
+          key: "b1",
+          left: [
+            { skill: "doriterm", dir: "~/.claude/skills", kept: "edited" },
+            { skill: "doriterm-ultimate", dir: "~/.agents/skills", kept: "unmanaged" },
+          ],
+        },
+      ]),
+    ).toEqual({
+      type: "warning",
+      title: "Agent skills not updated on build-1",
+      description:
+        "Agent skill in ~/.claude/skills, changed by you; SDK skill in ~/.agents/skills, not installed by Doriterm.",
+    });
+  });
+
+  test("this computer's own host is named as this computer", () => {
+    const left = [{ skill: "doriterm", dir: "~/.agents/skills", kept: "edited" as const }];
+    expect(skillNotice([{ machine: null, key: "local", left }]).title).toBe(
+      "Agent skills not updated on this computer",
+    );
   });
 });

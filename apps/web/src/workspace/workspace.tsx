@@ -47,7 +47,7 @@ import { useDropOnce } from "./use-drop-once.ts";
 import { useLayoutDocs } from "./use-layout-docs.ts";
 import { GitFactsContext, useGitFacts } from "./git-facts.ts";
 import { HostInfoContext, useHostInfos } from "./host-facts.ts";
-import { useSkillUpdateToasts } from "./skill-update-toast.ts";
+import { useSkillUpdateNotice } from "./skill-update-toast.ts";
 import { TodoProgressContext, useTodoProgress } from "./todo-progress.ts";
 import { layoutSpaces, liveTabs, phoneTabTitle, spaceOfAddress, tabName } from "./model.ts";
 import { nextAfterClosing } from "./phone-space-rows.ts";
@@ -113,7 +113,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const { layouts } = useLayoutDocs(connection, heardMachines, views);
   const gitOf = useGitFacts(connection, views);
   const hostOf = useHostInfos(connection, views);
-  useSkillUpdateToasts(connection.hello.core.id, hostOf, views);
+  useSkillUpdateNotice(connection.hello.core.id, hostOf, views);
   const todoOf = useTodoProgress(connection, fed.terminals);
   const order = useMachineOrder(connection, listed);
   const entries = order.entries;
