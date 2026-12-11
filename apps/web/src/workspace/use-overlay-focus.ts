@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import { focusInPlace } from "./focus-targets.ts";
 import { TYPE_AHEAD_ATTRIBUTE } from "./use-type-ahead.ts";
 
 const TAB_STOPS = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -73,7 +74,7 @@ export function useOverlayFocus(root: RefObject<HTMLElement | null>, selector: s
       overlay?.removeEventListener("keydown", trap);
       const active = document.activeElement;
       if (active !== null && active !== document.body) return;
-      restoreTarget(opener)?.focus();
+      focusInPlace(restoreTarget(opener));
     };
   }, [root, selector]);
 }

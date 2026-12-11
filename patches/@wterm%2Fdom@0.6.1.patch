@@ -1138,7 +1138,7 @@ index 3bc52a7..b274627 100644
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ff..dddcaa8 100644
+index 78a86ff..81df0fc 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,56 @@ const FIXED_KEYS = {
@@ -1385,7 +1385,15 @@ index 78a86ff..dddcaa8 100644
              !e.altKey &&
              e.key.toLowerCase() === "c") {
              const sel = window.getSelection();
-@@ -345,6 +502,9 @@ export class InputHandler {
+@@ -338,13 +495,16 @@ export class InputHandler {
+         }
+         if (!delivered && (e.metaKey || e.ctrlKey) && e.key === "v") {
+             this.suppressedKeyUps.add(keyId);
+-            this.textarea.focus();
++            this.textarea.focus({ preventScroll: true });
+             return;
+         }
+         if (!delivered && !kittyOwnsModifier && e.metaKey && !e.ctrlKey) {
              this.suppressedKeyUps.add(keyId);
              if (e.key === "Backspace") {
                  e.preventDefault();
@@ -1538,7 +1546,7 @@ index 78a86ff..dddcaa8 100644
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -514,28 +745,176 @@ export class InputHandler {
+@@ -514,27 +745,175 @@ export class InputHandler {
          const cursor = bridge.getCursor();
          const col = Math.max(0, Math.min(cursor.col, bridge.getCols() - 1));
          const row = Math.max(0, Math.min(cursor.row, bridge.getRows() - 1));
@@ -1632,8 +1640,8 @@ index 78a86ff..dddcaa8 100644
 -            ? Math.max(charWidth, this.textarea.scrollWidth + charWidth)
 -            : charWidth;
 +        this.compositionCols = this.compositionCells();
-         this.positionTextarea();
-     }
++        this.positionTextarea();
++    }
 +    compositionCells() {
 +        const value = this.textarea.value;
 +        if (!value)
@@ -1720,15 +1728,14 @@ index 78a86ff..dddcaa8 100644
 +        s.caretColor = "transparent";
 +        // A syllable takes two cells; one more is left for the caret.
 +        this.compositionCols = 3;
-+        this.positionTextarea();
+         this.positionTextarea();
 +        this.notifyPreedit();
 +    }
 +    notifyPreedit() {
 +        this.preeditListener?.(this.localPreedit);
-+    }
+     }
      resetInputValue() {
          this.textarea.value = this.touchPrimary ? TOUCH_INPUT_PLACEHOLDER : "";
-         if (this.touchPrimary)
 @@ -556,6 +935,18 @@ export class InputHandler {
      }
      handleInput(event) {

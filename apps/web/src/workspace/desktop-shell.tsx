@@ -48,6 +48,7 @@ import { tabEntry } from "./tab-entry.ts";
 import { useAppActions, type SessionVerb } from "./use-app-actions.ts";
 import { useArrivalReady, workspaceSettled } from "./use-arrival-ready.ts";
 import { behindModal, useFocusSidebar } from "./use-focus-sidebar.ts";
+import { focusInPlace } from "./focus-targets.ts";
 import { useSidebarShown, useSidebarSize } from "./layout-store.ts";
 import { findTerminal } from "./layout-model.ts";
 import type { MachineIds } from "./tab-keys.ts";
@@ -586,7 +587,7 @@ export function DesktopShell(props: DesktopShellProps) {
                             target={title}
                             onType={(text) => {
                               sends.type(focusedTerminal.address, text);
-                              document.querySelector<HTMLElement>(FOCUSED_TERMINAL_INPUT)?.focus();
+                              focusInPlace(document.querySelector<HTMLElement>(FOCUSED_TERMINAL_INPUT));
                             }}
                             onClose={() => mic.current?.focus()}
                             className="pb-2"
