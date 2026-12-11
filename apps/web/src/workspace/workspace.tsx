@@ -587,6 +587,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             onFile={openOnPhone}
                             recent={phoneRecent}
                             changes={phone.changes}
+                            devices={phone.devices}
                             panel={phone.panel}
                             onOpenPanel={phone.showPanel}
                             layout={layout}

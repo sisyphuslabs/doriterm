@@ -508,7 +508,7 @@ test.describe("iPhone 14 at 393x852, routes and stacked screens", () => {
     near(await drawnOnce(page), agents);
   });
 
-  test("Changes pressed, then Back mid-push: the space's bar is on Terminals again, not stuck on Changes", async ({
+  test("Changes pressed, then Terminals mid-travel: the space's bar is on Terminals again, not stuck on Changes", async ({
     page,
   }) => {
     const agent = startAgent("host", "pillagent", "idle", "website");
@@ -525,7 +525,7 @@ test.describe("iPhone 14 at 393x852, routes and stacked screens", () => {
       await expect.poll(() => currentInView(page), { timeout: 20_000 }).toBe("Terminals");
       await page.locator("body").evaluateAll(settled);
       await pressInView(page, "Changes");
-      await page.goBack();
+      await pressInView(page, "Terminals");
       await expect.poll(() => currentInView(page), { timeout: 5_000 }).toBe("Terminals");
       await page.locator("body").evaluateAll(settled);
       const [drawn] = await (await samplePill(page, 1, "This space"))();

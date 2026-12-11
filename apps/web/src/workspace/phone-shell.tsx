@@ -2,6 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { type ReactNode, useRef, useState } from "react";
 import type { ListedSpace, Session } from "./model.ts";
 import { folderPath } from "../files/phone-files-place.ts";
+import { DevicesHub } from "../devices/devices-hub.tsx";
 import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
 import { PhoneViewerScreen } from "../viewer/phone-viewer-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
@@ -73,6 +74,8 @@ export interface PhoneShellProps {
   readonly changes: boolean;
   /** The space's Changes view (the inspector tab's phone screen); null while the space or its state is not known. */
   readonly changesView: ReactNode | null;
+  /** Whether the space's Devices tab is in view, under the space's own bar (#3704). */
+  readonly devices: boolean;
   /** The space bar's tabs, at the foot of the space's own screens. */
   readonly onSpaceTab: (tab: SpaceTab) => void;
   /** Starts a new terminal in a pane under the open one. */
@@ -145,14 +148,15 @@ export function PhoneShell(props: PhoneShellProps) {
     ),
   };
   // Inside a space the space bar is at the foot of each of its root tabs (design screens 9 and 10): Terminals, Files
-  // at `/` and Changes share one PushStack screen and one persistent SpaceTabBar (#3550), so switching between them
-  // glides the pill in place instead of playing push/pop slides; drilling into a subfolder, file or terminal still pushes.
+  // at `/`, Changes and Devices share one PushStack screen and one persistent SpaceTabBar (#3550, #3704), so switching
+  // between them glides the pill in place instead of playing push/pop slides; drilling into a subfolder, file or
+  // terminal still pushes.
   const spaceBar = (current: SpaceTab): ReactNode => (
     <SpaceTabBar current={current} onTab={props.onSpaceTab} needsYou={needsYouCount(terminals)} />
   );
   // A space's rows are its live terminals: until the terminals are listed (or when that failed) the screen says so,
   // never "Nothing is running". `arrive` is whether this screen slides in: only as the screen a push reaches.
-  const spaceScreen = (arrive: boolean, tab: "terminals" | "files" | "changes" = "terminals"): PhoneScreen | null => {
+  const spaceScreen = (arrive: boolean, tab: SpaceTab = "terminals"): PhoneScreen | null => {
     if (space === null) return null;
     if (space === "loading" || !machines.terminalsLoaded)
       return {
@@ -168,12 +172,15 @@ export function PhoneShell(props: PhoneShellProps) {
           />
         ),
       };
-    const activeTab: "terminals" | "files" | "changes" =
-      tab === "changes" && props.changesView === null ? "terminals" : tab;
+    const activeTab: SpaceTab = tab === "changes" && props.changesView === null ? "terminals" : tab;
     const on = space.machine ?? null;
     const body =
       activeTab === "changes" ? (
         props.changesView
+      ) : activeTab === "devices" ? (
+        <div className="flex min-h-0 flex-1 flex-col bg-background pt-(--safe-top)">
+          <DevicesHub />
+        </div>
       ) : activeTab === "files" ? (
         <PhoneFilesScreen
           embedded
@@ -205,7 +212,7 @@ export function PhoneShell(props: PhoneShellProps) {
           onFiles={() => props.onFolder("/")}
         />
       );
-    const bg = activeTab === "files" ? "bg-canvas" : activeTab === "changes" ? "bg-background" : "bg-sidebar";
+    const bg = activeTab === "files" ? "bg-canvas" : activeTab === "terminals" ? "bg-sidebar" : "bg-background";
     return {
       key: `space:${space.id}`,
       pushed: arrive,
@@ -294,9 +301,11 @@ export function PhoneShell(props: PhoneShellProps) {
         ? (panelScreen() ?? list)
         : props.changes
           ? (changesScreen() ?? list)
-          : props.folder === null
-            ? (spaceScreen(pushed) ?? list)
-            : (filesScreen() ?? list)
+          : props.devices
+            ? (spaceScreen(pushed, "devices") ?? list)
+            : props.folder === null
+              ? (spaceScreen(pushed) ?? list)
+              : (filesScreen() ?? list)
       : {
           // Keyed by session: a switch starts with no latched modifier, no open pad and no open menu. A split tab is
           // keyed by its panes instead, so moving the split focus between them keeps both terminals mounted.

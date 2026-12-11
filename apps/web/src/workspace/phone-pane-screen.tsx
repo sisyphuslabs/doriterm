@@ -22,7 +22,8 @@ export function PhonePaneFrame(props: {
   readonly kind: string;
   readonly title: string;
   readonly icon: ReactNode;
-  readonly backTo: string;
+  /** Where Back goes; null at a tab bar's tab, which is a root with no Back and no Close (HIG Tab bars, #3704). */
+  readonly backTo: string | null;
   readonly arrive: boolean;
   readonly onBack: () => void;
   readonly onClose?: () => void;
@@ -37,16 +38,20 @@ export function PhonePaneFrame(props: {
       data-phone-pane=""
       className={props.embedded ? "flex min-h-0 flex-1 flex-col bg-card" : "flex min-h-0 flex-1 flex-col"}
     >
-      <header className="flex shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
-        <Button
-          variant="ghost"
-          aria-label={`Back to ${props.backTo}`}
-          className="min-h-(--control) gap-1 px-2 text-foreground"
-          onClick={props.onBack}
-        >
-          <ChevronLeft aria-hidden />
-          <span className="max-w-24 truncate">{props.backTo}</span>
-        </Button>
+      <header className="flex min-h-(--control) shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
+        {props.backTo === null ? (
+          <span aria-hidden className="w-2" />
+        ) : (
+          <Button
+            variant="ghost"
+            aria-label={`Back to ${props.backTo}`}
+            className="min-h-(--control) gap-1 px-2 text-foreground"
+            onClick={props.onBack}
+          >
+            <ChevronLeft aria-hidden />
+            <span className="max-w-24 truncate">{props.backTo}</span>
+          </Button>
+        )}
         {props.icon}
         <h1 title={props.title} className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">
           {props.title}
@@ -87,7 +92,7 @@ export function PhonePaneScreen(props: {
   readonly props: JsonObject | null;
   readonly actions: PanelActions;
   readonly sends: Pick<PaneSends, "typeWhenShown">;
-  readonly backTo: string;
+  readonly backTo: string | null;
   readonly arrive: boolean;
   readonly onBack: () => void;
   readonly footer?: ReactNode;
@@ -117,10 +122,14 @@ export function PhonePaneScreen(props: {
       backTo={props.backTo}
       arrive={props.arrive}
       onBack={props.onBack}
-      onClose={() => {
-        if (place !== null) actions.closePanel(place.tab, place.pane);
-        props.onBack();
-      }}
+      {...(props.backTo === null
+        ? {}
+        : {
+            onClose: () => {
+              if (place !== null) actions.closePanel(place.tab, place.pane);
+              props.onBack();
+            },
+          })}
       footer={props.footer}
       {...(props.embedded === undefined ? {} : { embedded: props.embedded })}
     >
@@ -188,7 +197,7 @@ export function phoneSectionView(view: {
       props={pane?.props ?? null}
       actions={view.actions}
       sends={{ typeWhenShown: holdTyping }}
-      backTo="Agents"
+      backTo={view.embedded === true ? null : "Agents"}
       arrive={false}
       onBack={view.onBack}
       footer={view.footer}

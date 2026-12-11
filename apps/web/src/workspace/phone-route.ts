@@ -24,6 +24,8 @@ export interface PhoneRoute {
   readonly file?: string;
   /** The space's Changes screen (`&ch=1`, design screen 10): over a space with no terminal or Files open. */
   readonly changes?: true;
+  /** The space's Devices tab (`&dv=1`): in place under the space's own bar, over a space with no terminal or Files open. */
+  readonly devices?: true;
   /**
    * A pane that shows no terminal (a file, a page, Devices), opened from the space's tab map (`&pt=<tab key>&pp=<pane id>`):
    * over a space with no terminal, Files or Changes open.
@@ -50,6 +52,7 @@ export const phoneRoute = (search: {
   readonly fd?: unknown;
   readonly f?: unknown;
   readonly ch?: unknown;
+  readonly dv?: unknown;
   readonly pt?: unknown;
   readonly pp?: unknown;
 }): PhoneRoute => {
@@ -66,6 +69,8 @@ export const phoneRoute = (search: {
   const folder = param(search.fd);
   if (space !== null && terminal === null && folder === null && String(search.ch) === "1")
     return { ...route, changes: true };
+  if (space !== null && terminal === null && folder === null && String(search.dv) === "1")
+    return { ...route, devices: true };
   const [tab, pane] = [param(search.pt), param(search.pp)];
   if (space !== null && terminal === null && folder === null && tab !== null && pane !== null)
     return { ...route, panel: { tab, pane } };
@@ -88,6 +93,9 @@ export function phoneHref(route: PhoneRoute): string {
     ...(route.changes === true && route.space !== null && route.terminal === null && route.folder === undefined
       ? ["ch=1"]
       : []),
+    ...(route.devices === true && route.space !== null && route.terminal === null && route.folder === undefined
+      ? ["dv=1"]
+      : []),
     ...(route.panel === undefined || route.space === null || route.terminal !== null || route.folder !== undefined
       ? []
       : [`pt=${encodeURIComponent(route.panel.tab)}`, `pp=${encodeURIComponent(route.panel.pane)}`]),
@@ -99,8 +107,9 @@ export function phoneHref(route: PhoneRoute): string {
 
 /**
  * One level up: the switch sheet closes to its terminal, a terminal to the screen it was opened from (its space, else its
- * section's list), a file to its Files folder, a folder up to the space, a space to its section's list, and the spaces
- * list to the agents.
+ * section's list), a file to its Files folder, a folder up toward the space's own folder, a space to its section's list,
+ * and the spaces list to the agents. The space bar's tabs (Terminals, Files `/`, Changes, Devices) are siblings, not
+ * levels: switching between them adds no history entry, so Back from any of them leaves the space (#3704).
  */
 export function phoneParent(route: PhoneRoute): PhoneRoute {
   if (route.sheet) return { ...route, sheet: false };
@@ -109,18 +118,14 @@ export function phoneParent(route: PhoneRoute): PhoneRoute {
     const { panel: _open, ...space } = route;
     return space;
   }
-  // A space's Changes closes to the space.
-  if (route.changes === true) {
-    const { changes: _open, ...space } = route;
-    return space;
-  }
-  const { folder, file, ...rest } = route;
-  // A file closes to its folder, a folder to the one it is in, and the space's own folder to the space.
+  const { folder, file, changes: _changes, devices: _devices, ...rest } = route;
+  // A file closes to its folder, a folder to the one it is in.
   if (file !== undefined && folder !== undefined) return { ...rest, folder };
-  if (folder !== undefined) {
+  if (folder !== undefined && folder !== "/") {
     const up = folder.slice(0, folder.lastIndexOf("/"));
-    return folder === "/" ? rest : { ...rest, folder: up === "" ? "/" : up };
+    return { ...rest, folder: up === "" ? "/" : up };
   }
+  if (route.changes === true || route.devices === true || folder === "/") return { ...rest, space: null };
   if (route.terminal !== null) return { ...route, terminal: null };
   if (route.space !== null) return { ...route, space: null };
   return PHONE_LIST;

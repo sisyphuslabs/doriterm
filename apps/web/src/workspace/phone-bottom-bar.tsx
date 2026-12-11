@@ -116,8 +116,10 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
 }
 
 /**
- * Hosts the content above a persistent bottom tab bar: plays a short compositor-only opacity settle whenever `activeKey`
- * changes after mount, keeping Home 3-tab and Space 4-tab switches cohesive without unmounting the bar (#3550).
+ * Hosts the content above a persistent bottom tab bar, as a platform tab bar does (#3704): each tab visited stays
+ * mounted, so coming back to it finds its scroll position and state where they were. Tabs not in view are stacked in the
+ * same cell, invisible and inert (never `display: none`, which drops a scroll position in WebKit). The tab coming into
+ * view plays a short compositor-only opacity settle; nothing slides (#3550).
  */
 export function TabPanel({
   activeKey,
@@ -126,18 +128,43 @@ export function TabPanel({
 }: {
   readonly activeKey: string;
   readonly className?: string;
+  /** The tab in view's content; the others keep the content they last showed while hidden. */
   readonly children: ReactNode;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
+  const kept = useRef(new Map<string, ReactNode>());
+  kept.current.set(activeKey, children);
+  const panels = useRef(new Map<string, HTMLDivElement>());
   const previous = useRef(activeKey);
   useLayoutEffect(() => {
     if (previous.current === activeKey) return;
     previous.current = activeKey;
-    if (panel.current !== null) animateTabPanel(panel.current);
+    const panel = panels.current.get(activeKey);
+    if (panel !== undefined) animateTabPanel(panel);
   }, [activeKey]);
   return (
-    <div ref={panel} data-slot="tab-panel" className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      {children}
+    <div
+      data-slot="tab-panels"
+      className={cn("grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]", className)}
+    >
+      {[...kept.current].map(([key, node]) => {
+        const shown = key === activeKey;
+        return (
+          <div
+            key={key}
+            ref={(element) => {
+              if (element === null) panels.current.delete(key);
+              else panels.current.set(key, element);
+            }}
+            data-slot="tab-panel"
+            data-tab={key}
+            aria-hidden={shown ? undefined : true}
+            inert={!shown}
+            className={cn("col-start-1 row-start-1 flex min-h-0 flex-col", !shown && "invisible")}
+          >
+            {node}
+          </div>
+        );
+      })}
     </div>
   );
 }

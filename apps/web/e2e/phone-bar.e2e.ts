@@ -90,12 +90,12 @@ test("inside a space its bar holds Terminals, Files, Changes and Devices; the li
       endAgent("host", waiting);
     }
 
-    // Devices leaves the space for the lists' Devices, under the lists' bar; Back is the space again.
+    // Devices is a tab of the space, under the space's own bar; Back leaves the space for where it was opened (#3704).
     await bar(page).getByRole("button", { name: "Devices" }).click();
-    await expect(lists(page).getByRole("button", { name: "Devices" })).toHaveAttribute("aria-current", "page");
+    await expect(bar(page).getByRole("button", { name: "Devices" })).toHaveAttribute("aria-current", "page");
     await expect(bars(page)).toHaveCount(1);
     await page.goBack();
-    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
+    await expect(lists(page)).toBeVisible();
   } finally {
     endAgent("host", agent);
   }
@@ -133,12 +133,13 @@ test("Changes from the space bar: its files, a file's diff under its row, one 48
     await changes.getByRole("textbox", { name: "Commit message" }).fill("Deploy from the build box");
     await page.screenshot({ path: info.outputPath("changes-390.png") });
 
-    // Files takes Changes' place; Back from it is the space, not Changes.
+    // Files takes Changes' place; Back from it leaves the space, never stepping through Changes (#3704).
     await bar(page).getByRole("button", { name: "Files" }).click();
     await expect(page.getByRole("button", { name: "README.md" })).toBeVisible({ timeout: 15_000 });
     await expect(bar(page).getByRole("button", { name: "Files" })).toHaveAttribute("aria-current", "page");
     await page.goBack();
-    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
+    await expect(lists(page)).toBeVisible();
+    await openSpace(page);
 
     // Changes again, then Terminals: the space's tabs, by Back.
     await bar(page).getByRole("button", { name: "Changes" }).click();
