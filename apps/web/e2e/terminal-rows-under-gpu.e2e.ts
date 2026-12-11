@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { type FirstFrame, installFirstFrame } from "./first-frame.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -95,27 +96,16 @@ test("the live rows paint nothing under a WebGL frame, and still select, copy, l
   await expect(terminal).toHaveClass(/\bterm-link-hover\b/);
   await page.keyboard.up("ControlOrMeta");
 
-  // The first frame the DOM shows, sampled before its paint (as tab-switch-paint.e2e.ts does): the rows paint again.
+  // The first frame the DOM shows, sampled before its paint: the rows paint again.
+  await installFirstFrame(page);
   await terminal.evaluate((root) => {
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
-    document.body.appendChild(probe);
     const shown = root.querySelector(".term-grid");
     const row = root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span");
-    let frame = 0;
-    let on = true;
-    new ResizeObserver(() => {
-      if (!on || shown === null || row === null || shown.classList.contains("term-gpu-active")) return;
-      on = false;
-      probe.remove();
-      Reflect.set(window, "__rowClip", getComputedStyle(row).clipPath);
-    }).observe(probe);
-    const tick = (): void => {
-      frame += 1;
-      probe.style.width = `${1 + (frame % 2)}px`;
-      if (on) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    if (shown === null || row === null) throw new Error("the terminal has no live row");
+    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+      () => !shown.classList.contains("term-gpu-active"),
+      () => Reflect.set(window, "__rowClip", getComputedStyle(row).clipPath),
+    );
   });
   await page.mouse.move(drag.left, drag.y);
   // A wheel into the history hands the frame to the DOM.
@@ -152,6 +142,7 @@ test("a WebGL context lost while the terminal idles gives the rows back in the n
   await terminal.evaluate((root) => {
     const row = root.querySelector(".term-grid > .term-row:not(.term-scrollback-row) > span");
     const grid = root.querySelector(".term-grid");
+    if (row === null || grid === null) throw new Error("the terminal has no live row");
     for (const context of Reflect.get(window, "__webgl") as WebGL2RenderingContext[]) {
       const canvas = context.canvas as OffscreenCanvas;
       canvas.addEventListener("webglcontextlost", () => {
@@ -159,7 +150,6 @@ test("a WebGL context lost while the terminal idles gives the rows back in the n
         probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;width:1px;pointer-events:none";
         document.body.appendChild(probe);
         const observer = new ResizeObserver(() => {
-          if (row === null || grid === null) return;
           observer.disconnect();
           probe.remove();
           Reflect.set(window, "__afterLoss", {

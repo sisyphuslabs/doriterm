@@ -1,4 +1,5 @@
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { type FirstFrame, installFirstFrame } from "./first-frame.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -25,49 +26,30 @@ test("the live rows' colors have no canvas under a WebGL frame, and are on it in
   await expect(cells).toHaveJSProperty("width", 0);
   await expect(cells).toHaveJSProperty("height", 0);
 
-  // The first frame without the WebGL frame, sampled in a ResizeObserver callback after the frame's animation callbacks
-  // and before its paint (as tab-switch-paint.e2e.ts does): the color canvas at the red cell.
+  // The first frame without the WebGL frame, sampled before its paint: the color canvas at the red cell.
+  await installFirstFrame(page);
   await terminal.evaluate((root) => {
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
-    document.body.appendChild(probe);
     const gpuGrid = root.querySelector(".term-grid");
     const canvas = root.querySelector<HTMLCanvasElement>("canvas.term-cell-canvas");
-    let frame = 0;
-    let on = true;
-    new ResizeObserver(() => {
-      if (!on || gpuGrid === null || canvas === null || gpuGrid.classList.contains("term-gpu-active")) return;
-      on = false;
-      probe.remove();
-      const row = [...root.querySelectorAll<HTMLElement>(".term-row:not(.term-scrollback-row)")].find((each) =>
-        each.textContent?.startsWith("REDBG"),
-      );
-      const cell = Number.parseFloat(getComputedStyle(root).getPropertyValue("--term-cell-width"));
-      const sample =
-        row === undefined || canvas.width === 0
-          ? []
-          : [
-              ...(canvas
-                .getContext("2d")
-                ?.getImageData(
-                  Math.floor(cell * 2.5),
-                  Math.floor(row.offsetTop - Number.parseFloat(canvas.style.top) + row.offsetHeight / 2),
-                  1,
-                  1,
-                ).data ?? []),
-            ];
-      Reflect.set(window, "__domFrame", { width: canvas.width, height: canvas.height, pixel: sample.slice(0, 3) });
-    }).observe(probe);
-    const tick = (): void => {
-      frame += 1;
-      probe.style.width = `${1 + (frame % 2)}px`;
-      if (on) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    if (gpuGrid === null || canvas === null) throw new Error("the terminal has no grid or color canvas");
+    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+      () => !gpuGrid.classList.contains("term-gpu-active"),
+      () => {
+        const row = [...root.querySelectorAll<HTMLElement>(".term-row:not(.term-scrollback-row)")].find((each) =>
+          each.textContent?.startsWith("REDBG"),
+        );
+        const cell = Number.parseFloat(getComputedStyle(root).getPropertyValue("--term-cell-width"));
+        let pixel: number[] = [];
+        if (row !== undefined && canvas.width !== 0) {
+          const x = Math.floor(cell * 2.5);
+          const y = Math.floor(row.offsetTop - Number.parseFloat(canvas.style.top) + row.offsetHeight / 2);
+          pixel = [...(canvas.getContext("2d")?.getImageData(x, y, 1, 1).data ?? [])].slice(0, 3);
+        }
+        Reflect.set(window, "__domFrame", { width: canvas.width, height: canvas.height, pixel });
+      },
+    );
   });
-  const box = await terminal.boundingBox();
-  if (box === null) throw new Error("the terminal is not laid out");
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await terminal.hover();
   // A wheel into the history hands the frame to the DOM.
   await page.mouse.wheel(0, -60);
   const sampled = await page.waitForFunction(() => Reflect.get(window, "__domFrame") as DomFrame | undefined);

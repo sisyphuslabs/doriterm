@@ -4,6 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type * as WTermModule from "@wterm/dom";
 import type * as GhosttyModule from "@wterm/ghostty";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { type FirstFrame, installFirstFrame } from "./first-frame.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
 import { expectReleasedAfterDelay, watchRelease } from "./released-canvas.ts";
 
@@ -32,30 +33,19 @@ const frameOf = (canvas: Locator): Promise<Frame> =>
   }));
 
 /**
- * Keeps the canvas's bitmap as it is in the first painted frame that lays its terminal out. Sampled in a
- * ResizeObserver callback, which runs after every animation-frame callback of the frame and before the paint (as
- * tab-switch-paint.e2e.ts does); installed once the tab is hidden, so it runs after the terminal's own observer.
+ * Keeps the canvas's bitmap as it is in the first painted frame that lays its terminal out, sampled before that paint;
+ * installed once the tab is hidden, so it runs after the terminal's own observer.
  */
 async function keepFirstShownFrame(terminal: Locator): Promise<void> {
+  await installFirstFrame(terminal.page());
   await terminal.evaluate((element) => {
     const canvas = element.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
-    document.body.appendChild(probe);
-    let frame = 0;
-    let on = true;
-    new ResizeObserver(() => {
-      if (!on || canvas === null || element.getClientRects().length === 0) return;
-      on = false;
-      probe.remove();
-      Reflect.set(window, "__firstShown", { width: canvas.width, height: canvas.height, pixels: canvas.toDataURL() });
-    }).observe(probe);
-    const tick = (): void => {
-      frame += 1;
-      probe.style.width = `${1 + (frame % 2)}px`;
-      if (on) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    if (canvas === null) throw new Error("no WebGL canvas");
+    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+      () => element.getClientRects().length > 0,
+      () =>
+        Reflect.set(window, "__firstShown", { width: canvas.width, height: canvas.height, pixels: canvas.toDataURL() }),
+    );
   });
 }
 
@@ -108,47 +98,35 @@ interface Placed {
 }
 
 /**
- * Where each visible terminal's WebGL canvas sits against its first live row, and how much glyph ink it holds, read in a
- * ResizeObserver callback after the frame's animation callbacks and before its paint (as tab-switch-paint.e2e.ts reads).
- * The first frame in which every terminal is laid out is kept.
+ * Where each visible terminal's WebGL canvas sits against its first live row, and how much glyph ink it holds, read
+ * before the paint of the first frame in which every terminal is laid out.
  */
 async function samplePlacement(page: Page, terminals: readonly Locator[]): Promise<void> {
   const handles = await Promise.all(terminals.map((terminal) => terminal.elementHandle()));
+  await installFirstFrame(page);
   await page.evaluate((elements) => {
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
-    document.body.appendChild(probe);
-    let frame = 0;
-    let on = true;
-    new ResizeObserver(() => {
-      if (!on || elements.some((element) => element === null || element.getClientRects().length === 0)) return;
-      on = false;
-      probe.remove();
-      Reflect.set(
-        window,
-        "__placed",
-        elements.map((element) => {
-          const canvas = element?.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
-          const row = element?.querySelector<HTMLElement>(".term-grid > .term-row:not(.term-scrollback-row)");
-          if (canvas == null || row == null) return null;
-          let ink = 0;
-          if (canvas.width > 0) {
-            const { data } = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height) ?? { data: [] };
-            for (let at = 0; at < data.length; at += 4)
-              if ((data[at] ?? 0) + (data[at + 1] ?? 0) + (data[at + 2] ?? 0) > 450) ink += 1;
-          }
-          const box = canvas.getBoundingClientRect();
-          const live = row.getBoundingClientRect();
-          return { canvas: { left: box.left, top: box.top }, row: { left: live.left, top: live.top }, ink };
-        }),
-      );
-    }).observe(probe);
-    const tick = (): void => {
-      frame += 1;
-      probe.style.width = `${1 + (frame % 2)}px`;
-      if (on) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+      () => elements.every((element) => element !== null && element.getClientRects().length > 0),
+      () =>
+        Reflect.set(
+          window,
+          "__placed",
+          elements.map((element) => {
+            const canvas = element?.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
+            const row = element?.querySelector<HTMLElement>(".term-grid > .term-row:not(.term-scrollback-row)");
+            if (canvas == null || row == null) return null;
+            let ink = 0;
+            if (canvas.width > 0) {
+              const { data } = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height) ?? { data: [] };
+              for (let at = 0; at < data.length; at += 4)
+                if ((data[at] ?? 0) + (data[at + 1] ?? 0) + (data[at + 2] ?? 0) > 450) ink += 1;
+            }
+            const box = canvas.getBoundingClientRect();
+            const live = row.getBoundingClientRect();
+            return { canvas: { left: box.left, top: box.top }, row: { left: live.left, top: live.top }, ink };
+          }),
+        ),
+    );
   }, handles);
 }
 
@@ -265,8 +243,7 @@ async function openBareTerminal(page: Page): Promise<Frame> {
   });
   await page.goto("http://hidden.test/");
   const before = await page.locator("#terminal").evaluate(
-    async (element, { dom, ghostty }) => {
-      if (!(element instanceof HTMLElement)) throw new Error("expected a terminal element");
+    async (element: HTMLElement, { dom, ghostty }) => {
       const { WTerm }: typeof WTermModule = await import(dom);
       const { GhosttyCore }: typeof GhosttyModule = await import(ghostty);
       const core = await GhosttyCore.load({ wasmPath: "/wasm" });

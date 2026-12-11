@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import type * as WTermModule from "@wterm/dom";
 import type * as GhosttyModule from "@wterm/ghostty";
+import { type FirstFrame, installFirstFrame } from "./first-frame.ts";
 import { expectReleasedAfterDelay, watchRelease } from "./released-canvas.ts";
 
 const require = createRequire(import.meta.url);
@@ -75,12 +76,20 @@ interface Shown {
   readonly framed?: boolean;
 }
 
+/** window.__terms as openTerminals leaves it. */
+type Terms = [PageTerm, PageTerm];
+interface PageTerm {
+  readonly element: HTMLElement;
+  write(text: string): void;
+  setRenderingPaused(paused: boolean): void;
+}
+
 test("a WebGL terminal shown again after another one filled their shared atlas draws its own glyphs", async ({
   page,
 }) => {
   await openTerminals(page);
   await page.evaluate(() =>
-    (Reflect.get(window, "__terms") as { write(text: string): void }[])[0]?.write(
+    (Reflect.get(window, "__terms") as Terms)[0].write(
       "\x1b[?25lthe first terminal's own line: abcdefghijklmnopqrstuvwxyz 0123456789\r\n",
     ),
   );
@@ -99,12 +108,7 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
   // than the atlas holds, so the atlas is cleared and its slots taken by them.
   await watchRelease(canvas);
   await page.evaluate(() => {
-    const [one, two] = Reflect.get(window, "__terms") as {
-      element: HTMLElement;
-      write(text: string): void;
-      setRenderingPaused(paused: boolean): void;
-    }[];
-    if (one === undefined || two === undefined) return;
+    const [one, two] = Reflect.get(window, "__terms") as Terms;
     one.element.style.display = "none";
     one.setRenderingPaused(true);
     let text = "";
@@ -118,30 +122,20 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
   // Shown again with its rendering still paused (a zoom undone): what its canvas holds in the first frame that lays it
-  // out, read before that frame's paint (as tab-switch-paint.e2e.ts reads), then once it renders again.
+  // out, read before that frame's paint, then once it renders again.
+  await installFirstFrame(page);
   await first.evaluate((element) => {
     const shown = element.querySelector<HTMLCanvasElement>("canvas.term-gpu-canvas");
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:fixed;left:-10px;top:-10px;height:1px;pointer-events:none";
-    document.body.appendChild(probe);
-    let frame = 0;
-    let on = true;
-    new ResizeObserver(() => {
-      if (!on || shown === null || element.getClientRects().length === 0) return;
-      on = false;
-      probe.remove();
-      Reflect.set(window, "__firstShown", {
-        width: shown.width,
-        pixels: shown.width > 0 ? shown.toDataURL() : "",
-        framed: element.querySelector(".term-grid")?.classList.contains("term-gpu-framed") ?? false,
-      });
-    }).observe(probe);
-    const tick = (): void => {
-      frame += 1;
-      probe.style.width = `${1 + (frame % 2)}px`;
-      if (on) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    if (shown === null) throw new Error("no WebGL canvas");
+    (Reflect.get(window, "__firstFrame") as FirstFrame)(
+      () => element.getClientRects().length > 0,
+      () =>
+        Reflect.set(window, "__firstShown", {
+          width: shown.width,
+          pixels: shown.width > 0 ? shown.toDataURL() : "",
+          framed: element.querySelector(".term-grid")?.classList.contains("term-gpu-framed") ?? false,
+        }),
+    );
     element.style.display = "";
   });
   const sampled = await page.waitForFunction(() => Reflect.get(window, "__firstShown") as Shown | undefined);
@@ -151,9 +145,7 @@ test("a WebGL terminal shown again after another one filled their shared atlas d
   // And with no frame, its rows are not the ones left out of the paint (terminal.css): the text shows from one of them.
   else expect(firstShown.framed, "rows clipped over an empty canvas").toBe(false);
 
-  await page.evaluate(() =>
-    (Reflect.get(window, "__terms") as { setRenderingPaused(paused: boolean): void }[])[0]?.setRenderingPaused(false),
-  );
+  await page.evaluate(() => (Reflect.get(window, "__terms") as Terms)[0].setRenderingPaused(false));
   await expect(canvas).not.toHaveJSProperty("width", 0);
   const after = await frameOf();
   expect(after.pixels === before.pixels, "its frame once it renders again").toBe(true);
@@ -176,11 +168,11 @@ test("a WebGL terminal whose rows no longer fit the refilled atlas paints them i
   page,
 }) => {
   await openTerminals(page);
-  const write = (index: number, text: string): Promise<void> =>
-    page.evaluate(
-      ({ at, output }) => (Reflect.get(window, "__terms") as { write(text: string): void }[])[at]?.write(output),
-      { at: index, output: text },
-    );
+  const write = (index: 0 | 1, text: string): Promise<void> =>
+    page.evaluate(({ at, output }) => (Reflect.get(window, "__terms") as Terms)[at].write(output), {
+      at: index,
+      output: text,
+    });
   const [first, second] = [page.locator("#host > div").first(), page.locator("#host > div").nth(1)];
   await write(0, glyphScreen(0x4e00));
   await expect(first.locator(".term-grid")).toHaveClass(/term-gpu-framed/);

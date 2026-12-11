@@ -6,7 +6,7 @@ import { expect, type Locator } from "@playwright/test";
 const domDist = dirname(createRequire(import.meta.url).resolve("@wterm/dom"));
 
 /** How long the installed @wterm/dom lets a terminal stay out of layout before it frees its canvases. */
-export const { BITMAP_RELEASE_MS } = (await import(pathToFileURL(join(domDist, "renderer.js")).href)) as {
+const { BITMAP_RELEASE_MS } = (await import(pathToFileURL(join(domDist, "renderer.js")).href)) as {
   BITMAP_RELEASE_MS: number;
 };
 
