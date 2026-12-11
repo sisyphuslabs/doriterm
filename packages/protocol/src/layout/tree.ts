@@ -41,21 +41,26 @@ export const REMOTE_TERMINAL_MOD = "doriterm.terminal";
 
 /** A terminal shown outside its own machine's document: its local address there, and the machine it runs on. */
 export interface RemoteTerminal {
-  /** The machine as the core that reads the document names it; empty for that core itself (as a panel's `on`). */
-  readonly on: string;
+  /**
+   * The permanent id of the core that runs it: what that core's own hello says, and what `machine.list` gives it on
+   * every core that added it. Not a name: each reader calls the machine something else (nothing at all on the machine
+   * itself), and a name read by another core would point at that core's own terminal of the same local address.
+   */
+  readonly machine: string;
   readonly terminal: string;
 }
 
 export function remoteTerminalBlock(id: string, remote: RemoteTerminal): Node {
-  return modBlock(id, REMOTE_TERMINAL_MOD, { on: remote.on, terminal: remote.terminal });
+  return modBlock(id, REMOTE_TERMINAL_MOD, { machine: remote.machine, terminal: remote.terminal });
 }
 
-/** The terminal a pane borrows from another machine, or null for any other pane (also a block that names none). */
+/** The terminal a pane borrows from another machine, or null for any other pane (also a block naming no machine or no terminal). */
 export function remoteTerminalOf(pane: Pick<PaneRef, "mod" | "props">): RemoteTerminal | null {
   if (pane.mod !== REMOTE_TERMINAL_MOD) return null;
-  const on = pane.props?.["on"];
+  const machine = pane.props?.["machine"];
   const terminal = pane.props?.["terminal"];
-  return typeof on === "string" && typeof terminal === "string" && terminal !== "" ? { on, terminal } : null;
+  const named = typeof machine === "string" && machine !== "" && typeof terminal === "string" && terminal !== "";
+  return named ? { machine, terminal } : null;
 }
 
 function paneOf(node: Node): PaneRef | null {

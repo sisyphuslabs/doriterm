@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { startIdleShell } from "./agents.ts";
-import { getCoreDoc } from "./core-doc.ts";
+import { getCoreDoc, machineCore } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { fractionOf, LAYOUT_DOC, paneOf, savedTab, seedLayout } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
@@ -149,6 +149,15 @@ function borrowedBy(tab: string): unknown[] {
   return found;
 }
 
+/** The permanent id the machine's own core says it has (`hc server status` there), not what another core lists it by. */
+function ownCoreId(): string {
+  const status: unknown = JSON.parse(hcOn("machine", ["server", "status", "--json"]));
+  const core = typeof status === "object" && status !== null && "core" in status ? status.core : undefined;
+  const id = typeof core === "object" && core !== null && "id" in core ? core.id : undefined;
+  if (typeof id !== "string" || id === "") throw new Error("the machine's core named no id");
+  return id;
+}
+
 test("another machine's agent dragged onto a pane's edge becomes a pane beside this machine's: typed into, kept over a reload, and closed still running", async ({
   page,
 }) => {
@@ -177,7 +186,12 @@ test("another machine's agent dragged onto a pane's edge becomes a pane beside t
   await expect(overlay(page)).toHaveCount(0);
 
   await expect(paneOf(page, far)).toHaveAttribute("data-focused", "true", { timeout: 15_000 });
-  await expect.poll(() => borrowedBy("tb-ma"), { timeout: 15_000 }).toEqual([{ on: MACHINE_NAME, terminal: away }]);
+  // The block names the machine by the id its own core has, the same for every core that reads this document: a name
+  // (or none, for the reading core) would be another machine, or the reader's own terminal, on another core (#3695).
+  expect(machineCore(MACHINE_NAME)).toBe(ownCoreId());
+  await expect
+    .poll(() => borrowedBy("tb-ma"), { timeout: 15_000 })
+    .toEqual([{ machine: ownCoreId(), terminal: away }]);
   expect(savedTab("tb-ma")).toMatch(/^tb-ma\(p-tb-ma-1,p-tb-ma-2@0\.5,[^,()]+@0\.5\)$/);
   const [second, third] = [await fractionOf(page, beside ?? ""), await fractionOf(page, far)];
   expect(third.x).toBeGreaterThan(second.x);

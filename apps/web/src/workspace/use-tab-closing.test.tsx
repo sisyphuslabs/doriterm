@@ -35,6 +35,7 @@ afterEach(async () => {
 const here: MachineLayout = {
   machine: null,
   machineId: null,
+  coreId: "id-here",
   doc: null,
   loaded: true,
   readOnly: null,
@@ -126,10 +127,18 @@ async function render(
 
 const fresh = (): Seen => ({ asks: [], closedTabs: [], droppedPanes: [], got: undefined });
 
+const box: MachineLayout = { ...here, machine: "box", machineId: "id-box", coreId: "id-box" };
+const layoutOf = (machine: string | null): MachineLayout | undefined =>
+  [here, box].find((layout) => layout.machine === machine);
+
 const row = (id: string, ...addresses: string[]) => ({
   id,
   name: "",
-  root: { id, type: "row", children: addresses.map((address, at) => blockFor(`${id}-p${at}`, address, null)) },
+  root: {
+    id,
+    type: "row",
+    children: addresses.flatMap((address, at) => blockFor(`${id}-p${at}`, address, null, layoutOf) ?? []),
+  },
 });
 
 describe("useTabClosing (#2913 review)", () => {
@@ -162,7 +171,7 @@ describe("useTabClosing (#2913 review)", () => {
     const doc = {
       spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("mixed", "t1", "box/t3"), row("away", "box/t4")] }],
     };
-    const tabs = buildTabs([{ ...here, doc }], [terminal]);
+    const tabs = buildTabs([{ ...here, doc }, box], [terminal]);
     const seen = fresh();
     const closing = await render(seen, tabs, [terminal], false);
     await act(async () => closing.closePane("box/t3"));

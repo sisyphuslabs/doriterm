@@ -2,7 +2,7 @@ import { freshId, moveTabToSpace } from "@doriface/protocol/layout";
 import { useCallback } from "react";
 import type { Zone } from "../layout/drop-zone.ts";
 import { tabKey } from "../layout/view.ts";
-import { awayOn, findTerminal, landingPane, type LayoutTab, localOf } from "./layout-model.ts";
+import { awayCore, findTerminal, landingPane, type LayoutTab, localOf } from "./layout-model.ts";
 import type { SpaceDrop } from "./space-drop.tsx";
 import { draggedTab } from "./terminal-drag.tsx";
 import { paneToTabWrite, tabDropWrite, terminalDropWrite, withoutPane } from "./terminal-drop.ts";
@@ -27,7 +27,8 @@ export interface TerminalDrops {
   readonly takesTab: (source: string, tab: string) => boolean;
   /**
    * Makes the terminal a pane at `target` (terminal-drop.ts) and focuses it; true once the write landed. A terminal
-   * another machine's document showed leaves that document only after it has landed, so it is never in no tab.
+   * another machine's document showed leaves that document only after it has landed, so it is never in no tab. One of
+   * another machine whose core has no permanent id is refused and said so: its pane could not say where it runs.
    */
   readonly dropTerminal: (address: string, target: TerminalDropTarget) => Promise<boolean>;
   /**
@@ -78,6 +79,8 @@ interface Leaving {
 
 const OTHER_MACHINE = "this space is on another machine, and a tab only moves between spaces of its own machine.";
 const NOT_SAVED = "this tab's layout cannot be changed right now.";
+const NO_MACHINE_ID =
+  "its machine gave no permanent id, so the tab could not say where the terminal runs for every device that reads it.";
 
 export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }: TerminalDropsContext): TerminalDrops {
   const place = useCallback(
@@ -133,12 +136,17 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
       const landing = writable(address, target.tab);
       if (landing === null) return false;
       const { tab, layout, leaving } = landing;
+      // Never a name in its place: another core reading the document would take a name for one of its own machines.
+      const core = awayCore(address, tab.machine, layoutOf);
+      if (core === null) {
+        told(`Can't bring it into this tab: ${NO_MACHINE_ID}`);
+        return false;
+      }
       const drop = { tab: tab.id, target: target.pane, zone: target.zone };
       const fresh = { pane: freshId("p"), container: freshId("s") };
-      const on = awayOn(address, tab.machine);
       let shown: string | null = null;
       const written = await layout.edit((doc) => {
-        const write = terminalDropWrite(doc, localOf(address), drop, fresh, on);
+        const write = terminalDropWrite(doc, localOf(address), drop, fresh, core);
         shown = write?.pane ?? null;
         return write?.doc ?? null;
       });
@@ -147,7 +155,7 @@ export function useTerminalDrops({ tabs, focused, layoutOf, show, active, told }
         void leaving.layout.edit((doc) => (doc === null ? null : withoutPane(doc, leaving.tab, leaving.pane)));
       return written;
     },
-    [show, writable],
+    [layoutOf, show, told, writable],
   );
 
   const dropTab = useCallback(

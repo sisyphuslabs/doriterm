@@ -100,27 +100,27 @@ const paneContents = (doc: JsonObject | null | undefined): unknown[] =>
     : tabsOf(doc).flatMap((tab) => panesOf(tab.root).map((pane) => pane.terminal ?? pane.props));
 
 describe("a terminal of another machine dropped onto a pane", () => {
-  test("it lands as a borrowed pane naming its machine, beside the target or in its place, and no pane here is taken for it", () => {
+  test("it lands as a borrowed pane naming its machine's core, beside the target or in its place, and no pane here is taken for it", () => {
     // t2 here is not build-box's t2: the tab's own pane stays where it is.
     const doc = docOf([["t1", "t2"]]);
-    const right = terminalDropWrite(doc, "t2", { tab: "tb0", target: "pt1", zone: "right" }, fresh, "build-box");
-    expect(paneContents(right?.doc)).toEqual(["t1", { on: "build-box", terminal: "t2" }, "t2"]);
+    const right = terminalDropWrite(doc, "t2", { tab: "tb0", target: "pt1", zone: "right" }, fresh, "id-box");
+    expect(paneContents(right?.doc)).toEqual(["t1", { machine: "id-box", terminal: "t2" }, "t2"]);
     expect(right?.pane).toBe("pnew");
-    const instead = terminalDropWrite(doc, "t2", { tab: "tb0", target: "pt1", zone: "swap" }, fresh, "build-box");
-    expect(paneContents(instead?.doc)).toEqual([{ on: "build-box", terminal: "t2" }, "t2"]);
+    const instead = terminalDropWrite(doc, "t2", { tab: "tb0", target: "pt1", zone: "swap" }, fresh, "id-box");
+    expect(paneContents(instead?.doc)).toEqual([{ machine: "id-box", terminal: "t2" }, "t2"]);
   });
 
   test("dropped again in the same document it moves as any pane does, keeping its id, and never lands twice", () => {
     const doc = docOf([["t1", "t2"], ["t3"]]);
-    const once = terminalDropWrite(doc, "t9", { tab: "tb0", target: "pt2", zone: "right" }, fresh, "build-box")?.doc;
+    const once = terminalDropWrite(doc, "t9", { tab: "tb0", target: "pt2", zone: "right" }, fresh, "id-box")?.doc;
     const again = terminalDropWrite(
       once ?? null,
       "t9",
       { tab: "tb1", target: "pt3", zone: "top" },
       { pane: "p2", container: "s2" },
-      "build-box",
+      "id-box",
     );
-    expect(paneContents(again?.doc)).toEqual(["t1", "t2", { on: "build-box", terminal: "t9" }, "t3"]);
+    expect(paneContents(again?.doc)).toEqual(["t1", "t2", { machine: "id-box", terminal: "t9" }, "t3"]);
     expect(again?.pane).toBe("pnew");
     // Another machine's t9 is another terminal: it gets a pane of its own.
     const other = terminalDropWrite(
@@ -128,7 +128,7 @@ describe("a terminal of another machine dropped onto a pane", () => {
       "t9",
       { tab: "tb1", target: "pt3", zone: "top" },
       { pane: "p2", container: "s2" },
-      "far",
+      "id-far",
     );
     expect(other?.pane).toBe("p2");
   });

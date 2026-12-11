@@ -14,6 +14,11 @@ export interface MachineLayout {
   readonly machine: string | null;
   /** null for this core, else the machine's permanent id (tab keys survive a rename). */
   readonly machineId: string | null;
+  /**
+   * The permanent id of the core that runs this machine's terminals: this core's own from its hello, an added machine's
+   * from machine.list. What a borrowed pane names its machine by (layout-model.ts); absent or empty when none is known.
+   */
+  readonly coreId?: string;
   readonly doc: JsonObject | null;
   readonly loaded: boolean;
   /** Why edits are refused now, or null when they are taken. */
@@ -107,6 +112,7 @@ export function useLayoutDocs(
     return {
       machine,
       machineId,
+      coreId: machineId ?? connection.hello.core.id,
       doc: state?.phase === "ready" ? state.doc : (kept ?? null),
       loaded: state?.phase === "ready" || kept !== undefined,
       readOnly,

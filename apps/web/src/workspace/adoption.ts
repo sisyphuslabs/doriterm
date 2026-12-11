@@ -18,18 +18,18 @@ export const BY_ADDRESS = new Intl.Collator("en", { numeric: true });
 const local = (address: string): string => address.slice(address.indexOf("/") + 1);
 
 /**
- * The pane of a machine's document that shows the terminal (as that machine names it), with its tab. With `on`, the
- * terminal is another machine's (a borrowed pane's, by the machine its block names): `t3` there is not `t3` here.
+ * The pane of a machine's document that shows the terminal (as that machine names it), with its tab. With `core`, the
+ * terminal is another machine's (a borrowed pane's, by the core id its block names): `t3` there is not `t3` here.
  */
 export function shownIn(
   doc: JsonObject | null,
   terminal: string,
-  on?: string,
+  core?: string,
 ): { readonly tab: string; readonly pane: string } | null {
   const shows = (pane: Parameters<typeof remoteTerminalOf>[0] & { readonly terminal: string | null }): boolean => {
-    if (on === undefined) return pane.terminal === terminal;
+    if (core === undefined) return pane.terminal === terminal;
     const remote = remoteTerminalOf(pane);
-    return remote !== null && remote.on === on && remote.terminal === terminal;
+    return remote !== null && remote.machine === core && remote.terminal === terminal;
   };
   for (const tab of doc === null ? [] : tabsOf(doc)) {
     const pane = panesOf(tab.root).find(shows);

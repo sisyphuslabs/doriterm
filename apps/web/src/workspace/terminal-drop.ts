@@ -61,21 +61,22 @@ export function withoutPane(doc: JsonObject, tab: string, pane: string): JsonObj
  * still running, to be given a tab of its own as any terminal no pane shows. Every pane keeps its id, so no terminal
  * restarts. Null when there is nothing to write: the target is gone, or it already shows the terminal.
  *
- * With `on`, the terminal runs on another machine than the document's (named as a borrowed pane names it): it is found
- * and placed as a borrowed pane, and whatever other document showed it is the caller's to take it out of.
+ * With `core`, the terminal runs on another machine than the document's (the permanent id of that machine's core, as a
+ * borrowed pane names it): it is found and placed as a borrowed pane, and whatever other document showed it is the
+ * caller's to take it out of.
  */
 export function terminalDropWrite(
   doc: JsonObject | null,
   terminal: string,
   drop: TerminalDrop,
   fresh: FreshIds,
-  on?: string,
+  core?: string,
 ): TerminalDropWrite | null {
   if (doc === null) return null;
   const { tab, target, zone } = drop;
   const targetNode = paneIn(doc, tab, target);
   if (targetNode === null) return null;
-  const from = shownIn(doc, terminal, on);
+  const from = shownIn(doc, terminal, core);
   if (from?.pane === target) return null;
   if (from !== null && from.tab === tab) {
     const moved = editTab(doc, tab, (root) =>
@@ -85,7 +86,9 @@ export function terminalDropWrite(
   }
   if (from === null) {
     const block =
-      on === undefined ? terminalBlock(fresh.pane, terminal) : remoteTerminalBlock(fresh.pane, { on, terminal });
+      core === undefined
+        ? terminalBlock(fresh.pane, terminal)
+        : remoteTerminalBlock(fresh.pane, { machine: core, terminal });
     const placed = editTab(doc, tab, (root) =>
       zone === "swap" ? replacePane(root, target, block) : placeBeside(root, target, zone, block, fresh.container),
     );

@@ -4,10 +4,12 @@ import { describe, expect, test } from "bun:test";
 import {
   adoptLoose,
   afterClosing,
+  awayCore,
   blockFor,
   borrowed,
   borrowedAddresses,
   buildTabs,
+  endedWith,
   keepMounts,
   keepTransient,
   layoutIds,
@@ -19,6 +21,7 @@ import {
 } from "./layout-model.ts";
 import { NO_VIEW } from "../layout/view.ts";
 import { HOME_SPACE } from "./placement.ts";
+import { absentPanes, absentRemotePanes } from "./use-dead-panes.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
 const here: MachineLayout = {
@@ -61,41 +64,169 @@ const rowOf = (...children: JsonObject[]): JsonObject => ({
   ],
 });
 
-describe("a pane that shows another machine's terminal", () => {
-  const box: MachineLayout = { ...here, machine: "build-box", machineId: "id-box" };
+/** A machine's layout by what the reading core calls it, as useLayout's `layoutOf` finds it. */
+const among =
+  (...layouts: readonly MachineLayout[]) =>
+  (machine: string | null): MachineLayout | undefined =>
+    layouts.find((layout) => layout.machine === machine);
 
-  test("its block names the machine in this core's document, and this core in the machine's; a terminal at home is plain", () => {
-    expect(blockFor("p", "build-box/t3", null)["content"]).toEqual({
+/** The block as written, or an empty one where none could be: a test that expects a block fails on the empty one. */
+const blockOf = (block: JsonObject | null): JsonObject => block ?? {};
+
+describe("a pane that shows another machine's terminal", () => {
+  const home: MachineLayout = { ...here, coreId: "id-here" };
+  const box: MachineLayout = { ...here, machine: "build-box", machineId: "id-box", coreId: "id-box" };
+  const of = among(home, box);
+
+  test("its block names the machine by its core's permanent id, never by a name; a terminal at home is plain", () => {
+    expect(blockFor("p", "build-box/t3", null, of)?.["content"]).toEqual({
       mod: "doriterm.terminal",
-      props: { on: "build-box", terminal: "t3" },
+      props: { machine: "id-box", terminal: "t3" },
     });
-    expect(blockFor("p", "t1", "build-box")["content"]).toEqual({
+    expect(blockFor("p", "t1", "build-box", of)?.["content"]).toEqual({
       mod: "doriterm.terminal",
-      props: { on: "", terminal: "t1" },
+      props: { machine: "id-here", terminal: "t1" },
     });
-    expect(blockFor("p", "t1", null)["content"]).toEqual({ terminal: "t1" });
-    expect(blockFor("p", "build-box/t3", "build-box")["content"]).toEqual({ terminal: "t3" });
+    expect(blockFor("p", "t1", null, of)?.["content"]).toEqual({ terminal: "t1" });
+    expect(blockFor("p", "build-box/t3", "build-box", of)?.["content"]).toEqual({ terminal: "t3" });
+  });
+
+  test("a machine whose core names no permanent id gets no block: nothing is written that a reader could misread", () => {
+    const unnamed = among(here, { ...box, coreId: "" });
+    expect(awayCore("t1", "build-box", unnamed)).toBeNull();
+    expect(blockFor("p", "t1", "build-box", unnamed)).toBeNull();
+    expect(awayCore("build-box/t3", null, unnamed)).toBeNull();
+    expect(blockFor("p", "build-box/t3", null, unnamed)).toBeNull();
+    expect(blockFor("p", "gone/t3", null, unnamed)).toBeNull();
+    // Its own terminals need no id.
+    expect(awayCore("t1", null, unnamed)).toBeUndefined();
+    expect(blockFor("p", "t1", null, unnamed)?.["content"]).toEqual({ terminal: "t1" });
   });
 
   test("the tab shows it as a terminal by its own address, beside the tab's own, and only it reads as borrowed", () => {
-    const doc = rowOf(blockFor("p1", "t1", null), blockFor("p2", "build-box/t3", null));
-    const [tab] = buildTabs([{ ...here, doc }], []);
+    const doc = rowOf(blockOf(blockFor("p1", "t1", null, of)), blockOf(blockFor("p2", "build-box/t3", null, of)));
+    const [tab] = buildTabs([{ ...home, doc }, box], []);
     expect(tab?.panes).toEqual([
       { id: "p1", address: "t1", mod: null, props: null },
       { id: "p2", address: "build-box/t3", mod: null, props: null },
     ]);
     expect(tab?.panes.map((pane) => tab !== undefined && borrowed(tab, pane))).toEqual([false, true]);
-    const [away] = buildTabs([here, { ...box, doc: rowOf(blockFor("p1", "t1", "build-box")) }], []);
+    const [away] = buildTabs([home, { ...box, doc: rowOf(blockOf(blockFor("p1", "t1", "build-box", of))) }], []);
     expect(away?.panes.map((pane) => [pane.address, borrowed(away, pane)])).toEqual([["t1", true]]);
   });
 
   test("every document's borrowed terminals are listed by address, and none of a machine's own", () => {
-    const local = { ...here, doc: rowOf(blockFor("p1", "t1", null), blockFor("p2", "build-box/t3", null)) };
+    const local = {
+      ...home,
+      doc: rowOf(blockOf(blockFor("p1", "t1", null, of)), blockOf(blockFor("p2", "build-box/t3", null, of))),
+    };
     const remote = {
       ...box,
-      doc: rowOf(blockFor("p3", "build-box/t4", "build-box"), blockFor("p4", "t9", "build-box")),
+      doc: rowOf(
+        blockOf(blockFor("p3", "build-box/t4", "build-box", of)),
+        blockOf(blockFor("p4", "t9", "build-box", of)),
+      ),
     };
     expect([...borrowedAddresses([local, remote])].toSorted()).toEqual(["build-box/t3", "t9"]);
+  });
+});
+
+const tabOf = (id: string, ...children: JsonObject[]): JsonObject => ({
+  id,
+  name: "",
+  root: { id, type: "row", children },
+});
+const terminalOf = (address: string): Terminal => ({ ...live, address });
+const listedAs = (name: string, id: string) => ({
+  host: name,
+  id,
+  name,
+  state: "connected",
+  target: name,
+  version: "0.1.48",
+});
+const addresses = (tabs: readonly LayoutTab[]): (string | null)[][] =>
+  tabs.map((tab) => tab.panes.map((pane) => pane.address));
+
+// #3695 review: A's `t3` dragged into B's tab was saved as `{on: "", terminal: "t3"}`, which a client on B read as
+// B's own `t3`. Two cores that each run a `t3`, and each calls the other by a name of its own.
+describe("a borrowed pane read from two cores that each run a terminal of the same local id", () => {
+  // On core A, which calls B "studio": A's t3 goes into B's tab, beside B's t1. B's own t3 has a tab of its own.
+  const aSelf: MachineLayout = { ...here, coreId: "id-a" };
+  const bFromA: MachineLayout = { ...here, machine: "studio", machineId: "id-b", coreId: "id-b" };
+  const dropped = blockOf(blockFor("p-away", "t3", "studio", among(aSelf, bFromA)));
+  const bDoc: JsonObject = {
+    spaces: [
+      {
+        id: "spc",
+        name: "",
+        folder: "/w",
+        tabs: [
+          tabOf("own", blockOf(blockFor("p-own", "studio/t3", "studio", among(aSelf, bFromA)))),
+          tabOf("mixed", blockOf(blockFor("p-home", "studio/t1", "studio", among(aSelf, bFromA))), dropped),
+        ],
+      },
+    ],
+  };
+  // On core B, which calls A "laptop".
+  const bSelf: MachineLayout = { ...here, coreId: "id-b", doc: bDoc };
+  const aFromB: MachineLayout = { ...here, machine: "laptop", machineId: "id-a", coreId: "id-a" };
+
+  test("the block names A's core, not a name that means something else on B", () => {
+    expect(dropped["content"]).toEqual({ mod: "doriterm.terminal", props: { machine: "id-a", terminal: "t3" } });
+  });
+
+  test("a client on B reads it as A's t3: closing the tab ends B's t1 only, and B's own t3 is another terminal", () => {
+    const tabs = buildTabs([bSelf, aFromB], []);
+    expect(addresses(tabs)).toEqual([["t3"], ["t1", "laptop/t3"]]);
+    const [own, mixed] = tabs;
+    expect(mixed === undefined ? null : endedWith(mixed)).toEqual(["t1"]);
+    expect(own === undefined ? null : endedWith(own)).toEqual(["t3"]);
+    expect(mixed?.panes.map((pane) => borrowed(mixed, pane))).toEqual([false, true]);
+    // B's home does not adopt A's terminal, and does not take its own t3 for shown twice.
+    expect([...borrowedAddresses([bSelf, aFromB])]).toEqual(["laptop/t3"]);
+  });
+
+  test("on B, dead-pane cleanup goes by the machine each terminal runs on: neither t3 stands in for the other", () => {
+    const tabs = buildTabs([bSelf, aFromB], []);
+    const machines = [listedAs("laptop", "id-a")];
+    // B's t3 ended while A's runs: only B's own pane is asked about, on B.
+    const aLive = new Set(["t1", "laptop/t3"]);
+    expect(absentPanes(tabs, aLive)).toEqual(["t3"]);
+    expect(absentRemotePanes(tabs, aLive, machines).size).toBe(0);
+    // A's t3 ended while B's runs: the borrowed pane is asked about on A, and B's own t3 is left alone.
+    const bLive = new Set(["t1", "t3"]);
+    expect(absentPanes(tabs, bLive)).toEqual([]);
+    expect([...absentRemotePanes(tabs, bLive, machines)]).toEqual([["laptop/t3", "id-a"]]);
+  });
+
+  test("a client on A reads the same document as its own t3 shown in B's tab, borrowed there and never ended with it", () => {
+    const tabs = buildTabs([aSelf, { ...bFromA, doc: bDoc }], [terminalOf("t3")]);
+    expect(addresses(tabs)).toEqual([["studio/t3"], ["studio/t1", "t3"]]);
+    const mixed = tabs[1];
+    expect(mixed === undefined ? null : endedWith(mixed)).toEqual(["studio/t1"]);
+    expect(mixed?.panes.map((pane) => borrowed(mixed, pane))).toEqual([false, true]);
+    // A's own layout does not adopt its t3 back while B's tab shows it.
+    expect([...borrowedAddresses([aSelf, { ...bFromA, doc: bDoc }])]).toEqual(["t3"]);
+  });
+
+  test("B renaming A changes nothing saved: the same block resolves under the new name", () => {
+    const tabs = buildTabs([bSelf, { ...aFromB, machine: "old-laptop" }], []);
+    expect(addresses(tabs)).toEqual([["t3"], ["t1", "old-laptop/t3"]]);
+  });
+
+  test("a client on B that has not added A keeps the block as a panel: no terminal of B's is taken for it", () => {
+    const tabs = buildTabs([bSelf], []);
+    expect(tabs[1]?.panes).toEqual([
+      { id: "p-home", address: "t1", mod: null, props: null },
+      { id: "p-away", address: null, mod: "doriterm.terminal", props: { machine: "id-a", terminal: "t3" } },
+    ]);
+    const mixed = tabs[1];
+    expect(mixed === undefined ? null : endedWith(mixed)).toEqual(["t1"]);
+    // Nothing asks about it: it is no terminal of this reader's, so no cleanup drops its block.
+    expect(absentPanes(tabs, new Set())).toEqual(["t3", "t1"]);
+    expect(absentRemotePanes(tabs, new Set(), []).size).toBe(0);
+    expect(borrowedAddresses([bSelf]).size).toBe(0);
   });
 });
 
