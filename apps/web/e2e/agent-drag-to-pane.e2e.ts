@@ -1,7 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { startIdleShell } from "./agents.ts";
+import { getCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
-import { fractionOf, paneOf, savedTab, seedLayout } from "./layout-doc.ts";
+import { fractionOf, LAYOUT_DOC, paneOf, savedTab, seedLayout } from "./layout-doc.ts";
+import { MACHINE_NAME } from "./machine.ts";
 import { hcOn } from "./machine-switch.ts";
 import { rows } from "./sidebar-measure.ts";
 
@@ -84,11 +86,10 @@ test("an agent dragged from the sidebar onto a pane's edge becomes a pane there,
   expect(third.x).toBeGreaterThan(second.x);
 });
 
-test("the middle trades places, Escape and a release off the panes drop nothing, a click still opens, and another machine's agent finds no pane", async ({
+test("the middle trades places, Escape and a release off the panes drop nothing, and a click still opens", async ({
   page,
 }) => {
   const [t4, t5, t6] = ["swap-4", "swap-5", "swap-6"].map((name) => shell(name));
-  const away = shell("away-7", "machine");
   seedTwoTabs("tb-sa", "tb-sb", [t4 ?? "", t5 ?? "", t6 ?? ""]);
   await page.goto("/");
   await expect(paneOf(page, t5 ?? "")).toBeVisible({ timeout: 15_000 });
@@ -111,15 +112,6 @@ test("the middle trades places, Escape and a release off the panes drop nothing,
   await page.mouse.up();
   expect({ a: savedTab("tb-sa"), b: savedTab("tb-sb") }).toEqual(before);
 
-  // A terminal of another machine has no place in this machine's document: no pane takes it.
-  await expect(rowOf(page, "away-7")).toBeVisible({ timeout: 30_000 });
-  await dragRowTo(page, rowOf(page, "away-7"), paneOf(page, t5 ?? ""), 0.92, 0.5);
-  await expect(chip(page)).toHaveText("away-7");
-  await expect(overlay(page)).toHaveCount(0);
-  await page.mouse.up();
-  expect({ a: savedTab("tb-sa"), b: savedTab("tb-sb") }).toEqual(before);
-  hcOn("machine", ["kill", away]);
-
   // The middle: the two trade places, each keeping its tab.
   await dragRowTo(page, rowOf(page, "swap-6"), paneOf(page, t5 ?? ""), 0.5, 0.5);
   await page.mouse.up();
@@ -129,6 +121,91 @@ test("the middle trades places, Escape and a release off the panes drop nothing,
   // A plain click on a row is still a click: it shows that agent, now in the other tab.
   await rowOf(page, "swap-5").click();
   await expect(paneOf(page, t5 ?? "")).toHaveAttribute("data-focused", "true", { timeout: 15_000 });
+});
+
+/** Whether a machine's own layout document (this core's with no `on`) names the terminal `local` in a pane of its own. */
+const namedAtHome = (local: string, on?: string): boolean =>
+  JSON.stringify(getCoreDoc(LAYOUT_DOC, on) ?? null).includes(`{"terminal":"${local}"}`);
+
+/** The terminals of other machines the saved tab shows as borrowed panes, each as its block names it. */
+function borrowedBy(tab: string): unknown[] {
+  const found: unknown[] = [];
+  const walk = (node: unknown): void => {
+    if (typeof node !== "object" || node === null) return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    const content = "content" in node ? node.content : undefined;
+    if (typeof content === "object" && content !== null && "mod" in content && content.mod === "doriterm.terminal")
+      found.push("props" in content ? content.props : null);
+    Object.values(node).forEach(walk);
+  };
+  const doc = getCoreDoc(LAYOUT_DOC);
+  const spaces =
+    typeof doc === "object" && doc !== null && "spaces" in doc && Array.isArray(doc.spaces) ? doc.spaces : [];
+  for (const space of spaces) {
+    const tabs: unknown = typeof space === "object" && space !== null && "tabs" in space ? space.tabs : [];
+    for (const each of Array.isArray(tabs) ? tabs : [])
+      if (typeof each === "object" && each !== null && "id" in each && each.id === tab) walk(each);
+  }
+  return found;
+}
+
+test("another machine's agent dragged onto a pane's edge becomes a pane beside this machine's: typed into, kept over a reload, and closed still running", async ({
+  page,
+}) => {
+  const [here, beside] = ["mix-1", "mix-2"].map((name) => shell(name));
+  const away = shell("away-7", "machine");
+  const far = `${MACHINE_NAME}/${away}`;
+  seedLayout([
+    {
+      id: "tb-ma",
+      root: [
+        { pane: "p-tb-ma-1", terminal: here ?? "" },
+        { pane: "p-tb-ma-2", terminal: beside ?? "" },
+      ],
+    },
+  ]);
+  await page.goto("/");
+  await expect(paneOf(page, beside ?? "")).toBeVisible({ timeout: 15_000 });
+  await expect(rowOf(page, "away-7")).toBeVisible({ timeout: 30_000 });
+  // Its own machine's layout gives it a tab first, as any terminal no tab shows: the drop takes it from there.
+  await expect.poll(() => namedAtHome(away, MACHINE_NAME), { timeout: 30_000 }).toBe(true);
+
+  await dragRowTo(page, rowOf(page, "away-7"), paneOf(page, beside ?? ""), 0.92, 0.5);
+  await expect(chip(page)).toHaveText("away-7");
+  await expect(overlay(page)).toHaveAttribute("data-pane-drop", "right");
+  await page.mouse.up();
+  await expect(overlay(page)).toHaveCount(0);
+
+  await expect(paneOf(page, far)).toHaveAttribute("data-focused", "true", { timeout: 15_000 });
+  await expect.poll(() => borrowedBy("tb-ma"), { timeout: 15_000 }).toEqual([{ on: MACHINE_NAME, terminal: away }]);
+  expect(savedTab("tb-ma")).toMatch(/^tb-ma\(p-tb-ma-1,p-tb-ma-2@0\.5,[^,()]+@0\.5\)$/);
+  const [second, third] = [await fractionOf(page, beside ?? ""), await fractionOf(page, far)];
+  expect(third.x).toBeGreaterThan(second.x);
+  // One place for it: its own machine's layout lets it go, and does not adopt it back.
+  await expect.poll(() => namedAtHome(away, MACHINE_NAME), { timeout: 15_000 }).toBe(false);
+
+  await page.keyboard.type("echo borrowed-$((40+2))");
+  await page.keyboard.press("Enter");
+  await expect(paneOf(page, far)).toContainText("borrowed-42", { timeout: 15_000 });
+  await expect
+    .poll(() => hcOn("machine", ["read", away, "--lines", "20"]), { timeout: 15_000 })
+    .toContain("borrowed-42");
+
+  // A fresh page adopts every terminal no tab shows at once: the borrowed one has its pane here and stays in it.
+  await page.reload();
+  await expect(paneOf(page, far)).toBeVisible({ timeout: 30_000 });
+  await expect(paneOf(page, here ?? "")).toBeVisible();
+  await expect(paneOf(page, far)).toContainText("borrowed-42", { timeout: 15_000 });
+  expect(namedAtHome(away, MACHINE_NAME)).toBe(false);
+
+  // Close takes the pane out of this tab only: the terminal runs on, and its machine's layout shows it again.
+  await paneOf(page, far).getByRole("button", { name: "Close pane" }).click();
+  await expect(paneOf(page, far)).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("Its terminal keeps running on its own machine")).toBeVisible();
+  await expect.poll(() => savedTab("tb-ma"), { timeout: 15_000 }).toBe("tb-ma(p-tb-ma-1,p-tb-ma-2@1)");
+  const state: unknown = JSON.parse(hcOn("machine", ["get", away, "--json"]));
+  expect(typeof state === "object" && state !== null && "state" in state ? state.state : null).toBe("live");
+  await expect.poll(() => namedAtHome(away, MACHINE_NAME), { timeout: 30_000 }).toBe(true);
 });
 
 /** Past the 300 ms hold that lifts a row under a finger. */
