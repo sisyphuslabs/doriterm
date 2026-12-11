@@ -117,6 +117,9 @@ export function TerminalView(props: TerminalViewProps) {
     [output],
   );
   useEffect(() => () => pacer.drop(), [pacer]);
+  // The program answers the size the host is given, not each refit of the grid: a live move refits it every frame and
+  // sends one size at its end, and the pacer reads the output that follows against that send (resize-answer.ts).
+  useEffect(() => hostSize.onSent(({ cols }) => pacer.resized(cols)), [hostSize, pacer]);
   const { core, error } = useTerminalCore();
 
   const { isFocused, focusWhenFree } = useKeyboardClaim(handle, focused, claimed, softKeyboard);
@@ -304,7 +307,6 @@ export function TerminalView(props: TerminalViewProps) {
           onResize={(cols, rows) => {
             // The core reflows its rows to the new width, with no output: the cells a find read have moved.
             written.current += 1;
-            pacer.resized(cols);
             hostSize.resize(stream.current, cols, rows);
           }}
           onFocus={(event) => {
