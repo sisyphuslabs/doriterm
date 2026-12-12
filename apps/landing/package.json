@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "bun scripts/skill-site.ts && vite build",
+    "postbuild": "bun scripts/check-skill-build.ts",
     "preview": "vite preview"
   },
   "dependencies": {
