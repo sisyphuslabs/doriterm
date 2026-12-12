@@ -3,6 +3,7 @@ import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { rows } from "./sidebar-measure.ts";
+import { observeSidebarShifts, sidebarShift } from "./sidebar-shift.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -12,38 +13,6 @@ test.beforeAll(() => {
   address = startAgent("host", "rc-held", "working", "rc206held");
 });
 test.afterAll(() => endAgent("host", address));
-
-/** Layout shifts whose moved nodes sit in the sidebar, from the first paint; read with sidebarShift(page). */
-function observeShifts(): void {
-  const shifts: PerformanceEntry[] = [];
-  new PerformanceObserver((list) => shifts.push(...list.getEntries())).observe({
-    type: "layout-shift",
-    buffered: true,
-  });
-  Reflect.set(window, "__sidebarShift", () =>
-    shifts
-      .filter((shift) => Reflect.get(shift, "hadRecentInput") !== true)
-      .filter((shift) => {
-        const aside = document.querySelector("aside");
-        const sources: unknown = Reflect.get(shift, "sources");
-        return (
-          Array.isArray(sources) &&
-          sources.some((source: unknown) => {
-            const node: unknown = typeof source === "object" && source !== null ? Reflect.get(source, "node") : null;
-            return node instanceof Node && aside?.contains(node) === true;
-          })
-        );
-      })
-      .reduce((sum, shift) => sum + Number(Reflect.get(shift, "value")), 0),
-  );
-}
-
-const sidebarShift = (page: Page) =>
-  page.evaluate(async () => {
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const measure: unknown = Reflect.get(window, "__sidebarShift");
-    return typeof measure === "function" ? Number(measure()) : Number.NaN;
-  });
 
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Workspace" });
 const loading = (page: Page) => sidebar(page).getByRole("status", { name: "Loading machines and spaces" });
@@ -61,7 +30,7 @@ test("while machine.list is unanswered the agents show, a loading row holds the 
 }) => {
   const socket = await routeHcSocket(page);
   const release = socket.hold("machine.list");
-  await page.addInitScript(observeShifts);
+  await page.addInitScript(observeSidebarShifts);
   await page.goto("/");
   await expect(heldRow(page)).toBeVisible({ timeout: 20_000 });
   await expect(loading(page)).toBeVisible();
@@ -96,4 +65,41 @@ test("a machine.list that fails replaces the loading row with the error notice",
   release(true);
   await expect(sidebar(page).getByText("Could not list the machines")).toBeVisible({ timeout: 15_000 });
   await expect(loading(page)).toHaveCount(0);
+});
+
+test("a positive score for a digit changing in place is ignored, but the same score for a move counts", async ({
+  page,
+}) => {
+  // Replay the two kinds of source with exactly the same score. Chromium only sometimes reports the first (#2808).
+  const score = 6.103515625e-7;
+  await page.setContent("<aside><span>2</span></aside>");
+  const measure = async (offset: number) => {
+    await page.evaluate(
+      ({ value, dy }) => {
+        const node = document.querySelector("aside span");
+        if (!node) throw new Error("missing sidebar count");
+        const previousRect = node.getBoundingClientRect();
+        const currentRect = DOMRectReadOnly.fromRect({ ...previousRect.toJSON(), y: previousRect.y + dy });
+        const entry = { value, hadRecentInput: false, sources: [{ node, previousRect, currentRect }] };
+        Reflect.set(
+          window,
+          "PerformanceObserver",
+          class {
+            readonly notify: (list: { getEntries: () => unknown[] }) => void;
+            constructor(notify: (list: { getEntries: () => unknown[] }) => void) {
+              this.notify = notify;
+            }
+            observe({ type }: PerformanceObserverInit) {
+              if (type === "layout-shift") this.notify({ getEntries: () => [entry] });
+            }
+          },
+        );
+      },
+      { value: score, dy: offset },
+    );
+    await page.evaluate(observeSidebarShifts);
+    return sidebarShift(page);
+  };
+  expect(await measure(0)).toBe(0);
+  expect(await measure(1)).toBe(score);
 });
