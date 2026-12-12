@@ -6,10 +6,13 @@ import {
   StoragePreferencesStore,
   StorageTelemetryQueue,
   TELEMETRY_PREFERENCES_KEY,
+  TELEMETRY_QUEUE_KEY,
 } from "./browser-stores.ts";
 import type { TelemetryBackend } from "./consent.ts";
+import { originLock } from "./daily-once.ts";
 
 const FLUSH_DELAY_MS = 2_000;
+const withQueueWrite = <T>(write: () => T): Promise<T> => originLock(TELEMETRY_QUEUE_KEY, async () => write());
 
 export interface BrowserTelemetryOptions {
   readonly storage: StorageLike;
@@ -28,6 +31,7 @@ export interface BrowserTelemetryBackend extends TelemetryBackend {
 
 /** The shared SDK client in the page, its install_id, queue, and preferences kept in localStorage. */
 export function browserTelemetryBackend(options: BrowserTelemetryOptions): BrowserTelemetryBackend {
+  const preferencesStore = new StoragePreferencesStore(options.storage);
   const client = new TelemetryClient({
     surface: options.surface,
     serviceVersion: options.serviceVersion,
@@ -38,7 +42,8 @@ export function browserTelemetryBackend(options: BrowserTelemetryOptions): Brows
     featureEnabled: options.featureEnabled,
     installIdStore: new StorageInstallIdStore(options.storage),
     queue: new StorageTelemetryQueue(options.storage),
-    preferencesStore: new StoragePreferencesStore(options.storage),
+    preferencesStore,
+    withQueueWrite,
     hashInstallId: sha256Hex,
     fetch: options.fetch,
   });
@@ -48,10 +53,19 @@ export function browserTelemetryBackend(options: BrowserTelemetryOptions): Brows
     desktop: false,
     initial: client.status(),
     status: async () => client.status(),
-    setPreferences: async (preferences) => ({ status: client.updatePreferences(preferences) }),
-    forget: async () => ({ result: await client.forget(), hostForgotten: false }),
+    setPreferences: (preferences) => withQueueWrite(() => ({ status: client.updatePreferences(preferences) })),
+    forget: async () => {
+      // forget purges synchronously before its first await; release the queue for the network part.
+      const { pending } = await withQueueWrite(() => ({ pending: client.forget() }));
+      return { result: await pending, hostForgotten: false };
+    },
     async track(eventName, attributes) {
-      if (client.track(eventName, attributes).kind !== "queued") return false;
+      const grant = preferencesStore.usageGrant();
+      if (grant === undefined) return false;
+      const queued = await withQueueWrite(
+        () => preferencesStore.usageGrant() === grant && client.track(eventName, attributes).kind === "queued",
+      );
+      if (!queued) return false;
       timer ??= setTimeout(() => {
         timer = undefined;
         void client.flush();

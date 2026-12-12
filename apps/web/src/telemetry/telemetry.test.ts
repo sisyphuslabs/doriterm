@@ -152,6 +152,102 @@ describe("OTLP delivery, opt-out queue deletion, and /v1/forget through the shar
     expect(collector.requests.some((request) => request.body.includes(installId))).toBe(false);
   });
 
+  test("acknowledging one tab's batch cannot erase the record another tab queues during removal", async () => {
+    const storage = memoryStorage();
+    const options = {
+      storage,
+      env: {},
+      featureEnabled: true,
+      surface: "web",
+      serviceVersion: "0.1.38",
+      osType: "linux",
+      fetch: fakeCollector().fetch,
+      flushDelayMs: 0,
+    } as const;
+    const a = browserTelemetryBackend(options);
+    const b = browserTelemetryBackend(options);
+    const saved = Object.getOwnPropertyDescriptor(navigator, "locks");
+    const tails = new Map<string, Promise<void>>();
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: {
+        request: async <T>(name: string, run: () => Promise<T>) => {
+          const previous = tails.get(name);
+          const release = Promise.withResolvers<void>();
+          tails.set(name, release.promise);
+          try {
+            // An uncontended writer in the other tab can run before this tab's storage call finishes.
+            if (previous !== undefined) await previous;
+            return await run();
+          } finally {
+            release.resolve();
+            if (tails.get(name) === release.promise) tails.delete(name);
+          }
+        },
+      },
+    });
+    try {
+      await new TelemetryConsentStore(a).setUsageAnalytics(true);
+      a.client.track("omo.doriterm_app_started", launch);
+      let queued: Promise<boolean> | undefined;
+      const remove = storage.removeItem;
+      storage.removeItem = (key) => {
+        // A has read the old batch and is about to delete the now-empty queue. Start B's write at that exact point.
+        if (key === TELEMETRY_QUEUE_KEY && queued === undefined) queued = b.track("omo.doriterm_app_started", launch);
+        remove(key);
+      };
+      expect((await a.client.flush()).kind).toBe("flushed");
+      expect(await queued).toBe(true);
+      expect(b.client.status().queuedCount).toBe(1);
+    } finally {
+      if (saved === undefined) Reflect.deleteProperty(navigator, "locks");
+      else Object.defineProperty(navigator, "locks", saved);
+    }
+  });
+
+  test("a queued event survives a crash-only change but cannot cross a new usage grant", async () => {
+    const { storage, backend } = setup();
+    const other = browserTelemetryBackend({
+      storage,
+      env: {},
+      featureEnabled: true,
+      surface: "web",
+      serviceVersion: "0.1.38",
+      osType: "linux",
+      fetch: fakeCollector().fetch,
+    });
+    const choice = { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false } as const;
+    await other.setPreferences({ ...choice, updatedAt: "2026-01-01T00:00:00.000Z" });
+    const saved = Object.getOwnPropertyDescriptor(navigator, "locks");
+    const change = { ...choice, crashReportingEnabled: true, updatedAt: "2026-01-02T00:00:00.000Z" };
+    // Hold the next queue writer while a second tab commits its preference change.
+    const hold = () => {
+      const gate = Promise.withResolvers<void>();
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: { request: (_name: string, write: () => Promise<boolean>) => gate.promise.then(write) },
+      });
+      const queued = backend.track("omo.doriterm_app_started", launch);
+      if (saved === undefined) Reflect.deleteProperty(navigator, "locks");
+      else Object.defineProperty(navigator, "locks", saved);
+      return { queued, release: gate.resolve };
+    };
+
+    const allowed = hold();
+    await other.setPreferences(change);
+    allowed.release();
+    expect(await allowed.queued).toBe(true);
+    expect(backend.client.status().queuedCount).toBe(1);
+
+    const stale = hold();
+    // The clock can report the same millisecond for withdrawal and re-acceptance.
+    await other.setPreferences({ ...change, analyticsEnabled: false });
+    await other.setPreferences(change);
+    stale.release();
+    expect(await stale.queued).toBe(false);
+    expect(backend.client.status().queuedCount).toBe(0);
+  });
+
   test("turning usage analytics off deletes the unsent local queue immediately", async () => {
     const { storage, store } = setup();
     await store.choose({ usageAnalytics: true, crashReporting: true });

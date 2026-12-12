@@ -14,10 +14,10 @@ export type ExclusiveLock = (name: string, run: () => Promise<void>) => Promise<
 /**
  * The Web Locks API, which every tab of an origin shares. Without it (an old engine) there is one tab's word only.
  */
-export const originLock: ExclusiveLock = (name, run) => {
+export const originLock = <T>(name: string, run: () => Promise<T>): Promise<T> => {
   const locks: unknown = typeof navigator === "object" ? Reflect.get(navigator, "locks") : undefined;
   if (typeof locks !== "object" || locks === null) return run();
-  return (locks as { request(name: string, run: () => Promise<void>): Promise<void> }).request(name, run);
+  return (locks as { request(name: string, run: () => Promise<T>): Promise<T> }).request(name, run);
 };
 
 /**

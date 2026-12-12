@@ -127,8 +127,23 @@ export class StoragePreferencesStore implements PreferencesStore {
     );
   }
 
+  /** A local queue writer may wait across tabs. Only a new usage grant invalidates its old permission. */
+  usageGrant(): string | undefined {
+    const stored = readJson(this.#storage, TELEMETRY_PREFERENCES_KEY);
+    const choice = parseTelemetryPreferences(stored);
+    if (choice?.consent !== "accepted" || !choice.analyticsEnabled) return undefined;
+    // Existing installations have only updatedAt. Keep that grant on the first crash-only edit.
+    return isRecord(stored) && typeof stored["usageGrant"] === "string"
+      ? stored["usageGrant"]
+      : (choice.updatedAt ?? "");
+  }
+
   write(preferences: TelemetryPreferences): void {
-    this.#storage.setItem(TELEMETRY_PREFERENCES_KEY, JSON.stringify(preferences));
+    const usageGrant =
+      preferences.consent === "accepted" && preferences.analyticsEnabled
+        ? (this.usageGrant() ?? crypto.randomUUID())
+        : undefined;
+    this.#storage.setItem(TELEMETRY_PREFERENCES_KEY, JSON.stringify({ ...preferences, usageGrant }));
   }
 }
 
