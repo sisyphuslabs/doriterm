@@ -47,7 +47,8 @@ function seed(): Seeded {
 const end = (seeded: Seeded): void => Object.values(seeded).forEach((address) => endAgent("host", address));
 const param = (page: Page, name: string): string | null => new URL(page.url()).searchParams.get(name);
 const spaceRow = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}\\b`) }).first();
-const tabRows = (page: Page) => page.getByRole("region", { name: "Tabs" }).getByRole("button");
+// One per tab: each tab map's header button (its pane cells are buttons of their own).
+const tabRows = (page: Page) => page.locator("[data-tab-map] > button");
 const spacesHeading = (page: Page) => page.getByRole("heading", { level: 1, name: "Spaces", exact: true });
 
 /** How many tabs the saved layout gives the space named `name`. */

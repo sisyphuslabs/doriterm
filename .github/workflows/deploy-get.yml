@@ -20,7 +20,8 @@ on:
       - .github/workflows/deploy-get.yml
   # The deploy-staging label is shared with deploy-web.yml and deploy-landing.yml; the path filter keeps their PRs off it.
   pull_request:
-    types: [labeled, synchronize]
+    # A labelled draft deploys nothing; ready_for_review deploys it once it leaves draft.
+    types: [labeled, synchronize, ready_for_review]
     paths:
       - apps/get/**
       - package.json
@@ -39,12 +40,15 @@ on:
 permissions:
   contents: read
 
+# Every run deploys the one staging Worker, so all take turns; queue: max keeps each waiting run, where the default
+# single slot let a labelled pull request or a newer push replace a dev deploy still waiting (#2361, #868).
 concurrency:
   group: deploy-get
   cancel-in-progress: false
+  queue: max
 
 env:
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.4.5
   WRANGLER: wrangler@4.158.0
 
 jobs:
@@ -56,8 +60,9 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
       (github.event_name == 'pull_request' &&
       contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
-      github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ubuntu-latest
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft)
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -116,7 +121,7 @@ jobs:
     environment: production
     needs: staging
     if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && inputs.production
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

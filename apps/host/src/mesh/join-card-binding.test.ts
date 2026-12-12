@@ -1,3 +1,4 @@
+import { READY } from "./format-readiness.ts";
 import { base64urlEncode } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { signCard } from "@doriface/mesh";
@@ -19,7 +20,7 @@ test.each(["inviter", "unclaimed"] as const)(
     const other = side("other");
     a.mesh.found(a.m.identity, ownOf(a));
     const before = a.mesh.read();
-    const deps = { ...inviteDeps(a), formatReady: () => true };
+    const deps = { ...inviteDeps(a), formatReady: () => READY };
     const [host, peer] = memoryLinkPair(true);
     const client = new MeshLines(peer, ["offer", "reveal", "records", "done", "refused"]);
     const served = failure(serveJoin(new MeshLines(host, INVITER_EXPECTS), c.m.identity.noise.publicKey, deps));

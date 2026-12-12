@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { HcRpcError } from "@doriface/protocol";
-import { afterEnd, endSession, killWentThrough, renameSession, type SessionCalls } from "./session-actions.ts";
+import type { LayoutTab } from "./layout-model.ts";
+import {
+  afterEnd,
+  endSession,
+  killWentThrough,
+  renameSession,
+  renameTerminalAndTab,
+  type SessionCalls,
+} from "./session-actions.ts";
 
 type Call = { readonly method: string; readonly params: unknown };
 
@@ -32,6 +40,21 @@ function refusing(method: "kill" | "rm", kind: string): SessionCalls {
   };
 }
 
+/** A layout tab over these terminals, in a document unless `transient`. */
+const tab = (key: string, addresses: readonly string[], transient = false): LayoutTab => ({
+  key,
+  id: key,
+  space: "s",
+  spaceKey: "s",
+  machine: null,
+  name: "",
+  root: { kind: "leaf" } as never,
+  pinned: false,
+  panes: addresses.map((address, index) => ({ id: `p${index}`, address, mod: null, props: null })),
+  readOnly: null,
+  transient,
+});
+
 /** A call refused with an hc error of this kind. */
 const refusedWith = (kind: string) => (): Promise<never> =>
   Promise.reject(new HcRpcError({ code: -32000, message: kind, data: { kind } }));
@@ -45,6 +68,25 @@ describe("session actions", () => {
       { method: "terminal.label", params: { terminal: "t3", labels: { "herdr.name": "deploy" } } },
       { method: "terminal.label", params: { terminal: "t3", labels: { "herdr.name": "" } } },
     ]);
+  });
+
+  test("a session's rename also names the tab that shows only it, never a split tab or one in no document", async () => {
+    const renamed: string[] = [];
+    const layout = {
+      tabs: [tab("solo", ["t1"]), tab("split", ["t2", "t3"]), tab("fresh", ["t4"], true)],
+      renameTab: (key: string, name: string) => {
+        renamed.push(`${key}=${name}`);
+        return Promise.resolve();
+      },
+    };
+    const { calls, connection } = recorder();
+    await Promise.all(
+      ["t1", "t2", "t4"].map((address) => renameTerminalAndTab(connection, layout, address, " deploy ")),
+    );
+    expect(calls.map((call) => call.params)).toEqual(
+      ["t1", "t2", "t4"].map((terminal) => ({ terminal, labels: { "herdr.name": "deploy" } })),
+    );
+    expect(renamed).toEqual(["solo=deploy"]);
   });
 
   test("ending marks the terminal for removal with the kill, then removes the finished terminal", async () => {

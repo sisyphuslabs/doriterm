@@ -113,7 +113,7 @@ describe("client sessions through the relay", () => {
     host.uplink.stop();
   });
 
-  test("the 33rd active client is refused with 4429 and a freed slot is reusable", async () => {
+  test("the 33rd client reaches the host as pending; the host's refusal closes it with 4429 and a freed slot is reusable", async () => {
     const ip = testIp();
     const host = await startTestHost(relay.url, ip);
     // A session counts against the cap once the host has sent DATA on it (contract v1.2 C1).
@@ -138,6 +138,13 @@ describe("client sessions through the relay", () => {
       hostId: host.uplink.hostId,
       createSocket: socketFrom(ip),
     });
+    // The relay opens it as pending and the host decides on its first DATA (it has no active session to give up here).
+    // The client speaks first, as a real initiator does: workerd delays the close of a socket that never sent a frame.
+    const refusedAtHost = await host.sessions.take();
+    const firstFromClient = received(refusedAtHost);
+    refused.send(new Uint8Array([1]));
+    await firstFromClient.take();
+    await expect(refusedAtHost.send(new Uint8Array([1]))).rejects.toMatchObject({ code: CloseCode.RateLimited });
     expect(await closedWith(refused)).toBe(CloseCode.RateLimited);
 
     const [first] = active;

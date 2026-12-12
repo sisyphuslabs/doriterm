@@ -1,19 +1,14 @@
-import type { HcConnection } from "@doriface/client";
-import { Spinner, StatusBarItem } from "@doriface/ui";
+import { INDICATOR_MIN_MS, type ShowTiming, Spinner, StatusBarItem, useShownAfter } from "@doriface/ui";
 import { Cable, Globe, WifiOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DirectReason } from "../connection/direct-attempt.ts";
-import { canForwardPlainWs } from "../connection/direct-forward.ts";
+import { directPathAvailable } from "../connection/direct-switch.ts";
 import { hostFailure } from "../connection/host-failure.ts";
 import { type ConnectionSettings, staysOnThisComputer } from "../connection/settings.ts";
 import { connectionStore, useConnection } from "../connection/store.ts";
 import { useOnline } from "../pwa/use-online.ts";
-import { useMachineLine } from "../terminal/use-machine-line.ts";
-import { HistoryGapLine } from "./history-gap-status.tsx";
 import { HostDownHelp } from "./host-down-help.tsx";
-import { MachineDownHelp, useMachineDownWhy } from "./machine-down.tsx";
 import { PHONE_LINE, PHONE_LINE_TEXT } from "./phone-line.ts";
-import { RetryButton } from "./retry-button.tsx";
 
 function useSecondsUntil(at: number | null, longest: number): number | null {
   const [now, setNow] = useState(Date.now);
@@ -47,8 +42,69 @@ export function reconnectingLabel(machine: string, seconds: number | null): stri
   return seconds === null ? `Reconnecting${to}…` : `Reconnecting${to} in ${seconds} s`;
 }
 
-/** What to say about the workspace's connection while it is not usable, or null while it is. */
+/**
+ * How long a lost link goes unsaid, and how long its notice then stays. The page keeps the screen it had, resumes the
+ * session by itself and reads back what it missed (history-backfill.ts), so a blip, a handover or a host restart needs
+ * nothing from the person and says nothing. Only an outage past 10 s is said, in one small item outside the terminal,
+ * and half a second on screen keeps it from blinking (#2853, #2033).
+ */
+export const LINK_NOTICE_TIMING: ShowTiming = { delayMs: 10_000, minMs: INDICATOR_MIN_MS };
+
+/**
+ * What to say about the workspace's connection while it is not usable, or null while it is: said only once the link
+ * has been gone for {@link LINK_NOTICE_TIMING}, so a blip that recovers shows nothing and none blinks (#2768). A phone's
+ * network drops for a moment on every handover, while its session carries on, so Offline waits too (#2853).
+ */
 export function useConnectionNotice(): ConnectionNotice | null {
+  const notice = useCurrentNotice();
+  const shown = useOutageShown("link", notice === null ? null : "link");
+  const last = useRef<ConnectionNotice | null>(null);
+  if (notice !== null) last.current = notice;
+  return shown ? (notice ?? last.current) : null;
+}
+
+/**
+ * The machine of the terminal in view while its line has been down for {@link LINK_NOTICE_TIMING}, else null: hc
+ * redials by itself and the keys typed meanwhile wait for it, so a line back within that time says nothing.
+ */
+export function useAwayShown(away: string | null): string | null {
+  const shown = useOutageShown("machine", away);
+  const last = useRef<string | null>(null);
+  if (away !== null) last.current = away;
+  return shown ? (away ?? last.current) : null;
+}
+
+/** An outage is due once past its delay: then it shows at once, and stays its minimum. */
+const OUTAGE_SHOWN: ShowTiming = { delayMs: 0, minMs: LINK_NOTICE_TIMING.minMs };
+
+/** The outage under way of each kind (the session's link, the line to the machine in view) and when it began. */
+const outages = new Map<"link" | "machine", { readonly key: string; readonly since: number }>();
+
+/**
+ * Whether an outage is said yet: past {@link LINK_NOTICE_TIMING} from when it began, not from when this view mounted, so
+ * a screen that mounts during a long outage (a phone moving between its screens, a window crossing the phone width)
+ * says it at once instead of going quiet for another 10 s (#2033).
+ */
+function useOutageShown(kind: "link" | "machine", key: string | null): boolean {
+  if (key === null) outages.delete(kind);
+  else if (outages.get(kind)?.key !== key) outages.set(kind, { key, since: Date.now() });
+  const since = outages.get(kind)?.since;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (since === undefined) return undefined;
+    const left = LINK_NOTICE_TIMING.delayMs - (Date.now() - since);
+    if (left <= 0) {
+      setNow(Date.now());
+      return undefined;
+    }
+    const timer = setTimeout(() => setNow(Date.now()), left);
+    return () => clearTimeout(timer);
+  }, [since]);
+  const due = since !== undefined && now - since >= LINK_NOTICE_TIMING.delayMs;
+  return useShownAfter(due, OUTAGE_SHOWN);
+}
+
+function useCurrentNotice(): ConnectionNotice | null {
   const state = useConnection();
   const online = useOnline();
   const failed = state.phase === "failed" ? state : null;
@@ -79,9 +135,9 @@ export function useConnectionNotice(): ConnectionNotice | null {
  * The added machine the terminal in view runs on, while its line is down: keys typed meanwhile wait for it (HeldInput,
  * #1489). Said beside the terminal, in the status bar or the phone's line, never drawn over its output (#2464).
  */
-const machineNotice = (machine: string): ConnectionNotice => {
+const machineNotice = (machine: string, why: string | null): ConnectionNotice => {
   const sentence = `Reconnecting to ${machine}. Your typing will be sent.`;
-  return { label: sentence, detail: sentence, offline: false };
+  return { label: sentence, detail: why ?? sentence, offline: false };
 };
 
 const glyph = (notice: ConnectionNotice, box: "size-3.5" | "size-4") => (
@@ -90,38 +146,28 @@ const glyph = (notice: ConnectionNotice, box: "size-3.5" | "size-4") => (
   </span>
 );
 
-/** Status bar item while the workspace on screen is offline or waits for its connection; typing meanwhile is kept. */
-/** `compact`: the label only, for a phone, whose screen says the whole notice in a ConnectionLine instead. */
-export function ReconnectStatus({ compact = false }: { readonly compact?: boolean }) {
+/**
+ * Status bar item while the workspace on screen is offline or waits for its connection; typing meanwhile is kept. The
+ * page reconnects by itself, so it offers nothing to press: the whole sentence is its tooltip.
+ */
+export function ReconnectStatus() {
   const notice = useConnectionNotice();
   if (notice === null) return null;
-  if (compact) {
-    return (
-      <span role="status" className="flex min-w-0" title={notice.detail}>
-        <StatusBarItem icon={glyph(notice, "size-3.5")}>
-          <span className="text-foreground">{notice.label}</span>
-        </StatusBarItem>
-      </span>
-    );
-  }
-  // Offline, what happens next is said in the bar itself (a phone shows no tooltip), with a way to try at once (#475).
   return (
-    <span
-      role="status"
-      className={notice.offline ? "flex shrink-0 items-center gap-2" : "flex min-w-0"}
-      title={notice.detail}
-    >
+    <span role="status" className="flex min-w-0" title={notice.detail}>
       <StatusBarItem icon={glyph(notice, "size-3.5")}>
-        <span className="text-foreground">{notice.offline ? notice.detail : notice.label}</span>
+        <span className="text-foreground">{notice.label}</span>
       </StatusBarItem>
-      {notice.offline ? <RetryButton size="sm" onRetry={() => Promise.resolve(connectionStore.retryNow())} /> : null}
     </span>
   );
 }
 
-/** The status bar item while the focused terminal's machine line is down (useMachineLine names that machine). */
-export function MachineLineStatus({ machine }: { readonly machine: string }) {
-  const notice = machineNotice(machine);
+/**
+ * The status bar item while the focused terminal's machine line is down (useMachineLine names that machine); past the
+ * grace its tooltip says why it is not back yet (`why`, machine-down.tsx), while hc keeps redialing by itself.
+ */
+export function MachineLineStatus({ machine, why }: { readonly machine: string; readonly why: string | null }) {
+  const notice = machineNotice(machine, why);
   return (
     <span role="status" className="flex min-w-0" title={notice.detail}>
       <StatusBarItem icon={glyph(notice, "size-3.5")}>
@@ -173,21 +219,17 @@ const DIRECT_REASONS: Record<DirectReason, string> = {
 };
 
 /**
- * The transport the open session runs on. A browser reaches every member over the relay (#1381 §8), so its label says
- * Relay on every session; the Direct label and its reasons (#446) are the desktop shell's, whose paired host still races
- * direct and whose forwarder is the only thing that may dial one. A phone shows it in its own bar, whose screen has no
- * tooltip.
+ * The transport the open session runs on. The relay carries every session (#2070), so the label says Relay; the Direct
+ * label and its reasons (#446) are the desktop shell's with the direct path switched on, whose paired host then races
+ * direct and whose forwarder is the only thing that may dial one (#1381 §8). A phone shows it in its own bar, whose
+ * screen has no tooltip.
  */
 export function ConnectionPathItem() {
   const state = useConnection();
   if (state.phase !== "open" || connectionStore.settings.mode !== "relay") return null;
-  if (!canForwardPlainWs()) {
+  if (!directPathAvailable()) {
     return (
-      <span
-        data-connection-path="relay"
-        className="flex shrink-0"
-        title="Relay: every session from a browser goes through the relay."
-      >
+      <span data-connection-path="relay" className="flex shrink-0" title="Relay: every session goes through the relay.">
         <StatusBarItem icon={<Globe aria-hidden />}>Relay</StatusBarItem>
       </span>
     );
@@ -208,46 +250,22 @@ export function ConnectionPathItem() {
 }
 
 /**
- * The phone has no status bar: the same notice as one line under a screen's header, only while there is one. On a
- * terminal's screen (`address`), once connected, the line says when that terminal may have lost output (#2033, #2257),
- * until dismissed; noted as the line went down, it takes the notice's place in the same render, at its height. While
- * that terminal's machine line is down (`connection` given), the line says it reconnects to that machine instead.
+ * The phone has no status bar: on a list screen, the same notice as one line under the header, only while there is one.
+ * A terminal's screen says it in its header's own second line instead (phone-terminal-line.tsx), so the terminal keeps
+ * its rows (#2853).
  */
-export function ConnectionLine({
-  address,
-  connection,
-}: {
-  readonly address?: string;
-  readonly connection?: HcConnection;
-}) {
+export function ConnectionLine() {
   const notice = useConnectionNotice();
-  if (notice !== null) {
-    return (
-      <>
-        <NoticeLine notice={notice} />
-        <HostDownHelp phone />
-      </>
-    );
-  }
-  if (address === undefined) return null;
-  if (connection === undefined) return <HistoryGapLine address={address} />;
-  return <TerminalLine connection={connection} address={address} />;
+  if (notice === null) return null;
+  return (
+    <>
+      <NoticeLine notice={notice} />
+      <HostDownHelp phone />
+    </>
+  );
 }
 
-function TerminalLine({ connection, address }: { readonly connection: HcConnection; readonly address: string }) {
-  const away = useMachineLine(connection, address, true);
-  if (away === null) return <HistoryGapLine address={address} />;
-  return <AwayLine connection={connection} machine={away} />;
-}
-
-/** The phone's line while the terminal's machine is down: it reconnects, then, past the grace, why with Try again in its place. */
-function AwayLine({ connection, machine }: { readonly connection: HcConnection; readonly machine: string }) {
-  const why = useMachineDownWhy(connection, machine);
-  // The reason ends saying Doriterm keeps trying, so it replaces the reconnect line rather than stacking under it (#2599).
-  if (why === null) return <NoticeLine notice={machineNotice(machine)} />;
-  return <MachineDownHelp phone connection={connection} machine={machine} />;
-}
-
+/** One short line, never wrapped: the page reconnects by itself, so the line only says it does, with nothing to press. */
 function NoticeLine({ notice }: { readonly notice: ConnectionNotice }) {
   return (
     <div className={PHONE_LINE}>
@@ -256,14 +274,10 @@ function NoticeLine({ notice }: { readonly notice: ConnectionNotice }) {
         className={`${PHONE_LINE_TEXT} [&_svg:not([data-slot=spinner])]:mt-0.5 [&_svg:not([data-slot=spinner])]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground`}
       >
         {glyph(notice, "size-4")}
-        {/* The sentence is required content (DESIGN.md 5 (e)): it wraps at narrow widths rather than losing its end. */}
-        <span className="min-w-0 text-pretty break-words" title={notice.detail}>
-          {notice.offline ? notice.detail : notice.label}
+        <span className="min-w-0 truncate" title={notice.detail}>
+          {notice.label}
         </span>
       </p>
-      {notice.offline ? (
-        <RetryButton size="sm" className="-my-1 shrink-0" onRetry={() => Promise.resolve(connectionStore.retryNow())} />
-      ) : null}
     </div>
   );
 }

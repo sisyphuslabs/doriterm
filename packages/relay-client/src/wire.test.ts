@@ -8,6 +8,7 @@ import {
   encodeClose,
   encodeData,
   encodeOpen,
+  encodeRestoreOpen,
   encodePairSlotAck,
   encodePairSlotRequest,
   fromBase64Url,
@@ -32,6 +33,8 @@ describe("mux frames", () => {
     expect(decodeMux(encodeOpen(0xffff_ffff))).toEqual({ type: MuxType.Open, sessionId: 0xffff_ffff });
     expect([...encodeOpen(7, "AB3")]).toEqual([1, 7, 0, 0, 0, 0x41, 0x42, 0x33]);
     expect(decodeMux(encodeOpen(7, "AB3"))).toEqual({ type: MuxType.Open, sessionId: 7, pairSlot: "AB3" });
+    expect([...encodeRestoreOpen(0x0102_0304)]).toEqual([1, 4, 3, 2, 1, 1]);
+    expect(decodeMux(encodeRestoreOpen(5))).toEqual({ type: MuxType.Open, sessionId: 5, restore: true });
     expect(decodeMux(encodeData(7, payload))).toEqual({ type: MuxType.Data, sessionId: 7, payload });
     expect([...encodeClose(9, 4404)]).toEqual([3, 9, 0, 0, 0, 0x34, 0x11]);
     expect(decodeMux(encodeClose(9, 4404))).toEqual({ type: MuxType.Close, sessionId: 9, code: 4404 });

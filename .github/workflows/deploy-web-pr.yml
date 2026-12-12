@@ -1,0 +1,191 @@
+name: Deploy web (pull request)
+
+# A pull request from this repository labelled deploy-staging deploys its head to staging only, so a change can be seen
+# live before it merges (apps/web/wrangler.jsonc's staging worker; https://staging.app.doriterm.com and
+# https://doriface-staging.omo.dev). This is deploy-web.yml's pull-request path, kept in a file of its own so that no
+# pull_request event ever reaches deploy-web.yml, whose dev jobs may run on the fleet's self-hosted deploy runner
+# (#3296). Every job here runs on a hosted runner and none may name a self-hosted label (tests/ci/deploy-web.test.ts).
+# A labelled draft deploys nothing; ready_for_review deploys it once it leaves draft. A failed smoke check rolls staging
+# back to the version it served before and opens an issue, as on dev.
+on:
+  pull_request:
+    types: [labeled, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces its older run.
+concurrency:
+  group: deploy-web-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  BUN_VERSION: 1.4.5
+  NODE_VERSION: 24
+  WRANGLER: wrangler@4.158.0
+
+jobs:
+  build:
+    name: Build
+    # A pull request from this repository, labelled deploy-staging and not a draft.
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
+      github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    # Always a hosted runner: no job of this workflow may name a self-hosted label (#3296).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    # Built outside the staging lock, so a pull request's install and build never hold up dev's staging deploys.
+    steps:
+      # The pull request's merge commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Build apps/web
+        env:
+          DORIFACE_BUILD_COMMIT: ${{ github.sha }}
+        run: bun run --cwd apps/web build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: apps/web/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  staging:
+    name: Staging
+    needs: build
+    # Its secrets come from the staging environment: a token scoped to the staging hosts, once the settings hold one (#816).
+    environment: staging
+    # The same lock as deploy-web.yml's staging job: one staging deploy and its probes at a time (#929, #1143).
+    concurrency:
+      group: deploy-web-staging
+      cancel-in-progress: false
+    # A pull request from this repository, labelled deploy-staging and not a draft.
+    if: >-
+      contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
+      github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    # Always a hosted runner: no job of this workflow may name a self-hosted label (#3296).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The pull request's own code runs here, so this job's token stays read-only; the report job below opens the issue
+    # from dev's code.
+    permissions:
+      contents: read
+    outputs:
+      deployed: ${{ steps.deploy.outcome }}
+      previous: ${{ steps.before.outputs.sha }}
+      rollback: ${{ steps.rollback.outcome }}
+    steps:
+      # The pull request's merge commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: apps/web/dist
+      # What a failed smoke check rolls back to. Not knowing it does not stop the deploy; it only leaves nothing to roll
+      # back to, which the issue then says.
+      - name: Record what staging serves
+        id: before
+        continue-on-error: true
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ORIGIN: https://staging.app.doriterm.com
+          WRANGLER_ENV: staging
+        run: bun ../../.github/scripts/deploy-web-rollback.ts before
+      # The pull request's own wrangler.jsonc is what deploys: anything but the staging worker and hosts stops here (#816).
+      - name: Staging deploys to staging only
+        env:
+          PRODUCTION_WORKER: doriface-web
+        run: >-
+          bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc staging doriface-web-staging
+          staging.app.doriterm.com doriface-staging.omo.dev
+      - name: Deploy staging
+        id: deploy
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bunx "$WRANGLER" deploy --env staging
+      # The smoke check, one step per host, so a host that fails is named and the other is still probed; after a failed
+      # deploy neither is, since each probe retries for minutes and there is nothing new to find (#929).
+      - name: Probe staging (staging.app.doriterm.com)
+        if: steps.deploy.outcome == 'success'
+        run: bun .github/scripts/probe-web.ts https://staging.app.doriterm.com
+      - name: Probe staging (doriface-staging.omo.dev)
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        run: bun .github/scripts/probe-web.ts https://doriface-staging.omo.dev
+      - name: Roll staging back to the version it served before
+        id: rollback
+        if: failure() && steps.deploy.outcome == 'success' && steps.before.outputs.version != ''
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION: ${{ steps.before.outputs.version }}
+          HEAD_SHA: ${{ github.sha }}
+        run: bunx "$WRANGLER" rollback "$VERSION" --env staging -y -m "Smoke check failed for $HEAD_SHA (run $GITHUB_RUN_ID)"
+
+  staging-report:
+    name: Staging rollback report
+    # After a failed staging smoke check: both staging hosts must name the previous commit again, and an issue says what
+    # happened. It runs dev's own scripts, never a pull request's, because its token can open issues.
+    needs: staging
+    if: failure() && needs.staging.outputs.deployed == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          sparse-checkout: .github/scripts
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Read the previous build back and open an issue
+        env:
+          STAGE: staging
+          ORIGINS: https://staging.app.doriterm.com https://doriface-staging.omo.dev
+          HEAD_SHA: ${{ github.sha }}
+          PREVIOUS_SHA: ${{ needs.staging.outputs.previous }}
+          ROLLBACK_OUTCOME: ${{ needs.staging.outputs.rollback }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun .github/scripts/deploy-web-rollback.ts rolled-back
+
+  # web-dist is a same-run handoff between build and staging; drop it once staging has finished.
+  cleanup-artifact:
+    name: Clean up web-dist artifact
+    needs: [build, staging]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete web-dist artifact
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=web-dist" --jq '.artifacts[].id')

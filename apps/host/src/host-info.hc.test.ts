@@ -37,9 +37,11 @@ test("a host writes its OS on its own core, over a child that has exited once it
         link.onClose(() => (exited = true));
         return link;
       },
+      undefined,
+      { arch: "arm64", kernel: "25.6.0" },
     );
     await publisher.settled;
-    expect(await docOf(session)).toEqual({ v: 1, os: "darwin" });
+    expect(await docOf(session)).toEqual({ v: 1, os: "darwin", arch: "arm64", release: "26" });
     expect(exited).toBe(true);
   } finally {
     await session.dispose();

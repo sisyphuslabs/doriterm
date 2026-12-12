@@ -107,7 +107,10 @@ test.afterAll(async () => {
 
 test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach the other machine over the relay", async ({
   browser,
+  browserName,
 }) => {
+  // WebKit's IndexedDB hands an X25519 CryptoKey back as null (bugs.webkit.org 312279), so the key is kept as bytes there.
+  const keptKind = browserName === "webkit" ? "raw" : "webcrypto";
   const page = await phone(browser);
   const entry = bundle();
   await page.route(`**${HARNESS_URL}`, (route) =>
@@ -161,7 +164,7 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
   }));
   expect(members.map((member) => member.kind).toSorted()).toEqual(["client", "machine", "machine"]);
   expect(members.find((member) => member.hostId === hostId)?.name).toBe(MEMBER_NAME);
-  expect(proof["deviceKey"]).toBe("webcrypto");
+  expect(proof["deviceKey"]).toBe(keptKind);
   expect(field(proof["stored"], "meshId")).toBe(meshId);
   expect(proof["again"]).toBe(`this browser is in mesh ${meshId} already`);
 
@@ -220,5 +223,5 @@ test("at 390x844 the page's own WebCrypto and IndexedDB join the mesh and reach 
   );
   expect(field(after["stored"], "meshId")).toBe(meshId);
   expect(field(after["stored"], "signPub")).toBe(field(proof["joined"], "signPub"));
-  expect(after["deviceKey"]).toBe("webcrypto");
+  expect(after["deviceKey"]).toBe(keptKind);
 });

@@ -1,18 +1,18 @@
 /**
- * Where speech becomes text. ask: on first use, say the browser's speech service may hear the audio and wait for
+ * Where speech becomes text. soniox: Soniox's service, with the key from the mesh vault. ask: on first use, say the browser's speech service may hear the audio and wait for
  * a yes; device: only the browser's on-device recognizer; service: the browser's speech service, already allowed.
  */
-export type Engine = "ask" | "device" | "service";
+export type Engine = "ask" | "device" | "service" | "soniox";
 
 export interface VoiceSettings {
-  /** A BCP 47 tag, or "" to follow the browser's language. */
-  readonly language: string;
+  /** BCP 47 tags in the order picked; none follows the browser's language. */
+  readonly languages: readonly string[];
   readonly engine: Engine;
 }
 
 export const VOICE_KEY = "doriface.voice";
-export const DEFAULT_VOICE: VoiceSettings = { language: "", engine: "ask" };
-const ENGINES: readonly Engine[] = ["ask", "device", "service"];
+export const DEFAULT_VOICE: VoiceSettings = { languages: [], engine: "ask" };
+const ENGINES: readonly Engine[] = ["ask", "device", "service", "soniox"];
 
 /** The languages Settings offers; the browser's own is offered first, and a stored one stays listed. */
 export const VOICE_LANGUAGES: readonly string[] = [
@@ -41,18 +41,39 @@ export function parseVoiceSettings(raw: string | null): VoiceSettings {
     throw cause;
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return DEFAULT_VOICE;
-  const language: unknown = Reflect.get(parsed, "language");
   const engine: unknown = Reflect.get(parsed, "engine");
-  return {
-    language: typeof language === "string" ? language : DEFAULT_VOICE.language,
-    engine: isEngine(engine) ? engine : DEFAULT_VOICE.engine,
-  };
+  return { languages: storedLanguages(parsed), engine: isEngine(engine) ? engine : DEFAULT_VOICE.engine };
 }
 
-/** The tag recognition runs in: the one picked in Settings, else the browser's, else US English. */
-export function recognitionLanguage(settings: VoiceSettings, browser: string | undefined): string {
-  if (settings.language !== "") return settings.language;
-  return browser === undefined || browser === "" ? "en-US" : browser;
+/** The stored list, else the single `language` stored before the list ("" followed the browser). */
+function storedLanguages(parsed: object): readonly string[] {
+  const languages: unknown = Reflect.get(parsed, "languages");
+  const tags = Array.isArray(languages) ? languages : [Reflect.get(parsed, "language")];
+  return [...new Set(tags.filter((tag): tag is string => typeof tag === "string" && tag !== ""))];
+}
+
+/** The tags recognition listens for: the ones picked in Settings, else the browser's, else US English. */
+export function recognitionLanguages(
+  settings: VoiceSettings,
+  browser: string | undefined,
+): readonly [string, ...string[]] {
+  const [first, ...rest] = settings.languages;
+  if (first !== undefined) return [first, ...rest];
+  return [browser === undefined || browser === "" ? "en-US" : browser];
+}
+
+/** The one tag a recognizer that takes a single language runs in: the first of `recognitionLanguages`. */
+export const recognitionLanguage = (settings: VoiceSettings, browser: string | undefined): string =>
+  recognitionLanguages(settings, browser)[0];
+
+/** A language tag as its language alone, e.g. "Korean" for ko-KR; the tag itself when it names no language. */
+export function languageShortName(tag: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(new Intl.Locale(tag).language) ?? tag;
+  } catch (cause) {
+    if (cause instanceof RangeError) return tag;
+    throw cause;
+  }
 }
 
 /** A language tag in words, e.g. "Korean (South Korea)"; the tag itself when it names no language. */

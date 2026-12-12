@@ -21,25 +21,50 @@ function coreScreen(address: string): string {
   return execFileSync(hc, ["read", address], { env: { ...process.env, ...env }, encoding: "utf8" });
 }
 
+/** Call before the reconnect: the reattach hands the spec the view's history and screen as text (#2033). */
+async function watchViewText(page: Page): Promise<void> {
+  await page.evaluate(() => Reflect.set(window, "__dorifaceTerminalText", {}));
+}
+
+/** The view's history and screen as lines, as the reattach left them. */
+async function viewLines(page: Page, address: string): Promise<string[]> {
+  const text = await page.evaluate(
+    (at) => (Reflect.get(window, "__dorifaceTerminalText") as Record<string, () => string>)[at]?.() ?? "",
+    address,
+  );
+  return text.split("\n").map((line) => line.trimEnd());
+}
+
+/** Every `prefix-N` line for N in 1..last, once each and in order, among `lines`. */
+function expectAllInOrder(lines: readonly string[], prefix: string, last: number): void {
+  const numbers = lines.flatMap((line) => {
+    const match = new RegExp(`^${prefix}-(\\d+)$`).exec(line);
+    return match === null ? [] : [Number(match[1])];
+  });
+  expect(numbers).toEqual(Array.from({ length: last }, (_, index) => index + 1));
+}
+
 /**
- * Prints a screen's worth into the terminal, drops the link, prints far more than a screen while it is down (read back
- * from the core), and brings the link back; returns once output typed after the reattach shows, so the repaint has been
- * drawn. `whileDown` runs once the page has noticed the drop.
+ * Prints a screen's worth into the terminal, drops the link, prints `away` lines while it is down (read back from the
+ * core), and brings the link back; returns once output typed after the reattach shows, so the repaint has been drawn.
+ * `whileDown` runs once the page has noticed the drop.
  */
-async function reconnectPastAScreen(
+async function reconnectPrinting(
   page: Page,
   link: HcSocket,
   terminal: Locator,
+  away: number,
   whileDown: () => Promise<void> = async () => undefined,
 ): Promise<void> {
   const address = (await terminal.getAttribute("data-terminal")) ?? "";
   await page.keyboard.type("for i in $(seq 1 200); do echo kept-$i; done");
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
-  await page.keyboard.type("sleep 1; for i in $(seq 1 400); do echo away-$i; done");
+  await watchViewText(page);
+  await page.keyboard.type(`sleep 1; for i in $(seq 1 ${away}); do echo away-$i; done`);
   await page.keyboard.press("Enter");
   await link.drop(true);
-  await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toContain("away-400");
+  await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toContain(`away-${away}`);
   await whileDown();
   link.restore();
   await page.keyboard.type("echo back-$((1+1))");
@@ -47,12 +72,59 @@ async function reconnectPastAScreen(
   await expect(terminal).toContainText("back-2", { timeout: 30_000 });
 }
 
+const note = (page: Page): Locator => page.locator("[data-history-gap-status]");
+
 /**
- * hc's attach has no cursor to resume from, so a reattach repaints the screen alone (#1997): what scrolled off the core's
- * screen while the line was down never reaches the view. Until the core can resume (herdrdev/herdr-core#233), the status
- * bar says so after the reconnect, beside the connection status and outside the terminal, until it is dismissed (#2033).
+ * hc's attach has no position to resume from (herdrdev/herdr-core#233), so a reattach reads what scrolled off the
+ * core's screen while the line was down from the core's history and adds it to the view's: every line is there, in
+ * order and once, and nothing is said to be missing (#2033).
  */
-test("after a reconnect the status bar says output from while the line was down may be missing (#2033)", async ({
+test("lines printed while the link was down are all in the history after the reattach, and nothing is said (#2033)", async ({
+  page,
+}) => {
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const address = (await terminal.getAttribute("data-terminal")) ?? "";
+  opened.push(address);
+  await terminal.getByRole("textbox").focus();
+  await reconnectPrinting(page, link, terminal, 400);
+
+  const lines = await viewLines(page, address);
+  expectAllInOrder(lines, "kept", 200);
+  expectAllInOrder(lines, "away", 400);
+  await expect(note(page)).toHaveCount(0);
+});
+
+/** A blip with nothing printed meanwhile lost nothing: the reattach adds nothing and says nothing. */
+test("a blip with no output adds nothing and says nothing (#2033)", async ({ page }) => {
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const address = (await terminal.getAttribute("data-terminal")) ?? "";
+  opened.push(address);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type("for i in $(seq 1 200); do echo kept-$i; done");
+  await page.keyboard.press("Enter");
+  await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
+  await watchViewText(page);
+  await link.drop(true);
+  link.restore();
+  await page.keyboard.type("echo back-$((1+1))");
+  await page.keyboard.press("Enter");
+  await expect(terminal).toContainText("back-2", { timeout: 30_000 });
+
+  expectAllInOrder(await viewLines(page, address), "kept", 200);
+  await expect(note(page)).toHaveCount(0);
+});
+
+/**
+ * The reattach's history read is answered after its repaint was taken: output that reaches the core in between scrolls
+ * the repaint's top rows into the core's history, and the read back stops where the repaint begins, so those rows show
+ * once (#3655). The read is held here until that output is on the core's screen, the order a busy machine leaves to
+ * chance.
+ */
+test("output that reaches the core between the repaint and the history read shows each line once (#3655)", async ({
   page,
 }) => {
   const link = await routeHcSocket(page);
@@ -64,37 +136,68 @@ test("after a reconnect the status bar says output from while the line was down 
   await page.keyboard.type("for i in $(seq 1 200); do echo kept-$i; done");
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
-  const note = page.getByRole("status").filter({ hasText: "Output from while disconnected may be missing" });
-  // A first attach has nothing missing: no note.
-  await expect(note).toHaveCount(0);
-
-  // The line goes down, and while it is down the program prints far more than a screen.
-  await page.keyboard.type("sleep 1; for i in $(seq 1 400); do echo away-$i; done");
-  await page.keyboard.press("Enter");
+  await watchViewText(page);
+  const release = link.hold("terminal.read");
   await link.drop(true);
-  // Until the connection is back nothing is known to be missing: the bar says it reconnects, not that output is lost.
-  await expect(page.getByRole("status").filter({ hasText: /Reconnecting/ })).toBeVisible({ timeout: 15_000 });
-  await expect(note).toHaveCount(0);
-  await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toContain("away-400");
-  await expect(note).toHaveCount(0);
   link.restore();
-  // Output after the reattach comes behind its repaint on the same stream: once it shows, the repaint has been drawn.
   await page.keyboard.type("echo back-$((1+1))");
   await page.keyboard.press("Enter");
+  await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toMatch(/^back-2$/m);
+  release();
   await expect(terminal).toContainText("back-2", { timeout: 30_000 });
 
-  // The note is in the status bar, not over the terminal, and it stays until it is dismissed.
-  await expect(note).toBeVisible();
-  await expect(terminal.getByRole("status")).toHaveCount(0);
-  await note.getByRole("button", { name: "Dismiss" }).click();
-  await expect(note).toHaveCount(0);
+  const lines = await viewLines(page, address);
+  expectAllInOrder(lines, "kept", 200);
+  expect(lines.filter((line) => line === "back-2")).toHaveLength(1);
+  await expect(note(page)).toHaveCount(0);
+});
+
+test.describe("on a large screen", () => {
+  test.use({ viewport: { width: 2560, height: 1440 } });
+
+  /**
+   * The reattach's catch-up waits for the repaint's end (#3655): a screen of cells each in its own colours repaints in
+   * more bytes than the stream's credit window, so the repaint only arrives whole when the bytes before it are credited
+   * while the catch-up waits. Lines printed meanwhile make the backfill nonempty, the case that waits (#3668 review).
+   */
+  test("a repaint larger than the stream's credit window still lands after a reattach with lines to add (#3655)", async ({
+    page,
+  }) => {
+    test.slow();
+    const link = await routeHcSocket(page);
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    const address = (await terminal.getAttribute("data-terminal")) ?? "";
+    opened.push(address);
+    await terminal.getByRole("textbox").focus();
+    await page.keyboard.type("for i in $(seq 1 200); do echo kept-$i; done");
+    await page.keyboard.press("Enter");
+    await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
+    await watchViewText(page);
+    const paint = String.raw`awk -v r=$(($(tput lines)-1)) -v c=$(tput cols) 'BEGIN{for(y=0;y<r;y++){for(x=0;x<c;x++)printf "\033[38;2;%d;%d;%d;48;2;%d;%d;%dm#",x%256,y%256,(x*7+y)%256,(x*3)%256,(y*5)%256,(x+y)%256;printf "\033[0m\n"}}'; echo painted-$((2+1))`;
+    await page.keyboard.type(`sleep 1; for i in $(seq 1 100); do echo away-$i; done; ${paint}`);
+    await page.keyboard.press("Enter");
+    await link.drop(true);
+    await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toMatch(/^painted-3$/m);
+    link.restore();
+    await page.keyboard.type("echo back-$((1+1))");
+    await page.keyboard.press("Enter");
+    // Read from the view's own grid, not the DOM: a screen of cells each in its own colours is a span per cell, and a
+    // DOM text match over it (and Playwright's snapshot when one fails) keeps the page too busy to draw.
+    await expect.poll(async () => (await viewLines(page, address)).includes("back-2"), { timeout: 30_000 }).toBe(true);
+
+    const lines = await viewLines(page, address);
+    expectAllInOrder(lines, "kept", 200);
+    expectAllInOrder(lines, "away", 100);
+  });
 });
 
 /**
- * The note is the terminal's own: a terminal opened after the reconnect lost nothing, so with it focused the bar says
- * nothing, and the note comes back with the terminal it was raised for (#2257).
+ * Past what the reattach reads back from the core (history-backfill.ts READ_STEPS), the view's place is not found: the
+ * lines it did read are added, and only then does the status bar say output may be missing, for that terminal alone,
+ * outside it, until dismissed (#2257).
  */
-test("the reconnect note belongs to the terminal that lost output, not to one opened after (#2257)", async ({
+test("a range the reattach cannot read back is said to be missing, for that terminal only (#2033, #2257)", async ({
   page,
 }) => {
   test.slow();
@@ -103,51 +206,48 @@ test("the reconnect note belongs to the terminal that lost output, not to one op
   const terminal = await openNewTerminal(page);
   opened.push((await terminal.getAttribute("data-terminal")) ?? "");
   await terminal.getByRole("textbox").focus();
-  await reconnectPastAScreen(page, link, terminal);
-  const note = page.locator("[data-history-gap-status]");
-  await expect(note).toBeVisible();
+  await reconnectPrinting(page, link, terminal, 7_000);
+  await expect(note(page)).toBeVisible();
+  await expect(terminal.getByRole("status")).toHaveCount(0);
 
   const fresh = await openNewTerminal(page);
   opened.push((await fresh.getAttribute("data-terminal")) ?? "");
   await expect(tabs(page)).toHaveCount(2);
-  await expect(note).toHaveCount(0);
+  await expect(note(page)).toHaveCount(0);
   await tabs(page).nth(0).click();
-  await expect(note).toBeVisible();
+  await expect(note(page)).toBeVisible();
+  await note(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(note(page)).toHaveCount(0);
 });
 
 test.describe("on a phone", () => {
   test.use({ ...PHONE });
 
   /**
-   * The phone says the note in the line under the terminal's header, where it says "Reconnecting": the line hands over
-   * from one to the other at the same height, so the terminal is not fitted again while the repaint lands (#2257). The
-   * line sits outside the terminal, and Dismiss takes it away.
+   * The phone says Reconnecting in its header's own line, so the terminal keeps its rows while the link is down and a
+   * blip that recovers moves nothing (#2853); the lines printed meanwhile are all in the history after, and no note
+   * follows (#2033).
    */
-  test("the note takes over the reconnecting line at its height, outside the terminal (#2257)", async ({ page }) => {
+  test("the terminal keeps its rows while the link is down, and every line printed meanwhile is there after (#2033, #2853)", async ({
+    page,
+  }) => {
     test.slow();
     const link = await routeHcSocket(page);
     const terminal = await openPhoneTerminal(page);
-    opened.push((await terminal.getAttribute("data-terminal")) ?? "");
-    await reconnectPastAScreen(page, link, terminal, async () => {
-      await expect(page.getByRole("status").filter({ hasText: /Reconnecting/ })).toBeVisible();
-      // From here, every height the terminal is laid out at.
-      await terminal.evaluate((element) => {
-        const heights = [element.getBoundingClientRect().height];
-        Object.assign(window, { terminalHeights: heights });
-        new ResizeObserver(() => heights.push(element.getBoundingClientRect().height)).observe(element);
-      });
+    const address = (await terminal.getAttribute("data-terminal")) ?? "";
+    opened.push(address);
+    const before = (await terminal.boundingBox())?.height;
+    await reconnectPrinting(page, link, terminal, 400, async () => {
+      await expect(
+        page
+          .locator("header")
+          .getByRole("status")
+          .filter({ hasText: /Reconnecting/ }),
+      ).toBeVisible({ timeout: 20_000 });
+      expect((await terminal.boundingBox())?.height).toBe(before);
     });
-    const note = page.locator("[data-history-gap-status]");
-    await expect(note).toBeVisible();
-    const heights = await page.evaluate(() => Reflect.get(window, "terminalHeights") as number[]);
-    expect(new Set(heights).size, `terminal heights through the reconnect: ${heights.join(", ")}`).toBe(1);
-
-    const box = await terminal.boundingBox();
-    const line = await note.boundingBox();
-    if (box === null || line === null) throw new Error("the terminal or the note is not laid out");
-    expect(line.y + line.height).toBeLessThanOrEqual(box.y + 0.5);
-    await page.getByRole("button", { name: "Dismiss" }).click();
-    await expect(note).toHaveCount(0);
+    expectAllInOrder(await viewLines(page, address), "away", 400);
+    await expect(note(page)).toHaveCount(0);
   });
 
   /**
@@ -179,6 +279,6 @@ test.describe("on a phone", () => {
     await page.goForward();
     const again = page.locator(`[data-terminal="${address}"]`);
     await expect(again).toContainText("away-400", { timeout: 30_000 });
-    await expect(page.locator("[data-history-gap-status]")).toHaveCount(0);
+    await expect(note(page)).toHaveCount(0);
   });
 });

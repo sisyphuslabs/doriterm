@@ -9,6 +9,8 @@ export interface GateLimits {
   /** A revoked member that answers but refuses the handshake waits this long for its revoke, doubling (#2449). */
   readonly refusedFirstMs: number;
   readonly refusedMaxMs: number;
+  readonly fullFirstMs: number;
+  readonly fullMaxMs: number;
 }
 
 export interface Gate {
@@ -18,7 +20,7 @@ export interface Gate {
    * this host. `refused` says a revoked member answered but refused the handshake, so its owed revoke waits for a later
    * try, when the gate's own backoff is due, that finds it taking this host again.
    */
-  readonly cause: "reconnecting" | "offline" | "rate-limited" | "refused";
+  readonly cause: "reconnecting" | "offline" | "rate-limited" | "refused" | "full";
   /** In a row: refusals in the grace while reconnecting, refused handshakes while refused, probes missed offline. */
   readonly misses: number;
   readonly nextAt: number;
@@ -28,7 +30,9 @@ export interface Gate {
 
 /** The probes a gate has missed: a reconnecting member's refusals, or a revoked one's refused handshakes, are not. */
 const probesMissed = (gate: Gate | undefined): number =>
-  gate === undefined || gate.cause === "reconnecting" || gate.cause === "refused" ? 0 : gate.misses;
+  gate === undefined || gate.cause === "reconnecting" || gate.cause === "refused" || gate.cause === "full"
+    ? 0
+    : gate.misses;
 
 /**
  * Each member's gate and what set it. A host's relay connection is cut now and then and is back in about a second
@@ -80,7 +84,9 @@ export class MemberGates {
     const graceEnd = first + this.#limits.reconnectGraceMs;
     // A 4429 says nothing about the member, so a rate-limit gate leaves the decision to whether it was reached (#2507).
     const reconnecting =
-      gate === undefined || gate.cause === "rate-limited" ? this.#reached.has(member) : gate.cause === "reconnecting";
+      gate === undefined || gate.cause === "rate-limited" || gate.cause === "full"
+        ? this.#reached.has(member)
+        : gate.cause === "reconnecting";
     if (grace && reconnecting && now < graceEnd) {
       const retrying = gate?.cause === "reconnecting";
       // A refusal before the pending retry keeps that retry: two dials refused at once still retry 2 s after (#2507).
@@ -103,6 +109,15 @@ export class MemberGates {
     const now = this.#clock.now();
     const misses = probesMissed(this.#gates.get(member));
     this.#set(member, { cause: "rate-limited", misses, nextAt: now + this.#limits.probeFirstMs, lastMissAt: now });
+  }
+
+  /** The member's host had no session to spare (#3488): it is up, so it is tried again soon, 5 s doubling to 20 s. */
+  full(member: string): void {
+    const now = this.#clock.now();
+    const gate = this.#gates.get(member);
+    const fulls = gate?.cause === "full" ? gate.misses : 0;
+    const wait = Math.min(this.#limits.fullFirstMs * 2 ** fulls, this.#limits.fullMaxMs);
+    this.#set(member, { cause: "full", misses: fulls + 1, nextAt: now + wait, lastMissAt: now });
   }
 
   /**

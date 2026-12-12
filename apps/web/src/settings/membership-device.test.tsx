@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
-import { onlineCount } from "./membership-device.tsx";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MeshDevice } from "./mesh-device.tsx";
 
 type OpenState = Extract<MemberEntry["state"], { readonly phase: "open" }>;
 
@@ -14,7 +15,19 @@ const offline: MemberEntry = {
   state: { phase: "failed", error: new Error("offline"), retryInMs: 1_000, retryAt: 0, stale: null },
 };
 
+const render = (resuming: boolean) =>
+  renderToStaticMarkup(
+    <MeshDevice
+      name="Tablet"
+      mesh="Lab"
+      fingerprint="ABCD"
+      installed={false}
+      entries={[openMember("a", false), openMember("b", resuming), offline]}
+      onLeave={() => {}}
+    />,
+  );
+
 test("a machine whose session is being carried on is not counted as online (#2424)", () => {
-  expect(onlineCount([openMember("a", false), openMember("b", true), offline])).toBe(1);
-  expect(onlineCount([openMember("a", false), openMember("b", false), offline])).toBe(2);
+  expect(render(true)).toContain("Member of Lab · 1 machine online");
+  expect(render(false)).toContain("Member of Lab · 2 machines online");
 });

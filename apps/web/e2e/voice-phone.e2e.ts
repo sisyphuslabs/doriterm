@@ -1,17 +1,18 @@
 import { devices, type Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { hcOn } from "./machine-switch.ts";
 import { stubSpeech } from "./speech-stub.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ ...phone, serviceWorkers: "block" });
 
 const NAME = "dictate";
-const header = (page: Page) => page.getByRole("banner");
-const mic = (page: Page) => header(page).getByRole("button", { name: `Dictate into ${NAME}` });
+// The mic sits at the key bar's end while the bar is on screen, else in the header (mockup P8).
+const mic = (page: Page) => page.getByRole("button", { name: `Dictate into ${NAME}` });
 // With the soft keyboard down (always, in headless Chromium) the keys bar is its round Show keyboard button (#195).
 const keyBar = (page: Page) => page.getByRole("button", { name: "Show keyboard" });
 const transcript = (page: Page) => page.getByRole("textbox", { name: `Transcript for ${NAME}` });
@@ -19,7 +20,7 @@ const announced = (page: Page, words: string) => page.getByRole("status").filter
 
 let address = "";
 test.beforeEach(() => {
-  address = startShell("host", NAME);
+  address = startIdleShell("host", NAME);
 });
 test.afterEach(() => {
   endAgent("host", address);
@@ -125,17 +126,18 @@ test("a take with no speech says nothing was typed, and Close brings the key bar
   await expect(mic(page)).toHaveAttribute("aria-pressed", "false");
 });
 
-test("Settings > Voice input picks the language and the speech service, and the next dictation uses both", async ({
+test("Settings > Voice input picks the language and the browser's speech service, and the next dictation uses both", async ({
   page,
 }) => {
   const speech = await stubSpeech(page);
   await page.goto("/settings");
-  await page.getByRole("tab", { name: "Voice input" }).click();
-  await page.getByRole("button", { name: /^Language/ }).click();
-  await page.getByRole("menuitem", { name: "Korean (South Korea)" }).click();
-  await expect(page.getByRole("button", { name: /^Language/ })).toContainText("Korean (South Korea)");
-  await page.getByRole("button", { name: "Service", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Service", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await openSettingsSection(page, "Voice input");
+  await page.getByRole("button", { name: /^Languages/ }).click();
+  await page.getByRole("button", { name: "Korean (South Korea)", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: /^Languages/ })).toContainText("Korean");
+  await page.getByRole("button", { name: "Browser", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Browser", exact: true })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Close settings" }).click();
 
   await agentRow(page, NAME, false).click();

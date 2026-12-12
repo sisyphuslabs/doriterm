@@ -8,6 +8,9 @@ import { checkBaseline } from "./baseline.ts";
 import { CrashProbe } from "./crash/crash-probe.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
 import { RenderBoundary } from "./crash/render-boundary.tsx";
+import { DIRECT_PATH_ENABLED } from "./connection/direct-switch.ts";
+import { bootState } from "./connection/boot-state.ts";
+import { captureRelayTraffic } from "./connection/relay-traffic.ts";
 import { connectionStore } from "./connection/store.ts";
 import {
   closeDesktopWindow,
@@ -24,6 +27,9 @@ import { bootConnection, startFailure } from "./desktop/local-host.ts";
 import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
+import { watchInteractions } from "./perf/interaction-watch.ts";
+import { watchPointerKind } from "./layout/pointer-kind.ts";
+import { startEdgeProbe } from "./pwa/edge-probe.ts";
 import { removeServiceWorkers } from "./pwa/remove-service-workers.ts";
 import { isNativeShell, paintAppBars } from "./native/shell.ts";
 import { captureNotice, listenForAppNotices, listenForDesktopNotices, listenForNotices } from "./push/notice-open.ts";
@@ -32,16 +38,32 @@ import { runAction, setActionFallback, useKeymapDispatcher } from "./keys/dispat
 import { reportMenuKeys } from "./keys/menu-keys.ts";
 import { router } from "./router.tsx";
 import { guardedSessionStorage } from "./storage/guarded.ts";
+import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
+import { currentContainer, markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
-import { stepTerminalFont, takesTextSizeKey } from "./workspace/use-app-actions.ts";
-import { restoreMembership } from "./mesh/membership-state.ts";
-import { followRoster } from "./mesh/roster-refresh.ts";
+import { startCrashReporting, startTelemetry } from "./telemetry/track.ts";
+import { reportCrash } from "./telemetry/crash-sink.ts";
+import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
+import { takesTextSizeKey } from "./workspace/use-app-actions.ts";
+import { restoreMembership } from "./mesh/membership-lifecycle.ts";
+import { followMeshHeads } from "./mesh/roster-follow.ts";
+import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
 
 // First: a browser below the baseline is told to update before the app starts or connects (#556).
 checkBaseline();
 startAppearance();
+startTelemetry(connectionStore);
+startCrashReporting();
 captureInstallPrompt();
+// Hover and layout motion follow the input of each event, not the device's primary pointer (#3459 P1).
+watchPointerKind(document.documentElement);
+captureRelayTraffic(location.search);
+startEdgeProbe(location.search);
+watchInteractions(
+  String(import.meta.env["VITE_BUILD_SHA"] ?? "").slice(0, 9) ||
+    String(import.meta.env["VITE_BUILD_VERSION"] || "local"),
+);
 // The desktop shell serves the app from its own app: scheme; an offline cache there only reloads the window,
 // so earlier desktop builds' workers and caches are removed instead. The iOS and Android apps carry the build
 // themselves and push through APNs and FCM (#705), so they run no worker either.
@@ -86,17 +108,38 @@ if (!native && (location.protocol === "https:" || location.protocol === "http:")
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintBars);
   }
 }
+keepStorageOnceOpen(connectionStore);
 const desktop = desktopBridge();
 // This computer's host, if it dies while the app runs, is started again before the link to it is tried again (#515).
 if (desktop !== null)
   connectionStore.restartsLocalHost({ start: () => desktop.startLocalHost(), failure: startFailure });
+// The workspace route waits for bootState, so it never chooses Join a mesh from a connection not loaded yet (#3022).
 if (desktop === null) {
-  void restoreMembership().then(() => {
-    followRoster();
-    return bootConnection(desktop, connectionStore);
-  });
+  void restoreMembership()
+    .then(() => {
+      followRoster();
+      followMeshHeads();
+      return bootConnection(desktop, connectionStore);
+    })
+    // A browser or Home Screen app that holds no identity asks whether it was paired before, so Join a mesh can say its
+    // storage was cleared; the answer arrives before the route draws, so the notice never pops in after (#3114).
+    .then(() =>
+      !native && connectionStore.state.phase === "unconfigured" ? readStorageMark(currentContainer()) : null,
+    )
+    .finally(() => bootState.settle());
+  if (!native) markWhenOpen(connectionStore);
 } else {
-  void bootConnection(desktop, connectionStore);
+  // The desktop boot shows its own state before the first render: connecting while this computer's host starts.
+  // Its memberships are restored and its sessions followed once the host's endpoint is in, so a restore cannot edit
+  // the settings the boot is about to update; the app is then taken into its own computer's mesh (#3258).
+  void bootConnection(desktop, connectionStore)
+    .finally(() => restoreMembership())
+    .then(() => {
+      followRoster(connectionStore, desktopSessionDeps);
+      // The mesh's record heads too, as a browser follows them (#3271), so a device added elsewhere shows here.
+      return followMeshHeads();
+    });
+  bootState.settle();
 }
 /** Hands the page background to the iOS or Android shell, which paints the system bars around the page with it. */
 function paintBars(): void {
@@ -121,14 +164,16 @@ if (desktopBridge() !== null) {
   setActionFallback("tab.close", () => closeDesktopWindow());
   setActionFallback("pane.close", () => closeDesktopWindow());
   // The Shell menu runs the page's own actions and shows the page's own keys for them.
-  onDesktopRunAction((action) => void runAction(action));
+  onDesktopRunAction((action) => void runAction(action, "menu"));
   // A clicked notification opens its pane in the workspace, from Settings too.
   listenForDesktopNotices(toWorkspace);
   reportMenuKeys();
-  // The shell may forward bytes to this page's saved Direct address and nothing else (#449).
+  // The shell may forward bytes to this page's saved Direct address and nothing else (#449). With the direct path off
+  // (#2070) it is told no target at all, so a saved address is not even handed to the shell.
   const forwarder = directForwardBridge();
   if (forwarder !== null) {
-    const reportTarget = (): void => void forwarder.setTarget(connectionStore.settings.directUrl);
+    const reportTarget = (): void =>
+      void forwarder.setTarget(DIRECT_PATH_ENABLED ? connectionStore.settings.directUrl : "");
     reportTarget();
     connectionStore.subscribe(reportTarget);
   }
@@ -157,7 +202,7 @@ function Keys() {
 // Outside every provider: a render error that reaches here, from a provider too, shows the crash screen, not a blank window.
 createRoot(container).render(
   <StrictMode>
-    <RenderBoundary fallback={(error) => <CrashScreen error={error} />}>
+    <RenderBoundary onError={reportCrash} fallback={(error) => <CrashScreen error={error} />}>
       <CrashProbe region="app" />
       <TooltipProvider>
         <ToastProvider>

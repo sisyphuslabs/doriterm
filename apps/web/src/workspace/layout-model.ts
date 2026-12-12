@@ -13,6 +13,8 @@ export interface LayoutPane {
   /** The terminal's address as this core names it (`build-box/t3`), or null for a herdr-app panel. */
   readonly address: string | null;
   readonly mod: string | null;
+  /** The panel's own state (`content.props`); null for a terminal. */
+  readonly props: JsonObject | null;
   /** The id its view is mounted under, when that is not `id` (see `keepMounts`). */
   readonly mount?: string;
 }
@@ -127,6 +129,10 @@ export function keepMounts(tabs: readonly LayoutTab[], mounts: Mounts, ids: Mach
 }
 
 export const TRANSIENT = "transient";
+
+/** Whether two panels show the same thing: the same file or folder on the same machine, the same page, or the panel itself. */
+export const samePanelTarget = (a: JsonObject | null, b: JsonObject | undefined): boolean =>
+  ["path", "folder", "on", "url"].every((key) => (a?.[key] ?? null) === (b?.[key] ?? null));
 const LOOSE = "loose:";
 /** hc's permanent machine ids by the names the layouts give the machines now, both ways. */
 export function layoutIds(layouts: readonly MachineLayout[]): MachineIds {
@@ -162,6 +168,7 @@ function docTabs(layout: MachineLayout): LayoutTab[] {
       id: pane.id,
       address: pane.terminal === null ? null : qualify(pane.terminal, layout.machine),
       mod: pane.mod,
+      props: pane.props,
     })),
     readOnly: layout.readOnly,
     transient: false,
@@ -180,7 +187,7 @@ function looseTab(address: string, layouts: readonly MachineLayout[], ids: Machi
     name: "",
     root: { children: [terminalBlock(TRANSIENT, localOf(address))], id: "", type: "row" },
     pinned: false,
-    panes: [{ id: TRANSIENT, address, mod: null }],
+    panes: [{ id: TRANSIENT, address, mod: null, props: null }],
     // A machine with no layout here is offline; one whose layout takes edits (null) is not (#2721).
     readOnly: owner === undefined ? offlineReason() : owner.readOnly,
     transient: true,
@@ -231,11 +238,17 @@ export interface Picked {
  * the first. Without the take-over a loose tab adopted into its machine's layout would lose the selection to the first
  * tab while its terminal's view lived on, hidden (#495).
  */
-export function pick(tabs: readonly LayoutTab[], view: View): Picked {
-  const active =
-    tabs.find((tab) => tab.key === view.active) ?? tabs.find((tab) => tab.mount === view.active) ?? tabs[0] ?? null;
+export function pick(tabs: readonly LayoutTab[], view: View, fresh: string | null = null): Picked {
+  const selected = tabs.find((tab) => tab.key === view.active);
+  // A transient split may land in the tab that adopted its source. Its fresh pane is already on screen while the
+  // write is pending; viewInstead records the saved tab key on acknowledgement. Pane keys must work in between.
+  const split =
+    selected === undefined && fresh !== null && view.active !== null && view.focused[view.active] === fresh
+      ? tabs.find((tab) => tab.panes.some((pane) => pane.id === fresh))
+      : undefined;
+  const active = selected ?? split ?? tabs.find((tab) => tab.mount === view.active) ?? tabs[0] ?? null;
   if (active === null) return { active, focused: null, zoomed: null };
-  const remembered = view.focused[active.key];
+  const remembered = split === undefined ? view.focused[active.key] : fresh;
   const focused = active.panes.find((pane) => pane.id === remembered) ?? active.panes[0] ?? null;
   const zoomed = view.zoomed[active.key];
   return { active, focused, zoomed: active.panes.some((pane) => pane.id === zoomed) ? (zoomed ?? null) : null };

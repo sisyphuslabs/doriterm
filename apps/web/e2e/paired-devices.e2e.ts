@@ -12,14 +12,16 @@ test.use({ serviceWorkers: "block" });
  * can reach them: the real ones arrive over IPC from the shell that spawned this computer's host.
  */
 test("settings lists this computer's paired devices and asks before revoking one", async ({ page }, info) => {
-  await page.addInitScript((listed) => {
+  // The shell's list follows its revokes, as the host's does: the page lists again on every mesh status change.
+  await page.addInitScript((paired) => {
+    let listed = paired;
     Reflect.set(window, "doriface", {
       pairedDevices: async () => ({ state: "listed", devices: listed }),
-      revokeDevice: async (id: string) => ({
-        state: "revoked",
-        device: listed.find((device) => device.id === id),
-        devices: listed.filter((device) => device.id !== id),
-      }),
+      revokeDevice: async (id: string) => {
+        const device = listed.find((each) => each.id === id);
+        listed = listed.filter((each) => each.id !== id);
+        return { state: "revoked", device, devices: listed };
+      },
     });
   }, devices);
   await page.setViewportSize({ width: 1440, height: 900 });

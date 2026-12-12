@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { endAgent } from "./agents.ts";
 import { E2E_HOST_PORT } from "./config.ts";
 import { expect, test } from "./fixtures.ts";
+import { FOLD7, fold } from "./fold.ts";
 import { seedLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { PHONE } from "./phone-key-bar.ts";
@@ -15,8 +16,12 @@ test.use({ serviceWorkers: "block" });
 const LINES = 5_000;
 const LAST_LINE = `line ${String(LINES).padStart(5, "0")}`;
 
-/** 5,000 lines of 37 cells, the last one left on the cursor's row, then the program waits (as terminal-first-paint). */
+/**
+ * 5,000 lines of 37 cells, the last one left on the cursor's row, then the program waits (as terminal-first-paint). It
+ * reports idle first, so the Agents list has the row the test opens it from (#3408).
+ */
 const AGENT = String.raw`
+printf '\033]7501;state=idle\033\\'
 awk -v n=${LINES} 'BEGIN {
   fill = ""
   for (k = 0; k < 26; k++) fill = fill "."
@@ -98,7 +103,7 @@ async function atLastLine(terminal: Locator): Promise<void> {
 test.describe("on a phone", () => {
   test.use({ ...PHONE });
 
-  test("a phone turned back before its landscape view's attach is answered still paints the portrait view to its bottom row (#2475)", async ({
+  test("a foldable folded again before its unfolded view's attach is answered still paints the folded view to its bottom row (#2475)", async ({
     page,
   }) => {
     const dir = mkdtempSync(join(tmpdir(), "doriface-rotate-in-flight-"));
@@ -111,6 +116,7 @@ test.describe("on a phone", () => {
       started.push(address);
       seedLayout([{ id: "tb-2475", name: "agent", root: [{ pane: "p1", terminal: address }] }]);
       const link = await holdNextAttachAnswer(page);
+      await fold(page, FOLD7.folded);
       await page.goto("/");
       await page
         .getByRole("button", { name: /rotate-in-flight-agent/ })
@@ -119,13 +125,14 @@ test.describe("on a phone", () => {
       const terminal = page.locator(`[data-terminal="${address}"]`);
       await atLastLine(terminal);
 
-      // Landscape mounts the view anew, and its attach reaches the core; its answer waits on the way back.
+      // Unfolding changes the layout (phone to tablet, width-tier.ts) and mounts the view anew, and its attach reaches
+      // the core; its answer waits on the way back. (Turning a phone on its side keeps the phone layout and its view.)
       await page.evaluate(() => Reflect.set(window, "__dorifaceAttachLog", []));
       link.arm();
-      await page.setViewportSize({ width: 844, height: 390 });
+      await fold(page, FOLD7.open);
       await link.asked();
-      // Back to portrait before that answer is in: the landscape view goes, and the portrait one starts attaching.
-      await page.setViewportSize({ width: 390, height: 844 });
+      // Folded again before that answer is in: the unfolded view goes, and the folded one starts attaching.
+      await fold(page, FOLD7.folded);
       await page.waitForFunction(() => (Reflect.get(window, "__dorifaceAttachLog") as unknown[]).length >= 2);
       link.release();
 

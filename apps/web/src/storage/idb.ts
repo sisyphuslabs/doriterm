@@ -13,7 +13,15 @@ const STORE = "device";
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
-    req.addEventListener("success", () => resolve(req.result));
+    req.addEventListener("success", () => {
+      // Reading the result can itself throw: WebKit 27 stores a CryptoKey, then refuses to clone it back out with a
+      // DataCloneError (#3368). Thrown in this listener it would leave the promise pending forever.
+      try {
+        resolve(req.result);
+      } catch (error) {
+        reject(error);
+      }
+    });
     req.addEventListener("error", () => reject(req.error ?? new Error("IndexedDB request failed")));
   });
 }

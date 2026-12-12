@@ -1,7 +1,9 @@
+import { release } from "node:os";
 import type { HcConnection } from "@doriface/client";
 import {
   HcRpcError,
   HOST_INFO_DOC,
+  type HostFacts,
   type HostInfo,
   hostInfoFor,
   type JsonValue,
@@ -85,8 +87,9 @@ export function publishHostInfo(
   log: (line: string) => void,
   link: (core: HcTarget) => KillableLink = spawnHcLink,
   skill?: () => Promise<SkillStatus>,
+  facts: HostFacts = { arch: process.arch, kernel: release() },
 ): HostInfoPublisher {
-  const info = hostInfoFor(platform);
+  const info = hostInfoFor(platform, facts);
   let stopped = false;
   // The first write starts at once, so a `stop` right away finds its child to close.
   let current = info === undefined ? undefined : writeOnCore(core, info, skill, log, link);

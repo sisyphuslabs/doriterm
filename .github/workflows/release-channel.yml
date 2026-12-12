@@ -38,13 +38,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.4.5
 
 jobs:
   channel:
     name: Channel ${{ inputs.operation }}
     if: github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     environment: ${{ inputs.target == 'production' && 'release-mirror' || 'release-mirror-staging' }}
     env:

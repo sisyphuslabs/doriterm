@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { JSHandle, Page } from "@playwright/test";
 import { expect } from "./fixtures.ts";
 
 export interface Sample {
@@ -27,14 +27,39 @@ export interface Sample {
  * animation-frame callback, before a layout change has been fitted. The terminal is found by its address on each frame,
  * as a layout change can mount it anew; a frame without it records nothing.
  */
-export async function sampleWhile(page: Page, address: string, change: () => Promise<void>): Promise<Sample[]> {
+export async function sampleWhile(
+  page: Page,
+  address: string,
+  change: () => Promise<void>,
+  onFrame?: JSHandle<(sample: Sample) => void>,
+): Promise<Sample[]> {
   const samples = page.evaluate(
-    (selector) =>
+    ({ selector, observe }) =>
       new Promise<Sample[]>((resolve) => {
         const seen: Sample[] = [];
         const record = (): void => {
           const element = document.querySelector(selector);
-          if (element !== null) {
+          // A frame drawn with WebGL shows the core's screen as it was when drawn, not the DOM rows, which catch up later.
+          const drawn = (
+            Reflect.get(window, "__dorifaceTerminalScreens") as Record<string, () => string> | undefined
+          )?.[element?.getAttribute("data-terminal") ?? ""];
+          const gpuShown =
+            element?.querySelector("canvas.term-gpu-canvas:not([hidden])") !== null && drawn !== undefined;
+          if (element !== null && gpuShown) {
+            const numbers = drawn()
+              .split("\n")
+              .map((line) => Number(/row (\d{5})/.exec(line)?.[1] ?? 0))
+              .filter((number) => number > 0);
+            const screen = drawn().split("\n").length;
+            seen.push({
+              away: element.scrollHeight - element.clientHeight - element.scrollTop,
+              newest: Math.max(0, ...numbers),
+              top: numbers.length === 0 ? 0 : Math.min(...numbers),
+              screen,
+              inView: screen,
+              t: performance.now(),
+            });
+          } else if (element !== null) {
             const rows = [...element.querySelectorAll(".term-row:not(.term-scrollback-row)")];
             // The visible box is the content box: both edges start below the border.
             const edge = element.getBoundingClientRect().top + element.clientTop;
@@ -55,6 +80,8 @@ export async function sampleWhile(page: Page, address: string, change: () => Pro
               t: performance.now(),
             });
           }
+          const sample = seen.at(-1);
+          if (element !== null && sample !== undefined) observe?.(sample);
           if (document.documentElement.hasAttribute("data-e2e-stop-sampling")) {
             document.documentElement.removeAttribute("data-e2e-stop-sampling");
             resolve(seen);
@@ -67,7 +94,7 @@ export async function sampleWhile(page: Page, address: string, change: () => Pro
         const afterPaint = (): void => void requestAnimationFrame(() => channel.port2.postMessage(null));
         record();
       }),
-    `[data-terminal="${address}"]`,
+    { selector: `[data-terminal="${address}"]`, observe: onFrame },
   );
   try {
     await change();

@@ -6,7 +6,20 @@ name: Render bench
 # its table and runs are attached to the release (release.yml's attach-bench). Run it by hand (Actions > Render bench), or push a bench/** branch to bench that branch
 # against the last published release; a branch ending in -noise benches the branch against itself, which is how the
 # noise floor in the thresholds file is measured.
+# A pull request into dev that changes what the web client draws with runs it at 50 panes against the last published
+# release, so a regression there fails the pull request, not the release made from it later (#3676: v0.1.48's 50-pane
+# regression reached the release gate through a merged pull request that no check had benched).
 on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "apps/web/**"
+      - "packages/ui/**"
+      - "packages/ghostty-wasm/**"
+      - "patches/**"
+      - "bun.lock"
+      - ".github/workflows/render-bench.yml"
   push:
     branches: ["bench/**"]
   workflow_dispatch:
@@ -46,13 +59,21 @@ defaults:
 
 jobs:
   bench:
-    name: Render bench (1, 15, 50 panes)
+    name: "${{ github.event_name == 'pull_request' && 'Render bench (50 panes)' || 'Render bench (1, 15, 50 panes)' }}"
+    # A draft pull request runs no bench; ready_for_review starts it.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # A pull request's newer push replaces its running bench; release, bench/** and manual runs each keep their own.
+    concurrency:
+      group: render-bench-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
       ROUNDS: ${{ inputs.rounds || '5' }}
-      LABEL: ${{ inputs.label || github.ref_name }}
+      LABEL: ${{ inputs.label || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || github.ref_name }}
+      # A pull request benches the pane count that the release gate has caught regressions at; the release benches all three.
+      PANES: ${{ github.event_name == 'pull_request' && '50' || '1,15,50' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,7 +81,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: Check the round count
         run: |
           if ! [[ "$ROUNDS" =~ ^[0-9]+$ ]] || [ "$ROUNDS" -lt 1 ] || [ "$ROUNDS" -gt 20 ]; then
@@ -69,8 +90,8 @@ jobs:
           fi
       - name: Install herdr-core
         env:
-          HC_URL: https://releases.herdr.dev/core/0.1.21/herdr-core-linux-x86_64.tar.gz
-          HC_SHA256: 78424755c10a40dde38a0bdb55c20ac19706e9ae05ed68fc2acf1fcff0d941c1
+          HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+          HC_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
         run: |
           mkdir -p "$RUNNER_TEMP/hc"
           curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.tar.gz"
@@ -143,7 +164,7 @@ jobs:
           else
             builds=(--build "$BASELINE=$RUNNER_TEMP/web-baseline" --build "candidate=$RUNNER_TEMP/web-candidate" --compare "$BASELINE")
           fi
-          bun run bench:render -- --rounds "$ROUNDS" --out "$RUNNER_TEMP/bench" "${builds[@]}"
+          bun run bench:render -- --panes "$PANES" --rounds "$ROUNDS" --out "$RUNNER_TEMP/bench" "${builds[@]}"
       - name: Name the results for the release
         if: always()
         run: |
@@ -178,7 +199,8 @@ jobs:
   # equality, so the condition compares the input's JSON text, as release-mirror.yml does.
   relay-latency:
     name: Keystroke latency through the relay
-    if: toJSON(inputs.relay_latency) != 'false'
+    # Never on a pull request: it is a measurement, and Relay e2e already runs there.
+    if: github.event_name != 'pull_request' && toJSON(inputs.relay_latency) != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -193,15 +215,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       # The relay runs under wrangler dev, which needs Node 22 or newer.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - name: Install herdr-core
         env:
-          HC_URL: https://releases.herdr.dev/core/0.1.21/herdr-core-linux-x86_64.tar.gz
-          HC_SHA256: 78424755c10a40dde38a0bdb55c20ac19706e9ae05ed68fc2acf1fcff0d941c1
+          HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+          HC_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
         run: |
           mkdir -p "$RUNNER_TEMP/hc"
           curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.tar.gz"

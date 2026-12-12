@@ -1,90 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type DesktopDictation,
-  type DesktopDictationEvent,
-  desktopDictation,
-  desktopRecognizer,
-  parseDictationEvent,
-} from "./desktop-recognizer.ts";
-import { Dictation, type DictationState } from "./dictation.ts";
+import { desktopDictation, parseDictationEvent } from "./desktop-recognizer.ts";
+import { desktop, Shell, until } from "./desktop-rig.ts";
 import { errorFor } from "./recognizer.ts";
-
-class Shell implements DesktopDictation {
-  readonly unavailableReason = "device-mac";
-  onDevice = true;
-  answer: { readonly session: number } = { session: 1 };
-  readonly starts: string[] = [];
-  readonly stops: number[] = [];
-  readonly aborts: number[] = [];
-  #listener: ((event: DesktopDictationEvent) => void) | null = null;
-  async available(): Promise<boolean> {
-    return this.onDevice;
-  }
-  #replies: ((answer: { readonly session: number } | { readonly refused: string }) => void)[] = [];
-  start(lang: string) {
-    this.starts.push(lang);
-    return new Promise<{ readonly session: number } | { readonly refused: string }>((resolve) => {
-      this.#replies.push(resolve);
-    });
-  }
-  /** Answers the oldest start still waiting with `answer`. */
-  reply(answer: { readonly session: number } | { readonly refused: string } = this.answer): void {
-    this.#replies.shift()?.(answer);
-  }
-  stop(session: number): void {
-    this.stops.push(session);
-  }
-  abort(session: number): void {
-    this.aborts.push(session);
-  }
-  onEvent(listener: (event: DesktopDictationEvent) => void): void {
-    this.#listener = listener;
-  }
-  send(event: DesktopDictationEvent): void {
-    this.#listener?.(event);
-  }
-}
-
-const desktop = (shell: Shell) => {
-  const remembered: string[] = [];
-  const made: EventTarget[] = [];
-  class Recorded extends desktopRecognizer(shell) {
-    constructor() {
-      super();
-      made.push(this);
-    }
-  }
-  const dictation = new Dictation({
-    support: { kind: "ok", recognizer: Recorded },
-    language: () => "ko-KR",
-    engine: () => "device",
-    remember: (engine) => void remembered.push(engine),
-    unavailableReason: "device-mac",
-    now: () => 1_000,
-  });
-  /** The shell answers the start; resolves once the recognizer opened its session (its `start` event). */
-  const open = (answer?: { readonly session: number }): Promise<void> => {
-    const recognizer = made.at(-1);
-    if (recognizer === undefined) throw new Error("no recognizer was made");
-    const opened = new Promise<void>((resolve) =>
-      recognizer.addEventListener("start", () => resolve(), { once: true }),
-    );
-    shell.reply(answer);
-    return opened;
-  };
-  return { dictation, remembered, open };
-};
-
-/** Resolves once `dictation` is in a state that satisfies `done`, subscribed before the step that gets it there. */
-const until = (dictation: Dictation, done: (state: DictationState) => boolean): Promise<DictationState> =>
-  new Promise((resolve) => {
-    if (done(dictation.state)) return resolve(dictation.state);
-    const stop = dictation.subscribe(() => {
-      if (!done(dictation.state)) return;
-      stop();
-      resolve(dictation.state);
-    });
-  });
 
 describe("the macOS app's dictation through the system recognizer", () => {
   test("it listens on the device at once: no consent question, nothing remembered", async () => {
@@ -98,7 +15,7 @@ describe("the macOS app's dictation through the system recognizer", () => {
 
   test("a language this Mac cannot recognize ends in device-mac, never in the consent question", async () => {
     const shell = new Shell();
-    shell.onDevice = false;
+    shell.reachOf = "none";
     const { dictation } = desktop(shell);
     await dictation.start();
     expect(dictation.state).toEqual({ kind: "error", reason: "device-mac" });

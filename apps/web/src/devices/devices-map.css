@@ -1,0 +1,408 @@
+/* The Devices map (#3329): one orbit around this device, drawn in the hub's own tokens; a link through the Encrypted
+   Relay carries a lock mark. The
+   only endless motion is a stepped dash offset on in-use and connecting links, held while the map is away
+   ([data-paused], map-motion.ts) and dropped under reduced motion. */
+.dmap-card {
+  container: dmap / inline-size;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--card);
+}
+.dmap-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dmap {
+  position: relative;
+  overflow: hidden;
+  contain: layout paint;
+  background-image: radial-gradient(color-mix(in oklab, var(--foreground) 8%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.dmap-layer {
+  position: relative;
+}
+.dmap-links {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.dmap-lock circle {
+  fill: var(--card);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.dmap-lock path {
+  fill: var(--muted-foreground);
+}
+.dmap-lock[data-tone="in-use"] path {
+  fill: var(--foreground);
+}
+.dmap-lock[data-tone="unreachable"] path {
+  fill: var(--status-idle);
+}
+.dmap-flow {
+  fill: none;
+  stroke: var(--status-done);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 15.9;
+  pointer-events: none;
+  animation: dmap-carry 1.6s steps(16) infinite;
+}
+.dmap-link {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  transition: opacity var(--duration-standard) var(--ease-out);
+}
+.dmap-link[data-tone="in-use"] {
+  stroke: var(--status-done);
+  stroke-width: 2;
+}
+.dmap-link[data-tone="standby"] {
+  stroke: var(--muted-foreground);
+  stroke-opacity: 0.55;
+}
+.dmap-link[data-tone="connecting"] {
+  stroke: var(--status-working);
+  stroke-dasharray: 5 5;
+}
+.dmap-link[data-tone="login"] {
+  stroke: var(--status-blocked);
+  stroke-dasharray: 7 4;
+}
+.dmap-link[data-tone="unreachable"] {
+  stroke: var(--muted-foreground);
+  stroke-opacity: 0.45;
+  stroke-dasharray: 1 5;
+}
+.dmap-link[data-path="direct"]:is([data-tone="in-use"], [data-tone="standby"]) {
+  stroke-dasharray: 9 3 2 3;
+}
+.dmap-link[data-path="local"] {
+  stroke-width: 1.5;
+}
+.dmap-sat {
+  fill: color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+}
+.dmap-sats[data-tone="in-use"] .dmap-sat {
+  fill: var(--status-done);
+}
+.dmap-legend-line {
+  overflow: visible;
+}
+.dmap-link[data-moving] {
+  animation: dmap-flow 0.8s steps(10) infinite;
+}
+.dmap-link[data-changed] {
+  animation: dmap-arrive 600ms var(--ease-out);
+}
+.dmap-link[data-changed][data-moving] {
+  animation:
+    dmap-arrive 600ms var(--ease-out),
+    dmap-flow 0.8s steps(10) infinite;
+}
+.dmap-link-group[data-dim],
+.dmap-sats[data-dim],
+.dmap-dim {
+  opacity: 0.3;
+}
+.dmap-node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  outline: none;
+  transition: opacity var(--duration-standard) var(--ease-out);
+}
+.dmap-disc {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 2px solid color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+  border-radius: 9999px;
+  background: var(--card);
+  color: var(--foreground);
+  transition:
+    border-color var(--duration-color),
+    box-shadow var(--duration-color);
+}
+.dmap-disc > svg {
+  width: 46%;
+  height: 46%;
+}
+.dmap-node[data-tone="in-use"] .dmap-disc {
+  border-color: var(--status-done);
+}
+.dmap-node[data-tone="connecting"] .dmap-disc {
+  border-color: var(--status-working);
+}
+.dmap-node[data-tone="login"] .dmap-disc {
+  border-color: var(--status-blocked);
+}
+.dmap-node[data-tone="unreachable"] .dmap-disc {
+  border-style: dashed;
+  border-color: var(--status-idle);
+  color: var(--muted-foreground);
+}
+.dmap-node:hover .dmap-disc {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.dmap-node[aria-pressed="true"] .dmap-disc {
+  box-shadow:
+    0 0 0 3px var(--card),
+    0 0 0 5px var(--ring);
+}
+.dmap-node:focus-visible .dmap-disc {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.dmap-glyph {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--card);
+  overflow: visible;
+}
+.dmap-glyph[data-tone="in-use"],
+.dmap-glyph[data-tone="standby"] {
+  fill: var(--status-done);
+  stroke: var(--status-done);
+}
+.dmap-glyph[data-tone="connecting"] {
+  fill: var(--status-working);
+  stroke: var(--status-working);
+}
+.dmap-glyph[data-tone="login"] {
+  fill: var(--status-blocked);
+  stroke: var(--status-blocked);
+}
+.dmap-glyph[data-tone="unreachable"] {
+  fill: var(--status-idle);
+  stroke: var(--status-idle);
+}
+.dmap-count::before {
+  content: attr(data-count);
+}
+.dmap-count {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 9999px;
+  background: var(--foreground);
+  color: var(--card);
+  font-size: 9.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.dmap-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  line-height: 15px;
+  white-space: nowrap;
+  text-shadow:
+    0 0 2px var(--card),
+    0 0 4px var(--card);
+}
+.dmap-label[data-anchor="start"] {
+  align-items: flex-start;
+  text-align: left;
+}
+.dmap-label[data-anchor="end"] {
+  align-items: flex-end;
+  text-align: right;
+  transform: translateX(-100%);
+}
+.dmap-label[data-anchor="middle"] {
+  align-items: center;
+  text-align: center;
+  transform: translateX(-50%);
+}
+.dmap-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.dmap-word {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.dmap-word[data-tone="connecting"] {
+  color: var(--status-working-text);
+}
+.dmap-word[data-tone="login"] {
+  color: var(--status-blocked-text);
+}
+.dmap[data-mode="compact"] .dmap-label {
+  font-size: 10px;
+  line-height: 12px;
+}
+.dmap[data-mode="compact"] .dmap-word {
+  display: none;
+}
+.dmap[data-mode="compact"] .dmap-count {
+  min-width: 13px;
+  height: 13px;
+  font-size: 8px;
+}
+.dmap-self .dmap-disc {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--card);
+}
+.dmap-pulse {
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--ring);
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  animation: dmap-pulse 700ms var(--ease-out);
+}
+.dmap-panel {
+  padding: 16px;
+  border-top: 1px solid var(--border);
+}
+@container dmap (min-width: 900px) {
+  .dmap-body {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .dmap-panel {
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+}
+.dmap-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dmap-detail-action {
+  align-self: flex-start;
+}
+.dmap-detail-action > * {
+  white-space: nowrap;
+}
+.dmap-route {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  list-style: none;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.dmap-route li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  color: var(--foreground);
+}
+.dmap-route li[data-hop] {
+  color: var(--muted-foreground);
+}
+.dmap-route li + li::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 7px;
+  width: 2px;
+  height: 10px;
+  background: var(--status-done);
+}
+.dmap-route[data-away] li:last-child::before {
+  background: repeating-linear-gradient(180deg, var(--status-idle) 0 2px, transparent 2px 4px);
+}
+.dmap-route-stop {
+  justify-self: center;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--foreground);
+  border-radius: 9999px;
+}
+.dmap-route-stop[data-end] {
+  border-color: var(--status-done);
+}
+.dmap-route[data-away] .dmap-route-stop[data-end] {
+  border-color: var(--status-idle);
+}
+.dmap-route-lock {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--card);
+  color: var(--muted-foreground);
+}
+.dmap-route-lock > svg {
+  width: 10px;
+  height: 10px;
+}
+.dmap[data-paused] * {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dmap *,
+  .dmap-links * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@keyframes dmap-flow {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+@keyframes dmap-carry {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+@keyframes dmap-arrive {
+  from {
+    opacity: 0.15;
+  }
+}
+@keyframes dmap-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}

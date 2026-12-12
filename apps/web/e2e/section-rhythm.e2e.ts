@@ -2,7 +2,7 @@
 // than to what came before it, the space between groups is at least twice the space between lines inside one, and an
 // agent section's heading starts on the label column of its rows.
 import type { Page } from "@playwright/test";
-import { endAgent, startAgent, startShell } from "./agents.ts";
+import { endAgent, startAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { sectionRhythm, sectionTitleAlignments } from "./section-rhythm.ts";
 
@@ -13,7 +13,7 @@ test.beforeEach(() => {
   started = [
     startAgent("host", "deploy", "blocked", "website"),
     startAgent("host", "review", "working", "doriface"),
-    startShell("host", "shell"),
+    startIdleShell("host", "shell"),
     startAgent("host", "tests", "done", "website"),
   ];
 });
@@ -46,7 +46,7 @@ const spacesFirstRow = (page: Page) =>
     .locator("[data-floor=name]")
     .first();
 
-/** Each sidebar section's title, Spaces included, starts on the label column of the first row it heads (#1496, #1612). */
+/** Each sidebar section's title, Spaces included, starts on the left edge of the rows it heads (#2864; was the label column, #1612). */
 async function expectTitlesAlignedWithRows(page: Page) {
   await page.mouse.move(0, 0);
   await page.evaluate(() => document.fonts.ready);
@@ -56,7 +56,7 @@ async function expectTitlesAlignedWithRows(page: Page) {
     expect(names, `the sidebar has a "${title}" section`).toContain(title);
   expect(names, 'the sidebar has a "Spaces" section').toContain("Spaces");
   for (const section of sections) {
-    const label = `section "${section.name}": title at ${section.title}, first row's label at ${section.row}`;
+    const label = `section "${section.name}": title at ${section.title}, first row's left edge at ${section.row}`;
     expect.soft(section.row, label).not.toBeNull();
     if (section.row !== null) expect.soft(Math.abs(section.title - section.row), label).toBeLessThanOrEqual(1);
   }

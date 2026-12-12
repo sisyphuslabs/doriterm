@@ -5,7 +5,7 @@ import { Button, Notice, SettingRow, cn } from "@doriface/ui";
 import { Monitor, Plus, Server } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useConnection } from "../connection/store.ts";
-import { AddMachineDialog } from "../workspace/add-machine-dialog.tsx";
+import { ConnectDeviceSheet } from "../workspace/connect-device-dialog.tsx";
 import { machineCause } from "../workspace/machine-cause.ts";
 import { RemoveMachineButton, removable } from "../workspace/remove-machine.tsx";
 import { RetryButton } from "../workspace/retry-button.tsx";
@@ -17,6 +17,7 @@ import { useConnectionSettings } from "../connection/store.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { MembershipMachines } from "./membership-device.tsx";
 import { AgentSkill, type SkillParts } from "./agent-skill-line.tsx";
+import { AGENT_SKILL_ROW } from "./setting-rows.ts";
 
 const NO_TERMINALS: readonly Terminal[] = [];
 
@@ -82,8 +83,8 @@ export function AddedMachine({ view, now, onRetry, onRemove, skill }: AddedMachi
           retry || remove || skill?.action ? (
             <span className="flex flex-wrap justify-end gap-2">
               {skill?.action}
-              {retry ? <RetryButton size="sm" onRetry={onRetry} /> : null}
-              {remove ? <RemoveMachineButton size="sm" name={view.name} onRemove={onRemove} /> : null}
+              {retry ? <RetryButton onRetry={onRetry} /> : null}
+              {remove ? <RemoveMachineButton name={view.name} onRemove={onRemove} /> : null}
             </span>
           ) : null
         }
@@ -104,6 +105,7 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
           {(skill) => (
             <li>
               <SettingRow
+                id={AGENT_SKILL_ROW}
                 className="border-b-0"
                 title={title(<Monitor aria-hidden />, connection.hello.core.name)}
                 description={
@@ -134,22 +136,11 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
       <div>
         <Button onClick={onAdd}>
           <Plus aria-hidden />
-          Add a machine
+          Connect a device
         </Button>
       </div>
     </div>
   );
-}
-
-function MachineJoinDialog({
-  connection,
-  onClose,
-}: {
-  readonly connection: HcConnection;
-  readonly onClose: () => void;
-}) {
-  const { entries } = useMachines(connection, NO_TERMINALS);
-  return <AddMachineDialog open onClose={onClose} connection={connection} machines={entries} />;
 }
 
 /** Every machine this host reaches, this one first: its state, and when it was last seen and why when it is offline. */
@@ -172,7 +163,7 @@ export function MachinesSection() {
       )}
       {/* Accepting the invite can replace the machine list before the dialog reads the join receipt. */}
       {offerConnection !== null && mesh.phase !== "removed" ? (
-        <MachineJoinDialog connection={offerConnection} onClose={() => setInviter(null)} />
+        <ConnectDeviceSheet connection={offerConnection} onClose={() => setInviter(null)} />
       ) : null}
     </>
   );

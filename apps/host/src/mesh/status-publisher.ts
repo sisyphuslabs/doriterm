@@ -1,6 +1,6 @@
-import type { MeshStatus } from "@doriface/protocol";
+import type { MeshStatus, RelayUsageDoc, SoloJoins } from "@doriface/protocol";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./hc-machines.ts";
-import { docStoreOf, publishMeshStatus } from "./status-doc.ts";
+import { docStoreOf, publishMeshStatus, publishRelayUsage, publishSoloJoins } from "./status-doc.ts";
 
 /**
  * The panel in Settings reads the document every 10 s (`MACHINE_REFRESH_MS`), so a tick at that cadence keeps what a
@@ -34,6 +34,10 @@ export function publishMeshStatusOnCore(
   tickMs: number = TICK_MS,
   /** Runs before each publish: the host reads herdr's machine list again, so the document names lines as herdr does. */
   refresh: () => Promise<void> = () => Promise.resolve(),
+  /** The joins waiting on this host while it is in no mesh (#2939), written beside the status in the same tick. */
+  joins: () => SoloJoins | undefined = () => undefined,
+  /** What this host passed through its relay (#3489), written in the same tick, in a mesh or not. */
+  relayUsage: () => RelayUsageDoc | undefined = () => undefined,
 ): MeshStatusPublisher {
   let stopped = false;
   let child: KillableLink | undefined;
@@ -60,7 +64,10 @@ export function publishMeshStatusOnCore(
         const connection = await openOnCore(opened, core);
         try {
           await refresh();
-          await publishMeshStatus(docStoreOf(connection), current, self);
+          const store = docStoreOf(connection);
+          await publishMeshStatus(store, current, self);
+          await publishSoloJoins(store, joins, self);
+          await publishRelayUsage(store, relayUsage, self);
           lastError = undefined;
         } finally {
           connection.close();
@@ -76,10 +83,18 @@ export function publishMeshStatusOnCore(
     }
   };
 
-  // One tick at a time: a timer that fires while a tick runs waits for it, so publishes cannot overtake each other.
+  // One tick at a time, so publishes cannot overtake each other, and at most one waiting: it reads the status when it
+  // starts, so every tick asked for meanwhile (a merge writes mesh.json more than once) is that one (#3271).
+  let waiting: Promise<void> | undefined;
+  const startWaiting = (): Promise<void> => {
+    waiting = undefined;
+    return runTick();
+  };
   const tick = (): Promise<void> => {
-    running = running.then(runTick, runTick);
-    return running;
+    if (waiting !== undefined) return waiting;
+    waiting = running.then(startWaiting, startWaiting);
+    running = waiting;
+    return waiting;
   };
   const schedule = (): void => {
     if (stopped) return;

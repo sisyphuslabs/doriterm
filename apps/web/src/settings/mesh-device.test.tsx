@@ -16,11 +16,18 @@ const entries: readonly MemberEntry[] = [
 
 test("This device names the browser itself, without a host row", () => {
   const html = renderToStaticMarkup(
-    <MeshDevice name="Pixel 9" mesh="My mesh" fingerprint="ABCD" installed={false} online={1} onLeave={() => {}} />,
+    <MeshDevice
+      name="Pixel 9"
+      mesh="My mesh"
+      fingerprint="ABCD"
+      installed={false}
+      entries={entries}
+      onLeave={() => {}}
+    />,
   );
   expect(html).toContain("Pixel 9");
   expect(html).toContain("Member of My mesh");
-  expect(html).toContain("1 machines online");
+  expect(html).toContain("0 machines online");
   expect(html).not.toContain("This machine");
   expect(html).not.toContain("Host");
 });
@@ -53,4 +60,28 @@ test("one settling member changes only its own row", () => {
   );
   expect(html.match(/Settling/g)).toHaveLength(1);
   expect(html).toContain("Beta");
+});
+
+const inMesh = (entry: MemberEntry, meshId: string): MemberEntry => ({ ...entry, target: { ...entry.target, meshId } });
+
+test("in several meshes every machine names its mesh; in one, the device row says it once", () => {
+  const [alpha, beta] = entries;
+  if (alpha === undefined || beta === undefined) throw new Error("the test requires two machines");
+  const two = renderToStaticMarkup(
+    <MeshMachineList
+      entries={[inMesh(alpha, "mesh-a"), inMesh(beta, "mesh-b")]}
+      ownComputer={undefined}
+      retry={() => {}}
+    />,
+  );
+  expect(two).toContain("Mesh mesh-a");
+  expect(two).toContain("Mesh mesh-b");
+  const one = renderToStaticMarkup(
+    <MeshMachineList
+      entries={[inMesh(alpha, "mesh-a"), inMesh(beta, "mesh-a")]}
+      ownComputer={undefined}
+      retry={() => {}}
+    />,
+  );
+  expect(one).not.toContain("Mesh mesh-a");
 });

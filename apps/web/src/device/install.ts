@@ -76,11 +76,15 @@ export function captureInstallPrompt(): void {
   refresh();
 }
 
-/** Opens the browser's install dialog; the prompt is spent either way, so the button goes away. */
-export async function install(using: InstallPrompt): Promise<void> {
+/**
+ * Opens the browser's install dialog; the prompt is spent either way, so the button goes away. True when the person
+ * accepted it (Chromium answers `{ outcome }`; a browser that answers nothing says no).
+ */
+export async function install(using: InstallPrompt): Promise<boolean> {
   deferred = null;
   refresh();
-  await using.prompt();
+  const choice: unknown = await using.prompt();
+  return typeof choice === "object" && choice !== null && Reflect.get(choice, "outcome") === "accepted";
 }
 
 export function useInstallOffer(): InstallOffer {

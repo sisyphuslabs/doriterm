@@ -1,4 +1,5 @@
 import { devices, type Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
@@ -13,6 +14,8 @@ async function openNewTerminal(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
   await header(page).getByRole("button", { name: "New tab" }).click();
   await expect(page.locator("[data-terminal]")).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
   await expect(header(page).getByRole("button", { name: "Back to agents" })).toBeVisible();
 }
 

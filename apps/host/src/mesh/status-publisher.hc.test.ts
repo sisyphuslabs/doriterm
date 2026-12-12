@@ -106,6 +106,33 @@ test("each tick reads herdr's lines again before it publishes, so the document c
   }
 }, 30_000);
 
+test("ticks asked for while one waits are that one: a burst of mesh.json writes costs one publish (#3271)", async () => {
+  const session = createHcSession("dh-mesh-publish-burst");
+  let refreshes = 0;
+  const publisher = publishMeshStatusOnCore(
+    { hc: session.hc, session: session.name, env: session.env },
+    () => ({ ...status, generation: refreshes }),
+    status.self,
+    () => {},
+    spawnHcLink,
+    NEVER,
+    () => {
+      refreshes += 1;
+      return Promise.resolve();
+    },
+  );
+  try {
+    await Promise.all([publisher.tick(), publisher.tick(), publisher.tick(), publisher.tick()]);
+    expect(refreshes).toBe(1);
+    await publisher.tick();
+    expect(refreshes).toBe(2);
+    expect(await docOf(session)).toMatchObject({ value: { generation: 2 }, version: 2 });
+  } finally {
+    await publisher.stop();
+    await session.dispose();
+  }
+});
+
 test("a host in no mesh clears the document the mesh it left had written", async () => {
   const session = createHcSession("dh-mesh-publish-clear");
   await withCore(session, (core) => core.call("doc.set", { name: MESH_STATUS_DOC, value: status, version: 0 }));

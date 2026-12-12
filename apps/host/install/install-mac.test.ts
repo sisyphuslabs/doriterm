@@ -96,6 +96,7 @@ describe("install.sh on macOS", () => {
     ]);
     const plist = readFileSync(join(r.home, "Library", "LaunchAgents", "dev.omo.doriface-host.plist"), "utf8");
     expect(plist).toContain(`<string>${join(r.home, ".local", "bin", "doriface-host")}</string>`);
+    expect(plist).toContain(`<key>WorkingDirectory</key><string>${r.home}</string>`);
     expect(plist).toContain("<key>RunAtLoad</key><true/>");
     expect(plist).toContain("<key>KeepAlive</key><true/>");
     expect(plist).toContain("<key>ProcessType</key><string>Interactive</string>");
