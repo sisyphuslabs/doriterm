@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { GridHold, type HoldSignal, registeredGridHoldSignals, registerGridHoldSignal } from "./grid-hold.ts";
+import {
+  GridHold,
+  type HoldSignal,
+  localTerminal,
+  registeredGridHoldSignals,
+  registerGridHoldSignal,
+} from "./grid-hold.ts";
 
 const DRAG = { name: "divider drag" };
 const WINDOW = { name: "window resize" };
@@ -103,8 +109,58 @@ test("an end from a source that is not moving changes nothing", () => {
   expect(steps).toEqual(["hold", "pin"]);
 });
 
+test("a move the grid follows holds only the host, which hears the settled size two frames after the end", () => {
+  const { hold, steps, nextFrame } = recorded();
+  hold.start(DRAG, true);
+  expect(steps).toEqual(["hold"]);
+  hold.end(DRAG);
+  nextFrame();
+  expect(steps).toEqual(["hold"]);
+  nextFrame();
+  expect(steps).toEqual(["hold", "release"]);
+});
+
+test("a pinning move during a followed one pins the grid until it ends, and the host waits for both", () => {
+  const { hold, steps, nextFrame } = recorded();
+  hold.start(DRAG, true);
+  hold.start(WINDOW);
+  expect(steps).toEqual(["hold", "pin"]);
+  hold.end(WINDOW);
+  nextFrame();
+  nextFrame();
+  expect(steps).toEqual(["hold", "pin", "unpin"]);
+  hold.end(DRAG);
+  nextFrame();
+  nextFrame();
+  expect(steps).toEqual(["hold", "pin", "unpin", "release"]);
+});
+
+test("a followed move that starts before a pinning one has unpinned lets the grid go and keeps the host held", () => {
+  const { hold, steps, nextFrame } = recorded();
+  hold.start(WINDOW);
+  hold.end(WINDOW);
+  hold.start(DRAG, true);
+  nextFrame();
+  nextFrame();
+  expect(steps).toEqual(["hold", "pin", "unpin"]);
+  hold.end(DRAG);
+  nextFrame();
+  nextFrame();
+  expect(steps).toEqual(["hold", "pin", "unpin", "release"]);
+});
+
+test("a terminal is local only over the loopback link and with no machine in its address", () => {
+  expect(localTerminal(false, "t7")).toBe(true);
+  // The relay or a direct link: the page is on another machine than the core.
+  expect(localTerminal(true, "t7")).toBe(false);
+  // Not one of the app's open links.
+  expect(localTerminal(undefined, "t7")).toBe(false);
+  // An added machine's terminal comes over the mesh, even to the desktop's own loopback core.
+  expect(localTerminal(false, "studio/t7")).toBe(false);
+});
+
 test("registerGridHoldSignal registers a shared signal once and unregisters it cleanly (#3586)", () => {
-  const signal: HoldSignal = { kind: "span", active: () => false, subscribe: () => () => {} };
+  const signal: HoldSignal = { kind: "span", live: false, active: () => false, subscribe: () => () => {} };
   const stop = registerGridHoldSignal(signal);
   const dup = registerGridHoldSignal(signal);
   expect(registeredGridHoldSignals().has(signal)).toBe(true);

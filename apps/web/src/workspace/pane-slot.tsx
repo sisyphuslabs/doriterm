@@ -1,8 +1,10 @@
 import type { HcConnection } from "@doriface/client";
 import type { Axis } from "@doriface/protocol/layout";
+import { answersFromAnotherMachine } from "../approval/answerer.ts";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
 import type { JsonObject } from "@doriface/protocol";
 import { memo, useCallback, useRef, type ReactNode } from "react";
+import { localTerminal } from "../terminal/grid-hold.ts";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
 import { Pane } from "./pane.tsx";
@@ -178,9 +180,17 @@ export const PlacedPane = memo(function PlacedPane(props: PlacedPaneProps) {
   // Its tab is in view: a tab not in view is laid out unzoomed (split-panes.tsx), so only a zoom in the tab in view hides
   // a pane.
   const tabShown = slot.shown || hidden;
-  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump, tabShown });
+  const follows =
+    slot.terminal !== undefined && localTerminal(answersFromAnotherMachine(slot.connection), slot.terminal.address);
+  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump, tabShown, follows });
   return (
-    <div ref={ref} hidden={hidden} className="absolute flex" style={{ left: x, top: y, width, height }}>
+    <div
+      ref={ref}
+      hidden={hidden}
+      data-pane={slot.pane}
+      className="absolute flex"
+      style={{ left: x, top: y, width, height }}
+    >
       <PaneSlot {...slot} />
     </div>
   );

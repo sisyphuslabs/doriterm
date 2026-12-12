@@ -1,18 +1,21 @@
-import type { Locator, Page } from "@playwright/test";
+import type { CDPSession, Locator, Page } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
-import { startShell } from "./agents.ts";
+import { startKeptShell, startShell } from "./agents.ts";
 import { gridSize, sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
-import { seedLayout } from "./layout-doc.ts";
-import { hcOn } from "./machine-switch.ts";
+import { seedLayout, seedSpaces } from "./layout-doc.ts";
+import { MACHINE_NAME } from "./machine.ts";
+import { hcOn, machineRow } from "./machine-switch.ts";
 import { sizeLogger } from "./pty-sizes.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 
 const shells: string[] = [];
+const machineShells: string[] = [];
 test.afterEach(() => {
   for (const address of shells.splice(0)) hcOn("host", ["kill", address]);
+  for (const address of machineShells.splice(0)) hcOn("machine", ["kill", address]);
 });
 
 /** How many RESIZE frames the page has sent: a frame's kind is its fifth byte. */
@@ -70,7 +73,7 @@ async function dragThrough(page: Page, at: Split["at"], offsets: readonly number
   }
 }
 
-test("a divider drag holds both terminals' grids and the host's size, and sends each one size once it ends (U5)", async ({
+test("a divider drag reflows both local grids as it goes, holds the host's size, and sends each one size once it ends (U5)", async ({
   page,
 }) => {
   const link = await routeHcSocket(page);
@@ -81,8 +84,10 @@ test("a divider drag holds both terminals' grids and the host's size, and sends 
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await dragThrough(page, at, [-40, -80, -120, -160, -200, -240]);
-  // The panes follow the pointer, but neither grid reflows and the host hears nothing until the drag ends.
-  expect([await gridSize(left), await gridSize(right)]).toEqual(before);
+  // The panes follow the pointer and so do both local grids (live resize); the host hears nothing until the drag ends.
+  const during = [await gridSize(left), await gridSize(right)];
+  expect(during[0]).not.toBe(before[0]);
+  expect(during[1]).not.toBe(before[1]);
   expect(resizesIn(link.sentFrames()) - sent).toBe(0);
 
   await page.mouse.up();
@@ -108,7 +113,7 @@ test("Escape ends a divider drag where it began, with no resize sent and the gri
   const { left, right, at } = await openSplit(page);
   const before = [await gridSize(left), await gridSize(right)];
   const sent = resizesIn(link.sentFrames());
-  // The line itself, not a terminal: a held terminal keeps its width whatever the line does.
+  // The line itself, where Escape puts it back.
   const lineAt = async (): Promise<number> => {
     const box = await page.locator('[role="separator"][data-container="tb-drag"]').boundingBox();
     return Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
@@ -126,6 +131,84 @@ test("Escape ends a divider drag where it began, with no resize sent and the gri
   await nextFrames(page);
   expect([await gridSize(left), await gridSize(right)]).toEqual(before);
   expect(resizesIn(link.sentFrames()) - sent).toBe(0);
+});
+
+/** Rows in several colours, a span per run of cells as a busy terminal's rows have, then a plain shell. */
+const COLOURED =
+  "i=1; while [ $i -le 120 ]; do printf '\\033[31mred %03d \\033[32mgreen \\033[44mon blue\\033[0m plain %s\\n' $i " +
+  "abcdefghijklmnopqrstuvwxyz; i=$((i+1)); done; exec env PS1='$ ' sh";
+
+/** How many elements each style recalculation while `act` runs restyled. */
+async function restyled(cdp: CDPSession, act: () => Promise<unknown>): Promise<readonly number[]> {
+  const counts: number[] = [];
+  cdp.on("Tracing.dataCollected", ({ value }: { readonly value: readonly Record<string, unknown>[] }) => {
+    for (const { name, args } of value) {
+      const count = typeof args === "object" && args !== null && "elementCount" in args ? args.elementCount : null;
+      if (name === "UpdateLayoutTree" && typeof count === "number") counts.push(count);
+    }
+  });
+  const complete = new Promise((resolve) => cdp.once("Tracing.tracingComplete", resolve));
+  await cdp.send("Tracing.start", { categories: "devtools.timeline", transferMode: "ReportEvents" });
+  await act();
+  await cdp.send("Tracing.end");
+  await complete;
+  return counts;
+}
+
+/**
+ * Two terminals side by side on the added machine, printing `argv`: networked terminals, so a divider drag holds their
+ * grids (grid-hold.ts). A local terminal's grid follows the drag and redraws its rows each step it changes size.
+ */
+async function openMachineSplit(page: Page, argv: readonly string[]) {
+  const own = [startKeptShell("machine", "drag-held-left", argv), startKeptShell("machine", "drag-held-right", argv)];
+  machineShells.push(...own);
+  seedSpaces(
+    [
+      {
+        id: "spc-drag-held",
+        name: "drag-held",
+        folder: "/tmp",
+        tabs: [{ id: "tb-drag-held", name: "drag-held", terminal: own[0] ?? "", beside: own.slice(1) }],
+      },
+    ],
+    MACHINE_NAME,
+  );
+  await page.goto("/");
+  await expect(machineRow(page)).toContainText("connected", { timeout: 20_000 });
+  await page
+    .getByRole("region", { name: MACHINE_NAME })
+    .getByRole("button", { name: /^drag-held\b/ })
+    .click({ timeout: 20_000 });
+  const [left, right] = own.map((address) => page.locator(`[data-terminal="${MACHINE_NAME}/${address}"]`));
+  if (left === undefined || right === undefined) throw new Error("no terminals");
+  const line = await page.locator('[role="separator"][data-container="tb-drag-held"]').boundingBox();
+  if (line === null) throw new Error("no divider");
+  return { left, right, at: { x: line.x + line.width / 2, y: line.y + line.height / 2 } };
+}
+
+test("a divider drag over held terminals restyles the panes and the line it moves, never the rows of the terminals in them", async ({
+  page,
+}) => {
+  const { left, right, at } = await openMachineSplit(page, ["sh", "-c", COLOURED]);
+  await Promise.all([left, right].map((terminal) => expect(terminal).toContainText("red 120", { timeout: 20_000 })));
+  const held = await Promise.all(
+    [left, right].map((terminal) => terminal.evaluate((el) => el.querySelectorAll("*").length)),
+  );
+  const cdp = await page.context().newCDPSession(page);
+  // The pointer rests on the line first, so what its arrival restyles (hover rules) is outside the trace. The drag pins
+  // both terminals as it starts and moves both panes and the line on each step: each of those writes an inline style
+  // above the rows, which restyles the element written and no terminal's subtree.
+  await page.mouse.move(at.x, at.y);
+  await nextFrames(page);
+  const counts = await restyled(cdp, async () => {
+    await page.mouse.down();
+    await dragThrough(page, at, [-30, -60, -90, -120, -150, -180]);
+  });
+  await page.mouse.up();
+  expect(counts.length, "style recalculations while the divider moved").toBeGreaterThan(0);
+  expect(Math.max(...counts), `elements restyled at once, against ${Math.min(...held)} in a terminal`).toBeLessThan(
+    Math.min(...held),
+  );
 });
 
 test("the program in a pane hears no size while the divider moves, and one size once it is let go (U5)", async ({

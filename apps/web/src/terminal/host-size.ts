@@ -79,6 +79,8 @@ export class HostSize {
   #matchingPty = false;
   /** Listeners notified synchronously whenever `#followingPty` changes or a followed PTY size updates (#3406). */
   readonly #followListeners = new Set<(following: boolean) => void>();
+  /** Listeners told each size the host is given: the size its program answers, not each refit a hold keeps here. */
+  readonly #sentListeners = new Set<(grid: GridSize) => void>();
 
   constructor(deferred: boolean) {
     this.#touch = deferred;
@@ -102,6 +104,12 @@ export class HostSize {
   onFollowingPty(listener: (following: boolean) => void): () => void {
     this.#followListeners.add(listener);
     return () => void this.#followListeners.delete(listener);
+  }
+
+  /** Subscribes to each size this view gives the host's pty, as it goes: what the program redraws for. */
+  onSent(listener: (grid: GridSize) => void): () => void {
+    this.#sentListeners.add(listener);
+    return () => void this.#sentListeners.delete(listener);
   }
 
   #setFollowing(following: boolean): void {
@@ -226,6 +234,7 @@ export class HostSize {
     this.#sent = grid;
     this.#given.push(grid);
     if (this.#given.length > 8) this.#given = this.#given.slice(-8);
+    for (const listener of this.#sentListeners) listener(grid);
   }
 
   /** The size held in the background goes first, so the focus that makes this view active applies it (#2390). */

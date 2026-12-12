@@ -172,6 +172,7 @@ export function fakeOffscreenCanvas(made: { gl: FakeGl; fire(type: string): void
       }
       return {
         clearRect() {},
+        drawImage() {},
         save() {},
         restore() {},
         beginPath() {},

@@ -8,7 +8,7 @@ import { hcOn } from "./machine-switch.ts";
 import { sizeLogger } from "./pty-sizes.ts";
 
 // A desktop split, close and zoom move the panes over 200 ms on the layout curve (DESIGN.md 6; #3459 U2) instead of
-// snapping, and the terminal in a moving pane keeps its grid until the move ends: its program hears one size per move.
+// snapping, and the program in a moving pane hears one size per move, however its grid follows the pane on the way.
 // A second command during a move turns the pane around where it is drawn. Under reduced motion nothing travels.
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });

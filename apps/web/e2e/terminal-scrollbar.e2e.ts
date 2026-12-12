@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { coreSize, gridSize } from "./core-size.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
@@ -118,8 +119,12 @@ async function fill(page: Page, terminal: Locator): Promise<void> {
   await expect(last).toHaveCount(1, { timeout: 20_000 });
 }
 
-/** Two controls that float over the same corner draw apart, so each takes its own taps. */
+/**
+ * Two controls that float over the same corner draw apart, so each takes its own taps. Read where they settle: the keys
+ * and the arrow pad move on the motion tokens, and the grid can settle while they still slide.
+ */
 async function expectApart(a: Locator, b: Locator): Promise<void> {
+  await atRest(a.page());
   const [one, two] = [await a.boundingBox(), await b.boundingBox()];
   if (one === null || two === null) throw new Error("a control has no box");
   const overlaps =

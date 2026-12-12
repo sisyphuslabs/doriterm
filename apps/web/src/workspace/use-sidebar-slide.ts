@@ -2,12 +2,11 @@ import { MOTION, reducedMotion } from "@doriface/ui";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { cancelLeave } from "./leave-motion.ts";
 import { motionsOf } from "./motion-target.ts";
-import { setSidebarMoving } from "./sidebar-moving.ts";
+import { setSidebarSliding } from "./sidebar-moving.ts";
 
 const SIDEBAR = 'aside[aria-label="Workspace"]';
 const TABBAR = ":scope > [data-titlebar]";
 const BRAND = "[data-sidebar-brand]";
-const SLIDE_SOURCE = {};
 
 /** Brand chrome fades out early over wall time before crossing the stationary toggle (#3586). */
 export const SIDEBAR_BRAND_HIDE_KEYFRAMES: Keyframe[] = [
@@ -54,7 +53,7 @@ const translateXOf = (element: HTMLElement | null): number => {
 
 /**
  * Showing or hiding the sidebar on a wide screen slides it and the content beside it on desktop layout timing
- * (`MOTION.layout`), holding every terminal grid via `SIDEBAR_MOVE` -> `GridHold` so there is zero mid-slide vertical
+ * (`MOTION.layout`), holding every terminal grid via `SIDEBAR_SLIDE` -> `GridHold` so there is zero mid-slide vertical
  * reflow or scrollback thrash and each terminal refits once when settled (#3586). Uses `motionsOf` (`motion-target.ts`)
  * for generation-guarded retargeting on rapid toggle / mid-reverse with zero orphan `marginRight` or leaving ghosts.
  */
@@ -81,7 +80,7 @@ export function useSidebarSlide(
     cancelLeave("sidebar");
     sliding.current = false;
     if (shellEl !== null) delete shellEl.dataset["sidebarSliding"];
-    setSidebarMoving(SLIDE_SOURCE, false);
+    setSidebarSliding(false);
   };
 
   useEffect(() => () => stopAll(content.current, shell.current), [content, shell]);
@@ -139,7 +138,7 @@ export function useSidebarSlide(
     }
 
     sliding.current = true;
-    setSidebarMoving(SLIDE_SOURCE, true);
+    setSidebarSliding(true);
     if (shellEl !== null) shellEl.dataset["sidebarSliding"] = "true";
 
     const timing = MOTION.layout;
@@ -183,7 +182,7 @@ export function useSidebarSlide(
       sliding.current = false;
       element.style.marginRight = "";
       if (shellEl !== null) delete shellEl.dataset["sidebarSliding"];
-      setSidebarMoving(SLIDE_SOURCE, false);
+      setSidebarSliding(false);
     });
   }, [shown, wide, content, shell]);
 
