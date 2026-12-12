@@ -10,6 +10,9 @@ import {
   GIT_TIMED_OUT,
   type GitFactsMemory,
   gitRunner,
+  MAX_TICK_MS,
+  nextTickDelay,
+  TICK_MS,
   KEEP_TIMED_OUT_TICKS,
   parseStatus,
   publishGitFacts,
@@ -308,4 +311,12 @@ describe("gitRunner", () => {
   test("a git that exits zero returns what it printed", async () => {
     expect(await gitRunner(10_000)(repo("runner"), ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("main\n");
   });
+});
+
+test("an unchanged tick waits twice as long before the next, up to the cap; a change goes back to the first (#3664)", () => {
+  expect(nextTickDelay(TICK_MS, false)).toBe(2 * TICK_MS);
+  expect(nextTickDelay(4 * TICK_MS, false)).toBe(MAX_TICK_MS);
+  expect(nextTickDelay(MAX_TICK_MS, false)).toBe(MAX_TICK_MS);
+  expect(nextTickDelay(MAX_TICK_MS, true)).toBe(TICK_MS);
+  expect(MAX_TICK_MS).toBe(8 * TICK_MS);
 });

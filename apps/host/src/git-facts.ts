@@ -10,7 +10,17 @@ import {
 } from "@doriface/protocol";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./mesh/hc-machines.ts";
 
-const TICK_MS = 5_000;
+export const TICK_MS = 5_000;
+/** The longest wait between ticks while nothing changes: each unchanged tick doubles it up to this (#3664). */
+export const MAX_TICK_MS = 8 * TICK_MS;
+
+/**
+ * The wait before the next tick. Each tick spawns an `hc connect` child and a `git status` per directory, which on
+ * Windows under real-time scanning cost the host most of its CPU in kernel time every 5 s (#3664); a tick that found
+ * nothing new waits twice as long, and a change brings the first pace back.
+ */
+export const nextTickDelay = (previous: number, changed: boolean): number =>
+  changed ? TICK_MS : Math.min(previous * 2, MAX_TICK_MS);
 const GIT_TIMEOUT_MS = 5_000;
 /** At most this many directories are read per tick, and this many at once. */
 const MAX_DIRS = 64;
@@ -204,6 +214,7 @@ export function publishGitFacts(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastError: string | undefined;
   const memory: GitFactsMemory = new Map();
+  let delay = TICK_MS;
   const tick = async (): Promise<void> => {
     if (stopped) return;
     try {
@@ -221,7 +232,8 @@ export function publishGitFacts(
         const connection = await openOnCore(current, core);
         try {
           const listed = await connection.call("terminal.list", {});
-          await writeGitFacts(connection, await collectGitFacts(dirsOf(listed.terminals), run, memory));
+          const wrote = await writeGitFacts(connection, await collectGitFacts(dirsOf(listed.terminals), run, memory));
+          delay = nextTickDelay(delay, wrote === "written");
           lastError = undefined;
         } finally {
           connection.close();
@@ -235,7 +247,7 @@ export function publishGitFacts(
       if (!stopped && line !== lastError) log(line);
       lastError = line;
     }
-    if (!stopped) timer = setTimeout(start, TICK_MS);
+    if (!stopped) timer = setTimeout(start, delay);
   };
   let running: Promise<void> = Promise.resolve();
   function start(): void {
