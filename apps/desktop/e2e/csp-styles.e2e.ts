@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions, pressNewTab } from "./launch.ts";
 
-test("the workspace keeps style-src strict and still hides Base UI's native scrollbars (#499)", async () => {
+test("the workspace keeps style-src strict and still hides native scrollbars (#499)", async () => {
   // A cold Electron launch on a loaded Linux runner can take most of the default minute on its own.
   test.setTimeout(180_000);
   const hc = scratchHcSession();
@@ -22,7 +22,7 @@ test("the workspace keeps style-src strict and still hides Base UI's native scro
       PS1: "$ ",
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
-  const app = await electron.launch({ ...launchOptions([`--user-data-dir=${profile}`]), env });
+  const app = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
   try {
     const page = await app.firstWindow();
     console.log("stage window");
@@ -37,7 +37,7 @@ test("the workspace keeps style-src strict and still hides Base UI's native scro
     await pressNewTab(page, { timeout: 60_000 });
     await expect(page.locator('[data-focused="true"] [data-terminal]')).toContainText("$", { timeout: 60_000 });
 
-    const viewports = page.locator(".base-ui-disable-scrollbar");
+    const viewports = page.locator("[data-scroll-viewport]");
     expect(await viewports.count()).toBeGreaterThan(0);
     const widths = await viewports.evaluateAll((elements) => elements.map((el) => getComputedStyle(el).scrollbarWidth));
     // A short viewport overflows, so a native scrollbar would show if the rule did not apply.

@@ -3,29 +3,64 @@ name: CI
 on:
   push:
     branches: [dev]
+  # A draft pull request runs no job (below): ready_for_review starts the whole run once it leaves draft, and
+  # converted_to_draft starts a run of skipped jobs when a ready pull request goes back to draft.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
+  # Nightly: every macOS job on dev regardless of the paths a push changed (#3166), so a regression that reaches the
+  # macOS builds through a path macos-scope does not list is still caught within a day.
+  schedule:
+    - cron: "0 19 * * *"
+  # The nightly run by hand: on dev it takes the nightly's path (the same runners, every macOS job). GitHub fires a
+  # schedule hours late or not at all when Actions is busy, so the nightly must not be the only way to get that run.
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The nightly run has its own group: a dev push never replaces it, and it never replaces a dev push's run. Each dev
+  # push has a group of its own commit, so its Check starts at once and production follows it within minutes (#3296):
+  # one group for dev kept one run going and one waiting, and a newer push replaced the waiting one before any of its
+  # jobs ran, so most commits never ran Check. The expensive jobs keep "newest wins" with a group per job below.
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+# A dev push's expensive jobs (installs, the e2e parts, Android, iOS, Desktop, Desktop (macOS), Windows) each share a
+# group across dev pushes, a matrix job one per shard: one runs, the newest push waits, and a newer push replaces the
+# waiting one before a runner takes it, so the newest commit always gets a complete run (the proof after a merge, #3296).
+# A run whose waiting jobs were replaced ends cancelled; Check and the jobs that ran keep their results. Pull requests,
+# the merge queue and the nightly keep a group per run for each job, so nothing changes for them.
+# Re-running an older dev run's expensive job puts it in that job's group as the newest waiting one, so it replaces the
+# newest push's waiting job: re-run only the newest dev run's jobs (macos-rerun.yml re-runs a run only when its macOS
+# jobs were lost and nothing else failed, and a run whose jobs a newer push replaced is never one).
+# Only a run's first attempt asks for E2B runners; a re-run attempt runs on ubuntu-latest. No dispatcher sees a re-run:
+# e2b-runners.yml starts on workflow_run `requested`, which GitHub does not send for a re-run, and the dispatcher outside
+# Actions drops a run once it completes. A re-run that asked for E2B was never served and held its group for every later
+# push (#3687).
+#
 # A pull request into dev must pass three checks: Check, Relay e2e and Web e2e. The platform jobs — Desktop,
 # Desktop (macOS) and Windows private state — are gated to a push on dev, so they run after the merge and never on a
 # pull request; the CI section of README.md says the same for a reader.
+#
+# A draft pull request runs no job at all: queued draft runs from many lanes held the org's runner slots while dev's
+# deploy CI waited with 0 jobs for 15+ min (2026-12-01). A skipped job is reported as a success, so each job that
+# reports a required context (Check, Relay e2e, Web e2e) carries another name on a draft: the required context stays
+# unreported until the run that ready_for_review starts reports it, and a pull request just marked ready cannot merge
+# on a draft's skipped checks.
 jobs:
   check:
-    name: Check
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Check (draft: not run)' || 'Check' }}"
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-check"]', github.run_id)) || 'ubuntu-latest' }}
+    # Twice the job's p95 (7.7 min over 23 runs since sharding, #2715).
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       # tsc and the web build run under Node; the same Node 24 as the relay job.
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -37,8 +72,8 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - name: Install herdr-core
         env:
-          HC_URL: https://releases.herdr.dev/core/0.1.20/herdr-core-linux-x86_64.tar.gz
-          HC_SHA256: ac6b86890c451a37584620aaa438b71bc0d0bd430a2e7c1d7e095f052c414e74
+          HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+          HC_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
         run: |
           mkdir -p "$RUNNER_TEMP/hc"
           curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.tar.gz"
@@ -53,36 +88,69 @@ jobs:
       # passed, on every push, so the date reaches the run page without anyone watching a calendar.
       - name: Relay read token expiry
         run: bun tests/relay-fetch/token-expiry.ts
-      - run: bun run typecheck
-      - run: bun run lint
-      - run: bun run fmt:check
+      # The same script the pre-push hook runs (.github/scripts/pre-push.ts): typecheck, lint, format, API codegen.
+      - run: bun run check:fast
       - run: bun run test
       - name: Build apps/web
         run: bun run --cwd apps/web build
+      # The bundle budget (B10, #3459): the gzip size of the initial JS + CSS graph of that build against
+      # apps/web/perf/budgets.json. Over the limit it fails with the table of the largest files, also on the run summary.
+      - name: Bundle budget (apps/web)
+        run: bun apps/web/perf/bundle-budget.ts
       - name: Build apps/landing
         run: bun run --cwd apps/landing build
 
+  skill-doriterm-ultimate:
+    # The doriterm-ultimate skill (skills/doriterm-ultimate) keeps its own toolchain: its verify runs codegen, vendor,
+    # typecheck, lint, format, size, docs and its tests. Not a required check.
+    name: Skill (doriterm-ultimate)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-skill-doriterm-ultimate"]', github.run_id)) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: skills/doriterm-ultimate/scripts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run verify
+
   install-linux:
-    # The one-step host install (#668) on a runner with no herdr-core: it must end with a running user service and a
-    # printed QR code. Not a required check; it runs on pull requests because it costs a Linux minute or two.
-    name: Install (Linux)
-    runs-on: ubuntu-latest
+    # Two short checks on one runner, each reported on its own: the one-step host install (#668) on a runner with no
+    # herdr-core, which must end with a running user service and a printed QR code, and the committed Ghostty wasm
+    # against wasm/build.json. They shared no job before and each held one of the org's 20 concurrent runner slots for
+    # 10-20 s of work (#2689). Not a required check; it runs on every event but a draft pull request. Each check runs even
+    # when the other failed, so one run names every failure.
+    name: Install (Linux) and wasm provenance
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-install-linux' || format('ci-{0}-install-linux', github.run_id) }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-install-linux"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
+      - name: Verify the committed Ghostty wasm against wasm/build.json
+        run: bun packages/ghostty-wasm/scripts/verify.ts
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
-      - run: bun install --frozen-lockfile
+      - if: ${{ !cancelled() }}
+        run: bun install --frozen-lockfile
       # A runner job has no login session, so no systemd user manager answers until the runner user lingers.
       - name: Start the runner user's systemd manager
+        if: ${{ !cancelled() }}
         run: |
-          sudo loginctl enable-linger "$USER"
+          sudo loginctl enable-linger "$(id -un)"
           runtime="/run/user/$(id -u)"
           echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
           for _ in $(seq 1 50); do
@@ -91,80 +159,188 @@ jobs:
           done
           echo "::error::no systemd user manager for $USER" && exit 1
       - name: The installer installs, starts and pairs
+        if: ${{ !cancelled() }}
         run: bash .github/scripts/install-smoke.sh linux-x64
       - name: Host log
         if: failure()
         run: journalctl --user -u doriface-host --no-pager | tail -100
 
-  install-macos:
-    # The same on a Mac, with a LaunchAgent. Like the other macOS job it runs after the merge, on the push to dev.
-    name: Install (macOS)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: macos-latest
-    timeout-minutes: 15
+  macos-scope:
+    # Which macOS jobs this dev run needs (.github/scripts/macos-scope.ts, #3166): a job whose inputs did not change runs
+    # on Linux, skips its steps and reports success, so it never waits on GitHub's scarce macOS arm64 runners. A ready
+    # pull request is scoped the same way, for its Desktop jobs.
+    name: macOS scope
+    if: (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-macos-scope"]', github.run_id)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.scope.outputs.desktop }}
+      ios: ${{ steps.scope.outputs.ios }}
+      install: ${{ steps.scope.outputs.install }}
+      current: ${{ steps.head.outputs.current }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
+      - name: Decide the macOS targets
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: bun .github/scripts/macos-scope.ts
+      # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
+      # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
+      # When the API does not answer, the run carries on as if current. It is this job's last step, so the read is as
+      # close as possible to the moment the jobs that need it are created and enter their groups.
+      - name: This commit is still dev's head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          current=true
+          if [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
+            tip=$(curl -fsS -H "authorization: Bearer $GH_TOKEN" -H "accept: application/vnd.github.sha" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/dev" || true)
+            if [ -n "$tip" ] && [ "$tip" != "$GITHUB_SHA" ]; then current=false; fi
+            echo "dev's head: ${tip:-unknown}; this commit: $GITHUB_SHA"
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+
+  install-macos:
+    # The same on a Mac, with a LaunchAgent. Like the other macOS job it runs after the merge, on the push to dev.
+    name: Install (macOS)
+    needs: macos-scope
+    if: ${{ (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && needs.macos-scope.outputs.current != 'false' }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-install-macos' || format('ci-{0}-install-macos', github.run_id) }}
+      cancel-in-progress: false
+    runs-on: ${{ needs.macos-scope.outputs.install == 'true' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.macos-scope.outputs.install == 'true'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.macos-scope.outputs.install == 'true'
+        with:
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
+        if: needs.macos-scope.outputs.install == 'true'
       - name: The installer installs, starts and pairs
+        if: needs.macos-scope.outputs.install == 'true'
         run: bash .github/scripts/install-smoke.sh mac-arm64
       - name: Host log
-        if: failure()
+        if: needs.macos-scope.outputs.install == 'true' && (failure())
         run: tail -100 ~/Library/Logs/doriface-host.log || true
+      - name: Intended skip
+        if: needs.macos-scope.outputs.install != 'true'
+        run: |
+          echo "skipped: no desktop/iOS change (Install (macOS))" >> "$GITHUB_STEP_SUMMARY"
 
-  relay-e2e:
-    # This job is the only reporter of the required "Relay e2e" context, so it carries that name only on the paths that
-    # can run the suites. A pull request from a fork gets no secrets: it reports under another name, so the required
-    # context is never reported for it and it cannot merge until a run inside this repository does that work
-    # (CONTRIBUTING.md, "Pull requests from forks"). A skipped job would not close this: a skipped check is reported as
-    # a success. A path that loses the token reports the required name and fails, so a missing secret is loud.
-    name: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Relay e2e (fork: not run)' || 'Relay e2e' }}"
-    runs-on: ubuntu-latest
-    # The relay and mesh suites (tests/relay): real hosts, hc cores and the private relay under wrangler dev, in
-    # parallel with Check so neither waits on the other.
-    # Measured on a loaded hosted runner (#2027): relay:test ~12 min, then the browser step ~13 min at one worker, of
-    # which keystroke-latency-relay's 12-case matrix is ~10.5 min. At 25 the job was cancelled with a spec still running.
-    timeout-minutes: 40
+  shard-plan:
+    # The per-file times both e2e jobs balance their shards by, restored once per run and handed to every shard as an
+    # artifact. A shard that restored the cache itself could, when re-run after a newer push to dev saved a newer record,
+    # plan a different split from its siblings, and a file would then run twice or not at all (#2688 review).
+    name: Shard plan
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-shard-plan"]', github.run_id)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - name: Restore the e2e file times
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/plan/e2e-timings.json
+          key: e2e-timings-${{ github.run_id }}
+          restore-keys: e2e-timings-
+      - name: Restore the relay suite file times
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/plan/relay-timings.json
+          key: relay-timings-${{ github.run_id }}
+          restore-keys: relay-timings-
+      # Without a record (the first run, or an expired cache) each file still exists, empty: the plans split by count.
+      - name: Pin this run's records
+        run: |
+          mkdir -p "$RUNNER_TEMP/plan"
+          for f in e2e-timings.json relay-timings.json; do
+            [ -s "$RUNNER_TEMP/plan/$f" ] || echo '{"version":1,"files":{}}' > "$RUNNER_TEMP/plan/$f"
+            echo "$f: $(jq '.files | length' "$RUNNER_TEMP/plan/$f") files"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-plan
+          path: ${{ runner.temp }}/plan
+          retention-days: 1
+      # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
+      # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
+      # When the API does not answer, the run carries on as if current. It is this job's last step, so the read is as
+      # close as possible to the moment the jobs that need it are created and enter their groups.
+      - name: This commit is still dev's head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          current=true
+          if [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
+            tip=$(curl -fsS -H "authorization: Bearer $GH_TOKEN" -H "accept: application/vnd.github.sha" \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/dev" || true)
+            if [ -n "$tip" ] && [ "$tip" != "$GITHUB_SHA" ]; then current=false; fi
+            echo "dev's head: ${tip:-unknown}; this commit: $GITHUB_SHA"
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+
+  relay-e2e-part:
+    # The relay and mesh suites (tests/relay) and the browser specs that need the relay checkout: real hosts, hc cores and
+    # the private relay under wrangler dev. They ran one after the other in one job for ~26 min (#2027: suites ~12 min,
+    # browser specs ~13 min). Now two parts each run half the suites (`bun test --shard`, balanced by the per-file times
+    # the last push to dev recorded), and part 1 also runs the browser specs: two runner slots, not four, under the
+    # org's 20-job cap (#2689). `Relay e2e` below is the required context and reports their sum.
+    # A pull request from a fork gets no secrets, so no part runs for it (see `Relay e2e`).
+    name: Relay e2e (${{ matrix.shard }}/2)
+    needs: shard-plan
+    # A draft pull request skips the relay suites (runner slots are shared by every pull request), as it skips every job.
+    if: ${{ (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft)) && needs.shard-plan.outputs.current != 'false' }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('ci-dev-relay-e2e-part-{0}', matrix.shard) || format('ci-{0}-relay-e2e-part-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
+    # Twice the slowest part's p95 (6.0 min, #2715) plus the 12 min the Chromium install step may take on a slow
+    # mirror in the part that runs it (#1012).
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
-      # Pull requests from forks get no secrets; only they may skip the relay suites (see the first step).
       RELAY_TOKEN_SET: ${{ secrets.DORIFACE_RELAY_READ_TOKEN != '' }}
     steps:
       # First, so a missing token is answered in seconds instead of after the toolchain is installed.
       - name: The relay suites need the read token
         if: env.RELAY_TOKEN_SET != 'true'
-        env:
-          FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
-          if [ "$FROM_FORK" = true ]; then
-            echo "::notice title=Relay e2e (fork: not run)::A pull request from a fork has no DORIFACE_RELAY_READ_TOKEN, so the relay and mesh suites in tests/relay did not run. This job reports under another name, so the required 'Relay e2e' check stays unreported and the pull request cannot merge until a run inside this repository does it: see CONTRIBUTING.md, 'Pull requests from forks'."
-          else
-            echo "::error::DORIFACE_RELAY_READ_TOKEN is not set, so the relay suites in tests/relay cannot run."
-            exit 1
-          fi
+          echo "::error::DORIFACE_RELAY_READ_TOKEN is not set, so the relay suites in tests/relay cannot run."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.RELAY_TOKEN_SET == 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: env.RELAY_TOKEN_SET == 'true'
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       # The relay suites run the private relay under wrangler dev, which needs Node 22 or newer.
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        if: env.RELAY_TOKEN_SET == 'true'
         with:
           node-version: 24
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.RELAY_TOKEN_SET == 'true'
         with:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
       - name: Install herdr-core
-        if: env.RELAY_TOKEN_SET == 'true'
         env:
-          HC_URL: https://releases.herdr.dev/core/0.1.20/herdr-core-linux-x86_64.tar.gz
-          HC_SHA256: ac6b86890c451a37584620aaa438b71bc0d0bd430a2e7c1d7e095f052c414e74
+          HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+          HC_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
         run: |
           mkdir -p "$RUNNER_TEMP/hc"
           curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.tar.gz"
@@ -174,15 +350,13 @@ jobs:
           echo "$RUNNER_TEMP/hc" >> "$GITHUB_PATH"
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/hc/hc" --version
-      - if: env.RELAY_TOKEN_SET == 'true'
-        run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
       # The relay server is deployed separately, from its own private repository, named by the RELAY_REPO secret so
       # that Actions masks it in the log. tests/relay runs this repository's host and client against it at the commit
       # relay-pin.json names, cloned over HTTPS with a fine-grained token that can only read that repository. git asks a
       # step-scoped credential helper for it, so it never appears in a URL, an argument or the log (Actions masks
       # secrets as well).
       - name: Fetch the private relay
-        if: env.RELAY_TOKEN_SET == 'true'
         env:
           RELAY_READ_TOKEN: ${{ secrets.DORIFACE_RELAY_READ_TOKEN }}
           RELAY_REPO: ${{ secrets.RELAY_REPO }}
@@ -190,29 +364,35 @@ jobs:
           GIT_CONFIG_KEY_0: credential.https://github.com.helper
           GIT_CONFIG_VALUE_0: '!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "$RELAY_READ_TOKEN"; }; f'
         run: bun run relay:fetch
+      # This run's pinned per-file times (shard-plan); `bun test --timings` balances the shards by them.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shard-plan
+          path: ${{ runner.temp }}
       - name: Relay suites against the private relay
-        if: env.RELAY_TOKEN_SET == 'true'
         # A mesh scenario whose capability is missing fails instead of being skipped.
         env:
           DORIFACE_MESH_E2E: require
-        # The JUnit report is what the next step counts: a green run of nothing is not a pass.
-        run: bun run relay:test -- --reporter=junit --reporter-outfile="$RUNNER_TEMP/relay-suites.xml"
-      - name: The relay and mesh suites ran
-        if: env.RELAY_TOKEN_SET == 'true'
-        # The required "Relay e2e" context may only be green when the suites above produced cases, so this reads their
-        # report: every case must have run (no skip), nothing may fail, and the mesh and relay e2e specs must be in it.
+        # The JUnit report is what the next step and `Relay e2e` count: a green run of nothing is not a pass.
+        run: |
+          timings="$RUNNER_TEMP/relay-timings.json"
+          bun run relay:test -- --shard=${{ matrix.shard }}/2 --timings="$timings" --update-timings --reporter=junit \
+            --reporter-outfile="$RUNNER_TEMP/relay-suites-${{ matrix.shard }}.xml"
+      - name: This shard's relay suites ran
+        if: ${{ !cancelled() }}
+        # Every case of this shard must have run (no skip) and nothing may fail; `Relay e2e` checks the shards together
+        # for the mesh specs and tests/relay/e2e.test.ts.
         run: |
           set -euo pipefail
-          report="$RUNNER_TEMP/relay-suites.xml"
+          report="$RUNNER_TEMP/relay-suites-${{ matrix.shard }}.xml"
           if [ ! -s "$report" ]; then
-            echo "::error::$report is missing or empty, so the relay suites reported nothing."
+            echo "::error::$report is missing or empty, so this shard of the relay suites reported nothing."
             exit 1
           fi
           total=$(grep -c '<testcase ' "$report" || true)
           failures=$(grep -c '<failure' "$report" || true)
           skipped=$(grep -c '<skipped' "$report" || true)
-          mesh=$(grep -oE 'file="tests/relay/mesh-[^"]+\.test\.ts"' "$report" | sort -u | wc -l || true)
-          echo "cases: $total, failures: $failures, skipped: $skipped, mesh specs: $mesh"
+          echo "cases: $total, failures: $failures, skipped: $skipped"
           if [ "$failures" -ne 0 ]; then
             echo "::error::the relay suites report $failures failing cases."
             exit 1
@@ -221,14 +401,19 @@ jobs:
             echo "::error::$skipped cases were skipped; every case of these suites has to run here."
             exit 1
           fi
-          if [ "$total" -lt 1 ] || [ "$mesh" -lt 1 ]; then
-            echo "::error::the relay suites ran $total cases and $mesh mesh specs, so they are not the suites this check exists for."
+          if [ "$total" -lt 1 ]; then
+            echo "::error::this shard ran no case."
             exit 1
           fi
-          if ! grep -q 'file="tests/relay/e2e.test.ts"' "$report"; then
-            echo "::error::tests/relay/e2e.test.ts did not run."
-            exit 1
-          fi
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: relay-suites-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/relay-suites-${{ matrix.shard }}.xml
+            ${{ runner.temp }}/relay-timings.json
+          if-no-files-found: ignore
+          retention-days: 1
       # mesh-attach.e2e.ts, mesh-input-hold.e2e.ts and mesh-join-browser.e2e.ts are browser specs that need this job's relay
       # checkout: the web app paired with one mesh member attaches to a terminal on another, through the mesh (G009 C004);
       # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489); and a browser joins
@@ -236,21 +421,21 @@ jobs:
       # skips all three. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
       # those at once do not fit one runner's cores.
       - name: Playwright version
-        if: env.RELAY_TOKEN_SET == 'true'
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         id: playwright
         working-directory: apps/web
         run: |
           echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
           echo "distro=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: env.RELAY_TOKEN_SET == 'true'
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
       # The .deb files of the system packages Chromium is missing on the image (doriterm#1012); the install step decides
       # whether they are enough, so this only restores them.
       - name: Restore the Playwright system packages
-        if: env.RELAY_TOKEN_SET == 'true'
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         id: playwright-apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -259,7 +444,7 @@ jobs:
           key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
           restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
       - name: Install Chromium
-        if: env.RELAY_TOKEN_SET == 'true'
+        if: ${{ !cancelled() && matrix.shard == 1 }}
         id: chromium
         working-directory: apps/web
         timeout-minutes: 12
@@ -277,40 +462,137 @@ jobs:
             timeout 600 bunx playwright install chromium
           fi
       - name: Save the Playwright system packages
-        if: env.RELAY_TOKEN_SET == 'true' && steps.chromium.outputs.save-debs == 'true'
+        if: ${{ !cancelled() && matrix.shard == 1 && steps.chromium.outputs.save-debs == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/playwright-apt
           key: ${{ steps.playwright-apt.outputs.cache-primary-key }}
       # Every browser spec that needs this job's relay checkout runs here, one worker, as listed on the line below: the mesh
-      # specs above and those that go through the real relay code (keystroke-latency-relay's JSON files land in
-      # apps/web/test-results). A name that matches no file yet runs nothing and fails nothing.
+      # specs above and those that go through the real relay code. A name that matches no file yet runs nothing and fails
+      # nothing.
       - name: Browser spec through the mesh
-        if: env.RELAY_TOKEN_SET == 'true'
-        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/keystroke-latency-relay.e2e.ts e2e/predictive-echo-relay.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts --workers=1
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/predictive-echo-relay.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts --workers=1
         working-directory: apps/web
         env:
           CI: "1"
           DORIFACE_RELAY_DIR: ${{ github.workspace }}/.relay
-      - if: always() && env.RELAY_TOKEN_SET == 'true'
+      - if: failure() && matrix.shard == 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relay-web-e2e
           path: |
             apps/web/playwright-report
             apps/web/test-results
-            ${{ runner.temp }}/relay-suites.xml
           if-no-files-found: ignore
+          retention-days: 1
 
-  web-e2e:
-    name: Web e2e
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  relay-e2e:
+    # This job is the only reporter of the required "Relay e2e" context, so it carries that name only on the paths that
+    # can run the suites. A pull request from a fork gets no secrets: no part above runs for it and this job reports under
+    # another name, so the required context is never reported for it and it cannot merge until a run inside this
+    # repository does that work (CONTRIBUTING.md, "Pull requests from forks"). A skipped job would not close this: a
+    # skipped check is reported as a success, which is why this job runs after a failed part (!cancelled(), which like
+    # always() drops the implicit success()) and reads its parts' results itself. A cancelled run, or a part a newer dev
+    # push replaced (its job group above), skips it rather than leave it queued for a runner after the cancel, holding
+    # the pull request's next run in the group (#3267). A skipped
+    # job reports under its name expression's text, never 'Relay e2e', so neither a draft nor a cancelled run reports
+    # the required context.
+    name: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Relay e2e (fork: not run)' || github.event_name == 'pull_request' && github.event.pull_request.draft && 'Relay e2e (draft: not run)' || 'Relay e2e' }}"
+    needs: [relay-e2e-part, shard-plan]
+    if: ${{ !cancelled() && needs.relay-e2e-part.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    env:
+      FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      PARTS: ${{ needs.relay-e2e-part.result }}
+    steps:
+      - name: A fork's pull request does not run the relay suites
+        if: env.FROM_FORK == 'true'
+        run: |
+          echo "::notice title=Relay e2e (fork: not run)::A pull request from a fork has no DORIFACE_RELAY_READ_TOKEN, so the relay and mesh suites in tests/relay did not run. This job reports under another name, so the required 'Relay e2e' check stays unreported and the pull request cannot merge until a run inside this repository does it; see CONTRIBUTING.md, 'Pull requests from forks'."
+      - name: Every relay part passed
+        if: env.FROM_FORK != 'true'
+        run: |
+          if [ "$PARTS" != success ]; then
+            echo "::error::a Relay e2e part ended '$PARTS'; its own job names what failed."
+            exit 1
+          fi
+      - if: env.FROM_FORK != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # One directory per part: each holds its JUnit report and the file times it recorded.
+      - if: env.FROM_FORK != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: relay-suites-*
+          path: ${{ runner.temp }}/relay-suites
+      - name: The relay and mesh suites ran, every file once
+        if: env.FROM_FORK != 'true'
+        # The required "Relay e2e" context may only be green when the parts together ran the suites this check exists
+        # for: two reports that between them name every test file under tests/relay exactly once, the mesh specs and
+        # tests/relay/e2e.test.ts among them.
+        run: |
+          set -euo pipefail
+          reports=("$RUNNER_TEMP"/relay-suites/*/relay-suites-*.xml)
+          if [ "${#reports[@]}" -ne 2 ] || [ ! -s "${reports[0]}" ]; then
+            echo "::error::expected 2 relay suite reports, found: ${reports[*]}"
+            exit 1
+          fi
+          git ls-files 'tests/relay/*.test.ts' | sort > "$RUNNER_TEMP/relay-all.txt"
+          for report in "${reports[@]}"; do
+            grep -oE 'file="tests/relay/[^"]+\.test\.ts"' "$report" | sed -E 's/^file="//; s/"$//' | sort -u
+          done | sort > "$RUNNER_TEMP/relay-ran.txt"
+          echo "test files: $(wc -l < "$RUNNER_TEMP/relay-all.txt"), ran: $(wc -l < "$RUNNER_TEMP/relay-ran.txt")"
+          twice=$(uniq -d "$RUNNER_TEMP/relay-ran.txt")
+          missing=$(comm -23 "$RUNNER_TEMP/relay-all.txt" <(sort -u "$RUNNER_TEMP/relay-ran.txt"))
+          if [ -n "$twice" ] || [ -n "$missing" ]; then
+            [ -z "$twice" ] || echo "::error::run by both parts: $twice"
+            [ -z "$missing" ] || echo "::error::run by no part: $missing"
+            exit 1
+          fi
+          mesh=$(grep -c '^tests/relay/mesh-' "$RUNNER_TEMP/relay-ran.txt" || true)
+          echo "mesh specs: $mesh"
+          if [ "$mesh" -lt 1 ]; then
+            echo "::error::the relay suites ran no mesh spec, so they are not the suites this check exists for."
+            exit 1
+          fi
+          if ! grep -qx 'tests/relay/e2e.test.ts' "$RUNNER_TEMP/relay-ran.txt"; then
+            echo "::error::tests/relay/e2e.test.ts did not run."
+            exit 1
+          fi
+          # Each part rewrote only its own files' times (`--update-timings` under `--shard`); together they are the record.
+          jq -s '{version: 1, files: (map(.files) | add)}' "$RUNNER_TEMP"/relay-suites/*/relay-timings.json \
+            > "$RUNNER_TEMP/relay-timings.json"
+      - name: Record the relay suite file times for the next runs
+        if: env.FROM_FORK != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/relay-timings.json
+          key: relay-timings-${{ github.run_id }}
+
+  web-e2e-shard:
+    # The browser suite against a real hc, in four shards on four runners. As one job it took 25 to 29 minutes of its
+    # 30-minute limit and was cancelled at that limit on slower runners (#2627); a shard is a quarter of the files. `Web
+    # e2e` below is the required context and reports the shards together.
+    name: Web e2e (${{ matrix.shard }}/4)
+    needs: shard-plan
+    # A draft pull request skips the browser suite, as it skips every job.
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && needs.shard-plan.outputs.current != 'false' }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('ci-dev-web-e2e-shard-{0}', matrix.shard) || format('ci-{0}-web-e2e-shard-{1}', github.run_id, matrix.shard) }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
+    # Twice the slowest shard's p95 (11.9 min over 21 runs, #2715); it also covers the 12 min Chromium install bound.
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -318,8 +600,8 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - name: Install herdr-core
         env:
-          HC_URL: https://releases.herdr.dev/core/0.1.20/herdr-core-linux-x86_64.tar.gz
-          HC_SHA256: ac6b86890c451a37584620aaa438b71bc0d0bd430a2e7c1d7e095f052c414e74
+          HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+          HC_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
         run: |
           mkdir -p "$RUNNER_TEMP/hc"
           curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.tar.gz"
@@ -378,37 +660,106 @@ jobs:
         run: |
           echo "cores: $(nproc)"
           free -m
+      # This run's pinned per-file times (shard-plan), recorded by the last push to dev; a pull request reads dev's caches.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shard-plan
+          path: ${{ runner.temp }}
+      # Longest files first onto the lightest shard (scripts/e2e-shard-plan.ts); without a record, an even split by count.
+      - name: This shard's spec files
+        working-directory: apps/web
+        run: bun scripts/e2e-shards.ts pick ${{ matrix.shard }} 4 "$RUNNER_TEMP/e2e-timings.json" > "$RUNNER_TEMP/shard-files.txt"
       - name: Playwright e2e against a real hc
-        run: bun run test:e2e
+        run: bun run test:e2e $(cat "$RUNNER_TEMP/shard-files.txt")
         working-directory: apps/web
         env:
           CI: "1"
+          E2E_JSON_REPORT: ${{ runner.temp }}/e2e-report.json
+      - name: The files this shard ran and their times
+        if: always()
+        working-directory: apps/web
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-ran"
+          bun scripts/e2e-shards.ts record "$RUNNER_TEMP/e2e-report.json" > "$RUNNER_TEMP/e2e-ran/shard-${{ matrix.shard }}.json"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-ran-${{ matrix.shard }}
+          path: ${{ runner.temp }}/e2e-ran/shard-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          retention-days: 1
+      # Once per run, not per shard: it starts two short suites of its own.
       - name: Two e2e runs at once, each on its own ports (#37)
+        if: matrix.shard == 1
         run: bun run test:e2e:two-runs
         working-directory: apps/web
         env:
           CI: "1"
-      - if: always()
+      - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: web-e2e
+          name: web-e2e-${{ matrix.shard }}
           path: |
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: ignore
+          retention-days: 1
+
+  web-e2e:
+    # The only reporter of the required "Web e2e" context. It runs after a failed shard (!cancelled()) and reads the
+    # shards' result itself: a job skipped because a shard it needs failed would be reported as a success. A cancelled
+    # run, or a shard a newer dev push replaced, skips it, so it does not sit queued after the cancel (#3267). A skipped
+    # job reports under its name expression's
+    # text, never 'Web e2e', so neither a draft nor a cancelled run reports the required context.
+    name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Web e2e (draft: not run)' || 'Web e2e' }}"
+    needs: [web-e2e-shard, shard-plan]
+    if: ${{ !cancelled() && needs.web-e2e-shard.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e"]', github.run_id)) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - name: Every Web e2e shard passed
+        env:
+          SHARDS: ${{ needs.web-e2e-shard.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "::error::a Web e2e shard ended '$SHARDS'; its own job names the failing tests."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: e2e-ran-*
+          path: ${{ runner.temp }}/e2e-ran
+          merge-multiple: true
+      # Green only when the four shards together ran every spec file exactly once; their merged times plan the next run.
+      - name: The shards ran every spec file once
+        working-directory: apps/web
+        run: bun scripts/e2e-shards.ts cover "$RUNNER_TEMP/e2e-timings.json" "$RUNNER_TEMP"/e2e-ran/shard-*.json
+      - name: Record the e2e file times for the next runs
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/e2e-timings.json
+          key: e2e-timings-${{ github.run_id }}
 
   android:
     # After the merge, like the other platform jobs: the Android app (#704) builds from the web build, and its JVM tests
     # open the host's own push bodies (RFC 8291) with the app's decrypting code.
     name: Android
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-android' || format('ci-{0}-android', github.run_id) }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-android"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -427,37 +778,56 @@ jobs:
     # After the merge, like the other platform jobs: the iOS app (#704) and its Notification Service Extension build for
     # the simulator, unsigned.
     name: iOS
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: macos-15
+    needs: macos-scope
+    if: ${{ (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && needs.macos-scope.outputs.current != 'false' }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-ios' || format('ci-{0}-ios', github.run_id) }}
+      cancel-in-progress: false
+    runs-on: ${{ needs.macos-scope.outputs.ios == 'true' && 'macos-15' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.macos-scope.outputs.ios == 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.macos-scope.outputs.ios == 'true'
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: needs.macos-scope.outputs.ios == 'true'
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
+        if: needs.macos-scope.outputs.ios == 'true'
       - name: Build the web app and copy it into the iOS project
+        if: needs.macos-scope.outputs.ios == 'true'
         run: bun run --cwd apps/mobile sync:ios
       - name: Simulator build of the app and its extension
+        if: needs.macos-scope.outputs.ios == 'true'
         working-directory: apps/mobile/ios/App
         run: >-
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator
           -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Intended skip
+        if: needs.macos-scope.outputs.ios != 'true'
+        run: |
+          echo "skipped: no desktop/iOS change (iOS)" >> "$GITHUB_STEP_SUMMARY"
 
   desktop:
-    # After the merge, not on the pull request: nothing here can hold a pull request before it lands.
+    # On the push to dev, and on a ready pull request that reaches the desktop app (macos-scope's desktop target), so a
+    # desktop change is launched packaged before it can merge (#3330).
     name: Desktop
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-latest
+    needs: macos-scope
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.macos-scope.outputs.desktop == 'true') }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-desktop' || format('ci-{0}-desktop', github.run_id) }}
+      cancel-in-progress: false
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -465,8 +835,8 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
       - name: Install herdr-core
         env:
-          HC_URL: https://releases.herdr.dev/core/0.1.20/herdr-core-linux-x86_64.tar.gz
-          HC_SHA256: ac6b86890c451a37584620aaa438b71bc0d0bd430a2e7c1d7e095f052c414e74
+          HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+          HC_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
         run: |
           mkdir -p "$RUNNER_TEMP/hc"
           curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.tar.gz"
@@ -477,9 +847,17 @@ jobs:
       - run: bun install --frozen-lockfile
       # Ubuntu's AppArmor blocks the unprivileged user namespaces Chromium's sandbox needs; the app keeps its sandbox on.
       - name: Allow the Chromium sandbox
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        # E2B's kernel has no AppArmor and its user namespaces are open already (doriterm#3257).
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      # The e2e build trusts the e2e release key in place of the shipped ones (scripts/build.ts), so the hc-install spec
+      # can sign its fixture manifest; this packaged app only runs the specs and is never shipped.
       - name: Package (electron-builder --dir)
         working-directory: apps/desktop
+        env:
+          DORITERM_E2E_RELEASE_KEYS: "1"
         run: bun run pack
       # Installing and packing must not rewrite tracked files: a declared bin that is not committed executable gets chmodded.
       - name: The tree is clean after install and pack
@@ -501,49 +879,26 @@ jobs:
   desktop-macos:
     # The desktop app ships for macOS first (signed and notarized dmg and zip), and part of its suite only runs there:
     # the hidden-inset titlebar spec and the app-menu spec skip on every other platform, and the shortcut, split-focus
-    # and pairing-link specs take their Command branch only on a Mac (#609). Like the other platform jobs it runs after
-    # the merge, on the push to dev, and never on a pull request.
+    # and pairing-link specs take their Command branch only on a Mac (#609). It runs on the push to dev and on a ready pull
+    # request; on either a commit that does not reach the desktop app runs it on Linux, where it skips and passes (#3330).
     name: Desktop (macOS)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: macos-latest
+    needs: macos-scope
+    if: ${{ ((github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && needs.macos-scope.outputs.current != 'false') || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
+    concurrency:
+      group: ${{ github.event_name == 'push' && 'ci-dev-desktop-macos' || format('ci-{0}-desktop-macos', github.run_id) }}
+      cancel-in-progress: false
+    runs-on: ${{ needs.macos-scope.outputs.desktop == 'true' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # A macOS runner bills ten times a Linux one, so the suite only runs when the change can reach the app: the shell
-      # itself, the web client and host binary it packages, and the workspaces under them.
-      - name: Decide whether this change reaches the desktop app
-        id: scope
-        run: |
-          set -u
-          base=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="${{ github.event.pull_request.base.sha }}"
-          elif [ "${{ github.event_name }}" = "merge_group" ]; then
-            base="${{ github.event.merge_group.base_sha }}"
-          else
-            base="${{ github.event.before }}"
-          fi
-          match=true
-          if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ] &&
-            git fetch --no-tags --depth=1 origin "$base" > /dev/null 2>&1; then
-            changed="$(git diff --name-only "$base" HEAD)"
-            printf '%s\n' "$changed"
-            match=false
-            if printf '%s\n' "$changed" |
-              grep -Eq '^(apps/desktop|apps/web|apps/host|packages|patches)/|^(bun\.lock|package\.json|tsconfig\.base\.json|\.github/workflows/ci\.yml)$'; then
-              match=true
-            fi
-          else
-            echo "no readable base commit: running the suite"
-          fi
-          echo "match=$match" >> "$GITHUB_OUTPUT"
+        if: needs.macos-scope.outputs.desktop == 'true'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       # bun's install cache and Electron's own downloads; the packed app itself is rebuilt every run.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         with:
           path: |
             ~/.bun/install/cache
@@ -552,17 +907,17 @@ jobs:
           key: macos-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
           restore-keys: macos-${{ runner.arch }}-
       - name: Install herdr-core
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         env:
-          HC_SHA256_AARCH64: e58985d3fef6e909f33d3c5a4426e4898c81564a557d4636591cec9e3a06af26
-          HC_SHA256_X86_64: 36c0331c3ffea0ffaada195b89a3c7496f7f3fc5bf35e4605c19c84e5c205a56
+          HC_SHA256_AARCH64: 90798daadefa8d126b90ef0bcdbe9c7dda9c6cfbf011a247065ab5da348f350e
+          HC_SHA256_X86_64: 35144041969e870ddb4edcd2fd08fd26dfe5cee7d18e6b48adb276f90a48aa19
         run: |
           case "${{ runner.arch }}" in
             X64) arch=x86_64; sha="$HC_SHA256_X86_64" ;;
             *) arch=aarch64; sha="$HC_SHA256_AARCH64" ;;
           esac
           mkdir -p "$RUNNER_TEMP/hc"
-          curl -fsSL "https://releases.herdr.dev/core/0.1.20/herdr-core-macos-$arch.tar.gz" -o "$RUNNER_TEMP/hc.tar.gz"
+          curl -fsSL "https://releases.herdr.dev/core/0.1.22/herdr-core-macos-$arch.tar.gz" -o "$RUNNER_TEMP/hc.tar.gz"
           echo "$sha  $RUNNER_TEMP/hc.tar.gz" | shasum -a 256 --check --strict
           tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc" herdr-core
           ln -s herdr-core "$RUNNER_TEMP/hc/hc"
@@ -570,27 +925,30 @@ jobs:
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/hc/hc" --version
       - name: Install dependencies
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         run: bun install --frozen-lockfile
       - name: Desktop units
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         run: bun test
+      # As the Linux desktop job: the e2e build trusts the e2e release key, and this packaged app is never shipped.
       - name: Package (electron-builder --dir)
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
+        env:
+          DORITERM_E2E_RELEASE_KEYS: "1"
         run: bun run pack
       # The dictation addon (apps/desktop/native, #726) was just built by pack: it is universal and loads without a prompt.
       # The slice check is scripts/universal-addon.ts, whose test runs on every pull request (#1116).
       - name: Dictation addon
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         run: |
           bun scripts/universal-addon.ts dist/native/speech.node
           bun scripts/speech-smoke.ts
       # Installing and packing must not rewrite tracked files (the same check the Linux Desktop job makes).
       - name: The tree is clean after install and pack
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         run: |
           if [ -n "$(git status --porcelain)" ]; then
             git status --porcelain
@@ -600,20 +958,20 @@ jobs:
           fi
       # CI points the specs at electron-builder --dir output so the app that launches is the packaged one, as on Linux.
       - name: Find the packaged app
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         run: |
           app="$(find apps/desktop/dist/release -maxdepth 2 -name Doriterm.app -print -quit)"
           test -n "$app"
           echo "DORIFACE_E2E_EXECUTABLE=$PWD/$app/Contents/MacOS/Doriterm" >> "$GITHUB_ENV"
       - name: Launch the packaged app
-        if: steps.scope.outputs.match == 'true'
+        if: needs.macos-scope.outputs.desktop == 'true'
         working-directory: apps/desktop
         env:
           CI: "1"
           # Electron's own stdout/stderr, so a launch that never connects says why.
           DEBUG: pw:browser
         run: bun run test:e2e
-      - if: always() && steps.scope.outputs.match == 'true'
+      - if: needs.macos-scope.outputs.desktop == 'true' && failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-macos-e2e
@@ -621,6 +979,11 @@ jobs:
             apps/desktop/test-results
             apps/desktop/playwright-report
           if-no-files-found: ignore
+          retention-days: 1
+      - name: Intended skip
+        if: needs.macos-scope.outputs.desktop != 'true'
+        run: |
+          echo "skipped: no desktop/iOS change (Desktop (macOS))" >> "$GITHUB_STEP_SUMMARY"
 
   windows-private-state:
     # Host key custody on Windows (#406): ACLs, not POSIX mode bits. Both supported Windows architectures run the
@@ -634,13 +997,18 @@ jobs:
         include:
           - { arch: x64, runner: windows-latest, target: win-x64 }
           - { arch: arm64, runner: windows-11-arm, target: win-arm64 }
+    concurrency:
+      group: ${{ github.event_name == 'push' && format('ci-dev-windows-private-state-{0}', matrix.arch) || format('ci-{0}-windows-private-state-{1}', github.run_id, matrix.arch) }}
+      cancel-in-progress: false
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
+          # setup-bun's cache restore on windows-11-arm comes back without bun.exe and the job re-saves the same key, so the arm64 leg opts out
+          no-cache: ${{ matrix.arch == 'arm64' }}
       - run: bun install --frozen-lockfile
       - name: Real-ACL suite (every case must run; a skip fails the job)
         shell: bash
@@ -664,15 +1032,3 @@ jobs:
           second=$("$host" fingerprint --state-dir "$state")
           echo "$first"
           test -n "$first" && test "$first" = "$second"
-
-  ghostty-wasm:
-    name: Ghostty wasm provenance
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-      - name: Verify the committed wasm against wasm/build.json
-        run: bun packages/ghostty-wasm/scripts/verify.ts

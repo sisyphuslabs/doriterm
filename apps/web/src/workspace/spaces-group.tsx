@@ -1,30 +1,22 @@
-import {
-  IconButton,
-  MachineHeader,
-  Notice,
-  RowWithActions,
-  SidebarSection,
-  SpaceRow,
-  cn,
-  type Space,
-} from "@doriface/ui";
+import { IconButton, MachineHeader, RowWithActions, SidebarSection, SpaceRow, cn, type Space } from "@doriface/ui";
 import { Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { desktopBridge } from "../desktop/bridge.ts";
 import { useConnectionSettings } from "../connection/store.ts";
 import { SpaceActions, SpaceMenuItems } from "./space-actions.tsx";
-import { machineCause } from "./machine-cause.ts";
 import { type HeaderButton, MachineGroup } from "./machine-group.tsx";
+import { MachineNotice } from "./machine-notice.tsx";
 import { stateLabel, type MachineEntry } from "./machines.ts";
 import { MachinesListError } from "./machines-list-error.tsx";
 import { useConnectionNotice } from "./reconnect-status.tsx";
-import { RetryButton } from "./retry-button.tsx";
+import { removable } from "./remove-machine.tsx";
 import { SpaceList, type SpaceReorder } from "./space-list.tsx";
 import { SpaceNameInput } from "./space-name-input.tsx";
 import { filterMachineGroups, filterSpaces } from "./sidebar-filter.ts";
 import { FilterButton } from "./sidebar-filter-field.tsx";
 import { machineGroups } from "./sidebar-model.ts";
 import { useCollapsed, useSpaceColors } from "./sidebar-prefs.ts";
+import { RAIL_GROUP_GAP } from "./sidebar-split.tsx";
 import { useMachineReorder } from "./use-machine-reorder.tsx";
 import { useSpaceSelection } from "./space-selection.ts";
 import { useMachinesContext } from "./use-machines.ts";
@@ -42,20 +34,6 @@ export interface SpacesGroupProps {
 }
 
 const ALARM = new Set(["unreachable", "needs_login"]);
-
-/** A machine's problem under its header, including why creation is unavailable during its reconnect grace. */
-export function MachineNotice({ name }: { readonly name: string }) {
-  const { views, retry } = useMachinesContext();
-  const view = views.find((one) => one.name === name);
-  const cause = view === undefined || view.state === "connecting" ? undefined : machineCause(view);
-  if (cause === undefined) return null;
-  return (
-    <Notice tone="warning" className="mx-1 mt-1" title={cause.title}>
-      {cause.detail}
-      {cause.retryless === true ? null : <RetryButton size="sm" className="mt-2 flex" onRetry={() => retry(name)} />}
-    </Notice>
-  );
-}
 
 /**
  * herdr-app's row under a machine with no spaces yet: starts the first one there. It is a ghost Button's inks, so its
@@ -151,14 +129,16 @@ function SpacesLists({
           rail={rail}
           hideMachine={grouped}
           chevron={phone}
+          // A phone row keeps its "..." drawn on touch, so the row's own button leaves it room (see coarseActions).
+          {...(phone ? { className: "coarse:pr-8" } : {})}
         />
       </div>
     );
-    // A phone row only opens its space: the space screen's header holds what can be done with it.
-    if (phone) return button;
     return (
       <RowWithActions
         row={button}
+        // A phone row opens its space, and its "..." renames or closes it from the list without opening it (#2658).
+        coarseActions={phone}
         // The rail has no room for the "..." button, but its right-click opens the same menu (#699).
         actions={
           rail ? null : (
@@ -244,7 +224,7 @@ function SpacesLists({
           {listOf(shownSpaces, false)}
         </section>
       ) : (
-        <div ref={list} className="relative flex flex-col gap-6">
+        <div ref={list} className={cn("relative flex flex-col", rail ? RAIL_GROUP_GAP : "gap-6")}>
           {overlay}
           {grouped.map(({ machine, spaces: own, tabs }, index) => (
             <MachineGroup
@@ -253,6 +233,11 @@ function SpacesLists({
               name={machine.name}
               reorder={reorderOf(machine, index)}
               header={(button) => header(machine, tabs, button)}
+              onRemove={
+                !machine.local && removable(machines.views.find((view) => view.id === machine.core))
+                  ? machines.remove
+                  : undefined
+              }
             >
               {collapsed.includes(machine.id) && !filtering ? null : (
                 <>
@@ -263,7 +248,12 @@ function SpacesLists({
                       onClick={() => newSpaceOn(machine)}
                     />
                   )}
-                  {machine.local || rail ? null : <MachineNotice name={machine.name} />}
+                  {/* On the desktop, the space on screen already shows this machine's offline pane, which says it and
+                      offers Reconnect; the header keeps its quiet offline state and the callout waits until another
+                      machine's space is shown (#3195). The phone's list is its own screen, so it keeps the callout. */}
+                  {machine.local || rail || (!phone && own.some((space) => space.id === selected)) ? null : (
+                    <MachineNotice name={machine.name} />
+                  )}
                 </>
               )}
             </MachineGroup>

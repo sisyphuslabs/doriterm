@@ -8,21 +8,41 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { hostProfile, profileStateDir } from "./profile.ts";
 import { createPrivateFile, openPrivateStateDir, readPrivateFile, replacePrivateFile } from "./win32/private-state.ts";
 
 /** Windows keeps private state with ACLs, not mode bits (#406); every other platform keeps the POSIX rules. */
 const WINDOWS = process.platform === "win32";
 
-/** $DORIFACE_HOST_STATE_DIR, else $XDG_STATE_HOME/doriface-host, else ~/.local/state/doriface-host. */
+/**
+ * $DORIFACE_HOST_STATE_DIR, else the $DORITERM_PROFILE host's `<root>/doriface-host-profiles/<name>`, else
+ * `<root>/doriface-host`, where `<root>` is $XDG_STATE_HOME, else ~/.local/state.
+ */
 export function defaultStateDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const explicit = env["DORIFACE_HOST_STATE_DIR"];
   if (explicit !== undefined && explicit !== "") return explicit;
   const xdg = env["XDG_STATE_HOME"];
-  return join(xdg !== undefined && xdg !== "" ? xdg : join(homedir(), ".local", "state"), "doriface-host");
+  const root = xdg !== undefined && xdg !== "" ? xdg : join(homedir(), ".local", "state");
+  const profile = hostProfile(env);
+  return profile === undefined ? join(root, "doriface-host") : profileStateDir(root, profile);
+}
+
+/**
+ * Identifies one written file, or undefined when there is none: every write renames a new file into place, so its inode
+ * and times change, and a change of its permissions changes its mode. A reader whose stamp still matches can trust what
+ * it read last. It assumes no two writes land in
+ * one file-time tick with the same reused inode and the same size (a revoke and a same-size re-pair within ~1-4 ms).
+ */
+export function fileStamp(path: string): string | undefined {
+  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return stat === undefined
+    ? undefined
+    : `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}`;
 }
 
 /** Creates the state dir owner-only (0700); an existing dir is tightened to 0700 too. */

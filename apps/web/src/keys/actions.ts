@@ -54,6 +54,8 @@ export const ACTIONS: readonly ActionDef[] = [
   // No default chord, as with Dictate: any free one would collide with a terminal program (#1448).
   app("agent.waiting", "Open the next agent that needs you"),
   app("layout.toggle:sidebar", "Show or hide the sidebar"),
+  // Not Ghostty's `inspector:toggle`, which opens its terminal inspector: this is the space's Files/Changes column (#3130).
+  app("layout.toggle:inspector", "Show or hide the inspector"),
   app("layout.focus:sidebar", "Move focus between the terminal and the sidebar"),
   app("layout.filter:sidebar", "Filter the sidebar"),
   app("session.rename", "Rename session…"),
@@ -70,6 +72,16 @@ export const ACTIONS: readonly ActionDef[] = [
   app("app.palette", "Command palette", "toggle_command_palette"),
   app("app.settings", "Open settings", "open_config"),
   app("app.help", "Keyboard shortcuts"),
+  // No default chord: herdr-app has no Devices hub, and every free chord is a terminal program's (#3091).
+  app("app.devices", "Open Devices"),
+  // No default chord, as Devices: terminals a machine restart stopped, restored from one list (design screen 7).
+  app("app.sessions", "Open Sessions"),
+  // The tab strip's + File (#3201). No default chord: herdr-app has none, and every free chord is a program's.
+  app("app.open_file", "Open file"),
+  // The tab strip's + Files (#3394): the focused terminal's folder as a pane of its own. No default chord, as Open file.
+  app("app.open_files", "Open Files"),
+  // The tab strip's + Browser, desktop app only: a browser pane with no address yet (#3201). No default chord.
+  app("app.open_browser", "Open browser"),
   app("app.zoom_in", "Larger terminal text", "increase_font_size:1"),
   app("app.zoom_out", "Smaller terminal text", "decrease_font_size:1"),
   app("app.zoom_reset", "Reset terminal text size", "reset_font_size"),

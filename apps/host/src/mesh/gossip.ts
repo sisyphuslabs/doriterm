@@ -14,7 +14,6 @@ import { RevokedLast } from "./revoked-last.ts";
 import { Claims } from "./claims.ts";
 import { Confirmed } from "./confirmed.ts";
 import { FormatAnswers } from "./format-answers.ts";
-import type { FormatSupport } from "./format-readiness.ts";
 import { retireIfGone, revokedBy } from "./revocation.ts";
 import { Sweeps } from "./sweeps.ts";
 import {
@@ -50,6 +49,8 @@ export interface GossipOptions extends MergeDeps {
   readonly onView?: (view: MeshView, result: MergeResult) => void;
   readonly log: (line: string) => void;
   readonly timings?: GossipTimings;
+  /** What each member said it reads; the host keeps it in its state dir (`HostSync`). */
+  readonly formats?: FormatAnswers;
 }
 
 /**
@@ -68,7 +69,7 @@ export class Gossip implements SyncHost {
   readonly #dialer: MemberDialer;
   readonly #sessions = new Map<string, SyncSession>();
   readonly #confirmed = new Confirmed(() => this.records());
-  readonly #formats = new FormatAnswers();
+  readonly #formats: FormatAnswers;
   readonly #lastSync = new Map<string, number>();
   readonly #sweeps: Sweeps;
   readonly #known = new MemberBook();
@@ -79,12 +80,14 @@ export class Gossip implements SyncHost {
 
   constructor(options: GossipOptions) {
     this.#options = options;
+    this.#formats = options.formats ?? new FormatAnswers();
     this.#stored = new StoredMesh(options.store);
     this.#dialer = new MemberDialer({
       policy: options.policy,
       dial: options.dial,
       flushOpen: (peer) => this.#flushOpen(peer),
       attach: (member, link, sweeping) => void this.attach(member.signPub, this.self, link, sweeping),
+      revoked: (member) => this.#view.revoked.includes(member),
       log: options.log,
     });
     this.meshId = options.meshId;
@@ -237,11 +240,6 @@ export class Gossip implements SyncHost {
     const view = this.#stored.view();
     const result = { added: records, refused: [], wanted: [], ack: undefined, counterBehind: false, ackHeld: false };
     this.#changed({ ...result, view }, true);
-  }
-
-  /** What every member has said it reads, for the writer-side gate before a client admission is signed. */
-  formatAnswers(): readonly FormatSupport[] {
-    return this.#formats.all();
   }
 
   /** The highest claim a peer's `hello` holds on this host's counter (section 10.1); the operator commands check it. */

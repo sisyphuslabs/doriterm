@@ -1,6 +1,7 @@
 import { devices, type Locator, type Page } from "@playwright/test";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
+import { showAges } from "./sidebar-measure.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
 test.use({ ...phone, serviceWorkers: "block" });
@@ -12,10 +13,16 @@ const reached = (page: Page, points: readonly { readonly x: number; readonly y: 
     points,
   );
 
-/** The right-most point anything the row draws reaches: every child of the row's own button, the way it is laid out. */
+/**
+ * The right-most point anything the row draws reaches: every child of the row's own button, the way it is laid out. An
+ * agent card (#3020) frames its More on purpose, so for a card it is its lines: what the card writes, not its frame.
+ */
 const drawnEdge = (row: Locator) =>
   row.evaluate((button) => {
-    const rights = [...button.children].map((child) => child.getBoundingClientRect().right);
+    const drawn = button.matches("[data-agent-card]")
+      ? [...button.querySelectorAll("[data-card-body] > span")]
+      : [...button.children];
+    const rights = drawn.map((child) => child.getBoundingClientRect().right);
     return rights.length === 0 ? Number.NEGATIVE_INFINITY : Math.max(...rights);
   });
 
@@ -29,6 +36,7 @@ test("on the phone an agent row draws More alone, which takes a tap just inside 
   const long = startAgent("host", "longrow", "idle", "a-long-space-name-for-the-detail");
   const blocked = startAgent("host", "blockrow", "blocked");
   try {
+    await showAges(page);
     await page.goto("/");
     const row = page.getByRole("button", { name: /tapme/ }).first();
     const more = page.getByRole("button", { name: "More for tapme" });
@@ -87,11 +95,20 @@ test("on the phone an agent row draws More alone, which takes a tap just inside 
       }),
     );
 
-    // A space row, on the Spaces tab, is its own signal: its status dot and tab count stay in its name, and it draws no "...".
+    // A space row, on the Spaces tab, draws its own More too (#2658): its status dot, tab count and chevron stay drawn, and
+    // nothing the row draws runs under the More.
     await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Spaces", exact: true }).tap();
-    await expect(page.getByRole("button", { name: /\d+ tabs/ }).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "More for api" })).toHaveCount(0);
-    await page.goBack();
+    const spaceRow = page.getByRole("button", { name: /^api\b/ }).first();
+    const spaceMore = page.getByRole("button", { name: "More for api" });
+    await expect(spaceMore).toBeVisible();
+    const [spaceEdge, spaceMoreBox] = await Promise.all([drawnEdge(spaceRow), spaceMore.boundingBox()]);
+    if (spaceMoreBox === null) throw new Error("no box for the space's More");
+    expect(spaceEdge, "nothing the space row draws runs under its More").toBeLessThanOrEqual(spaceMoreBox.x);
+    await expect(spaceRow.locator("[data-row-meta]")).toHaveCSS("visibility", "visible");
+    await page
+      .getByRole("navigation", { name: "Sections" })
+      .getByRole("button", { name: /^Agents\b/ })
+      .tap();
     await expect(more).toBeVisible();
 
     // Pin is More's first item, so the action the row no longer draws is one tap further.

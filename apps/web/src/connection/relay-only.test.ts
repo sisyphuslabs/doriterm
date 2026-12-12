@@ -10,6 +10,8 @@ import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
 import { connect, type OpenConnection } from "./connect.ts";
 import { installShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 // #2070: the direct path is off. A saved direct address is a file an older build wrote (v0.1.0-v0.1.2 offered the
 // field, #458) or one edited by hand; it is kept, and never dialled, in a browser (#1381 §8) and in the desktop shell
@@ -19,7 +21,7 @@ const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const TOKEN = "web-relay-only-token-web-relay-only-token-web";
 const stateDir = mkdtempSync(join(tmpdir(), "dw-relay-only-"));
 const device = rawStaticKey(generateX25519());
-const deps = { loadDeviceKey: () => Promise.resolve(device) };
+const deps = { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) };
 let relay: FakeRelay;
 let bridge: RelayClientBridge;
 let hc: HcSession;
@@ -161,7 +163,7 @@ describe("the direct path is off (#2070): the desktop shell dials no saved addre
     } finally {
       shell.restore();
     }
-  }, 30_000);
+  });
 
   test("no socket is opened to a saved address at all, and the relay carries the session", async () => {
     const shell = installShellForwarder();
@@ -179,7 +181,7 @@ describe("the direct path is off (#2070): the desktop shell dials no saved addre
       canary.stop();
       shell.restore();
     }
-  }, 30_000);
+  });
 
   test("an address that is not even an address is left alone too: nothing is parsed, and nothing fails", async () => {
     const shell = installShellForwarder();
@@ -191,7 +193,7 @@ describe("the direct path is off (#2070): the desktop shell dials no saved addre
     } finally {
       shell.restore();
     }
-  }, 30_000);
+  });
 });
 
 describe("the desktop shell's direct path stays behind the switch (#446, #2070)", () => {

@@ -1,19 +1,13 @@
-import { ClipboardPaste, GamepadDirectional, Keyboard, KeyboardOff, List, TextCursorInput } from "lucide-react";
-import {
-  type CSSProperties,
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { ClipboardPaste, CornerDownLeft, Keyboard, KeyboardOff, List, Move, SquarePen } from "lucide-react";
+import { type CSSProperties, type ReactElement, type ReactNode, type Ref, useRef } from "react";
 import { cn } from "../lib/cn.ts";
+import { DIRECTION_PAD_WIDTH_PX as PAD_WIDTH_PX, DirectionPad } from "./direction-pad.tsx";
 import { DEFAULT_EXTRA_KEYS } from "./extra-keys-defaults.tsx";
 import { idleKey, keepFocus, KeyButton, keyTarget as key, latchedKey } from "./extra-key-button.tsx";
+import { KeyStrip } from "./key-strip.tsx";
 
 export { keepFocus };
+export { KeyboardButton, type KeyboardButtonProps } from "./keyboard-button.tsx";
 
 export interface ExtraKey {
   readonly id: string;
@@ -22,40 +16,6 @@ export interface ExtraKey {
   readonly name: string;
   /** Sticky one-shot modifiers stay pressed for the next key, then let go. */
   readonly modifier?: boolean;
-}
-
-const divider = (height: string): ReactElement => (
-  <span aria-hidden className={cn("mx-1 w-px shrink-0 bg-border", height)} />
-);
-
-type Fade = "none" | "start" | "end" | "both";
-
-function fadeOf(el: HTMLElement): Fade {
-  const start = el.scrollLeft > 1;
-  const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-  return start && end ? "both" : start ? "start" : end ? "end" : "none";
-}
-
-function useEdgeFade(): [Fade, (el: HTMLDivElement | null) => void] {
-  const [fade, setFade] = useState<Fade>("none");
-  const node = useRef<HTMLDivElement | null>(null);
-  const ref = useCallback((el: HTMLDivElement | null) => {
-    node.current = el;
-    if (el !== null) setFade(fadeOf(el));
-  }, []);
-  useEffect(() => {
-    const el = node.current;
-    if (el === null) return undefined;
-    const update = (): void => setFade(fadeOf(el));
-    el.addEventListener("scroll", update, { passive: true });
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    return () => {
-      el.removeEventListener("scroll", update);
-      observer.disconnect();
-    };
-  }, []);
-  return [fade, ref];
 }
 
 export interface ExtraKeysBarProps {
@@ -74,120 +34,169 @@ export interface ExtraKeysBarProps {
   readonly onKeyHold?: (id: string) => void;
   readonly padOpen?: boolean;
   readonly onPad?: () => void;
+  /** An arrow of the open pad, by id (up, down, left, right). */
+  readonly onPadKey?: (id: string) => void;
   readonly onPaste?: () => void;
-  /**
-   * The input field's toggle: a slot of its own, fixed beside the keyboard key so the two never scroll away. Unset
-   * where there is no field to open (the desktop's keys never show it).
-   */
+  /** The strip's Return: a terminal key that presses Return in the program, never a send of the card's draft. */
+  readonly onReturn?: () => void;
+  /** The input card is open; its toggle reads pressed. */
   readonly inputBox?: boolean;
+  /** The input card's toggle, pinned first in Actions before the optional mic and keyboard button. Unset where there is no card to open. */
   readonly onInputBox?: () => void;
-  /** A real input field in the first fixed column, in place of the field toggle. */
-  readonly inputField?: ReactNode;
-  /** The input field is in use: it takes a row of its own across the bar, above the keys, which keep their width. */
-  readonly inputActive?: boolean;
   readonly ref?: Ref<HTMLDivElement>;
   readonly onHideKeyboard?: () => void;
+  /** The mic, pinned just before the keyboard's button: dictation starts from the bar's end (mockup P8). */
+  readonly mic?: ReactNode;
   /** The hide button's name: Hide keyboard by default; Hide keys where the bar shows without a soft keyboard. */
   readonly hideLabel?: string;
+  /**
+   * The soft keyboard is down while the bar stays on screen (#2499): the slot that hides the keyboard reads Show keyboard
+   * and raises it instead, and nothing else about the bar changes.
+   */
+  readonly keyboardDown?: boolean;
+  readonly onShowKeyboard?: () => void;
+  /** Show keyboard's press as it lands (a primary pointerdown), a task before `onShowKeyboard` (#2048). */
+  readonly onShowKeyboardStart?: (button: HTMLButtonElement, pointerId: number) => void;
   /** Wraps the Switch session button, e.g. in the menu it opens. */
   readonly renderSessions?: (trigger: ReactElement) => ReactNode;
+  /**
+   * Return and the sessions switch, drawn after the person's keys (default). A touch tablet's bar leaves them out: its
+   * whole row is in view and its sidebar switches sessions (the design photo, #3319).
+   */
+  readonly fixedSlots?: boolean;
   readonly className?: string;
   readonly style?: CSSProperties;
 }
 
+/** The arrow pad's key, as the keys list names it: drawn wherever the person put it, and at the strip's end if not. */
+const PAD_KEY_ID = "arrows";
+/** Paste's key, likewise: drawn where the person put it, and at the strip's end if not. */
+const PASTE_KEY_ID = "paste";
+
+/** Where the open pad sits over the bar, and where its tail points: centred over its key as drawn now, kept on the bar. */
+function padPlace(anchor: HTMLElement | null, bar: HTMLElement | null): { left: number; tail: number } {
+  // Not measured yet (a first or server render): the bar's start, tail at the pad's middle.
+  if (anchor === null || bar === null) return { left: 0, tail: PAD_WIDTH_PX / 2 };
+  const rect = anchor.getBoundingClientRect();
+  const box = bar.getBoundingClientRect();
+  const centre = rect.left + rect.width / 2 - box.left;
+  const left = Math.max(0, Math.min(box.width - PAD_WIDTH_PX, centre - PAD_WIDTH_PX / 2));
+  return { left, tail: centre - left };
+}
+
 /**
- * The phone's terminal keys, one rounded pill riding on the soft keyboard. Everything that scrolls sits in the row on
- * the left: the active pack's keys, the person's own keys behind a divider, the arrow-pad toggle, Switch session and
- * Paste. The two slots on the right never scroll: the input field and the keyboard's toggle. Every key is
- * a 44 pt target, and pressing one leaves the text focus (and so the keyboard) where it was. A latched modifier inverts
- * to solid ink with a bar under its label, so it reads as on in both themes.
+ * The phone's terminal keys: one bar. Its right end is pinned and never scrolls - the input card's toggle and the
+ * keyboard's - and everything else is one strip a swipe scrolls freely: the active pack's keys, the person's own (the
+ * arrow pad's key among them), Return, Switch session and Paste. Every key is a 44 pt target, and pressing one leaves
+ * the text focus (and so the keyboard) where it was. A latched modifier inverts to solid ink with a bar under its label,
+ * so it reads as on in both themes. The arrow pad opens over its key as the key sits in the scrolled strip, and closes
+ * as the strip scrolls.
  */
 export function ExtraKeysBar(props: ExtraKeysBarProps) {
-  const {
-    keys = DEFAULT_EXTRA_KEYS,
-    packKeys = [],
-    latched = [],
-    onKey,
-    onKeyHold,
-    padOpen = false,
-    inputBox = false,
-    inputActive = false,
-  } = props;
-  const [fade, scroller] = useEdgeFade();
-  const textKey = (entry: ExtraKey) => (
-    <KeyButton
-      key={entry.id}
-      entry={entry}
-      latched={latched.includes(entry.id)}
-      onKey={onKey}
-      onHold={entry.id === "ctrl" ? onKeyHold : undefined}
-    />
+  const { keys = DEFAULT_EXTRA_KEYS, packKeys = [], latched = [], onKey, onKeyHold, padOpen = false } = props;
+  const { inputBox = false, keyboardDown = false, onShowKeyboardStart } = props;
+  const arrows = useRef<HTMLButtonElement | null>(null);
+  const bar = useRef<HTMLDivElement | null>(null);
+  const padKey = (
+    <button
+      key={PAD_KEY_ID}
+      ref={arrows}
+      type="button"
+      aria-label="Arrow keys"
+      aria-pressed={padOpen}
+      onMouseDown={keepFocus}
+      onClick={props.onPad}
+      className={cn(key, padOpen ? latchedKey : idleKey)}
+    >
+      <Move />
+    </button>
   );
+  const pasteKey = (
+    <button
+      key={PASTE_KEY_ID}
+      type="button"
+      aria-label="Paste"
+      onMouseDown={keepFocus}
+      onClick={props.onPaste}
+      className={cn(key, idleKey)}
+    >
+      <ClipboardPaste />
+    </button>
+  );
+  const textKey = (entry: ExtraKey) =>
+    entry.id === PAD_KEY_ID ? (
+      padKey
+    ) : entry.id === PASTE_KEY_ID ? (
+      pasteKey
+    ) : (
+      <KeyButton
+        key={entry.id}
+        entry={entry}
+        latched={latched.includes(entry.id)}
+        onKey={onKey}
+        onHold={entry.id === "ctrl" ? onKeyHold : undefined}
+      />
+    );
   const sessions = (
     <button type="button" aria-label="Switch session" onMouseDown={keepFocus} className={cn(key, idleKey)}>
       <List />
     </button>
   );
+  const own = [...packKeys, ...keys];
+  const place = padOpen ? padPlace(arrows.current, bar.current) : null;
+  // A scroll closes the pad only once it has moved its key: a scroll that lands as the pad opens (a fling's tail, a
+  // scroll-into-view before the tap) leaves the pad where it was drawn.
+  const closeIfMoved = (): void => {
+    if (place === null) return;
+    const now = padPlace(arrows.current, bar.current);
+    if (Math.abs(now.left + now.tail - place.left - place.tail) > 4) props.onPad?.();
+  };
+  const setBar = (element: HTMLDivElement | null): void => {
+    bar.current = element;
+    if (typeof props.ref === "function") props.ref(element);
+    else if (props.ref) props.ref.current = element;
+  };
   return (
     <div
-      ref={props.ref}
+      ref={setBar}
       role="toolbar"
       aria-label="Terminal keys"
       style={props.style}
-      className={cn(
-        "px-1.5 py-1 transition-[bottom] duration-(--duration-standard) ease-out motion-reduce:transition-none motion-reduce:duration-0",
-        props.className,
-      )}
+      className={cn("relative px-1.5 py-1", props.className)}
     >
-      <div
-        className={cn(
-          "border border-border bg-chrome/95 p-1 shadow-lg backdrop-blur-md",
-          inputActive
-            ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-y-1 rounded-[1.625rem]"
-            : "flex h-[3.25rem] items-center rounded-full",
-        )}
-      >
-        <div
-          ref={scroller}
-          data-slot="terminal-keys-scroll"
-          data-fade={fade}
-          className={cn(
-            inputActive && "col-start-1 row-start-2 h-11",
-            "flex min-w-0 flex-1 items-center overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-            "data-[fade=end]:[mask-image:linear-gradient(to_right,black_calc(100%-0.75rem),transparent)]",
-            "data-[fade=start]:[mask-image:linear-gradient(to_left,black_calc(100%-0.75rem),transparent)]",
-            "data-[fade=both]:[mask-image:linear-gradient(to_right,transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)]",
-          )}
-        >
-          {packKeys.map(textKey)}
-          {packKeys.length > 0 ? divider("h-5") : null}
-          {keys.map(textKey)}
-          {divider("h-5")}
-          <button
-            type="button"
-            aria-label="Arrow keys"
-            aria-pressed={padOpen}
-            onMouseDown={keepFocus}
-            onClick={props.onPad}
-            className={cn(key, padOpen ? latchedKey : idleKey)}
-          >
-            <GamepadDirectional />
-          </button>
-          {props.renderSessions === undefined ? sessions : props.renderSessions(sessions)}
-          <button
-            type="button"
-            aria-label="Paste"
-            onMouseDown={keepFocus}
-            onClick={props.onPaste}
-            className={cn(key, idleKey)}
-          >
-            <ClipboardPaste />
-          </button>
+      {place === null ? null : (
+        <DirectionPad
+          {...(props.onPadKey === undefined ? {} : { onKey: props.onPadKey })}
+          tail={place.tail}
+          style={{ left: place.left, width: PAD_WIDTH_PX }}
+          className="absolute bottom-full z-10"
+        />
+      )}
+      <div className="flex h-[3.25rem] items-center rounded-full border border-border bg-chrome/95 pl-1 shadow-lg backdrop-blur-md">
+        <div role="group" aria-label="Keys" className="flex min-w-0 flex-1">
+          <KeyStrip onScroll={closeIfMoved}>
+            {own.map(textKey)}
+            {own.some((entry) => entry.id === PAD_KEY_ID) ? null : padKey}
+            {props.fixedSlots === false ? null : (
+              <>
+                <button
+                  type="button"
+                  aria-label="Return"
+                  onMouseDown={keepFocus}
+                  onClick={props.onReturn}
+                  className={cn(key, "text-ring active:bg-selected")}
+                >
+                  <CornerDownLeft />
+                </button>
+                {props.renderSessions === undefined ? sessions : props.renderSessions(sessions)}
+              </>
+            )}
+            {own.some((entry) => entry.id === PASTE_KEY_ID) ? null : pasteKey}
+          </KeyStrip>
         </div>
-        {inputActive ? null : divider("h-6")}
-        <div className={inputActive ? "contents" : "flex shrink-0 items-center"}>
-          <div className={inputActive ? "col-span-2 row-start-1 min-w-0" : "contents"}>{props.inputField}</div>
-          {props.inputField !== undefined || props.onInputBox === undefined ? null : (
+        <span aria-hidden className="h-6 w-px shrink-0 bg-border" />
+        <div role="group" aria-label="Actions" className="flex shrink-0 items-center px-1">
+          {props.onInputBox === undefined ? null : (
             <button
               type="button"
               aria-label="Type in a field"
@@ -196,77 +205,29 @@ export function ExtraKeysBar(props: ExtraKeysBarProps) {
               onClick={props.onInputBox}
               className={cn(key, inputBox ? latchedKey : idleKey)}
             >
-              <TextCursorInput />
+              <SquarePen />
             </button>
           )}
+          {props.mic}
           <button
             type="button"
-            aria-label={props.hideLabel ?? "Hide keyboard"}
+            aria-label={keyboardDown ? "Show keyboard" : (props.hideLabel ?? "Hide keyboard")}
+            onPointerDown={
+              !keyboardDown || onShowKeyboardStart === undefined
+                ? undefined
+                : (event) => {
+                    if (event.button !== 0 || !event.isPrimary) return;
+                    onShowKeyboardStart(event.currentTarget, event.pointerId);
+                  }
+            }
             onMouseDown={keepFocus}
-            onClick={props.onHideKeyboard}
-            className={cn(key, idleKey, inputActive && "col-start-2 row-start-2")}
+            onClick={keyboardDown ? props.onShowKeyboard : props.onHideKeyboard}
+            className={cn(key, idleKey)}
           >
-            <KeyboardOff />
+            {keyboardDown ? <Keyboard /> : <KeyboardOff />}
           </button>
         </div>
       </div>
     </div>
-  );
-}
-
-export interface KeyboardButtonProps {
-  readonly onPress?: () => void;
-  /**
-   * The press as it lands (pointerdown), a task before `onPress`: what has to be let go before the click runs. Only a
-   * primary press, the one that clicks, starts one; `pointerId` is its pointer (#2048).
-   */
-  readonly onPressStart?: (button: HTMLButtonElement, pointerId: number) => void;
-  readonly className?: string;
-  /** Show keyboard by default; Show keys where the button opens the keys bar itself (no soft keyboard to raise). */
-  readonly label?: string;
-  /** The keyboard glyph by default; another round control over the terminal (read-only browsing) brings its own. */
-  readonly icon?: ReactNode;
-  /** A toggle's state, when the button is one: drawn as a latched key while on. */
-  readonly pressed?: boolean;
-}
-
-export function KeyboardButton({
-  onPress,
-  onPressStart,
-  className,
-  label = "Show keyboard",
-  icon,
-  pressed,
-}: KeyboardButtonProps) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={pressed}
-      onPointerDown={
-        onPressStart === undefined
-          ? undefined
-          : (event) => {
-              // A secondary press (a trackpad right-click) ends in contextmenu or auxclick and a second finger clicks
-              // nothing, so neither brings the click that ends what a press start let go (#2048).
-              if (event.button !== 0 || !event.isPrimary) return;
-              onPressStart(event.currentTarget, event.pointerId);
-            }
-      }
-      // The keyboard button leaves the focus on the terminal it asks the keyboard for, as the keys do: a press that took
-      // the focus would tell the program the terminal lost it (#1519). Another round control is left as it was.
-      onMouseDown={icon === undefined ? keepFocus : undefined}
-      onClick={onPress}
-      className={cn(
-        "flex size-12 items-center justify-center rounded-full border border-border shadow-lg backdrop-blur-md outline-none [&_svg:not([data-slot=spinner])]:size-5",
-        pressed === true
-          ? "bg-primary text-primary-foreground active:opacity-80"
-          : "bg-chrome/90 text-foreground active:bg-selected",
-        "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-        className,
-      )}
-    >
-      {icon ?? <Keyboard />}
-    </button>
   );
 }

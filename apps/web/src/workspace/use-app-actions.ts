@@ -1,14 +1,15 @@
 import type { Terminal } from "@doriface/protocol";
 import { useNavigate } from "@tanstack/react-router";
-import { terminalConfigStore } from "../ghostty/config-store.ts";
-import { single, withValues, withoutKey, type TerminalConfig } from "../ghostty/config.ts";
-import { KEY_BY_NAME } from "../ghostty/keys.ts";
 import { actionChosen, useActionHandler, type ActionHandler } from "../keys/dispatcher.ts";
 import { toggleShortcuts } from "../keys/shortcuts-store.ts";
 import type { Direction } from "../layout/neighbor.ts";
-import type { Axis } from "@doriface/protocol/layout";
+import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
+import { PANEL_MODS } from "@doriface/protocol/panels";
 import type { Layout, PaneTarget } from "./use-layout.ts";
+import { steppedAgents } from "./agent-order.ts";
+import { closeFocused, closeTabKey } from "./close-keys.ts";
 import { nextNeedingYou } from "./attention.ts";
+import { FONT_DELTA, isTextSize, stepTerminalFont } from "./terminal-text-size.ts";
 
 export interface AppActionTargets {
   readonly terminals: readonly Terminal[];
@@ -33,6 +34,12 @@ export interface AppActionTargets {
   readonly onSession: SessionVerb;
   /** Starts dictating into the session in view, or ends the dictation under way; false with no session in view. */
   readonly onDictate: () => boolean;
+  /** Opens the space's Files with the keyboard in its tree (#3201); false when the space has no Files to show. */
+  readonly onOpenFile: () => boolean;
+  /** Opens the space's folder as a Files pane of its own (#3394); false when no folder is known or the layout takes no edits. */
+  readonly onOpenFiles: () => boolean;
+  /** Opens a browser pane with no address yet, its address field focused (#3201); false where panes do not exist. */
+  readonly onOpenBrowser: () => boolean;
   /** The tab that has keyboard focus, which a key moves instead of the active one; none when focus is elsewhere. */
   readonly focusedTab?: () => string | null;
   /** Every space in the order the sidebar lists them (`spaceKey`s): what the space keys select and cycle through. */
@@ -49,37 +56,6 @@ function sessionAction(action: string, onSession: SessionVerb): boolean {
   if (action === "app.help") return (toggleShortcuts(), true);
   return stepTerminalFont(action);
 }
-
-const FONT_STEP = 1;
-
-/** Steps font-size within the schema's bounds; null resets it to the default. */
-export function zoomedConfig(config: TerminalConfig, delta: number | null): TerminalConfig {
-  if (delta === null) return withoutKey(config, "font-size");
-  const kind = KEY_BY_NAME.get("font-size")?.kind;
-  const [min, max] = kind?.type === "number" ? [kind.min, kind.max] : [1, 1000];
-  const size = Math.min(max, Math.max(min, Number(single(config, "font-size")) + delta));
-  return withValues(config, "font-size", [String(size)]);
-}
-
-/** The text-size actions and their steps; null resets the size to the default. */
-const FONT_DELTA: Readonly<Record<string, number | null>> = {
-  "app.zoom_in": FONT_STEP,
-  "app.zoom_out": -FONT_STEP,
-  "app.zoom_reset": null,
-};
-
-/**
- * Steps the terminal text size, as Ghostty and herdr-app do, in the desktop app and a browser alike; false for any other
- * action. The window is never zoomed, so the chrome beside the macOS window buttons keeps its size (#388).
- */
-export function stepTerminalFont(action: string): boolean {
-  const delta = FONT_DELTA[action];
-  if (delta === undefined) return false;
-  void terminalConfigStore.update((current) => zoomedConfig(current, delta));
-  return true;
-}
-
-const isTextSize = (action: string): boolean => FONT_DELTA[action] !== undefined;
 
 /**
  * Whether a text-size key here steps the saved terminal text size, rather than being left to the browser's own zoom.
@@ -106,11 +82,13 @@ export function phoneActions(
   openSettings: () => void,
   onSession: SessionVerb,
   onDictate: () => boolean,
+  openDevices: () => void = () => {},
 ): ActionHandler {
   return (action) => {
     if (action === "tab.new") return (onNew(), true);
     if (action === "voice.dictate") return onDictate();
     if (action === "app.settings") return (openSettings(), true);
+    if (action === "app.devices") return (openDevices(), true);
     // The size it steps is on this screen (#1162).
     if (FONT_DELTA[action] !== undefined) return stepTerminalFont(action);
     return sessionAction(action, onSession);
@@ -121,7 +99,13 @@ export function usePhoneActions(onNew: () => void, onSession: SessionVerb, onDic
   const navigate = useNavigate();
   useActionHandler(
     "app",
-    phoneActions(onNew, () => void navigate({ to: "/settings" }), onSession, onDictate),
+    phoneActions(
+      onNew,
+      () => void navigate({ to: "/settings" }),
+      onSession,
+      onDictate,
+      () => void navigate({ to: "/", search: { v: "devices" } }),
+    ),
   );
 }
 
@@ -155,7 +139,7 @@ const isDirection = (value: string): value is Direction =>
 
 function openAgent(layout: Layout, address: string | null): boolean {
   if (address === null || !shouldSelect(address, layout.focused?.address ?? null)) return false;
-  layout.openTerminal(address);
+  layout.placeTerminal(address);
   return true;
 }
 
@@ -183,6 +167,9 @@ export function desktopActions(
     onFilterSidebar,
     onSession,
     onDictate,
+    onOpenFile,
+    onOpenFiles,
+    onOpenBrowser,
     focusedTab,
     spaceKeys,
     onSelectSpace,
@@ -194,6 +181,8 @@ export function desktopActions(
     // it needs; the browser keeps a key pressed on a screen that shows nothing (#1162).
     if (actionChosen() && isTextSize(action)) return stepTerminalFont(action);
     const live = terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address);
+    // Next and Previous agent walk the rows as the Agents list draws them, not as the feed lists them (#2746).
+    const agents = steppedAgents(live);
     // The tab bar's tabs: the selected space's (#404).
     const keys = layout.shown.map((tab) => tab.key);
     const active = layout.active?.key ?? null;
@@ -211,7 +200,7 @@ export function desktopActions(
         onNew();
         return true;
       case "tab.close":
-        return active === null ? false : (onCloseTab(active), true);
+        return closeTabKey(layout, onCloseTab, onClosePane);
       case "tab.next":
         return selectTab(layout, neighbour(keys, active, 1));
       case "tab.prev":
@@ -237,7 +226,7 @@ export function desktopActions(
         onNewSpace();
         return true;
       case "pane.split":
-        if (focused === null || (argument !== "right" && argument !== "down")) return false;
+        if (layout.focused === null || (argument !== "right" && argument !== "down")) return false;
         onSplit(argument === "right" ? "row" : "column");
         return true;
       case "pane.go":
@@ -251,11 +240,11 @@ export function desktopActions(
       case "pane.zoom":
         return layout.toggleZoom();
       case "pane.close":
-        return focused === null ? false : (onClosePane(focused), true);
+        return closeFocused(layout, onClosePane);
       case "agent.next":
-        return openAgent(layout, neighbour(live, focused, 1));
+        return openAgent(layout, neighbour(agents, focused, 1));
       case "agent.prev":
-        return openAgent(layout, neighbour(live, focused, -1));
+        return openAgent(layout, neighbour(agents, focused, -1));
       case "agent.waiting":
         return openAgent(layout, nextNeedingYou(terminals, focused));
       case "layout.toggle":
@@ -274,6 +263,18 @@ export function desktopActions(
       case "app.settings":
         openSettings();
         return true;
+      case "app.devices":
+        void layout.openPanel(DEVICES_MOD, "Devices");
+        return true;
+      case "app.sessions":
+        void layout.openPanel(PANEL_MODS.sessions, "Sessions");
+        return true;
+      case "app.open_file":
+        return onOpenFile();
+      case "app.open_browser":
+        return onOpenBrowser();
+      case "app.open_files":
+        return onOpenFiles();
       case "voice.dictate":
         return onDictate();
       default:

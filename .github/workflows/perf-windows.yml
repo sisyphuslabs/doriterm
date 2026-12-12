@@ -1,0 +1,209 @@
+name: Perf Windows
+
+# The Windows baseline (#3459 W1): the packaged desktop app on windows-2025 (x64) and windows-11-arm (arm64), with a
+# Linux x64 run of the same probes beside it. Per runner: herdr-core and ConPTY alone (apps/host/scripts/pty-probe.ts),
+# then at each display scale the app's cold launch broken into steps, its GPU path, total memory with 1 and 15
+# terminals, key-to-glyph latency and the render bench at 1/15/50 panes inside the app
+# (apps/desktop/scripts/perf/app-probe.ts). docs/perf-windows.md explains the numbers.
+#
+# Every comparison runs inside one job, on one VM, round by round in alternating order. With no second build the two
+# labels are copies of one build: the A/A noise. With ref_b or electron_b set the labels are base and cand: an A/B of
+# two git refs or two Electron versions (electron_* repackages that ref with electron-builder's electronVersion).
+on:
+  push:
+    branches: ["perf/w2-w1-**", "perf/windows/**"]
+    paths:
+      - .github/workflows/perf-windows.yml
+      - apps/desktop/scripts/perf/**
+      - apps/host/scripts/pty-probe.ts
+  workflow_dispatch:
+    inputs:
+      ref_a:
+        description: Git ref of build A (default this run's commit)
+        type: string
+        default: ""
+      electron_a:
+        description: Electron version to package build A with (default the one it pins)
+        type: string
+        default: ""
+      ref_b:
+        description: Git ref of build B; with ref_b or electron_b empty, B is a copy of A (an A/A run)
+        type: string
+        default: ""
+      electron_b:
+        description: Electron version to package build B with (e.g. 45.6.1)
+        type: string
+        default: ""
+      rounds:
+        description: Launch rounds per label at each scale
+        type: string
+        default: "5"
+      scales:
+        description: Display scales in percent
+        type: string
+        default: "100,125,150,175"
+      runners:
+        description: Which Windows runners (both, x64, arm64)
+        type: string
+        default: both
+      linux:
+        description: Also run the probes on Linux x64 for the reference column
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REF_A: ${{ inputs.ref_a }}
+  ELECTRON_A: ${{ inputs.electron_a }}
+  REF_B: ${{ inputs.ref_b }}
+  ELECTRON_B: ${{ inputs.electron_b }}
+  ROUNDS: ${{ inputs.rounds || '5' }}
+  SCALES: ${{ inputs.scales || '100,125,150,175' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Which runners this run uses: a push takes all three; a dispatch picks the Windows ones and whether Linux runs.
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          RUNNERS: ${{ inputs.runners || 'both' }}
+          LINUX: ${{ toJSON(inputs.linux) != 'false' }}
+        run: |
+          rows=()
+          [[ "$RUNNERS" == both || "$RUNNERS" == x64 ]] && rows+=('{"name":"windows-x64","runner":"windows-2025","os":"win","arch":"x64"}')
+          [[ "$RUNNERS" == both || "$RUNNERS" == arm64 ]] && rows+=('{"name":"windows-arm64","runner":"windows-11-arm","os":"win","arch":"arm64"}')
+          [[ "$LINUX" == true ]] && rows+=('{"name":"linux-x64","runner":"ubuntu-24.04","os":"linux","arch":"x64"}')
+          matrix="{\"include\":[$(IFS=,; echo "${rows[*]}")]}"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$matrix"
+
+  probe:
+    name: Probe (${{ matrix.name }})
+    needs: [plan]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      OUT: ${{ github.workspace }}/perf-out/${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+          # setup-bun's cache restore on windows-11-arm comes back without bun.exe (ci.yml's windows-private-state)
+          no-cache: ${{ matrix.arch == 'arm64' }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      # herdr-core ships no Windows arm64 build (apps/host/src/hc-release.ts): the arm64 runner runs the x64 one under
+      # emulation, which is what an arm64 user who installs it by hand gets.
+      - name: Install herdr-core 0.1.22
+        run: |
+          mkdir -p "$RUNNER_TEMP/hc"
+          if [ "${{ matrix.os }}" = win ]; then
+            curl -fsSL https://get.doriterm.com/core/0.1.22/herdr-core-windows-x86_64.zip -o "$RUNNER_TEMP/hc.zip"
+            echo "37cae9d6c522e205efcdb55a42d354285f41b8cbb4c6e60fb505b73b151966c9  $RUNNER_TEMP/hc.zip" | sha256sum --check --strict
+            powershell.exe -NoProfile -Command "Expand-Archive -Path '$(cygpath -w "$RUNNER_TEMP/hc.zip")' -DestinationPath '$(cygpath -w "$RUNNER_TEMP/hc")'"
+            echo "HC_BIN=$(cygpath -w "$RUNNER_TEMP/hc/herdr-core.exe")" >> "$GITHUB_ENV"
+          else
+            curl -fsSL https://get.doriterm.com/core/0.1.22/herdr-core-linux-x86_64.tar.gz -o "$RUNNER_TEMP/hc.tar.gz"
+            echo "3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df  $RUNNER_TEMP/hc.tar.gz" | sha256sum --check --strict
+            tar -xzf "$RUNNER_TEMP/hc.tar.gz" -C "$RUNNER_TEMP/hc" herdr-core
+            echo "HC_BIN=$RUNNER_TEMP/hc/herdr-core" >> "$GITHUB_ENV"
+            sudo apt-get install -y -q xvfb > /dev/null
+          fi
+      - name: Build A and B
+        env:
+          ARCH: ${{ matrix.arch }}
+          OS: ${{ matrix.os }}
+        run: bash apps/desktop/scripts/perf/build-apps.sh
+      - name: Runner
+        run: |
+          mkdir -p "$OUT"
+          bun apps/desktop/scripts/perf/runner-info.ts > "$OUT/runner.json"
+          cat "$OUT/runner.json"
+      - name: PTY alone
+        run: bun apps/host/scripts/pty-probe.ts --hc "$HC_BIN" --rounds "$ROUNDS" --out "$OUT/pty-probe.json"
+      - name: The app at each scale
+        working-directory: apps/desktop
+        run: |
+          IFS=, read -ra scales <<< "$SCALES"
+          [ "${{ matrix.os }}" = win ] || scales=(100)
+          status=0
+          for percent in "${scales[@]}"; do
+            force=""
+            if [ "${{ matrix.os }}" = win ]; then
+              powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/perf/dpi.ps1 -Percent "$percent" -Out "$OUT/dpi-$percent.json"
+              grep -q '"force":false' "$OUT/dpi-$percent.json" || force=--force-scale
+            fi
+            phases=launch,memory,typing,shot
+            [ "$percent" != 100 ] || phases=$phases,bench
+            run=(node scripts/perf/app-probe.ts --app "$LABEL_A=$APP_A" --app "$LABEL_B=$APP_B" --hc "$HC_BIN"
+              --state "$RUNNER_TEMP/state" --out "$OUT" --rounds "$ROUNDS" --scale "$(awk "BEGIN{print $percent/100}")"
+              --phases "$phases" $force)
+            if [ "${{ matrix.os }}" = win ]; then "${run[@]}" || status=1; else xvfb-run -a -s "-screen 0 1920x1080x24" "${run[@]}" || status=1; fi
+          done
+          [ "${{ matrix.os }}" = win ] && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/perf/dpi.ps1 -Percent 100 -Out "$OUT/dpi-reset.json"
+          exit $status
+      # The labels' hc cores outlive the app by design; they end with the job, explicitly.
+      - name: Stop the labels' cores
+        if: always()
+        run: |
+          for label in "$LABEL_A" "$LABEL_B"; do
+            [ -z "$label" ] || HC_SESSION="w1-$label-$GITHUB_RUN_ID" "$HC_BIN" server stop || true
+          done
+      - name: Table
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/one"
+          cp -r "$OUT" "$RUNNER_TEMP/one/"
+          bun apps/desktop/scripts/perf/report.ts "$RUNNER_TEMP/one" --out "$OUT/table" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf-${{ matrix.name }}
+          path: perf-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  report:
+    name: Report
+    needs: [probe]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: perf-*
+          merge-multiple: true
+          path: results
+      - name: Table
+        run: bun apps/desktop/scripts/perf/report.ts results --out windows-baseline >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-baseline
+          path: windows-baseline.*
+          retention-days: 90

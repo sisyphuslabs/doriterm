@@ -1,13 +1,6 @@
 import { ChevronLeft, Ellipsis } from "lucide-react";
 import type { ReactNode } from "react";
-import {
-  DirectionPad,
-  ExtraKeysBar,
-  IconButton,
-  StatusChip,
-  TerminalPreview,
-  type TerminalLine,
-} from "../../src/index.ts";
+import { ExtraKeysBar, IconButton, StatusChip, TerminalPreview, type TerminalLine } from "../../src/index.ts";
 import { CLAUDE_LINES } from "../data.ts";
 import { DEMO_KEYS } from "../keys.tsx";
 import { PhoneFrame } from "./frames.tsx";
@@ -20,12 +13,15 @@ import { CompactHome } from "./shell.tsx";
 export function MobileTerminal({
   lines = CLAUDE_LINES,
   overlay,
+  dock,
   bottom,
   action,
   pad = false,
 }: {
   readonly lines?: readonly TerminalLine[];
   readonly overlay?: ReactNode;
+  /** Laid out under the output, over the keys bar, as the app lays out the answer card (#3165). */
+  readonly dock?: ReactNode;
   readonly bottom?: ReactNode;
   readonly action?: ReactNode;
   readonly pad?: boolean;
@@ -45,16 +41,14 @@ export function MobileTerminal({
         <TerminalPreview lines={lines} cursor label="Claude Code output" className="flex-1 text-[0.75rem]" />
         {overlay === undefined ? null : <div className="absolute inset-x-2 top-2">{overlay}</div>}
       </div>
+      {dock}
       {bottom ?? (
-        <>
-          {pad ? <DirectionPad className="absolute right-3 bottom-[calc(var(--safe-bottom)+4.25rem)]" /> : null}
-          <ExtraKeysBar
-            keys={DEMO_KEYS}
-            latched={["ctrl"]}
-            padOpen={pad}
-            className="pb-[calc(var(--safe-bottom)+0.25rem)]"
-          />
-        </>
+        <ExtraKeysBar
+          keys={DEMO_KEYS}
+          latched={["ctrl"]}
+          padOpen={pad}
+          className="pb-[calc(var(--safe-bottom)+0.25rem)]"
+        />
       )}
     </div>
   );

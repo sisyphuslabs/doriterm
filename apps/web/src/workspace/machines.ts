@@ -14,12 +14,9 @@ export interface MachineEntry {
   readonly first: string | undefined;
 }
 
-/** hc's states in the sidebar's words; "offline" is what the Machines screen and an offline pane say. */
-const LABELS: Readonly<Record<string, string>> = { needs_login: "needs login", unreachable: "offline" };
+export { stateLabel } from "./machine-state.ts";
 
-export const stateLabel = (state: string): string => LABELS[state] ?? state;
-
-/** Only this machine is listed: the section ends in an Add a machine row instead of a header action. */
+/** Only this machine is listed: the section ends in a Connect a device row instead of a header action. */
 export const onlyThisMachine = (entries: readonly MachineEntry[]): boolean => entries.every((machine) => machine.local);
 
 function entry(core: string, name: string, local: boolean, state: string, terminals: readonly Session[]): MachineEntry {

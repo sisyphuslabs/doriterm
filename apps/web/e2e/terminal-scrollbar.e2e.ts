@@ -4,6 +4,7 @@ import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { hcOn } from "./machine-switch.ts";
 import { key, keysBar, openPhoneTerminal, PHONE, settledGrid } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -126,10 +127,12 @@ async function expectApart(a: Locator, b: Locator): Promise<void> {
   expect(overlaps).toBe(false);
 }
 
-const scrollTo = (terminal: Locator, top: number) =>
-  terminal.evaluate((element, to) => {
+async function scrollTo(terminal: Locator, top: number): Promise<void> {
+  await leaveEndAsReader(terminal);
+  await terminal.evaluate((element, to) => {
     element.scrollTop = to;
   }, top);
+}
 
 /**
  * herdr-app's `scrollbar_lane`: from where the grid's text ends to the pane's right edge, or the last 8 px when the text
@@ -321,11 +324,13 @@ test.describe("on a phone", () => {
     expect(button.height).toBeGreaterThanOrEqual(44);
 
     // A key from the key bar is typed input too: it goes back to the bottom.
-    await key(page, "Arrow keys").click();
     await key(page, "Return").click();
     await expect.poll(async () => (await measure(terminal)).max - (await measure(terminal)).scrollTop).toBeLessThan(5);
 
-    // With the arrow pad open over the keys bar, the button moves up above it, still tappable.
+    // With the arrow pad open over the keys bar, the button moves up above it, still tappable. The pad opens after
+    // Return: reaching Return scrolls the strip, and a scrolled strip closes the pad.
+    await key(page, "Arrow keys").click();
+    await expect(page.getByRole("group", { name: "Arrow keys" })).toBeVisible();
     await scrollTo(terminal, 0);
     await expect(jump(terminal)).toBeVisible();
     await expectApart(jump(terminal), page.getByRole("group", { name: "Arrow keys" }));
@@ -335,9 +340,9 @@ test.describe("on a phone", () => {
     await expect.poll(async () => (await measure(terminal)).max - (await measure(terminal)).scrollTop).toBeLessThan(5);
     await expect(jump(terminal)).toHaveCount(0);
 
-    // With the soft keyboard down only the round keyboard button floats there, and the jump button stays clear of it.
+    // With the soft keyboard down the keys sit under the terminal (#2499), and the jump button stays clear of them.
     await key(page, "Hide keyboard").click();
-    await expect(keysBar(page)).toBeHidden();
+    await expect(key(page, "Hide keyboard")).toHaveCount(0);
     // Growing the pane back fits the grid again, and that fit scrolls a view at the bottom back to the bottom on its
     // own frame: scroll after it, or it takes the scroll back and the jump button never shows.
     await settledGrid(page, terminal);

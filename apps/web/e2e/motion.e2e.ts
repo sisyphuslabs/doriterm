@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
+import { agentRow, endAgent, startIdleShell, startShell } from "./agents.ts";
 import { expect, openNewTerminal, test, pressNewTab } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { routeHcSocket } from "./hc-socket.ts";
@@ -52,6 +53,12 @@ const twoFrames = (page: Page) =>
   page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))),
   );
+/** Forgets the arrivals so far: Settings' own dialog arrives as it opens (#2875), and only what comes after counts. */
+const forgetArrivals = (page: Page) =>
+  page.evaluate(() => {
+    const seen: unknown = Reflect.get(window, "__arrivals");
+    if (Array.isArray(seen)) seen.length = 0;
+  });
 const arrivals = (page: Page) =>
   page.evaluate(() => {
     const seen: unknown = Reflect.get(window, "__arrivals");
@@ -120,8 +127,8 @@ test("the first screen does not animate in: nothing arrives on load, and a later
 test("a kept tab on an added machine does not arrive late on the way back from Settings while machine.list is slow", async ({
   page,
 }) => {
-  const faraway = startShell("machine", "faraway");
-  const nearby = startShell("host", "nearby");
+  const faraway = startIdleShell("machine", "faraway");
+  const nearby = startIdleShell("host", "nearby");
   const socket = await routeHcSocket(page);
   await page.goto("/");
   // A local tab beside the remote one: the local tab shows at once, the remote one only once machine.list names its
@@ -139,6 +146,7 @@ test("a kept tab on an added machine does not arrive late on the way back from S
   const release = socket.hold("machine.list");
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "This device", level: 2 })).toBeVisible();
+  await forgetArrivals(page);
   await page.goBack();
   await expect(page.getByRole("contentinfo").getByText(/^\d+ terminals?\b/)).toBeVisible({ timeout: 20_000 });
   await twoFrames(page);
@@ -160,16 +168,25 @@ test("a kept tab on an added machine does not arrive late on the way back from S
 });
 
 test("coming back from Settings is not an arrival: the workspace returns without animating", async ({ page }) => {
-  await page.goto("/");
-  await openNewTerminal(page);
-  await expect.poll(() => page.locator(":root").getAttribute("data-ready")).toBe("");
+  const socket = await routeHcSocket(page);
+  const release = socket.hold("doc.set");
+  const address = startShell("host", "settings-return");
   await recordArrivals(page);
-  await page.reload();
+  await page.goto("/");
+  // Show the first live terminal before its tab is saved, as on a reload that beats the layout write.
+  const transient = page.locator('[data-tab-id="transient"]');
+  await expect(transient).toBeVisible();
   await expect.poll(() => page.locator(":root").getAttribute("data-ready")).toBe("");
+  release();
+  await expect(transient).toHaveCount(0);
+  const tab = await tabOf(page, address);
+  await expect(tab).toBeVisible();
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "This device", level: 2 })).toBeVisible();
+  await forgetArrivals(page);
   await page.goBack();
   await expect(page.locator(SIDEBAR)).toBeVisible({ timeout: 20_000 });
+  await expect(tab).toBeVisible();
   await expect.poll(() => page.locator(":root").getAttribute("data-ready")).toBe("");
   await twoFrames(page);
   expect(await arrivals(page)).toEqual([]);
@@ -199,25 +216,63 @@ test("moving a tab is not an arrival: a drag, a keyboard move and a menu move st
     await page.getByRole("menuitem", { name: "Move tab left" }).click();
   });
   await twoFrames(page);
-  // A drag slides the neighbours (`translate`); an arrival is the opacity and transform from @starting-style.
-  expect((await arrivals(page)).filter((entry) => !entry.endsWith(":translate"))).toEqual([]);
+  // A drag slides the neighbours (`translate`) and fades the hover wash it crosses (DESIGN.md 6); an arrival is the
+  // opacity and transform from @starting-style.
+  expect((await arrivals(page)).filter((entry) => /:(opacity|transform)$/.test(entry))).toEqual([]);
   await pressNewTab(page.getByRole("button", { name: "New tab", exact: true }));
   await expect.poll(() => arrivals(page)).toContain("div:opacity");
 });
 
-test("showing the sidebar fades it in without moving it", async ({ page }) => {
+test("showing the sidebar slides it in from the leading edge with the content, iPadOS-style (#3032)", async ({
+  page,
+}) => {
   await page.goto("/");
   await openNewTerminal(page);
   await expect.poll(() => page.locator(":root").getAttribute("data-ready")).toBe("");
   await page.getByRole("button", { name: "Hide sidebar" }).click();
+  await atRest(page);
   const frames = sample(page, SIDEBAR);
   await page.getByRole("button", { name: "Show sidebar" }).click();
   const seen = await frames;
-  expect(Math.min(...seen.map((frame) => frame.opacity))).toBeLessThan(0.5);
-  // At rest after the transition ended (the sampler waits for it): a computed opacity can land a hair under 1.
-  expect(seen.at(-1)?.opacity).toBeCloseTo(1, 2);
-  expect(seen.every((frame) => frame.transform === "none")).toBe(true);
+  // It slides rather than fades: some frames are translated, none is faded out.
+  expect(seen.some((frame) => frame.transform !== "none")).toBe(true);
+  expect(Math.min(...seen.map((frame) => frame.opacity))).toBeGreaterThan(0.99);
+  expect(seen.at(-1)?.transform).toBe("none");
 });
+
+for (const reduced of [false, true]) {
+  test(`hiding and showing the sidebar resizes the terminal once each way${reduced ? " under reduced motion" : ""}`, async ({
+    page,
+  }) => {
+    if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await openNewTerminal(page);
+    await expect.poll(() => page.locator(":root").getAttribute("data-ready")).toBe("");
+    await atRest(page);
+    const sizes = (): Promise<number> =>
+      page.evaluate(() => {
+        const terminal = document.querySelector("[data-terminal]");
+        if (terminal === null) throw new Error("no terminal");
+        let changes = -1;
+        let width = -1;
+        new ResizeObserver(([entry]) => {
+          const next = Math.round(entry?.contentRect.width ?? 0);
+          if (next !== width) changes += 1;
+          width = next;
+          Reflect.set(window, "__sizes", changes);
+        }).observe(terminal);
+        return 0;
+      });
+    const count = (): Promise<number> => page.evaluate(() => Number(Reflect.get(window, "__sizes") ?? 0));
+    await sizes();
+    await page.getByRole("button", { name: "Hide sidebar" }).click();
+    await atRest(page);
+    expect(await count()).toBe(1);
+    await page.getByRole("button", { name: "Show sidebar" }).click();
+    await atRest(page);
+    expect(await count()).toBe(2);
+  });
+}
 
 test("a new tab scales and fades in, and settles at rest", async ({ page }) => {
   await page.goto("/");

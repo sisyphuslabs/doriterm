@@ -2,11 +2,13 @@ import type { Page } from "@playwright/test";
 import { fitAgents } from "./capture-fit-agents.ts";
 import { BAD_LINK, fakeRelay, MESH_LINK, PAIR_CODE, PAIR_LINK } from "./capture-relay.ts";
 import { expect } from "./fixtures.ts";
-import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startAgent, startIdleShell, startShell } from "./agents.ts";
+import { PHONE_MOCKUP_SHOTS } from "./capture-phone-mockup-shots.ts";
 import { SPACE_CLOSE_SHOTS } from "./capture-space-close-shots.ts";
 import { SPACE_RENAME_SHOTS } from "./capture-space-rename-shots.ts";
 import { VOICE_SHOTS } from "./capture-voice-shots.ts";
-import { seedSpaces } from "./layout-doc.ts";
+import { routeHcSocket } from "./hc-socket.ts";
+import { paneOf, seedLayout, seedSpaces } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import {
   hcOn,
@@ -18,6 +20,7 @@ import {
   OFFLINE_TEST_TIMEOUT_MS,
 } from "./machine-switch.ts";
 import { resetMeshDocs } from "./mesh-reset.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 export type Width = "1440" | "390";
 /** Which stored connection a shot starts from: the e2e host, pairing against the fake relay, or none. */
@@ -60,12 +63,9 @@ const openTerminal = async (page: Page, name: RegExp, text: string | RegExp) => 
 };
 const section = async (page: Page, label: string) => {
   await page.goto("/settings");
-  await page
-    .getByRole("tab", { name: label })
-    .or(page.getByRole("button", { name: label }))
-    .first()
-    .click();
-  await expect(page.getByRole("heading", { name: label, level: 2 }).first()).toBeVisible();
+  await openSettingsSection(page, label);
+  // The section's page title on a phone, its caption from md (#2914).
+  await expect(page.getByRole("heading", { name: label, exact: true }).first()).toBeVisible();
 };
 const scrollToEnd = (page: Page) =>
   page.locator("[data-slot=settings-body]").evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
@@ -85,6 +85,8 @@ const refusedWith = (closeCode: number) => async (page: Page) => {
 };
 const SETTINGS = ["Appearance", "This device", "Terminal", "Keybindings"] as const;
 /** The mesh panel once its document and the added machine it is checked against have both arrived. */
+/** The open join the mesh shots draw raises the approval card over every later screen: put the start state back. */
+const quietMesh = (): void => resetMeshDocs({ open: false });
 const meshLoaded = async (page: Page) => {
   resetMeshDocs();
   await page.goto("/");
@@ -93,10 +95,45 @@ const meshLoaded = async (page: Page) => {
   await expect(page.locator('[data-mesh-group="pending"] [data-mesh-answer]').first()).toBeVisible({ timeout: 20_000 });
 };
 
-/** The terminal the session-ended shot started on the added machine, by its address there. */
+/** The terminal the session-ended shot started, by its address on the core it ran on. */
 let ended = "";
+let endedOn: "host" | "machine" = "host";
 /** The agent the attention shot starts to finish where that screen is not looking, ended once the shot is taken. */
 let verify = "";
+/** The parent, blocked child and grandchild the agents-tree shot starts, ended once the shot is taken. */
+let treeShot: string[] = [];
+/** The three agents the agent-icons shot starts, ended once the shot is taken. */
+let iconShot: string[] = [];
+
+function startAppAgent(name: string, state: string, app: string): string {
+  const report = `printf '\\033]7501;state=${state}:app=${app}\\033\\\\'; sleep 600; :`;
+  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", "space=website", "--", "sh", "-c", report]);
+  const started: unknown = JSON.parse(out);
+  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
+  return String(started.address);
+}
+
+function startTreeHelper(name: string, state: string, parent: string): string {
+  const report = `printf '\\033]7501;state=${state}\\033\\\\'; sleep 600; :`;
+  const out = hcOn("host", [
+    "run",
+    "--bg",
+    "--parent",
+    parent,
+    "--outlive-parent",
+    "--name",
+    name,
+    "--label",
+    "space=website",
+    "--",
+    "sh",
+    "-c",
+    report,
+  ]);
+  const started: unknown = JSON.parse(out);
+  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
+  return String(started.address);
+}
 
 export const SHOTS: readonly Shot[] = [
   {
@@ -183,8 +220,8 @@ export const SHOTS: readonly Shot[] = [
       await expect(page.locator("[data-terminal]:visible")).toHaveCount(2);
       const shown = page.locator("section[data-split='true']:visible");
       await expect(shown.and(page.getByLabel("deploy terminal"))).toHaveCount(1);
-      // Split right starts a new shell beside the tab in view, as herdr-app's new_split does.
-      await expect(shown.and(page.getByLabel("sh terminal"))).toHaveCount(1);
+      // Split right starts a new shell beside the tab in view, as herdr-app's new_split does; its label names the space.
+      await expect(shown.and(page.getByLabel(/^sh · .+ terminal$/))).toHaveCount(1);
       await expect(
         page.locator("[data-terminal]:visible").filter({ has: page.locator(".term-row", { hasText: /\S/ }) }),
       ).toHaveCount(2);
@@ -242,7 +279,7 @@ export const SHOTS: readonly Shot[] = [
     start: "connected",
     run: async (page) => {
       await page.goto("/settings");
-      await expect(page.getByRole("heading", { name: "This device", level: 2 }).first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Settings", level: 1 }).first()).toBeVisible();
     },
   },
   ...SETTINGS.map((label): Shot => ({
@@ -268,11 +305,12 @@ export const SHOTS: readonly Shot[] = [
       await expect(page.getByText("Go to space 1").first()).toBeVisible();
     },
   },
-  { name: "settings-mesh", start: "connected", run: meshLoaded },
+  { name: "settings-mesh", start: "connected", run: meshLoaded, cleanup: quietMesh },
   {
     // The fail-closed removal and its re-found command, which neither the top nor the end frame shows at 390.
     name: "settings-mesh-removed",
     start: "connected",
+    cleanup: quietMesh,
     run: async (page) => {
       await meshLoaded(page);
       await page.locator('[data-mesh-group^="removed-"]').first().scrollIntoViewIfNeeded();
@@ -281,6 +319,7 @@ export const SHOTS: readonly Shot[] = [
   {
     name: "settings-mesh-end",
     start: "connected",
+    cleanup: quietMesh,
     run: async (page) => {
       await meshLoaded(page);
       await scrollToEnd(page);
@@ -307,6 +346,7 @@ export const SHOTS: readonly Shot[] = [
   ...VOICE_SHOTS,
   ...SPACE_RENAME_SHOTS,
   ...SPACE_CLOSE_SHOTS,
+  ...PHONE_MOCKUP_SHOTS,
   {
     // herdr-app's attention on one screen: an agent that finished while its tab was not the one on screen keeps herdr's
     // dot and its Done row, and the agent this screen opened reads Idle here (#611).
@@ -350,14 +390,93 @@ export const SHOTS: readonly Shot[] = [
     },
   },
   {
-    // A session whose program ended while its machine was offline, so its view first attaches to a finished terminal.
+    // The agent tree in the sidebar and phone Agents list: a working parent, a blocked child and a grandchild (#2746).
+    name: "agents-tree",
+    start: "connected",
+    run: async (page) => {
+      const parent = startAgent("host", "release", "working", "website");
+      const child = startTreeHelper("migrate", "blocked", parent);
+      const grandchild = startTreeHelper("lint", "working", child);
+      treeShot = [grandchild, child, parent];
+      await page.goto("/");
+      const needsYou = page.getByRole("region", { name: "Needs you", exact: true });
+      await expect(needsYou.locator(':is([data-floor="name"], [data-card-name])[title="release"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(needsYou.locator(':is([data-floor="name"], [data-card-name])[title="migrate"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(needsYou.locator(':is([data-floor="name"], [data-card-name])[title="lint"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(needsYou.locator('[data-tree-guides][data-depth="2"]')).toHaveCount(1);
+    },
+    cleanup: () => {
+      for (const address of treeShot) endAgent("host", address);
+      treeShot = [];
+    },
+  },
+  {
+    // Per-agent marks in the sidebar and phone Agents list: Claude, Gemini, omo and a plain agent (#2746).
+    name: "agent-icons",
+    start: "connected",
+    run: async (page) => {
+      const claude = startAppAgent("claude-run", "working", "claude");
+      const gemini = startAppAgent("gemini-run", "working", "gemini");
+      const omo = startAppAgent("omo-run", "working", "omo");
+      const plain = startAgent("host", "plain-run", "working", "website");
+      iconShot = [claude, gemini, omo, plain];
+      await page.goto("/");
+      const working = page.getByRole("region", { name: "Working", exact: true });
+      await expect(working.locator(':is([data-floor="name"], [data-card-name])[title="claude-run"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(working.locator(':is([data-floor="name"], [data-card-name])[title="gemini-run"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(working.locator(':is([data-floor="name"], [data-card-name])[title="omo-run"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(working.locator(':is([data-floor="name"], [data-card-name])[title="plain-run"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(working.getByRole("img", { name: "omo" })).toBeVisible();
+      await expect(working.getByRole("img", { name: "Claude" })).toBeVisible();
+      await expect(working.getByRole("img", { name: "Gemini" })).toBeVisible();
+    },
+    cleanup: () => {
+      for (const address of iconShot) endAgent("host", address);
+      iconShot = [];
+    },
+  },
+  {
+    // A session whose program ended while this page was not showing it, so its view says so. On a phone the open
+    // session stays on screen across its machine's absence. On a desktop a tab whose program ends goes (#2628) unless
+    // the layout write that drops it is refused: then its pane stays and says it ended, for as long as writes are.
     name: "session-ended",
     start: "connected",
     timeoutMs: OFFLINE_TEST_TIMEOUT_MS,
     run: async (page, width) => {
-      ended = startShell("machine", "nightly-build");
+      if (width === "1440") {
+        endedOn = "host";
+        ended = startShell("host", "nightly-build");
+        seedLayout([{ id: "tb-ended", name: "nightly-build", root: [{ pane: "p1", terminal: ended, weight: 1 }] }]);
+        const socket = await routeHcSocket(page);
+        await page.goto("/");
+        await expect(paneOf(page, ended)).toContainText("$", { timeout: 15_000 });
+        await paneOf(page, ended).getByRole("textbox").focus();
+        socket.staleWrites(true);
+        await page.keyboard.type("exit\r");
+        await expect(page.getByText("The layout was not saved")).toBeVisible({ timeout: 15_000 });
+        // The ended view takes the terminal's place in the pane, which keeps its name.
+        const kept = page.getByRole("region", { name: "nightly-build terminal" });
+        await expect(kept.getByRole("heading", { name: "This session ended" })).toBeVisible();
+        return;
+      }
+      endedOn = "machine";
+      ended = startIdleShell("machine", "nightly-build");
+      // The phone opens on its agent list, with no machine list to wait on.
       await page.goto("/");
-      await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
       await agentRow(page, "nightly-build", true).click();
       const terminal = page.locator(`[data-terminal="${MACHINE_NAME}/${ended}"]`);
       await expect(terminal).toContainText("$", { timeout: 15_000 });
@@ -365,13 +484,11 @@ export const SHOTS: readonly Shot[] = [
       await expect(terminal).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
       hcOn("machine", ["kill", ended]);
       reconnect();
-      // The phone's terminal screen has no machine list to wait on.
-      if (width === "1440") await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
       await expect(page.getByRole("heading", { name: "This session ended" })).toBeVisible({ timeout: STATE_BOUND_MS });
     },
     cleanup: () => {
-      reconnect();
-      hcOn("machine", ["rm", ended]);
+      if (endedOn === "machine") reconnect();
+      endAgent(endedOn, ended);
     },
   },
 ];

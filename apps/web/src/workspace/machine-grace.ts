@@ -19,6 +19,14 @@ import type { MachineView } from "@doriface/protocol";
  */
 export const OFFLINE_GRACE_MS = 75_000;
 
+/**
+ * How long a drop may last before the page says why (#2464): the connection notice's own delay (reconnect-status.tsx
+ * LINK_NOTICE_TIMING), so the one small indicator and its reason come together and a drop the page recovers from by
+ * itself says nothing. The host link and a machine line share it; a machine line keeps its longer OFFLINE_GRACE_MS
+ * before it reads offline, since a relay blip takes that long to come back by itself (#904).
+ */
+export const ACTION_GRACE_MS = 10_000;
+
 const DOWN = new Set(["connecting", "unreachable"]);
 
 /** Since when (this page's clock) each machine, by its permanent id, has read down while held as connected. */

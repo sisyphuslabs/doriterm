@@ -1,11 +1,13 @@
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
+import { settled } from "./at-rest.ts";
 import { E2E_HOST_ENV, E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { clearLayouts } from "./layout-doc.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { pinFonts } from "./pinned-fonts.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { beginTest, endTest } from "./terminal-guard.ts";
+import { decideTelemetryOnEveryOrigin, UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 import { startWorkerHost } from "./worker-host.ts";
 
 /**
@@ -14,7 +16,7 @@ import { startWorkerHost } from "./worker-host.ts";
  * as its host stops, is checked for terminals left on that host's core (terminal-guard.ts).
  */
 export const test = base.extend<
-  { loopbackUrl: string; ownTerminals: undefined; macPage: boolean; pinnedFonts: boolean },
+  { loopbackUrl: string; ownTerminals: undefined; ownPages: undefined; macPage: boolean; pinnedFonts: boolean },
   { e2eHost: undefined }
 >({
   // Every page draws with the pinned faces unless a spec opts out to see the platform's own stack (#862).
@@ -38,13 +40,38 @@ export const test = base.extend<
     },
     { auto: true },
   ],
+  // Playwright closes only the page fixture's context: one a test opens with browser.newContext() stays open for the
+  // rest of the worker unless the test closes it, and a test that fails first does not. Its page stays connected to the
+  // worker's core and keeps its layout as a device would: a pane whose program ends out of that page's view is dropped
+  // for every device (#2122), so a later test's ended pane went before its own page could show it (#2412), and a close
+  // whose write the test refused went through from there instead (#2383). Every test therefore closes the contexts it
+  // opened, and only those: one a file's beforeAll shares across its tests was there before the test and stays open.
+  // Specs that import `test` from @playwright/test run in other workers (this file adds a worker fixture), so they
+  // never share a core with these.
+  ownPages: [
+    async ({ browser }, use) => {
+      const before = new Set(browser.contexts());
+      await use(undefined);
+      await Promise.all(
+        browser
+          .contexts()
+          .filter((context) => !before.has(context))
+          .map((own) => own.close()),
+      );
+    },
+    { auto: true },
+  ],
   loopbackUrl: [`ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`, { option: true }],
   // E2E_PAGE_PLATFORM=mac runs every page of a spec that uses this fixture as a Mac on any runner (#1309):
   // navigator.platform reads MacIntel, so the app binds its macOS keymap and a spec's shortcut() presses the macOS chord.
   // A spec that sets the platform itself still can. A spec that imports `test` straight from @playwright/test is not
   // switched.
   macPage: [process.env["E2E_PAGE_PLATFORM"] === "mac", { option: true }],
-  context: async ({ context, macPage }, use) => {
+  context: async ({ context, macPage, storageState }, use) => {
+    if (storageState !== UNDECIDED_TELEMETRY) await decideTelemetryOnEveryOrigin(context);
+    // Every terminal's screen as its last WebGL frame drew it, for specs that read what a frame showed (#2810): WebGL
+    // keeps the rows' text out of the DOM until output goes quiet. See use-terminal-attach.ts.
+    await context.addInitScript(() => Object.assign(window, { __dorifaceTerminalScreens: {} }));
     if (macPage) {
       await context.addInitScript(() =>
         Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel", configurable: true }),
@@ -92,19 +119,19 @@ function liveOnCore(): number {
   return terminals.length;
 }
 
-/** "4 terminals", optionally followed by " · 1 needs you". */
-const TERMINAL_COUNT = /^\d+ terminals?\b/;
-
 /** The status bar's terminal count. It shows only once the core has listed its terminals, so `before` is never a placeholder 0. */
 export async function terminalCount(
   page: Page,
 ): Promise<{ readonly before: number; readonly grown: () => Promise<void> }> {
-  const count = page.getByRole("contentinfo").getByText(TERMINAL_COUNT);
+  // The live count as the bar carries it (data-terminal-count): its words read panes on a touch tablet (#3319).
+  const count = page.getByRole("contentinfo").locator("[data-terminal-count]");
   // The bar reads 0 before the first terminal.list answers (#81), so the baseline is the core's own count.
   const before = liveOnCore();
-  await expect(count).toHaveText(new RegExp(`^${before} terminals?\\b`), { timeout: 20_000 });
-  const next = new RegExp(`^${before + 1} terminals?\\b`);
-  return { before, grown: () => expect(count).toHaveText(next, { timeout: 15_000 }) };
+  await expect(count).toHaveAttribute("data-terminal-count", String(before), { timeout: 20_000 });
+  return {
+    before,
+    grown: () => expect(count).toHaveAttribute("data-terminal-count", String(before + 1), { timeout: 15_000 }),
+  };
 }
 
 /** Opens one more terminal and returns it, pinned by address, once it is the focused pane and its prompt is up. */
@@ -160,6 +187,9 @@ type Box = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
  * Any non-empty box counts as laid out, a 1x1 visually hidden element's included: this proves layout, not visibility.
  */
 export async function laidOutBox(locator: Locator): Promise<Box> {
+  // A laid-out box is where the thing settles: screens, sheets and the sidebar move on springs (DESIGN.md 6), so a box
+  // read mid-motion is not where it rests.
+  await locator.page().locator(":root").evaluateAll(settled);
   let last: Box | null = null;
   try {
     await expect
@@ -192,12 +222,11 @@ export async function pressNewTab(button: Locator, options: { readonly timeout?:
 
 /**
  * A sheet or dialog once it is open and at rest: visible, past its starting style, and with every animation inside it
- * finished, so a measurement reads its resting size and not a frame of the open transition (#583).
+ * finished, so a measurement reads its resting size and not a frame of the open transition (#583). A sheet the page
+ * drops before or while it settles fails here at once, by name: evaluate() would wait out the test for it to come back.
  */
 export async function opened(sheet: Locator): Promise<void> {
   await expect(sheet).toBeVisible();
   await expect(sheet).not.toHaveAttribute("data-starting-style");
-  await sheet.evaluate(async (el) => {
-    await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
-  });
+  if (!(await sheet.evaluateAll(settled))) throw new Error(`${String(sheet)} left the page before it came to rest`);
 }

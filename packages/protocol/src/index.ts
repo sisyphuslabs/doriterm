@@ -1,4 +1,5 @@
 export * from "./__generated__/hc-api.ts";
+export * from "./__generated__/mcp-tools.ts";
 export * from "./frame.ts";
 export * from "./json.ts";
 export * from "./jsonrpc.ts";
@@ -6,13 +7,30 @@ export * from "./lines.ts";
 export * from "./events.ts";
 export { END_LABEL } from "./end-label.ts";
 export * from "./git-facts.ts";
+export * from "./dir-list.ts";
+export * from "./file-bytes.ts";
+export * from "./git-marks.ts";
 export * from "./hc-version.ts";
 export * from "./host-info.ts";
+export * from "./agent-skill.ts";
 export * from "./mesh-status.ts";
 export * from "./push.ts";
 export * from "./notice-text.ts";
+export * from "./space-name.ts";
 export { isMeshName, meshRevokeCommand } from "./mesh-name.ts";
-export { parseMeshStatus } from "./mesh-status-parse.ts";
+export { parseMeshStatus, parseSoloJoins } from "./mesh-status-parse.ts";
+export {
+  formatBytes,
+  parseRelayUsageDoc,
+  readRelayUsage,
+  RELAY_USAGE_DOC,
+  relayUsageKindWord,
+  type MeshRelayUsage,
+  type MeshRelayUsageDay,
+  type MeshRelayUsageQuarter,
+  type MeshRelayUsageRow,
+  type RelayUsageDoc,
+} from "./relay-usage.ts";
 export { isTerminal } from "./event-guards.ts";
 export {
   hasPromptReader,
@@ -56,3 +74,5 @@ export {
   type ApprovalOutcome,
   type ApprovalRecord,
 } from "./approval-answer.ts";
+export * from "./git-changes.ts";
+export * from "./git-worktrees.ts";

@@ -1,7 +1,7 @@
 import { expect, laidOutBox, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { devices, type Locator, type Page } from "@playwright/test";
-import { rowEdges, rows, settle, visibleCharacters } from "./sidebar-measure.ts";
+import { rowEdges, rows, settle, showAges, visibleCharacters } from "./sidebar-measure.ts";
 import {
   clearMachineLayout,
   KOREAN_SPACE,
@@ -107,13 +107,13 @@ async function expectRowsKeepFloors(
   await expectRowsInside(page);
   const idle = page.getByRole("region", { name: "Idle" });
   const spaces = page.getByRole("region", { name: "Spaces" });
-  const remote = rows(idle).filter({ hasText: "OmO - Verify bun" });
+  const remote = rows(idle).filter({ hasText: "Verify bun" });
 
   const cases = [
-    { row: remote, name: "OmO - Verify bun benchmarks on the box", detail: SHARED_SPACE, narrow: true },
+    { row: remote, name: "Verify bun benchmarks on the box", detail: SHARED_SPACE, narrow: true },
     {
-      row: rows(idle).filter({ hasText: "OmO - Draft the" }),
-      name: "OmO - Draft the onboarding docs",
+      row: rows(idle).filter({ hasText: "Draft the" }),
+      name: "Draft the onboarding docs",
       detail: KOREAN_SPACE,
       narrow: false,
     },
@@ -185,11 +185,12 @@ for (const { name, use } of VIEWPORTS) {
     test("rows naming a long machine stay inside the list, every cut text keeps a share, an ellipsis and its tooltip, and they refit when the list narrows", async ({
       page,
     }) => {
+      await showAges(page);
       await page.goto("/");
       const remote = page
         .getByRole("region", { name: "Idle" })
         .locator("button:not([aria-label])")
-        .filter({ hasText: "OmO - Verify bun" });
+        .filter({ hasText: "Verify bun" });
       await expect(remote).toBeVisible({ timeout: 20_000 });
       const phoneList = name === "390";
       // Two narrow texts and a narrow machine always fit five, and so does everything on a phone.
@@ -197,7 +198,11 @@ for (const { name, use } of VIEWPORTS) {
       const machines = page.getByRole("region", { name: "Spaces" });
       await expect(machines.getByTitle(LONG_MACHINE, { exact: true }).first()).toHaveText(LONG_MACHINE);
       if (phoneList) {
-        await page.goBack();
+        // The lists' tabs switch in place, with no history entry to go back through (#3704).
+        await page
+          .getByRole("navigation", { name: "Sections" })
+          .getByRole("button", { name: /^Agents\b/ })
+          .click();
         await expect(page.getByRole("region", { name: "Idle" })).toBeVisible();
       }
 
@@ -211,7 +216,7 @@ for (const { name, use } of VIEWPORTS) {
   });
 }
 
-test.describe("with an age wider than its 28 px column, as Linux fonts draw <1m", () => {
+test.describe("with an age wider than its 28 px column, as Linux fonts can draw one", () => {
   test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 
   test("every age still ends at one edge, down to a list too narrow for three characters of each part", async ({
@@ -225,9 +230,10 @@ test.describe("with an age wider than its 28 px column, as Linux fonts draw <1m"
         document.head.append(style);
       });
     });
+    await showAges(page);
     await page.goto("/");
     const idle = page.getByRole("region", { name: "Idle" });
-    await expect(rows(idle).filter({ hasText: "OmO - Verify bun" })).toBeVisible({ timeout: 20_000 });
+    await expect(rows(idle).filter({ hasText: "Verify bun" })).toBeVisible({ timeout: 20_000 });
     const widest = await idle.locator("time").evaluateAll((ages) => Math.max(...ages.map((age) => age.scrollWidth)));
     expect(widest, "the case is exercised: an age is wider than 28 px").toBeGreaterThan(28);
     await expectRowsInside(page);

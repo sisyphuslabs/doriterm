@@ -14,6 +14,8 @@ export interface FindBarProps {
   /** Escape in the field, or the close button. */
   readonly onClose: () => void;
   readonly inputRef?: Ref<HTMLInputElement>;
+  /** What is searched, read after "Find" by a screen reader; a terminal unless named. */
+  readonly scope?: string;
   readonly className?: string;
 }
 
@@ -39,6 +41,7 @@ export function FindBar({
   onPrevious,
   onClose,
   inputRef,
+  scope = "terminal",
   className,
 }: FindBarProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -63,7 +66,7 @@ export function FindBar({
       )}
     >
       <label htmlFor={id} className={cn("shrink-0", fieldLabelClass)}>
-        Find<span className="sr-only"> in terminal</span>
+        Find<span className="sr-only"> in {scope}</span>
       </label>
       <input
         ref={inputRef}

@@ -1,6 +1,8 @@
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { reconnect, STATE_BOUND_MS, switchTo, OFFLINE_BOUND_MS, OFFLINE_TEST_TIMEOUT_MS } from "./machine-switch.ts";
+import { settingsBack, settingsSection } from "./settings-sections.ts";
+import { switchConnectTab } from "./connect-tabs.ts";
 
 test.describe("Settings, Machines", () => {
   test("lists this machine and the added one with their state, and says when and why one went offline", async ({
@@ -16,8 +18,10 @@ test.describe("Settings, Machines", () => {
     });
     const added = list.getByRole("listitem").filter({ hasText: MACHINE_NAME });
     await expect(added).toContainText("Connected", { timeout: STATE_BOUND_MS });
-    await page.getByRole("button", { name: "Add a machine" }).click();
-    const dialog = page.getByRole("dialog", { name: "Add a machine" });
+    await page.getByRole("button", { name: "Connect a device" }).click();
+    const dialog = page.getByRole("dialog", { name: "Connect a device" });
+    // A computer joins from the Computer tab; the sheet opens on a phone or browser.
+    await switchConnectTab(dialog, "Computer");
     await expect(dialog).toContainText("doriface-host pair");
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeHidden();
@@ -39,7 +43,7 @@ test.describe("Settings, Machines", () => {
     const nav = page.getByRole("navigation", { name: "Settings" });
     await expect(nav.getByRole("button", { name: "Machines" })).toHaveAttribute("aria-current", "page");
     await expect(nav.getByRole("button", { name: "Connect a machine" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Connect a machine", level: 2 })).toBeInViewport();
+    await expect(page.getByRole("heading", { name: "From a terminal", level: 2 })).toBeInViewport();
     await expect(page.getByText("Open an invite on your host")).toBeVisible();
     await expect(page.getByRole("heading", { name: "In your mesh", level: 2 })).toBeVisible();
   });
@@ -47,7 +51,7 @@ test.describe("Settings, Machines", () => {
   test.describe("on a phone", () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-    test("the list and Add a machine lead the first screen, with the explanation below them (#1007)", async ({
+    test("the list and Connect a device lead the first screen, with the explanation below them (#1007)", async ({
       page,
     }) => {
       await page.goto("/settings#machines");
@@ -55,10 +59,11 @@ test.describe("Settings, Machines", () => {
       await expect(list.getByRole("listitem").first()).toContainText("Online", { timeout: 15_000 });
       const viewport = page.viewportSize();
       if (viewport === null) throw new Error("no viewport");
-      // The list leads: its heading sits in the screen's top third, not under a screenful of explanation.
-      const heading = await page.getByRole("heading", { name: "Machines", level: 2 }).boundingBox();
+      // The list leads: it starts in the screen's top third, not under a screenful of explanation (on a phone the
+      // section's name is the page's title, #2914, so the list itself is measured).
+      const heading = await list.boundingBox();
       expect(heading?.y ?? Number.POSITIVE_INFINITY).toBeLessThan(viewport.height / 3);
-      const add = page.getByRole("button", { name: "Add a machine" });
+      const add = page.getByRole("button", { name: "Connect a device" });
       for (const target of [list.getByRole("listitem").first(), add]) {
         // oxlint-disable-next-line no-await-in-loop -- each target is measured on the same settled screen
         const box = await target.boundingBox();
@@ -73,11 +78,14 @@ test.describe("Settings, Machines", () => {
       expect(glossary?.y ?? Number.NEGATIVE_INFINITY).toBeGreaterThanOrEqual((button?.y ?? 0) + (button?.height ?? 0));
     });
 
-    test("the join page's Connect a machine opens Machines on that group", async ({ page }) => {
+    test("the join page's From a terminal link opens Machines on that group", async ({ page }) => {
       await page.goto("/settings#connect");
-      await expect(page.getByRole("tab", { name: "Machines" })).toHaveAttribute("aria-selected", "true");
-      await expect(page.getByRole("tab", { name: "Connect a machine" })).toHaveCount(0);
-      await expect(page.getByRole("heading", { name: "Connect a machine", level: 2 })).toBeInViewport();
+      await expect(page.getByRole("heading", { name: "Machines", level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "From a terminal", level: 2 })).toBeInViewport();
+      // The list of sections has Machines and no separate Connect a machine entry.
+      await settingsBack(page).click();
+      await expect(settingsSection(page, "Machines")).toBeVisible();
+      await expect(settingsSection(page, "Connect a machine")).toHaveCount(0);
     });
   });
 });

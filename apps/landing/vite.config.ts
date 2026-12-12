@@ -4,7 +4,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 /**
- * Two pages: the landing itself (plain HTML, CSS and one module) and mockup/index.html (served at /mockup/), which renders the app's own
+ * The landing itself (plain HTML, CSS and one module), the docs pages (docs/: HTML, docs.css and docs.js, served as
+ * folder indexes like /mockup/), the Privacy Policy and Telemetry & Diagnostics Notice (privacy/, telemetry/; docs pages
+ * in form, #3467), and mockup/index.html (served at /mockup/), which renders the app's own
  * components with fixture data. The landing embeds the mockup in iframes in its hero, so React and Tailwind stay inside
  * the frames and never style the landing page.
  */
@@ -15,6 +17,10 @@ export default defineConfig({
       input: {
         index: resolve(import.meta.dirname, "index.html"),
         mockup: resolve(import.meta.dirname, "mockup", "index.html"),
+        docs: resolve(import.meta.dirname, "docs", "index.html"),
+        "docs-mcp": resolve(import.meta.dirname, "docs", "mcp", "index.html"),
+        privacy: resolve(import.meta.dirname, "privacy", "index.html"),
+        telemetry: resolve(import.meta.dirname, "telemetry", "index.html"),
       },
     },
   },

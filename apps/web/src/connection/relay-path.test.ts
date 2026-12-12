@@ -8,14 +8,17 @@ import { join } from "node:path";
 import { offerFrom, type PairingOffer, parsePairingFragment } from "../pair/fragment.ts";
 import { PairingFailedError, pairAndOpen, pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
 import { connect } from "./connect.ts";
+import { DialBudget } from "./relay-dial-budget.ts";
 import { MeshConnections } from "./mesh-connections.ts";
 import { ConnectionStore } from "./store.ts";
-import { DEFAULT_SETTINGS } from "./settings.ts";
+import { DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const stateDir = mkdtempSync(join(tmpdir(), "dw-relay-path-"));
 const device = rawStaticKey(generateX25519());
-const deps = { loadDeviceKey: () => Promise.resolve(device) };
+const deps = { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) };
 let relay: FakeRelay;
 let bridge: RelayClientBridge;
 let hc: HcSession;
@@ -91,12 +94,22 @@ describe("the web relay path against a real doriface-host", () => {
     ]);
   }, 30_000);
 
-  test("pairing opens the workspace on the session it proved: one relay socket from They match to open (#1271)", async () => {
-    const { link } = await newOffer();
-    // A test build is not a dev build, so the store would lock its relay to production: the dial keeps this test's relay.
-    const dial: typeof connect = (settings, signal, _deps, options) =>
-      connect({ ...settings, relayUrl: bridge.url }, signal, deps, options);
-    const connections = new MeshConnections({ ...DEFAULT_SETTINGS, relayUrl: bridge.url }, (settings, save) => {
+  test("pairing opens the workspace on the session it proved: the workspace dials nothing more (#1271)", async () => {
+    // As in production, the link names the production relay, the one a release build dials; its sockets reach this test's.
+    const link = { ...(await newOffer()).link, relayUrl: DEFAULT_RELAY_URL };
+    const RealSocket = globalThis.WebSocket;
+    const production = /^wss:\/\/relay-doriface\.omo\.dev(?::\d+)?/;
+    globalThis.WebSocket = class extends RealSocket {
+      constructor(url: string | URL, options?: ConstructorParameters<typeof RealSocket>[1]) {
+        super(String(url).replace(production, bridge.url.replace(/^http/, "ws")), options);
+      }
+    };
+    let workspaceDials = 0;
+    const dial: typeof connect = (settings, signal, _deps, options) => {
+      workspaceDials += 1;
+      return connect(settings, signal, deps, options);
+    };
+    const connections = new MeshConnections(DEFAULT_SETTINGS, (settings, save) => {
       return new ConnectionStore(settings, dial, save);
     });
     const opened = new Promise<void>((resolve) => {
@@ -104,16 +117,16 @@ describe("the web relay path against a real doriface-host", () => {
         if (connections.state.phase === "open") resolve();
       });
     });
-    const dialsBefore = bridge.dialed.length;
     try {
       await pairAndOpen(link, "laptop", connections, deps);
       await opened;
-      expect(bridge.dialed.length - dialsBefore).toBe(1);
+      expect(workspaceDials).toBe(0);
       const { state } = connections;
       if (state.phase !== "open") throw new Error(`the workspace connection is ${state.phase}`);
       expect((await state.connection.call("terminal.list", {})).terminals).toBeArray();
     } finally {
       connections.stop();
+      globalThis.WebSocket = RealSocket;
     }
   }, 30_000);
 
@@ -129,4 +142,51 @@ describe("the web relay path against a real doriface-host", () => {
     expect(opened.connection.hello.framed).toBe(true);
     opened.connection.close();
   }, 30_000);
+
+  test("every relay dial takes its sockets from the page's budget: a fresh connect its best-of-3, a resume one (#2933 review)", async () => {
+    /** The page's budget, recording what each dial asks of it; `refuse` turns a dial away after it is counted. */
+    class Recording extends DialBudget {
+      readonly costs: number[] = [];
+      refuse = false;
+      override async acquire(cost: number, signal?: AbortSignal): Promise<void> {
+        this.costs.push(cost);
+        if (this.refuse) throw new Error("no dial past the budget in this test");
+        return super.acquire(cost, signal);
+      }
+    }
+    // A fresh connect to a relay on the default HTTPS port races 3 sockets for the nearest, and asks for all 3. It is turned
+    // away once counted, so nothing reaches the network.
+    const fresh = new Recording(45);
+    fresh.refuse = true;
+    const away = {
+      ...DEFAULT_SETTINGS,
+      mode: "relay" as const,
+      relayUrl: "wss://relay.example",
+      hostId: "a".repeat(26),
+      hostKey: "a".repeat(43),
+    };
+    await expect(connect(away, undefined, { ...deps, dials: fresh })).rejects.toThrow("no dial past the budget");
+    expect(fresh.costs).toEqual([3]);
+
+    // Against this test's relay (loopback, one route) the connect asks for 1; its session's resume dial asks for 1 more.
+    const { link } = await newOffer();
+    const saved: RememberedHost[] = [];
+    await pairAndRemember(link, "budget", (remembered) => saved.push(remembered), deps);
+    const remembered = saved[0];
+    if (remembered === undefined) throw new Error("the link pairing saved nothing");
+    const budget = new Recording(45);
+    const opened = await connect({ ...DEFAULT_SETTINGS, mode: "relay", ...remembered }, undefined, {
+      ...deps,
+      dials: budget,
+    });
+    try {
+      expect(budget.costs).toEqual([1]);
+      if (opened.session === undefined) throw new Error("a relay connection carries a resumable session");
+      const redialed = await opened.session.redial(new AbortController().signal);
+      redialed.close();
+      expect(budget.costs).toEqual([1, 1]);
+    } finally {
+      opened.connection.close();
+    }
+  });
 });

@@ -8,15 +8,28 @@ export interface SidebarFooterItemProps {
   readonly label: string;
   /** A small dot after the label (on the rail, on the icon) that says something waits there, e.g. an update. */
   readonly dot?: string;
+  /** A count after the label, read as `spoken` ("3 of 4 machines reachable"); the rail leaves it out. */
+  readonly count?: { readonly value: number; readonly spoken: string };
   readonly rail?: boolean;
+  readonly disabled?: boolean;
   readonly onClick?: () => void;
   /** Renders as another element, e.g. a router link. */
   readonly render?: ReactElement;
 }
 
 /** One entry in the sidebar's footer: icon and label, the icon alone with a tooltip on the rail. */
-export function SidebarFooterItem({ icon, label, dot, rail = false, onClick, render }: SidebarFooterItemProps) {
-  const name = dot === undefined ? label : `${label}, ${dot}`;
+export function SidebarFooterItem({
+  icon,
+  label,
+  dot,
+  count,
+  rail = false,
+  disabled = false,
+  onClick,
+  render,
+}: SidebarFooterItemProps) {
+  const counted = count === undefined ? label : `${label}, ${count.spoken}`;
+  const name = dot === undefined ? counted : `${counted}, ${dot}`;
   const mark =
     dot === undefined ? null : (
       <span
@@ -28,16 +41,22 @@ export function SidebarFooterItem({ icon, label, dot, rail = false, onClick, ren
   const button = (
     <Button
       variant="ghost"
+      disabled={disabled}
       aria-label={name}
       {...(onClick === undefined ? {} : { onClick })}
       {...(render === undefined ? {} : { render })}
       className={cn(
         "text-sm [&_svg:not([data-slot=spinner])]:size-3.5",
-        rail ? "relative size-(--control) px-0" : "justify-start gap-2.5 px-2",
+        rail ? "relative size-(--control) px-0" : "justify-start gap-2.5 px-2 [&>span]:flex-1",
       )}
     >
       {icon}
       {rail ? null : <span className="flex-1 text-left">{label}</span>}
+      {rail || count === undefined ? null : (
+        <span aria-hidden className="text-muted-foreground tabular-nums">
+          {count.value}
+        </span>
+      )}
       {mark}
     </Button>
   );

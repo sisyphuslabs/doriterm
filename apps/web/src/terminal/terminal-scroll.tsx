@@ -5,12 +5,14 @@ import {
   type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import {
   awayFromBottom,
+  maxScrollTop,
   type ScrollBox,
   scrollbarGrabAt,
   scrollbarLane,
@@ -42,12 +44,28 @@ interface ScrollView {
 
 const px = (value: string): number => parseFloat(value) || 0;
 
-function readView(wt: WTerm): ScrollView | null {
+interface CachedGeometry {
+  readonly wt: WTerm;
+  readonly cols: number;
+  readonly rows: number;
+  readonly styleKey: string;
+  readonly rowHeight: number;
+  readonly padTop: number;
+  readonly padBottom: number;
+  readonly lane: number;
+}
+
+/** Cheap O(1) inline style fingerprint so font-size / adjust-cell-height changes invalidate cached row metrics (#3611). */
+function styleKeyOf(element: HTMLElement): string {
+  const s = element.style;
+  return `${s.getPropertyValue("--term-cell-width")}|${s.getPropertyValue("--term-cell-height")}|${s.fontSize ?? ""}|${s.lineHeight ?? ""}|${element.className ?? ""}`;
+}
+
+function readGeometry(wt: WTerm, styleKey: string): CachedGeometry | null {
   const element = wt.element;
-  const bridge = wt.bridge;
   const row = element.querySelector<HTMLElement>(".term-row:not(.term-scrollback-row)");
   const rowHeight = row?.getBoundingClientRect().height ?? 0;
-  if (bridge === null || rowHeight <= 0) return null;
+  if (rowHeight <= 0) return null;
   const style = getComputedStyle(element);
   // wterm sets the cell width it lays the grid out with; the text ends `cols` cells past the content box's left.
   const cell = px(element.style.getPropertyValue("--term-cell-width"));
@@ -55,99 +73,197 @@ function readView(wt: WTerm): ScrollView | null {
   const lane =
     cell > 0 ? scrollbarLane(element.offsetWidth, textEnd, LANE_MIN) : Math.max(px(style.paddingRight), LANE_MIN);
   return {
-    box: {
-      scrollTop: element.scrollTop,
-      scrollHeight: element.scrollHeight,
-      clientHeight: element.clientHeight,
-      rowHeight,
-      rows: wt.rows,
-      scrollback: bridge.getScrollbackCount(),
-    },
-    alt: bridge.usingAltScreen(),
+    wt,
     cols: wt.cols,
+    rows: wt.rows,
+    styleKey,
+    rowHeight,
     padTop: px(style.paddingTop),
     padBottom: px(style.paddingBottom),
     lane,
   };
 }
 
+function readView(
+  wt: WTerm,
+  cached: CachedGeometry | null = null,
+): { readonly view: ScrollView; readonly geometry: CachedGeometry } | null {
+  const bridge = wt.bridge;
+  if (bridge === null) return null;
+  const styleKey = styleKeyOf(wt.element);
+  const geometry =
+    cached !== null &&
+    cached.wt === wt &&
+    cached.cols === wt.cols &&
+    cached.rows === wt.rows &&
+    cached.styleKey === styleKey
+      ? cached
+      : readGeometry(wt, styleKey);
+  if (geometry === null) return null;
+  const element = wt.element;
+  return {
+    geometry,
+    view: {
+      box: {
+        scrollTop: element.scrollTop,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        rowHeight: geometry.rowHeight,
+        rows: wt.rows,
+        scrollback: bridge.getScrollbackCount(),
+      },
+      alt: bridge.usingAltScreen(),
+      cols: wt.cols,
+      padTop: geometry.padTop,
+      padBottom: geometry.padBottom,
+      lane: geometry.lane,
+    },
+  };
+}
+
+function sameView(a: ScrollView | null, b: ScrollView | null): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return (
+    a.alt === b.alt &&
+    a.cols === b.cols &&
+    a.padTop === b.padTop &&
+    a.padBottom === b.padBottom &&
+    a.lane === b.lane &&
+    a.box.scrollTop === b.box.scrollTop &&
+    a.box.scrollHeight === b.box.scrollHeight &&
+    a.box.clientHeight === b.box.clientHeight &&
+    a.box.rowHeight === b.box.rowHeight &&
+    a.box.rows === b.box.rows &&
+    a.box.scrollback === b.box.scrollback
+  );
+}
+
+/**
+ * Puts the view at `top` for the reader (a scroll key, the scrollbar, a find result), through wterm: a bare scrollTop is
+ * not the reader's own scroll, and wterm puts a view that follows output back on its end (#3618). Landing on the bottom
+ * goes through wterm as the reader reaching it: output written while the view was up and not yet drawn is then drawn
+ * following to the new bottom, where a bare scrollTop left the view its rows short of it (#3579).
+ */
+export function scrollViewTo(wt: WTerm, box: ScrollBox, top: number): void {
+  if (top >= maxScrollTop(box)) wt.scrollToBottom();
+  else wt.scrollViewTo(top);
+}
+
 /** Moves the view to a scroll target (Lines, Pages, Top, Bottom), in whole rows. */
 export function scrollTerminal(wt: WTerm, target: ScrollTarget): boolean {
-  const view = readView(wt);
-  if (view === null || view.alt) return false;
-  wt.element.scrollTop = scrollTopFor(view.box, target);
+  const measured = readView(wt);
+  if (measured === null || measured.view.alt) return false;
+  scrollViewTo(wt, measured.view.box, scrollTopFor(measured.view.box, target));
   return true;
 }
 
 /**
  * The terminal's scroll state, read again on every scroll, resize and output. `changed` is called after each write, so
- * the bar follows output and the jump button learns of output that arrived while the view was scrolled up.
+ * the bar follows output and the jump button learns of output that arrived while the view was scrolled up. It is read
+ * with {@link useScrollState} by what draws it (the bar, the jump button, the find bar), so each read draws those again
+ * and nothing else: the terminal's view holds this handle and is not drawn again for output (#2607).
  */
 export interface TerminalScroll {
   readonly changed: () => void;
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly snapshot: () => ScrollState;
+}
+
+/** The scroll state as last read; the component that calls this is drawn again at each read. */
+export function useScrollState(scroll: TerminalScroll): ScrollState {
+  return useSyncExternalStore(scroll.subscribe, scroll.snapshot);
+}
+
+export function useTerminalScroll(wt: WTerm | null): TerminalScroll {
+  const store = useRef(createTerminalScrollStore());
+  const { subscribe, snapshot, read, resized, wrote } = store.current;
+  useEffect(() => {
+    if (wt === null) return undefined;
+    resized(wt);
+    const onScroll = (): void => read(wt);
+    const resize = new ResizeObserver(() => resized(wt));
+    const attrs = typeof MutationObserver === "function" ? new MutationObserver(() => resized(wt)) : null;
+    wt.element.addEventListener("scroll", onScroll, { passive: true });
+    resize.observe(wt.element);
+    attrs?.observe(wt.element, { attributes: true, attributeFilter: ["style", "class"] });
+    return () => {
+      wt.element.removeEventListener("scroll", onScroll);
+      resize.disconnect();
+      attrs?.disconnect();
+    };
+  }, [wt, read, resized]);
+  const changed = useCallback(() => {
+    if (wt !== null) wrote(wt);
+  }, [wt, wrote]);
+  return useMemo(() => ({ changed, subscribe, snapshot }), [changed, subscribe, snapshot]);
+}
+
+export interface ScrollState {
   readonly view: ScrollView | null;
   /** Output arrived while the view was away from the bottom, and the view has not been back there since. */
   readonly unread: boolean;
 }
 
-export function useTerminalScroll(wt: WTerm | null): TerminalScroll {
-  const store = useRef(createStore());
-  const { subscribe, snapshot, read, wrote } = store.current;
-  useEffect(() => {
-    if (wt === null) return undefined;
-    read(wt);
-    const onScroll = (): void => read(wt);
-    const resize = new ResizeObserver(() => read(wt));
-    wt.element.addEventListener("scroll", onScroll, { passive: true });
-    resize.observe(wt.element);
-    return () => {
-      wt.element.removeEventListener("scroll", onScroll);
-      resize.disconnect();
-    };
-  }, [wt, read]);
-  const state = useSyncExternalStore(subscribe, snapshot);
-  const changed = useCallback(() => {
-    if (wt !== null) wrote(wt);
-  }, [wt, wrote]);
-  return { changed, view: state.view, unread: state.unread };
+/**
+ * Runs `run` once the next frame has painted, and returns its cancel. A read there finds the page laid out: read in the
+ * frame itself, right after the terminal wrote its rows, it laid the page out again for every frame of a scroll (#3180).
+ */
+function afterNextPaint(run: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const frame = requestAnimationFrame(() => {
+    timer = setTimeout(run, 0);
+  });
+  return () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
 }
 
-interface ScrollState {
-  readonly view: ScrollView | null;
-  readonly unread: boolean;
-}
-
-/** One frame per change at most: output can arrive many times a frame. */
-function createStore() {
+/** One read per frame at most, after it paints: output can arrive many times a frame (#3611). */
+export function createTerminalScrollStore(schedule: (run: () => void) => () => void = afterNextPaint) {
   let state: ScrollState = { view: null, unread: false };
+  let geometry: CachedGeometry | null = null;
   const listeners = new Set<() => void>();
-  let frame = 0;
+  let booked: (() => void) | null = null;
   let wroteSince = false;
   const publish = (next: ScrollState): void => {
+    if (next.unread === state.unread && sameView(state.view, next.view)) return;
     state = next;
     for (const listener of listeners) listener();
   };
   const measure = (wt: WTerm): void => {
-    frame = 0;
-    const view = readView(wt);
+    booked = null;
+    const measured = readView(wt, geometry);
+    geometry = measured?.geometry ?? null;
+    const view = measured?.view ?? null;
     const away = view !== null && !view.alt && awayFromBottom(view.box);
     const unread = away && (state.unread || wroteSince);
     wroteSince = false;
     publish({ view, unread });
   };
   const read = (wt: WTerm): void => {
-    if (frame === 0) frame = requestAnimationFrame(() => measure(wt));
+    booked ??= schedule(() => measure(wt));
+  };
+  const resized = (wt: WTerm): void => {
+    geometry = null;
+    read(wt);
   };
   return {
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
-        if (listeners.size === 0 && frame !== 0) cancelAnimationFrame(frame);
+        if (listeners.size > 0 || booked === null) return;
+        // Nobody is left to draw the read that was booked. The readers come and go with the terminal (a retry mounts
+        // a new one under the same view), so the next read books its own frame.
+        booked();
+        booked = null;
       };
     },
     snapshot: () => state,
     read,
+    resized,
     wrote: (wt: WTerm): void => {
       const view = state.view;
       if (view !== null && awayFromBottom(view.box)) wroteSince = true;
@@ -170,7 +286,7 @@ interface OverlayProps {
  * alternate screen, under five columns and when nothing scrolls. The lane is wider than the thumb, for the pointer.
  */
 export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
-  const view = scroll.view;
+  const { view } = useScrollState(scroll);
   const drag = useRef<{ readonly pointer: number; readonly grab: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   if (view === null || view.alt || view.cols < MIN_COLS) return null;
@@ -183,7 +299,7 @@ export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
 
   const scrollToThumbTop = (top: number): void => {
     const row = scrollbarRowAt(rows.total, rows.len, track, box.rowHeight, top);
-    wt.element.scrollTop = scrollTopAtRow(box, row);
+    scrollViewTo(wt, box, scrollTopAtRow(box, row));
   };
   const onPointerDown = (event: ReactPointerEvent<HTMLElement>): void => {
     if (event.button !== 0) return;
@@ -213,6 +329,9 @@ export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
       aria-hidden
       data-terminal-scrollbar
       data-dragging={dragging ? "" : undefined}
+      // No layer of its own (will-change): #3645 gave it one so that what the pane paints after the bar is not squashed
+      // into the bar's overlap layer, but one forced layer per pane cut the 50-pane render bench's drawn bytes per second
+      // by a fifth and held v0.1.48 at its release gate (#3676). Keeping that layer small without a forced one is #3682.
       className="group absolute right-0 touch-none select-none"
       style={{ top: view.padTop, width: lane, height: track }}
       onPointerDown={onPointerDown}
@@ -240,19 +359,21 @@ export function TerminalScrollbar({ wt, scroll }: OverlayProps) {
  * whenever a write finds the view at the bottom). On the phone the pane already ends above the key bar.
  */
 export function JumpToBottom({ wt, scroll, clearance }: OverlayProps & { readonly clearance?: string }) {
-  const view = scroll.view;
+  const { view, unread } = useScrollState(scroll);
   if (view === null || view.alt || !awayFromBottom(view.box)) return null;
-  const label = scroll.unread ? "Jump to bottom, new output below" : "Jump to bottom";
+  const label = unread ? "Jump to bottom, new output below" : "Jump to bottom";
   return (
     <button
       type="button"
       aria-label={label}
       title="Jump to bottom"
       data-jump-to-bottom
-      data-unread={scroll.unread ? "" : undefined}
+      data-unread={unread ? "" : undefined}
       className={cn(
         "absolute grid size-8 place-items-center rounded-full pointer-coarse:size-11 border border-border bg-popover text-popover-foreground shadow-overlay",
-        "outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring",
+        // It floats over the terminal's text: every state keeps an opaque fill, and pressed lays the tint over it.
+        "outline-none hover:bg-raised active:bg-raised active:bg-[linear-gradient(var(--selected),var(--selected))]",
+        "focus-visible:outline-2 focus-visible:outline-ring",
         "transition-opacity duration-(--duration-micro) ease-out starting:opacity-0 motion-reduce:transition-none",
       )}
       style={{
@@ -269,7 +390,7 @@ export function JumpToBottom({ wt, scroll, clearance }: OverlayProps & { readonl
       }}
     >
       <ArrowDown aria-hidden className="size-4" />
-      {scroll.unread ? (
+      {unread ? (
         <span data-unread-dot aria-hidden className="absolute top-0.5 right-0.5 size-2 rounded-full bg-primary" />
       ) : null}
     </button>

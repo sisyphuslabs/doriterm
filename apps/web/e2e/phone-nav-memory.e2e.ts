@@ -128,20 +128,25 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       }
     });
 
-    test("a space's Rename and Close are in its screen's header, and its row in Spaces holds no menu", async ({
+    test("a space's Rename and Close are in its screen's header, as they are in its row's own More in Spaces", async ({
       page,
     }) => {
       const seeded = seed();
       try {
         await page.goto("/?v=spaces");
         await expect(spaceRow(page, "website").first()).toBeVisible({ timeout: 20_000 });
-        await expect(page.getByRole("main").getByRole("button", { name: /^More for / })).toHaveCount(0);
+        await expect(page.getByRole("main").getByRole("button", { name: "More for website" })).toBeVisible();
 
         await spaceRow(page, "website").first().click();
         await expect(heading(page, "website")).toBeVisible();
         const more = page.getByRole("banner").getByRole("button", { name: "More for website" });
-        const box = await more.boundingBox();
-        expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(44);
+        // The arriving screen translates during its push. Measure the actual touch target after that motion settles.
+        await expect
+          .poll(async () => {
+            const box = await more.boundingBox();
+            return Math.min(box?.width ?? 0, box?.height ?? 0);
+          })
+          .toBeGreaterThanOrEqual(44);
         await more.click();
         await expect(page.getByRole("menuitem", { name: "Close space…" })).toBeVisible();
         await page.getByRole("menuitem", { name: "Rename space…" }).click();

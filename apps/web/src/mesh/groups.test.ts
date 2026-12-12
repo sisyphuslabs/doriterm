@@ -3,6 +3,7 @@ import { meshFixture } from "@doriface/host/testing";
 import type { MachineView, MeshMemberStatus, MeshStatus } from "@doriface/protocol";
 import { describe, expect, test } from "bun:test";
 import { approvalConsequence, disagreement, meshGroups, pendingAnswer } from "./groups.ts";
+import type { Answered, HostOutcome, JoinRequest, Verdict } from "./mesh-reader.ts";
 
 const NOW = new Date("2026-11-03T12:00:00.000Z");
 const fixture = meshFixture(NOW);
@@ -25,6 +26,9 @@ const { ids } = fixture;
 const without = (name: string): MeshStatus => ({ ...status, members: status.members.filter((m) => m.name !== name) });
 
 const names = (entries: readonly { readonly name: string | null }[]) => entries.map((entry) => entry.name);
+/** The fixture's own joins as the reader lists them: held by this core, unanswered. */
+const own: readonly JoinRequest[] = status.pending.map((join) => ({ join, machine: null, answered: undefined }));
+const joinNames = (requests: readonly JoinRequest[]) => requests.map((request) => request.join.name);
 
 /** The fixture status with tablet's entry patched. */
 const stale = (patch: Partial<MeshMemberStatus>): MeshStatus => ({
@@ -32,10 +36,16 @@ const stale = (patch: Partial<MeshMemberStatus>): MeshStatus => ({
   members: status.members.map((member) => (member.name === "tablet" ? { ...member, ...patch } : member)),
 });
 
+/** The fixture status with the revoked kiosk key renamed to a live member's name: that host was revoked, then rejoined. */
+const rejoined = (name: string): MeshStatus => ({
+  ...status,
+  revoked: status.revoked.map((entry) => (entry.name === "kiosk" ? { ...entry, name, localName: name } : entry)),
+});
+
 describe("meshGroups", () => {
   test("joins first, then the fail-closed removal, members by line, and revoked keys", () => {
-    const groups = meshGroups(status, NOW.getTime());
-    expect(names(groups.pending)).toEqual(["ci-runner"]);
+    const groups = meshGroups(status, own, NOW.getTime());
+    expect(joinNames(groups.pending)).toEqual(["ci-runner"]);
     expect(groups.expired).toEqual([]);
     expect(groups.removed.map((removal) => [names(removal.members), removal.revokedKey.name])).toEqual([
       [["spare"], "kiosk"],
@@ -44,8 +54,10 @@ describe("meshGroups", () => {
     expect(names(groups.offline)).toEqual(["laptop", "tablet"]);
   });
 
-  test("a member a fail-closed conflict removed shows under the removal, not again as revoked", () => {
-    expect(names(meshGroups(status, NOW.getTime()).revoked)).toEqual(["kiosk"]);
+  test("revoked keys are counted, never listed as machines; one a fail-closed removal shows is not counted again", () => {
+    const groups = meshGroups(status, own, NOW.getTime());
+    expect(groups.revokedCount).toBe(1);
+    expect(Object.keys(groups)).not.toContain("revoked");
   });
 
   test("an over-cap member is offline even with its line up", () => {
@@ -53,19 +65,49 @@ describe("meshGroups", () => {
       ...status,
       members: status.members.map((member) => (member.name === "build-box" ? { ...member, overCap: true } : member)),
     };
-    expect(names(meshGroups(overCap, NOW.getTime()).offline)).toContain("build-box");
+    expect(names(meshGroups(overCap, own, NOW.getTime()).offline)).toContain("build-box");
   });
 
   test("a join whose offer ended no longer waits for approval: it moves to its own group", () => {
     const ends = Date.parse(status.pending[0]?.expiresAt ?? "");
-    expect([names(meshGroups(status, ends - 1).pending), names(meshGroups(status, ends - 1).expired)]).toEqual([
-      ["ci-runner"],
-      [],
-    ]);
-    expect([names(meshGroups(status, ends).pending), names(meshGroups(status, ends).expired)]).toEqual([
-      [],
-      ["ci-runner"],
-    ]);
+    expect([
+      joinNames(meshGroups(status, own, ends - 1).pending),
+      joinNames(meshGroups(status, own, ends - 1).expired),
+    ]).toEqual([["ci-runner"], []]);
+    expect([
+      joinNames(meshGroups(status, own, ends).pending),
+      joinNames(meshGroups(status, own, ends).expired),
+    ]).toEqual([[], ["ci-runner"]]);
+  });
+});
+
+test("a member that joined as a client is a browser or phone, never an online or offline machine (#2939)", () => {
+  const groups = meshGroups(stale({ kind: "client" }), own, NOW.getTime());
+  expect(names(groups.clients)).toEqual(["tablet"]);
+  expect([...names(groups.online), ...names(groups.offline)]).not.toContain("tablet");
+});
+
+test("an older host's status, with no kind on any member, groups every member as a machine (#2948 review)", () => {
+  const kindless: MeshStatus = { ...status, members: status.members.map(({ kind: _kind, ...member }) => member) };
+  const groups = meshGroups(kindless, own, NOW.getTime());
+  const current = meshGroups(status, own, NOW.getTime());
+  expect(groups.clients).toEqual([]);
+  expect([names(groups.online), names(groups.offline)]).toEqual([names(current.online), names(current.offline)]);
+});
+
+describe("joins held on another machine (#2939)", () => {
+  const join = status.pending[0];
+  if (join === undefined) throw new Error("the fixture has a pending join");
+  const held: JoinRequest = {
+    join: { ...join, nonce: "aGVsZCBlbHNld2hlcmU", name: "qa-phone" },
+    machine: machine("build-box", "connected"),
+    answered: undefined,
+  };
+
+  test("wait for approval beside this core's own, and expire with their own offer", () => {
+    const ends = Date.parse(join.expiresAt);
+    expect(joinNames(meshGroups(status, [...own, held], ends - 1).pending)).toEqual(["ci-runner", "qa-phone"]);
+    expect(joinNames(meshGroups(status, [...own, held], ends).expired)).toEqual(["ci-runner", "qa-phone"]);
   });
 });
 
@@ -80,7 +122,9 @@ describe("an over-cap member the view gives no name, key or lineage", () => {
   };
 
   test("is offline, and machine.list is matched to it by its mesh line only", () => {
-    expect(meshGroups(nameless, NOW.getTime()).offline.map((member) => member.hostId)).toContain(ids.tablet.hostId);
+    expect(meshGroups(nameless, own, NOW.getTime()).offline.map((member) => member.hostId)).toContain(
+      ids.tablet.hostId,
+    );
     const base = [machine("build-box", "connected")];
     expect(disagreement(nameless, [...base, machine("tablet", "connected")], undefined)).toBeUndefined();
     const line = [...base, machine("tablet", "connected", ids.tablet.hostId)];
@@ -99,13 +143,33 @@ describe("a pending join's answer", () => {
     expect(pendingAnswer(join, expires + 60_000, undefined)).toBe("expired");
   });
 
-  test("shows what this device answered while the offer is open", () => {
-    expect(pendingAnswer(join, expires - 1, "approve")).toBe("approve");
-    expect(pendingAnswer(join, expires - 1, "deny")).toBe("deny");
+  const answered = (verdict: Verdict, outcome: HostOutcome): Answered => ({ nonce: join.nonce, verdict, outcome });
+  const taken: HostOutcome = { kind: "taken" };
+
+  test("shows what this device answered once the host took it", () => {
+    expect(pendingAnswer(join, expires - 1, answered("approve", taken))).toBe("approve");
+    expect(pendingAnswer(join, expires - 1, answered("deny", taken))).toBe("deny");
+  });
+
+  test("an answer the host has not read yet is sending, never final (#2936)", () => {
+    expect(pendingAnswer(join, expires - 1, answered("approve", { kind: "sent" }))).toBe("sending");
+  });
+
+  test("an answer to a join the host no longer holds says so instead of waiting for a confirmation (#2936)", () => {
+    expect(pendingAnswer(join, expires - 1, answered("approve", { kind: "gone" }))).toBe("gone");
+  });
+
+  test("an answer the host refused takes an answer again (#2936)", () => {
+    const refused: HostOutcome = { kind: "refused", reason: "the approval code does not match this join" };
+    expect(pendingAnswer(join, expires - 1, answered("approve", refused))).toBe("open");
+  });
+
+  test("an answer to another join leaves this one open", () => {
+    expect(pendingAnswer(join, expires - 1, { nonce: "another", verdict: "approve", outcome: taken })).toBe("open");
   });
 
   test("an approval of an offer that has since expired does not read as admitted", () => {
-    expect(pendingAnswer(join, expires, "approve")).toBe("expired");
+    expect(pendingAnswer(join, expires, answered("approve", taken))).toBe("expired");
   });
 });
 
@@ -124,6 +188,26 @@ describe("disagreement with machine.list", () => {
   test("a revoked member still connected here", () => {
     const machines = [machine("build-box", "connected"), machine("kiosk", "connected")];
     expect(disagreement(status, machines, undefined)).toEqual({ otherHost: false, names: ["kiosk"] });
+  });
+
+  test("a revoked key that shares a live member's name is not that member's connected machine", () => {
+    expect(disagreement(rejoined("build-box"), [machine("build-box", "connected")], undefined)).toBeUndefined();
+    const line = [machine("build-box", "connected", ids["build-box"].hostId)];
+    expect(disagreement(rejoined("build-box"), line, undefined)).toBeUndefined();
+  });
+
+  test("a revoked key whose own mesh line is connected here disagrees even when a live member has its name", () => {
+    const machines = [
+      machine("build-box", "connected", ids["build-box"].hostId),
+      machine("kiosk-old", "connected", ids.kiosk.hostId),
+    ];
+    expect(disagreement(rejoined("build-box"), machines, undefined)?.names).toEqual(["build-box"]);
+  });
+
+  test("a line state this reader does not know makes no claim either way (#1820)", () => {
+    const machines = [machine("build-box", "connected"), machine("tablet", "connected")];
+    expect(disagreement(stale({ line: "unknown" }), machines, undefined)).toBeUndefined();
+    expect(disagreement(stale({ line: "unknown" }), [machine("build-box", "connected")], undefined)).toBeUndefined();
   });
 
   test("a mesh line connected here for a member the document leaves out (a forged omission)", () => {

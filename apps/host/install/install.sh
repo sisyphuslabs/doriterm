@@ -25,7 +25,7 @@ usage: install.sh [options]
 
   --version <vX.Y.Z>    the release to install (default: the one this script came with, else the latest)
   --web-origin <url>    the web app the pairing QR code and link open (default: the Doriterm desktop app's link)
-  --join <link>         join the mesh of the host that made this link (the app's Add a machine command), instead
+  --join <link>         join the mesh of the host that made this link (the app's Connect a device command for a computer), instead
                         of printing a pairing; DORIFACE_JOIN=<link> does the same and keeps the link off this
                         script's command line, where other local users can read it
   --bin-dir <dir>       where doriface-host goes (default ~/.local/bin)
@@ -83,7 +83,7 @@ done
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=mac ;;
-  *) fail "this installer covers Linux and macOS; on Windows, install the desktop app, which carries the host" ;;
+  *) fail "this installer covers Linux and macOS; on Windows, install the desktop app (it carries the host), open the invite there and choose Join this computer" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=x64 ;;
@@ -262,12 +262,8 @@ cp "${work}/${asset}" "${host_bin}.new"
 mv -f "${host_bin}.new" "$host_bin"
 say "installed doriface-host at ${host_bin}"
 
-hc_path=""
-if have hc; then
-  hc_path="$(command -v hc)"
-elif [ -x "${HOME}/.local/bin/hc" ]; then
-  hc_path="${HOME}/.local/bin/hc"
-fi
+hc_path="$(command -v hc 2>/dev/null || true)"
+if [ -z "$hc_path" ] && [ -x "${HOME}/.local/bin/hc" ]; then hc_path="${HOME}/.local/bin/hc"; fi
 if [ -z "$hc_path" ]; then
   say "herdr-core (hc) is missing; installing it"
   "$host_bin" --install-hc
@@ -276,6 +272,15 @@ if [ -z "$hc_path" ]; then
 else
   say "using herdr-core at ${hc_path} ($("$hc_path" --version 2>/dev/null || echo 'version unknown'))"
 fi
+
+# What this host build offers, read once: an older host lacks the newer commands and options. The Doriterm agent skill
+# it carries goes into the agent skill directories found here (#2653); one that cannot be written does not stop this.
+host_help="$("$host_bin" --help 2>/dev/null || true)"
+case "$host_help" in *"skill install"*) "$host_bin" skill install --state-dir "$state_dir" || say "the agent skill was not installed; install it later with: ${host_bin} skill install" ;; esac
+# The headless host's consent line (cli_banner): analytics stay off, and nothing is sent, until this command is run.
+telemetry_note() {
+  case "$host_help" in *"telemetry enable"*) say "usage analytics are off and nothing is sent until you run: ${host_bin} telemetry enable --state-dir ${state_dir}" ;; esac
+}
 
 # The link admits one machine into the mesh, so mesh join reads it from a file only this user can read, never from its
 # command line, where other local users can read it while it runs (#1201). The file is gone when the install exits.
@@ -287,17 +292,19 @@ join_file() {
 if [ "$service" -eq 0 ] && [ -n "$join" ]; then
   "$host_bin" mesh join --yes --hc "$hc_path" --state-dir "$state_dir" --from-file "$(join_file)"
   say "joined; start the host with: ${host_bin} --hc ${hc_path}"
+  telemetry_note
   exit 0
 fi
 if [ "$service" -eq 0 ]; then
   say "start the host with: ${host_bin} --hc ${hc_path} --state-dir ${state_dir}"
   say "then pair a device with: ${host_bin} pair --state-dir ${state_dir}"
+  telemetry_note
   exit 0
 fi
 
 # A host older than #1969 has no --auto-update; it is passed only to one that lists it.
 update_args=""
-if "$host_bin" --help 2>/dev/null | grep -q -- --auto-update; then update_args="$auto_update"; fi
+case "$host_help" in *--auto-update*) update_args="$auto_update" ;; esac
 
 # The service runs with this shell's PATH and SHELL, so the terminals it opens find the same tools.
 service_path="${bin_dir}:$(dirname "$hc_path"):${PATH}"
@@ -318,6 +325,8 @@ After=network-online.target
 [Service]
 ExecStart="$(sd_exec "$host_bin")" --hc "$(sd_exec "$hc_path")" --state-dir "$(sd_exec "$state_dir")"${update_args:+ --auto-update $update_args}
 Environment="PATH=$(sd "$service_path")" "SHELL=$(sd "$service_shell")"
+# A core the host starts keeps its folder, where a new terminal that names none would start (#3040).
+WorkingDirectory=~
 Restart=always
 RestartSec=2
 # The highest share a user unit can ask for; a negative Nice needs privilege, so none is set.
@@ -365,6 +374,7 @@ else
     <key>PATH</key><string>$(xml "$service_path")</string>
     <key>SHELL</key><string>$(xml "$service_shell")</string>
   </dict>
+  <key>WorkingDirectory</key><string>$(xml "$HOME")</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Interactive</string>
@@ -408,3 +418,4 @@ elif [ "$pair" -eq 1 ]; then
   echo
   say "pair another device later with: ${host_bin} pair --state-dir ${state_dir}"
 fi
+telemetry_note

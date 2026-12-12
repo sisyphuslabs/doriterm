@@ -39,10 +39,14 @@ export const SEEDS: readonly Seed[] = [
   { name: "sb-korean", title: KOREAN_TITLE, space: KOREAN_SPACE, remote: true },
 ];
 
-/** Starts an idle session that never reports a status and returns its address. */
+/**
+ * Starts an idle session and returns its address. It reports `state=idle` over OSC 7501, as an idle agent does, so the
+ * Agents list lists it under Idle (a program that reports nothing is no Agents row, #3408). Its -c argv stays in front
+ * after it reports, with no exec, as startAgent keeps it (#2710).
+ */
 export function start(seed: Seed, machine: string): string {
   const on = seed.remote === true ? ["--on", machine] : [];
-  const script = `printf '\\033]0;%s\\007' '${seed.title}'; exec sleep 3600`;
+  const script = `printf '\\033]0;%s\\007' '${seed.title}'; printf '\\033]7501;state=idle\\033\\\\'; sleep 3600; :`;
   // A --name would win over the title in the row, so the seed's name goes into a label instead.
   const labels = ["--label", `space=${seed.space}`, "--label", `seed=${seed.name}`];
   const out = hc(["run", "--bg", "--json", ...on, ...labels, "--", "sh", "-c", script]);

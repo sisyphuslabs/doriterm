@@ -1,30 +1,48 @@
 import { expect, test } from "bun:test";
 import { findRecognizer } from "./recognizer.ts";
 import { toTerminalInput } from "./transcript.ts";
-import { DEFAULT_VOICE, languageName, parseVoiceSettings, recognitionLanguage } from "./voice-settings.ts";
+import {
+  DEFAULT_VOICE,
+  languageName,
+  languageShortName,
+  parseVoiceSettings,
+  recognitionLanguage,
+  recognitionLanguages,
+} from "./voice-settings.ts";
 
 test("stored voice settings: anything unreadable falls back to the browser's language and asking first", () => {
-  for (const raw of [null, "", "{", "[]", "7", '{"language":4,"engine":"cloud"}']) {
+  for (const raw of [null, "", "{", "[]", "7", '{"language":4,"engine":"cloud"}', '{"languages":"ko-KR"}']) {
     expect(parseVoiceSettings(raw)).toEqual(DEFAULT_VOICE);
   }
-  expect(parseVoiceSettings('{"language":"ko-KR","engine":"device"}')).toEqual({ language: "ko-KR", engine: "device" });
-  expect(parseVoiceSettings('{"language":"ja-JP","engine":"service"}')).toEqual({
-    language: "ja-JP",
-    engine: "service",
+  expect(parseVoiceSettings('{"languages":["ko-KR","en-US","ko-KR",7,""],"engine":"soniox"}')).toEqual({
+    languages: ["ko-KR", "en-US"],
+    engine: "soniox",
   });
 });
 
-test("the recognition language follows the browser until one is picked", () => {
-  expect(recognitionLanguage(DEFAULT_VOICE, "ko-KR")).toBe("ko-KR");
-  expect(recognitionLanguage(DEFAULT_VOICE, undefined)).toBe("en-US");
-  expect(recognitionLanguage(DEFAULT_VOICE, "")).toBe("en-US");
-  expect(recognitionLanguage({ ...DEFAULT_VOICE, language: "ja-JP" }, "ko-KR")).toBe("ja-JP");
+test("a single language stored before the list becomes the list; one that followed the browser still does", () => {
+  expect(parseVoiceSettings('{"language":"ko-KR","engine":"device"}')).toEqual({
+    languages: ["ko-KR"],
+    engine: "device",
+  });
+  expect(parseVoiceSettings('{"language":"","engine":"service"}')).toEqual({ languages: [], engine: "service" });
+});
+
+test("the recognition languages follow the browser until some are picked, and a single-language recognizer takes the first", () => {
+  expect(recognitionLanguages(DEFAULT_VOICE, "ko-KR")).toEqual(["ko-KR"]);
+  expect(recognitionLanguages(DEFAULT_VOICE, undefined)).toEqual(["en-US"]);
+  expect(recognitionLanguages(DEFAULT_VOICE, "")).toEqual(["en-US"]);
+  const picked = { ...DEFAULT_VOICE, languages: ["ja-JP", "en-US"] };
+  expect(recognitionLanguages(picked, "ko-KR")).toEqual(["ja-JP", "en-US"]);
+  expect(recognitionLanguage(picked, "ko-KR")).toBe("ja-JP");
 });
 
 test("a language reads as words, and an unknown tag as itself", () => {
   expect(languageName("ko-KR")).toBe("Korean (South Korea)");
   expect(languageName("en-US")).toBe("English (United States)");
   expect(languageName("not a tag")).toBe("not a tag");
+  expect(languageShortName("ko-KR")).toBe("Korean");
+  expect(languageShortName("not a tag")).toBe("not a tag");
 });
 
 const recognizerClass = () =>

@@ -1,101 +1,36 @@
-import { base64urlEncode, CloseCode, isResumeRequest, type SecureLink, SessionKind } from "@doriface/crypto";
+import {
+  base64urlEncode,
+  CloseCode,
+  isResumeRequest,
+  MAX_BATCH_PLAINTEXT,
+  type SecureLink,
+  SessionKind,
+} from "@doriface/crypto";
 import { requireWithin } from "@doriface/policy";
 import type { WebSocketHandler } from "bun";
 import { type Context, Hono, type Next } from "hono";
 import { type BunWebSocketData, upgradeWebSocket } from "hono/bun";
 import type { WSEvents } from "hono/ws";
 import { attachAfterRun } from "./attach-after-run.ts";
-import { checkBearer, checkHandshake } from "./auth.ts";
+import { checkHandshake } from "./auth.ts";
 import { bridge } from "./bridge.ts";
-import { AmbiguousDeviceError, type DeviceSurface, UnknownDeviceError } from "./device-surface.ts";
-import { acceptE2ee, type E2eeDeps, type E2eeTransport } from "./e2ee/accept.ts";
+import { acceptE2ee, type E2eeTransport } from "./e2ee/accept.ts";
 import { meshPeer } from "./e2ee/authorize.ts";
 import { firstLineRefusal, gateHello } from "./e2ee/first-line.ts";
 import { type E2eeWire, plaintextLink, WsByteLink } from "./e2ee/links.ts";
 import { helloOnly } from "./e2ee/pairing-session.ts";
 import { PeekedWire } from "./e2ee/peeked-wire.ts";
 import { ResumableSessions } from "./e2ee/resumes.ts";
-import { type SpeculativeHello, withoutFirstLine } from "./e2ee/speculative-hello.ts";
-import type { LiveSessions } from "./e2ee/sessions.ts";
+import { classOfSession } from "./e2ee/session-class.ts";
+import { withoutFirstLine } from "./e2ee/speculative-hello.ts";
 import type { Link } from "./link.ts";
 import type { AuthorizeIndex } from "./mesh/authorize-index.ts";
-import type { PairingOfferView } from "./pair-offer.ts";
-import type { PushLink } from "./push/push-stream.ts";
+import { mountOwnerRoutes } from "./owner-routes.ts";
 import { LOOPBACK_OWNER } from "./push/subscriptions.ts";
 import { DIRECT_IDLE_MS, WsLink } from "./ws-link.ts";
+import type { ChildLink, Gateway, GatewayOptions } from "./gateway-types.ts";
 
-/** A link backed by a child process; `exited` settles once the child is gone. */
-export type ChildLink = Link & { readonly exited: Promise<unknown> };
-
-export interface GatewayOptions {
-  readonly token: string;
-  readonly hostVersion: string;
-  readonly hcVersion: string;
-  readonly openPipe: () => ChildLink;
-  readonly log: (line: string) => void;
-  /** Enables `/v1/e2ee`: the Noise record layer in front of the same `hc connect` pipe. */
-  readonly e2ee?:
-    | (E2eeDeps & {
-        readonly sessions: LiveSessions;
-        readonly meshStream?: MeshStreamHandler;
-        readonly rosterStream?: MeshStreamHandler;
-        /** Every authenticated session, so a member's hc line counts as its presence (section 8.2). */
-        readonly meshPresence?: MeshStreamHandler;
-      })
-    | undefined;
-  /** Answers an early hello before key confirmation, within its own budget (#1271); absent, every hello waits. */
-  readonly speculative?: Pick<SpeculativeHello, "answer" | "settle"> | undefined;
-  /** For tests: the direct-path idle close (default {@link DIRECT_IDLE_MS}). */
-  readonly directIdleMs?: number | undefined;
-  /** For tests: how long a detached hc session waits for its client's resume (default RESUME_GRACE_MS). */
-  readonly resumeGraceMs?: number | undefined;
-  /** Serves a device's push stream (`stream:"push"`, and `/v1/push` on loopback); without it both are refused. */
-  readonly push?: ((link: PushLink, owner: string) => void) | undefined;
-  /**
-   * This computer's own pairing offer, for the app that runs the host: `POST /v1/pair` opens one and `GET /v1/pair`
-   * reports it, behind the same token as `/v1/hc` and never on the LAN listener. Without it both routes are absent.
-   */
-  readonly pair?: PairRoute | undefined;
-  /**
-   * This computer's paired devices for the app that runs the host: `GET /v1/devices` lists them and
-   * `DELETE /v1/devices/<id>` revokes one, behind the same token as `/v1/hc` and never on the LAN listener. Without it
-   * both routes are absent.
-   */
-  readonly devices?: DeviceSurface | undefined;
-}
-
-/** The loopback pairing routes' answers; the app renders these, so they stay JSON-serialisable. */
-export interface PairRoute {
-  open(): Promise<PairAnswer>;
-  state(): PairAnswer;
-}
-
-export type PairAnswer =
-  | { readonly state: "pending"; readonly offer: PairingOfferView }
-  | {
-      readonly state: "paired";
-      readonly device: { readonly name: string; readonly id: string; readonly pairedAt: string } | null;
-    }
-  | { readonly state: "expired" }
-  | { readonly state: "none" };
-
-/** Serves a session whose plaintext is the mesh stream (a member's sync session, or a machine join). */
-export type MeshStreamHandler = (secure: SecureLink) => void;
-
-export interface Gateway {
-  /** Every route: healthz, the loopback-only plaintext `/v1/hc`, and `/v1/e2ee` when enabled. */
-  readonly app: Hono;
-  /** For a non-loopback listener: healthz and `/v1/e2ee` only, since every byte there is authenticated. */
-  readonly lanApp: Hono;
-  readonly websocket: WebSocketHandler<BunWebSocketData>;
-  /**
-   * Runs the responder handshake on `wire` and pipes the decrypted session to its own `hc connect`, as `/v1/e2ee`
-   * does; relay sessions come in here. Resolves once the session is piped or refused.
-   */
-  serveE2ee(wire: E2eeWire, transport: E2eeTransport): Promise<void>;
-  /** Closes every client socket and resolves once every `hc connect` child has exited. */
-  closeAll(): Promise<void>;
-}
+export type { ChildLink, Gateway, GatewayOptions, MeshStreamHandler } from "./gateway-types.ts";
 
 export function createGateway(options: GatewayOptions): Gateway {
   const links = new WeakMap<WSEvents, WsLink<BunWebSocketData>>();
@@ -111,6 +46,17 @@ export function createGateway(options: GatewayOptions): Gateway {
   for (const target of [app, lanApp]) {
     target.get("/healthz", (c) => c.json({ ok: true, hostVersion: options.hostVersion, hcVersion: options.hcVersion }));
     if (e2ee === undefined) continue;
+    const suite = e2ee.suite;
+    // The host's suite record (contract v1.14): public and self-verifying, so it needs no token on either listener.
+    if (suite !== undefined) {
+      // A key file the host refuses publishes no record: the route answers as if there were none.
+      target.get("/v1/suite", (c) => {
+        const record = suite.hostSuite()?.record;
+        return record === undefined
+          ? c.notFound()
+          : new Response(record, { headers: { "content-type": "application/octet-stream" } });
+      });
+    }
     target.get(
       "/v1/e2ee",
       async (c, next) => {
@@ -148,37 +94,12 @@ export function createGateway(options: GatewayOptions): Gateway {
       return events;
     }),
   );
-  const pair = options.pair;
-  const devices = options.devices;
-  if (pair !== undefined || devices !== undefined) {
-    const pairGate = async (c: Context, next: Next) => {
-      if (!checkBearer(c.req.header("authorization"), options.token))
-        return c.text("missing or wrong doriface token", 401);
-      await next();
-      return undefined;
-    };
-    if (pair !== undefined) {
-      app.get("/v1/pair", pairGate, (c) => c.json(pair.state()));
-      app.post("/v1/pair", pairGate, async (c) => c.json(await pair.open()));
-    }
-    if (devices !== undefined) {
-      app.get("/v1/devices", pairGate, (c) => c.json({ devices: devices.list() }));
-      app.delete("/v1/devices/:id", pairGate, async (c) => {
-        try {
-          return c.json({ revoked: await devices.revoke(c.req.param("id") ?? "") });
-        } catch (error) {
-          if (error instanceof UnknownDeviceError) return c.json({ error: error.message }, 404);
-          if (error instanceof AmbiguousDeviceError) return c.json({ error: error.message }, 409);
-          throw error instanceof Error ? error : new Error(String(error));
-        }
-      });
-    }
-  }
+  mountOwnerRoutes(app, options);
 
-  const pipeTo = (link: Link, closeClient: (code: number, reason: string) => void): void => {
+  const pipeTo = (link: Link, closeClient: (code: number, reason: string) => void, maxOutputBytes?: number): void => {
     let pipe: ChildLink;
     try {
-      pipe = options.openPipe();
+      pipe = options.openPipe(maxOutputBytes === undefined ? undefined : { maxOutputBytes });
     } catch (error) {
       log(`cannot start hc connect: ${String(error)}`);
       closeClient(1011, "hc connect failed to start");
@@ -186,7 +107,9 @@ export function createGateway(options: GatewayOptions): Gateway {
     }
     const exited = pipe.exited.finally(() => children.delete(exited));
     children.add(exited);
-    void bridge(link, attachAfterRun(pipe), (error) => log(`connection closed: ${String(error)}`));
+    void bridge(link, attachAfterRun(pipe, options.runTokens?.(), options.home), (error) =>
+      log(`connection closed: ${String(error)}`),
+    );
   };
 
   const serveE2ee = async (raw: E2eeWire, transport: E2eeTransport): Promise<void> => {
@@ -201,11 +124,23 @@ export function createGateway(options: GatewayOptions): Gateway {
       return;
     }
     if (isResumeRequest(first)) {
-      if (!resumes.accept(wire, first, wire.drain())) wire.close(CloseCode.ResumeRefused, "cannot resume this session");
+      let resumed: SecureLink | undefined;
+      // A resume answers before any handshake, so its relay session is admitted as the session it names was (#3488).
+      const allows = (session: SecureLink): boolean => {
+        resumed = session;
+        const sessionClass = classOfSession(session);
+        if (transport.kind === "relay" && sessionClass !== undefined) transport.classify?.(sessionClass);
+        return e2ee.sessions.allows(session);
+      };
+      if (!resumes.accept(wire, first, wire.drain(), allows))
+        wire.close(CloseCode.ResumeRefused, "cannot resume this session");
+      else if (resumed !== undefined) raw.peerKnown?.(resumed);
       return;
     }
     const secure = await acceptE2ee(wire, { ...e2ee, speculative: options.speculative }, transport);
     if (secure === undefined) return;
+    raw.peerKnown?.(secure);
+    e2ee.restoreTouch?.(secure);
     e2ee.meshPresence?.(secure);
     if (secure.stream === "mesh") return serveMesh(secure);
     if (secure.stream === "roster") {
@@ -214,6 +149,15 @@ export function createGateway(options: GatewayOptions): Gateway {
       return;
     }
     if (secure.stream === "push") return servePush(secure);
+    if (secure.stream === "restore-owner") {
+      // Counted against the session limit and closed on revocation, as the attached and MCP streams are.
+      if (!e2ee.sessions.admitLimited(secure, e2ee.policy)) return;
+      if (e2ee.restoreOwner === undefined) secure.close(1000, "this host serves no restore owner stream");
+      else e2ee.restoreOwner(secure);
+      return;
+    }
+    if (secure.stream === "mcp") return serveMcp(secure);
+    if (secure.stream === "attached") return serveAttached(secure);
     // A pairing session is not gated by authorize's session limit, yet the new device keeps it as its workspace.
     const room =
       secure.kind === SessionKind.Session ? undefined : requireWithin(e2ee.policy, "sessions", e2ee.sessions.count());
@@ -225,13 +169,15 @@ export function createGateway(options: GatewayOptions): Gateway {
     resumes.register(secure);
     const link = gate(plaintextLink(secure, wire));
     const answered = options.speculative?.settle(secure) === "answered";
-    const hc = answered ? withoutFirstLine(link) : link;
+    const hc = e2ee.sessions.guardHc(secure, answered ? withoutFirstLine(link) : link);
     const close = (code: number, reason: string): void => secure.close(code, reason);
-    if (room === undefined || room.allowed) return pipeTo(hc, close);
+    const maxOutputBytes = secure.recordBatching ? MAX_BATCH_PLAINTEXT : undefined;
+    if (room === undefined || room.allowed) return pipeTo(hc, close, maxOutputBytes);
     log(`plan: a pairing session ends after its hello: ${room.message}`);
     pipeTo(
       helloOnly(hc, () => close(CloseCode.RateLimited, room.message)),
       close,
+      maxOutputBytes,
     );
   };
 
@@ -250,7 +196,24 @@ export function createGateway(options: GatewayOptions): Gateway {
     else {
       const key = base64urlEncode(secure.remoteStatic);
       e2ee.mesh?.recordClientSession(key);
-      options.push(secure, key);
+      options.push(e2ee.sessions.guardPush(secure), key);
+    }
+  };
+
+  /** A member's line to a machine attached here: registered so a revoke closes it, and counted as any session. */
+  const serveAttached = (secure: SecureLink): void => {
+    if (e2ee === undefined || !e2ee.sessions.admitLimited(secure, e2ee.policy)) return;
+    if (e2ee.attachedStream === undefined) secure.close(1011, "this host serves no attached machines");
+    else e2ee.attachedStream(secure);
+  };
+
+  const serveMcp = (secure: SecureLink): void => {
+    if (e2ee === undefined || !e2ee.sessions.admitLimited(secure, e2ee.policy)) return;
+    if (options.mcp === undefined) secure.close(1011, "this host serves no mcp stream");
+    else {
+      const key = base64urlEncode(secure.remoteStatic);
+      e2ee.mesh?.recordClientSession(key);
+      options.mcp(e2ee.sessions.guardMcp(secure), key);
     }
   };
 

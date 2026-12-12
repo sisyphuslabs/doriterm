@@ -1,0 +1,82 @@
+/* 4.2 Feature sections: the app drawn live in the window frame, facts under it */
+
+.demo {
+  margin: var(--space-7) 0 0;
+}
+
+.facts--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 639px) {
+  .live[data-narrow] {
+    --w: var(--nw) !important;
+    --h: var(--nh) !important;
+  }
+}
+
+/* 4.2b Phone */
+.phones {
+  display: flex;
+  justify-content: center;
+  margin: var(--space-7) 0 0;
+}
+
+.phones figure {
+  margin: 0;
+}
+
+.phones .app-phone {
+  position: static;
+  width: min(320px, 82vw);
+  margin: 0;
+}
+
+.phones figcaption {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-align: center;
+}
+
+/* 4.2c Agents */
+.agents-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-7);
+  margin-top: var(--space-7);
+  align-items: start;
+}
+
+.agents-split .facts {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+
+.agents-split .code {
+  margin: 0;
+}
+
+.agents-split .code + p {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+}
+
+.agents-split a {
+  color: var(--ink);
+  text-underline-offset: 0.2em;
+}
+
+@media (min-width: 900px) {
+  .agents-split {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .facts--3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

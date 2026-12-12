@@ -7,6 +7,8 @@ import { StatusIndicator, type AgentStatus } from "./status.tsx";
 
 export interface WorkspaceTab {
   readonly id: string;
+  /** The same visible tab can take a saved id without arriving again. Defaults to id. */
+  readonly arrivalKey?: string;
   readonly title: string;
   readonly icon?: ReactNode;
   readonly status?: AgentStatus;
@@ -14,6 +16,8 @@ export interface WorkspaceTab {
   readonly controls?: string;
   /** Pinned in front of the others (#1561): drawn as its icon alone, with no close button. */
   readonly pinned?: boolean;
+  /** Its close was taken and waits (#2913): the close button is busy, and turns into a spinner if the wait goes on. */
+  readonly closing?: boolean;
 }
 
 /** What a tab asks of its strip, by tab id: one object for every tab, the same on every render. */
@@ -99,7 +103,8 @@ const sameTab = (a: WorkspaceTab, b: WorkspaceTab): boolean =>
   a.icon === b.icon &&
   a.status === b.status &&
   a.controls === b.controls &&
-  a.pinned === b.pinned;
+  a.pinned === b.pinned &&
+  a.closing === b.closing;
 
 const sameKeys = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean =>
   a === b || (a !== undefined && b !== undefined && a.join("\u0000") === b.join("\u0000"));
@@ -150,6 +155,12 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       style={props.offset === 0 ? undefined : { translate: `${props.offset}px 0` }}
       className={cn(
         "group relative motion-arrive flex h-[29px] shrink-0 items-center gap-[7px] rounded-[7px] border pl-2.5 text-[0.8rem] select-none [--arrive-duration:var(--duration-micro)]",
+        // The hover wash comes on at once and fades over --duration-micro (DESIGN.md 6). The list keeps the arrival's
+        // opacity and transform, which .motion-arrive would otherwise lose to this utility.
+        "transition-[background-color,color,opacity,transform] duration-(--duration-micro) ease-out",
+        // A placed tab (dragged, shifting, or settling into its slot) keeps its 120 ms move even under the pointer that
+        // dropped it: the hover rule's 0 ms would make it snap (#3536 review).
+        !props.placeClass && "hover:duration-0 active:duration-0",
         // A pinned tab has no close button, so it keeps one padding selected or not: selecting it never resizes it.
         active
           ? cn("border-border bg-raised text-foreground", pinned ? "pr-2.5" : "pr-1")
@@ -183,6 +194,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
           label={`Close ${tab.title}`}
           icon={<X />}
           data-tab-close
+          loading={tab.closing === true}
           onClick={(event) => {
             // Selecting a tab moves the strip (only the selected tab has this button), so the second click of a
             // double-click on the tab can land here: that is a rename of the tab, never its close.

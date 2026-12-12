@@ -4,13 +4,41 @@ import {
   type Axis,
   docSpaces,
   editTab,
+  freshId,
   idOf,
   type NewSpace,
   type Node,
   splitPane,
+  terminalBlock,
 } from "@doriface/protocol/layout";
+import { type LayoutTab, localOf } from "./layout-model.ts";
 import type { View } from "../layout/view.ts";
 import { shownIn } from "./adoption.ts";
+
+/**
+ * Whether the person is still on the tab a split was asked from once its terminal answers: the same tab, or, for a tab of
+ * no document, the document tab that saved its terminal meanwhile (an adoption, or the write of the new tab it opened
+ * as). Only another tab picked meanwhile keeps the view where it is (#1539).
+ */
+export const stillInView = (asked: LayoutTab, active: LayoutTab | null): boolean =>
+  active !== null &&
+  (active.key === asked.key ||
+    (asked.transient &&
+      asked.panes.some((pane) => pane.address !== null && active.panes.some((each) => each.address === pane.address))));
+
+/** A tab root holding one terminal: a row `id` with the terminal `local` in pane `pane`. */
+export const terminalRow = (id: string, pane: string, local: string): Node => ({
+  children: [terminalBlock(pane, local)],
+  id,
+  type: "row",
+});
+
+/** The transient tab's terminal as a tab for the document, with fresh ids; both the new-tab and the split write use it. */
+export function written(tab: LayoutTab): { id: string; pane: string; root: Node } {
+  const id = freshId("tb");
+  const pane = freshId("p");
+  return { id, pane, root: terminalRow(id, pane, localOf(tab.panes[0]?.address ?? "")) };
+}
 
 /** A pane of a machine's document: its tab's id and its own. */
 export interface PaneAt {
@@ -43,9 +71,9 @@ export function apartWrite(doc: JsonObject | null, terminal: string, tab: NewTab
 }
 
 /**
- * A new tab's write for `terminal`, after `after`, with the transient tab it keeps (`kept`) written before it. Nothing
+ * A new tab's write for `terminal`, appended with the transient tab it keeps (`kept`) written before it. Nothing
  * when a tab already shows the terminal, and the view goes there. A kept tab whose terminal a tab already shows is not
- * written: the new tab then goes right after that tab, in its space, when it `follows` the tab in view (#2231), else
+ * written: the new tab then appends to its space when it `follows` the tab in view (#2231), else
  * into `space` (a new space or a named one it was asked for).
  */
 export function newTabWrite(
@@ -53,26 +81,23 @@ export function newTabWrite(
   terminal: string,
   tab: JsonObject,
   space: NewSpace,
-  after: string | undefined,
   kept: { readonly terminal: string; readonly tab: NewTab; readonly follows: boolean } | null,
-  pins?: ReadonlySet<string>,
 ): PaneWrite {
   const instead = shownIn(doc, terminal);
   if (instead !== null) return { doc: null, instead };
   const adopted = kept === null ? null : shownIn(doc, kept.terminal);
-  // The kept tab was adopted while this write waited: the new tab goes right after the tab that adopted it, in its space
-  // (#2231), as herdr-app's `add_tab` puts a tab after the selected one.
+  // The kept tab was adopted while this write waited: follow its space (#2231), appending at the end (#3424).
   const home =
     adopted === null || doc === null ? undefined : docSpaces(doc).find((each) => each.tabs.includes(adopted.tab));
   if (home !== undefined && adopted !== null && kept?.follows === true) {
     return {
-      doc: addTab(doc, { id: home.id, folder: home.folder, name: home.name }, tab, adopted.tab, pins),
+      doc: addTab(doc, { id: home.id, folder: home.folder, name: home.name }, tab),
       instead: null,
     };
   }
   const keep = kept !== null && adopted === null ? kept.tab : null;
   const first = keep === null ? doc : addTab(doc, space, { id: keep.id, name: "", root: keep.root });
-  return { doc: addTab(first, space, tab, keep?.id ?? after, pins), instead: null };
+  return { doc: addTab(first, space, tab), instead: null };
 }
 
 /**

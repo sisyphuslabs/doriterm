@@ -1,17 +1,17 @@
-import { Button, Dialog, SettingRow } from "@doriface/ui";
+import { Button, SettingRow, TechnicalDetails } from "@doriface/ui";
 import { Laptop, Monitor, Server } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { hostFailure } from "../connection/host-failure.ts";
 import { useConnection, useConnectionSettings, type ConnectionState } from "../connection/store.ts";
-import { desktopDevices, type DesktopDevicesAnswer } from "../desktop/device-bridge.ts";
-import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import { hostRouteOf } from "./host-route.ts";
 import { PairDeviceOffer } from "./pair-device-offer.tsx";
-import { deviceSummary, pairedDevicesView, type PairedDevicesView } from "./paired-devices.ts";
+import { deviceSummary, type PairedDevicesView } from "./paired-devices.ts";
+import { RevokeDeviceDialog, usePairedDevices } from "./use-paired-devices.tsx";
 import { sessionPathLabel } from "./session-path.ts";
 import { linkFacts } from "./round-trip.ts";
 import { useHostRoundTrip } from "./use-host-round-trip.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
+import { admissionText, useAdmission } from "../mesh/admission.ts";
 import { useBrowserMembership } from "../mesh/membership-state.ts";
 import { MembershipDeviceSection } from "./membership-device.tsx";
 
@@ -23,16 +23,14 @@ function describe(state: ConnectionState): ReactNode {
         return state.resumeFailure === undefined ? "Reconnecting" : hostFailure(state.resumeFailure);
       return "Connected";
     case "connecting":
-      return "Connecting";
+      // A redial keeps saying why the host is not back, as a session being carried on does (#496, #3084).
+      return state.lastFailure === undefined ? "Connecting" : hostFailure(state.lastFailure);
     case "failed":
       return (
         <>
           {hostFailure(state.error)}
-          {/* The transport's own words (a close code) only behind a disclosure, for a report (#477). */}
-          <details className="mt-1 text-xs">
-            <summary className="cursor-pointer">Details</summary>
-            <span className="[overflow-wrap:anywhere]">{state.error.message}</span>
-          </details>
+          {/* The transport's own words (a close code) only behind a disclosure, for a report (#477, #3439). */}
+          <TechnicalDetails details={state.error.message} label="the connection to this host" />
         </>
       );
     case "host-failed":
@@ -80,52 +78,22 @@ function PairedDevicesSection() {
   const state = useConnection();
   const settings = useConnectionSettings();
   const route = hostRouteOf(settings);
+  const admission = useAdmission(settings.hostId);
   const roundTrip = useHostRoundTrip(state.phase === "open" ? state.connection : null);
-  const devices = useMemo(() => desktopDevices(), []);
-  const [paired, setPaired] = useState<DesktopDevicesAnswer | null>(null);
-  const [revoking, setRevoking] = useState<DesktopPairedDevice | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const view = pairedDevicesView(paired, devices !== null);
+  const paired = usePairedDevices();
+  const { view, note } = paired;
   // The host names itself as it answers; that name is kept beside the paired host, so the row still names it once the
   // link drops or the page is loaded again while it is down (#496). The id is only left when no name was ever learned.
   const name = state.phase === "open" ? state.connection.hello.core.name : settings.hostName;
   const host = name !== "" ? name : settings.mode === "relay" ? settings.hostId || "No host" : settings.loopbackUrl;
-  useEffect(() => {
-    if (devices === null) return;
-    let cancelled = false;
-    devices.list().then(
-      (answer) => !cancelled && setPaired(answer),
-      (error: unknown) =>
-        !cancelled &&
-        setPaired({ state: "unavailable", reason: error instanceof Error ? error.message : String(error) }),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [devices]);
-
-  const revoke = async (device: DesktopPairedDevice): Promise<void> => {
-    setRevoking(null);
-    if (devices === null) return;
-    try {
-      const answer = await devices.revoke(device.id);
-      if (answer.state === "unavailable") return setNote(answer.reason);
-      setPaired({ state: "listed", devices: answer.devices });
-      setNote(
-        answer.state === "revoked"
-          ? `${answer.device.name} can no longer reach this computer.`
-          : "That device was already gone.",
-      );
-    } catch (error) {
-      setNote(error instanceof Error ? error.message : String(error));
-    }
-  };
 
   return (
     <>
       <SettingRow
         title={label(<Monitor aria-hidden />, desktopBridge() === null ? "This browser" : host)}
-        description={desktopBridge() === null ? "Not in a mesh" : "This device"}
+        description={
+          desktopBridge() !== null ? "This device" : state.phase === "open" ? admissionText(admission) : "Not in a mesh"
+        }
         control={null}
       />
       <SettingRow
@@ -147,7 +115,10 @@ function PairedDevicesSection() {
         }
         control={null}
       />
-      {desktopBridge() === null ? <Button render={<a href="/join" />}>Join a mesh</Button> : null}
+      {/* A connected browser is in its machine's mesh or being added to it; it is not asked to join one (#3069). */}
+      {desktopBridge() === null && state.phase !== "open" ? (
+        <Button render={<a href="/join" />}>Join a mesh</Button>
+      ) : null}
       <PairDeviceOffer />
       {view.kind === "unsupported" ? null : (
         <>
@@ -162,11 +133,7 @@ function PairedDevicesSection() {
                   key={device.id}
                   title={device.name}
                   description={deviceSummary(device)}
-                  control={
-                    <Button size="sm" onClick={() => setRevoking(device)}>
-                      Revoke
-                    </Button>
-                  }
+                  control={<Button onClick={() => paired.ask(device)}>Revoke</Button>}
                 />
               ))
             : null}
@@ -177,31 +144,7 @@ function PairedDevicesSection() {
           )}
         </>
       )}
-      <Dialog
-        open={revoking !== null}
-        alert
-        title={`Revoke ${revoking?.name ?? "this device"}?`}
-        description="It loses access to this computer at once and has to be paired again with a new code."
-        className="w-[min(28rem,calc(100%-2rem))]"
-        onOpenChange={(next) => {
-          if (!next) setRevoking(null);
-        }}
-        actions={
-          <>
-            <Button variant="ghost" onClick={() => setRevoking(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                if (revoking !== null) void revoke(revoking);
-              }}
-            >
-              Revoke
-            </Button>
-          </>
-        }
-      />
+      <RevokeDeviceDialog paired={paired} />
     </>
   );
 }

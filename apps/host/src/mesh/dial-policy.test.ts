@@ -15,6 +15,10 @@ function policy(): { clock: FakeClock; dials: DialPolicy; due: { member: string;
 
 const granted = (grant: Grant | undefined): boolean => grant?.ok === true;
 
+/** When each probe came due. */
+const probes = (due: readonly { reason: DueReason; at: number }[]): readonly number[] =>
+  due.filter((entry) => entry.reason === "probe").map((entry) => entry.at);
+
 /** Takes `count` tokens at once: each acquire is charged synchronously while the window has room. */
 const fill = async (dials: DialPolicy, count: number): Promise<readonly Grant[]> =>
   Promise.all(Array.from({ length: count }, (_, i) => dials.acquire(`m${i}`, "push")));
@@ -86,7 +90,7 @@ describe("the dial budget (S-4)", () => {
 });
 
 describe("gating after 4404 (S-5)", () => {
-  test("no redial until presence or a due probe; probes double from 30 s to a 5-minute ceiling", async () => {
+  test("no redial until presence or a due probe; probes double from 30 s to a 15-minute ceiling", async () => {
     const { clock, dials, due } = policy();
     const starts: number[] = [];
     const miss = async (left: number): Promise<void> => {
@@ -95,13 +99,13 @@ describe("gating after 4404 (S-5)", () => {
       const start = clock.now();
       starts.push(start);
       expect((await dials.acquire("m", "push")).ok).toBe(false);
-      await clock.untilTimers(() => due.some((entry) => entry.reason === "probe" && entry.at > start), 300_000);
+      await clock.untilTimers(() => due.some((entry) => entry.reason === "probe" && entry.at > start), 900_000);
       expect(granted(await dials.acquire("m", "probe"))).toBe(true);
       return miss(left - 1);
     };
-    await miss(6);
+    await miss(7);
     const waits = due.filter((entry) => entry.reason === "probe").map((entry, i) => entry.at - (starts[i] ?? 0));
-    expect(waits).toEqual([30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
+    expect(waits).toEqual([30_000, 60_000, 120_000, 240_000, 480_000, 900_000, 900_000]);
   });
 
   test("presence ungates the member and asks for a dial within 0-2 s", async () => {
@@ -114,6 +118,88 @@ describe("gating after 4404 (S-5)", () => {
     expect(presence?.at).toBeGreaterThanOrEqual(0);
     expect(presence?.at).toBeLessThan(2_000);
     expect(granted(await dials.acquire("m", "push"))).toBe(true);
+  });
+});
+
+describe("a reached member that refuses a dial is reconnecting before it is offline (#2448)", () => {
+  test("it is dialed again 2 s and 5 s after the first refusal, and gated offline only when that dial fails too", async () => {
+    const { clock, dials, due } = policy();
+    dials.report("m", "connected");
+    dials.report("m", 4404);
+    expect(dials.gate("m")?.cause).toBe("reconnecting");
+    expect(await dials.acquire("m", "push")).toEqual({ ok: false, reason: "reconnecting", nextInMs: 2_000 });
+    await clock.advance(2_000);
+    expect(granted(await dials.acquire("m", "probe"))).toBe(true);
+    dials.report("m", 4404);
+    expect(dials.gate("m")?.cause).toBe("reconnecting");
+    await clock.advance(3_000);
+    expect(probes(due)).toEqual([2_000, 5_000]);
+    expect(granted(await dials.acquire("m", "probe"))).toBe(true);
+    dials.report("m", 4404);
+    expect(dials.gate("m")).toMatchObject({ cause: "offline", misses: 1, nextAt: 35_000 });
+  });
+
+  test("a member that answers a retry is reached again: no gate, and no first miss left behind", async () => {
+    const { clock, dials } = policy();
+    dials.report("m", "connected");
+    dials.report("m", 4404);
+    await clock.advance(2_000);
+    dials.report("m", "connected");
+    expect(dials.gate("m")).toBeUndefined();
+    expect(dials.unreachableSince("m")).toBeUndefined();
+    expect(granted(await dials.acquire("m", "push"))).toBe(true);
+  });
+
+  test("a member that was never reached is gated offline at its first refusal, so a start spends no dials on retries", () => {
+    const { dials } = policy();
+    dials.report("m", 4404);
+    expect(dials.gate("m")).toMatchObject({ cause: "offline", misses: 1, nextAt: 30_000 });
+  });
+
+  test("a member gated offline that is reached and then refuses gets the grace again", async () => {
+    const { clock, dials } = policy();
+    dials.report("m", 4404);
+    await clock.advance(30_000);
+    dials.report("m", "connected");
+    dials.report("m", 4404);
+    expect(dials.gate("m")).toMatchObject({ cause: "reconnecting", nextAt: 32_000 });
+  });
+
+  test("a rate limit met inside the grace does not count the grace's refusals as misses", async () => {
+    const { clock, dials } = policy();
+    dials.report("m", "connected");
+    dials.report("m", 4404);
+    dials.report("m", 4429);
+    expect(dials.gate("m")).toMatchObject({ cause: "rate-limited", misses: 0 });
+    await clock.advance(30_000);
+    dials.report("m", 4404);
+    expect(dials.gate("m")).toMatchObject({ cause: "offline", misses: 1, nextAt: 60_000 });
+  });
+
+  test("a reached member whose first refusal follows a rate limit still gets the grace (#2507)", async () => {
+    const { clock, dials } = policy();
+    dials.report("m", "connected");
+    dials.report("m", 4429);
+    await clock.advance(30_000);
+    dials.report("m", 4404);
+    expect(dials.gate("m")).toMatchObject({ cause: "reconnecting", misses: 1, nextAt: 32_000 });
+  });
+
+  test("two refusals at once keep the retry 2 s after the first (#2507)", async () => {
+    const { clock, dials, due } = policy();
+    dials.report("m", "connected");
+    dials.report("m", 4404);
+    dials.report("m", 4404);
+    expect(dials.gate("m")).toMatchObject({ cause: "reconnecting", nextAt: 2_000 });
+    await clock.advance(2_000);
+    expect(probes(due)).toEqual([2_000]);
+  });
+
+  test("a reached member that refuses this host as revoked (4401) gets no grace (#2507)", () => {
+    const { dials } = policy();
+    dials.report("m", "connected");
+    dials.report("m", 4401);
+    expect(dials.gate("m")).toMatchObject({ cause: "offline", misses: 1, nextAt: 30_000 });
   });
 });
 
@@ -158,5 +244,15 @@ describe("a line refused for the budget (section 8.2, H-D1)", () => {
     expect(due.filter((entry) => entry.reason === "budget")).toEqual([
       { member: "late", reason: "budget", at: DIAL_LIMITS.windowMs },
     ]);
+  });
+});
+
+describe("a revoked member that refuses the handshake (#2449)", () => {
+  test("its refused gate is cleared by presence, should it show any (#2517 review)", () => {
+    const { dials } = policy();
+    dials.report("m", "refused");
+    expect(dials.gate("m")?.cause).toBe("refused");
+    dials.presence("m");
+    expect(dials.gate("m")).toBeUndefined();
   });
 });

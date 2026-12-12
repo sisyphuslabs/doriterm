@@ -1,11 +1,13 @@
 import type { ByteLink } from "@doriface/crypto";
+import { checkName } from "@doriface/crypto";
 import type { Socket, UnixSocketListener } from "bun";
 import { chmodSync, existsSync, rmSync } from "node:fs";
 import { isRecord } from "../state/files.ts";
+import { SocketWriter } from "../socket-writer.ts";
 import type { LineGrant } from "./line-grants.ts";
 
 export const LINE_SOCKET = "line.sock";
-/** The request line is `{"v":1,"hostId":"…"}`: anything longer is not one. */
+/** The request line is `{"v":1,"hostId":"…"}`, with `"attached":"<name>"` for an attached machine: no longer. */
 const MAX_REQUEST_BYTES = 512;
 /** Bytes the bridge may send while its grant is pending (the hc hello and a little more). */
 export const MAX_EARLY_BYTES = 256 * 1024;
@@ -17,20 +19,30 @@ interface Connection {
   requested: boolean;
   early: Uint8Array[];
   earlyBytes: number;
-  queuedBytes: number;
   link: ByteLink | undefined;
   closed: boolean;
-  readonly outgoing: Uint8Array[];
+  readonly out: SocketWriter;
 }
+
+/** A line to a member, or to the machine of that name attached to its core. */
+type Grant = (hostId: string, attached?: string) => Promise<LineGrant>;
 
 export interface LineSocket {
   stop(): void;
 }
 
-function parseRequest(line: string): string | undefined {
+interface LineRequest {
+  readonly hostId: string;
+  readonly attached: string | undefined;
+}
+
+function parseRequest(line: string): LineRequest | undefined {
   try {
     const value: unknown = JSON.parse(line);
-    return isRecord(value) && value["v"] === 1 && typeof value["hostId"] === "string" ? value["hostId"] : undefined;
+    if (!isRecord(value) || value["v"] !== 1 || typeof value["hostId"] !== "string") return undefined;
+    const attached = value["attached"];
+    if (attached === undefined) return { hostId: value["hostId"], attached: undefined };
+    return typeof attached === "string" && checkName(attached) ? { hostId: value["hostId"], attached } : undefined;
   } catch {
     return undefined;
   }
@@ -43,35 +55,20 @@ const concat = (a: Uint8Array, b: Uint8Array): Uint8Array => {
   return out;
 };
 
-/** Writes what the socket takes now; the rest waits for `drain`, in order. */
-function flush(socket: Socket<Connection>): void {
-  const queue = socket.data.outgoing;
-  for (let head = queue[0]; head !== undefined; head = queue[0]) {
-    const written = socket.write(head);
-    const taken = Math.max(0, written);
-    socket.data.queuedBytes -= Math.min(taken, head.byteLength);
-    if (taken < head.byteLength) {
-      queue[0] = head.subarray(taken);
-      return;
-    }
-    queue.shift();
-  }
-}
-
 function send(socket: Socket<Connection>, bytes: Uint8Array | string): void {
   const state = socket.data;
   if (state.closed) return;
   const chunk = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
-  state.queuedBytes += chunk.byteLength;
-  if (state.queuedBytes > MAX_QUEUED_BYTES) return overflow(socket, "the bridge is not reading its line");
-  state.outgoing.push(chunk);
-  flush(socket);
+  if (state.out.queuedBytes + chunk.byteLength > MAX_QUEUED_BYTES) {
+    return overflow(socket, "the bridge is not reading its line");
+  }
+  state.out.send(socket, chunk);
 }
 
 function overflow(socket: Socket<Connection>, reason: string): void {
   const state = socket.data;
   state.closed = true;
-  state.outgoing.length = 0;
+  state.out.clear();
   state.early.length = 0;
   state.link?.close(1000, reason);
   socket.end();
@@ -98,15 +95,15 @@ async function answers(path: string): Promise<boolean> {
 
 async function respond(
   socket: Socket<Connection>,
-  hostId: string,
-  grant: (hostId: string) => Promise<LineGrant>,
+  request: LineRequest,
+  grant: Grant,
   log: (line: string) => void,
 ): Promise<void> {
   let granted: LineGrant;
   try {
-    granted = await grant(hostId);
+    granted = await grant(request.hostId, request.attached);
   } catch (error) {
-    log(`mesh: line grant for ${hostId} failed: ${String(error)}`);
+    log(`mesh: line grant for ${request.hostId} failed: ${String(error)}`);
     granted = { ok: false, code: 4404, reason: String(error) };
   }
   if (socket.data.closed) {
@@ -132,7 +129,7 @@ async function respond(
  */
 export async function listenLineSocket(options: {
   readonly path: string;
-  readonly grant: (hostId: string) => Promise<LineGrant>;
+  readonly grant: Grant;
   readonly log: (line: string) => void;
 }): Promise<LineSocket> {
   if (existsSync(options.path)) {
@@ -148,10 +145,9 @@ export async function listenLineSocket(options: {
           requested: false,
           early: [],
           earlyBytes: 0,
-          queuedBytes: 0,
           link: undefined,
           closed: false,
-          outgoing: [],
+          out: new SocketWriter(),
         };
       },
       data(socket, chunk) {
@@ -164,18 +160,20 @@ export async function listenLineSocket(options: {
           if (state.request.byteLength > MAX_REQUEST_BYTES) socket.end();
           return;
         }
-        const hostId = parseRequest(new TextDecoder().decode(state.request.subarray(0, end)));
+        const request = parseRequest(new TextDecoder().decode(state.request.subarray(0, end)));
         const rest = state.request.slice(end + 1);
         state.requested = true;
         state.request = new Uint8Array(0);
         hold(socket, rest);
-        if (hostId === undefined) {
+        if (request === undefined) {
           send(socket, '{"ok":false,"code":4400,"reason":"a line.sock request is one JSON line {v:1,hostId}"}\n');
           return void socket.end();
         }
-        void respond(socket, hostId, options.grant, options.log);
+        void respond(socket, request, options.grant, options.log);
       },
-      drain: flush,
+      drain(socket) {
+        socket.data.out.flush(socket);
+      },
       close(socket) {
         socket.data.closed = true;
         socket.data.link?.close();

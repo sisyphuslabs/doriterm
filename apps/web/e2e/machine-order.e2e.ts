@@ -1,16 +1,11 @@
 import type { Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { E2E_HOST_ENV } from "./config.ts";
 import { getCoreDoc, setCoreDoc } from "./core-doc.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { pressShortcut, shortcut } from "./platform-keys.ts";
-import { MACHINE_NAME, viaCommand } from "./machine.ts";
-import { hcOn, machineRow } from "./machine-switch.ts";
-import { readSavedEnv } from "./saved-env.ts";
+import { addExtraCore, type ExtraCore } from "./extra-core.ts";
+import { MACHINE_NAME } from "./machine.ts";
+import { machineRow } from "./machine-switch.ts";
 import { domOrder, selectedIndex, tabs } from "./tab-strip.ts";
 
 const ORDER_DOC = "doriface";
@@ -168,7 +163,7 @@ test.describe("machine order", () => {
     if (typeof written !== "object" || written === null || !("machine_order" in written)) throw new Error("no order");
     const ids = written.machine_order;
     if (!Array.isArray(ids)) throw new Error("not a list");
-    const elsewhere = page.getByRole("button", { name: "Add machine" });
+    const elsewhere = page.getByRole("button", { name: "Connect a device" });
     await elsewhere.focus();
     await expect(elsewhere).toBeFocused();
     setCoreDoc(ORDER_DOC, { machine_order: ids.toReversed(), kept: { by: "another client" } });
@@ -228,6 +223,7 @@ test.describe("machine order follow-ups (#205, #161)", () => {
   test("a move the order document cannot take says why in the machine order's words, and Retry makes it once it can", async ({
     page,
   }) => {
+    const link = await routeHcSocket(page);
     setCoreDoc(ORDER_DOC, { machine_order: "not a list" });
     const local = await openWorkspace(page);
     await rowOf(page, local).click({ button: "right" });
@@ -239,49 +235,25 @@ test.describe("machine order follow-ups (#205, #161)", () => {
     ).toBeVisible();
     await expect(toasts.getByText(/layout/i)).toHaveCount(0);
     expect(await order(page)).toEqual([local, MACHINE_NAME]);
+    // Another client repairs the document; Retry is pressed before this page hears of it, so the move reads it again.
+    const releaseEvents = link.holdFromHost('"type":"doc"');
     setCoreDoc(ORDER_DOC, null);
     await toasts.getByRole("button", { name: "Retry" }).click();
     await expect.poll(() => order(page)).toEqual([MACHINE_NAME, local]);
+    releaseEvents();
   });
 });
 
 test.describe("machine order with a third machine (#161)", () => {
   const THIRD = "third-box";
-  let stop: (() => void) | undefined;
-  let root = "";
+  let third: ExtraCore | undefined;
   // A third core reached the way the host reaches the added machine (machine.ts), through Node: specs do not run in Bun.
   test.beforeEach(() => {
-    const { hc, env } = readSavedEnv(E2E_HOST_ENV);
-    root = mkdtempSync(join(tmpdir(), "doriface-e2e-third-"));
-    const session = `web-e2e-c-${randomUUID().slice(0, 8)}`;
-    const own = {
-      HC_SESSION: session,
-      XDG_STATE_HOME: join(root, "state"),
-      XDG_RUNTIME_DIR: join(root, "run"),
-      HC_SOCKET: join(root, "c.sock"),
-      PATH: `${dirname(hc)}:${env["PATH"] ?? "/usr/bin:/bin"}`,
-    };
-    const coreDir = join(own.XDG_STATE_HOME, "herdr-core", session);
-    mkdirSync(coreDir, { recursive: true });
-    writeFileSync(join(coreDir, "core.json"), JSON.stringify({ id: randomUUID().replace(/-/g, ""), name: "third" }));
-    const spec = { name: THIRD, dir: join(root, "switch"), seeds: [] };
-    mkdirSync(spec.dir, { recursive: true });
-    execFileSync(hc, ["machine", "add", "--via", viaCommand(own, spec), "--name", THIRD], {
-      env: { ...process.env, ...env },
-      stdio: "pipe",
-    });
-    stop = () =>
-      void execFileSync(hc, ["connect", "--session", session], {
-        env: { ...process.env, ...env, ...own },
-        input: '{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n',
-        stdio: ["pipe", "ignore", "ignore"],
-      });
+    third = addExtraCore(THIRD);
   });
   test.afterEach(() => {
-    hcOn("host", ["machine", "rm", THIRD]);
-    stop?.();
-    stop = undefined;
-    rmSync(root, { recursive: true, force: true });
+    third?.remove();
+    third = undefined;
   });
 
   test("the move keys keep focus on the moved row when it is the one the list re-inserts", async ({ page }) => {

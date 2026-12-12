@@ -1,4 +1,5 @@
 import { HC_VERSION_FLOOR, meetsHcFloor, type MachineView } from "@doriface/protocol";
+import { offlineReason, stateReason } from "./machine-state.ts";
 
 /** What to tell a person about an added machine that needs them: what happened, then why and what to do. */
 export interface MachineCause {
@@ -6,9 +7,19 @@ export interface MachineCause {
   readonly detail: string;
   /** A dial now cannot help (its core must be updated there first), so no Retry is offered beside it. */
   readonly retryless?: true;
+  /** No refusal names a cause: the machine is simply out of reach, so its pane says what still runs there instead. */
+  readonly unexplained?: true;
+  /**
+   * Only a person can bring it back (a login, a pairing, a host to start, a core to update): its terminals' panes say
+   * so in place. Any other cause hc redials past by itself, and the panes keep the screens they had meanwhile.
+   */
+  readonly needsPerson?: true;
 }
 
 const KEEPS_TRYING = "Doriterm keeps trying to reach it.";
+
+/** The refusals no redial gets past: a person has to pair again, start a host, or add the machine again. */
+const PERSON_CODES: ReadonlySet<number> = new Set([4400, 4401, 4403]);
 
 /**
  * A refusal by its close code, whichever dialer printed it: `doriface-host connect` (apps/host/src/connect/dial.ts) and
@@ -30,10 +41,15 @@ const BY_CODE: Readonly<Record<number, (name: string) => string>> = {
 const CODE = /\((4\d{3})\b|closed with (4\d{3})\b/;
 
 /** A mesh line's refusals whose words carry no code (apps/host/src/mesh/line-grants.ts, connect/mesh-bridge.ts). */
-const LINE_CAUSES: readonly { readonly match: RegExp; readonly detail: (name: string) => string }[] = [
+const LINE_CAUSES: readonly {
+  readonly match: RegExp;
+  readonly detail: (name: string) => string;
+  readonly needsPerson?: true;
+}[] = [
   {
     match: /not a member of this mesh|revoked from the mesh/,
     detail: (name) => `${name} is no longer in this mesh. Add it to the mesh again to use it here.`,
+    needsPerson: true,
   },
   {
     match: /the mesh settles/,
@@ -47,19 +63,22 @@ const LINE_CAUSES: readonly { readonly match: RegExp; readonly detail: (name: st
   {
     match: /keeps no relay uplink/,
     detail: (name) => `This machine has no relay connection, so it can't reach ${name}. Check its doriface-host.`,
+    needsPerson: true,
   },
   {
     match: /doriface-host is not running/,
     detail: (name) => `doriface-host isn't running on this machine, so it can't reach ${name}. Start it here.`,
+    needsPerson: true,
   },
 ];
 
-function knownCause(name: string, why: string): string | undefined {
+function knownCause(name: string, why: string): { readonly detail: string; readonly needsPerson: boolean } | undefined {
   const line = LINE_CAUSES.find((cause) => cause.match.test(why));
-  if (line !== undefined) return line.detail(name);
+  if (line !== undefined) return { detail: line.detail(name), needsPerson: line.needsPerson === true };
   const code = CODE.exec(why);
   const value = code === null ? undefined : Number(code[1] ?? code[2]);
-  return value === undefined ? undefined : BY_CODE[value]?.(name);
+  const detail = value === undefined ? undefined : BY_CODE[value]?.(name);
+  return detail === undefined || value === undefined ? undefined : { detail, needsPerson: PERSON_CODES.has(value) };
 }
 
 /**
@@ -71,9 +90,10 @@ function coreTooOld(name: string, version: string | undefined): MachineCause | u
   const bare = version?.replace(/^hc /, "");
   if (bare === undefined || !/^\d+\.\d+/.test(bare) || meetsHcFloor(bare)) return undefined;
   return {
-    title: `${name} needs an hc update`,
-    detail: `${name}'s herdr-core is ${bare}, and Doriterm needs ${HC_VERSION_FLOOR} or newer. Run hc update on that computer.`,
+    title: `${name} needs a newer herdr-core`,
+    detail: `${name}'s herdr-core is ${bare}, and Doriterm needs ${HC_VERSION_FLOOR} or newer. Run doriface-host --install-hc on that computer.`,
     retryless: true,
+    needsPerson: true,
   };
 }
 
@@ -88,13 +108,16 @@ export function machineCause(
   const { name, state } = view;
   if (state === "connected") return coreTooOld(name, view.version);
   if (state === "reconnecting") {
-    return { title: `Reconnecting to ${name}`, detail: `${name} is reconnecting; try again once it is back.` };
+    return { title: `Reconnecting to ${name}`, detail: `${stateReason(state, name)}; try again once it is back.` };
   }
-  if (state === "connecting") return { title: `Connecting to ${name}`, detail: `${name} is being reached now.` };
+  if (state === "connecting") return { title: stateReason(state, name), detail: `${name} is being reached now.` };
   if (state === "needs_login") {
     const detail = `It turned down this machine's login. Run hc machine login ${name} here, then try again.`;
-    return { title: `${name} needs a login`, detail };
+    return { title: stateReason(state, name), detail, needsPerson: true };
   }
+  const known = knownCause(name, view.why ?? "");
+  if (known !== undefined)
+    return { title: offlineReason(name), detail: known.detail, ...(known.needsPerson ? { needsPerson: true } : {}) };
   const fallback = `${name} isn't answering. Check that it's on and reachable from here. ${KEEPS_TRYING}`;
-  return { title: `${name} is offline`, detail: knownCause(name, view.why ?? "") ?? fallback };
+  return { title: offlineReason(name), detail: fallback, unexplained: true };
 }

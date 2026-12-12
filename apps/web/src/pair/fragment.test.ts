@@ -73,4 +73,16 @@ describe("pairing fragment", () => {
   ])("rejects %s", (_name, overrides) => {
     expect(parsePairingFragment(fragment(overrides)).ok).toBe(false);
   });
+
+  // Chat italics drop the underscores a base64url secret carries; the paste is normalised upstream (invite-text), and
+  // a secret that still fails its own checks is refused as changed in transit, with the way out named (#3253).
+  test("a secret that lost an underscore is refused as changed in transit", () => {
+    const secret = "A".repeat(20) + "_" + "B".repeat(22);
+    expect(parsePairingFragment(fragment({ p: secret })).ok).toBe(true);
+    const refused = parsePairingFragment(fragment({ p: secret.replace("_", "") }));
+    expect(refused.ok).toBe(false);
+    expect(refused.ok ? "" : refused.reason).toBe(
+      "This invite looks changed in transit (chat apps can alter links). Copy it from a code block or scan the QR code.",
+    );
+  });
 });

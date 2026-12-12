@@ -1,23 +1,39 @@
-// doriterm.com: this package's build (dist/, `bun run build`) served as Workers static assets, with no Worker code.
+// terminal.dori.bot: this package's build (dist/, `bun run build`) served as Workers static assets, with a Worker
+// (src/worker.ts) that answers /healthz (#3043) and sends doriterm.com and www.doriterm.com to terminal.dori.bot (#3446).
 // .github/workflows/deploy-landing.yml deploys staging (staging.doriterm.com), probes it, and deploys production
 // (doriterm.com) from a manual run once app.doriterm.com answers. Self-hosters: put your own hostnames in "routes".
 {
   "name": "doriterm-landing",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-11-06",
   // auto-trailing-slash serves the mockup's folder index (mockup/index.html) at /mockup/ with no redirect (/mockup
   // without the slash redirects to it); the page and the probe therefore use /mockup/.
-  "assets": { "directory": "./dist", "html_handling": "auto-trailing-slash" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    // Every path comes through the Worker: the old doriterm.com hosts redirect on any path, and the pages get gzipped
+    // (src/worker.ts htmlCompressed).
+    "run_worker_first": true,
+  },
   "workers_dev": false,
   "preview_urls": false,
   // zone_id lets a Workers-only API token attach the custom domains without zone listing rights.
   "routes": [
+    { "pattern": "terminal.dori.bot", "custom_domain": true, "zone_id": "091ef8834071a48a530b820d0bd3c17e" },
     { "pattern": "doriterm.com", "custom_domain": true, "zone_id": "79ae74d5937b2858a42f6261887e436e" },
     { "pattern": "www.doriterm.com", "custom_domain": true, "zone_id": "79ae74d5937b2858a42f6261887e436e" },
   ],
   "env": {
     "staging": {
       "name": "doriterm-landing-staging",
-      "assets": { "directory": "./dist", "html_handling": "auto-trailing-slash" },
+      "assets": {
+        "directory": "./dist",
+        "binding": "ASSETS",
+        "html_handling": "auto-trailing-slash",
+        // The pages come through the Worker too, which gzips their HTML (src/worker.ts htmlCompressed).
+        "run_worker_first": ["/healthz", "/", "/docs/*", "/privacy/*", "/telemetry/*"],
+      },
       "workers_dev": false,
       "preview_urls": false,
       "routes": [

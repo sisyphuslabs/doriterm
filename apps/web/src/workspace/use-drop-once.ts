@@ -34,17 +34,16 @@ export class DropOnce {
     this.#killed = killed;
   }
 
-  /** True the first time the session at `address` is dropped, false for every later report of the same session. */
-  take(address: string): boolean {
-    if (this.#dropped.has(address)) return false;
+  /**
+   * True the first time the session at `address` is dropped, false for every later report of the same session. A report
+   * while no saved tab shows it (`shown` false) drops nothing and is not that one drop: a tab saved for it afterwards (an
+   * adoption written while it still ran and saved once it had ended, #2913) is dropped when its end is reported again.
+   */
+  take(address: string, shown = true): boolean {
+    if (!shown || this.#dropped.has(address)) return false;
     const live = this.#live.get(address);
     this.#dropped.set(address, { session: live === undefined ? null : sessionOf(live), ended: live === undefined });
     return true;
-  }
-
-  /** Whether this device dropped the session at `address` (take), as opposed to another device's write taking its pane. */
-  dropped(address: string): boolean {
-    return this.#dropped.has(address);
   }
 
   /**
@@ -73,31 +72,46 @@ export class DropOnce {
 export interface DropsOnce {
   /** `drop`, called at most once per ended session however many signals report its end (see DropOnce). */
   readonly dropEnded: (address: string) => void;
+  /**
+   * The person closed this session's pane: `drop` is called every time, so a pane an earlier drop left (its write
+   * refused) goes now, or says the refusal again, instead of the close doing nothing (#2986). Later reports of its end are
+   * that same drop.
+   */
+  readonly dropClosed: (address: string) => void;
   /** Records these sessions as dropped by a close that writes their panes' removal itself (a whole tab). */
   readonly closing: (addresses: readonly string[]) => void;
   /** A close's End failed and this session keeps running: its later end drops its pane again (DropOnce.kept). */
   readonly kept: (address: string) => void;
-  /** Whether this device dropped the session's pane itself (DropOnce.dropped). */
-  readonly dropped: (address: string) => boolean;
 }
 
 /**
  * A close writes its pane's removal as it is chosen and then ends the session, whose end reports it again: that report
  * is the same drop, so with the close's write refused it would be written, refused and said a second time (#1328).
  */
-export function useDropOnce(terminals: readonly Listed[], drop: (address: string) => void): DropsOnce {
+export function useDropOnce(
+  terminals: readonly Listed[],
+  drop: (address: string) => void,
+  /** Whether a saved tab (one of a layout document) shows the terminal now. */
+  inDocument: (address: string) => boolean,
+): DropsOnce {
   const once = useRef(new DropOnce());
   useEffect(() => once.current.listed(terminals), [terminals]);
   const dropEnded = useCallback(
     (address: string): void => {
-      if (once.current.take(address)) drop(address);
+      if (once.current.take(address, inDocument(address))) drop(address);
     },
-    [drop],
+    [drop, inDocument],
   );
   const closing = useCallback((addresses: readonly string[]): void => {
     for (const address of addresses) once.current.take(address);
   }, []);
+  const dropClosed = useCallback(
+    (address: string): void => {
+      closing([address]);
+      drop(address);
+    },
+    [closing, drop],
+  );
   const kept = useCallback((address: string): void => once.current.kept(address), []);
-  const dropped = useCallback((address: string): boolean => once.current.dropped(address), []);
-  return useMemo(() => ({ dropEnded, closing, kept, dropped }), [dropEnded, closing, kept, dropped]);
+  return useMemo(() => ({ dropEnded, dropClosed, closing, kept }), [dropEnded, dropClosed, closing, kept]);
 }

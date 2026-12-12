@@ -2,13 +2,14 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { reportedRows, reportRowOf, startMouseTracking, stopMouseTracking } from "./mouse-tracking.ts";
-import { key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
-import { pointOnRowStart, rowEnd } from "./terminal-points.ts";
+import { key, keysBar, openPhoneTerminal, PHONE, readOnlyButton, settledGrid, startBrowsing } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
+import { pointOnRowStart, rowEnd, textCaughtUp } from "./terminal-points.ts";
 import { Touch } from "./touch.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE, permissions: ["clipboard-read", "clipboard-write"] });
 
-const browse = (page: Page) => key(page, "Read-only");
+const browse = readOnlyButton;
 const painted = (page: Page) => page.locator(".term-selection-cells > div");
 const input = (page: Page) => page.locator("[data-terminal] textarea");
 
@@ -49,8 +50,13 @@ async function scrollEnd(viewport: Locator): Promise<() => Promise<number>> {
   };
 }
 
-/** The program hears a tap on `row` (the browser turns a tap into the mouse events the renderer reports). */
+/**
+ * The program hears a tap on `row` (the browser turns a tap into the mouse events the renderer reports). The tap is
+ * aimed once the grid is the size the core holds: leaving browse mode brings the keys panel back under the terminal,
+ * which shrinks it, and a point read before that fit lands on rows that have since moved (#2499).
+ */
 async function tapReaches(touch: Touch, terminal: Locator, row: string): Promise<void> {
+  await settledGrid(terminal.page(), terminal);
   const before = (await reportedRows(terminal)).length;
   await touch.tap(await pointOnRowStart(terminal, row));
   await expect.poll(() => reportedRows(terminal).then((rows) => rows.length)).toBeGreaterThan(before);
@@ -76,10 +82,9 @@ test("browsing read-only, a tap reaches neither the program nor the keyboard; le
   await tapReaches(touch, terminal, "alpha beta gamma");
   await expect(input(page)).toBeFocused();
 
-  // The round buttons show once the keyboard is down.
+  // Read-only is the session sheet's, with the keyboard down (#2879).
   await input(page).blur();
-  await browse(page).click();
-  await expect(browse(page)).toHaveAttribute("aria-pressed", "true");
+  await startBrowsing(page);
   await expect(page.getByRole("status").filter({ hasText: "Read-only" })).toBeVisible();
   await expect(terminal).toHaveAttribute("data-browsing", "true");
   await expect(input(page)).not.toBeFocused();
@@ -91,7 +96,7 @@ test("browsing read-only, a tap reaches neither the program nor the keyboard; le
   await expect(keysBar(page)).toHaveCount(0);
 
   await browse(page).click();
-  await expect(browse(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(browse(page)).toHaveCount(0);
   await expect(key(page, "Show keyboard")).toBeVisible();
   await expect(terminal).not.toHaveAttribute("data-browsing", "true");
   await tapReaches(touch, terminal, "alpha beta gamma");
@@ -107,8 +112,7 @@ test("browsing read-only, a held finger and a drag select, and the menu offers C
   await startMouseTracking(page, terminal);
   await page.evaluate(() => navigator.clipboard.writeText("nothing"));
   await input(page).blur();
-  await browse(page).click();
-  await expect(browse(page)).toHaveAttribute("aria-pressed", "true");
+  await startBrowsing(page);
 
   const touch = await Touch.on(page);
   const at = await pointOnRowStart(terminal, "delta epsilon zeta");
@@ -138,10 +142,11 @@ test("browsing read-only, a swipe scrolls the scrollback and the program hears n
   const viewport = page.locator("[data-slot=terminal-viewport]");
   await expect.poll(() => viewport.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   await input(page).blur();
-  await browse(page).click();
-  await expect(browse(page)).toHaveAttribute("aria-pressed", "true");
+  await startBrowsing(page);
 
   const touch = await Touch.on(page);
+  // Measured once the page holds what the terminal drew: the scroll offset of a page still catching up is not the end.
+  await textCaughtUp(terminal);
   const before = await viewport.evaluate((el) => el.scrollTop);
   const at = await pointOnRowStart(terminal, "delta epsilon zeta");
   const swipeSettled = await scrollEnd(viewport);
@@ -180,6 +185,7 @@ test("entering browse mode in history keeps its position and a held touch select
     ]);
     await expect(terminal).toContainText("history-300-copy", { timeout: 15_000 });
     const settled = await scrollEnd(terminal);
+    await leaveEndAsReader(terminal);
     await terminal.evaluate((element) => {
       const row = element.querySelector(".term-row");
       if (row === null) throw new Error("terminal has no rows");
@@ -189,7 +195,7 @@ test("entering browse mode in history keeps its position and a held touch select
     const scrolled = await settled();
     await input(page).blur();
     await expect.poll(() => terminal.evaluate((element) => element.scrollTop)).toBe(scrolled);
-    await browse(page).click();
+    await startBrowsing(page);
     await expect(terminal).toHaveAttribute("data-browsing", "true");
     const text = await terminal.evaluate((element) => {
       const top = element.getBoundingClientRect().top;

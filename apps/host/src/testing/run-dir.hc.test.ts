@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { E2E_RUN_DIR, sweepRunDir } from "./run-dir.ts";
+import { E2E_RUN_DIR, makeRunDir, reapDeadRuns, sweepRunDir } from "./run-dir.ts";
 
 const alive = (pid: number): boolean => {
   try {
@@ -53,6 +53,24 @@ test("the run's sweep stops a core a spec left under the run's dir, names it, an
     if (alive(core)) process.kill(core, "SIGKILL");
   }
 }, 60_000);
+
+// The hc processes a dead run left are stopped as the sweep above stops them (stopLeftUnder): this covers which dirs go.
+test("a run killed before its teardown has its dir removed by the next run, and a live run's is kept (#3245)", async () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "rb-")));
+  const make = `import { makeRunDir } from ${JSON.stringify(join(import.meta.dir, "run-dir.ts"))};
+console.log(makeRunDir("dd-run-", ${JSON.stringify(base)}));`;
+  const killed = Bun.spawn([process.execPath, "-e", make], { stdout: "pipe", stderr: "inherit" });
+  const dead = (await new Response(killed.stdout).text()).trim();
+  await killed.exited;
+  const live = makeRunDir("dd-run-", base);
+  try {
+    expect(await reapDeadRuns(base)).toEqual([dead]);
+    expect(existsSync(dead)).toBe(false);
+    expect(existsSync(live)).toBe(true);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
 
 test("a run that left nothing sweeps nothing and still removes its dir", async () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "dd-run-")));

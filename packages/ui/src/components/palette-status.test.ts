@@ -24,7 +24,8 @@ describe("the palette's state filter (#1454)", () => {
       agent("d", "blocked"),
       agent("e", "unknown"),
     ];
-    expect(statusCounts(every).map(({ status }) => status)).toEqual(["blocked", "working"]);
+    // Done is the second most urgent state, as everywhere (#3020).
+    expect(statusCounts(every).map(({ status }) => status)).toEqual(["blocked", "done"]);
     expect(statusCounts([agent("a", "idle"), agent("e", "unknown")])).toEqual([]);
   });
 
@@ -48,13 +49,13 @@ describe("the palette's state filter (#1454)", () => {
   });
 
   test("a chosen state that is no longer shown falls back to every row: more urgent states pushed it out", () => {
-    // Open on Done, then a blocked and a working agent appear: Done still has a row, but only the two most urgent show.
-    const before = [agent("a", "done"), agent("b", "idle")];
-    expect(shownStatus(statusCounts(before), "done")).toBe("done");
-    const after = [...before, agent("c", "blocked"), agent("d", "working")];
-    expect(withStatus(after, "done")).toHaveLength(1);
-    expect(statusCounts(after).map(({ status }) => status)).toEqual(["blocked", "working"]);
-    expect(shownStatus(statusCounts(after), "done")).toBeNull();
+    // Open on Idle, then a blocked and a done agent appear: Idle still has a row, but only the two most urgent show.
+    const before = [agent("a", "idle"), agent("b", "working")];
+    expect(shownStatus(statusCounts(before), "idle")).toBe("idle");
+    const after = [...before, agent("c", "blocked"), agent("d", "done")];
+    expect(withStatus(after, "idle")).toHaveLength(1);
+    expect(statusCounts(after).map(({ status }) => status)).toEqual(["blocked", "done"]);
+    expect(shownStatus(statusCounts(after), "idle")).toBeNull();
   });
 
   test("All counts every agent, the states without a segment and an offline machine's included", () => {

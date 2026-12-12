@@ -22,6 +22,9 @@ const handlers = {
       onFilterSidebar: noop,
       onSession: () => true,
       onDictate: () => true,
+      onOpenFile: () => true,
+      onOpenFiles: () => true,
+      onOpenBrowser: () => true,
     },
     noop,
   ),
@@ -50,6 +53,17 @@ describe("every palette row runs something", () => {
       expect(others).toEqual(["terminal.search"]);
     },
   );
+});
+
+const plusIds = (browser: boolean) =>
+  availableActions("desktop", true, null, undefined, false, browser)
+    .slice(0, 3)
+    .map(({ id }) => id);
+
+test("the desktop palette leads with what the tab strip's + opens, in its order: a terminal, a file, a browser (#3201)", () => {
+  expect(plusIds(true)).toEqual(["tab.new", "app.open_file", "app.open_browser"]);
+  expect(plusIds(false)).not.toContain("app.open_browser");
+  expect(handlers.desktop("app.open_browser")).toBe(true);
 });
 
 const sessionRows = (shell: Shell, inView: boolean) =>
@@ -104,6 +118,9 @@ describe("moving a tab", () => {
           onFilterSidebar: noop,
           onSession: () => true,
           onDictate: () => true,
+          onOpenFile: () => false,
+          onOpenFiles: () => false,
+          onOpenBrowser: () => false,
           focusedTab: () => focused,
         },
         noop,
@@ -143,10 +160,8 @@ describe("space rename (#395)", () => {
   );
 
   test("a layout that takes no edits lists Rename space as unavailable, with why (#404)", () => {
-    const listed = availableActions("desktop", true, "the machine is not connected").find(
-      ({ id }) => id === "space.rename",
-    );
-    expect(listed).toEqual({ id: "space.rename", unavailable: "the machine is not connected" });
+    const listed = availableActions("desktop", true, "the machine is offline").find(({ id }) => id === "space.rename");
+    expect(listed).toEqual({ id: "space.rename", unavailable: "the machine is offline" });
   });
 });
 
@@ -167,6 +182,9 @@ const dictateDesktop = (onDictate: () => boolean) =>
       onFilterSidebar: noop,
       onSession: () => true,
       onDictate,
+      onOpenFile: () => false,
+      onOpenFiles: () => false,
+      onOpenBrowser: () => false,
     },
     noop,
   );
@@ -223,6 +241,9 @@ const spaceHandler = (spaceKeys: readonly string[], active: string | null, calls
       onFilterSidebar: noop,
       onSession: () => true,
       onDictate: () => false,
+      onOpenFile: () => false,
+      onOpenFiles: () => false,
+      onOpenBrowser: () => false,
     },
     noop,
   );
@@ -255,5 +276,18 @@ describe("space keys, as herdr-app binds them", () => {
     expect(spaceHandler([], null, calls)("space.next")).toBe(false);
     expect(spaceHandler([], null, calls)("space.prev")).toBe(false);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("a layout that takes no edits", () => {
+  test("lists New tab, Rename tab and Rename space as unavailable, with why, so none is offered and then refused", () => {
+    const why = "The layout cannot take changes now: the machine is offline";
+    for (const shell of ["desktop", "phone"] as const) {
+      const blocked = availableActions(shell, true, why).filter(({ id }) =>
+        ["tab.new", "tab.rename", "space.rename"].includes(id),
+      );
+      expect(blocked.map(({ id }) => id)).toContain("tab.new");
+      expect(blocked.filter(({ unavailable }) => unavailable !== why)).toEqual([]);
+    }
   });
 });

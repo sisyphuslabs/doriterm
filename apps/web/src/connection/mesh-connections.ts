@@ -3,7 +3,9 @@ import type { ConnectionState } from "./store.ts";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import type { LocalHostStarter } from "./store.ts";
 import type { ConnectionSettings, MemberTarget, Saver } from "./settings.ts";
-import { normalizeSettings, saveSettings } from "./settings.ts";
+import { lockRelay, normalizeSettings, saveSettings } from "./settings.ts";
+import { sameTarget, scopedSettings, shownSettings } from "./member-scope.ts";
+import { pageHidden, type ReconnectSight } from "./visibility-watch.ts";
 
 /**
  * What the mesh needs from one member's connection. `ConnectionStore` satisfies it structurally; declaring it here keeps this
@@ -19,9 +21,13 @@ export interface MemberConnection {
   stop(): void;
   retryNow(): void;
   update(settings: ConnectionSettings): void;
+  /** Takes settings that name the same link (this computer's host id once learned) without dialling again (#3381). */
+  relabel(settings: ConnectionSettings): void;
   restoring(): void;
   restartsLocalHost(starter: LocalHostStarter): void;
   hostStartFailed(failure: HostStartFailure): void;
+  /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
+  setSelected?(selected: boolean): void;
 }
 
 export type StoreFactory = (settings: ConnectionSettings, save: Saver) => MemberConnection;
@@ -35,18 +41,6 @@ export interface MemberEntry {
 
 /** The one object `state` answers with when there is no connection to show: a fresh one per read would loop any rendering store. */
 const UNSET: ConnectionState = { phase: "unconfigured" };
-
-/** Whether a member's dial settings are unchanged, so an edit elsewhere does not tear down a connection it does not concern. */
-const sameTarget = (held: ConnectionSettings, want: ConnectionSettings): boolean =>
-  held.mode === want.mode &&
-  held.relayUrl === want.relayUrl &&
-  held.hostId === want.hostId &&
-  held.hostName === want.hostName &&
-  held.hostKey === want.hostKey &&
-  held.viewMember === want.viewMember &&
-  held.directUrl === want.directUrl &&
-  held.loopbackUrl === want.loopbackUrl &&
-  held.token === want.token;
 
 /**
  * One connection per member, so a machine going away removes that machine and nothing else.
@@ -66,6 +60,7 @@ export class MeshConnections {
   #selection: string | undefined;
   #visibleSettings: ConnectionSettings | undefined;
   readonly #make: StoreFactory;
+  readonly #sight: ReconnectSight | undefined;
   readonly #stores = new Map<string, MemberConnection>();
   readonly #targets = new Map<string, MemberTarget>();
   readonly #lastSeen = new Map<string, number>();
@@ -93,9 +88,10 @@ export class MeshConnections {
    */
   #snapshot: readonly MemberEntry[] = [];
 
-  constructor(settings: ConnectionSettings, make: StoreFactory) {
+  constructor(settings: ConnectionSettings, make: StoreFactory, sight?: ReconnectSight) {
     this.#settings = normalizeSettings(settings);
     this.#make = make;
+    this.#sight = sight;
     this.#sync();
     this.#refresh();
   }
@@ -132,6 +128,7 @@ export class MeshConnections {
     this.#view = members.map((member) => ({ ...member, directUrl: "" }));
     this.#sync();
     if (this.#selection !== undefined && !this.#targets.has(this.#selection)) this.#selection = undefined;
+    this.#syncSelection();
     if (this.#running) this.#startAll();
     this.#notify();
   }
@@ -167,7 +164,11 @@ export class MeshConnections {
         directUrl: settings.directUrl,
       },
     ];
-    this.#apply({ ...settings, hostName: "", members: roster }, opened);
+    // The store runs on the relay this build may dial (#452); a session the pairing proved on another relay is not one it
+    // could carry on after a drop, so it is closed and the machine dialled once on its own relay instead (#3458).
+    const carried = lockRelay(settings).relayUrl === settings.relayUrl ? opened : undefined;
+    if (carried === undefined) opened?.connection.close();
+    this.#apply({ ...settings, hostName: "", members: roster }, carried);
   }
 
   /** `opened` is a session to the selected member that pairing already proved: its store runs on it instead of dialing. */
@@ -191,6 +192,8 @@ export class MeshConnections {
     if (target === undefined) return;
     if (!this.#settings.members.some((member) => member.hostId === hostId)) {
       this.#selection = hostId;
+      this.#syncSelection();
+      this.#wakeIfOffline(hostId);
       this.#notify();
       return;
     }
@@ -203,6 +206,8 @@ export class MeshConnections {
       directUrl: target.directUrl,
     };
     saveSettings(this.#settings);
+    this.#syncSelection();
+    this.#wakeIfOffline(hostId);
     this.#notify();
   }
 
@@ -263,8 +268,29 @@ export class MeshConnections {
     this.#stores.get(hostId)?.retryNow();
   }
 
+  /**
+   * Another online peer signaled that `hostId` is back (presence / connected line in its mesh status): wake a failed or
+   * resuming member immediately (0 ms) instead of waiting out its background offline backoff. Ignored while hidden.
+   */
+  signalPresence(hostId: string): void {
+    if (pageHidden(this.#sight)) return;
+    this.#wakeIfOffline(hostId);
+  }
+
   retryNow(): void {
     for (const store of this.#stores.values()) store.retryNow();
+  }
+
+  #wakeIfOffline(hostId: string): void {
+    const store = this.#stores.get(hostId);
+    if (store === undefined) return;
+    const { state } = store;
+    if (state.phase === "failed" || (state.phase === "open" && state.resuming === true)) store.retryNow();
+  }
+
+  #syncSelection(): void {
+    const active = this.selected;
+    for (const store of this.#stores.values()) store.setSelected?.(store === active);
   }
 
   /** The members this app dials: the roster, plus the selected host when the two disagree so it is never left unreachable. */
@@ -288,6 +314,7 @@ export class MeshConnections {
   #sync(opened?: OpenConnection): void {
     const roster = this.#roster();
     const keep = new Set(roster.map((member) => member.hostId));
+    const rekeyed = this.#rekeyThisComputer(keep);
     for (const [hostId, unsubscribe] of this.#unsubscribes) {
       if (keep.has(hostId)) continue;
       unsubscribe();
@@ -309,6 +336,13 @@ export class MeshConnections {
         // does not concern it. A member taking a proved session gets its slice with it, so it does not dial first.
         const scoped = this.#scoped(member);
         if (proved !== undefined) adoption = () => existing.adopt(proved, scoped);
+        else if (
+          member.hostId === rekeyed &&
+          existing.settings.mode === "loopback" &&
+          existing.settings.loopbackUrl === scoped.loopbackUrl &&
+          existing.settings.token === scoped.token
+        )
+          existing.relabel(scoped);
         else if (!sameTarget(existing.settings, scoped)) existing.update(scoped);
         continue;
       }
@@ -316,23 +350,57 @@ export class MeshConnections {
       this.#stores.set(member.hostId, store);
       if (proved !== undefined) adoption = () => store.adopt(proved);
     }
+    this.#syncSelection();
     if (adoption === undefined) return opened?.connection.close();
     this.#started.add(this.#settings.hostId);
     adoption();
   }
 
-  /** One member's settings: the shared ones, with that member's own address and a roster of just itself. */
+  /**
+   * One member's settings as its store holds them: the shared ones, with that member's own address and a roster of just
+   * itself, on the relay this build may dial. Comparing a store with anything else would see a change on every sync.
+   */
   #scoped(member: MemberTarget): ConnectionSettings {
     const learned = !this.#pairedRoster().some((paired) => paired.hostId === member.hostId);
-    return {
-      ...this.#settings,
-      ...(learned ? { mode: "relay", viewMember: true } : {}),
-      hostId: member.hostId,
-      hostName: member.hostName,
-      hostKey: member.hostKey,
-      directUrl: member.directUrl,
-      members: [member],
-    };
+    return lockRelay(scopedSettings(this.#settings, member, learned));
+  }
+
+  /**
+   * This computer's own host is dialled over loopback before its id is known, under `""`. Recording the id moves that
+   * store to it rather than stopping it and dialling again: the session, and every page view on it, stays (#3381).
+   * When membership admission published the host as a learned view member just beforehand (`setViewMembers`), that
+   * redundant learned store is retired so the live loopback store takes its place. Returns the id moved to, if any.
+   */
+  #rekeyThisComputer(keep: ReadonlySet<string>): string | undefined {
+    const { mode, hostId } = this.#settings;
+    const store = this.#stores.get("");
+    if (mode !== "loopback" || hostId === "" || store === undefined) return undefined;
+    if (keep.has("") || !keep.has(hostId)) return undefined;
+    const learned = this.#stores.get(hostId);
+    if (learned !== undefined) {
+      if (learned.settings.viewMember !== true) return undefined;
+      this.#unsubscribes.get(hostId)?.();
+      this.#unsubscribes.delete(hostId);
+      learned.stop();
+      this.#stores.delete(hostId);
+      this.#started.delete(hostId);
+      this.#targets.delete(hostId);
+      this.#lastSeen.delete(hostId);
+    }
+    this.#unsubscribes.get("")?.();
+    this.#unsubscribes.delete("");
+    this.#stores.delete("");
+    this.#targets.delete("");
+    this.#stores.set(hostId, store);
+    this.#unsubscribes.set(
+      hostId,
+      store.subscribe(() => this.#onMember(hostId, store)),
+    );
+    if (this.#started.delete("")) this.#started.add(hostId);
+    const seen = this.#lastSeen.get("");
+    this.#lastSeen.delete("");
+    if (seen !== undefined) this.#lastSeen.set(hostId, seen);
+    return hostId;
   }
 
   /** `adopting`: the store is about to take a proved session, so it is not started. */
@@ -341,6 +409,8 @@ export class MeshConnections {
     // A member's store holds a slice of a roster this object owns, so it must not write: saving its slice would replace the
     // roster with one member.
     const store = this.#make(scoped, () => undefined);
+    const chosenId = this.#selection ?? this.#settings.hostId;
+    store.setSelected?.(chosenId === "" ? this.#stores.size === 0 : member.hostId === chosenId);
     if (this.#localHost !== null) store.restartsLocalHost(this.#localHost);
     if (!adopting && this.#running) {
       this.#started.add(member.hostId);
@@ -358,14 +428,27 @@ export class MeshConnections {
    * the member's own store, so it is folded back into the roster and saved here, the one place the roster is written.
    */
   /**
-   * A member reported a change. The name it answers with is folded into the roster, and the shown machine moves off a dead one.
+   * A member reported a change. The name it answers with is folded into the roster, and the shown machine moves off one this
+   * app has not reached since it started.
    *
-   * The fallback is the base's failover, kept: a store holds a one-member roster, so the rotation inside `ConnectionStore` cannot
-   * run for it, and without this the workspace would stay on the machine that just stopped while the others were open (review of
-   * #994).
+   * A store holds a one-member roster, so the rotation inside `ConnectionStore` cannot run for it: without this a start whose
+   * saved machine is down would show nothing while the others were open (review of #994). A machine that was reached is the
+   * one the person is looking at, so its drop never moves them to another: its workspace stays, saying it reconnects (#2464).
    */
   #onMember(hostId: string, store: MemberConnection): void {
     if (store.state.phase === "open") this.#lastSeen.set(hostId, Date.now());
+    // A restarted local host rotates both values. A later membership sync must compare against that endpoint,
+    // not redial the dead one and discard the workspace while its replacement is starting.
+    const { mode, loopbackUrl, token } = store.settings;
+    if (
+      hostId === this.#settings.hostId &&
+      mode === "loopback" &&
+      this.#settings.mode === "loopback" &&
+      (loopbackUrl !== this.#settings.loopbackUrl || token !== this.#settings.token)
+    ) {
+      this.#settings = { ...this.#settings, loopbackUrl, token };
+      saveSettings(this.#settings);
+    }
     this.#adoptName(hostId, store);
     this.#failOver();
     // One notification for both: a reader must see the new selection, not the dead machine the name update was about.
@@ -377,6 +460,8 @@ export class MeshConnections {
     if (current === undefined) return;
     const phase = current.state.phase;
     if (phase === "open" || phase === "connecting") return;
+    const shown = [...this.#stores.entries()].find(([, store]) => store === current)?.[0];
+    if (shown !== undefined && this.#lastSeen.has(shown)) return;
     const live = [...this.#stores.entries()].find(([, store]) => store.state.phase === "open");
     if (live === undefined) return;
     const [hostId] = live;
@@ -407,11 +492,7 @@ export class MeshConnections {
     this.#visibleSettings =
       selected === undefined || selected.hostId === this.#settings.hostId
         ? this.#settings
-        : {
-            ...this.#settings,
-            ...selected,
-            ...(learned ? { mode: "relay", viewMember: true } : {}),
-          };
+        : shownSettings(this.#settings, selected, learned);
     this.#snapshot = [...this.#targets.values()].map((target) =>
       Object.assign(
         {

@@ -1,10 +1,14 @@
-import { type KeyboardEvent, type ReactElement, type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { ContextMenu, skipMenuHandler, skipTouchMenu } from "./menu.tsx";
 
 export interface RowWithActionsProps {
   /** The row's own button; it stays the list's stop, and ArrowRight reaches the actions (see the sidebar's roving). */
   readonly row: ReactElement;
+  /** Always-visible leading control (e.g. a tree fold button), positioned by the caller over the row's reserved slot. */
+  readonly leading?: ReactNode;
+  /** Where the leading control sits: over the row's start slot, or at the foot of a card's trailing end. */
+  readonly leadingAt?: "start" | "foot";
   /** Shown over the row's trailing meta on hover, keyboard focus, or while one of their menus is open. */
   readonly actions: ReactNode;
   /**
@@ -48,8 +52,33 @@ function openFromKeys(event: KeyboardEvent<HTMLDivElement>): void {
 }
 
 /** A sidebar row with a few trailing actions that take the place of its meta (age, machine, count) when shown. */
-export function RowWithActions({ row, actions, menu, coarseActions = false, className }: RowWithActionsProps) {
+export function RowWithActions({
+  row,
+  leading,
+  leadingAt = "start",
+  actions,
+  menu,
+  coarseActions = false,
+  className,
+}: RowWithActionsProps) {
   const box = useRef<HTMLDivElement | null>(null);
+  const lead = useRef<HTMLSpanElement | null>(null);
+  const hasLeading = leading !== undefined && leading !== null && leading !== false;
+  // A card's foot control tells the row how much of the bottom line it covers, plus 12 px for its hit area's inset, so
+  // the card keeps its space, machine and age clear of it without reserving a guessed width (#3363).
+  useLayoutEffect(() => {
+    const holder = box.current;
+    const control = lead.current;
+    if (leadingAt !== "foot" || holder === null || control === null) return;
+    const sync = () => holder.style.setProperty("--foot-room", `${control.offsetWidth + 12}px`);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(control);
+    return () => {
+      observer.disconnect();
+      holder.style.removeProperty("--foot-room");
+    };
+  }, [leadingAt, hasLeading]);
   const element = (
     <div
       ref={box}
@@ -59,6 +88,19 @@ export function RowWithActions({ row, actions, menu, coarseActions = false, clas
         : { onTouchStart: skipMenuHandler, onContextMenu: skipTouchMenu, onKeyDown: openFromKeys })}
     >
       {row}
+      {hasLeading ? (
+        <span
+          ref={lead}
+          data-row-leading
+          className={cn(
+            "pointer-events-none absolute flex items-center",
+            // The card's trailing meta column (its age) and its bottom where-line baseline (#3359).
+            leadingAt === "foot" ? "right-4 bottom-[13px] coarse:right-10" : "inset-y-0 left-0",
+          )}
+        >
+          {leading}
+        </span>
+      ) : null}
       <span
         className={cn(
           "invisible absolute inset-y-0 right-1 flex items-center gap-0.5",

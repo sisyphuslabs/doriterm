@@ -1,5 +1,7 @@
-export { BACKOFF_MAX_MS, BACKOFF_MIN_MS, backoffDelay } from "./backoff.ts";
-export { connectRelayClient, type ClientConnectOptions } from "./connector.ts";
+export { type Admission, admission, countSessions, type SessionClass, type SessionCounts } from "./admission.ts";
+export { BACKOFF_MAX_MS, BACKOFF_MIN_MS, backoffDelay, JITTER_FRACTION, jittered } from "./backoff.ts";
+export { isHostFull } from "./host-full.ts";
+export { clientSocketCount, connectRelayClient, type ClientConnectOptions } from "./connector.ts";
 export { MAX_ACTIVE_SESSIONS, MAX_PENDING_SESSIONS, MAX_SESSION_SEND_BYTES, RELAY_MESSAGE_CAP } from "./limits.ts";
 export {
   type ByteLink,
@@ -40,5 +42,7 @@ export {
   type UplinkOptions,
   type UplinkState,
 } from "./uplink.ts";
+export { systemWakeClock, WAKE_TICK_MS, type WakeClock } from "./wake-watch.ts";
 export { WebSocketLink } from "./websocket-link.ts";
+export { readRestoreMessage, restoreLink } from "./restore-link.ts";
 export * from "./wire/index.ts";

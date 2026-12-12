@@ -30,12 +30,26 @@ const DEFAULT: Layout = {
 export const RAIL_BELOW = 160;
 export const MIN_SIDEBAR_WIDTH = 200;
 export const MAX_SIDEBAR_WIDTH = 480;
+/** Width past --titlebar-leading reserved for app icon (16) + gap (11) + "Doriterm" (~60) + gap (4) + search (26) + pad (11). */
+export const SIDEBAR_BRAND_RESERVE = 128;
+/** Width past --titlebar-leading reserved when the wordmark is hidden: app icon (16) + gap (4) + search (26) + pad (18). */
+export const SIDEBAR_ICON_RESERVE = 64;
 
-const clampWidth = (px: number): number => Math.round(Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, px)));
+/** Effective minimum sidebar width (px) so the Doriterm wordmark never clips beside the titlebar inset (#3586). */
+export function minSidebarWidth(titlebarLeadingPx: number, showWordmark = true): number {
+  const reserve = showWordmark ? SIDEBAR_BRAND_RESERVE : SIDEBAR_ICON_RESERVE;
+  return Math.max(MIN_SIDEBAR_WIDTH, Math.ceil(titlebarLeadingPx + reserve));
+}
+
+const clampWidth = (px: number, minWidth = MIN_SIDEBAR_WIDTH): number =>
+  Math.round(Math.min(MAX_SIDEBAR_WIDTH, Math.max(minWidth, px)));
 
 /** Where a drag of the sidebar's edge to `px` leaves it: the rail below the threshold, else that width, clamped. */
-export function dragTo(px: number): Pick<Layout, "sidebarWidth" | "rail"> | Pick<Layout, "rail"> {
-  return px < RAIL_BELOW ? { rail: true } : { rail: false, sidebarWidth: clampWidth(px) };
+export function dragTo(
+  px: number,
+  minWidth = MIN_SIDEBAR_WIDTH,
+): Pick<Layout, "sidebarWidth" | "rail"> | Pick<Layout, "rail"> {
+  return px < RAIL_BELOW ? { rail: true } : { rail: false, sidebarWidth: clampWidth(px, minWidth) };
 }
 
 /** The Agents share bounds within `total` px of list height: each section keeps its minimum, or both halve a short one. */

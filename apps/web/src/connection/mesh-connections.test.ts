@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import type { HcConnection } from "@doriface/client";
 import type { OpenConnection } from "./connect.ts";
 import { MeshConnections, type MemberConnection, type StoreFactory } from "./mesh-connections.ts";
-import { DEFAULT_SETTINGS, loadSettings, type ConnectionSettings, type MemberTarget } from "./settings.ts";
+import { DEFAULT_SETTINGS, loadSettings, lockRelay, type ConnectionSettings, type MemberTarget } from "./settings.ts";
 
 const member = (hostId: string, hostName = hostId): MemberTarget => ({
   hostId,
@@ -75,9 +75,15 @@ class FakeConnection implements MemberConnection {
   }
 
   updates = 0;
+  relabels = 0;
 
   update(settings: ConnectionSettings): void {
     this.updates += 1;
+    this.settings = settings;
+  }
+
+  relabel(settings: ConnectionSettings): void {
+    this.relabels += 1;
     this.settings = settings;
   }
 
@@ -254,8 +260,9 @@ describe("one connection per member", () => {
     expect([other?.started, other?.stopped, other?.state.phase]).toEqual([1, 0, "open"]);
   });
 
-  it("tells listeners the selection moved when a machine fails over", () => {
-    const { mesh, made } = running(settingsWith([member("a"), member("b")], "a"));
+  it("tells listeners the selection moved when a machine not reached yet fails over", () => {
+    const { mesh, made } = harness(settingsWith([member("a"), member("b")], "a"));
+    made[1]?.start();
     let told = 0;
     mesh.subscribe(() => {
       told += 1;
@@ -372,9 +379,77 @@ describe("one connection per member", () => {
     expect(mesh.entries()).toHaveLength(1);
   });
 
-  it("moves the shown machine off one that stopped, to a member that is still open", () => {
+  it("keeps this computer's loopback session when its host id is first recorded (#3381)", () => {
+    const { mesh, made } = running({
+      ...DEFAULT_SETTINGS,
+      mode: "loopback",
+      loopbackUrl: "ws://127.0.0.1:7766/v1/hc",
+      token: "t",
+    });
+    expect(made).toHaveLength(1);
+    mesh.edit({ hostId: "self-host", hostKey: "", directUrl: "" });
+    expect(made).toHaveLength(1);
+    expect(made[0]?.stopped).toBe(0);
+    expect(made[0]?.started).toBe(1);
+    expect(made[0]?.updates).toBe(0);
+    expect(made[0]?.relabels).toBe(1);
+    expect(made[0]?.settings.hostId).toBe("self-host");
+    expect(mesh.state.phase).toBe("open");
+    expect(mesh.entries().map((entry) => entry.target.hostId)).toEqual(["self-host"]);
+  });
+
+  it("keeps this computer's loopback session even after setViewMembers already published the host id (#3381)", () => {
+    const { mesh, made } = running({
+      ...DEFAULT_SETTINGS,
+      mode: "loopback",
+      loopbackUrl: "ws://127.0.0.1:7766/v1/hc",
+      token: "t",
+    });
+    const loopbackStore = made[0];
+    // MembershipStore.adopt publishes view members before adoptThisComputer records hostId on the loopback selection.
+    mesh.setViewMembers([member("self-host", "studio")]);
+    expect(made).toHaveLength(2);
+    const learnedStore = made[1];
+    expect(learnedStore?.settings.viewMember).toBe(true);
+
+    mesh.edit({ hostId: "self-host", hostKey: "", directUrl: "" });
+    expect(made).toHaveLength(2);
+    expect(loopbackStore?.stopped).toBe(0);
+    expect(loopbackStore?.started).toBe(1);
+    expect(loopbackStore?.updates).toBe(0);
+    expect(loopbackStore?.relabels).toBe(1);
+    expect(loopbackStore?.settings.hostId).toBe("self-host");
+    expect(learnedStore?.stopped).toBe(1);
+    expect(mesh.selected).toBe(loopbackStore);
+    expect(mesh.state.phase).toBe("open");
+    expect(mesh.entries().map((entry) => entry.target.hostId)).toEqual(["self-host"]);
+  });
+
+  it("still updates when loopbackUrl or token changes alongside recording hostId", () => {
+    const { mesh, made } = running({
+      ...DEFAULT_SETTINGS,
+      mode: "loopback",
+      loopbackUrl: "ws://127.0.0.1:7766/v1/hc",
+      token: "old",
+    });
+    mesh.edit({ hostId: "self-host", loopbackUrl: "ws://127.0.0.1:8899/v1/hc", token: "new" });
+    expect(made).toHaveLength(1);
+    expect(made[0]?.updates).toBe(1);
+    expect(made[0]?.relabels).toBe(0);
+    expect(made[0]?.settings.loopbackUrl).toBe("ws://127.0.0.1:8899/v1/hc");
+  });
+
+  it("keeps the shown machine when it drops after it was reached, though another member is open (#2464)", () => {
     const { mesh, made } = running(settingsWith([member("a"), member("b")], "a"));
     expect(mesh.settings.hostId).toBe("a");
+    made[0]?.fail();
+    expect(mesh.settings.hostId).toBe("a");
+    expect(mesh.state.phase).toBe("failed");
+  });
+
+  it("moves the shown machine off one not reached since the start, to a member that is open", () => {
+    const { mesh, made } = harness(settingsWith([member("a"), member("b")], "a"));
+    made[1]?.start();
     made[0]?.fail();
     expect(mesh.settings.hostId).toBe("b");
     expect(mesh.state.phase).toBe("open");
@@ -431,16 +506,13 @@ describe("one connection per member", () => {
     expect(mesh.entries().map((entry) => entry.target.hostId)).toEqual(["a", "b"]);
   });
 
-  it("a new relay reaches the members already dialled, and leaves the untouched ones alone", () => {
+  it("a new relay reaches the members already dialled as this build may dial it, and leaves the untouched ones alone", () => {
     const initial = settingsWith([member("a"), member("b")]);
     const { mesh, made } = running(initial);
-    const before = made.map((connection) => connection.settings.relayUrl);
-    mesh.update({ ...initial, relayUrl: "wss://relay.example" });
-    expect(made.map((connection) => connection.settings.relayUrl)).toEqual([
-      "wss://relay.example",
-      "wss://relay.example",
-    ]);
-    expect(before).not.toEqual(["wss://relay.example", "wss://relay.example"]);
+    const edited = { ...initial, relayUrl: "wss://relay.example" };
+    mesh.update(edited);
+    const dialled = lockRelay(edited).relayUrl;
+    expect(made.map((connection) => connection.settings.relayUrl)).toEqual([dialled, dialled]);
     expect(made.every((connection) => connection.stopped === 0)).toBe(true);
   });
 

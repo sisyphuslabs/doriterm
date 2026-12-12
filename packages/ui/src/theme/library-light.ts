@@ -2,6 +2,18 @@ import type { Palette } from "./palette.ts";
 
 /** The light library themes. Each entry names its project and licence; see THEMES.md. */
 
+/** Nord Light (Nord, MIT): Snow Storm background, Polar Night ink, Frost and Aurora ANSI. */
+export const nordLight: Palette = {
+  background: 0xe5e9f0,
+  foreground: 0x414858,
+  selection: 0xd8dee9,
+  cursor: 0x7bb3c3,
+  ansi: [
+    0x3b4252, 0xbf616a, 0x96b17f, 0xc5a565, 0x81a1c1, 0xb48ead, 0x7bb3c3, 0xa5abb6, 0x4c566a, 0xbf616a, 0x96b17f,
+    0xc5a565, 0x81a1c1, 0xb48ead, 0x82afae, 0xeceff4,
+  ],
+};
+
 /** Solarized Light (Solarized, MIT). */
 export const solarizedLight: Palette = {
   background: 0xfdf6e3,

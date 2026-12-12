@@ -69,7 +69,12 @@ export interface R2Options {
   readonly secretAccessKey: string;
   readonly fetcher?: (url: string, init: RequestInit) => Promise<Response>;
   readonly now?: () => Date;
+  /** Waits before each retry of a request R2 answered with a 5xx or that failed in transit; one entry per retry. */
+  readonly retryDelaysMs?: readonly number[];
 }
+
+/** R2 answers a large PUT with an occasional 500 (v0.1.49's mirror lost one file per run to it). */
+const RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
 
 export class R2Store implements ObjectStore {
   private readonly options: R2Options;
@@ -77,7 +82,24 @@ export class R2Store implements ObjectStore {
     this.options = options;
   }
 
+  /**
+   * Sends once, then again after each delay while R2 answers 5xx or the request fails in transit. Each try is signed
+   * anew. A conditional write that landed before its answer was lost comes back 412 on the retry, which the mirror
+   * already reads as "already there" and checks against the stored hash.
+   */
   private async send(method: string, key: string, body: Uint8Array | null, extra: Record<string, string>) {
+    const attempt = async (delays: readonly number[]): Promise<Response> => {
+      const [delay, ...rest] = delays;
+      if (delay === undefined) return this.sendOnce(method, key, body, extra);
+      const response = await this.sendOnce(method, key, body, extra).catch(() => null);
+      if (response !== null && response.status < 500) return response;
+      await Bun.sleep(delay);
+      return attempt(rest);
+    };
+    return attempt(this.options.retryDelaysMs ?? RETRY_DELAYS_MS);
+  }
+
+  private async sendOnce(method: string, key: string, body: Uint8Array | null, extra: Record<string, string>) {
     const { endpoint, bucket, accessKeyId, secretAccessKey, fetcher = fetch, now = () => new Date() } = this.options;
     const url = new URL(`${endpoint}/${encodeSegment(bucket)}/${key.split("/").map(encodeSegment).join("/")}`);
     const headers: Record<string, string> = {
@@ -93,7 +115,9 @@ export class R2Store implements ObjectStore {
   }
 
   async get(key: string): Promise<StoredItem | null> {
-    const response = await this.send("GET", key, null, {});
+    // An identity read: for a client that accepts gzip, Cloudflare's edge compresses a JSON object and answers with a
+    // weak ETag, which If-Match never matches, so every replace over it would fail with 412.
+    const response = await this.send("GET", key, null, { "accept-encoding": "identity" });
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`R2 GET ${key} answered ${response.status}`);
     return { body: new Uint8Array(await response.arrayBuffer()), etag: response.headers.get("etag") ?? "" };

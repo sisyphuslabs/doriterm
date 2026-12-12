@@ -9,15 +9,17 @@ import {
   readOrderDocument,
   readPinsDocument,
 } from "@doriface/protocol/layout";
+import { readUiDocument, UI_DOC } from "@doriface/protocol/panels";
 import { machineKey } from "../workspace/machines.ts";
 import type { RosterChange } from "./changes.ts";
 import { docCalls } from "./doc-calls.ts";
 import { LayoutDocs } from "./docs.ts";
 import { RosterFeed, type Schedule } from "./feed.ts";
 import { LineWatch } from "./line-watch.ts";
+import { LiveTerminals } from "./live-terminals.ts";
 import type { RosterLink } from "./link.ts";
 import { MachineRoster, type MachinesRead } from "./machines.ts";
-import { NO_TERMINALS, type TerminalsState } from "./terminals-state.ts";
+import { NO_TERMINALS, sameShape, type TerminalsState } from "./terminals-state.ts";
 
 /**
  * hc sends no event when a machine's line comes up, drops or wants a login; `missed` covers a line that comes back
@@ -29,6 +31,11 @@ import { NO_TERMINALS, type TerminalsState } from "./terminals-state.ts";
 export const MACHINE_REFRESH_MS = 10_000;
 
 export interface RosterSnapshot {
+  /**
+   * The terminals as of their last change of shape: a `title` or a `foreground` that keeps its directory is not one, so
+   * a burst of either leaves this snapshot (and every surface that reads it) as it is (#2607). What a terminal shows
+   * right now is read from `roster.live`.
+   */
   readonly terminals: TerminalsState;
   readonly machines: MachinesRead;
   /** This core's machine order document (`doriface`). */
@@ -76,12 +83,16 @@ export class Roster {
   readonly machines: MachineRoster;
   readonly docs: LayoutDocs;
   readonly pins: LayoutDocs;
+  /** Each machine's `doriterm.ui` document: the inspector column of each space and who holds a panel (#3130). */
+  readonly ui: LayoutDocs;
   readonly order: LayoutDoc;
   readonly #options: RosterOptions;
+  /** Every terminal as it stands now; `snapshot.terminals` holds them as of their last change of shape. */
+  readonly live: LiveTerminals;
   readonly #listeners = new Set<() => void>();
   readonly #changes = new Set<(change: RosterChange) => void>();
   /** Doc events heard for a machine the last list did not hold a document for, by the name hc used: versions. */
-  readonly #unheard = new Map<string, { readonly layout?: number; readonly pins?: number }>();
+  readonly #unheard = new Map<string, ReadonlyMap<string, number>>();
   readonly #docHeard = new Set<DocHeard>();
   readonly #gaps = new Set<() => void>();
   readonly #lines: LineWatch;
@@ -94,13 +105,13 @@ export class Roster {
   constructor(connection: RosterLink, options: RosterOptions = {}) {
     this.#connection = connection;
     this.#options = options;
+    this.live = new LiveTerminals(() => this.subscribe(() => undefined));
     const call: RosterLink["call"] = (method, ...args) => this.#connection.call(method, ...args);
     this.machines = new MachineRoster(
       () => call("machine.list"),
       (read, changes) => {
         this.#snapshot = { ...this.#snapshot, machines: read };
-        this.docs.sync(this.#wanted(), false);
-        this.pins.sync(this.#wanted(), false);
+        for (const docs of this.#perMachine().values()) docs.sync(this.#wanted(), false);
         this.#replayUnheard();
         this.#emit();
         for (const change of changes) for (const listener of this.#changes) listener(change);
@@ -122,6 +133,14 @@ export class Roster {
         this.#emit();
       },
       readPinsDocument,
+    );
+    this.ui = new LayoutDocs(
+      docCalls({ call }, () => this.machines.read.views, UI_DOC),
+      () => {
+        this.#snapshot = { ...this.#snapshot, docsLanded: this.#snapshot.docsLanded + 1 };
+        this.#emit();
+      },
+      readUiDocument,
     );
     this.order = new LayoutDoc(
       {
@@ -227,6 +246,8 @@ export class Roster {
   }
 
   #terminals(state: TerminalsState): void {
+    this.live.publish(state);
+    if (sameShape(this.#snapshot.terminals, state)) return;
     this.#snapshot = { ...this.#snapshot, terminals: state };
     this.#emit();
     if (!state.loaded) return;
@@ -242,16 +263,24 @@ export class Roster {
     const { name, version } = event.data;
     for (const listener of this.#docHeard) listener(machine, name, version);
     if (name === ORDER_DOC && machine === null) void this.order.heard(version);
-    if (name !== LAYOUT_DOC && name !== PINS_DOC) return;
-    const docs = name === PINS_DOC ? this.pins : this.docs;
+    const docs = this.#perMachine().get(name);
+    if (docs === undefined) return;
     const id = machine === null ? null : this.machines.read.views.find((view) => view.name === machine)?.id;
     if (id !== undefined && docs.live(id) !== undefined) return docs.heard(id, version);
     // The list is behind this event: the machine is unlisted, listed under an old name, or not connected yet, so no
     // document of its is held. Keep what was heard by the name hc used and read the list again; the answer replays it.
     if (machine === null) return;
-    const heard = this.#unheard.get(machine) ?? {};
-    this.#unheard.set(machine, name === PINS_DOC ? { ...heard, pins: version } : { ...heard, layout: version });
+    this.#unheard.set(machine, new Map([...(this.#unheard.get(machine) ?? []), [name, version]]));
     void this.machines.refresh();
+  }
+
+  /** The documents every connected machine keeps, by the name hc gives them. */
+  #perMachine(): ReadonlyMap<string, LayoutDocs> {
+    return new Map([
+      [LAYOUT_DOC, this.docs],
+      [PINS_DOC, this.pins],
+      [UI_DOC, this.ui],
+    ]);
   }
 
   /** Each event the list was behind, now that a list carries its machine's name and that machine's documents are held. */
@@ -259,21 +288,16 @@ export class Roster {
     for (const [name, heard] of this.#unheard) {
       const id = this.machines.read.views.find((view) => view.name === name)?.id;
       if (id === undefined) continue;
-      const layout = this.docs.live(id);
-      const pins = this.pins.live(id);
-      if (heard.layout !== undefined && layout !== undefined) void layout.heard(heard.layout);
-      if (heard.pins !== undefined && pins !== undefined) void pins.heard(heard.pins);
-      if ((heard.layout === undefined || layout !== undefined) && (heard.pins === undefined || pins !== undefined)) {
-        this.#unheard.delete(name);
-      }
+      const owed = [...heard].map(([doc, version]) => ({ live: this.#perMachine().get(doc)?.live(id), version }));
+      for (const { live, version } of owed) if (live !== undefined) void live.heard(version);
+      if (owed.every(({ live }) => live !== undefined)) this.#unheard.delete(name);
     }
   }
 
   #gap(): void {
     // A gap reads every held document again, so nothing heard before it is still owed.
     this.#unheard.clear();
-    this.docs.sync(this.#wanted(), true);
-    this.pins.sync(this.#wanted(), true);
+    for (const docs of this.#perMachine().values()) docs.sync(this.#wanted(), true);
     void this.order.refresh();
     void this.machines.refresh();
     for (const listener of this.#gaps) listener();

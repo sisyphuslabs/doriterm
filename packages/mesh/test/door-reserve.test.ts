@@ -1,0 +1,60 @@
+import { describe, expect, test } from "bun:test";
+import { hashOf } from "../src/records/codec.ts";
+import { MAX_OPEN_RECORDS, MAX_RECORDS, type RevokeReason, type Signed } from "../src/records/types.ts";
+import { A, aB, B, reason, record, stored } from "./fixtures/door-set.ts";
+
+/** `stored` followed by fillers up to `size` records: the door indexes stored records by hash without parsing them again. */
+const logOf = (size: number): readonly Signed[] => [
+  ...stored,
+  ...Array.from({ length: size - stored.length }, (_, i) => ({ body: `filler ${i}`, sig: "" })),
+];
+
+const prev = [hashOf(aB)];
+const ack = record({ type: "ack", by: A.pub, n: 3, prev });
+const rename = record({ type: "name", by: A.pub, n: 3, prev, subject: { signPub: A.pub, name: "a2" } });
+const revoke = (why: RevokeReason, signPub = B.pub): Signed =>
+  record({ type: "revoke", by: A.pub, n: 3, prev, subject: { signPubs: [signPub], reason: why } });
+
+describe("the last 256 slots of the mesh log take only removals", () => {
+  test("the open part ends 256 records before the cap", () => {
+    expect(MAX_RECORDS - MAX_OPEN_RECORDS).toBe(256);
+  });
+
+  test("below the open cap every kind of record is let in, as before", () => {
+    const log = logOf(MAX_OPEN_RECORDS - 1);
+    for (const r of [ack, rename, revoke("leave", A.pub), revoke("revoke"), revoke("compromised")])
+      expect(reason(r, log)).toBeUndefined();
+  });
+
+  test("from the open cap on, an ack, a rename or a leave is refused as a full log", () => {
+    const log = logOf(MAX_OPEN_RECORDS);
+    expect(reason(ack, log)).toBe("mesh log full");
+    expect(reason(rename, log)).toBe("mesh log full");
+    expect(reason(revoke("leave", A.pub), log)).toBe("mesh log full");
+  });
+
+  test("a revoke that names only its own signer is no removal, whatever its reason", () => {
+    const log = logOf(MAX_OPEN_RECORDS);
+    expect(reason(revoke("revoke", A.pub), log)).toBe("mesh log full");
+    expect(reason(revoke("compromised", A.pub), log)).toBe("mesh log full");
+  });
+
+  test("a removal of another member still fits up to the last slot", () => {
+    for (const size of [MAX_OPEN_RECORDS, MAX_RECORDS - 1]) {
+      expect(reason(revoke("revoke"), logOf(size))).toBeUndefined();
+      expect(reason(revoke("compromised"), logOf(size))).toBeUndefined();
+    }
+    const alsoSelf = record({
+      type: "revoke",
+      by: A.pub,
+      n: 3,
+      prev,
+      subject: { signPubs: [A.pub, B.pub], reason: "compromised" },
+    });
+    expect(reason(alsoSelf, logOf(MAX_OPEN_RECORDS))).toBeUndefined();
+  });
+
+  test("a full log refuses a removal too", () => {
+    expect(reason(revoke("revoke"), logOf(MAX_RECORDS))).toBe("mesh log full");
+  });
+});

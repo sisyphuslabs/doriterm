@@ -20,8 +20,11 @@ const VIEWPORTS = [
   },
   { name: "390x844@3", viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, narrow: true, inset: false },
 ] as const;
-/** The live terminal draws its own grid. */
-const SKIP = ["[data-terminal]"];
+/**
+ * The live terminal draws its own grid, and while a phone's answer sits under the output its pane clips that grid on
+ * purpose, the grid kept at the whole pane's size (use-held-grid.ts, #3165).
+ */
+const SKIP = ["[data-terminal]", "[data-held-grid]"];
 /** A spinning glyph's box grows as it turns; measure every box at rest. */
 const AT_REST = "*, ::before, ::after { animation: none !important; transition: none !important; }";
 /** What the macOS app sets beside its window buttons (apps/desktop TITLEBAR_INSET_START). */

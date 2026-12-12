@@ -1,12 +1,24 @@
-import type { JsonObject, Terminal } from "@doriface/protocol";
+import {
+  folderSpaceName,
+  type JsonObject,
+  pathParts,
+  programName,
+  programSpaceName,
+  type Terminal,
+  terminalSpaceName,
+} from "@doriface/protocol";
 import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
-import type { Agent, AgentStatus, Space } from "@doriface/ui";
-import { spaceKey } from "../layout/view.ts";
-import { isOpeningName } from "../terminal/opening-attach.ts";
+import { hasAgentMark, STATUS_ORDER, type Agent, type AgentStatus, type Space } from "@doriface/ui";
+import { spaceKey, tabKey } from "../layout/view.ts";
+import { agentKind, commandWords } from "./agent-kind.ts";
 import { agentStatus } from "./attention.ts";
 import type { Session } from "./attention.ts";
 import { type GitFactsOf, shownGit } from "./git-facts.ts";
 import { TITLE_LABEL } from "./session-actions.ts";
+import { tabShape, type TabShape } from "./tab-shape.ts";
+import { isHandle, tabName, terminalTitle } from "./display-name.ts";
+
+export { isHandle, tabName, terminalTitle };
 
 /** The workspace's session is the one `attention.ts` reads, with this client's `offline` and `seen` marks on it. */
 export type { Session };
@@ -30,9 +42,8 @@ const SHELLS: ReadonlySet<string> = new Set([
   "ion",
 ]);
 
-/** `/bin/zsh`, a login shell's `-zsh` and `cmd.exe` as the bare program name. */
-const programName = (path: string): string =>
-  (path.split(/[/\\]/).at(-1) ?? path).replace(/^-+/, "").replace(/\.exe$/i, "");
+/** Whether this program (a path or a bare name) is one of the shells herdr-app reads as a prompt. */
+export const isShell = (program: string): boolean => SHELLS.has(programName(program));
 
 /**
  * What runs in a terminal, as herdr-app's tab strip draws its icon: an agent (one that reports its state over OSC 7501),
@@ -42,6 +53,16 @@ export function programKind(terminal: Session): "agent" | "shell" | "program" {
   if (terminal.status?.state !== undefined) return "agent";
   const front = terminal.foreground?.argv[0] ?? terminal.foreground?.name ?? terminal.argv[0] ?? "";
   return SHELLS.has(programName(front)) ? "shell" : "program";
+}
+
+/**
+ * The mark key drawn for a terminal: its known agent kind when `@doriface/ui` ships a mark for it, `"agent"` for a
+ * known agent without its own mark, else {@link programKind} (`"agent"`, `"shell"`, or `"program"`).
+ */
+export function markKind(terminal: Session): string {
+  const known = agentKind(terminal);
+  if (known !== null) return hasAgentMark(known) ? known : "agent";
+  return programKind(terminal);
 }
 
 /**
@@ -64,23 +85,42 @@ export function asksBeforeClosing(confirm: string, sessions: readonly Session[])
   return confirm === "always" || sessions.some(runsProgram);
 }
 
-export function terminalTitle(terminal: Terminal): string {
-  const renamed = terminal.labels[TITLE_LABEL];
-  if (renamed !== undefined && renamed !== "") return renamed;
-  // A name this page gave only so the attach could go with the run is no title (#1351).
-  const named = isOpeningName(terminal.name) ? terminal.title : (terminal.name ?? terminal.title);
-  if (named !== undefined && named !== null && named !== "") return named;
-  return terminal.foreground?.name ?? terminal.argv[0] ?? terminal.address;
+/**
+ * A tab's title on the desktop strip: its own name, else the title of the agent it runs (#1541), else the name its first
+ * pane was given when that pane was started with a command, a lane's above all (#2670), else its place in its space
+ * counted from 1 (#466). A bare shell's own title never names it (its rename reaches `name` through tabName), and no
+ * window title counts: a prompt's flaps with every command. It does not follow the pane in focus (the phone reads
+ * {@link phoneTabTitle}).
+ */
+export function tabTitle(name: string, position: number, agent?: Terminal, pane?: Terminal): string {
+  if (name !== "") return name;
+  if (agent !== undefined) return terminalTitle(agent);
+  const given = pane === undefined ? undefined : laneName(pane);
+  return given ?? String(position + 1);
 }
 
 /**
- * A tab's title on the desktop strip: its own name, else the title of the agent it runs (#1541), else its place in its
- * space counted from 1 (#466). A shell or another program keeps the number, so a prompt's or a program's changing
- * window title never renames the tab. It does not follow the pane in focus (the phone reads {@link phoneTabTitle}).
+ * What a pane gives its tab's title on the desktop strip ({@link tabTitle}): an agent's title, or the name a pane started
+ * with a command was given. The strip watches this, so a rename redraws its tab, and a foreground change alone, which
+ * names nothing here, draws no part of the shell (#2607).
  */
-export function tabTitle(name: string, position: number, agent?: Terminal): string {
-  if (name !== "") return name;
-  return agent === undefined ? String(position + 1) : terminalTitle(agent);
+export function tabTitleKey(terminal: Session): string {
+  if (programKind(terminal) === "agent") return `agent:${terminalTitle(terminal)}`;
+  // A bare shell's rename names its one-pane tab (tabName), so a rename made elsewhere redraws the strip too.
+  return laneName(terminal) ?? terminal.labels[TITLE_LABEL] ?? "";
+}
+
+/** The name a pane started with a command was given (`hc run --name X -- cmd`, a lane's); none for a bare shell. */
+function laneName(terminal: Terminal): string | undefined {
+  // `env`, `exec` and the variables they set only wrap what runs: `env PS1='$ ' sh` is a bare shell, and so is no command.
+  const [program, ...args] = commandWords(terminal.argv);
+  if (program === undefined || (SHELLS.has(programName(program)) && args.every((arg) => arg.startsWith("-"))))
+    return undefined;
+  const renamed = terminal.labels[TITLE_LABEL];
+  if (renamed !== undefined && renamed !== "") return renamed;
+  const given =
+    terminal.name === undefined || terminal.name === null || isHandle(terminal.name) ? undefined : terminal.name;
+  return given === undefined || given === null || given === "" ? undefined : given;
 }
 
 /**
@@ -100,26 +140,11 @@ export const idOfMachine = (name: string | undefined): string => (name === undef
 /** The id of the machine an address is on: this one for a bare `t7`, the named machine for `machine/t7`. */
 export const machineId = (address: string): string => idOfMachine(machineOf(address));
 
-function basename(path: string): string {
-  return path.split("/").findLast((part) => part !== "") ?? "/";
-}
-
-/**
- * The hc label that names a terminal's space. A loose terminal carrying it is adopted into the space of that name, and a
- * rename writes it on the space's live terminals too, so hc and the layout document agree (#395, #404).
- */
-export const SPACE_LABEL = "space";
-
-/** A space is the `space` label, else the working directory's last segment. */
-export function spaceName(terminal: Terminal): string {
-  return terminal.labels[SPACE_LABEL] ?? basename(terminal.foreground?.cwd ?? terminal.cwd);
-}
-
 const spaceDir = (terminal: Terminal): string => terminal.foreground?.cwd ?? terminal.cwd;
 
 /** The parent directory's name, to tell apart two spaces whose directories end the same way; the whole path at the root. */
 function parentName(path: string): string {
-  const parts = path.split("/").filter((part) => part !== "");
+  const parts = pathParts(path);
   return parts.length >= 2 ? (parts.at(-2) ?? path) : path;
 }
 
@@ -135,44 +160,24 @@ export function formatAge(sinceMs: number, nowMs: number): string {
 /** Every live terminal as a row: its reported state, what it said, where it runs and since when. */
 export function toAgent(terminal: Terminal, nowMs: number): Agent {
   const machine = machineOf(terminal.address);
-  const said = terminal.status?.msg ?? terminal.status?.title;
-  const detail = said === undefined || said === "" ? spaceName(terminal) : said;
+  // What the agent is doing now; its conversation title is its name, never a second one under it.
+  const said = terminal.status?.msg;
+  const space = terminalSpaceName(terminal);
+  const detail = said === undefined || said === "" ? space : said;
   const agent: Agent = {
     id: terminal.address,
     name: terminalTitle(terminal),
     status: agentStatus(terminal),
     detail,
+    space,
     age: formatAge(terminal.status_ms ?? terminal.created_ms, nowMs),
+    kind: markKind(terminal),
   };
   return machine === undefined ? agent : Object.assign(agent, { machine });
 }
 
-export interface AgentGroups {
-  readonly blocked: readonly Agent[];
-  readonly done: readonly Agent[];
-  readonly working: readonly Agent[];
-  readonly idle: readonly Agent[];
-  /** On a machine that cannot be reached: their state is unknown until it is back. */
-  readonly offline: readonly Agent[];
-}
-
-/** Needs you, Done, Working, Idle, then Offline; programs that never reported sit with Idle. */
-export function groupAgents(terminals: readonly Session[], nowMs: number): AgentGroups {
-  const groups = { blocked: [] as Agent[], done: [] as Agent[], working: [] as Agent[], idle: [] as Agent[] };
-  const offline: Agent[] = [];
-  for (const terminal of terminals) {
-    if (terminal.state !== "live") continue;
-    if (terminal.offline === true) {
-      offline.push(toAgent(terminal, nowMs));
-      continue;
-    }
-    const agent = toAgent(terminal, nowMs);
-    if (agent.status !== "unknown") groups[agent.status].push(agent);
-  }
-  return { ...groups, offline };
-}
-
-const ATTENTION: readonly AgentStatus[] = ["blocked", "working", "done"];
+/** The states a space's row draws, most urgent first in STATUS_ORDER; an idle or unreachable space draws none. */
+const ATTENTION: readonly AgentStatus[] = STATUS_ORDER.filter((status) => status !== "idle" && status !== "unknown");
 
 const remoteRank = (machine: string | undefined): number => (machine === undefined ? 0 : 1);
 
@@ -198,14 +203,19 @@ export type ListedSpace = Space & {
   readonly tabNames: readonly string[];
   /** Whether each tab is pinned (#1561), in the order of `tabPanes`. */
   readonly tabPins: readonly boolean[];
+  /** Each tab's panes as laid out, in the order of `tabPanes`; absent where a space was built without its layout. */
+  readonly tabShapes?: readonly (TabShape | null)[];
+  /** Each tab's key in the layout (`tabKey`), in the order of `tabPanes`: what opens a pane of it that shows no terminal. */
+  readonly tabKeys?: readonly string[];
   readonly dir: string;
 };
 
 /**
  * The spaces as herdr-app lists them (#404): every space of every machine's layout document, this machine's first, then
  * each machine's in name order, each machine's in its document's order. A space is keyed by `spaceKey` and counts its
- * tabs; it is named as saved, else after its folder, else after where its first live terminal is, and two of one machine
- * that would read the same are told apart by the parent directory, as toSpaces does (#397).
+ * tabs; it is named as saved, else after its folder, else after where its first live terminal is, else (that directory
+ * being the root or a system one, #2658) after the program that terminal started; two of one machine whose folder
+ * names read the same are told apart by the parent directory (#397).
  */
 export function layoutSpaces(
   sources: readonly SpacesSource[],
@@ -224,7 +234,6 @@ export function layoutSpaces(
     const tabs = tabsOf(doc, source.pins);
     return docSpaces(doc).map((space) => {
       const own = tabs.filter((tab) => tab.space === space.id);
-      const tabNames = own.map((tab) => tab.name);
       const tabPins = own.map((tab) => tab.pinned);
       const tabPanes = own.map((tab) =>
         panesOf(tab.root).flatMap((pane) =>
@@ -233,6 +242,14 @@ export function layoutSpaces(
             : [source.machine === null ? pane.terminal : `${source.machine}/${pane.terminal}`],
         ),
       );
+      const tabNames = own.map((tab, at) => {
+        const panes = tabPanes[at] ?? [];
+        return tabName(tab.name, panes.length === 1 ? byAddress.get(panes[0] ?? "") : undefined);
+      });
+      const tabShapes = own.map((tab) =>
+        tabShape(tab.root, (terminal) => (source.machine === null ? terminal : `${source.machine}/${terminal}`)),
+      );
+      const tabKeys = own.map((tab) => tabKey(source.machineId, tab.id));
       const addresses = tabPanes.flat();
       const live = addresses.flatMap((address) => {
         const terminal = byAddress.get(address);
@@ -240,17 +257,20 @@ export function layoutSpaces(
       });
       const first = live[0];
       const dir = space.folder !== "" ? space.folder : first === undefined ? "" : spaceDir(first);
+      const byFolder = folderSpaceName(dir);
       return {
         key: spaceKey(source.machineId, space.id),
         machine: source.machine ?? undefined,
-        name: space.name !== "" ? space.name : dir === "" ? "Space" : basename(dir),
-        labeled: space.name !== "",
+        name: space.name !== "" ? space.name : (byFolder ?? programSpaceName(first?.argv[0])),
+        byFolder: space.name === "" && byFolder !== undefined,
         dir,
         tabs: space.tabs.length,
         addresses,
         tabPanes,
         tabNames,
         tabPins,
+        tabShapes,
+        tabKeys,
         statuses: new Set(live.map(agentStatus)),
       };
     });
@@ -259,7 +279,7 @@ export function layoutSpaces(
     const twin = entries.some(
       (other) => other.key !== entry.key && other.machine === entry.machine && other.name === entry.name,
     );
-    const name = twin && !entry.labeled && entry.dir !== "" ? `${entry.name} · ${parentName(entry.dir)}` : entry.name;
+    const name = twin && entry.byFolder ? `${entry.name} · ${parentName(entry.dir)}` : entry.name;
     const space: ListedSpace = {
       id: entry.key,
       name,
@@ -268,6 +288,8 @@ export function layoutSpaces(
       tabPanes: entry.tabPanes,
       tabNames: entry.tabNames,
       tabPins: entry.tabPins,
+      tabShapes: entry.tabShapes,
+      tabKeys: entry.tabKeys,
       dir: entry.dir,
     };
     if (entry.machine !== undefined) Object.assign(space, { machine: entry.machine });

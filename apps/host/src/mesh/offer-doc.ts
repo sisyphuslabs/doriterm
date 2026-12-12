@@ -1,9 +1,16 @@
 import type { HcConnection } from "@doriface/client";
-import { HcRpcError, type JsonValue, MESH_APPROVAL_DOC, MESH_OFFER_DOC, parseMeshOfferDoc } from "@doriface/protocol";
+import {
+  HcRpcError,
+  type JsonValue,
+  MESH_APPROVAL_DOC,
+  MESH_OFFER_DOC,
+  parseMeshOfferDoc,
+  SKILL_REQUEST_DOC,
+} from "@doriface/protocol";
 import { type Clock, monotonicClock } from "./clock.ts";
 import { type ChildByteLink, type HcTarget, openOnCore, spawnHcLink } from "./hc-machines.ts";
 import { answerMeshApproval, type MeshDecision } from "./approval-doc.ts";
-import { docStoreOf } from "./status-doc.ts";
+import { type DocStore, docStoreOf } from "./status-doc.ts";
 
 export const RETRY_MS = 5_000;
 
@@ -54,7 +61,7 @@ async function dropIfExpired(connection: HcConnection, now: number): Promise<voi
 }
 
 /**
- * Answers a client's one-line Add a machine (#668): a `{request}` in the `doriface-mesh-offer` document opens one
+ * Answers a client's one-line join command (Connect a device > Computer, #668, #2949): a `{request}` in the `doriface-mesh-offer` document opens one
  * single-use mesh offer that admits without asking, written back beside the request; the link is dropped from the
  * document once the offer expires, so it does not outlive its use there. A request already answered is left alone, so
  * the host's own write (a doc event too) opens nothing. Anyone who can write this core's documents already reaches its
@@ -66,10 +73,12 @@ export function serveMeshOffers(
   onAdmitted: (
     listener: (join: { readonly name: string; readonly hostId: string; readonly expiresAt: number }) => void,
   ) => () => void,
-  open: (client: boolean) => Promise<MeshOffer>,
+  open: (request: { readonly client: boolean; readonly own: boolean }) => Promise<MeshOffer>,
   openLink: (core: HcTarget) => OfferLink = spawnHcLink,
   time: MeshOfferTime = systemTime,
   decide?: MeshDecision,
+  /** Answers an agent skill request (`doriface-skill`), which a client writes on this core as it writes an offer request. */
+  skillRequest?: (store: DocStore) => Promise<void>,
 ): MeshOfferService {
   const first = Promise.withResolvers<void>();
   let stopped = false;
@@ -155,7 +164,7 @@ export function serveMeshOffers(
     const { request } = current;
     answering = request;
     try {
-      const offer = await open(current.client === true);
+      const offer = await open({ client: current.client === true, own: current.own === true });
       // Followed before the link is out: a machine can join the moment a client reads it.
       const unfollow = follow(request, offer.expiresAt);
       if (await write(connection, { request, link: offer.link, expiresAt: offer.expiresAt }, doc.version)) {
@@ -198,9 +207,17 @@ export function serveMeshOffers(
             log(`mesh: cannot answer an approval: ${String(error)}`),
           );
       };
+      const install = (): void => {
+        if (skillRequest !== undefined)
+          void skillRequest(docStoreOf(connection)).catch((error: unknown) =>
+            log(`agent skill: cannot answer a request: ${String(error)}`),
+          );
+      };
       feed.onEvent((event) => {
-        if (event.type === "doc" && event.machine === undefined && event.data.name === MESH_OFFER_DOC) handle();
-        if (event.type === "doc" && event.machine === undefined && event.data.name === MESH_APPROVAL_DOC) approve();
+        if (event.type !== "doc" || event.machine !== undefined) return;
+        if (event.data.name === MESH_OFFER_DOC) handle();
+        if (event.data.name === MESH_APPROVAL_DOC) approve();
+        if (event.data.name === SKILL_REQUEST_DOC) install();
       });
       feed.onClose(() => {
         if (live === connection) live = undefined;
@@ -211,6 +228,7 @@ export function serveMeshOffers(
       // A request written while the host was away is answered now.
       handle();
       approve();
+      install();
     } catch (error) {
       child.close();
       if (stopped) return;

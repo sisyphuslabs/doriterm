@@ -82,3 +82,31 @@ export function useFittedLines(element: RefObject<HTMLElement | null>, text: str
   }, [element, text, max]);
   return fitted.text === text ? fitted.lines : [text];
 }
+
+/**
+ * Whether `text`, in the element's own font, fits beside a control that takes `reserve` px of the element's row. While
+ * the answer is yes the control is drawn and the element's width already leaves its room; while it is no the control is
+ * gone, so its room is taken off the width before measuring. Either way the answer cannot flip as the control comes and
+ * goes. Measured again when the width changes.
+ */
+export function useFitsWithin(element: RefObject<HTMLElement | null>, text: string, reserve: number): boolean {
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const el = element.current;
+    if (el === null) return undefined;
+    const check = (): void => {
+      pen ??= document.createElement("canvas").getContext("2d");
+      if (pen === null || el.clientWidth <= 0) return;
+      const style = getComputedStyle(el);
+      pen.font = style.font;
+      pen.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+      const width = pen.measureText(text).width;
+      setFits((shown) => width <= el.clientWidth - (shown ? 0 : reserve));
+    };
+    check();
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [element, text, reserve]);
+  return fits;
+}

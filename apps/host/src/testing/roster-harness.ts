@@ -1,3 +1,4 @@
+import { READY } from "../mesh/format-readiness.ts";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { signCard } from "@doriface/mesh";
 import { JOINER_EXPECTS, MeshLines, ROSTER_EXPECTS } from "@doriface/mesh/join";
@@ -20,7 +21,7 @@ export function setup(found = true) {
     devices,
     stateDir: a.dir,
     policy: OPEN_POLICY,
-    formatReady: () => true,
+    formatReady: () => READY,
     floor: () => undefined,
     log() {},
   };

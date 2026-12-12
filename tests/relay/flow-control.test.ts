@@ -17,26 +17,18 @@ import {
   type SessionLink,
   type WebSocketLink,
 } from "@doriface/relay-client";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { defer, runDeferred } from "./support/cleanup.ts";
 import { closedWith, received } from "./support/links.ts";
 import { Probe, socketFrom, testIp } from "./support/probe.ts";
 import { AsyncQueue } from "./support/queue.ts";
 import { startRawHost } from "./support/raw-host.ts";
-import { type LocalRelay, startLocalRelay, RELAY_STOP_MS } from "./support/relay-dev.ts";
+import { useLocalRelay } from "./support/relay-fixture.ts";
 import { inOrder, times } from "./support/sequential.ts";
 import { startTestHost, type TestHost } from "./support/test-host.ts";
-import { setUpOnce } from "./support/set-up-once.ts";
-
-let relay: LocalRelay;
-
-setUpOnce(async () => {
-  relay = await startLocalRelay();
-}, 120_000);
-
-afterAll(() => relay?.stop(), RELAY_STOP_MS);
 
 afterEach(runDeferred);
+const relay = useLocalRelay();
 
 const clientUrl = (hostId: string): string => `${relay.url.replace("http", "ws")}/v1/client/${hostId}`;
 
@@ -220,6 +212,10 @@ describe("backpressure (C3)", () => {
     });
     defer(() => client.close());
     const session = await sessions.take();
+    // Answer the session first so it is active (not subject to the relay's 64 KiB pending-session DATA cap).
+    const atClient = received(client);
+    await session.send(Uint8Array.of(1));
+    await atClient.take();
     const consumed = Promise.withResolvers<void>();
     session.onData(() => consumed.promise);
     client.send(new Uint8Array(ACK_INTERVAL_BYTES));
