@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from "react";
+import { MEDIUM_MIN, WIDE_MIN } from "./tier-edges.ts";
 import { windowResize } from "./window-resize.ts";
+
+export { MEDIUM_MIN, WIDE_MIN };
 
 /**
  * The shell's three widths (design proposal section 4): compact is the phone shell (a phone, an iPad's 1/3 Split View,
@@ -7,9 +10,6 @@ import { windowResize } from "./window-resize.ts";
  * wide is the desktop shell as it is (an iPad in landscape, a desktop).
  */
 export type WidthTier = "compact" | "medium" | "wide";
-
-export const MEDIUM_MIN = 600;
-export const WIDE_MIN = 1024;
 
 export interface TierInput {
   /** The window's width, CSS px. */

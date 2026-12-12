@@ -1,10 +1,24 @@
 import type { HoldSignal } from "../terminal/grid-hold.ts";
+import { MEDIUM_MIN } from "./tier-edges.ts";
 
 /**
  * How long the window's width must stay put before a resize counts as over. iPadOS Split View, Slide Over and Stage
  * Manager, and a desktop window dragged by its edge, resize the page step by step with no event at the end (#3459 P1).
  */
 export const WINDOW_SETTLE_MS = 150;
+
+/**
+ * The quiet period for a stop within EDGE_BAND px of the phone/desktop edge (600). A drag that pauses there for a moment
+ * on its way across settled at that width and swapped the whole shell to the phone and back (#3581); a longer wait
+ * there keeps the shell it has. A stop that rests outside the band, an iPad's 1/2 Split View (586) included, settles at
+ * the usual pace.
+ */
+export const EDGE_SETTLE_MS = 450;
+const EDGE_BAND = 12;
+
+/** How long the window must stay at `width` before a resize counts as over. */
+export const settleAfter = (width: number): number =>
+  Math.abs(width - MEDIUM_MIN) <= EDGE_BAND ? EDGE_SETTLE_MS : WINDOW_SETTLE_MS;
 
 export interface WindowResizeDeps {
   readonly width: () => number;
@@ -69,7 +83,7 @@ export class WindowResize {
     this.#shapeHeld = true;
     this.#moving = true;
     const generation = this.#generation;
-    this.#deps.after(WINDOW_SETTLE_MS, () => this.#settle(generation));
+    this.#deps.after(settleAfter(width), () => this.#settle(generation));
     for (const listener of this.#listeners) listener();
   }
 

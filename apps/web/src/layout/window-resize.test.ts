@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { WINDOW_SETTLE_MS, WindowResize } from "./window-resize.ts";
+import { EDGE_SETTLE_MS, WINDOW_SETTLE_MS, WindowResize, settleAfter } from "./window-resize.ts";
 
 /** A window whose width the test sets, and timers and frames the test runs. */
 function rig(start: number) {
@@ -34,11 +34,10 @@ function rig(start: number) {
       orientation = to;
       resize.resized();
     },
+    /** The quiet periods asked for so far, in order. */
+    waits: () => due.map((timer) => timer.ms),
     runTimers: () => {
-      for (const timer of due.splice(0)) {
-        expect(timer.ms).toBe(WINDOW_SETTLE_MS);
-        timer.run();
-      }
+      for (const timer of due.splice(0)) timer.run();
     },
     runFrames: () => {
       while (frames.length > 0) frames.shift()?.();
@@ -77,6 +76,25 @@ test("a step between the shape's settle and the grids' keeps the grids held for 
   window.runTimers();
   window.runFrames();
   expect(window.seen).toEqual(["step", "shape settled", "step", "shape settled", "grids settled"]);
+});
+
+test("a stop right at the phone/desktop edge waits longer before it settles: a pause there swaps no shell (#3581)", () => {
+  const window = rig(1180);
+  window.to(780);
+  window.to(604);
+  window.to(375);
+  expect(window.waits()).toEqual([WINDOW_SETTLE_MS, EDGE_SETTLE_MS, WINDOW_SETTLE_MS]);
+});
+
+test("only widths within the edge band wait longer; a Split View half (586) settles at the usual pace", () => {
+  expect([594, 600, 605].map(settleAfter)).toEqual([EDGE_SETTLE_MS, EDGE_SETTLE_MS, EDGE_SETTLE_MS]);
+  expect([586, 615, 375, 1180].map(settleAfter)).toEqual([
+    WINDOW_SETTLE_MS,
+    WINDOW_SETTLE_MS,
+    WINDOW_SETTLE_MS,
+    WINDOW_SETTLE_MS,
+  ]);
+  expect(EDGE_SETTLE_MS).toBeGreaterThan(WINDOW_SETTLE_MS);
 });
 
 test("a change of height alone (a soft keyboard) is passed on at once, with no gesture", () => {
