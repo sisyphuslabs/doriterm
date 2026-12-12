@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { stopWriter } from "./host-writers.ts";
+import { deviceOfferOpen, stopWriter } from "./host-writers.ts";
+import { PairingStore } from "./state/pairing.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { HC_STOP_GRACE_MS } from "./mesh/hc-machines.ts";
 
 /** Timers that fire only when the test moves time on. */
@@ -70,5 +74,30 @@ describe("stopWriter (#441)", () => {
       clock,
     );
     expect([killed, clock.pending()]).toEqual([false, 0]);
+  });
+});
+
+/** A pending offer as the host's pairing store writes it. */
+function offerIn(mesh: boolean, at: number) {
+  const dir = mkdtempSync(join(tmpdir(), "dh-writers-offer-"));
+  try {
+    return new PairingStore(dir).offer(at, mesh);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("a client's own invite request and an open device offer (#3520)", () => {
+  test("a live device offer is not replaced by a client's own invite request", () => {
+    const now = Date.now();
+    expect(deviceOfferOpen(offerIn(false, now), now + 1_000)).toBe(true);
+  });
+
+  test("a mesh offer, an expired device offer or no offer leaves the request to open its invite", () => {
+    const now = Date.now();
+    expect(deviceOfferOpen(offerIn(true, now), now + 1_000)).toBe(false);
+    const device = offerIn(false, now);
+    expect(deviceOfferOpen(device, device.expiresAt)).toBe(false);
+    expect(deviceOfferOpen(undefined, now)).toBe(false);
   });
 });

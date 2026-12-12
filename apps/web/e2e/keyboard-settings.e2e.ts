@@ -1,7 +1,9 @@
 import { devices, type Locator, type Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { fakeHostOs } from "./host-os.ts";
 import { fakeSoftKeyboard, PHONE } from "./phone-key-bar.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
@@ -35,7 +37,7 @@ async function openSettings(page: Page): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("tab", { name: "Keyboard" }).click();
+  await openSettingsSection(page, "Key bar");
 }
 
 async function openTerminal(page: Page): Promise<Locator> {
@@ -44,6 +46,8 @@ async function openTerminal(page: Page): Promise<Locator> {
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
   const terminal = page.locator("[data-terminal]");
   await expect(terminal).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
   // A phone raises its keyboard only from its keys (#1375): the button focuses the terminal, and the fake keyboard with it.
   await page.getByRole("button", { name: "Show keyboard", exact: true }).click();
   await expect(keysBar(page)).toBeVisible();
@@ -53,9 +57,8 @@ async function openTerminal(page: Page): Promise<Locator> {
 test("the page shows the bar itself, and Edit reveals the only place keys can be removed", async ({ page }) => {
   await openSettings(page);
   const names = await barNames(hero(page));
-  // Command sits after Control on a Mac host and Shift does elsewhere; the bar's own order starts with Control either way.
-  expect(names[0]).toBe("Control");
-  expect(names).toContain("Escape");
+  // Mockup P8's row starts with Escape, then Control.
+  expect(names.slice(0, 2)).toEqual(["Escape", "Control"]);
 
   await expect(page.getByRole("button", { name: /^Remove / })).toHaveCount(0);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
@@ -82,10 +85,9 @@ test.describe("an Android phone with a Mac host", () => {
     await fakeHostOs(page, "darwin");
     await openSettings(page);
     // The host's OS arrives over the connection after the page draws; until then the bar is the generic one.
-    await expect.poll(() => barNames(hero(page)), { timeout: 10_000 }).toContain("Command");
-    await page.getByRole("button", { name: /^Keys/ }).click();
-    const picker = page.getByRole("dialog", { name: "Add keys" });
-    await expect(picker.getByRole("button", { name: "Command" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add Command", exact: true })).toBeVisible({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Add Command", exact: true }).click();
+    await expect.poll(() => barNames(hero(page))).toContain("Command");
   });
 });
 
@@ -95,20 +97,20 @@ test("the grip moves a key with the keyboard, so a drag is not the only way to r
   const order = async (): Promise<readonly string[]> =>
     page.locator("[data-edit-key]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-edit-key") ?? ""));
   const before = await order();
-  const at = before.indexOf("esc");
+  const at = before.indexOf("tab");
   expect(at).toBeGreaterThan(0);
-  await page.getByRole("button", { name: "Reorder Escape" }).focus();
+  await page.getByRole("button", { name: "Reorder Tab" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator('p[aria-live="polite"]')).toContainText("Escape picked up");
+  await expect(page.locator('p[aria-live="polite"]')).toContainText("Tab picked up");
   await page.keyboard.press("ArrowUp");
-  expect((await order()).indexOf("esc")).toBe(at - 1);
+  expect((await order()).indexOf("tab")).toBe(at - 1);
   await page.keyboard.press("Enter");
   await expect(page.locator('p[aria-live="polite"]')).toContainText(
-    `Escape dropped at position ${at} of ${before.length}`,
+    `Tab dropped at position ${at} of ${before.length}`,
   );
   await page.getByRole("button", { name: "Done", exact: true }).click();
   const names = await barNames(hero(page));
-  expect(names[at - 1]).toBe("Escape");
+  expect(names[at - 1]).toBe("Tab");
 });
 
 test("Escape puts a picked-up key back where it was", async ({ page }) => {
@@ -117,26 +119,27 @@ test("Escape puts a picked-up key back where it was", async ({ page }) => {
   const order = async (): Promise<readonly string[]> =>
     page.locator("[data-edit-key]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-edit-key") ?? ""));
   const before = await order();
-  const at = before.indexOf("esc");
-  const grip = page.getByRole("button", { name: "Reorder Escape" });
+  const at = before.indexOf("tab");
+  const grip = page.getByRole("button", { name: "Reorder Tab" });
   await grip.focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("ArrowUp");
   await expect(grip).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.locator('p[aria-live="polite"]')).toContainText("Escape put down");
-  expect((await order()).indexOf("esc")).toBe(at - 1);
+  await expect(page.locator('p[aria-live="polite"]')).toContainText("Tab put down");
+  expect((await order()).indexOf("tab")).toBe(at - 1);
   await page.keyboard.press("ArrowDown");
-  expect((await order()).indexOf("esc")).toBe(at - 1);
+  expect((await order()).indexOf("tab")).toBe(at - 1);
 });
 
-test("a pack added from the Add keys sheet leads the hero and the terminal's bar", async ({ page }) => {
+test("a pack added from the Packs sheet leads the hero and the terminal's bar", async ({ page }) => {
   await openSettings(page);
-  await page.getByRole("button", { name: /^Keys/ }).click();
-  const sheet = page.getByRole("dialog", { name: "Add keys" });
+  await page.getByRole("button", { name: /^Packs/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Packs" });
   await expect(sheet).toBeVisible();
-  await sheet.getByRole("button", { name: "Tmux", exact: true }).click();
-  await expect(sheet.getByRole("button", { name: "Tmux", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const toggle = sheet.locator('[data-pack-row="tmux"]').getByRole("switch");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
   await sheet.getByRole("button", { name: "Done", exact: true }).click();
   await expect(sheet).toHaveCount(0);
   const names = await barNames(hero(page));
@@ -146,19 +149,17 @@ test("a pack added from the Add keys sheet leads the hero and the terminal's bar
   expect((await barNames(keysBar(page))).slice(0, 2)).toEqual(["Tmux prefix", "New window"]);
 });
 
-test("Edit's drag puts Escape ahead of Control in the bar", async ({ page }) => {
+test("a drag puts Tab ahead of Control in the bar", async ({ page }) => {
   await openSettings(page);
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  const moving = await page.locator('[data-edit-key="esc"]').boundingBox();
+  const moving = await page.locator('[data-edit-key="tab"]').boundingBox();
   const landing = await page.locator('[data-edit-key="ctrl"]').boundingBox();
   if (moving === null || landing === null) throw new Error("the edit rows were not drawn");
   await page.mouse.move(moving.x + moving.width - 20, moving.y + moving.height / 2);
   await page.mouse.down();
   await page.mouse.move(landing.x + landing.width - 20, landing.y - 6, { steps: 10 });
   await page.mouse.up();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
   const names = await barNames(hero(page));
-  expect(names.indexOf("Escape")).toBeLessThan(names.indexOf("Control"));
+  expect(names.indexOf("Tab")).toBeLessThan(names.indexOf("Control"));
 });
 
 test("a key of the person's own previews the bytes it sends, and the bar sends them", async ({ page }) => {
@@ -191,13 +192,10 @@ test("an entry that names no key is refused with its reason and stored nowhere",
 
 test("the Packs row toggles a pack off, and its keys leave the bar", async ({ page }) => {
   await openSettings(page);
-  await page.getByRole("button", { name: /^Keys/ }).click();
-  const picker = page.getByRole("dialog", { name: "Add keys" });
-  await picker.getByRole("button", { name: "Tmux", exact: true }).click();
-  await picker.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("button", { name: /^Packs/ }).click();
   const packs = page.getByRole("dialog", { name: "Packs" });
   const toggle = packs.locator('[data-pack-row="tmux"]').getByRole("switch");
+  await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");

@@ -1,8 +1,11 @@
-import type { Agent, AvatarColor, Space } from "@doriface/ui";
-import { AVATAR_COLORS } from "@doriface/ui";
+import type { Agent, AgentStatus, AvatarColor, Space } from "@doriface/ui";
+import { AVATAR_COLORS, STATUS_ORDER, statusRank } from "@doriface/ui";
 import type { AgentPlaces } from "./agent-places.ts";
+import { isAgentSession } from "./agent-kind.ts";
+import { agentTree, foldRows, withShape } from "./agent-tree.ts";
+import { agentStatus } from "./attention.ts";
 import type { MachineEntry } from "./machines.ts";
-import { groupAgents, type Session } from "./model.ts";
+import { type Session, toAgent } from "./model.ts";
 
 /** herdr-app's pin label: a pinned terminal carries it, so the pin lives in hc and follows the terminal everywhere. */
 export const PIN_LABEL = "herdr.pinned";
@@ -20,27 +23,102 @@ export interface AgentGroup {
   readonly compactBlocked: boolean;
   readonly agents: readonly Agent[];
   /**
-   * The header's count: the rows the group shows, by their place, so a row held in Working through its wait counts
-   * there (#1963). Pinned agents are counted in Pinned, where they are listed. The palette's status filter counts live
-   * states instead, as the rows it filters by are.
+   * The header's count: the rows in `counted`. Folding a row away does not change it (#2746). The palette's status
+   * filter counts live states instead, as the rows it filters by are.
    */
   readonly count: number;
+  /**
+   * The rows the header counts. A status section counts the rows whose own place is that section, so a row held in
+   * Working through its wait counts there (#1963), and a parent drawn in Needs you only for its sub-agent is listed but
+   * not counted: Needs you then says what the tab badge says (#2881). Pinned, Offline and the space groups count every
+   * row they list.
+   */
+  readonly counted: ReadonlySet<string>;
 }
 
 const STATUS_GROUPS = [
   { key: "blocked", title: "Needs you", tone: "text-status-blocked-text" },
+  { key: "done", title: "Done", tone: "text-status-done-text" },
   { key: "working", title: "Working", tone: "text-status-working-text" },
   { key: "idle", title: "Idle" },
-  { key: "done", title: "Done", tone: "text-status-done-text" },
   { key: "offline", title: "Offline" },
 ] as const;
 
-const RANK: Readonly<Record<string, number>> = { blocked: 0, working: 1, idle: 2, done: 3, unknown: 4 };
+/** A top-level row with the sub-agents drawn under it: what a group lists, sorts and counts as one. */
+interface Branch {
+  readonly head: Session;
+  readonly pinned: boolean;
+  /** The section the head's row is listed in: Offline for an unreachable machine, else its bubbled urgency. */
+  readonly section: AgentStatus | "offline";
+  readonly base: number;
+  readonly rows: Agent[];
+  /** Each row's own place, in the order of `rows`: Offline, or its status before bubbling. */
+  readonly places: (AgentStatus | "offline")[];
+}
 
 /**
- * The agents list, pinned agents first in their own group, then by status (Needs you, Working, Idle, Done, Offline)
+ * The tree cut into what each group lists: one branch per top-level row, and one per pinned row under an unpinned
+ * one, which is listed in Pinned with its own sub-agents and not a second time under its parent.
+ */
+function branches(terminals: readonly Session[], nowMs: number, places: AgentPlaces): Branch[] {
+  const byAddress = new Map(terminals.map((terminal) => [terminal.address, terminal]));
+  const placed = (terminal: Session): AgentStatus =>
+    terminal.offline === true ? "unknown" : (places.get(terminal.address)?.status ?? agentStatus(terminal));
+  const found: Branch[] = [];
+  const above: { readonly depth: number; readonly branch: Branch }[] = [];
+  for (const row of agentTree(terminals, placed, isPinned)) {
+    const terminal = byAddress.get(row.address);
+    if (terminal === undefined) continue;
+    while ((above.at(-1)?.depth ?? -1) >= row.depth) above.pop();
+    const under = above.at(-1)?.branch;
+    const pinned = isPinned(terminal);
+    let branch = under;
+    if (branch === undefined || (pinned && !branch.pinned)) {
+      const section = terminal.offline === true ? ("offline" as const) : row.urgency;
+      branch = { head: terminal, pinned, section, base: row.depth, rows: [], places: [] };
+      found.push(branch);
+    }
+    above.push({ depth: row.depth, branch });
+    const agent = Object.assign(
+      toAgent(terminal, nowMs),
+      { depth: row.depth - branch.base, urgency: row.urgency },
+      row.ownerless ? { ownerless: true } : {},
+    );
+    branch.rows.push(pinned ? Object.assign(agent, { pinned: true }) : agent);
+    branch.places.push(terminal.offline === true ? "offline" : placed(terminal));
+  }
+  return found;
+}
+
+/**
+ * The terminals the Agents list is for: each one running an agent ({@link isAgentSession}), and the terminals that
+ * started one, so a sub-agent stays under what started it. A bare shell is no row and no count (#3408); the spaces
+ * still list it.
+ */
+export function agentSessions(terminals: readonly Session[]): readonly Session[] {
+  const byAddress = new Map(terminals.map((terminal) => [terminal.address, terminal]));
+  const kept = new Set<string>();
+  for (const terminal of terminals) {
+    if (!isAgentSession(terminal)) continue;
+    let at: Session | undefined = terminal;
+    while (at !== undefined && !kept.has(at.address)) {
+      kept.add(at.address);
+      at = byAddress.get(at.parent ?? "");
+    }
+  }
+  return kept.size === terminals.length ? terminals : terminals.filter((terminal) => kept.has(terminal.address));
+}
+
+const rankOf = (branch: Branch): number =>
+  branch.section === "offline" ? STATUS_ORDER.length : statusRank(branch.section);
+
+/**
+ * The agents list, pinned agents first in their own group, then by status in STATUS_ORDER (Needs you, Done, Working, Idle, Offline)
  * or by space (each space's agents most urgent first). Empty groups are left out. A row is listed by its `places` entry
  * where it has one (`placeAgents`), so a turn between Working and Idle moves it only once it has held (#1949).
+ *
+ * A sub-agent is listed right under the agent that started it (`agentTree`), depth first, whatever its own state or
+ * space, and that top-level row is placed by the most urgent of itself and its live sub-agents (#2746).
  */
 export function agentGroups(
   terminals: readonly Session[],
@@ -48,50 +126,77 @@ export function agentGroups(
   sort: AgentSort,
   places: AgentPlaces = new Map(),
 ): AgentGroup[] {
-  const pinnedIds = new Set(terminals.filter(isPinned).map((terminal) => terminal.address));
-  const groups = groupAgents(terminals, nowMs);
-  const offline = new Set(groups.offline.map((agent) => agent.id));
-  const placed = (agent: Agent): string =>
-    offline.has(agent.id) ? "offline" : (places.get(agent.id)?.status ?? agent.status);
-  const order = new Map(terminals.map((terminal, index) => [terminal.address, index]));
-  const all = STATUS_GROUPS.flatMap(({ key }) => groups[key]).toSorted(
-    (a, b) => (RANK[placed(a)] ?? 4) - (RANK[placed(b)] ?? 4) || (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+  const sessions = agentSessions(terminals);
+  const order = new Map(sessions.map((terminal, index) => [terminal.address, index]));
+  const all = branches(sessions, nowMs, places).toSorted(
+    (a, b) => rankOf(a) - rankOf(b) || (order.get(a.head.address) ?? 0) - (order.get(b.head.address) ?? 0),
   );
-  for (const agent of all) if (pinnedIds.has(agent.id)) Object.assign(agent, { pinned: true });
-  const pinned = all.filter((agent) => agent.pinned === true);
-  const rest = all.filter((agent) => agent.pinned !== true);
+  /**
+   * What `own` lists, counting every row without a `section`. With one, a branch counts its rows whose own place is
+   * `section`, and its top row when none is: a branch a done sub-agent brings to Idle (a done reads as idle there) still
+   * counts the agent it is placed by, so a listed section never says 0.
+   */
+  const listed = (
+    own: readonly Branch[],
+    section?: AgentStatus,
+  ): { readonly agents: readonly Agent[]; readonly count: number; readonly counted: ReadonlySet<string> } => {
+    const agents = own.flatMap((branch) => withShape(branch.rows));
+    const counted = new Set(
+      own.flatMap((branch) => {
+        const rows = branch.rows.filter((_, index) => section === undefined || branch.places[index] === section);
+        return (rows.length === 0 ? branch.rows.slice(0, 1) : rows).map((row) => row.id);
+      }),
+    );
+    return { agents, count: counted.size, counted };
+  };
+  const pinned = all.filter((branch) => branch.pinned);
+  const rest = all.filter((branch) => !branch.pinned);
   const head: AgentGroup[] =
-    pinned.length === 0
-      ? []
-      : [{ key: "pinned", title: "Pinned", compactBlocked: false, agents: pinned, count: pinned.length }];
+    pinned.length === 0 ? [] : [{ key: "pinned", title: "Pinned", compactBlocked: false, ...listed(pinned) }];
   if (sort === "status") {
     return [
       ...head,
       ...STATUS_GROUPS.flatMap((group) => {
-        const agents = rest.filter((agent) => placed(agent) === group.key);
-        return agents.length === 0
-          ? []
-          : [{ ...group, compactBlocked: group.key === "blocked", agents, count: agents.length }];
+        const own = rest.filter((branch) => branch.section === group.key);
+        const section = group.key === "offline" ? undefined : group.key;
+        return own.length === 0 ? [] : [{ ...group, compactBlocked: group.key === "blocked", ...listed(own, section) }];
       }),
     ];
   }
-  const bySpace = new Map<string, Agent[]>();
-  for (const agent of rest) {
-    const terminal = terminals.find((one) => one.address === agent.id);
-    const space = terminal?.labels["space"] ?? agent.detail ?? "";
-    const title = agent.machine === undefined ? space : `${space} · ${agent.machine}`;
-    bySpace.set(title, [...(bySpace.get(title) ?? []), agent]);
+  const bySpace = new Map<string, Branch[]>();
+  for (const branch of rest) {
+    const top = branch.rows[0];
+    const space = branch.head.labels["space"] ?? top?.detail ?? "";
+    const title = top?.machine === undefined ? space : `${space} · ${top.machine}`;
+    bySpace.set(title, [...(bySpace.get(title) ?? []), branch]);
   }
   return [
     ...head,
-    ...[...bySpace].map(([title, agents]) => ({
-      key: `space:${title}`,
-      title,
-      compactBlocked: false,
-      count: agents.length,
-      agents: agents.toSorted((a, b) => (RANK[placed(a)] ?? 4) - (RANK[placed(b)] ?? 4)),
-    })),
+    ...[...bySpace].map(([title, own]) =>
+      Object.assign({ key: `space:${title}`, title, compactBlocked: false }, listed(own)),
+    ),
   ];
+}
+
+/**
+ * The groups with each folded agent's sub-agents left out (`foldRows`): the folded row stays, with the count of what it
+ * hides, and every group keeps its count. Gives back `groups` itself when nothing is folded away.
+ */
+export function foldAgentGroups(
+  groups: readonly AgentGroup[],
+  folded: readonly string[],
+  selected: string | null,
+): readonly AgentGroup[] {
+  if (folded.length === 0) return groups;
+  const closed = new Set(folded);
+  let changed = false;
+  const next = groups.map((group) => {
+    const agents = foldRows(group.agents, closed, selected);
+    if (agents === group.agents) return group;
+    changed = true;
+    return { ...group, agents };
+  });
+  return changed ? next : groups;
 }
 
 /**

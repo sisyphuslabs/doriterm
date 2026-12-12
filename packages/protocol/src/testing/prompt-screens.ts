@@ -444,7 +444,8 @@ export const CODEX_NETWORK_SCREEN = [
  * Codex's send-input approval: upstream openai/codex renderer snapshot, NOT a live hc recording (#895).
  * Commit 8703d32bd0ea5cf26768859a3dd476df906ba053, under codex-rs/tui/src/chatwidget/tests/snapshots/:
  * codex_tui__chatwidget__tests__approval_requests__write_stdin_approval_modal.snap
- * These are its Buffer.content rows with right padding removed. The live cell above this overlay remains unrecorded.
+ * These are its Buffer.content rows with right padding removed. The live screen, with the cell Codex draws above this
+ * overlay, is recorded in codex-172-screens.ts (CODEX_SEND_INPUT_172_SCREEN).
  */
 export const CODEX_SEND_INPUT_SCREEN = [
   "",

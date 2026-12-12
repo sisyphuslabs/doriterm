@@ -199,7 +199,12 @@ describe("a resume the host cannot honour", () => {
     drop(clientEnd, hostEnd);
     await flush();
     const [, newHostEnd] = memoryLinkPair();
-    expect(server.accept(newHostEnd, encodeResumeRequest(other.client.resumeKeys, other.client.counters))).toBe(false);
+    expect(
+      server.accept(
+        newHostEnd,
+        encodeResumeRequest(other.client.resumeKeys, { ...other.client.counters, generation: 1 }),
+      ),
+    ).toBe(false);
     expect(server.accept(newHostEnd, bytes("not a request"))).toBe(false);
     // More than the ring holds went out while attached: the oldest records are gone.
     const big = await resumable();
@@ -208,7 +213,11 @@ describe("a resume the host cannot honour", () => {
     await flush();
     drop(big.clientEnd, big.hostEnd);
     await flush();
-    const behind = encodeResumeRequest(big.server.resumeKeys, { sent: big.client.counters.sent, received: 0 });
+    const behind = encodeResumeRequest(big.server.resumeKeys, {
+      generation: 1,
+      sent: big.client.counters.sent,
+      received: 0,
+    });
     expect(big.server.accept(newHostEnd, behind)).toBe(false);
     expect(big.server.detached).toBe(true);
     expect(server.detached).toBe(true);

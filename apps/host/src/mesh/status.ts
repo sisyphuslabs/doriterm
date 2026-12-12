@@ -4,18 +4,20 @@ import {
   MESH_STATUS_VERSION,
   type MeshMemberStatus,
   type MeshNotice,
+  type MeshPendingJoin,
   type MeshRemovedStatus,
   type MeshRevokedStatus,
   type MeshStatus,
   type MeshStuckReason,
+  SOLO_JOINS_VERSION,
+  type SoloJoins,
 } from "@doriface/protocol";
-import type { MeshSources } from "./status-sources.ts";
+import { MAX_OPEN_RECORDS } from "@doriface/mesh";
+import type { MeshSources, PendingJoinFact } from "./status-sources.ts";
 
 /** How long a new-member notice shows, and how long a member may be unreachable before status offers a revoke. */
 export const NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 export const UNREACHABLE_REVOKE_MS = 7 * 24 * 60 * 60 * 1000;
-/** The mesh log cap (design section 3.3). */
-export const MAX_MESH_RECORDS = 4096;
 
 export const hostIdOfKey = (signPub: string): string => hostIdOf(base64urlDecode(signPub));
 export const fingerprintOfKey = (noisePub: string): string => fingerprintOf(base64urlDecode(noisePub));
@@ -60,6 +62,7 @@ function member(sources: MeshSources, names: Names, key: string, now: Date): Mes
   return {
     hostId,
     ...(lastSessionAt === undefined ? {} : { lastSessionAt }),
+    kind: sources.clients?.has(key) === true ? "client" : "machine",
     name,
     localName: local.localNames.get(key) ?? name,
     fingerprint: fingerprintOfKey(noise),
@@ -146,7 +149,7 @@ function stuckOf(sources: MeshSources, names: Names, now: Date): MeshStuckReason
   }
   if (sources.failClosed.some((fact) => fact.removed.includes(local.self)))
     reasons.push({ kind: "removed_undecidable" });
-  if (local.records >= MAX_MESH_RECORDS) reasons.push({ kind: "log_full", records: local.records });
+  if (local.records >= MAX_OPEN_RECORDS) reasons.push({ kind: "log_full", records: local.records });
   if (local.counter.file < local.counter.mesh) {
     reasons.push({ kind: "counter_behind", file: local.counter.file, mesh: local.counter.mesh });
   }
@@ -155,6 +158,28 @@ function stuckOf(sources: MeshSources, names: Names, now: Date): MeshStuckReason
     if (stuck !== undefined && stuck !== null) reasons.push({ ...stuck, member: names.hostId(key) });
   }
   return reasons;
+}
+
+/** The joins waiting on this host as its documents publish them. */
+function pendingJoinsOf(pending: readonly PendingJoinFact[]): MeshPendingJoin[] {
+  return pending.map((join) => ({
+    nonce: join.nonce,
+    name: join.name,
+    hostId: join.hostId,
+    fingerprint: fingerprintOfKey(join.noisePub),
+    expiresAt: join.expiresAt.toISOString(),
+    kind: join.kind,
+    ...(join.code === undefined ? {} : { code: join.code }),
+    ...(join.joinerConfirmed === undefined ? {} : { joinerConfirmed: join.joinerConfirmed }),
+  }));
+}
+
+/**
+ * What a host in no mesh publishes (#2939): only the joins waiting on it, such as an AI agent's first connection, so its
+ * owner can answer them; undefined when none waits, which clears the document.
+ */
+export function soloJoins(self: string, pending: readonly PendingJoinFact[]): SoloJoins | undefined {
+  return pending.length === 0 ? undefined : { v: SOLO_JOINS_VERSION, self, pending: pendingJoinsOf(pending) };
 }
 
 /** The status of the mesh on this host (design section 8.6): what `mesh status --json` prints and the document holds. */
@@ -173,16 +198,7 @@ export function meshStatus(sources: MeshSources, now: Date): MeshStatus {
     revoked: revokedOf(sources, names),
     removed: removedOf(sources, names),
     notices: noticesOf(sources, names, now),
-    pending: sources.pending.map((join) => ({
-      nonce: join.nonce,
-      name: join.name,
-      hostId: join.hostId,
-      fingerprint: fingerprintOfKey(join.noisePub),
-      expiresAt: join.expiresAt.toISOString(),
-      kind: join.kind,
-      ...(join.code === undefined ? {} : { code: join.code }),
-      ...(join.joinerConfirmed === undefined ? {} : { joinerConfirmed: join.joinerConfirmed }),
-    })),
+    pending: pendingJoinsOf(sources.pending),
     budget: {
       waiting: budget.waiting,
       halvedUntil:

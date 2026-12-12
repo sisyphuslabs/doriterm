@@ -3,6 +3,7 @@ import { HOST_INFO_DOC, type SkillStatus } from "@doriface/protocol";
 import { Button } from "@doriface/ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { rosterFor } from "../roster/roster.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { readSkill, requestSkill, type SkillLink, skillLine } from "./agent-skill.ts";
 
 type Read = { readonly skill: SkillStatus | undefined } | null;
@@ -26,22 +27,21 @@ export function skillParts(
   const line = read === null ? null : skillLine(read.skill);
   if (line === null) return NONE;
   const label = line.action === "update" ? "Update" : "Install";
+  // One request installs and updates every skill the host carries, so the button names them all.
   return {
     line: (
       <>
-        <span className="block">{line.text}</span>
+        {line.lines.map((text) => (
+          <span key={text} className="block">
+            {text}
+          </span>
+        ))}
         {error === undefined ? null : <span className="block text-status-blocked-text">{error}</span>}
       </>
     ),
     action:
       line.action === null ? null : (
-        <Button
-          size="sm"
-          variant="secondary"
-          loading={busy}
-          aria-label={`${label} agent skill on ${name}`}
-          onClick={onInstall}
-        >
+        <Button variant="secondary" loading={busy} aria-label={`${label} agent skill on ${name}`} onClick={onInstall}>
           {label}
         </Button>
       ),
@@ -94,6 +94,7 @@ export function useAgentSkill(connection: HcConnection | null, machine: string |
       try {
         // The host's own answer is the status after the install; its document is written again only after it.
         setRead({ skill: await requestSkill(link, machine) });
+        trackFeatureUsed("skill_install");
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause));
       } finally {

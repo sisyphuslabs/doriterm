@@ -1,9 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { asMac, copyImage, makePng, readRawBytes } from "./clipboard-image.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
-import { newOn, reconnect } from "./machine-switch.ts";
+import { hcOn, newOn, reconnect } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { pagePlatform, pressWithCommand, triggersFor } from "./platform-keys.ts";
 import { machineConnected } from "./sidebar-seed.ts";
@@ -105,17 +107,102 @@ test("a PNG dropped on a terminal on the added machine lands there under its own
   await expect(terminal).toContainText(sha256(png), { timeout: 30_000 });
 });
 
-test("an image past 8 MB is refused with a notice and nothing reaches the terminal", async ({ page }) => {
-  await page.goto("/");
-  const terminal = await openNewTerminal(page);
-  await terminal.getByRole("textbox").focus();
-  // Base64 of 9 MiB of bytes; the type is all that makes it an image here.
-  const big = Buffer.alloc(9 << 20, 1).toString("base64");
+// #3224: past 8 MB a file is not refused. One only this page holds goes in 8 MB parts, joined on the terminal's
+// machine; one the desktop app finds on a machine's disk is that machine's path, or a reference the agent fetches.
+
+/** The page as the desktop app's: `pathForFile` names `path`, and this computer's core is `core`. */
+async function asDesktopHolding(page: Page, path: string, core: string): Promise<void> {
+  await page.addInitScript(
+    ([held, id]) => Object.assign(window, { doriface: { pathForFile: () => held, localCore: async () => id } }),
+    [path, core] as const,
+  );
+}
+
+const coreId = (core: "host" | "machine"): string => {
+  const status: unknown = JSON.parse(hcOn(core, ["server", "status"]));
+  const id =
+    typeof status === "object" && status !== null ? Reflect.get(Object(Reflect.get(status, "core")), "id") : "";
+  if (typeof id !== "string" || id === "") throw new Error(`hc server status named no core on ${core}`);
+  return id;
+};
+
+/** A file on disk of `size` bytes that differ by offset, and its sha256. */
+function diskFile(name: string, size: number): { readonly path: string; readonly sha: string } {
+  const path = test.info().outputPath(name);
+  mkdirSync(dirname(path), { recursive: true });
+  const bytes = Buffer.alloc(size);
+  for (let at = 0; at < size; at += 1) bytes[at] = (at * 31 + (at >> 13)) % 251;
+  writeFileSync(path, bytes);
+  return { path, sha: createHash("sha256").update(bytes).digest("hex") };
+}
+
+test("a 12 MB file only this page holds is refused plainly, and nothing reaches the terminal", async ({ page }) => {
+  test.setTimeout(120_000);
+  const terminal = await remoteTerminal(page);
   await page.keyboard.type("echo before-");
-  await fireFile(terminal, "paste", "huge.png", big);
-  await expect(page.getByText("huge.png is 9.0 MB; at most 8 MB can be sent")).toBeVisible({ timeout: 15_000 });
+  await fireFile(terminal, "drop", "big.png", Buffer.alloc(12 << 20, 1).toString("base64"));
+  await expect(
+    page.getByText(
+      "big.png is 12.0 MB; a browser can send at most 8 MB. Drop it from the Doriterm app on the computer that has it instead.",
+    ),
+  ).toBeVisible({ timeout: 30_000 });
   await page.keyboard.type("after\r");
   await expect(terminal).toContainText("before-after", { timeout: 15_000 });
+});
+
+test("in the desktop app, a file on the terminal's own machine is pasted as its path and nothing is sent", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const held = diskFile("held here.bin", 12 << 20);
+  await asDesktopHolding(page, held.path, coreId("machine"));
+  const terminal = await remoteTerminal(page);
+  await page.keyboard.type("sha256sum ");
+  await fireFile(terminal, "drop", "held here.bin", btoa("tiny"));
+  // The path is typed only after the app asks which core runs here and which the terminal's machine is (#3354): Enter
+  // waits for its echo, quoted for its space, or `sha256sum` reads its stdin and the path lands there.
+  await expect(terminal).toContainText("here.bin'", { timeout: 30_000 });
+  await page.keyboard.press("Enter");
+  await expect(terminal).toContainText(held.sha, { timeout: 30_000 });
+  await expect(page.getByText(/Sending held here\.bin/)).toHaveCount(0);
+});
+
+test("in the desktop app, a file over 8 MB this computer holds is typed as a reference for a terminal on another machine", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const held = diskFile("clip.mov", 12 << 20);
+  const host = coreId("host");
+  await asDesktopHolding(page, held.path, host);
+  const terminal = await remoteTerminal(page);
+  // The token is longer than a row: the shell checks it, and prints a short word the screen cannot wrap.
+  await page.keyboard.type("t=");
+  await fireFile(terminal, "drop", "clip.mov", Buffer.alloc(9 << 20, 1).toString("base64"));
+  await expect(page.getByText(/^clip\.mov \(12\.0 MB\) stays on .+; the agent fetches it from there\.$/)).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.keyboard.press("Enter");
+  const want = `"doriterm://file/"*"?core=${host}&size=${12 << 20}&sha256=${held.sha}&mtime="*`;
+  await page.keyboard.type(`case "$t" in ${want}) printf 'REF-%s\\n' OK;; *) printf 'REF-%s\\n' BAD;; esac\r`);
+  await expect(terminal).toContainText("REF-OK", { timeout: 30_000 });
+});
+
+test("in the desktop app, a small file this computer holds is a reference too, never uploaded", async ({ page }) => {
+  test.setTimeout(120_000);
+  const held = diskFile("note.txt", 4096);
+  const host = coreId("host");
+  await asDesktopHolding(page, held.path, host);
+  const terminal = await remoteTerminal(page);
+  // The token is longer than a row: the shell checks it, and prints a short word the screen cannot wrap.
+  await page.keyboard.type("t=");
+  await fireFile(terminal, "drop", "note.txt", Buffer.alloc(16, 1).toString("base64"));
+  await expect(page.getByText(/^note\.txt \(0\.1 MB\) stays on .+; the agent fetches it from there\.$/)).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.keyboard.press("Enter");
+  const want = `"doriterm://file/"*"?core=${host}&size=4096&sha256=${held.sha}&mtime="*`;
+  await page.keyboard.type(`case "$t" in ${want}) printf 'REF-%s\\n' OK;; *) printf 'REF-%s\\n' BAD;; esac\r`);
+  await expect(terminal).toContainText("REF-OK", { timeout: 30_000 });
 });
 
 // herdr-app binds Ctrl+V to terminal.paste_image (#1922). On a Mac Ctrl+V is not the paste key, so the app reads the

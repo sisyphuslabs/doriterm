@@ -49,10 +49,13 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // Disposing a view closes only its page: every WebView in a process shares one browser, which only closeAll shuts
+  // down, and left running it outlives the file and fails the run (#3231).
+  await Bun.WebView.closeAll();
   await server?.stop(true);
 });
 
-describe("@wterm/ghostty 0.5.9 core on the rebuilt wasm (browser)", () => {
+describe("@wterm/ghostty 0.6.1 core on the rebuilt wasm (browser)", () => {
   test("runs the scenario in a real page against the rebuilt and the stock wasm", async () => {
     if (server === undefined) throw new Error("server did not start");
     await using view = new Bun.WebView({ width: 800, height: 600 });

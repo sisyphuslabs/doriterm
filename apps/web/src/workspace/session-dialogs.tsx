@@ -10,7 +10,7 @@ import { titleAndProgram, useShown } from "./use-shown.ts";
 import { RenameDialog } from "./rename-dialog.tsx";
 import { routedPendingEnds } from "./pending-ends.ts";
 import { recordedEnd } from "./resume-ends.ts";
-import { endSession, renameSession, sessionCalls, takeBackEnd } from "./session-actions.ts";
+import { endSession, sessionCalls, takeBackEnd } from "./session-actions.ts";
 import type { SessionAsk } from "./session-context.ts";
 
 export interface SessionDialogsProps {
@@ -19,6 +19,8 @@ export interface SessionDialogsProps {
   readonly views: readonly MachineView[];
   readonly terminals: readonly Terminal[];
   readonly ask: SessionAsk | null;
+  /** Renames a session on every surface: its label, and the tab that shows only it (renameTerminalAndTab). */
+  readonly rename: (address: string, name: string) => Promise<void>;
   readonly onDone: () => void;
   /** Takes a session's pane out of the layout: as a close is chosen, else once the session is gone. */
   readonly onDrop: (address: string) => void;
@@ -42,7 +44,16 @@ const ENDED = {
  * question into a statement that it ended, with only OK: the question never disappears on its own, and nothing is
  * answered for the user. A question asked about a session that had already ended needs no answer and closes.
  */
-export function SessionDialogs({ connection, views, terminals, ask, onDone, onDrop, onKept }: SessionDialogsProps) {
+export function SessionDialogs({
+  connection,
+  views,
+  terminals,
+  ask,
+  rename,
+  onDone,
+  onDrop,
+  onKept,
+}: SessionDialogsProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The question open now: an action settles into the question that started it, never into a later one.
@@ -182,7 +193,7 @@ export function SessionDialogs({ connection, views, terminals, ask, onDone, onDr
         busy={busy}
         error={error}
         onCancel={onDone}
-        onRename={(name) => run(() => renameSession(sessionCalls(connection), ask.address, name), onDone)}
+        onRename={(name) => run(() => rename(ask.address, name), onDone)}
       />
     );
   }

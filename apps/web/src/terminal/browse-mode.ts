@@ -10,7 +10,8 @@ const BROWSING = "data-browsing";
  * capture listener on the same element runs first and can stop them; pointer and touch events are not among them, so
  * the browser's own scroll and the held-press selection (use-long-press-select.ts) go on as before.
  */
-const RENDERER_INPUT = ["mousedown", "mousemove", "mouseup", "click", "dblclick", "auxclick", "wheel"] as const;
+// useWheelScroll owns the wheel capture so it can scale scrolling without forwarding it.
+const RENDERER_INPUT = ["mousedown", "mousemove", "mouseup", "click", "dblclick", "auxclick"] as const;
 
 export function isBrowsing(terminal: Element): boolean {
   return terminal.getAttribute(BROWSING) === "true";

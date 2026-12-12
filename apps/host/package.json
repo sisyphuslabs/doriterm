@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./hc-keep-current": "./src/hc-keep-current.ts",
     "./hc-install": "./src/hc-install.ts",
     "./push/deliver": "./src/push/deliver.ts",
     "./push/web-push": "./src/push/web-push.ts",
@@ -27,6 +28,8 @@
     "@doriface/mesh": "workspace:*",
     "@doriface/policy": "workspace:*",
     "@doriface/relay-client": "workspace:*",
+    "@doriface/sentry": "workspace:*",
+    "@doriface/telemetry": "workspace:*",
     "hono": "4.13.16",
     "uqr": "0.1.3"
   },

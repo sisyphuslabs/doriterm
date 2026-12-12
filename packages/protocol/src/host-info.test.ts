@@ -1,14 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { parseSkillRequestDoc, type SkillStatus } from "./agent-skill.ts";
-import { hostInfoFor, parseHostInfo } from "./host-info.ts";
+import { hostInfoFor, parseHostInfo, systemName } from "./host-info.ts";
 
 describe("parseHostInfo", () => {
   test.each(["darwin", "linux", "win32"] as const)("reads %s", (os) => {
     expect(parseHostInfo({ v: 1, os })).toEqual({ v: 1, os });
   });
 
-  test("keeps the members it knows from a newer host's document", () => {
-    expect(parseHostInfo({ v: 1, os: "darwin", arch: "arm64" })).toEqual({ v: 1, os: "darwin" });
+  test("reads the architecture and release a host wrote, and drops members it does not know", () => {
+    expect(parseHostInfo({ v: 1, os: "darwin", arch: "arm64", release: "26", gpu: "m5" })).toEqual({
+      v: 1,
+      os: "darwin",
+      arch: "arm64",
+      release: "26",
+    });
+    // A member that is not a short word is dropped, never shown.
+    expect(parseHostInfo({ v: 1, os: "linux", arch: 64, release: "" })).toEqual({ v: 1, os: "linux" });
+    expect(parseHostInfo({ v: 1, os: "linux", release: "x".repeat(33) })).toEqual({ v: 1, os: "linux" });
   });
 
   test.each([
@@ -58,4 +66,32 @@ describe("hostInfoFor", () => {
     expect(hostInfoFor("win32")).toEqual({ v: 1, os: "win32" });
     expect(hostInfoFor("freebsd")).toBeUndefined();
   });
+
+  test("writes the architecture as uname names it and a Mac's release from its Darwin kernel", () => {
+    expect(hostInfoFor("darwin", { arch: "arm64", kernel: "25.6.0" })).toEqual({
+      v: 1,
+      os: "darwin",
+      arch: "arm64",
+      release: "26",
+    });
+    expect(hostInfoFor("darwin", { arch: "x64", kernel: "24.1.0" })).toEqual({
+      v: 1,
+      os: "darwin",
+      arch: "x86_64",
+      release: "15",
+    });
+    // Linux's kernel release is not the name people know it by, so it writes none.
+    // A name Node does not map is written as it is, never a value read off Object's prototype.
+    expect(hostInfoFor("linux", { arch: "constructor" })).toEqual({ v: 1, os: "linux", arch: "constructor" });
+    expect(hostInfoFor("linux", { arch: "x64", kernel: "6.8.0-45-generic" })).toEqual({
+      v: 1,
+      os: "linux",
+      arch: "x86_64",
+    });
+  });
+});
+
+test("systemName is the system as a machine list says it", () => {
+  expect(systemName({ os: "darwin", release: "26" })).toBe("macOS 26");
+  expect(systemName({ os: "linux" })).toBe("Linux");
 });

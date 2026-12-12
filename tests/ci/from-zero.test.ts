@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CLONE_LINE, guideEnv, guideScript, guideSteps, RELAY_NOTICE, SYSTEM_PATH } from "./from-zero.ts";
+import {
+  CLONE_LINE,
+  failure,
+  guideEnv,
+  guideScript,
+  guideSteps,
+  RELAY_NOTICE,
+  runGuide,
+  SYSTEM_PATH,
+} from "./from-zero.ts";
 import { executableName } from "./support/electron-builder.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -72,15 +81,16 @@ test("CONTRIBUTING.md's from-zero path installs the tools, clones, checks and ru
   const all = steps.join("\n");
   for (const wanted of [
     "https://bun.sh/install",
-    "bun-v1.4.4",
-    "https://releases.herdr.dev/core/0.1.21/herdr-core-linux-x86_64.tar.gz",
+    "bun-v1.4.5",
+    "https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz",
     "sha256sum --check",
     CLONE_LINE,
     "bun install --frozen-lockfile",
     "bun run check",
     "bunx playwright install --with-deps chromium",
     "bun run build",
-    "bun run test:e2e",
+    // The browser suite stops at its first failure instead of running most of an hour past it (#3541).
+    "bun run test:e2e --max-failures=1",
     "bun run test:e2e:two-runs",
   ]) {
     expect({ wanted, found: all.includes(wanted) }).toEqual({ wanted, found: true });
@@ -89,6 +99,60 @@ test("CONTRIBUTING.md's from-zero path installs the tools, clones, checks and ru
     expect({ privateStep, found: all.includes(privateStep) }).toEqual({ privateStep, found: false });
   }
   expect(() => guideScript(steps, REV)).not.toThrow();
+});
+
+test("a failed run's error line names the step, how long it ran and every test Playwright listed as failed", () => {
+  const output = [
+    "::group::from zero, step 5 of 6: bun run check",
+    "::endgroup::",
+    "::group::from zero, step 6 of 6: cd apps/web",
+    "  ✘   498 [chromium] › e2e/first-run-guide.e2e.ts:45:1 › from the QR code's link (9.5s)",
+    "  1) [chromium] › e2e/devices-count.e2e.ts:126:1 › a machine keeps its last count ",
+    "  2) [chromium] › e2e/first-run-guide.e2e.ts:45:1 › from the QR code's link ",
+    "  2 failed",
+    "    [chromium] › e2e/devices-count.e2e.ts:126:1 › a machine keeps its last count ",
+  ].join("\n");
+  expect(failure({ code: 1, output, hung: false }, 2580)).toBe(
+    "from zero step 6 of 6: cd apps/web failed (exit 1) after 43 min; failed: " +
+      "e2e/devices-count.e2e.ts:126:1 › a machine keeps its last count; " +
+      "e2e/first-run-guide.e2e.ts:45:1 › from the QR code's link",
+  );
+  expect(failure({ code: 7, output: "", hung: false }, 30)).toBe(
+    "from zero before its first step failed (exit 7) after 1 min",
+  );
+});
+
+// The bound is the behaviour under test: a quiet step ends the run long before bun test's 5 s, even while a child it
+// started still holds the output pipe (as a browser or a server would).
+test("a step that prints nothing past the bound is stopped as hung, without waiting on the child holding its output", async () => {
+  const script = 'echo "::group::from zero, step 2 of 2: sleep"; sleep 30 & echo "child $!"; wait';
+  const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 300);
+  const child = Number(/child (\d+)/.exec(run.output)?.[1]);
+  if (child > 0) process.kill(child, "SIGKILL");
+  expect(child).toBeGreaterThan(0);
+  expect(run.hung).toBe(true);
+  expect(run.code).not.toBe(0);
+  expect(failure(run, 0, 300)).toBe(
+    "from zero step 2 of 2: sleep printed nothing for 0.3 s and was stopped as hung (0 min in)",
+  );
+});
+
+test("a step that keeps printing is not stopped, and its exit and output come back", async () => {
+  const script = "for i in 1 2 3 4; do echo tick; sleep 0.1; done; exit 3";
+  const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 3_000);
+  expect(run).toEqual({ code: 3, output: "tick\ntick\ntick\ntick\n", hung: false });
+});
+
+test("a stderr chunk without a newline does not swallow the next step's marker, so the failed step is named", async () => {
+  const script = [
+    "echo '::group::from zero, step 1 of 2: setup'",
+    "sleep 0.05; printf partial-stderr >&2; sleep 0.05",
+    "echo '::group::from zero, step 2 of 2: cd apps/web'",
+    "sleep 0.05; echo failed >&2; exit 1",
+  ].join("\n");
+  const run = await runGuide(["bash", "-c", script], ROOT, { PATH: SYSTEM_PATH }, 3_000);
+  expect(run.output.split("\n")).toContain("::group::from zero, step 2 of 2: cd apps/web");
+  expect(failure(run, 0)).toBe("from zero step 2 of 2: cd apps/web failed (exit 1) after 0 min");
 });
 
 type Step = {
@@ -178,6 +242,7 @@ test("every e2e spec gated on the private relay skips with the one shared line, 
     "keystroke-latency-relay.e2e.ts",
     "mesh-attach.e2e.ts",
     "mesh-input-hold.e2e.ts",
+    "phone-resume-cap-relay.e2e.ts",
     "relay-two-devices.e2e.ts",
     "space-rename-relay.e2e.ts",
     "terminal-images-relay.e2e.ts",
@@ -195,7 +260,11 @@ test("the release smoke pairs through the hosted relay with the AppImage it is a
   const release = Bun.YAML.parse(read(".github/workflows/release.yml")) as ReleaseWorkflow;
   const step = release.jobs["smoke-linux"]?.steps?.find((candidate) => candidate.run?.includes(HOSTED_SPEC));
   expect(step?.["working-directory"]).toBe("apps/desktop");
-  expect(step?.env).toEqual({ DORIFACE_E2E_EXECUTABLE: "${{ env.APPIMAGE }}", DORIFACE_HOSTED_RELAY_SMOKE: "1" });
+  expect(step?.env).toEqual({
+    DORIFACE_E2E_EXECUTABLE: "${{ env.APPIMAGE }}",
+    DORIFACE_HOSTED_RELAY_SMOKE: "1",
+    DORIFACE_RELAY_TRAFFIC: "test",
+  });
   expect(release.jobs["publish"]?.needs).toContain("smoke-linux");
 });
 
@@ -205,6 +274,7 @@ test("the From zero workflow checks the user guide through the hosted relay with
   expect(steps.some((step) => step.run?.includes("bun run pack"))).toBe(true);
   const smoke = steps.find((step) => step.run?.includes(HOSTED_SPEC));
   expect(smoke?.env?.["DORIFACE_HOSTED_RELAY_SMOKE"]).toBe("1");
+  expect(smoke?.env?.["DORIFACE_RELAY_TRAFFIC"]).toBe("test");
   expect(smoke?.env?.["DORIFACE_E2E_EXECUTABLE"]).toBe(
     "${{ github.workspace }}/apps/desktop/dist/release/linux-unpacked/" + executableName(),
   );

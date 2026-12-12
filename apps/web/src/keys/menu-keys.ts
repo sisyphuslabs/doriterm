@@ -4,8 +4,9 @@ import { resolveKeymap, triggersFor } from "./keymap.ts";
 import { keymapStore, type KeymapStore } from "./keymap-store.ts";
 import { currentPlatform } from "./trigger.ts";
 
-/** The actions the desktop app's Shell menu lists (apps/desktop/src/main/shell-menu.ts). */
+/** The actions the desktop app's menus list (apps/desktop/src/main/shell-menu.ts, and View's Command Palette). */
 export const MENU_ACTIONS: readonly string[] = [
+  "app.palette",
   "tab.new",
   "tab.rename",
   "pane.split:right",

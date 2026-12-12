@@ -10,6 +10,8 @@ import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
 import { connect, type OpenConnection } from "./connect.ts";
 import { installShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 // #2070: the direct path is off. A saved direct address is a file an older build wrote (v0.1.0-v0.1.2 offered the
 // field, #458) or one edited by hand; it is kept, and never dialled, in a browser (#1381 §8) and in the desktop shell
@@ -19,7 +21,7 @@ const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const TOKEN = "web-relay-only-token-web-relay-only-token-web";
 const stateDir = mkdtempSync(join(tmpdir(), "dw-relay-only-"));
 const device = rawStaticKey(generateX25519());
-const deps = { loadDeviceKey: () => Promise.resolve(device) };
+const deps = { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) };
 let relay: FakeRelay;
 let bridge: RelayClientBridge;
 let hc: HcSession;

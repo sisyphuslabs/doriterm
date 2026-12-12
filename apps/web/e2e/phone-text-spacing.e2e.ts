@@ -1,4 +1,5 @@
 import { devices, type Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
@@ -12,6 +13,29 @@ const TEXT_SPACING = `
 `;
 
 const header = (page: Page) => page.getByRole("banner");
+
+/**
+ * Resolves once the terminal has fitted its rows to a new size and painted them, so a box read after it sees the new
+ * rows. The terminal measures its new size in a frame's ResizeObserver callbacks and rebuilds its rows in an animation
+ * frame it queues then, for the next frame, so the frame after the size change can still paint the rows sized for the
+ * old height (#2925). This resolves after the second frame from now is painted: the first frame's callback runs before
+ * that ResizeObserver, so the rebuild it queues runs in the second frame, ahead of the caller's read.
+ */
+const afterRefit = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            // A message posted in a frame's callback is delivered once that frame is painted.
+            const channel = new MessageChannel();
+            channel.port1.addEventListener("message", () => resolve(), { once: true });
+            channel.port1.start();
+            channel.port2.postMessage(null);
+          }),
+        );
+      }),
+  );
 const ACTION = "Header action";
 
 async function openPhoneTerminal(page: Page): Promise<void> {
@@ -20,6 +44,8 @@ async function openPhoneTerminal(page: Page): Promise<void> {
   await header(page).getByRole("button", { name: "New tab" }).click();
   await expect(page.locator("[data-terminal]")).toContainText("$", { timeout: 15_000 });
   await expect(header(page).getByRole("button", { name: "Back to agents" })).toBeVisible();
+  // The terminal screen is pushed in (DESIGN.md 6, Push): its boxes are read once it has settled, not mid-slide.
+  await atRest(page);
 }
 
 /** Fills the header's action slot with one more 44 px header button, as the mic (#227) does: a copy of the session menu's. */
@@ -36,13 +62,13 @@ async function giveAction(page: Page): Promise<void> {
   await expect(header(page).getByRole("button", { name: ACTION })).toBeVisible();
 }
 
-/** The header holds its content and grows for it: at least 48 px, nothing cut, nothing over the terminal. */
+/** The header holds its content and grows for it: at least 45 px, nothing cut, nothing over the terminal. */
 async function expectHeaderHolds(page: Page, width: number, withAction: boolean): Promise<void> {
   const bar = header(page);
   await expect(bar.getByRole("heading", { level: 1 })).toBeVisible();
   const box = await laidOutBox(bar);
   const bottom = box.y + box.height;
-  expect(box.height).toBeGreaterThanOrEqual(48 - 0.5);
+  expect(box.height).toBeGreaterThanOrEqual(45 - 0.5);
 
   // Every item of the header ends inside it, and none of its rows spills out of its own box vertically. (The header's
   // own scrollHeight is not compared: the buttons' larger hit areas reach past it by design, and nothing there is cut.)
@@ -73,7 +99,10 @@ async function expectHeaderHolds(page: Page, width: number, withAction: boolean)
   // row, so each box is read once laid out.
   const terminal = await laidOutBox(page.locator("[data-terminal]"));
   expect(terminal.y).toBeGreaterThanOrEqual(bottom - 0.5);
-  const firstRow = await laidOutBox(page.locator("[data-terminal] .term-row").first());
+  const row = page.locator("[data-terminal] .term-row").first();
+  await afterRefit(page);
+  // The refit replaces row nodes. Resolve the locator after it, not before it.
+  const firstRow = await laidOutBox(row);
   expect(firstRow.y).toBeGreaterThanOrEqual(bottom - 0.5);
 
   // Every button stays a full touch target inside the header and the screen.

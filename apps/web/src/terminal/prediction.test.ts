@@ -208,4 +208,25 @@ describe("visible()", () => {
     h.predictor.typed("b", "key");
     expect(h.predictor.visible()).not.toBe(first);
   });
+
+  test("with nothing outstanding, a tick changes nothing once one has run, whenever the next runs (R3 C1)", () => {
+    const h = harness();
+    h.link.mode = "adaptive";
+    h.predictor.typed("a", "key");
+    h.clock.now += 300;
+    // 300 ms without its echo sets the glitch trigger; the slow echo then draws and underlines what comes next.
+    h.predictor.tick(h.clock.now);
+    h.hostEchoes("a");
+    h.predictor.typed("b", "key");
+    expect([h.predictor.pending, texts(h), h.predictor.underlined]).toEqual([true, ["b"], true]);
+    h.clock.now += 50;
+    h.hostEchoes("b");
+    h.predictor.tick(h.clock.now);
+    expect(h.predictor.pending).toBe(false);
+    const drawn = h.predictor.visible();
+    const underlined = h.predictor.underlined;
+    for (const later of [1, 16, 1_000, 11_000, 60_000]) h.predictor.tick(h.clock.now + later);
+    expect(h.predictor.visible()).toBe(drawn);
+    expect(h.predictor.underlined).toBe(underlined);
+  });
 });

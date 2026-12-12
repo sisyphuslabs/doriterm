@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clampShare, dragTo, loadLayout, shareBounds } from "./layout.ts";
+import { clampShare, dragTo, loadLayout, minSidebarWidth, shareBounds } from "./layout.ts";
 
 const stored = (value: string | null): Pick<Storage, "getItem"> => ({ getItem: () => value });
 const wide = { sidebarWidth: 268, rail: false, agentsShare: 0.4 };
@@ -28,6 +28,14 @@ describe("dragTo", () => {
     expect(dragTo(120)).toEqual({ rail: true });
     expect(dragTo(170)).toEqual({ rail: false, sidebarWidth: 200 });
     expect(dragTo(301.6)).toEqual({ rail: false, sidebarWidth: 302 });
+  });
+
+  test("minSidebarWidth keeps 200 px without macOS inset and widens to protect Doriterm beside 78 px traffic lights (#3586)", () => {
+    expect(minSidebarWidth(46, true)).toBe(200);
+    expect(minSidebarWidth(116, true)).toBe(244);
+    expect(minSidebarWidth(116, false)).toBe(200);
+    expect(dragTo(210, minSidebarWidth(116, true))).toEqual({ rail: false, sidebarWidth: 244 });
+    expect(dragTo(120, minSidebarWidth(116, true))).toEqual({ rail: true });
   });
 });
 

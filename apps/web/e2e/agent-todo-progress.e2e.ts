@@ -48,10 +48,8 @@ test("an agent row shows its own todo list's progress as it moves, and nothing o
   hcOn("host", ["keys", agent, "n"]);
   await expect(progress).toHaveCount(0);
 
-  // A program that reports nothing draws no list: its row never shows progress.
-  const shell = agents.getByRole("button").filter({ hasText: "todo673-shell" });
-  await expect(shell).toHaveCount(1);
-  await expect(shell.getByRole("img", { name: /tasks done$/ })).toHaveCount(0);
+  // A program that reports nothing is no agent: the Agents list has no row for it, so no progress either (#3408).
+  await expect(agents.getByRole("button").filter({ hasText: "todo673-shell" })).toHaveCount(0);
 });
 
 test("an omp row shows the phases of its TODO list added up (#673)", async ({ page }) => {

@@ -47,19 +47,22 @@ test("the browser chrome colour follows the scheme both ways and a live switch i
   await expect.poll(async () => (await colours(page)).meta).toBe(day);
 });
 
-test("the manifest's title-bar and splash colours come from the dark default (#1403)", async ({ request }) => {
+test("the manifest's title-bar and splash colours come from the dark default (#1403, #3121)", async ({ request }) => {
   const manifest: unknown = await (await request.get("/manifest.webmanifest")).json();
   const field = (name: string): unknown =>
     typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, name) : null;
-  // Night's chrome and background: a fresh install opens dark, so its splash and title bar are Night before React.
-  const night = resolveTheme(BUILTIN_PALETTES.night).roles;
+  // Nord's chrome and background: a fresh install opens dark, so its splash and title bar are Nord before React.
+  const nord = resolveTheme(BUILTIN_PALETTES.nord).roles;
   expect({ theme: field("theme_color"), background: field("background_color") }).toEqual({
-    theme: night.chrome,
-    background: night.background,
+    theme: nord.chrome,
+    background: nord.background,
   });
 });
 
-test("a first launch paints the dark Night chrome before any script runs (#1403)", async ({ browser, baseURL }) => {
+test("a first launch paints the dark Nord chrome before any script runs (#1403, #3121)", async ({
+  browser,
+  baseURL,
+}) => {
   // A light device: the default must still be dark, and the static meta is what a fresh install shows first.
   const context = await browser.newContext({
     javaScriptEnabled: false,
@@ -74,8 +77,8 @@ test("a first launch paints the dark Night chrome before any script runs (#1403)
       .evaluateAll((tags) =>
         tags.map((tag) => ({ content: tag.getAttribute("content"), media: tag.getAttribute("media") })),
       );
-    const night = resolveTheme(BUILTIN_PALETTES.night).roles;
-    expect(metas).toEqual([{ content: night.chrome, media: null }]);
+    const nord = resolveTheme(BUILTIN_PALETTES.nord).roles;
+    expect(metas).toEqual([{ content: nord.chrome, media: null }]);
   } finally {
     await context.close();
   }

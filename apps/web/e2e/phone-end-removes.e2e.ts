@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
+import { IDLE_SHELL } from "./agents.ts";
 import { E2E_HOST_ENV } from "./config.ts";
-import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { expect, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { readSavedEnv } from "./saved-env.ts";
 
@@ -66,31 +67,33 @@ async function endHolding(phone: Page, link: HcSocket, name: string, ...methods:
   return deliver;
 }
 
-/** A phone-sized page with a new terminal named `name-<address>`; returns the page's link, the name and the address. */
+/**
+ * An idle agent named `name-<address>`, listed on a phone-sized page; returns the page's link, the name and the address.
+ * An agent, since the phone's Agents list lists no bare shell (#3408).
+ */
 async function phoneWithTerminal(page: Page, name: string) {
   await page.setViewportSize({ width: 390, height: 844 });
   const link = await routeHcSocket(page);
-  await page.goto("/");
-  await expect(agentsList(page)).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
-  const terminal = page.locator("[data-terminal]");
-  await expect(terminal).toContainText("$", { timeout: 15_000 });
-  const address = await terminal.getAttribute("data-terminal");
-  if (address === null) throw new Error("the new terminal has no address");
+  const address = hcRun(...IDLE_SHELL);
   const named = `${name}-${address}`;
   hc("label", address, `herdr.name=${named}`);
-  await page.getByRole("button", { name: "Back to agents" }).click();
+  await page.goto("/");
+  await expect(agentsList(page)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText(named).first()).toBeVisible({ timeout: 15_000 });
   return { link, name: named, address };
 }
 
 test("a session ended on a phone is removed even when the page closes as soon as the list shows", async ({ page }) => {
-  await page.goto("/");
-  const terminal = await openNewTerminal(page);
-  const address = await terminal.getAttribute("data-terminal");
-  if (address === null) throw new Error("the new terminal has no address");
+  // An idle agent, which the phone's Agents list lists, unlike a bare shell (#3408); this page opens it from its row.
+  const address = hcRun(...IDLE_SHELL);
   const name = `end-on-phone-${address}`;
   hc("label", address, `herdr.name=${name}`);
+  await page.goto("/");
+  await page
+    .getByRole("complementary", { name: "Workspace" })
+    .getByRole("button", { name: new RegExp(name) })
+    .first()
+    .click({ timeout: 20_000 });
   // A tab reads its number, as herdr-app's; the session's name shows on its actions.
   await expect(page.getByRole("button", { name: `Session actions for ${name}` })).toBeVisible({ timeout: 15_000 });
 

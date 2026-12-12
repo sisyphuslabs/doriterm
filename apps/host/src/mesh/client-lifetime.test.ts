@@ -1,3 +1,4 @@
+import { READY } from "./format-readiness.ts";
 import { base64urlEncode, SessionKind } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { parseRecord, signCard, verifyCard } from "@doriface/mesh";
@@ -178,7 +179,7 @@ test("an orphan keeps only its original pairing and repeated roster retries cann
         devices,
         stateDir: b.dir,
         policy: OPEN_POLICY,
-        formatReady: () => true,
+        formatReady: () => READY,
         floor: () => undefined,
         log: () => {},
       }),

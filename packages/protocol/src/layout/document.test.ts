@@ -6,6 +6,7 @@ import {
   editTab,
   moveSpace,
   moveTab,
+  moveTabToSpace,
   readDocument,
   removeSpace,
   renameSpace,
@@ -299,5 +300,39 @@ describe("a space's place among its machine's spaces (#610)", () => {
     expect(rawSpaces(moved)[0]).toBe(rawSpaces(three)[0]);
     expect(rawSpaces(moved)[1]).toBe(rawSpaces(three)[2]);
     expect(moved?.["other"]).toEqual({ kept: true });
+  });
+});
+
+describe("moveTabToSpace", () => {
+  const two: JsonObject = {
+    spaces: [
+      { folder: "/a", id: "sa", name: "alpha", tabs: [tab("a1"), tab("a2")] },
+      { folder: "/b", id: "sb", name: "beta", tabs: [tab("p1"), tab("b1")] },
+    ],
+  };
+
+  test("a tab moves to the end of the other space, the rest keeping their order", () => {
+    expect(order(moveTabToSpace(two, "a1", "sb"))).toEqual([
+      ["sa", ["a2"]],
+      ["sb", ["p1", "b1", "a1"]],
+    ]);
+  });
+
+  test("a pinned tab lands after the target space's pinned tabs, never after its other tabs", () => {
+    expect(order(moveTabToSpace(two, "a1", "sb", new Set(["a1", "p1"])))).toEqual([
+      ["sa", ["a2"]],
+      ["sb", ["p1", "a1", "b1"]],
+    ]);
+  });
+
+  test("the space a tab leaves goes once it has no tab left", () => {
+    const once = moveTabToSpace(two, "a1", "sb");
+    expect(order(once === null ? null : moveTabToSpace(once, "a2", "sb"))).toEqual([["sb", ["p1", "b1", "a1", "a2"]]]);
+  });
+
+  test("nothing is written for a tab already in that space, or a tab or space that is gone", () => {
+    expect(moveTabToSpace(two, "a1", "sa")).toBeNull();
+    expect(moveTabToSpace(two, "gone", "sb")).toBeNull();
+    expect(moveTabToSpace(two, "a1", "gone")).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { type ByteLink, closeCodeOf } from "@doriface/crypto";
 import { type Clock, monotonicClock } from "./clock.ts";
+import { dialFailure } from "./dial-outcome.ts";
 import { ADD_UPGRADES, DIAL_LIMITS, type DialPolicy, type Grant } from "./dial-policy.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { MeshView } from "./mesh-view.ts";
@@ -35,7 +36,7 @@ export interface LineGrantsOptions {
    * Dials the member's hc stream with this host's Noise key (section 7.2), over the relay: the dialer has no LAN or other
    * direct path, and the owner's decision (#2070) keeps every session on the relay, the mesh line included (#2284).
    */
-  readonly dial: (member: MemberEntry) => Promise<ByteLink>;
+  readonly dial: (member: MemberEntry, attached?: string) => Promise<ByteLink>;
   readonly waitMs?: number;
   /** Times the reservations out; the policy's own clock in the running host. */
   readonly clock?: Clock;
@@ -87,7 +88,8 @@ export class LineGrants {
     return { ok: true, failed: () => this.#dropReserved(member.signPub) };
   }
 
-  async grant(hostId: string): Promise<LineGrant> {
+  /** A line to the member `hostId`, or with `attached`, to the machine of that name attached to its core (#2997). */
+  async grant(hostId: string, attached?: string): Promise<LineGrant> {
     const member = this.#member(hostId);
     if (!("signPub" in member)) return member;
     const { policy } = this.#options;
@@ -97,7 +99,7 @@ export class LineGrants {
       : await policy.acquire(member.signPub, "line", { waitMs: this.#options.waitMs ?? DIAL_LIMITS.lineWaitMs });
     if (!grant.ok) return this.#refused(member, grant);
     try {
-      const link = await this.#options.dial(member);
+      const link = await this.#options.dial(member, attached);
       policy.report(member.signPub, "connected");
       // A revocation that landed while this dial was in flight already ran closeRevoked, which could not see this line.
       const now = this.#member(hostId);
@@ -120,7 +122,7 @@ export class LineGrants {
       }
       if (reserved) this.#dropReserved(member.signPub);
       const code = error instanceof Error ? closeCodeOf(error) : undefined;
-      policy.report(member.signPub, code === 4429 || code === 4412 || code === 4401 ? code : 4404);
+      policy.report(member.signPub, dialFailure(error));
       return {
         ok: false,
         code: code ?? 4404,
@@ -174,6 +176,8 @@ export class LineGrants {
       const reason = `${member.name}: the relay is rate limiting this host (4429); next try in ${next} s`;
       return { ok: false, code: 4429, reason };
     }
+    if (grant.reason === "full")
+      return { ok: false, code: 4429, reason: `${member.name} has no session to spare; next try in ${next} s` };
     if (grant.reason === "reconnecting")
       return { ok: false, code: 4404, reason: `${member.name} is reconnecting; next try in ${next} s` };
     if (grant.reason === "refused") {

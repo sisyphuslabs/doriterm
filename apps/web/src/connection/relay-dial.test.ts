@@ -2,10 +2,15 @@ import { expect, test } from "bun:test";
 import { connect } from "./connect.ts";
 import { installShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 const HOST_ID = "a".repeat(26);
 const HOST_KEY = "a".repeat(43);
-const deps = { loadDeviceKey: () => Promise.reject(new Error("this path never loads the device key")) };
+const deps = {
+  loadDeviceKey: () => Promise.reject(new Error("this path never loads the device key")),
+  pins: new SuitePins(memoryStore()),
+};
 
 /** A listener that accepts and never answers, so a WebSocket to it stays CONNECTING and counts nothing as opened. */
 function neverAnswers(hooks: { readonly open?: () => void; readonly close?: () => void } = {}): {

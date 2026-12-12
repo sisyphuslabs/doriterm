@@ -1,6 +1,6 @@
 /**
- * Why a dictation ended without a transcript. `mic-system`, `speech-system` and `device-mac` come only from the macOS
- * desktop app, whose recognizer is the system's own (#726); `mic-windows` and `device-windows` only from the Windows
+ * Why a dictation ended without a transcript. `mic-system`, `speech-system`, `device-mac` and `dictation-mac` come
+ * only from the macOS desktop app, whose recognizer is the system's own (#726); `mic-windows` and `device-windows` only from the Windows
  * app, which dictates through SAPI on the device (#749).
  */
 export type VoiceError =
@@ -10,10 +10,12 @@ export type VoiceError =
   | "network"
   | "language"
   | "service"
+  | "soniox-key"
   | "device"
   | "mic-system"
   | "speech-system"
   | "device-mac"
+  | "dictation-mac"
   | "mic-windows"
   | "device-windows";
 
@@ -63,6 +65,13 @@ export const VOICE_ERROR_COPY: Readonly<Record<VoiceError, ErrorCopy>> = {
     body: () => "The browser or the system refused speech recognition. Nothing was typed.",
     retry: true,
   },
+  "soniox-key": {
+    tone: "warning",
+    title: () => "No Soniox key on this device",
+    body: () =>
+      "This device can't open the Soniox key in the mesh vault. Add the key in Settings > Voice input, or pick another way to recognize speech there. Nothing was typed.",
+    retry: false,
+  },
   device: {
     tone: "warning",
     title: () => "Not available on this device",
@@ -86,9 +95,16 @@ export const VOICE_ERROR_COPY: Readonly<Record<VoiceError, ErrorCopy>> = {
   },
   "device-mac": {
     tone: "warning",
-    title: (language) => `${language} isn't on this Mac yet`,
+    title: (language) => `macOS can't recognize ${language} here`,
     body: (language) =>
-      `Add ${language} in System Settings > Keyboard > Dictation so macOS downloads it for this Mac, then try again. Or pick another language in Settings > Voice input.`,
+      `This Mac has no recognizer for ${language} on the device, and Apple's servers can't take it right now. Add ${language} in System Settings > Keyboard > Dictation so macOS downloads it, then try again. Or choose Soniox or another language in Settings > Voice input. Nothing was typed.`,
+    retry: true,
+  },
+  "dictation-mac": {
+    tone: "error",
+    title: () => "Dictation is off in macOS",
+    body: () =>
+      "macOS recognizes speech only while Dictation is on. Turn it on in System Settings > Keyboard > Dictation, then try again. Nothing was typed.",
     retry: true,
   },
   "mic-windows": {

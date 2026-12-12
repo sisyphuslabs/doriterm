@@ -59,6 +59,14 @@ export const PRIVATE_STATE_FILES = [
   "relay-passes.json",
   "mesh.json",
   "roster-admits.json",
+  "mcp.json",
+  "mesh-formats.json",
+  "resume.json",
+  "restore-blobs.json",
+  "relay-usage.json",
+  "suite-keys.json",
+  "hybrid-devices.json",
+  "suite-pins.json",
 ] as const;
 
 /** The temporary files this host's writers leave only when a crash interrupts them. */

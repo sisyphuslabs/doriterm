@@ -25,7 +25,7 @@ every chord. Keys a person rebinds in Settings > Keybindings stay theirs.
 | `cmd-]` | `agent.next` | same | same |  |
 | `cmd-[` | `agent.prev` | same | same |  |
 | `cmd-shift-l` | `layout.switch` | unbound | same | Doriterm has no layout files to switch between |
-| `cmd-n` | `space.new` | same | New space in the tab bar's new menu |  |
+| `cmd-n` | `space.new` | same | the sidebar's New space button |  |
 | `cmd-p` | `mod.open:picker` | unbound | same | Doriterm has no mods, so there is no picker mod to open |
 | `cmd-shift-p` | `app.palette` | same | same |  |
 | `cmd-,` | `app.settings` | same | same |  |
@@ -129,7 +129,7 @@ every chord. Keys a person rebinds in Settings > Keybindings stay theirs.
 | `ctrl-shift-/` | `app.help` | same | same |  |
 | `ctrl-shift-?` | `app.help` | same | same |  |
 | `ctrl-shift-b` | `layout.toggle:sidebar` | same | same |  |
-| `ctrl-shift-n` | `space.new` | same | New space in the tab bar's new menu |  |
+| `ctrl-shift-n` | `space.new` | same | the sidebar's New space button |  |
 | `ctrl-shift-t` | `tab.new` | same | the tab bar's + button |  |
 | `ctrl-shift-k` | `mod.open:picker` | unbound | same | Doriterm has no mods, so there is no picker mod to open |
 | `ctrl-shift-p` | `app.palette` | same | same |  |

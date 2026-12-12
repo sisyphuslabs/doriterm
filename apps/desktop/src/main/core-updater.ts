@@ -1,4 +1,5 @@
-import { DEFAULT_RELEASES_URL, hcInstallDir, hcTarget, parseHcManifest } from "@doriface/host/hc-install";
+import { keepingTerminals } from "@doriface/host/hc-keep-current";
+import { DEFAULT_RELEASES_URL, hcInstallDir, hcTarget, installHc, signedRelease } from "@doriface/host/hc-install";
 import { compareHcVersions } from "@doriface/protocol";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -40,10 +41,12 @@ export class CoreUpdater {
   readonly #selected: () => string | undefined;
   readonly #env: Readonly<Record<string, string | undefined>>;
   readonly #releases: string;
+  readonly #trustedKeys: readonly string[] | undefined;
   #busy = false;
   #candidate: UpdateCandidate | undefined;
 
-  constructor(context: HostContext, selected: () => string | undefined) {
+  constructor(context: HostContext, selected: () => string | undefined, trustedKeys?: readonly string[]) {
+    this.#trustedKeys = trustedKeys;
     this.#context = context;
     this.#selected = selected;
     this.#releases = DEFAULT_RELEASES_URL;
@@ -51,7 +54,7 @@ export class CoreUpdater {
       const value = context.env["HERDR_RELEASES_URL"];
       if (value !== undefined && /^http:\/\/127\.0\.0\.1:\d+$/.test(value)) this.#releases = value;
     }
-    this.#env = { ...context.env, HERDR_RELEASES_URL: this.#releases };
+    this.#env = { ...context.env, HC_TERMINAL_ID: undefined, HERDR_RELEASES_URL: this.#releases };
   }
 
   async check(): Promise<CoreUpdateAnswer> {
@@ -66,16 +69,16 @@ export class CoreUpdater {
       const current = await this.#version(binary);
       const target = hcTarget(this.#context.platform, process.arch);
       if (target === undefined) return unavailable("There is no herdr-core release for this computer.");
-      const response = await fetch(`${this.#releases}/core/latest.json`, {
-        redirect: "error",
+      const { version, generation } = await signedRelease({
+        releases: this.#releases,
+        pinned: undefined,
+        target,
+        trustedKeys: this.#trustedKeys,
+        phase: () => {},
         signal: AbortSignal.timeout(12_000),
       });
-      if (!response.ok) return failed(`The release server returned HTTP ${response.status}.`);
-      const manifest = await response.text();
-      const generation = field(JSON.parse(manifest), "generation");
       // The desktop host and client speak hc protocol generation 1.
       if (generation !== 1) return unavailable("The new core needs a newer version of Doriterm.");
-      const { version } = parseHcManifest(manifest, target);
       if (!isCoreVersion(version)) return failed("The release server returned an invalid core version.");
       if (compareHcVersions(version, current) <= 0) return { state: "current", version: current };
       const offer = { state: "available", current, version } as const;
@@ -104,7 +107,11 @@ export class CoreUpdater {
       ) {
         return unavailable("The local core changed since the check. Check for updates again.");
       }
-      return await this.#replace(candidate);
+      const { result } = await keepingTerminals(
+        async () => ({ code: 0, stderr: "", stdout: await this.#call(candidate.binary, ["ls", "--json"]) }),
+        () => this.#replace(candidate),
+      );
+      return result;
     } catch (error) {
       return failed(errorText(error));
     } finally {
@@ -126,8 +133,12 @@ export class CoreUpdater {
       if ((await this.#sha256(backup.executable)) !== sha256 || (await this.#sha256(binary)) !== sha256) {
         return unavailable("The local core changed while preparing the update. Check for updates again.");
       }
-      // hc takes the exact version's manifest, verifies the platform archive and stages the swap itself.
-      await this.#call(binary, ["update", "--json", "--version", offer.version], 120_000);
+      await installHc({
+        platform: this.#context.platform,
+        home: this.#context.home,
+        env: { ...this.#env, HC_VERSION: offer.version },
+        trustedKeys: this.#trustedKeys,
+      });
       await this.#assertRunning(offer.version);
       return { state: "updated", version: offer.version };
     } catch (updateError) {

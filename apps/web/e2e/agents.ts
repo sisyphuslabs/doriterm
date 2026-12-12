@@ -12,6 +12,12 @@ import { hcOn } from "./machine-switch.ts";
  */
 export const AGENT_SHELL = ["sh", "-c", `while printf '$ ' && IFS= read -r line; do eval "$line"; done`] as const;
 
+/**
+ * AGENT_SHELL that first reports `state=idle` over OSC 7501: a prompt that is an Agents row. The Agents list lists only
+ * terminals running an agent, never a bare shell (#3408), so a spec that opens its terminal from that list starts this.
+ */
+export const IDLE_SHELL = ["sh", "-c", `printf '\\033]7501;state=idle\\033\\\\'; ${AGENT_SHELL[2]}`] as const;
+
 /** A program that reports `state` over OSC 7501 and then waits, started straight on one core. */
 export function startAgent(
   core: "host" | "machine",
@@ -24,50 +30,35 @@ export function startAgent(
   // without its command args and clear the status as if the agent had returned to an interactive prompt (#2710).
   const report = `printf '\\033]7501;state=${state}\\033\\\\'; sleep 600; :`;
   const from = parent === undefined ? [] : ["--parent", parent];
-  const out = hcOn(core, [
-    "run",
-    "--bg",
-    ...from,
-    "--name",
-    name,
-    "--label",
-    `space=${space}`,
-    "--",
-    "sh",
-    "-c",
-    report,
-  ]);
+  return run(core, [...from, "--name", name, "--label", `space=${space}`], ["sh", "-c", report]);
+}
+
+/** `hc run --bg` with these options and program on one core, and the address it answers with. */
+function run(core: "host" | "machine", options: readonly string[], argv: readonly string[]): string {
+  const out = hcOn(core, ["run", "--bg", ...options, "--", ...argv]);
   const started: unknown = JSON.parse(out);
   if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
   return String(started.address);
 }
 
-/** A plain shell with a neutral prompt, started straight on one core. */
+const PLAIN_SHELL = ["env", "PS1=$ ", "sh"] as const;
+
+/** A plain shell with a neutral prompt, started straight on one core. It is no Agents row (#3408). */
 export function startShell(core: "host" | "machine", name: string): string {
-  const out = hcOn(core, ["run", "--bg", "--name", name, "--label", "space=api", "--", "env", "PS1=$ ", "sh"]);
-  const started: unknown = JSON.parse(out);
-  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
-  return String(started.address);
+  return run(core, ["--name", name, "--label", "space=api"], PLAIN_SHELL);
 }
 
-/** A shell hc keeps: if its program dies, hc revives a shell in the same terminal (`run --keep`). */
-export function startKeptShell(core: "host" | "machine", name: string): string {
-  const out = hcOn(core, [
-    "run",
-    "--bg",
-    "--keep",
-    "--name",
-    name,
-    "--label",
-    "space=api",
-    "--",
-    "env",
-    "PS1=$ ",
-    "sh",
-  ]);
-  const started: unknown = JSON.parse(out);
-  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
-  return String(started.address);
+/** An IDLE_SHELL started straight on one core: a `$ ` prompt that runs each line it is sent, listed under Idle. */
+export function startIdleShell(core: "host" | "machine", name: string, space = "api"): string {
+  return run(core, ["--name", name, "--label", `space=${space}`], IDLE_SHELL);
+}
+
+/**
+ * A shell hc keeps: if its program dies, hc revives a shell in the same terminal (`run --keep`). `argv` is the program
+ * it starts with, a plain shell unless a spec needs an Agents row for it (IDLE_SHELL); the revived one is a shell.
+ */
+export function startKeptShell(core: "host" | "machine", name: string, argv: readonly string[] = PLAIN_SHELL): string {
+  return run(core, ["--keep", "--name", name, "--label", "space=api"], argv);
 }
 
 /** Kills a terminal's program with SIGKILL, as a crash would, after checking the pid is that terminal's shell. */

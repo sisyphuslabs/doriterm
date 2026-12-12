@@ -1,4 +1,4 @@
-import { Button, SettingRow } from "@doriface/ui";
+import { Button, SettingRow, TechnicalDetails } from "@doriface/ui";
 import { Monitor, Server } from "lucide-react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import { formatAge } from "../workspace/model.ts";
@@ -26,7 +26,7 @@ export function MeshDevice({
         <>
           <span className="block">{installed ? "Home-screen app" : "Browser"}</span>
           <span className="block">{`Member of ${mesh} · ${online} machines online`}</span>
-          <details className="mt-2 text-xs">
+          <details className="mt-1">
             <summary className="cursor-pointer">Details</summary>
             <span className="font-mono [overflow-wrap:anywhere]">{fingerprint}</span>
           </details>
@@ -73,6 +73,8 @@ export function MeshMachineList({
   readonly retry: (hostId: string) => void;
   readonly openMember?: (hostId: string) => void;
 }) {
+  // A browser in one mesh says so once, on its device row; in several, every machine names the mesh it is in (#2861).
+  const meshes = new Set(entries.flatMap((entry) => entry.target.meshId ?? []));
   return (
     <ul aria-label="Machines" className="flex flex-col divide-y divide-border">
       {sortedMachines(entries).map((entry) => (
@@ -98,12 +100,21 @@ export function MeshMachineList({
                 description={
                   <>
                     {ownComputer === entry.target.hostId ? <span className="block">This machine</span> : null}
+                    {meshes.size > 1 && entry.target.meshId !== undefined ? (
+                      <span className="block [overflow-wrap:anywhere]">{`Mesh ${entry.target.meshId}`}</span>
+                    ) : null}
                     <span>{`${stateOf(entry)} · Relay`}</span>
                     {entry.state.phase !== "open" && entry.lastSeen !== undefined ? (
                       <span className="block">{`Last seen ${formatAge(entry.lastSeen, Date.now())} ago`}</span>
                     ) : null}
                     {entry.state.phase === "host-failed" ? (
-                      <span className="block">{entry.state.failure.message}</span>
+                      <>
+                        <span className="block">{entry.state.failure.message}</span>
+                        <TechnicalDetails
+                          details={entry.state.failure.details}
+                          label={entry.target.hostName || entry.target.hostId}
+                        />
+                      </>
                     ) : null}
                     {skill.line}
                   </>
@@ -113,15 +124,11 @@ export function MeshMachineList({
                     <span className="flex flex-wrap justify-end gap-2">
                       {skill.action}
                       {openMember === undefined ? null : (
-                        <Button size="sm" onClick={() => openMember(entry.target.hostId)}>
-                          Open
-                        </Button>
+                        <Button onClick={() => openMember(entry.target.hostId)}>Open</Button>
                       )}
                     </span>
                   ) : entry.state.phase === "failed" ? (
-                    <Button size="sm" onClick={() => retry(entry.target.hostId)}>
-                      Try now
-                    </Button>
+                    <Button onClick={() => retry(entry.target.hostId)}>Try now</Button>
                   ) : null
                 }
               />

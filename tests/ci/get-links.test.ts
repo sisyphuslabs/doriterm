@@ -30,15 +30,15 @@ test("the install line, the Add a machine command and the landing page's downloa
   expect(joinCommand("doriface://pair#h=a")).toStartWith("curl -fsSL https://get.doriterm.com |");
   const landing = read("apps/landing/index.html");
   expect(landing).toContain('<a class="btn btn--ghost" href="https://get.doriterm.com"');
-  expect(landing).toContain("data-downloads hidden");
+  expect(landing).not.toContain("data-downloads");
 });
 
-test("the landing page may read the download count and nothing else off its own origin", () => {
+test("the landing page reads nothing off its own origin", () => {
   const csp = read("apps/landing/public/_headers").match(/Content-Security-Policy: (.*)/)?.[1] ?? "";
   const connect = csp
     .split(";")
     .map((d) => d.trim())
     .find((d) => d.startsWith("connect-src"));
-  expect(connect).toBe("connect-src 'self' https://get.doriterm.com");
-  expect(read("apps/landing/main.js")).toContain('fetch("https://get.doriterm.com/stats/downloads")');
+  expect(connect).toBe("connect-src 'self'");
+  expect(read("apps/landing/main.js")).not.toContain("fetch(");
 });

@@ -1,5 +1,5 @@
 import { ed25519 } from "@noble/curves/ed25519.js";
-import { base64urlEncode } from "@doriface/crypto";
+import { base64urlEncode, generateKeyPair } from "@doriface/crypto";
 import { refusesToClone, type KeyValueStore } from "../storage/idb.ts";
 
 export interface CardKey {
@@ -38,7 +38,7 @@ function usable(stored: Stored, subtle: SubtleCrypto | null): CardKey {
 }
 
 async function generate(subtle: SubtleCrypto, secretKey?: Uint8Array): Promise<Stored | undefined> {
-  let pair: CryptoKey | CryptoKeyPair;
+  let pair: CryptoKeyPair;
   try {
     if (secretKey !== undefined) {
       const publicKey = ed25519.getPublicKey(secretKey);
@@ -56,12 +56,11 @@ async function generate(subtle: SubtleCrypto, secretKey?: Uint8Array): Promise<S
       );
       return { kind: "webcrypto", privateKey, publicKey };
     }
-    pair = await subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+    pair = await generateKeyPair(subtle, "Ed25519", ["sign", "verify"]);
   } catch (error) {
     if (error instanceof DOMException && error.name === "NotSupportedError") return undefined;
     throw error;
   }
-  if (!("privateKey" in pair)) throw new Error("Ed25519 generateKey returned no key pair");
   return {
     kind: "webcrypto",
     privateKey: pair.privateKey,
@@ -97,7 +96,8 @@ const PROBE = "mesh-sign-key.probe";
 
 /**
  * Whether this store gives a stored CryptoKey back. WebKit can hand it back as null (bugs.webkit.org 312279, #1329) or
- * refuse to clone it at write time with a DataCloneError (#1634); both mean this store cannot keep CryptoKeys, so the
+ * refuse to clone it at write time with a DataCloneError (#1634), or on read once stored, as WebKit 27 does (#3368); all
+ * mean this store cannot keep CryptoKeys, so the
  * card key is kept as raw bytes. Any other failure is a storage error and is raised rather than downgraded.
  */
 async function keepsStoredKeys(storage: KeyValueStore, candidate: Stored): Promise<boolean> {
@@ -107,7 +107,13 @@ async function keepsStoredKeys(storage: KeyValueStore, candidate: Stored): Promi
     if (refusesToClone(cause)) return false;
     throw cause;
   }
-  const back = await storage.get(PROBE);
-  await storage.put(PROBE, null);
+  let back: unknown = null;
+  try {
+    back = await storage.get(PROBE);
+  } catch (cause) {
+    if (!refusesToClone(cause)) throw cause;
+  } finally {
+    await storage.put(PROBE, null);
+  }
   return storedKey(back) && back.kind === "webcrypto";
 }

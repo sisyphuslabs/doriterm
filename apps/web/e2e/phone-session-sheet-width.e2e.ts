@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { AGENT_SHELL, agentRow } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { expect, opened, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -10,13 +10,6 @@ const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
 test.use({ ...phone, viewport: { width: 320, height: 640 }, serviceWorkers: "block" });
 
 endOwnTerminals();
-
-function startShellIn(space: string, name: string): string {
-  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", ...AGENT_SHELL]);
-  const started: unknown = JSON.parse(out);
-  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
-  return String(started.address);
-}
 
 /** hc refuses to type into a blocked terminal unless forced. */
 function report(address: string, state: string): void {
@@ -29,7 +22,7 @@ test("on a 320 px phone the session sheet fits: no row is cut and the sheet neve
   const run = Date.now().toString(36);
   const space = `psw-${run}`;
   const here = `psw-here-${run}`;
-  const started = [startShellIn(space, here), startShellIn(space, `psw-asks-${run}`)];
+  const started = [startIdleShell("host", here, space), startIdleShell("host", `psw-asks-${run}`, space)];
   seedSpaces([
     {
       id: "spc-psw",

@@ -1,51 +1,9 @@
-import type { ByteLink } from "@doriface/client";
-import { CloseCode, type SecureSession } from "@doriface/crypto";
-import { describe, expect, test } from "bun:test";
-import { RESUME_BACKOFF_MS, ResumeAbandonedError, type ResumableSession, SessionResumer } from "./session-resume.ts";
+import { CloseCode } from "@doriface/crypto";
+import { afterEach, describe, expect, jest, test } from "bun:test";
+import { RESUME_BACKOFF_MS, ResumeAbandonedError, SessionResumer } from "./session-resume.ts";
+import { fakeSession, settle, turns } from "./session-resume.test-support.ts";
 
-const link = (): ByteLink => ({ send() {}, onData: () => () => {}, onClose: () => () => {}, close() {} });
-const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
-/** The parts of a session the resumer drives, with scripted outcomes for each resume. */
-function fakeSession(outcomes: readonly ("ok" | "refused" | "revoked" | "gone" | "old-host")[]) {
-  const calls = { redials: 0, resumes: 0, abandoned: [] as Error[] };
-  let detached = true;
-  let closed = false;
-  const secure = {
-    get detached() {
-      return detached;
-    },
-    get closed() {
-      return closed;
-    },
-    resume: async (socket: ByteLink) => {
-      calls.resumes += 1;
-      const outcome = outcomes[Math.min(calls.resumes - 1, outcomes.length - 1)];
-      if (outcome === "ok") {
-        detached = false;
-        return;
-      }
-      socket.close();
-      const error = new Error(outcome);
-      if (outcome === "revoked") Object.assign(error, { code: CloseCode.UnknownDevice });
-      if (outcome === "gone") Object.assign(error, { code: CloseCode.ResumeRefused });
-      if (outcome === "old-host") Object.assign(error, { code: CloseCode.CryptoFailure });
-      throw error;
-    },
-    abandon: (reason: Error) => {
-      calls.abandoned.push(reason);
-      closed = true;
-    },
-  } as unknown as SecureSession;
-  const session: ResumableSession = {
-    secure,
-    redial: async () => {
-      calls.redials += 1;
-      return link();
-    },
-  };
-  return { session, calls, drop: () => void (detached = true) };
-}
+afterEach(() => jest.useRealTimers());
 
 describe("SessionResumer", () => {
   test("dials once and resumes, saying so while it does", async () => {
@@ -81,19 +39,24 @@ describe("SessionResumer", () => {
     await settle();
     expect(calls).toMatchObject({ redials: 3, resumes: 3, abandoned: [] });
     expect(resumer.active).toBe(false);
-    expect(RESUME_BACKOFF_MS[0]).toBe(500);
+    expect(RESUME_BACKOFF_MS.slice(0, 3)).toEqual([250, 250, 500]);
   });
 
   test("gives the session up with the last failure once the budget is spent, and at once when the host refuses the device", async () => {
+    jest.useFakeTimers();
     const spent = fakeSession(["refused"]);
     let now = 0;
-    const resumer = new SessionResumer(spent.session, { resuming: () => undefined, now: () => now }, 1_000);
+    const resumer = new SessionResumer(
+      spent.session,
+      { resuming: () => undefined, now: () => now, hidden: () => false },
+      1_000,
+    );
     resumer.start(new Error("dropped"));
-    await settle();
+    await turns();
     now = 2_000;
-    resumer.now();
-    await settle();
-    await settle();
+    jest.advanceTimersByTime(RESUME_BACKOFF_MS[0]);
+    await turns();
+    jest.useRealTimers();
     expect(spent.calls.abandoned.map((error) => error.message)).toEqual(["could not resume the session: refused"]);
     expect(spent.calls.abandoned[0]).toMatchObject({ code: CloseCode.IdleTimeout });
     expect(resumer.active).toBe(false);

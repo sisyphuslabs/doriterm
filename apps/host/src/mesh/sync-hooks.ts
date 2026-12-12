@@ -1,5 +1,6 @@
 import type { Signed, View } from "@doriface/mesh";
 import type { Clock } from "./clock.ts";
+import type { Readiness } from "./format-readiness.ts";
 import type { Gossip } from "./gossip.ts";
 import type { MeshView } from "./mesh-view.ts";
 import type { Reconciler } from "./reconciler.ts";
@@ -19,7 +20,7 @@ export interface SyncHandle {
   changed(): void;
   stop(): void | Promise<void>;
   /** Whether every machine member reads the format a client admission needs; see `MeshHooks.formatReady`. */
-  formatReady(records?: readonly Signed[], view?: View): boolean;
+  formatReady(records?: readonly Signed[], view?: View): Readiness;
   /** The running mesh's live facts. */
   live(): SyncFacts;
 }

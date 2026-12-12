@@ -3,9 +3,6 @@ import { isSameOrigin } from "../config/origin.ts";
 import { coreUpdateChannels, type CoreUpdateOffer } from "../shared/core-update.ts";
 import { CoreUpdater } from "./core-updater.ts";
 import type { HostContext } from "./host-command.ts";
-import { registerUpdateIpc } from "./ipc-update.ts";
-import type { UpdateWatch } from "./updater.ts";
-import { writeSaved } from "./window-state.ts";
 
 function confirm(window: BrowserWindow, offer: CoreUpdateOffer): Promise<boolean> {
   return dialog
@@ -24,26 +21,7 @@ function confirm(window: BrowserWindow, offer: CoreUpdateOffer): Promise<boolean
     .then(({ response }) => response === 1);
 }
 
-export function registerDesktopUpdates(
-  origin: string,
-  updates: UpdateWatch | undefined,
-  channelFile: string,
-  context: HostContext,
-  hc: () => string | undefined,
-): void {
-  registerUpdateIpc({
-    origin,
-    status: () => updates?.status ?? null,
-    channel: () => updates?.channel ?? null,
-    setChannel: (channel) => {
-      if (updates === undefined) return false;
-      writeSaved(channelFile, { channel });
-      updates.setChannel(channel);
-      return true;
-    },
-    check: () => updates?.check(),
-  });
-
+export function registerCoreUpdateIpc(origin: string, context: HostContext, hc: () => string | undefined): void {
   const core = new CoreUpdater(context, hc);
   const windowOf = (event: IpcMainInvokeEvent): BrowserWindow => {
     const frame = event.senderFrame;
