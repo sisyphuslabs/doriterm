@@ -455,6 +455,37 @@ describe("one connection per member", () => {
     expect(mesh.state.phase).toBe("open");
   });
 
+  it("goes back to this computer's own host once it answers, after a joined machine stood in for it at boot (#3633)", () => {
+    const { mesh, made } = harness({
+      ...DEFAULT_SETTINGS,
+      mode: "loopback",
+      loopbackUrl: "ws://127.0.0.1:7766/v1/hc",
+      token: "t",
+      hostId: "windows",
+    });
+    const own = made[0];
+    mesh.setViewMembers([member("windows"), member("mac")]);
+    const mac = made.find((connection) => connection.settings.hostId === "mac");
+    // The app is still starting this computer's host, so its first loopback attempt is refused; the joined Mac's
+    // relay session opens meanwhile and is shown in its place.
+    own?.fail();
+    mac?.start();
+    expect(mesh.selected).toBe(mac);
+    own?.start();
+    expect(mesh.selected).toBe(own);
+    expect(mesh.settings).toMatchObject({ hostId: "windows", mode: "loopback" });
+  });
+
+  it("keeps a machine the person picks while it stands in for one not reached yet", () => {
+    const { mesh, made } = harness(settingsWith([member("a"), member("b")], "a"));
+    made[1]?.start();
+    made[0]?.fail();
+    mesh.select("b");
+    made[0]?.start();
+    expect(mesh.selected).toBe(made[1]);
+    expect(mesh.settings.hostId).toBe("b");
+  });
+
   it("does not move off a machine that is only connecting", () => {
     const { mesh, made } = running(settingsWith([member("a"), member("b")], "a"));
     made[0]?.connecting();
