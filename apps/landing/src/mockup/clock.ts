@@ -5,7 +5,12 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
 function subscribeReduced(onChange: () => void): () => void {
   const query = matchMedia(REDUCED);
   query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
+  const pause = new MutationObserver(onChange);
+  pause.observe(document.documentElement, { attributeFilter: ["data-paused"] });
+  return () => {
+    pause.disconnect();
+    query.removeEventListener("change", onChange);
+  };
 }
 
 /** A frozen time from the URL (`?t=4200`): the scene at that moment, for stills and captures. */
@@ -29,7 +34,10 @@ export interface SceneClock {
  * holds it at a given time.
  */
 export function useSceneClock(loopMs: number, stillMs = loopMs - 100): SceneClock {
-  const reduced = useSyncExternalStore(subscribeReduced, () => matchMedia(REDUCED).matches);
+  const reduced = useSyncExternalStore(
+    subscribeReduced,
+    () => matchMedia(REDUCED).matches || document.documentElement.hasAttribute("data-paused"),
+  );
   const [frozen] = useState(() => frozenAt(location.search));
   const [visible, setVisible] = useState(false);
   const [shown, setShown] = useState(() => document.visibilityState !== "hidden");
