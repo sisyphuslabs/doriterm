@@ -4,7 +4,9 @@ import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHeldGrid } from "./use-held-grid.ts";
-import { useGridHold } from "./grid-hold.ts";
+import { localTerminal, useGridHold } from "./grid-hold.ts";
+import { answersFromAnotherMachine } from "../approval/answerer.ts";
+import { ResizeVeil } from "./resize-veil.tsx";
 import { DIVIDER_DRAG } from "../layout/pane-resizing.ts";
 import { WINDOW_RESIZE } from "../layout/window-resize.ts";
 import { LAYOUT_MOVE } from "../workspace/layout-motion.ts";
@@ -81,7 +83,14 @@ export function TerminalView(props: TerminalViewProps) {
   const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
   const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
-  useGridHold(wt, pane, hostSize, stream, MOVES);
+  const veil = useGridHold(
+    wt,
+    pane,
+    hostSize,
+    stream,
+    MOVES,
+    !localTerminal(answersFromAnotherMachine(connection), address),
+  );
   const options = useMemo(() => rendererOptions(config), [config]);
   const dark = useDarkScheme();
   useScreenAwake();
@@ -327,6 +336,7 @@ export function TerminalView(props: TerminalViewProps) {
           text="Opening…"
           className="absolute inset-0 z-10 bg-term-bg"
         />
+        <ResizeVeil veil={veil} />
         {wt === null ? null : (
           <>
             <TerminalScrollbar wt={wt} scroll={scroll} />
