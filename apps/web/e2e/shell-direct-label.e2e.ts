@@ -30,14 +30,23 @@ async function pairWithDirectAddress(page: Page, host: FakeRelayHost): Promise<v
 }
 
 /**
- * The shell's forwarder, stubbed: `forward` is what each forward answers. The targets the page set are kept on the
- * window, so the spec can tell the forwarder was asked for the saved address.
+ * The shell's forwarder, stubbed: `forward` is what each forward answers. The targets the page sets are kept on the
+ * window, so the spec can tell whether the forwarder was ever handed an address.
  */
-async function withForwarder(page: Page, forward: { readonly url: string } | { readonly refused: string }) {
+async function withForwarder(page: Page, forward: { readonly url: string }) {
   await page.addInitScript((answer) => {
     const targets: string[] = [];
-    Reflect.set(window, "__directTargets", targets);
+    const recorded = { targets, atBoot: undefined as string[] | undefined };
+    Reflect.set(window, "__directTargets", recorded);
     Reflect.set(window, "doriface", {
+      // The desktop boot path requires this method. The paired relay session should never call it.
+      startLocalHost: () => {
+        throw new Error("unexpected local host start");
+      },
+      // The first window paint ends synchronous desktop setup. Later store updates also report a target.
+      setWindowBackground: () => {
+        recorded.atBoot ??= [...targets];
+      },
       setDirectTarget: (target: string) => {
         targets.push(target);
         return Promise.resolve(true);
@@ -47,11 +56,12 @@ async function withForwarder(page: Page, forward: { readonly url: string } | { r
     });
   }, forward);
   // The direct race's 300 ms is the page's own clock: on a busy machine the socket alone can take longer, and the page
-  // rightly takes the relay. Here only the forwarded attempt's answer decides which path the bar names (#780).
+  // rightly takes the relay. An unbounded budget means a direct attempt, if one ever ran, would surely show (#780).
   await page.addInitScript(() => Reflect.set(window, "__dorifaceDirectBudgetMs", Number.POSITIVE_INFINITY));
 }
 
-const directTargets = (page: Page): Promise<unknown> => page.evaluate(() => Reflect.get(window, "__directTargets"));
+const directTargets = (page: Page) =>
+  page.evaluate(() => Reflect.get(window, "__directTargets") as { targets: string[]; atBoot?: string[] });
 
 test.describe("the desktop shell's connection path label (#1435)", () => {
   let host: FakeRelayHost;
@@ -79,11 +89,10 @@ test.describe("the desktop shell's connection path label (#1435)", () => {
     // direct listener. That the relay carried it the label already says: it shows only for a session open over the relay.
     // (The relay's /v1/client/ sockets are served by page.routeWebSocket, which emits no page "websocket" event, so they
     // cannot be counted here.)
-    const targets = await directTargets(page);
-    // Never handed an address: nothing dials it (connect.ts gates openForwardedLink, the only setTarget with one), so the
-    // stub records no target, or only main.tsx's "" where the full desktop bridge is present.
-    expect(Array.isArray(targets)).toBe(true);
-    expect((Array.isArray(targets) ? targets : []).filter((target) => target !== "")).toEqual([]);
+    const { targets, atBoot } = await directTargets(page);
+    // The desktop boot must explicitly clear the target, even before subsequent settings notifications (#2441).
+    expect(atBoot).toEqual([""]);
+    expect(targets.filter((target) => target !== "")).toEqual([]);
     expect(sockets).not.toContain(host.directUrl);
   });
 });
