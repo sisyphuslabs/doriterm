@@ -350,10 +350,8 @@ pre kbd {
   border-radius: var(--radius-xs);
   color: var(--ink-2);
   text-decoration: none;
-  font-size: 0.75rem;
+  font-size: var(--text-sm);
   font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   transition: color var(--dur-ui) var(--ease-standard);
 }
 
@@ -1572,11 +1570,7 @@ pre kbd {
   color: var(--ink);
 }
 
-/* The footer's theme switch is the phone's; on wider screens the switch stays in the header. */
-.footer .theme-switch {
-  display: none;
-}
-
+/* The theme switch lives in the footer at every width. */
 .footer .theme-switch button {
   width: 44px;
   height: 44px;
@@ -1646,7 +1640,7 @@ pre kbd {
   }
 }
 
-/* The section links need about 860 px beside the brand, the theme switch and Open the app. */
+/* The section links need about 860 px beside the brand, GitHub and the call to action. */
 @media (max-width: 859px) {
   .nav__links {
     display: none;
@@ -1657,20 +1651,14 @@ pre kbd {
   }
 }
 
-/* On a phone the header keeps the mark and the call to action; the theme switch moves to the footer, and GitHub is
-   already a footer link. */
+/* On a phone the header keeps the mark and the call to action; GitHub is already a footer link. */
 @media (max-width: 760px) {
-  .nav .theme-switch,
   .nav .nav__github {
     display: none;
   }
 
   .nav .btn--sm {
     min-height: 44px;
-  }
-
-  .footer .theme-switch {
-    display: inline-flex;
   }
 
   .index ol {
