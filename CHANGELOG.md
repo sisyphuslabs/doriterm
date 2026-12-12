@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+## v0.1.51 - 2026-12-12
+
+### Terminal
+
+- A terminal drawn with WebGL uses less CPU while text it has not shown before appears, such as output streaming in or a
+  scroll through new lines. (#3736)
+- A terminal that is printing output no longer goes blank for a moment after its pane or the window is resized. (#3710)
+- A terminal printing a lot of output while another pane has the focus no longer goes blank for a moment when its
+  history reaches the scrollback limit. (#3710)
+- The line just under a pane's header no longer disappears for a moment after the pane or the window is resized. (#3710)
+
+### Workspace
+
+- While you drag the line between panes or the sidebar's edge, a terminal on another machine keeps its size until you let
+  go, as before, and now shows "Resizing…" over it when the wait lasts more than a moment. (#3744) (#3747)
+- Dragging a pane divider or the sidebar edge stays smooth with several terminals open, and the terminals take their
+  new size sooner once the drag ends. (#3710)
+- The panes no longer wobble back and forth while the sidebar is dragged or slides in and out. (#3710)
+
+### Phone
+
+- Three-dot buttons from Agents and Spaces no longer appear over the map or list in Devices. (#3754)
+
+### Devices
+
+- The Devices button opens its tab on the first click right after the app starts, instead of doing nothing until this
+  machine's layout has loaded. (Fixes #3354) (#3721)
+
 ## v0.1.50 - 2026-12-12
 
 ### Terminal
