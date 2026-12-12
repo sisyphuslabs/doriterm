@@ -1,0 +1,237 @@
+/* Hero video mockups (draft, three variants for review): the Dec 8 launch film in or under the hero.
+   Every frame holds a 16:9 box before the video loads, so nothing shifts; under reduced motion the poster stays. */
+
+.film {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--term-bg);
+}
+
+.film video,
+.film img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Pause / play for the looping film (WCAG 2.2.2): bottom-right, 44 px target. */
+.film__toggle {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: var(--radius-pill);
+  background: rgb(15 14 13 / 0.72);
+  color: #eeeeef;
+  cursor: pointer;
+  transition: background-color var(--dur-ui) var(--ease-standard);
+}
+
+.film__toggle:hover {
+  background: rgb(15 14 13 / 0.9);
+}
+
+.film__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.film__toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.film__toggle .icon-play,
+.film[data-paused] .film__toggle .icon-pause {
+  display: none;
+}
+
+.film[data-paused] .film__toggle .icon-play {
+  display: block;
+}
+
+/* A: the film is the hero; copy sits on a scrim over its lower-left on wide screens, under it on phones. */
+.hero--a {
+  padding-block: 0 var(--space-8);
+}
+
+.hero-a__stage {
+  position: relative;
+  max-width: 1600px;
+  margin-inline: auto;
+}
+
+.hero-a__stage .film {
+  max-height: calc(100svh - 64px);
+  width: 100%;
+}
+
+.hero-a__copy {
+  text-align: left;
+  align-items: flex-start;
+}
+
+.hero-a__copy .hero__cta {
+  justify-content: flex-start;
+}
+
+@media (min-width: 900px) {
+  .hero-a__stage .film::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to right, var(--bg) 0%, color-mix(in srgb, var(--bg) 82%, transparent) 38%, transparent 62%),
+      linear-gradient(to top, var(--bg) 0%, transparent 30%);
+    pointer-events: none;
+  }
+
+  .hero-a__copy {
+    position: absolute;
+    inset: auto 0 var(--space-7);
+    z-index: 1;
+  }
+
+  .hero-a__copy .film__toggle {
+    position: static;
+  }
+
+  .hero-a__stage .film__toggle {
+    top: var(--space-4);
+    bottom: auto;
+  }
+}
+
+@media (max-width: 899px) {
+  .hero-a__copy {
+    padding-top: var(--space-6);
+  }
+}
+
+/* B: copy left, the film framed right in the page's window chrome. */
+.hero-b__grid {
+  display: grid;
+  gap: var(--space-7);
+  align-items: center;
+}
+
+.hero-b__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.hero-b__copy .display {
+  font-size: clamp(2.75rem, 1.6rem + 3.4vw, 4.5rem);
+}
+
+.hero-b__copy .hero__cta {
+  justify-content: flex-start;
+  margin-top: var(--space-6);
+}
+
+.hero-b__frame .film {
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+}
+
+@media (min-width: 1000px) {
+  .hero-b__grid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+}
+
+/* C: the current hero stays; a section under it holds the poster and one play button, sound on when played. */
+.watch {
+  padding-block: var(--space-8) 0;
+}
+
+.watch__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.watch__head h2 {
+  margin: 0;
+  font-size: var(--text-h2);
+  font-weight: var(--weight-display);
+  letter-spacing: var(--tracking-h2);
+  line-height: 1.05;
+}
+
+.watch__head p {
+  margin: 0;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.watch .film {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-frame);
+}
+
+.watch__play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.watch__play span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 0 var(--space-6) 0 var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--primary-ink);
+  font: inherit;
+  font-weight: 560;
+  transition: transform var(--dur-press) var(--ease-standard);
+}
+
+.watch__play:hover span {
+  transform: scale(1.03);
+}
+
+.watch__play:active span {
+  transform: scale(0.98);
+}
+
+.watch__play:focus-visible span {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.watch__play svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .watch__play span,
+  .film__toggle {
+    transition: none;
+  }
+
+  .watch__play:hover span,
+  .watch__play:active span {
+    transform: none;
+  }
+}
