@@ -29,6 +29,12 @@ class FakeConnection implements MemberConnection {
   stopped = 0;
   retries = 0;
   adopted: OpenConnection[] = [];
+  /** The last `setSelected` the mesh sent, as the real store keeps it for its own reconnect pacing. */
+  shownSelected: boolean | undefined;
+
+  setSelected(selected: boolean): void {
+    this.shownSelected = selected;
+  }
 
   connecting(): void {
     this.#state = { phase: "connecting", attempt: 1, stale: null };
@@ -484,6 +490,34 @@ describe("one connection per member", () => {
     made[0]?.start();
     expect(mesh.selected).toBe(made[1]);
     expect(mesh.settings.hostId).toBe("b");
+  });
+
+  it("ends the stand-in when the person picks another machine: the pick is shown, and stays when the chosen one answers", () => {
+    const { mesh, made } = harness(settingsWith([member("a"), member("b"), member("c")], "a"));
+    const [a, b, c] = ["a", "b", "c"].map((id) => made.find((connection) => connection.settings.hostId === id));
+    b?.start();
+    c?.start();
+    a?.fail();
+    expect(mesh.selected).toBe(b);
+    mesh.select("c");
+    expect(mesh.selected).toBe(c);
+    // The chosen machine answering later must not take the view back from the person's pick.
+    a?.start();
+    expect(mesh.selected).toBe(c);
+  });
+
+  it("shows the chosen machine again when the person picks it while another stands in for it", () => {
+    const { mesh, made } = harness(settingsWith([member("a"), member("b")], "a"));
+    made[1]?.start();
+    made[0]?.fail();
+    expect(mesh.selected).toBe(made[1]);
+    expect(made[1]?.shownSelected).toBe(true);
+    mesh.select("a");
+    expect(mesh.selected).toBe(made[0]);
+    expect(mesh.settings.hostId).toBe("a");
+    // The connections are told too, so the stand-in stops pacing itself as the shown one.
+    expect(made[0]?.shownSelected).toBe(true);
+    expect(made[1]?.shownSelected).toBe(false);
   });
 
   it("does not move off a machine that is only connecting", () => {
