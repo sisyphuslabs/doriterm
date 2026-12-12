@@ -24,6 +24,7 @@ import { contextMenuTemplate } from "../config/context-menu.ts";
 import { contentSecurityPolicy } from "../config/csp.ts";
 import { DEEP_LINK_SCHEME, deepLinkArg } from "../config/deep-link.ts";
 import { APP_ORIGIN, loopbackDevUrl } from "../config/origin.ts";
+import { idleCanvasFeature } from "../config/canvas-reclaim.ts";
 import { storageDirToPin } from "../config/storage.ts";
 import { restorePlacement } from "../config/window-state.ts";
 import { launchBackground, secureWebPreferences, windowOptions } from "../config/window.ts";
@@ -75,6 +76,11 @@ import { browserPanes } from "./browser-panes.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
 const platform = parsePlatform(process.platform);
+const canvasFeature = idleCanvasFeature(
+  platform,
+  app.commandLine.hasSwitch("enable-features") || app.commandLine.hasSwitch("disable-features"),
+);
+if (canvasFeature !== undefined) app.commandLine.appendSwitch("enable-features", canvasFeature);
 const pinnedStorage = storageDirToPin(app.getPath("appData"), app.commandLine.hasSwitch("user-data-dir"));
 if (pinnedStorage !== undefined) app.setPath("userData", pinnedStorage);
 const devSetting = app.isPackaged ? undefined : process.env["DORIFACE_DESKTOP_DEV_URL"];
