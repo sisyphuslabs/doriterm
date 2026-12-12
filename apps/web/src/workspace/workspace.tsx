@@ -36,6 +36,7 @@ import { PIN_LABEL, spacesInOrder } from "./sidebar-model.ts";
 import { PinContext, type PinTerminal } from "./use-pin.ts";
 import { MachinesContext, useMachines } from "./use-machines.ts";
 import { runParamsFor, type StartSpace } from "./new-terminal.ts";
+import { useShellLanding } from "../layout/shell-landing.ts";
 import { useWidthTier } from "../layout/width-tier.ts";
 import { machineIds } from "./tab-keys.ts";
 import { findTerminal } from "./layout-model.ts";
@@ -176,7 +177,9 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   });
   const { dropEnded, dropClosed, closing: closingSessions, kept } = useDropOnce(terminals, layout.dropPane, inDocument);
   useAdoptLoose(connection, layouts, fed.loaded ? terminals : null, failed);
-  const narrow = useWidthTier() === "compact";
+  const tier = useWidthTier();
+  useShellLanding(tier);
+  const narrow = tier === "compact";
   const ids = useMemo(() => machineIds(views), [views]);
   // New tab starts its terminal on the machine of the tab in view: offered disabled while that tab's layout takes no
   // edits (use-layout-docs.ts, which also reads a machine past its reconnect grace), never offered and then refused

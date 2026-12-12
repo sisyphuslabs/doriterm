@@ -140,6 +140,31 @@ test("a sweep to Slide Over's width swaps to the phone shell once, at its end, a
   expect((await counts(page, socket)).resizes - before.resizes).toBe(0);
 });
 
+test("the swap to the phone shell lands with one fade at the settle, none while the window moves (#3581)", async ({
+  page,
+}) => {
+  await openOnIpad(page);
+  await page.evaluate(() => {
+    const seen: { opacity: string | null; duration: unknown }[] = [];
+    (window as unknown as { landings: typeof seen }).landings = seen;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, frames, options) {
+      if (this.id === "root")
+        seen.push({
+          opacity: Array.isArray(frames) ? String(frames[0]?.["opacity"] ?? null) : null,
+          duration: typeof options === "object" ? options.duration : options,
+        });
+      return animate.call(this, frames, options);
+    };
+  });
+  const landings = () => page.evaluate(() => (window as unknown as { landings: unknown[] }).landings);
+  await drag(page, [WIDTHS.full, WIDTHS.twoThirds, WIDTHS.half, WIDTHS.third]);
+  expect(await landings()).toEqual([]);
+  await letGo(page);
+  await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 15_000 });
+  await expect.poll(landings).toEqual([{ opacity: "0", duration: 200 }]);
+});
+
 test("a hardware keyboard's shortcuts work in the touch layout, at full width and in Slide Over", async ({ page }) => {
   await openOnIpad(page);
   await page.clock.resume();
