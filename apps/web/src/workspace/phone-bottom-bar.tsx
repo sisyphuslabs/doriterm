@@ -165,7 +165,8 @@ export function TabPanel({
             data-tab={key}
             aria-hidden={shown ? undefined : true}
             inert={!shown}
-            className={cn("col-start-1 row-start-1 flex min-h-0 flex-col", !shown && "invisible")}
+            // Touch rows set visibility: visible on their actions, overriding a hidden parent alone.
+            className={cn("col-start-1 row-start-1 flex min-h-0 flex-col", !shown && "invisible [&_*]:invisible!")}
           >
             {node}
           </div>
