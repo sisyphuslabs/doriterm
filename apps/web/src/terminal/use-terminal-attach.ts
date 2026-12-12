@@ -32,6 +32,7 @@ import {
   unsentReason,
 } from "./terminal-settle.ts";
 import { useReopenWhenMoved } from "./use-reopen-when-moved.ts";
+import type { PaneFitDiagnostic } from "./pane-fit.ts";
 import type { HostSize } from "./host-size.ts";
 
 const encoder = new TextEncoder();
@@ -66,6 +67,7 @@ interface AttachSources {
   readonly holdPaint: (hold: PaintHold, held: boolean) => boolean;
   /** When this view's grid may size the host (D1): a touch view only watching joins without taking its size. */
   readonly hostSize: HostSize;
+  readonly fit: PaneFitDiagnostic;
 }
 
 /**
@@ -214,6 +216,8 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     setWt(ready);
     // The same connection attaching again means the core ended this terminal's stream while the line stayed up.
     const sameConnection = attachedTo.current === connection;
+    const reconnected = attachedBefore.current && !sameConnection;
+    if (reconnected) sources.fit.reconnectedAt = performance.now();
     attachedTo.current = connection;
     attachedView.current = ready;
     // A test hook, as crash-probe is: a spec sets window.__dorifaceAttachLog and reads which terminal re-attached when
@@ -327,6 +331,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         // Reattached after a reconnect: the core repaints the screen, and the history above it stays as the view holds it
         // (#1997). The view clears its screen first, so the repaint's ESC[2J has no marked prompt to scroll into history.
         if (attachedBefore.current) {
+          if (reconnected) sources.fit.schedule(ready);
           // Read the reader's place before the repaint (#1393).
           const fromEnd = fromEndOf(ready.element);
           // The repaint's first write would follow the output down: a reader who is away stays away until they scroll

@@ -3,6 +3,7 @@ import { cn } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { PaneFitDiagnostic } from "./pane-fit.ts";
 import { useHeldGrid } from "./use-held-grid.ts";
 import { localTerminal, useGridHold } from "./grid-hold.ts";
 import { answersFromAnotherMachine } from "../approval/answerer.ts";
@@ -83,6 +84,7 @@ export function TerminalView(props: TerminalViewProps) {
   const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
   const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
+  const [fit] = useState(() => new PaneFitDiagnostic());
   const veil = useGridHold(
     wt,
     pane,
@@ -90,6 +92,7 @@ export function TerminalView(props: TerminalViewProps) {
     stream,
     MOVES,
     !localTerminal(answersFromAnotherMachine(connection), address),
+    fit,
   );
   const options = useMemo(() => rendererOptions(config), [config]);
   const dark = useDarkScheme();
@@ -249,6 +252,7 @@ export function TerminalView(props: TerminalViewProps) {
     onEnded,
     onStream: streamStarted,
     holdPaint,
+    fit,
     hostSize,
   });
   // Shared once the core's screen is in the grid: a blank grid before the attach would read as no dialog on screen.
@@ -315,6 +319,7 @@ export function TerminalView(props: TerminalViewProps) {
             written.current += 1;
             pacer.resized(cols);
             hostSize.resize(stream.current, cols, rows);
+            if (wt) fit.schedule(wt, wt.autoResize ? "grid" : "pty");
           }}
           onFocus={(event) => {
             // The field taken again for the soft keyboard never left the terminal, as far as the program knows (#1519).
