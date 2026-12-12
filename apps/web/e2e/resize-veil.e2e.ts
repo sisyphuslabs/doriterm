@@ -1,5 +1,6 @@
-// A move holds every terminal's grid until it settles (#3459). A networked terminal (one on the added machine) waits for
-// its host's round trip under a veil once the hold has lasted 120 ms; a local terminal never shows the veil.
+// A move holds a terminal's host size until it settles (#3459), and a networked terminal (one on the added machine) its
+// grid too: it waits for its host's round trip under a veil once the hold has lasted 120 ms. A local terminal never shows
+// the veil, and through a divider or sidebar-edge drag its grid follows its box (#3741).
 import type { Locator, Page } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
 import { startShell } from "./agents.ts";
@@ -107,7 +108,7 @@ test("a networked terminal keeps its grid through a sidebar drag, under the veil
   expect((shown?.t ?? 0) - (down?.t ?? 0)).toBeGreaterThanOrEqual(120);
 });
 
-test("a local terminal held through the same drag never shows the veil, and sends one size once let go", async ({
+test("a local terminal follows the same drag live, never shows the veil, and sends one size once let go (#3741)", async ({
   page,
 }) => {
   const address = startShell("host", "veil-local");
@@ -126,7 +127,7 @@ test("a local terminal held through the same drag never shows the veil, and send
   await page.mouse.move(edge.x, edge.y);
   await page.mouse.down();
   await dragThrough(page, edge, [12, 24, 36, 48, 60, 72, 84, 96]);
-  // Longer than the veil's delay, held: the grid keeps its size and no veil comes.
+  // Longer than the veil's delay: the local grid has followed its box (live reflow), and no veil comes.
   await page.waitForFunction(
     () => {
       const down = (Reflect.get(window, "__veilMarks") as { kind: string; t: number }[]).find((m) => m.kind === "down");
@@ -135,7 +136,7 @@ test("a local terminal held through the same drag never shows the veil, and send
     undefined,
     { polling: "raf" },
   );
-  expect(await gridSize(terminal)).toBe(before);
+  expect(await gridSize(terminal)).not.toBe(before);
   await page.mouse.up();
   await expect.poll(() => resizesIn(link.sentFrames()) - sent, { timeout: 15_000 }).toBe(1);
   expect((await veilMarks(page)).map((mark) => mark.kind)).toEqual(["down"]);
