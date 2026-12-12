@@ -1,7 +1,9 @@
 /**
  * Shared unit & regression test suite for the direct-vendor analytics sink guard (part 1:
  * core rules, read-only PostHog bypass probes, comment stripping, and directory walk).
+ * Uses `node:assert/strict` so it runs identically under both `node --test` and `bun test`.
  */
+import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +15,6 @@ const ruleIds = (file, content) => [...new Set(scanText(file, content).map((f) =
 export const registerGuardSuite = ({
   describe,
   it,
-  expect,
   repoRoot,
   allowlist,
   skippedFiles,
@@ -22,19 +23,25 @@ export const registerGuardSuite = ({
 }) => {
   describe("vendor-sink-guard: read-only exemption vs ingest bypasses", () => {
     it("catches POSTHOG_API_HOST concatenated or templated with /capture/, /batch/, and /e/", () => {
-      expect(ruleIds("src/a.ts", 'fetch(process.env.POSTHOG_API_HOST + "/capture/");')).toEqual(["posthog-endpoint"]);
-      expect(ruleIds("src/b.ts", "fetch(`${process.env.POSTHOG_API_HOST}/capture/`);")).toEqual(["posthog-endpoint"]);
-      expect(ruleIds("src/c.ts", 'const h = process.env.POSTHOG_API_HOST;\nfetch(h + "/batch/");')).toEqual([
+      assert.deepStrictEqual(ruleIds("src/a.ts", 'fetch(process.env.POSTHOG_API_HOST + "/capture/");'), [
         "posthog-endpoint",
       ]);
-      expect(ruleIds("src/d.ts", 'const h = process.env.POSTHOG_API_HOST;\nfetch(h + "/e/");')).toEqual([
+      assert.deepStrictEqual(ruleIds("src/b.ts", "fetch(`${process.env.POSTHOG_API_HOST}/capture/`);"), [
+        "posthog-endpoint",
+      ]);
+      assert.deepStrictEqual(ruleIds("src/c.ts", 'const h = process.env.POSTHOG_API_HOST;\nfetch(h + "/batch/");'), [
+        "posthog-endpoint",
+      ]);
+      assert.deepStrictEqual(ruleIds("src/d.ts", 'const h = process.env.POSTHOG_API_HOST;\nfetch(h + "/e/");'), [
         "posthog-endpoint",
       ]);
     });
 
     it("never exempts us/eu/app.posthog.com when an ingest path is on the same line as POSTHOG_API_HOST", () => {
-      const ids = ruleIds("src/e.ts", 'const POSTHOG_API_HOST = "x"; fetch("https://us.posthog.com/capture/");');
-      expect(ids).toEqual(["posthog-endpoint", "posthog-host"]);
+      assert.deepStrictEqual(
+        ruleIds("src/e.ts", 'const POSTHOG_API_HOST = "x"; fetch("https://us.posthog.com/capture/");'),
+        ["posthog-endpoint", "posthog-host"],
+      );
     });
 
     it("allows legitimate read-only PostHog query credentials and query/events read endpoints", () => {
@@ -44,17 +51,17 @@ export const registerGuardSuite = ({
         "await fetch(`${host}/api/projects/123/query/`, { headers: { Authorization: `Bearer ${key}` } });",
         'await fetch("https://us.posthog.com/api/projects/123/events/?limit=5");',
       ].join("\n");
-      expect(scanText("src/query.ts", code)).toEqual([]);
+      assert.deepStrictEqual(scanText("src/query.ts", code), []);
     });
   });
 
   describe("vendor-sink-guard: comment stripping edge cases", () => {
     it("handles quotes and slashes inside regex literals without hiding ingest calls on the same line", () => {
-      expect(ruleIds("src/re1.ts", 'const re = /"/; fetch("https://us.i.posthog.com/i/v0/e/");')).toEqual([
+      assert.deepStrictEqual(ruleIds("src/re1.ts", 'const re = /"/; fetch("https://us.i.posthog.com/i/v0/e/");'), [
         "posthog-endpoint",
         "posthog-host",
       ]);
-      expect(ruleIds("src/re2.ts", 'const re = /[/"/]/; fetch("https://us.i.posthog.com/i/v0/e/");')).toEqual([
+      assert.deepStrictEqual(ruleIds("src/re2.ts", 'const re = /[/"/]/; fetch("https://us.i.posthog.com/i/v0/e/");'), [
         "posthog-endpoint",
         "posthog-host",
       ]);
@@ -62,60 +69,72 @@ export const registerGuardSuite = ({
 
     it("does not treat mid-URL # fragments in YAML or _headers as comments", () => {
       const yaml = "url: https://example.com/#frag https://us.i.posthog.com/i/v0/e/\n";
-      expect(ruleIds("config.yaml", yaml)).toEqual(["posthog-endpoint", "posthog-host"]);
+      assert.deepStrictEqual(ruleIds("config.yaml", yaml), ["posthog-endpoint", "posthog-host"]);
     });
 
     it("ignores commented-out hosts and imports while still flagging leaked phc_ keys", () => {
-      expect(scanText("src/c.ts", '// import posthog from "posthog-js"\n/* https://us.i.posthog.com */\n')).toEqual([]);
-      expect(
+      assert.deepStrictEqual(
+        scanText("src/c.ts", '// import posthog from "posthog-js"\n/* https://us.i.posthog.com */\n'),
+        [],
+      );
+      assert.deepStrictEqual(
         scanText("public/index.html", "<!-- https://us.i.posthog.com --><script>// gtag('event','x')\n</script>"),
-      ).toEqual([]);
-      expect(scanText("cfg.yaml", "# https://api.mixpanel.com\nname: ok\n")).toEqual([]);
-      expect(ruleIds("src/key.ts", "// leaked phc_0123456789abcdef0123456789\n")).toEqual(["posthog-key"]);
+        [],
+      );
+      assert.deepStrictEqual(scanText("cfg.yaml", "# https://api.mixpanel.com\nname: ok\n"), []);
+      assert.deepStrictEqual(ruleIds("src/key.ts", "// leaked phc_0123456789abcdef0123456789\n"), ["posthog-key"]);
     });
   });
 
   describe("vendor-sink-guard: isolated 5-vendor hosts, endpoints, calls, and config names", () => {
     it("flags each vendor host rule in isolation", () => {
-      expect(ruleIds("src/a.ts", 'const u = "https://us.i.posthog.com";')).toEqual(["posthog-host"]);
-      expect(ruleIds("src/b.ts", 'const u = "https://www.google-analytics.com";')).toEqual(["firebase-ga-host"]);
-      expect(ruleIds("src/c.ts", 'const u = "https://api-eu.mixpanel.com";')).toEqual(["mixpanel-host"]);
-      expect(ruleIds("src/d.ts", 'const u = "https://api2.amplitude.com";')).toEqual(["amplitude-host"]);
-      expect(ruleIds("src/e.ts", 'const u = "https://api.segment.io";')).toEqual(["segment-host"]);
+      assert.deepStrictEqual(ruleIds("src/a.ts", 'const u = "https://us.i.posthog.com";'), ["posthog-host"]);
+      assert.deepStrictEqual(ruleIds("src/b.ts", 'const u = "https://www.google-analytics.com";'), [
+        "firebase-ga-host",
+      ]);
+      assert.deepStrictEqual(ruleIds("src/c.ts", 'const u = "https://api-eu.mixpanel.com";'), ["mixpanel-host"]);
+      assert.deepStrictEqual(ruleIds("src/d.ts", 'const u = "https://api2.amplitude.com";'), ["amplitude-host"]);
+      assert.deepStrictEqual(ruleIds("src/e.ts", 'const u = "https://api.segment.io";'), ["segment-host"]);
     });
 
     it("flags GA measurement endpoints, direct SDK calls, and GA4 measurementId", () => {
-      expect(ruleIds("src/a.ts", 'fetch("/mp/collect?v=2");')).toEqual(["firebase-ga-endpoint"]);
-      expect(ruleIds("src/b.ts", 'fetch("/i/v0/e/?ip=1");')).toEqual(["posthog-endpoint"]);
-      expect(ruleIds("src/c.ts", "const c = new PostHog(k);")).toEqual(["posthog-sdk"]);
-      expect(ruleIds("src/d.ts", 'window.gtag("event", "click");')).toEqual(["firebase-ga-sdk"]);
-      expect(ruleIds("src/e.ts", "const a = getAnalytics(app);")).toEqual(["firebase-ga-sdk"]);
-      expect(ruleIds("src/f.ts", 'const cfg = { measurementId: "G-ABCD123456" };')).toEqual(["firebase-ga-config"]);
+      assert.deepStrictEqual(ruleIds("src/a.ts", 'fetch("/mp/collect?v=2");'), ["firebase-ga-endpoint"]);
+      assert.deepStrictEqual(ruleIds("src/b.ts", 'fetch("/i/v0/e/?ip=1");'), ["posthog-endpoint"]);
+      assert.deepStrictEqual(ruleIds("src/c.ts", "const c = new PostHog(k);"), ["posthog-sdk"]);
+      assert.deepStrictEqual(ruleIds("src/d.ts", 'window.gtag("event", "click");'), ["firebase-ga-sdk"]);
+      assert.deepStrictEqual(ruleIds("src/e.ts", "const a = getAnalytics(app);"), ["firebase-ga-sdk"]);
+      assert.deepStrictEqual(ruleIds("src/f.ts", 'const cfg = { measurementId: "G-ABCD123456" };'), [
+        "firebase-ga-config",
+      ]);
     });
 
     it("flags config env names for all 5 vendor families", () => {
-      expect(ruleIds(".env.example", "NEXT_PUBLIC_POSTHOG_KEY=x\n")).toEqual(["posthog-config"]);
-      expect(ruleIds(".env.example", "GA_MEASUREMENT_ID=G-1\n")).toEqual(["firebase-ga-config"]);
-      expect(ruleIds(".env.example", "MIXPANEL_TOKEN=x\n")).toEqual(["mixpanel-config"]);
-      expect(ruleIds(".env.example", "AMPLITUDE_API_KEY=x\n")).toEqual(["amplitude-config"]);
-      expect(ruleIds(".env.example", "SEGMENT_WRITE_KEY=x\n")).toEqual(["segment-config"]);
+      assert.deepStrictEqual(ruleIds(".env.example", "NEXT_PUBLIC_POSTHOG_KEY=x\n"), ["posthog-config"]);
+      assert.deepStrictEqual(ruleIds(".env.example", "GA_MEASUREMENT_ID=G-1\n"), ["firebase-ga-config"]);
+      assert.deepStrictEqual(ruleIds(".env.example", "MIXPANEL_TOKEN=x\n"), ["mixpanel-config"]);
+      assert.deepStrictEqual(ruleIds(".env.example", "AMPLITUDE_API_KEY=x\n"), ["amplitude-config"]);
+      assert.deepStrictEqual(ruleIds(".env.example", "SEGMENT_WRITE_KEY=x\n"), ["segment-config"]);
     });
 
     it("scans Cloudflare Pages _headers, HTML script tags, CSS, and Info.plist", () => {
-      expect(
+      assert.deepStrictEqual(
         ruleIds("public/_headers", "/*\n  Content-Security-Policy: connect-src 'self' https://us.i.posthog.com\n"),
-      ).toEqual(["posthog-host"]);
-      expect(ruleIds("public/index.html", '<script src="https://www.googletagmanager.com/gtag/js"></script>')).toEqual([
-        "firebase-ga-host",
-      ]);
-      expect(ruleIds("src/app.css", 'body { background: url("https://api2.amplitude.com/px.gif"); }')).toEqual([
+        ["posthog-host"],
+      );
+      assert.deepStrictEqual(
+        ruleIds("public/index.html", '<script src="https://www.googletagmanager.com/gtag/js"></script>'),
+        ["firebase-ga-host"],
+      );
+      assert.deepStrictEqual(ruleIds("src/app.css", 'body { background: url("https://api2.amplitude.com/px.gif"); }'), [
         "amplitude-host",
       ]);
-      expect(ruleIds("ios/Info.plist", "<string>https://api.segment.io/v1/t</string>")).toEqual(["segment-host"]);
+      assert.deepStrictEqual(ruleIds("ios/Info.plist", "<string>https://api.segment.io/v1/t</string>"), [
+        "segment-host",
+      ]);
     });
   });
 
-  registerManifestSuite({ describe, it, expect, ruleIds });
+  registerManifestSuite({ describe, it, ruleIds });
 
   describe("vendor-sink-guard: directory traversal and repository cleanliness", () => {
     it("scans docs/ HTML pages (never skips docs/) while skipping build output dirs", async () => {
@@ -133,7 +152,7 @@ export const registerGuardSuite = ({
         );
         await writeFile(join(dir, "dist/bundle.js"), 'fetch("https://api.segment.io/v1/t")');
         const res = await scanDirectory(dir);
-        expect(res.findings.map((f) => f.file).toSorted()).toEqual([
+        assert.deepStrictEqual(res.findings.map((f) => f.file).toSorted(), [
           "apps/landing/docs/index.html",
           "apps/landing/docs/mcp/index.html",
         ]);
@@ -144,12 +163,15 @@ export const registerGuardSuite = ({
 
     it("scans the live repository cleanly with zero unexpected findings", async () => {
       const res = await scanDirectory(repoRoot, { skippedFiles, skippedPrefixes });
-      expect(res.scannedFiles).toBeGreaterThan(0);
-      expect(res.findings.filter((f) => !allowlist.has(f.file))).toEqual([]);
+      assert.ok(res.scannedFiles > 0);
+      assert.deepStrictEqual(
+        res.findings.filter((f) => !allowlist.has(f.file)),
+        [],
+      );
       const probes = await Promise.all(requiredPaths.map((reqPath) => scanDirectory(join(repoRoot, reqPath))));
       for (const probe of probes) {
-        expect(probe.scannedFiles).toBeGreaterThan(0);
+        assert.ok(probe.scannedFiles > 0);
       }
-    }, 30_000);
+    });
   });
 };

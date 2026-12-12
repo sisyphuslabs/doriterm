@@ -35,6 +35,8 @@ import {
 const CONFIG_TOKEN = /(?<![A-Za-z0-9_-])_*[A-Za-z][A-Za-z0-9_-]{2,120}(?![A-Za-z0-9_-])/g;
 const CONFIG_HINT =
   /(?:posthog|firebase|ga4?[_-]|ga4?(?:id|measurement|tracking|api)|google[_-]?analytics|mixpanel|amplitude|segment)/i;
+const ANY_VENDOR_HINT =
+  /(?:posthog|phc_|\/i\/v0\/e|firebase|google-analytics|googletagmanager|google[_-]?analytics|gtag|react-ga|\/(?:mp|g)\/collect|ga4?[_-]|ga4?(?:id|measurement|tracking|api)|getanalytics|measurement_?id|mixpanel|mxpnl|amplitude|segment|analytics-node|analytics-swift|@next\/third-parties|pod\s+['"]analytics['"])/i;
 const GA4_ID_LITERAL = /\bG-[A-Z0-9]{6,}\b/;
 const MEASUREMENT_ID_WORD = /\b(?:measurementId|measurement_id|MEASUREMENT_ID)\b/g;
 
@@ -147,7 +149,7 @@ const scanWholeTextImports = (stripped, ext, emitHit) => {
 
 export const scanText = (filePath, content, options = {}) => {
   const category = classifyGuardFile(filePath, options);
-  if (category === null) return [];
+  if (category === null || !ANY_VENDOR_HINT.test(content)) return [];
   const file = normalizeRelativePath(filePath);
   const ext = extname(basename(file)).toLowerCase();
   const manifest = detectManifestKind(file);
