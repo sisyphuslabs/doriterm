@@ -1,5 +1,5 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bf..dda903f 100644
+index 67c54bf..9b90df2 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
 @@ -4,13 +4,24 @@ export interface GpuMetrics {
@@ -46,7 +46,7 @@ index 67c54bf..dda903f 100644
 +    onRestored: (() => void) | null;
 +    /**
 +     * Holds the shared target's size through a move of terminal boxes: it neither trims nor shrinks until every hold is
-+     * let go, and the first hold grows it once for every terminal on screen. Returns the function that lets go.
++     * let go, and grows at most once, to the page, until the redraw that settles the move. Returns the function that lets go.
 +     */
 +    static holdTarget(): () => void;
      static create(): GpuGrid | null;
@@ -82,10 +82,10 @@ index 67c54bf..dda903f 100644
  //# sourceMappingURL=gpu-renderer.d.ts.map
 \ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..832d666 100644
+index b754b37..b64e7ae 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
-@@ -17,8 +17,19 @@ const DECO_CURSOR_HOLLOW = 32;
+@@ -17,8 +17,34 @@ const DECO_CURSOR_HOLLOW = 32;
  // block element mask and decorations (mask | deco << 16), span in cells.
  const STRIDE = 6;
  const ATLAS_SIZE = 2048;
@@ -102,10 +102,25 @@ index b754b37..832d666 100644
 +const TILE_TRIM_MS = 1000;
 +/** Moves of terminal boxes under way that hold the shared target's size (GpuGrid.holdTarget). */
 +let targetHolds = 0;
++/**
++ * The redraw that settles a held move (the programs answering their new size) comes after its last hold is let go: the
++ * hold's way of growing the target lasts until then, as long as the idle trim waits after it.
++ */
++let heldUntil = 0;
++/** Whether the target grows as a held move has it grow (GpuContext.tile): a move is under way, or settled a moment ago. */
++const targetHeld = () => targetHolds > 0 || performance.now() < heldUntil;
++/**
++ * The target a held move grows to: the page in device pixels, in target steps, which takes any tile a terminal on it can
++ * have. Grown there at once, a move whose terminals widen a step at a time grows it once, not at each step.
++ */
++const pageTarget = () => {
++    const dpr = window.devicePixelRatio;
++    return { width: tileStep(window.innerWidth * dpr), height: tileStep(window.innerHeight * dpr) };
++};
  const VERTEX = `#version 300 es
  layout(location = 0) in vec2 corner;
  layout(location = 1) in uint cell;
-@@ -30,7 +41,9 @@ layout(location = 6) in uint span;
+@@ -30,7 +56,9 @@ layout(location = 6) in uint span;
  uniform vec2 cellSize;
  uniform vec2 viewSize;
  uniform vec2 slotSize;
@@ -116,7 +131,7 @@ index b754b37..832d666 100644
  out vec2 vLocal;
  out vec2 vUv;
  flat out vec4 vBg;
-@@ -42,19 +55,45 @@ vec4 unpack(uint c) {
+@@ -42,19 +70,45 @@ vec4 unpack(uint c) {
  }
  void main() {
    float w = float(span);
@@ -165,7 +180,7 @@ index b754b37..832d666 100644
  in vec2 vLocal;
  in vec2 vUv;
  flat in vec4 vBg;
-@@ -64,6 +103,7 @@ flat in float vSpan;
+@@ -64,6 +118,7 @@ flat in float vSpan;
  uniform sampler2D atlas;
  uniform vec2 cellSize;
  uniform vec4 cursorColor;
@@ -173,7 +188,7 @@ index b754b37..832d666 100644
  out vec4 color;
  float block(uint mask, vec2 p) {
    // Eighths of the cell, bit per region: see blockMask().
-@@ -83,26 +123,40 @@ float block(uint mask, vec2 p) {
+@@ -83,26 +138,40 @@ float block(uint mask, vec2 p) {
  void main() {
    uint mask = vMisc & 65535u;
    uint deco = vMisc >> 16;
@@ -228,7 +243,7 @@ index b754b37..832d666 100644
    color = c;
  }`;
  /** Returns the procedural block mask for U+2580–U+259F, or 0 for glyphs. */
-@@ -153,6 +207,8 @@ function cubeColor(index) {
+@@ -153,6 +222,8 @@ function cubeColor(index) {
  class GlyphAtlas {
      constructor(gl, font, dpr, charWidth, rowHeight) {
          this.gl = gl;
@@ -237,7 +252,7 @@ index b754b37..832d666 100644
          this.font = font;
          this.dpr = dpr;
          this.slots = new Map();
-@@ -160,15 +216,26 @@ class GlyphAtlas {
+@@ -160,15 +231,26 @@ class GlyphAtlas {
          this.dirty = true;
          /** Bumped when the atlas is cleared; grids rebuild their slot references. */
          this.generation = 0;
@@ -267,7 +282,7 @@ index b754b37..832d666 100644
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-@@ -178,39 +245,44 @@ class GlyphAtlas {
+@@ -178,39 +260,44 @@ class GlyphAtlas {
          // Slots 0 and 1 stay empty: blank cells sample nothing.
          this.slots.clear();
          this.nextSlot = 2;
@@ -325,7 +340,7 @@ index b754b37..832d666 100644
          ctx.restore();
          const color = /\p{Extended_Pictographic}/u.test(text) &&
              !/^[\u0000-\u024f]+$/.test(text);
-@@ -220,6 +292,53 @@ class GlyphAtlas {
+@@ -220,6 +307,53 @@ class GlyphAtlas {
          this.dirty = true;
          return packed;
      }
@@ -379,7 +394,7 @@ index b754b37..832d666 100644
      bind(unit) {
          const gl = this.gl;
          gl.activeTexture(gl.TEXTURE0 + unit);
-@@ -230,12 +349,24 @@ class GlyphAtlas {
+@@ -230,12 +364,24 @@ class GlyphAtlas {
          }
      }
  }
@@ -404,7 +419,7 @@ index b754b37..832d666 100644
          if (GpuContext.shared === undefined) {
              try {
                  GpuContext.shared = GpuContext.create();
-@@ -244,14 +375,17 @@ class GpuContext {
+@@ -244,14 +390,17 @@ class GpuContext {
                  GpuContext.shared = null;
              }
          }
@@ -425,7 +440,7 @@ index b754b37..832d666 100644
          if (typeof canvas.transferToImageBitmap !== "function")
              return null;
          const gl = canvas.getContext("webgl2", {
-@@ -270,15 +404,32 @@ class GpuContext {
+@@ -270,15 +419,32 @@ class GpuContext {
          this.shelfX = 0;
          this.shelfY = 0;
          this.shelfH = 0;
@@ -458,7 +473,7 @@ index b754b37..832d666 100644
          });
          this.program = link(gl, VERTEX, FRAGMENT);
          for (const name of [
-@@ -286,6 +437,8 @@ class GpuContext {
+@@ -286,6 +452,8 @@ class GpuContext {
              "viewSize",
              "slotSize",
              "atlasSize",
@@ -467,7 +482,7 @@ index b754b37..832d666 100644
              "atlas",
              "cursorColor",
          ])
-@@ -304,65 +457,190 @@ class GpuContext {
+@@ -304,65 +472,204 @@ class GpuContext {
      tile(w, h) {
          if (w > TILE_SIZE || h > TILE_SIZE)
              return null;
@@ -480,6 +495,17 @@ index b754b37..832d666 100644
          }
 -        if (this.shelfY + h > TILE_SIZE) {
 +        if (w > canvas.width || this.shelfY + h > canvas.height) {
++            // A held move (holdTarget) and the redraw that settles it keep the target while a tile fits it: the tiles
++            // queued are copied out and this one starts it again from the top. A tile larger than it takes it to the page
++            // (pageTarget), which every later tile of the move fits, so a move grows it at most once.
++            if (targetHeld()) {
++                this.flush();
++                if (w > canvas.width || h > canvas.height) {
++                    const page = pageTarget();
++                    this.resize(Math.max(page.width, tileStep(w)), Math.max(page.height, tileStep(h)));
++                }
++                return this.tile(w, h);
++            }
 +            // The target is as large as one frame's tiles, not TILE_SIZE square: a drawImage from it snapshots the whole
 +            // buffer, so a 4096x4096 target cost a 64 MiB copy per present and as much GPU memory for any pane size.
 +            // Resizing clears it, so the tiles already queued are copied out first.
@@ -510,6 +536,9 @@ index b754b37..832d666 100644
 +     * time, copying out what is queued before each step, so drawing them would flush and resize it for each tile.
 +     */
 +    reserve(sizes) {
++        // A held move, and the redraw that settles it, grow the target only for a tile larger than it, in tile().
++        if (targetHeld())
++            return;
 +        const tiles = sizes.filter((size) => size.w <= TILE_SIZE && size.h <= TILE_SIZE);
 +        if (tiles.length === 0)
 +            return;
@@ -683,7 +712,7 @@ index b754b37..832d666 100644
  }
  function link(gl, vs, fs) {
      const compile = (type, src) => {
-@@ -386,6 +664,32 @@ function link(gl, vs, fs) {
+@@ -386,6 +693,33 @@ function link(gl, vs, fs) {
   * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
   */
  export class GpuGrid {
@@ -692,15 +721,15 @@ index b754b37..832d666 100644
 +        return GpuContext.recovering;
 +    }
 +    /**
-+     * Holds the shared target's size through a move of terminal boxes (a held drag, a window resize): it neither trims
-+     * nor shrinks until every hold is let go, and the first hold grows it once to take the frames of every terminal on
-+     * screen together, so the redraw that ends the move draws into it as it is, rather than growing it a tile at a time
-+     * from the least size an idle trim left it at. The returned function lets go; the last one arms the idle trim again.
++     * Holds the shared target's size through a move of terminal boxes (a drag, the sidebar's slide, a pane's move, a
++     * window resize): it neither trims nor shrinks until every hold is let go, and it grows at most once from the move's
++     * start until the redraw that settles it, which lands after the last hold is let go (heldUntil). The tiles of a frame
++     * that do not fit it together are copied out in turns, and the first tile larger than it takes it to the page at once
++     * (GpuContext.tile), so neither the frames of a live move nor the redraw that ends a move grow it a step at a time. The
++     * returned function lets go; the last one arms the idle trim again.
 +     */
 +    static holdTarget() {
-+        const ctx = GpuContext.shared;
-+        if (targetHolds++ === 0 && ctx && !ctx.contextLost)
-+            ctx.reserve([...ctx.grids].filter((grid) => grid.framed).map((grid) => grid._tileSize()));
++        targetHolds++;
 +        let held = true;
 +        return () => {
 +            if (!held)
@@ -708,6 +737,7 @@ index b754b37..832d666 100644
 +            held = false;
 +            if (--targetHolds > 0)
 +                return;
++            heldUntil = performance.now() + TILE_TRIM_MS;
 +            const shared = GpuContext.shared;
 +            if (shared)
 +                shared.trimTimer ?? (shared.trimTimer = setTimeout(() => shared.trim(), TILE_TRIM_MS));
@@ -716,7 +746,7 @@ index b754b37..832d666 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,11 +715,31 @@ export class GpuGrid {
+@@ -411,11 +745,31 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -748,7 +778,7 @@ index b754b37..832d666 100644
          const gl = ctx.gl;
          this.vao = gl.createVertexArray();
          gl.bindVertexArray(this.vao);
-@@ -442,6 +766,8 @@ export class GpuGrid {
+@@ -442,6 +796,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -757,7 +787,7 @@ index b754b37..832d666 100644
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -452,6 +778,11 @@ export class GpuGrid {
+@@ -452,6 +808,11 @@ export class GpuGrid {
                      metrics.rowHeight !== this.metrics?.rowHeight));
          this.palette = palette;
          this.metrics = metrics;
@@ -769,7 +799,7 @@ index b754b37..832d666 100644
          this.atlas = atlas;
          this.atlasGeneration = atlas.generation;
          if (sizeChanged) {
-@@ -461,13 +792,18 @@ export class GpuGrid {
+@@ -461,13 +822,18 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -791,7 +821,7 @@ index b754b37..832d666 100644
      }
      rgb(index, rgb, fallback) {
          if (rgb !== undefined)
-@@ -480,6 +816,7 @@ export class GpuGrid {
+@@ -480,6 +846,7 @@ export class GpuGrid {
      }
      /** Rewrites one row's instances from the core. */
      updateRow(core, row) {
@@ -799,7 +829,7 @@ index b754b37..832d666 100644
          const p = this.palette;
          const atlas = this.atlas;
          const data = this.data;
-@@ -488,6 +825,11 @@ export class GpuGrid {
+@@ -488,6 +855,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -811,7 +841,7 @@ index b754b37..832d666 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +857,8 @@ export class GpuGrid {
+@@ -515,7 +887,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -821,7 +851,7 @@ index b754b37..832d666 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -543,28 +886,82 @@ export class GpuGrid {
+@@ -543,28 +916,82 @@ export class GpuGrid {
              Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
      }
      setCursor(cursor) {
@@ -910,7 +940,7 @@ index b754b37..832d666 100644
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,39 +970,89 @@ export class GpuGrid {
+@@ -573,39 +1000,89 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
