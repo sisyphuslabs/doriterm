@@ -74,6 +74,22 @@ function core(history: readonly string[], screen: readonly string[]) {
 }
 
 describe("catchUp", () => {
+  test("a taller screen can hold the view's anchor and missed lines above the original repaint", async () => {
+    const reads = core(["one"], ["two", "three", "four", "five", "$"]);
+    const repaint = Promise.resolve(["four", "five", "$"]);
+    expect(await catchUp(reads as never, "t1", ["one", "two"], repaint, 3)).toEqual({
+      kind: "recovered",
+      lines: ["three"],
+    });
+    expect(await catchUp(reads as never, "t1", ["one", "two", "three"], repaint, 3)).toEqual({ kind: "none" });
+  });
+
+  test("a repeat lower on a screen that did not grow is not extra history", async () => {
+    const reads = core(["one"], ["two", "three", "four", "five", "$"]);
+    const repaint = Promise.resolve(["four", "five", "$"]);
+    expect(await catchUp(reads as never, "t1", ["one"], repaint, 5)).toEqual({ kind: "none" });
+  });
+
   test("reads more of the core's history until it reaches the view's place", async () => {
     const reads = core(numbered("l", 1, 3_000), ["$"]);
     const found = await catchUp(reads as never, "t1", numbered("l", 1, 2_000));

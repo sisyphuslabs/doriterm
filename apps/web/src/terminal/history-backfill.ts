@@ -112,19 +112,22 @@ export function backfillOf(view: readonly string[], core: Pick<CoreHistory, "lin
  * How many of the core's newest history lines left its screen after `repaint`, the screen the reattach's first paint
  * drew (repaint-lines.ts), was taken: where the repaint's lines are found in the core's history and screen as read, the
  * nearest place first. Its last line is left out of the match, as output since may have added to it (a prompt that took
- * what was typed). 0 when the repaint is not found: then the read is taken as it is, as before (#3655).
+ * what was typed). A taller screen can also pull rows out of history above the repaint, giving a negative count.
+ * When the repaint is not found, keep the original read (#3655).
  */
-export function scrolledSinceRepaint(core: CoreHistory, repaint: readonly string[]): number {
+export function scrolledSinceRepaint(core: CoreHistory, repaint: readonly string[], growth = 0): number {
   let shown = repaint.length;
   while (shown > 0 && repaint[shown - 1] === "") shown -= 1;
   const compared = shown - 1;
   if (compared <= 0) return 0;
   const all = [...core.lines, ...core.screen];
-  for (let scrolled = 0; scrolled <= core.lines.length; scrolled += 1) {
-    const at = core.lines.length - scrolled;
-    let same = true;
-    for (let k = 0; k < compared && same; k += 1) same = all[at + k] === repaint[k];
-    if (same) return scrolled;
+  const matches = (at: number): boolean => {
+    for (let k = 0; k < compared; k += 1) if (all[at + k] !== repaint[k]) return false;
+    return true;
+  };
+  for (let distance = 0; distance <= Math.max(core.lines.length, growth); distance += 1) {
+    if (distance <= core.lines.length && matches(core.lines.length - distance)) return distance;
+    if (distance > 0 && distance <= growth && matches(core.lines.length + distance)) return -distance;
   }
   return 0;
 }
@@ -220,10 +223,15 @@ export async function catchUp(
   address: string,
   view: readonly string[],
   repaint: Promise<readonly string[] | null> = Promise.resolve(null),
-  steps: readonly number[] = READ_STEPS,
+  paintRows?: number,
 ): Promise<Backfill> {
-  const { found, core } = await readBack(connection, address, view, steps);
-  if (core === null || found.kind === "none") return found;
+  const { found, core } = await readBack(connection, address, view, READ_STEPS);
+  if (core === null) return found;
+  const growth = paintRows === undefined ? 0 : Math.max(0, core.screen.length - paintRows);
+  if (found.kind === "none" && growth === 0) return found;
   const shown = await repaint;
-  return shown === null ? found : withoutLast(found, scrolledSinceRepaint(core, shown));
+  if (shown === null) return found;
+  const scrolled = scrolledSinceRepaint(core, shown, growth);
+  if (scrolled >= 0) return withoutLast(found, scrolled);
+  return backfillOf(view, { lines: [...core.lines, ...core.screen.slice(0, -scrolled)], whole: core.whole });
 }
