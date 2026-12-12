@@ -127,12 +127,14 @@ export async function benchInApp(page: Page, setup: BenchSetup, build: string, p
     const idle = runTerminal(setup.core, idleArgv, setup.folder);
     started.push(idle);
     const addresses = started.slice(0, panes);
+    // Each pane count gets tabs of its own ids: the 15-pane bench run after the 1-pane one in the same launch wrote
+    // its terminals into the same "tb-bench" tab, and the app, reloaded, mounted all 15 panes blank (#3675).
     writeLayout(
       setup.core,
       layoutOf(
         [
-          { id: "tb-bench", name: "bench", terminals: addresses },
-          { id: "tb-idle", name: "idle", terminals: [idle] },
+          { id: `tb-bench-${panes}`, name: "bench", terminals: addresses },
+          { id: `tb-idle-${panes}`, name: "idle", terminals: [idle] },
         ],
         setup.folder,
       ),
