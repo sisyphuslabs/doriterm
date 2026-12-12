@@ -30,11 +30,24 @@ export type KeepCurrent =
 const addresses = (ran: Ran): string[] => {
   if (ran.code !== 0) throw new Error(`hc ls failed: ${ran.stderr.trim() || `exit ${String(ran.code)}`}`);
   const value: unknown = JSON.parse(ran.stdout);
-  const terminals = Array.isArray(Reflect.get(Object(value), "terminals"))
-    ? Reflect.get(Object(value), "terminals")
-    : [];
-  return (terminals as unknown[]).map((row) => String(Reflect.get(Object(row), "address")));
+  const terminals: unknown = Reflect.get(Object(value), "terminals");
+  if (!Array.isArray(terminals)) throw new Error("hc ls returned no terminal list");
+  return terminals.map((row: unknown) => {
+    const address: unknown = Reflect.get(Object(row), "address");
+    if (typeof address !== "string" || address === "") throw new Error("hc ls returned no terminal address");
+    return address;
+  });
 };
+
+/** Check both automatic and user-confirmed upgrades against the same running session. */
+export async function keepingTerminals<T>(list: () => Promise<Ran>, update: () => Promise<T>) {
+  const before = addresses(await list());
+  const result = await update();
+  const after = new Set(addresses(await list()));
+  const lost = before.filter((address) => !after.has(address));
+  if (lost.length > 0) throw new Error(`terminals missing after the update: ${lost.join(", ")}`);
+  return { result, terminals: before.length };
+}
 
 /** Whether `hc` is the user's own install (under installDir, writable), the only kind the host may swap. */
 function userInstall(hc: string, installDir: string): boolean {
@@ -68,15 +81,18 @@ export async function keepHcCurrent(deps: KeepCurrentDeps): Promise<KeepCurrent>
   if (!userInstall(deps.hc, deps.installDir))
     return skip("installed outside the user's own folder, so its owner updates it");
   try {
-    const before = addresses(await deps.run([deps.hc, "ls", "--json"]));
-    await deps.install(HC_VERSION_RECOMMENDED);
-    const now = (await deps.run([deps.hc, "--version"])).stdout.trim().replace(/^hc /, "");
-    if (compareHcVersions(now, HC_VERSION_RECOMMENDED) < 0) throw new Error(`hc reports ${now} after the update`);
-    const after = new Set(addresses(await deps.run([deps.hc, "ls", "--json"])));
-    const lost = before.filter((address) => !after.has(address));
-    if (lost.length > 0) throw new Error(`terminals missing after the update: ${lost.join(", ")}`);
-    deps.log(`hc updated from ${deps.version} to ${now}; all ${before.length} terminals kept running`);
-    return { kind: "updated", from: deps.version, to: now, terminals: before.length };
+    const { result: now, terminals } = await keepingTerminals(
+      () => deps.run([deps.hc, "ls", "--json"]),
+      async () => {
+        await deps.install(HC_VERSION_RECOMMENDED);
+        const version = (await deps.run([deps.hc, "--version"])).stdout.trim().replace(/^hc /, "");
+        if (compareHcVersions(version, HC_VERSION_RECOMMENDED) < 0)
+          throw new Error(`hc reports ${version} after the update`);
+        return version;
+      },
+    );
+    deps.log(`hc updated from ${deps.version} to ${now}; all ${terminals} terminals kept running`);
+    return { kind: "updated", from: deps.version, to: now, terminals };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     deps.log(`hc update did not complete: ${reason}`);

@@ -28,6 +28,13 @@ import { VaultChannel } from "../shared/vault.ts";
 import { browser } from "./browser.ts";
 import { localFiles } from "./local-files.ts";
 import { telemetry } from "./telemetry.ts";
+import { coreUpdateChannels, isCoreUpdateAnswer, type CoreUpdateAnswer } from "../shared/core-update.ts";
+
+async function coreUpdateRequest(channel: string): Promise<CoreUpdateAnswer> {
+  const answer: unknown = await ipcRenderer.invoke(channel);
+  if (!isCoreUpdateAnswer(answer)) throw new Error("The main process returned no core update answer.");
+  return answer;
+}
 
 const version = process.argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? "0.0.0";
 const rawRelayTraffic = process.argv.find((arg) => arg.startsWith(RELAY_TRAFFIC_ARG))?.slice(RELAY_TRAFFIC_ARG.length);
@@ -70,6 +77,8 @@ const vaultKeyholder = {
 
 const bridge: DorifaceBridge = {
   ...dictation,
+  checkCoreUpdate: () => coreUpdateRequest(coreUpdateChannels.check),
+  applyCoreUpdate: () => coreUpdateRequest(coreUpdateChannels.apply),
   ...localFiles,
   browser,
   telemetry,

@@ -33,6 +33,7 @@ export {
   type HcTarget,
   hcTarget,
   parseHcManifest,
+  signedRelease,
 } from "./hc-release.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;

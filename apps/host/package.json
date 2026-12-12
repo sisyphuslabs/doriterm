@@ -9,6 +9,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./hc-keep-current": "./src/hc-keep-current.ts",
     "./hc-install": "./src/hc-install.ts",
     "./push/deliver": "./src/push/deliver.ts",
     "./push/web-push": "./src/push/web-push.ts",

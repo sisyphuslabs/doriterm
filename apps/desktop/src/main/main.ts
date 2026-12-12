@@ -66,6 +66,7 @@ import { applyMacTitlebar } from "./titlebar.ts";
 import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved } from "./window-state.ts";
 import { revealWhenReady } from "./window-reveal.ts";
 import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
+import { registerCoreUpdateIpc } from "./desktop-update-ipc.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
 import { registerBrowserIpc } from "./ipc-browser.ts";
 import { registerTelemetryIpc } from "./ipc-telemetry.ts";
@@ -327,6 +328,7 @@ function ready(): void {
     forgetHost: () => forgetHostTelemetry(localHost.runningEndpoint()),
     flushSoon: flushTelemetrySoon,
   });
+  registerCoreUpdateIpc(origin, context, hc);
   registerUpdateIpc({
     origin,
     status: () => updates?.status ?? null,

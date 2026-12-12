@@ -1,3 +1,4 @@
+import type { CoreUpdateBridge } from "./core-update.ts";
 import type { UpdateChannel, UpdateStatus } from "./update.ts";
 import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
@@ -430,7 +431,7 @@ export interface LocalHostStartFailed {
 
 /** What the desktop shell exposes to the renderer as `window.doriface`. */
 export interface DorifaceBridge
-  extends LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge, TelemetryBridge {
+  extends CoreUpdateBridge, LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge, TelemetryBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
   readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };
