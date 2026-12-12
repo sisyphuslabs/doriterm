@@ -56,7 +56,10 @@ export function swapGlobals(values: Readonly<Record<string, unknown>>): () => vo
 const noop = () => {};
 const object = () => ({});
 
-/** A WebGL2 context that accepts every call the GPU path makes; `lost` is what isContextLost() reports. */
+/**
+ * A WebGL2 context that accepts every call the GPU path makes; `lost` is what isContextLost() reports. Texture uploads
+ * are recorded in order: `pixelStorei(UNPACK_SKIP_ROWS)` as `skip:<rows>`, `texSubImage2D` as `upload:<y>+<height>`.
+ */
 export function makeFakeGl() {
   const constants = [
     "VERTEX_SHADER",
@@ -86,11 +89,13 @@ export function makeFakeGl() {
     "TRIANGLE_STRIP",
     "UNPACK_SKIP_ROWS",
   ];
+  const unpackSkipRows = constants.indexOf("UNPACK_SKIP_ROWS") + 1;
   const gl = {
     ...Object.fromEntries(constants.map((name, i) => [name, i + 1])),
     lost: false,
     /** Textures made on this context: an atlas's texture lives on the context that made it. */
     textures: [] as object[],
+    uploads: [] as string[],
     createShader: object,
     shaderSource: noop,
     compileShader: noop,
@@ -120,8 +125,12 @@ export function makeFakeGl() {
     deleteTexture: noop,
     texParameteri: noop,
     texImage2D: noop,
-    texSubImage2D: noop,
-    pixelStorei: noop,
+    texSubImage2D(_target: number, _level: number, _x: number, y: number, _width: number, height: number) {
+      this.uploads.push(`upload:${String(y)}+${String(height)}`);
+    },
+    pixelStorei(pname: number, value: number) {
+      if (pname === unpackSkipRows) this.uploads.push(`skip:${String(value)}`);
+    },
     activeTexture: noop,
     viewport: noop,
     useProgram: noop,
