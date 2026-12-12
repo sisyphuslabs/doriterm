@@ -1,3 +1,4 @@
+import { machineName } from "../connection/attached-name.ts";
 import type { EventFeed, HcConnection } from "@doriface/client";
 import {
   DEFAULT_PUSH_PREFS,
@@ -197,7 +198,7 @@ export class DesktopNotices {
   /** The connected host's core as its hello names it: the machine `local` stands for. */
   #hostName(): string {
     const state = this.#options.connection.state;
-    return state.phase === "open" ? state.connection.hello.core.name : "the host";
+    return state.phase === "open" ? machineName(state.connection) : "the host";
   }
 
   /** The pane this window shows focused and visible, or null: no notification comes about it. */

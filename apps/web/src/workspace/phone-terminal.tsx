@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ApprovalOverlay } from "../approval/approval-overlay.tsx";
@@ -64,6 +65,7 @@ export interface PhoneTerminalProps {
 
 /** One session full screen on a phone, its terminal kept clear of the soft keyboard and the keys bar riding on it. */
 export function PhoneTerminal(props: PhoneTerminalProps) {
+  const attachedName = useMachineName(props.connection);
   const {
     connection,
     terminal,
@@ -249,7 +251,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
           <PhoneHeader
             terminal={terminal}
             terminals={terminals}
-            host={connection.hello.core.name}
+            host={attachedName}
             tabTitle={tabTitle}
             backTo={full && panes.length > 1 ? "Split" : backTo}
             onBack={back}

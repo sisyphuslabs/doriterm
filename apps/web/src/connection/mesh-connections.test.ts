@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import type { HcConnection } from "@doriface/client";
+import { attachedMachineName } from "./hello-name.ts";
 import type { OpenConnection } from "./connect.ts";
 import { MeshConnections, type MemberConnection, type StoreFactory } from "./mesh-connections.ts";
 import { DEFAULT_SETTINGS, loadSettings, lockRelay, type ConnectionSettings, type MemberTarget } from "./settings.ts";
@@ -159,6 +160,25 @@ describe("verified view members", () => {
     mesh.setViewMembers([]);
     expect(mesh.entries().map((entry) => entry.target.hostId)).toEqual(["a"]);
     expect(made[1]?.stopped).toBe(1);
+  });
+
+  it("looks up a name by its connection across a switch, including the member now in the background (#1902)", () => {
+    const { mesh, made } = running(DEFAULT_SETTINGS);
+    mesh.setViewMembers([
+      { ...member("a", "Office"), meshId: "work" },
+      { ...member("b", "Studio"), meshId: "home" },
+    ]);
+    const a = provedSession("os-a").opened;
+    const b = provedSession("os-b").opened;
+    made[0]?.adopt(a);
+    made[1]?.adopt(b);
+    mesh.select("a");
+    expect(mesh.settings.hostId).toBe("a");
+    expect(attachedMachineName(a.connection, mesh.entries())).toBe("Office");
+    mesh.select("b");
+    expect(mesh.settings.hostId).toBe("b");
+    expect(attachedMachineName(b.connection, mesh.entries())).toBe("Studio");
+    expect(attachedMachineName(a.connection, mesh.entries())).toBe("Office");
   });
 
   it("a paired key wins over another key in the view for the same host", () => {

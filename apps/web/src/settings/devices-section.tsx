@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import { Button, SettingRow, TechnicalDetails } from "@doriface/ui";
 import { Laptop, Monitor, Server } from "lucide-react";
 import type { ReactNode } from "react";
@@ -76,6 +77,7 @@ function devicesDescription(view: PairedDevicesView): string {
  */
 function PairedDevicesSection() {
   const state = useConnection();
+  const attachedName = useMachineName(state.phase === "open" ? state.connection : null);
   const settings = useConnectionSettings();
   const route = hostRouteOf(settings);
   const admission = useAdmission(settings.hostId);
@@ -84,7 +86,7 @@ function PairedDevicesSection() {
   const { view, note } = paired;
   // The host names itself as it answers; that name is kept beside the paired host, so the row still names it once the
   // link drops or the page is loaded again while it is down (#496). The id is only left when no name was ever learned.
-  const name = state.phase === "open" ? state.connection.hello.core.name : settings.hostName;
+  const name = state.phase === "open" ? attachedName : settings.hostName;
   const host = name !== "" ? name : settings.mode === "relay" ? settings.hostId || "No host" : settings.loopbackUrl;
 
   return (

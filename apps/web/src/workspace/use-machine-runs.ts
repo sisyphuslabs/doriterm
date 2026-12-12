@@ -1,3 +1,4 @@
+import { machineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import type { Terminal, TerminalRunParams } from "@doriface/protocol";
 import { useToastManager } from "@doriface/ui";
@@ -81,7 +82,7 @@ export function useMachineRuns(
   openedNow.current = opened;
   const start = useCallback(
     (params: TerminalRunParams, place: (address: string) => unknown = openedNow.current, failed?: () => void): void => {
-      const core = connection.hello.core.name;
+      const core = machineName(connection);
       const hold = typeAhead.hold();
       const display = readDisplay(document.documentElement);
       const opening = openingTerminal(params);

@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { Button, IconButton, cn } from "@doriface/ui";
 import { Bot, Monitor, Smartphone, X } from "lucide-react";
@@ -155,6 +156,7 @@ function Card({ request, holder, now, more, compact, onAnswer, onLater }: CardPr
  * stays in Settings > Machines until its offer ends.
  */
 export function JoinRequestCard({ connection }: { readonly connection: HcConnection }) {
+  const attachedName = useMachineName(connection);
   const { read, answer } = useMesh(connection);
   const now = useNow();
   const compact = useWidthTier() === "compact";
@@ -191,7 +193,7 @@ export function JoinRequestCard({ connection }: { readonly connection: HcConnect
         <Card
           key={first.join.nonce}
           request={first}
-          holder={read.phase === "ready" ? holderOf(first, read.status) : connection.hello.core.name}
+          holder={read.phase === "ready" ? holderOf(first, read.status) : attachedName}
           now={now}
           more={waiting.length - 1}
           compact={compact}

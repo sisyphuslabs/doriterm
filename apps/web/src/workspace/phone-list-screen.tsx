@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { Button, IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
 import { History, Monitor, Plus } from "lucide-react";
@@ -55,6 +56,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
     onQuery,
     embedded = false,
   } = props;
+  const attachedName = useMachineName(connection);
   const machines = useMachinesContext();
   // An unanswered list is not an empty one: the empty state waits for the core's first answer (#797).
   const live = machines.terminalsLoaded
@@ -109,9 +111,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
             <>
               {/* The jump field is always at the top (P1) and searches the list in place; the palette is at its end. */}
               <PhoneJumpField query={query} onQuery={onQuery} onPalette={onPalette} />
-              {empty ? (
-                <PhoneEmpty host={connection.hello.core.name} onNew={onNew} onConnect={() => machines.openConnect()} />
-              ) : null}
+              {empty ? <PhoneEmpty host={attachedName} onNew={onNew} onConnect={() => machines.openConnect()} /> : null}
               {empty && onlyThisMachine(machines.entries) ? null : (
                 <RovingLists>
                   <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} query={query} />
@@ -134,7 +134,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
           start={
             <>
               <StatusBarItem icon={<Monitor aria-hidden />}>
-                {`${connection.hello.core.name} · ${connectionStore.settings.mode === "relay" ? "relay" : "loopback"}`}
+                {`${attachedName} · ${connectionStore.settings.mode === "relay" ? "relay" : "loopback"}`}
               </StatusBarItem>
             </>
           }

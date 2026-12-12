@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { NOTICE_EVENTS, type NoticeEvent, type PushPrefs, type Terminal } from "@doriface/protocol";
 import { Button, Notice, SettingRow, Switch } from "@doriface/ui";
@@ -89,8 +90,9 @@ function MachineMutes({
   readonly disabled: boolean;
 }) {
   const { views } = useMachines(connection, NO_TERMINALS);
+  const attachedName = useMachineName(connection);
   const machines = [
-    { id: idOfMachine(undefined), name: connection.hello.core.name },
+    { id: idOfMachine(undefined), name: attachedName },
     ...views.map((view) => ({ id: idOfMachine(view.name), name: view.name })),
   ];
   const setMuted = (id: string, heard: boolean): void => {

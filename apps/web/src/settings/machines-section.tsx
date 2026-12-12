@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import { MachinesListError } from "../workspace/machines-list-error.tsx";
 import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal } from "@doriface/protocol";
@@ -94,6 +95,7 @@ export function AddedMachine({ view, now, onRetry, onRemove, skill }: AddedMachi
 }
 
 function MachineRows({ connection, onAdd }: { readonly connection: HcConnection; readonly onAdd: () => void }) {
+  const attachedName = useMachineName(connection);
   const settings = useConnectionSettings();
   const ownComputer = desktopBridge() !== null && settings.mode === "loopback";
   const { views, retry, remove, listError } = useMachines(connection, NO_TERMINALS);
@@ -101,13 +103,13 @@ function MachineRows({ connection, onAdd }: { readonly connection: HcConnection;
   return (
     <div className="flex flex-col gap-3">
       <ul aria-label="Machines" className="flex flex-col divide-y divide-border">
-        <AgentSkill connection={connection} machine={undefined} name={connection.hello.core.name}>
+        <AgentSkill connection={connection} machine={undefined} name={attachedName}>
           {(skill) => (
             <li>
               <SettingRow
                 id={AGENT_SKILL_ROW}
                 className="border-b-0"
-                title={title(<Monitor aria-hidden />, connection.hello.core.name)}
+                title={title(<Monitor aria-hidden />, attachedName)}
                 description={
                   <>
                     {ownComputer ? "This machine" : "Online · Relay"}

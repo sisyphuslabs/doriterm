@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import type { MeshStatus } from "@doriface/protocol";
 import { Notice, SettingRow, Skeleton } from "@doriface/ui";
@@ -78,7 +79,7 @@ export function MeshBody({
   const { read, answer, refresh } = useMesh(connection);
   const revoke = useMeshRevoke();
   const now = useNow();
-  const host = connection.hello.core.name;
+  const host = useMachineName(connection);
   switch (read.phase) {
     case "loading":
       return <Skeleton className="h-16 rounded-md" />;

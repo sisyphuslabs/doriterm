@@ -1,3 +1,4 @@
+import { useMachineName } from "../connection/attached-name.ts";
 import type { HcConnection } from "@doriface/client";
 import { type ReactNode, useRef, useState } from "react";
 import type { ListedSpace, Session } from "./model.ts";
@@ -97,6 +98,7 @@ export interface PhoneShellProps {
  * show the real one under an edge swipe (push-stack.tsx).
  */
 export function PhoneShell(props: PhoneShellProps) {
+  const attachedName = useMachineName(props.connection);
   const { connection, terminals, open, space, panes, tabTitle, onOpen, onBack, onNew, onNewInSpace, onPalette } = props;
   const { onSession, onSpaceBack, onCloseTab, onLeave, pushed, terminalPushed, backTo, section, sheet, onSheet } =
     props;
@@ -187,7 +189,7 @@ export function PhoneShell(props: PhoneShellProps) {
           connection={connection}
           root={space.dir}
           on={on}
-          machine={space.machine ?? connection.hello.core.name}
+          machine={space.machine ?? attachedName}
           folder="/"
           arrive={false}
           onBack={onBack}
@@ -202,7 +204,7 @@ export function PhoneShell(props: PhoneShellProps) {
           connection={connection}
           space={space}
           terminals={terminals}
-          host={connection.hello.core.name}
+          host={attachedName}
           arrive={false}
           from={section}
           onOpen={onOpen}
@@ -260,7 +262,7 @@ export function PhoneShell(props: PhoneShellProps) {
           connection={connection}
           root={space.dir}
           on={on}
-          machine={space.machine ?? connection.hello.core.name}
+          machine={space.machine ?? attachedName}
           folder={folder}
           arrive={pushed && props.file === null}
           onBack={onBack}
