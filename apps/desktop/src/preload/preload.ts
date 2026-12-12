@@ -18,16 +18,20 @@ import {
   isRevokeDeviceAnswer,
   isUpdateReady,
   parsePlatform,
+  RELAY_TRAFFIC_ARG,
   VERSION_ARG,
   type DorifaceBridge,
 } from "../shared/bridge.ts";
 import { isUpdateChannel, isUpdateStatus } from "../shared/update.ts";
-import { isPasteInviteAnswer } from "../shared/paste-invite.ts";
+import { isPasteInviteAnswer, isPasteTextAnswer } from "../shared/paste-invite.ts";
 import { VaultChannel } from "../shared/vault.ts";
-import { BrowserChannel, isBrowserState, type BrowserBridge } from "../shared/browser.ts";
+import { browser } from "./browser.ts";
 import { localFiles } from "./local-files.ts";
+import { telemetry } from "./telemetry.ts";
 
 const version = process.argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? "0.0.0";
+const rawRelayTraffic = process.argv.find((arg) => arg.startsWith(RELAY_TRAFFIC_ARG))?.slice(RELAY_TRAFFIC_ARG.length);
+const relayTraffic = rawRelayTraffic === "test" || rawRelayTraffic === "internal" ? rawRelayTraffic : undefined;
 
 /** Dictation through the system recognizer, offered only when the main process loaded it (#726). */
 const dictation: Pick<
@@ -64,34 +68,15 @@ const vaultKeyholder = {
   call: (request: unknown): Promise<unknown> => ipcRenderer.invoke(VaultChannel.keyholder, request),
 };
 
-/** Browser panes (#3091): a web page in a view the main process lays over the pane's box. */
-const browser: BrowserBridge = {
-  show: async (id, url, bounds) => void (await ipcRenderer.invoke(BrowserChannel.show, id, url, bounds)),
-  hide: async (id) => void (await ipcRenderer.invoke(BrowserChannel.hide, id)),
-  close: async (id) => void (await ipcRenderer.invoke(BrowserChannel.close, id)),
-  command: async (id, command) => void (await ipcRenderer.invoke(BrowserChannel.command, id, command)),
-  grant: async (id, key) => {
-    const port: unknown = Reflect.get(Object(await ipcRenderer.invoke(BrowserChannel.grant, id, key)), "port");
-    if (typeof port !== "number") throw new Error("the app opened no port for the agent");
-    return { port };
-  },
-  revoke: async (id) => void (await ipcRenderer.invoke(BrowserChannel.revoke, id)),
-  onState(listener) {
-    const take = (_event: unknown, state: unknown): void => {
-      if (isBrowserState(state)) listener(state);
-    };
-    ipcRenderer.on(BrowserChannel.state, take);
-    return () => void ipcRenderer.removeListener(BrowserChannel.state, take);
-  },
-};
-
 const bridge: DorifaceBridge = {
   ...dictation,
   ...localFiles,
   browser,
+  telemetry,
   vaultKeyholder,
   version,
   platform: parsePlatform(process.platform),
+  ...(relayTraffic === undefined ? {} : { relayTraffic }),
   async openExternal(url) {
     const opened: unknown = await ipcRenderer.invoke(Channel.openExternal, url);
     return opened === true;
@@ -255,6 +240,10 @@ const bridge: DorifaceBridge = {
   async pasteInvite() {
     const answer: unknown = await ipcRenderer.invoke(Channel.pasteInvite);
     return isPasteInviteAnswer(answer) ? answer : { refused: "not-invite" };
+  },
+  async pasteText() {
+    const answer: unknown = await ipcRenderer.invoke(Channel.pasteText);
+    return isPasteTextAnswer(answer) ? answer : { refused: "gesture" };
   },
 };
 

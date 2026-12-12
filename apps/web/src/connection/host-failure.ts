@@ -1,4 +1,6 @@
-import { HcCoreMismatchError, type HcCoreMismatch } from "@doriface/client";
+import { HcCoreMismatchError, type HcCoreMismatch, HcHandshakeTimeoutError, HcTimeoutError } from "@doriface/client";
+import { CloseCode } from "@doriface/crypto";
+import { AttemptTimeoutError } from "./attempt-budget.ts";
 import { DeviceNotPairedError, LoopbackTokenError } from "./connect.ts";
 import { LoopbackAddressError } from "./loopback-address.ts";
 
@@ -51,4 +53,65 @@ export function isFinal(error: Error): boolean {
     error instanceof LoopbackTokenError ||
     error instanceof HcCoreMismatchError
   );
+}
+
+/** The WebSocket close code `error` (or the first cause it wraps) carries; undefined when no socket said why it closed. */
+export function closeCodeOf(error: unknown): number | undefined {
+  if (!(error instanceof Error)) return undefined;
+  if ("code" in error && typeof error.code === "number") return error.code;
+  return "cause" in error ? closeCodeOf(error.cause) : undefined;
+}
+
+/** Why an attempt to reach the host never opened, as a closed class: the kind of failure, never its words. */
+export type HostFailureKind =
+  | "host_offline"
+  | "device_not_paired"
+  | "local_token"
+  | "relay_auth"
+  | "crypto"
+  | "rate_limited"
+  | "resume_refused"
+  | "timeout"
+  | "network"
+  | "other";
+
+const KIND_BY_CODE: Readonly<Record<number, HostFailureKind>> = {
+  [CloseCode.CryptoFailure]: "crypto",
+  [CloseCode.UnknownDevice]: "device_not_paired",
+  [CloseCode.RelayAuthFailed]: "relay_auth",
+  [CloseCode.HostOffline]: "host_offline",
+  [CloseCode.IdleTimeout]: "timeout",
+  [CloseCode.ResumeRefused]: "resume_refused",
+  [CloseCode.RateLimited]: "rate_limited",
+};
+
+/**
+ * The class of `error`, as `hostFailure` reads it: the error's type first, then the close code it (or its cause) carries.
+ * A socket that closed with a transport code (below 4000) or none at all is the network; an app code this list does not
+ * name is `other`.
+ */
+export function hostFailureKind(error: Error): HostFailureKind {
+  if (error instanceof DeviceNotPairedError) return "device_not_paired";
+  if (error instanceof LoopbackTokenError) return "local_token";
+  if (
+    error instanceof AttemptTimeoutError ||
+    error instanceof HcHandshakeTimeoutError ||
+    error instanceof HcTimeoutError
+  )
+    return "timeout";
+  if (error instanceof LoopbackAddressError || error instanceof HcCoreMismatchError) return "other";
+  const code = closeCodeOf(error);
+  if (code === undefined || code < 4000) return "network";
+  return KIND_BY_CODE[code] ?? "other";
+}
+
+/**
+ * Whether `error` (or its wrapped cause, e.g. `ResumeAbandonedError`) means the host has no live uplink on the relay
+ * (4404 HostOffline). Used to drop retries to a single socket (`bestOf: 1`) and back off unselected offline peers.
+ */
+export function isHostOffline(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if ("code" in error && error.code === CloseCode.HostOffline) return true;
+  if ("cause" in error && error.cause !== undefined) return isHostOffline(error.cause);
+  return false;
 }

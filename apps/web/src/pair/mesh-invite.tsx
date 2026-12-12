@@ -2,10 +2,12 @@ import { base64urlEncode } from "@doriface/crypto";
 import { checkName } from "@doriface/mesh";
 import { Button, Field, Input, Notice } from "@doriface/ui";
 import { useState } from "react";
+import { desktopMeshJoin } from "../desktop/mesh-join.ts";
 import { isIos, runsInstalled } from "../device/install.ts";
 import { deviceName } from "./device-name.ts";
 import type { PairingOffer } from "./fragment.ts";
 import { carryInvite } from "./invite-handoff.ts";
+import { JoinThisComputer } from "./join-this-computer.tsx";
 import { useBrowserJoin } from "./use-browser-join.ts";
 import { VerifyStep } from "./verify-step.tsx";
 import { meshNameOf } from "../mesh/member-name.ts";
@@ -13,6 +15,7 @@ import { meshNameOf } from "../mesh/member-name.ts";
 /** A browser joins with its own card, and only its person's answer confirms the shared join ceremony. */
 export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
   const flow = useBrowserJoin();
+  const [machineJoin] = useState(() => desktopMeshJoin());
   const installed = runsInstalled();
   const [name, setName] = useState(() => meshNameOf(`${deviceName()}${installed ? "-app" : ""}`));
   const [copied, setCopied] = useState(false);
@@ -85,6 +88,7 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
       ) : (
         <>
           <h1 className="text-2xl font-semibold text-balance">Join this mesh</h1>
+          {machineJoin === null || offer === undefined ? null : <JoinThisComputer offer={offer} join={machineJoin} />}
           <p className="max-w-measure text-base text-muted-foreground">
             This browser becomes a member and reaches every machine in the mesh.
           </p>
@@ -120,7 +124,8 @@ export function MeshInvite({ offer }: { readonly offer?: PairingOffer }) {
           <details className="text-prose text-muted-foreground">
             <summary>I meant to add a computer</summary>
             <p className="my-3">
-              On that computer, run this with the invite, then compare the join code on both screens.
+              On that computer, run this with the invite, then compare the join code on both screens. On Windows, open
+              the invite in the Doriterm app there and choose Join this computer.
             </p>
             <code className="block rounded-md bg-raised p-3 text-foreground">doriface-host mesh join &lt;link&gt;</code>
           </details>

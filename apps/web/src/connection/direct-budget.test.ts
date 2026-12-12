@@ -11,6 +11,8 @@ import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
 import { connect } from "./connect.ts";
 import { installShellForwarder, type ShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const stateDir = mkdtempSync(join(tmpdir(), "dw-direct-budget-"));
@@ -23,7 +25,7 @@ const scriptDir = mkdtempSync(join(tmpdir(), "dw-direct-budget-bin-"));
 const stalled = join(scriptDir, "stalled");
 let slowHc = "";
 const device = rawStaticKey(generateX25519());
-const deps = { loadDeviceKey: () => Promise.resolve(device) };
+const deps = { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) };
 let relay: FakeRelay;
 let bridge: RelayClientBridge;
 let hc: HcSession;

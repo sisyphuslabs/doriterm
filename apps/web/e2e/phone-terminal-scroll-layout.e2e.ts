@@ -4,8 +4,12 @@
 // render, where the cursor is; only the measuring of a place that did not move is gone.
 import { expect, test } from "./fixtures.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
+
+/** How far a count of cells is from a whole one: a layout offset carries float error on either side (0.9999996 is one). */
+const offWhole = (cells: number): number => Math.abs(cells - Math.round(cells));
 
 test("scrolling the terminal's history measures nothing to place its input field, which stays at the cursor", async ({
   page,
@@ -25,6 +29,7 @@ test("scrolling the terminal's history measures nothing to place its input field
   await expect.poll(() => terminal.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(1000);
   // Output has settled: two frames pass before the scroll begins.
   await terminal.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await leaveEndAsReader(terminal);
 
   const measured = await terminal.evaluate(async (el) => {
     const seen = Reflect.get(window, "__terminalMeasures") as { count: number; on: boolean };
@@ -57,6 +62,6 @@ test("scrolling the terminal's history measures nothing to place its input field
   });
   expect(place).not.toBeNull();
   // The offset from the first row is whole cells: the cursor's column and row.
-  expect(Math.abs(((place?.left ?? 0) / (place?.cell ?? 1)) % 1)).toBeLessThan(0.01);
-  expect(Math.abs(((place?.top ?? 0) / (place?.row ?? 1)) % 1)).toBeLessThan(0.01);
+  expect(offWhole((place?.left ?? 0) / (place?.cell ?? 1))).toBeLessThan(0.01);
+  expect(offWhole((place?.top ?? 0) / (place?.row ?? 1))).toBeLessThan(0.01);
 });

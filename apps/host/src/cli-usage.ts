@@ -9,8 +9,10 @@ export const USAGE = `usage: doriface-host [options]
        doriface-host connect <hostId | pairing link | code>
        doriface-host mesh pair | mesh join <mesh link | code> | mesh join --from-file <file>
        doriface-host mesh status [--json] | mesh revoke [--compromised] <member> | mesh rename <member> <name> | mesh leave
+       doriface-host relay usage [--json]   (what this computer passed through the relay, counted here only)
        doriface-host update [--channel stable|beta] | verify-release <SHA256SUMS.txt> <SHA256SUMS.txt.sig>
        doriface-host skill install [--dir <dir>]... | skill status [--json] | skill uninstall
+       doriface-host telemetry status|enable|disable|forget [--json] [--state-dir <dir>]
        doriface-host resume-exec <launch file>   (typed into a terminal by the host to resume a program)
 
   --listen <host:port>  where to listen (default 127.0.0.1:7766, or any free port for a profile; loopback only)
@@ -24,6 +26,7 @@ export const USAGE = `usage: doriface-host [options]
   --state-dir <dir>     host keys and paired devices (default $DORIFACE_HOST_STATE_DIR, else $XDG_STATE_HOME/doriface-host,
                         or $XDG_STATE_HOME/doriface-host-profiles/<profile>)
   --relay <url>         the relay this host keeps an encrypted-only uplink to (default ${DEFAULT_RELAY_URL})
+  --relay-traffic <c>   optional traffic bucket for tests or opt-in internal hosts: test or internal (default $DORIFACE_RELAY_TRAFFIC)
   --local-only          run with no relay at all: only this computer reaches the host (the desktop app and terminals
                         here); pairing a device and joining or offering a mesh are refused. Not with --relay or --lan-listen
   --no-relay            for tests: keep no relay uplink, so only this computer and a --lan-listen test reach the host
@@ -31,6 +34,7 @@ export const USAGE = `usage: doriface-host [options]
                         service manager to restart it; off (the default) leaves updates to you
   --push-test-origin <origin>  for tests: also post web push notices to this push service origin (port 0: any port)
   --no-resume           bring no program back after a restart, and give terminals no OSC 7577 token
+  --require-pq          refuse every X25519 handshake: devices connect only with the hybrid key exchange
   --version             print this host's version
   -h, --help            show this help
 

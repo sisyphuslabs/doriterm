@@ -2,28 +2,10 @@ import { bindCopy } from "./copy.js";
 import { setupTheme } from "./theme.js";
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const MOTION_KEY = "doriterm-motion";
 
-function readMotionPaused() {
-  // Blocked site storage throws: the page then starts in motion, and a pause lasts for this page only.
-  try {
-    return localStorage.getItem(MOTION_KEY) === "paused";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The loops move only while motion is allowed: the system does not ask for less, and the reader has not paused them with
- * the nav's control (WCAG 2.2.2, #928). A paused loop holds its still frame; `onMotionChange` re-syncs a loop on either.
- */
-const motion = new EventTarget();
-let motionPaused = readMotionPaused();
-const motionAllowed = () => !reducedMotion.matches && !motionPaused;
-const onMotionChange = (sync) => {
-  reducedMotion.addEventListener("change", sync);
-  motion.addEventListener("change", sync);
-};
+/** The loops move unless the system asks for less motion; `onMotionChange` re-syncs a loop when that setting changes. */
+const motionAllowed = () => !reducedMotion.matches;
+const onMotionChange = (sync) => reducedMotion.addEventListener("change", sync);
 
 const randomHex = (bytes) =>
   Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -34,7 +16,6 @@ function whileVisible(element, start, stop) {
   let running = false;
   const sync = () => {
     const should = visible && motionAllowed() && document.visibilityState === "visible";
-    element.classList.toggle("is-running", should);
     if (should && !running) start();
     if (!should && running) stop();
     running = should;
@@ -89,11 +70,6 @@ function postTheme(frame, choice) {
   frame.contentWindow?.postMessage({ theme: choice === "system" ? null : choice }, location.origin);
 }
 
-/** Tells a live mockup whether the reader paused motion, so its spinners hold still too; the frame follows reduced motion itself. */
-function postMotion(frame) {
-  frame.contentWindow?.postMessage({ motionPaused }, location.origin);
-}
-
 function setupLive() {
   const phone = matchMedia("(max-width: 639px)");
   const resize = new ResizeObserver((entries) => {
@@ -129,24 +105,8 @@ function setupLive() {
     const frame = box.querySelector("iframe");
     frame.addEventListener("load", () => {
       postTheme(frame, document.documentElement.dataset.theme ?? "system");
-      postMotion(frame);
     });
-    motion.addEventListener("change", () => postMotion(frame));
   }
-}
-
-function setupMotion() {
-  const button = document.querySelector("[data-motion-toggle]");
-  button.setAttribute("aria-pressed", String(motionPaused));
-  button.addEventListener("click", () => {
-    motionPaused = !motionPaused;
-    button.setAttribute("aria-pressed", String(motionPaused));
-    try {
-      if (motionPaused) localStorage.setItem(MOTION_KEY, "paused");
-      else localStorage.removeItem(MOTION_KEY);
-    } catch {}
-    motion.dispatchEvent(new Event("change"));
-  });
 }
 
 function setupReveal() {
@@ -794,7 +754,6 @@ function setupFleet() {
   document.addEventListener("visibilitychange", sync);
 }
 
-setupMotion();
 setupReveal();
 // Pinning Light or Dark pins the mockups' palette too; "system" lets them follow prefers-color-scheme like the page.
 setupTheme((choice) => {
@@ -806,21 +765,3 @@ setupWire();
 setupPipe();
 setupPairing();
 setupCopy();
-
-/** The download count under the hero's buttons, from get.doriterm.com's daily rollup (#1969); hidden until it answers. */
-async function showDownloads() {
-  const line = document.querySelector("[data-downloads]");
-  if (line === null) return;
-  try {
-    const response = await fetch("https://get.doriterm.com/stats/downloads");
-    if (!response.ok) return;
-    const stats = await response.json();
-    const count = typeof stats === "object" && stats !== null ? stats.downloads : undefined;
-    if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) return;
-    line.textContent = `${count.toLocaleString("en-US")} downloads`;
-    line.hidden = false;
-  } catch {
-    // Offline, or the stats host is down: the hero simply shows no count.
-  }
-}
-showDownloads();

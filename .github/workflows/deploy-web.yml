@@ -5,7 +5,8 @@ name: Deploy web
 # https://doriface.omo.dev); each run builds once (the build job) and every host it deploys is probed and read back
 # (.github/scripts/probe-web.ts). Where jobs run (#3296): with DORITERM_DEPLOY_RUNNER=on, a dev run's staging and production
 # jobs run on the fleet's self-hosted doriterm-deploy runner, whose runner group admits only this workflow on
-# refs/heads/dev; with DORITERM_DEPLOY_E2B=on, a dev run's gate, check and build run on E2B (they hold no secret). Each
+# refs/heads/dev; with DORITERM_DEPLOY_E2B=on, a dev run's gate, check and build run on E2B (they hold no secret), on a run's
+# first attempt only, since no dispatcher serves a re-run (ci.yml, #3687). Each
 # variable set to anything else sends its jobs back to ubuntu-latest, but only jobs queued after the change: a job already
 # queued for the self-hosted runner keeps its labels, and a Production job among them holds deploy-web-production for
 # every later run until a runner takes it. Turning DORITERM_DEPLOY_RUNNER off therefore ends with the drain step: cancel
@@ -26,6 +27,12 @@ name: Deploy web
 #   job waits for that run's Check job (.github/scripts/deploy-web-check.ts); a Check that fails, or a run cancelled
 #   before its Check passed, deploys nothing, and the next run carries the commit. The completed event only picks up a
 #   run whose Check outlasted the wait.
+# - A passed commit that is no longer dev's head steps aside only when the head's Check has passed too, so its late run
+#   never replaces the head's waiting production job; it never waits on a head whose Check is pending (#3533). Before
+#   stepping aside it makes sure a production run for the head is live: CI's in_progress event may never come for the
+#   head, its push run deploys staging only, and CI's completed event waits for the whole CI run, so unless a manual
+#   run for the head is queued, running or done, the check job starts one on dev (production true). When none can be
+#   started, the commit deploys after all.
 # - The gate (.github/scripts/deploy-web-gate.ts) keeps production forward only: /build.json names the commit production
 #   serves, and a commit that does not descend from it is skipped; it also skips a commit with no web change since that
 #   one. The production job decides again under its lock, so the newest commit whose Check passed wins.
@@ -64,7 +71,7 @@ concurrency:
   queue: max
 
 env:
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.4.5
   NODE_VERSION: 24
   WRANGLER: wrangler@4.158.0
 
@@ -83,7 +90,7 @@ jobs:
       (github.event.action == 'in_progress' ||
       github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure' ||
       github.event.workflow_run.conclusion == 'cancelled'))
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-gate"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -117,11 +124,12 @@ jobs:
     # Runs beside staging: production waits for CI's Check job on this commit, never for the rest of CI (#3296).
     needs: gate
     if: needs.gate.outputs.production == 'true'
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-check"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 35
+    # actions: write starts the production run for dev's head when this run steps aside for it (#3533).
     permissions:
       contents: read
-      actions: read
+      actions: write
     outputs:
       passed: ${{ steps.check.outputs.passed }}
     steps:
@@ -145,7 +153,7 @@ jobs:
     # One build per run, which staging and production both deploy; it names the commit it was built from (build.json).
     needs: gate
     if: needs.gate.outputs.staging == 'true' || needs.gate.outputs.production == 'true'
-    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_DEPLOY_E2B == 'on' && github.run_attempt == 1 && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-deploy-build"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -164,13 +172,26 @@ jobs:
       - name: Build apps/web
         env:
           DORIFACE_BUILD_COMMIT: ${{ needs.gate.outputs.sha }}
+          # Crash reports stay off until a user turns them on; the DSN only lets a production build send once they do.
+          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
+          DORITERM_SENTRY_SOURCEMAPS: "1"
         run: bun run --cwd apps/web build
+      - name: Upload the source maps to Sentry and strip them from the build
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          version=$(bun -e 'console.log((await Bun.file("apps/desktop/package.json").json()).version)')
+          bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "doriterm-app@$version+${SHA::12}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-dist
           path: apps/web/dist
           include-hidden-files: true
           if-no-files-found: error
+          retention-days: 1
 
   staging:
     name: Staging
@@ -404,3 +425,23 @@ jobs:
           ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun .github/scripts/deploy-web-rollback.ts rolled-back
+
+  # web-dist is a same-run handoff between build and staging/production; drop it once both consumers have finished or skipped.
+  cleanup-artifact:
+    name: Clean up web-dist artifact
+    needs: [build, staging, production]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete web-dist artifact
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=web-dist" --jq '.artifacts[].id')

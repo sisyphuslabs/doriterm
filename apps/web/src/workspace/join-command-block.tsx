@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { Button, Notice, Spinner } from "@doriface/ui";
+import { Button, Notice, SegmentedControl, Spinner } from "@doriface/ui";
 import { useEffect, useRef, useState } from "react";
 import { useJoinOffer } from "./join-command.ts";
 import type { MachineEntry } from "./machines.ts";
@@ -39,6 +39,30 @@ function useArrival<T>(items: readonly T[] | undefined, key: (item: T) => string
 
 const coreOf = (machine: MachineEntry): string => machine.core;
 
+/** The system of the computer to add: the install line runs on macOS and Linux; Windows joins in the app (#3416). */
+export type JoinSystem = "unix" | "windows";
+
+const SYSTEMS = [
+  { value: "unix", label: "macOS or Linux" },
+  { value: "windows", label: "Windows" },
+] as const;
+
+/** What the computer to add is handed: the install line, or on Windows the invite its Doriterm app opens. */
+export function joinShown(system: JoinSystem, offer: { readonly command: string; readonly link: string }) {
+  return system === "windows"
+    ? {
+        label: "Join invite",
+        text: offer.link,
+        where:
+          "On the Windows PC, install Doriterm from get.doriterm.com, then open this invite there (or paste it into Connect a device) and choose Join this computer:",
+      }
+    : {
+        label: "Join command",
+        text: offer.command,
+        where: "On the machine to add, run this. It joins without asking:",
+      };
+}
+
 /**
  * Shows the one-line command that installs doriface-host on another machine and joins this host's mesh, watches for
  * the new machine to arrive, and keeps the three hand-run steps below under Advanced (#668, #2795).
@@ -60,23 +84,34 @@ export function JoinCommandBlock({
     watching,
   );
   const [copied, setCopied] = useState(false);
+  const [system, setSystem] = useState<JoinSystem>("unix");
   const copy = (text: string): void => {
     void navigator.clipboard.writeText(text).then(() => setCopied(true));
   };
+  const shown = offer.phase === "ready" ? joinShown(system, offer) : null;
   return (
     <div className="flex flex-col gap-4">
       {offer.phase === "asking" ? (
         <p className="flex items-center gap-2 text-prose text-muted-foreground">
           <Spinner /> Asking this host for a join command…
         </p>
-      ) : offer.phase === "ready" ? (
+      ) : shown !== null ? (
         <div className="flex flex-col gap-2">
-          <p className="text-prose text-foreground">On the machine to add, run this. It joins without asking:</p>
-          <code aria-label="Join command" className={codeClass} title={offer.command}>
-            <span className="line-clamp-2">{offer.command}</span>
+          <SegmentedControl
+            label="The computer to add runs"
+            options={SYSTEMS}
+            value={system}
+            onValueChange={(next) => {
+              setSystem(next);
+              setCopied(false);
+            }}
+          />
+          <p className="text-prose text-foreground">{shown.where}</p>
+          <code aria-label={shown.label} className={codeClass} title={shown.text}>
+            <span className="line-clamp-2">{shown.text}</span>
           </code>
           <div className="flex items-center gap-3">
-            <Button variant="primary" onClick={() => copy(offer.command)}>
+            <Button variant="primary" onClick={() => copy(shown.text)}>
               {copied ? "Copied" : "Copy"}
             </Button>
             <span className="text-prose text-muted-foreground">It works once, for 10 minutes.</span>
@@ -97,11 +132,11 @@ export function JoinCommandBlock({
         <Notice tone="warning" title="The command expired">
           Close this dialog and open it again for a new one.
         </Notice>
-      ) : (
+      ) : offer.phase === "failed" ? (
         <Notice tone="warning" title="No join command">
           {offer.reason}
         </Notice>
-      )}
+      ) : null}
       <details className="text-sm">
         <summary className="cursor-pointer text-muted-foreground">Advanced: pair and add by hand</summary>
         <ol className="mt-3 flex flex-col gap-4">

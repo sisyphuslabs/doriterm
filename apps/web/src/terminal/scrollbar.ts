@@ -82,9 +82,10 @@ export function scrollTopFor(box: ScrollBox, target: ScrollTarget): number {
   const max = maxScrollTop(box);
   if ("to" in target) return target.to === "top" ? 0 : max;
   const lines = "lines" in target ? target.lines : Math.round(target.pages * box.rows);
-  const from = scrollRows(box).offset;
-  const row = Math.min(Math.max(Math.round(from) + lines, 0), box.scrollback);
-  return row >= box.scrollback ? max : row * box.rowHeight;
+  // Relative keys move from the view the reader sees. The core's scrollback can already contain
+  // the next write while the scroll box still ends at the previous paint (#3618).
+  const from = Math.round(box.scrollTop / box.rowHeight);
+  return Math.min(max, Math.max(0, (from + lines) * box.rowHeight));
 }
 
 /** The scrollTop that shows `row` (from the scrollback's top) on the first screen line; the last one is the bottom. */

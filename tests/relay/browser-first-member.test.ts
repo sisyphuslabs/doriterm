@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { connect } from "../../apps/web/src/connection/connect.ts";
 import { DEFAULT_SETTINGS } from "../../apps/web/src/connection/settings.ts";
+import { SuitePins } from "../../apps/web/src/connection/suite-pins.ts";
 import { joinMesh } from "../../apps/web/src/mesh/join.ts";
 import { MembershipStore, reachableTargets } from "../../apps/web/src/mesh/membership.ts";
 import { parsePairingFragment } from "../../apps/web/src/pair/fragment.ts";
@@ -39,6 +40,7 @@ function browser() {
     loadSignKey: async () => sign,
     membership,
     storage,
+    pins: new SuitePins(storage),
     log: (line: string) => void logs.push(line),
   };
   return { device, sign, logs, membership, storage, deps, hostId: hostIdOf(sign.publicKey) };
@@ -113,7 +115,7 @@ scenario("a host with no mesh admits a browser as its first member (#1415)", ["j
     if (toA === undefined) throw new Error("a is not among the browser's targets");
 
     const relayOnly = { ...DEFAULT_SETTINGS, mode: "relay" as const, relayUrl: hosts.relay?.url ?? relayUrl, ...toA };
-    const opened = await connect(relayOnly, undefined, { loadDeviceKey: web.deps.loadDeviceKey });
+    const opened = await connect(relayOnly, undefined, { loadDeviceKey: web.deps.loadDeviceKey, pins: web.deps.pins });
     try {
       expect(opened.path).toBe("relay");
       expect(opened.connection.hello.framed).toBe(true);

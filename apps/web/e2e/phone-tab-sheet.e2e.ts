@@ -1,5 +1,5 @@
 import { devices, type Page } from "@playwright/test";
-import { agentRow } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { expect, laidOutBox, opened, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -17,20 +17,13 @@ endOwnTerminals();
 const header = (page: Page) => page.getByRole("banner");
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Switch" });
 
-function startShellIn(space: string, name: string): string {
-  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", "env", "PS1=$ ", "sh"]);
-  const started: unknown = JSON.parse(out);
-  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
-  return String(started.address);
-}
-
 test("the switch sheet closes a tab as the strip's close does and starts a new tab in its space (#1463)", async ({
   page,
 }) => {
   const run = Date.now().toString(36);
   const space = `tsh-${run}`;
   const first = `tsh-a-${run}`;
-  const started = [startShellIn(space, first), startShellIn(space, `tsh-b-${run}`)];
+  const started = [startIdleShell("host", first, space), startIdleShell("host", `tsh-b-${run}`, space)];
   seedSpaces([
     {
       id: "spc-tsh",
@@ -83,7 +76,7 @@ test("closing the tab the phone is showing moves it to the tab in its place (#14
   const run = Date.now().toString(36);
   const space = `tso-${run}`;
   const first = `tso-a-${run}`;
-  const started = [startShellIn(space, first), startShellIn(space, `tso-b-${run}`)];
+  const started = [startIdleShell("host", first, space), startIdleShell("host", `tso-b-${run}`, space)];
   seedSpaces([
     {
       id: "spc-tso",
@@ -113,7 +106,7 @@ test("closing the phone's only tab from the sheet leaves the screen for the list
   const run = Date.now().toString(36);
   const space = `tsl-${run}`;
   const only = `tsl-a-${run}`;
-  const started = startShellIn(space, only);
+  const started = startIdleShell("host", only, space);
   seedSpaces([{ id: "spc-tsl", name: space, folder: "", tabs: [{ id: "tb-tsl-0", name: "t1", terminal: started }] }]);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
@@ -140,7 +133,7 @@ test("the shown pane ending under the sheet takes the phone up to the list, not 
   const run = Date.now().toString(36);
   const space = `tse-${run}`;
   const shown = `tse-a-${run}`;
-  const [first, second] = [startShellIn(space, shown), startShellIn(space, `tse-b-${run}`)];
+  const [first, second] = [startIdleShell("host", shown, space), startIdleShell("host", `tse-b-${run}`, space)];
   // One tab, split: the phone shows its first pane, and the tab is the space's only one.
   seedSpaces([
     {

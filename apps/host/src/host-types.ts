@@ -1,11 +1,12 @@
 import release from "../../desktop/package.json" with { type: "json" };
 import type { MeshStatus } from "@doriface/protocol";
 import type { PlanPolicy } from "@doriface/policy";
-import type { CreateSocket } from "@doriface/relay-client";
+import type { CreateSocket, TrafficClass } from "@doriface/relay-client";
 import type { ListenAddress } from "./listen.ts";
 import type { MeshHooks } from "./mesh/host-hooks.ts";
 import type { AgentSkill } from "./skill/skill-host.ts";
 import type { PairingSlotRegistrar } from "./pairing-slots.ts";
+import type { HostEvents } from "./telemetry/host-events.ts";
 
 /** Set by apps/desktop/scripts/build-host.ts (`bun build --define`) to the version a release builds, prerelease included. */
 declare const DORIFACE_BUILD_VERSION: string | undefined;
@@ -28,6 +29,8 @@ export interface HostOptions {
   readonly unsafeListen?: boolean | undefined;
   /** Where the host keys, paired devices and pending pairing live; enables `/v1/e2ee`. */
   readonly stateDir?: string | undefined;
+  /** Refuse every X25519 kind: only the hybrid key exchange (contract v1.14) is accepted. */
+  readonly requirePq?: boolean | undefined;
   /** A second listener serving only healthz and `/v1/e2ee`; it may bind any address. */
   readonly lanListen?: ListenAddress | undefined;
   /** For tests: messages per direction between rekeys. */
@@ -46,7 +49,13 @@ export interface HostOptions {
   /** Registers typed-code pairing slots; defaults to the relay uplink when there is one. */
   readonly pairingSlots?: PairingSlotRegistrar | undefined;
   /** Keeps an authenticated uplink to this relay and answers E2EE sessions through it; needs `stateDir`. */
-  readonly relay?: { readonly url: string; readonly createSocket?: CreateSocket | undefined } | undefined;
+  readonly relay?:
+    | {
+        readonly url: string;
+        readonly createSocket?: CreateSocket | undefined;
+        readonly traffic?: TrafficClass | undefined;
+      }
+    | undefined;
   /**
    * `--local-only`: with no `relay`, this computer alone reaches the host. Every pairing or mesh offer and every mesh
    * join is refused, so nothing hands out or dials a relay.
@@ -109,6 +118,10 @@ export interface Host {
    * no client has opened a pipe yet. Its next tick waits on a timer, like the git facts'.
    */
   meshStatusSettled(): Promise<void>;
+  /** The offer service has finished its first connect attempt, if started. */
+  meshOffersReady(): Promise<void>;
+  /** The host's product events, when it keeps state: what its own self-update records through. */
+  readonly events?: HostEvents | undefined;
   /** Closes every client and `hc connect` child, then the listener. */
   stop(): Promise<void>;
 }

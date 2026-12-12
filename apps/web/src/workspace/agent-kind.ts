@@ -120,6 +120,13 @@ export function agentKind(terminal: Session): AgentKind | null {
   return commandKind(argv.length > 0 ? argv : terminal.argv);
 }
 
+/**
+ * Whether a terminal runs an agent: one that reports its state over OSC 7501 (or ever did), or a program this app knows
+ * as an agent, in front or as started. A shell at its prompt and any other program are not (#3408).
+ */
+export const isAgentSession = (terminal: Session): boolean =>
+  terminal.reported === true || terminal.status?.state !== undefined || agentKind(terminal) !== null;
+
 /** Two or three letters for an agent's badge, as Q's photo writes them ("omo", "cc", "cx"). */
 const SHORT: Partial<Record<AgentKind, string>> = {
   claude: "cc",

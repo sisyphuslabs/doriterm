@@ -1,5 +1,6 @@
 import { type ByteLink, closeCodeOf } from "@doriface/crypto";
 import { type Clock, monotonicClock } from "./clock.ts";
+import { dialFailure } from "./dial-outcome.ts";
 import { ADD_UPGRADES, DIAL_LIMITS, type DialPolicy, type Grant } from "./dial-policy.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import type { MeshView } from "./mesh-view.ts";
@@ -121,7 +122,7 @@ export class LineGrants {
       }
       if (reserved) this.#dropReserved(member.signPub);
       const code = error instanceof Error ? closeCodeOf(error) : undefined;
-      policy.report(member.signPub, code === 4429 || code === 4412 || code === 4401 ? code : 4404);
+      policy.report(member.signPub, dialFailure(error));
       return {
         ok: false,
         code: code ?? 4404,
@@ -175,6 +176,8 @@ export class LineGrants {
       const reason = `${member.name}: the relay is rate limiting this host (4429); next try in ${next} s`;
       return { ok: false, code: 4429, reason };
     }
+    if (grant.reason === "full")
+      return { ok: false, code: 4429, reason: `${member.name} has no session to spare; next try in ${next} s` };
     if (grant.reason === "reconnecting")
       return { ok: false, code: 4404, reason: `${member.name} is reconnecting; next try in ${next} s` };
     if (grant.reason === "refused") {

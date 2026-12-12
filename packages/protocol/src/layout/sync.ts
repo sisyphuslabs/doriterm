@@ -147,7 +147,9 @@ export class LayoutDoc {
     // A re-read that failed once (a dropped link, a doc.get past its deadline on a loaded host) leaves the document
     // unavailable until something reads it again. An edit the person asked for reads it again itself rather than being
     // refused for that past failure: it writes if the read succeeds, and says the read's own reason if it fails (#2436).
-    if (this.#state.phase === "unavailable") await this.refresh();
+    // A document last read unreadable is read again too: another device may have repaired it, and its doc event may not
+    // have landed yet, so a Retry right after the repair is made on the repaired document, not refused for the old one.
+    if (this.#state.phase === "unavailable" || this.#state.phase === "unreadable") await this.refresh();
     const state = this.#state;
     if (left === 0) {
       throw new DocWriteError(

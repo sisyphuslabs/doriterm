@@ -7,6 +7,7 @@
 // ({ relay, hostCli, wrapper, records }) and stays up until its stdin closes or it is told to stop.
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
 import { FakeRelay } from "@doriface/host/testing";
+import { createInterface } from "node:readline";
 import { writeHostWrapper } from "./host-wrapper.ts";
 
 const [hostCli, wrapper, records] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
@@ -15,7 +16,13 @@ if (hostCli === undefined || wrapper === undefined || records === undefined) {
   process.exit(2);
 }
 
-const relay = new FakeRelay();
+// #3666: the automatic replacement is still out; the one started by Try again can connect.
+let refuseNext: string | undefined;
+const relay = new FakeRelay((hostId) => {
+  if (hostId !== refuseNext) return undefined;
+  refuseNext = undefined;
+  return 4409;
+});
 if (relay.url === DEFAULT_RELAY_URL) {
   console.error(
     `host-rig: the stand-in relay is the release relay (${relay.url}); refusing to write the wrapper (#2399)`,
@@ -28,11 +35,12 @@ console.log(JSON.stringify({ relay: relay.url, hostCli, wrapper, records }));
 const done = Promise.withResolvers<void>();
 process.once("SIGTERM", () => done.resolve());
 process.once("SIGINT", () => done.resolve());
-void Bun.stdin
-  .stream()
-  .getReader()
-  .read()
-  .then(() => done.resolve());
+const commands = createInterface({ input: process.stdin });
+commands.on("line", (hostId) => {
+  refuseNext = hostId;
+  relay.dropUplink(4409, "uplink replaced", hostId);
+});
+commands.once("close", () => done.resolve());
 try {
   await done.promise;
 } finally {

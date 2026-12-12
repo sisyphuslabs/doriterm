@@ -1,7 +1,7 @@
 import { useCanGoBack, useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect } from "react";
 import { useActionHandler } from "../keys/dispatcher.ts";
-import { stepTerminalFont } from "../workspace/use-app-actions.ts";
+import { stepTerminalFont } from "../workspace/terminal-text-size.ts";
 
 /**
  * Whatever owns the keyboard while it is open: dialogs, menus, lists and a shortcut being recorded. Settings' own dialog

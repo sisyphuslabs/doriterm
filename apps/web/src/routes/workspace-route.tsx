@@ -2,7 +2,7 @@ import { Button, EmptyState, Notice } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
 import { PlugZap } from "lucide-react";
 import { hostFailure } from "../connection/host-failure.ts";
-import { staysOnThisComputer } from "../connection/settings.ts";
+import { isConfigured, staysOnThisComputer } from "../connection/settings.ts";
 import { connectionStore, useConnection } from "../connection/store.ts";
 import { desktopBridge, type HostStartFailure } from "../desktop/bridge.ts";
 import { startFailure, startThisComputer } from "../desktop/local-host.ts";
@@ -10,9 +10,10 @@ import { FirstRun } from "../pair/first-run.tsx";
 import { HostStartNotice } from "../pair/host-start-notice.tsx";
 import { useOnline } from "../pwa/use-online.ts";
 import { QuietBusy } from "../terminal/quiet-busy.tsx";
+import { trackManualRetry } from "../telemetry/track.ts";
 import { ConnectingState } from "./connecting-state.tsx";
 import { useBootSettled } from "../connection/boot-state.ts";
-import { lazy, Suspense, useContext, useState } from "react";
+import { Suspense, useContext, useState } from "react";
 import { ActionsPaused } from "../keys/dispatcher.ts";
 import { restoreMembership } from "../mesh/membership-lifecycle.ts";
 import { useBrowserMembership, useMembershipFailure } from "../mesh/membership-state.ts";
@@ -20,7 +21,13 @@ import { RemovedMembership } from "../settings/membership-device.tsx";
 import { JoinRequestCard } from "../mesh/join-request-card.tsx";
 import { RestoreMemberNotices } from "../restore/member-notices.tsx";
 
-const Workspace = lazy(() => import("../workspace/workspace.tsx").then((module) => ({ default: module.Workspace })));
+import { preloadable } from "./preloadable.tsx";
+
+const workspace = preloadable(() => import("../workspace/workspace.tsx").then((module) => module.Workspace));
+const Workspace = workspace.Component;
+// A device that already names a host opens on the workspace: its code loads with the app, so the first draw of it does
+// not suspend and then wait out React's 300 ms Suspense fallback throttle (#3459 S5, a desktop launch's largest step).
+if (isConfigured(connectionStore.settings)) void workspace.preload();
 
 /** This computer's host did not start at launch: why, with Retry to start it again and Settings to choose another. */
 function HostStartFailed({ failure }: { readonly failure: HostStartFailure }) {
@@ -137,7 +144,13 @@ export function WorkspaceRoute() {
                   settings
                 ) : (
                   <>
-                    <Button variant="primary" onClick={() => connectionStore.start()}>
+                    <Button
+                      variant="primary"
+                      onClick={() => {
+                        trackManualRetry();
+                        connectionStore.start();
+                      }}
+                    >
                       Try now
                     </Button>
                     {settings}

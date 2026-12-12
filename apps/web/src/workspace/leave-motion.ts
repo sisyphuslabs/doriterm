@@ -4,11 +4,21 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
 /** How a region leaves: its picture plays these keyframes once, then goes (DESIGN.md 6). */
 export interface LeaveMotion {
   readonly keyframes: Keyframe[];
-  readonly timing: MotionTiming;
+  /**
+   * The timing, or the call that reads it as the picture starts to leave: `() => MOTION.back` follows an Animation style
+   * picked while the region was on screen, which a timing read at render or at module load would not (#3459 U8).
+   */
+  readonly timing: MotionTiming | (() => MotionTiming);
   /** Laid under the page instead of over it: the screen a push covers stays beneath the arriving screen. */
   readonly under?: boolean;
+  /** Explicit stacking layer for the leaving picture; defaults to 0 when `under`, else 40. */
+  readonly zIndex?: number;
+  /** Optional group tag so a reversal (e.g. reopening the sidebar mid-close) can cancel in-flight ghosts (#3586). */
+  readonly tag?: string;
   /** A shade over the picture whose opacity plays from the first to the second value (shadeOver). */
   readonly shade?: readonly [from: number, to: number];
+  /** Optional hook run once the picture is mounted, e.g. to fade header chrome before it reaches the traffic lights. */
+  readonly onPlay?: (ghost: HTMLElement, timing: MotionTiming) => void;
 }
 
 /** Attributes that name a live thing (a terminal, a landmark, an element to find): a picture of the screen keeps none. */
@@ -70,8 +80,8 @@ export function pictureOf(region: HTMLElement, box: DOMRect = region.getBounding
  * shows it at the top, and the page is laid out once, with the picture and the screen that replaced it, instead of once
  * here for the picture (a scroll needs a layout) and again for the screen the same task goes on to change.
  */
-export function layDown({ ghost, scrolled }: Picture, under: boolean): HTMLElement {
-  ghost.style.zIndex = under ? "0" : "40";
+export function layDown({ ghost, scrolled }: Picture, under: boolean, zIndex?: number): HTMLElement {
+  ghost.style.zIndex = String(zIndex ?? (under ? 0 : 40));
   if (under) document.body.prepend(ghost);
   else document.body.append(ghost);
   if (scrolled.length > 0) {
@@ -124,20 +134,57 @@ function laidOutBox(element: HTMLElement): DOMRect {
   return new DOMRect(box.x - m41, box.y - m42, box.width, box.height);
 }
 
+const taggedRemovals = new Map<string, Set<() => void>>();
+
+/** Immediately cancels and removes any in-flight leaving picture registered under `tag` (#3586). */
+export function cancelLeave(tag: string): void {
+  const active = taggedRemovals.get(tag);
+  if (active === undefined) return;
+  for (const remove of active) remove();
+}
+
 /**
  * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
-export function play(picture: Picture, { keyframes, timing, under = false, shade }: LeaveMotion, at = 0): void {
-  const ghost = layDown(picture, under);
+export function play(
+  picture: Picture,
+  { keyframes, timing: given, under = false, zIndex, tag, shade, onPlay }: LeaveMotion,
+  at = 0,
+): void {
+  if (tag !== undefined) cancelLeave(tag);
+  const timing = typeof given === "function" ? given() : given;
+  const ghost = layDown(picture, under, zIndex);
   if (shade !== undefined) shadeOver(ghost, shade, timing);
+  onPlay?.(ghost, timing);
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });
   motion.currentTime = at;
-  const remove = (): void => ghost.remove();
-  motion.finished.then(remove, remove);
   // A page whose frames are not drawn (a background tab, a starved renderer) may hold the motion's end back; the picture
-  // goes when the motion's own time is up either way.
-  setTimeout(remove, timing.duration - at + 100);
+  // goes when the motion's own time is up either way. Whichever comes first ends the other, once: a pending timer, or a
+  // motion still running on the document's timeline, would hold the picture, a whole copy of the region (B12).
+  let removed = false;
+  const remove = (): void => {
+    if (removed) return;
+    removed = true;
+    if (tag !== undefined) {
+      const group = taggedRemovals.get(tag);
+      group?.delete(remove);
+      if (group !== undefined && group.size === 0) taggedRemovals.delete(tag);
+    }
+    clearTimeout(timer);
+    motion.cancel();
+    ghost.remove();
+  };
+  if (tag !== undefined) {
+    let group = taggedRemovals.get(tag);
+    if (group === undefined) {
+      group = new Set();
+      taggedRemovals.set(tag, group);
+    }
+    group.add(remove);
+  }
+  const timer = setTimeout(remove, Math.max(0, timing.duration - at + 100));
+  motion.finished.then(remove, remove);
 }
 
 /**

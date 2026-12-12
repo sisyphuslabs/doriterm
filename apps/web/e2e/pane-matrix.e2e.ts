@@ -1,7 +1,7 @@
 // The pane matrix (#3330): every kind of pane against every action a pane takes, one test per cell, so the run's report
 // is the matrix. A kind is one plain pane when its whole row passes, the same as the terminal's.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
@@ -25,7 +25,7 @@ trailer<</Root 1 0 R>>
 %%EOF
 `;
 
-/** The files the viewer and diff kinds show, on the e2e core's machine. */
+/** The files the viewer, diff and Files kinds show, on the e2e core's machine. */
 function files(): { readonly dir: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pane-kinds-")));
   const git = (...args: string[]) =>
@@ -37,6 +37,8 @@ function files(): { readonly dir: string } {
   writeFileSync(join(dir, "notes.txt"), "one pane, one frame\nfor every kind\n");
   writeFileSync(join(dir, "shot.png"), Buffer.from(PNG, "base64"));
   writeFileSync(join(dir, "spec.pdf"), PDF);
+  mkdirSync(join(dir, "tree"));
+  writeFileSync(join(dir, "tree", "leaf.txt"), "a file in a Files pane\n");
   return { dir };
 }
 
@@ -92,6 +94,12 @@ const KINDS: readonly Kind[] = [
     frame: "browser",
     title: "example.com",
     block: (pane) => mod(pane, "doriterm.browser", { url: "https://example.com/" }),
+  },
+  {
+    name: "files",
+    frame: "files",
+    title: "tree",
+    block: (pane, dir) => mod(pane, "doriterm.files", { folder: `${dir}/tree` }),
   },
   { name: "devices", frame: "devices", title: "Devices", block: (pane) => mod(pane, "doriterm.devices") },
   { name: "sessions", frame: "sessions", title: "Sessions", block: (pane) => mod(pane, "doriterm.sessions") },
@@ -318,3 +326,18 @@ for (const kind of KINDS) {
     });
   });
 }
+
+// Files' own cell (#3394): a file opened from a Files pane lands beside it, and what the pane keeps is in its own props.
+test.describe("files pane", () => {
+  test("opens a file beside itself and keeps its selection in its block", async ({ page }) => {
+    const filesKind = KINDS.find((kind) => kind.name === "files");
+    if (filesKind === undefined) throw new Error("no files kind");
+    const { subject } = await splitTab(page, filesKind);
+    await subject.getByRole("treeitem", { name: "leaf.txt" }).click();
+    await expect(shown(page).locator('section[data-pane-kind="viewer"] header h2')).toHaveText("leaf.txt", {
+      timeout: 15_000,
+    });
+    await expect.poll(() => savedTab("tb-two")).toMatch(/^tb-two\(p-t[^,]*,p-x[^,]*,[^,()]+\)$/);
+    await expect(subject.getByRole("treeitem", { name: "leaf.txt" })).toHaveAttribute("aria-selected", "true");
+  });
+});

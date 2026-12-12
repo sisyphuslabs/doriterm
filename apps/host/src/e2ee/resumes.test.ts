@@ -108,7 +108,7 @@ describe("a resume request the host cannot honour", () => {
     const stranger = resumeKeys(new Uint8Array(32).fill(7));
     const [clientEnd, hostEnd] = memoryLinkPair();
     const served = h.gateway.serveE2ee(wireOf(hostEnd), { kind: "relay" });
-    clientEnd.send(encodeResumeRequest(stranger, { sent: 1, received: 0 }));
+    clientEnd.send(encodeResumeRequest(stranger, { generation: 1, sent: 1, received: 0 }));
     await served;
     await flush();
     expect(clientEnd.closeCode === undefined ? hostEnd.closeCode : clientEnd.closeCode).toBe(CloseCode.ResumeRefused);

@@ -1,0 +1,10 @@
+{
+  "repo": "sisyphuslabs/doriterm",
+  "commit": "7a7a8d395f28068bcef852280b25b9da31d45c9b",
+  "path": "packages/protocol/src",
+  "files": {
+    "json.ts": "b6e2af9b8f63e8721a2d18d249f49fb06da0ad0075675ae3ae27524bf43cd1e5",
+    "layout/node.ts": "7eead668ed899dd9d82167eed1d83b8758813b798bf366afed46bd198c7efa96",
+    "layout/tree.ts": "af232f05ef897a73b7684537fe7785ff934fd31db469ef10517001744a4fa7f2"
+  }
+}

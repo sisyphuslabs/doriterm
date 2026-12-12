@@ -1,5 +1,6 @@
 import { cn } from "@doriface/ui";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { setPaneResizing } from "../layout/pane-resizing.ts";
 import type { Divider, Rect } from "../layout/rects.ts";
 import type { LinePosition } from "./line-position.ts";
 import { RESIZE_STEP } from "./use-pane-moves.ts";
@@ -23,6 +24,13 @@ export interface PaneDividerProps {
 /** Hit area beyond the gap's own width on each side, so the line is easy to catch without covering the panes. */
 const REACH = 4;
 
+/** Where a line is caught in its tab's box: the gap between its two sides, and REACH into each. */
+export function hitArea({ axis, rect }: Divider): Rect {
+  return axis === "row"
+    ? { x: rect.x - REACH, y: rect.y, width: rect.width + 2 * REACH, height: rect.height }
+    : { x: rect.x, y: rect.y - REACH, width: rect.width, height: rect.height + 2 * REACH };
+}
+
 /**
  * The line between two panes, a WAI-ARIA window splitter: drag it, or focus it and press the arrow keys along its
  * axis (one step each, Home and End for the ends), as Ghostty's resize keys move it from inside a pane. A double-click
@@ -34,6 +42,8 @@ export function PaneDivider(props: PaneDividerProps) {
   const length = row ? container.width : container.height;
   const start = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  // A line unmounted mid-drag (its tab closed) ends the drag it held.
+  useEffect(() => () => void (start.current !== null && setPaneResizing(false)), []);
   const delta = (event: PointerEvent): number =>
     length <= 0 || start.current === null ? 0 : ((row ? event.clientX : event.clientY) - start.current) / length;
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
@@ -42,17 +52,35 @@ export function PaneDivider(props: PaneDividerProps) {
     event.currentTarget.setPointerCapture(event.pointerId);
     start.current = row ? event.clientX : event.clientY;
     setDragging(true);
+    setPaneResizing(true);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (start.current !== null) onPreview(delta(event));
   };
-  const finish = (event: PointerEvent<HTMLDivElement>, commit: boolean): void => {
-    if (start.current === null) return;
-    const moved = delta(event);
+  /** Ends the drag: `moved` drops the line there, null puts it back where the drag began. */
+  const end = (moved: number | null): void => {
     start.current = null;
     setDragging(false);
-    if (commit && moved !== 0) onDrop(moved);
+    setPaneResizing(false);
+    if (moved !== null && moved !== 0) onDrop(moved);
     else onPreview(null);
+  };
+  const cancel = useRef(end);
+  cancel.current = end;
+  // Escape during a drag puts the line back, and goes no further: the terminal under the pointer never reads it.
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const onEscape = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== "Escape" || start.current === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel.current(null);
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [dragging]);
+  const finish = (event: PointerEvent<HTMLDivElement>, commit: boolean): void => {
+    if (start.current !== null) end(commit ? delta(event) : null);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const keys: Readonly<Record<string, number>> = row
@@ -63,7 +91,7 @@ export function PaneDivider(props: PaneDividerProps) {
     event.preventDefault();
     onResize(step);
   };
-  const { rect } = divider;
+  const area = hitArea(divider);
   return (
     <div
       role="separator"
@@ -74,6 +102,7 @@ export function PaneDivider(props: PaneDividerProps) {
       aria-valuemax={Math.round(position.max)}
       aria-valuenow={Math.round(position.now)}
       data-container={divider.container}
+      data-index={divider.index}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => finish(event, true)}
@@ -81,11 +110,7 @@ export function PaneDivider(props: PaneDividerProps) {
       onLostPointerCapture={(event) => finish(event, false)}
       onDoubleClick={onEqualize}
       onKeyDown={onKeyDown}
-      style={
-        row
-          ? { left: rect.x - REACH, top: rect.y, width: rect.width + 2 * REACH, height: rect.height }
-          : { left: rect.x, top: rect.y - REACH, width: rect.width, height: rect.height + 2 * REACH }
-      }
+      style={{ left: area.x, top: area.y, width: area.width, height: area.height }}
       className={cn(
         "group absolute z-10 flex touch-none items-center justify-center outline-none",
         row ? "cursor-col-resize" : "cursor-row-resize",

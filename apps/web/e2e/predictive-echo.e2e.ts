@@ -5,6 +5,7 @@ import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { PHONE, openPhoneTerminal } from "./phone-key-bar.ts";
 import { painted, predict, realCell } from "./prediction-probe.ts";
 import { installPredictor } from "./prediction-stand-in.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 import { textCaughtUp } from "./terminal-points.ts";
 
 // A key typed over a slow link is drawn at once as a predicted cell over the grid, underlined, in its own layer: the
@@ -183,6 +184,7 @@ for (const device of ["desktop", "phone"] as const) {
         link.holdFromHost("");
         await predict(page, "l");
         await expect(terminal.locator(".term-prediction-cell")).toHaveCount(1);
+        await leaveEndAsReader(terminal);
         await terminal.evaluate((element) => element.scrollTo({ top: 0 }));
         await expect(terminal.locator(".term-prediction-cell")).toHaveCount(0);
         expect((await terminal.evaluate(painted)).predicting).toBe(false);

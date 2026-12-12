@@ -154,6 +154,11 @@ test("the check job waits for CI's Check on the gate's commit, in the run that s
   const wait = check.steps.find((step) => step.run === "bun .github/scripts/deploy-web-check.ts");
   expect(wait?.env?.["HEAD_SHA"]).toBe("${{ needs.gate.outputs.sha }}");
   expect(wait?.env?.["RUN_ID"]).toBe("${{ github.event.workflow_run.id }}");
+  // #3533: a run that steps aside for dev's head starts a production run for it when none is live.
+  expect((check as Job & { permissions?: Record<string, string> }).permissions).toEqual({
+    contents: "read",
+    actions: "write",
+  });
 });
 
 test("the deploy jobs check out the commit CI passed, the deciding jobs the workflow's own scripts, and the build names that commit", () => {
@@ -368,7 +373,7 @@ test("app.doriterm.com and the omo.dev host each serve the build with the SPA fa
   }
 });
 
-test("every page runs only this origin's scripts and connects only to this origin, the relay and Soniox's real-time hosts", async () => {
+test("every page runs only this origin's scripts and connects only to this origin, the relay, Soniox's real-time hosts, the telemetry collector and Sentry's ingest", async () => {
   const headersFile = readFileSync(join(ROOT, "apps", "web", "public", "_headers"), "utf8");
   const policy = /^\/\*\n(?:  .*\n)*?  Content-Security-Policy: (.+)$/m.exec(headersFile)?.[1] ?? "";
   const directives = new Map(
@@ -386,6 +391,8 @@ test("every page runs only this origin's scripts and connects only to this origi
     "wss://relay-doriface.omo.dev:8443",
     "wss://relay-doriface.omo.dev:2053",
     "wss://*.soniox.com",
+    "https://t.omo.dev",
+    "https://*.ingest.us.sentry.io",
   ]);
   expect(directives.get("style-src")).toEqual(["'self'", `'sha256-${await baseUiScrollbarStyleHash()}'`]);
   // A viewer shows the bytes it read from a machine as a blob: URL (an image, a Markdown file's pictures), as the desktop app's policy allows.
@@ -436,7 +443,7 @@ type RunsOnJob = Job & { "runs-on"?: string };
 const runsOn = (id: string, event: Event, vars: Record<string, Value>): Value => {
   const value = String((workflow.jobs[id] as RunsOnJob | undefined)?.["runs-on"] ?? "");
   if (!value.trim().startsWith("${{")) return value;
-  return evaluate(value, { contexts: { ...event, github: { ...event.github, run_id: 9 }, vars } });
+  return evaluate(value, { contexts: { ...event, github: { run_attempt: 1, ...event.github, run_id: 9 }, vars } });
 };
 
 // #3296: hosted-runner starvation held production for hours. A dev run's deploy jobs run on the fleet's doriterm-deploy
@@ -462,6 +469,13 @@ test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, c
         on: ["self-hosted", "e2b", "linux", "x64", "8c", `doriterm-ci-9-deploy-${id}`],
         off: "ubuntu-latest",
       });
+      // No dispatcher serves a re-run attempt (`requested` is not sent for one), so a re-run stays hosted (#3687).
+      const rerun = { ...event, github: { ...event.github, run_attempt: 2 } };
+      expect({
+        id,
+        off: runsOn(id, rerun, on),
+        on: runsOn(id, rerun, { ...on, DORITERM_E2B_HOSTED_DISPATCH: "on" }),
+      }).toEqual({ id, off: "ubuntu-latest", on: "ubuntu-latest" });
     }
   }
 });

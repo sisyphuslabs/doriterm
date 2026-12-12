@@ -3,6 +3,7 @@
 // the palette has no key to leave, so it counts as handled and the palette closes (#2119). Alt+Up reaching the program
 // is alt-arrow-passthrough.e2e.ts's (#1898).
 import type { Locator, Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { pressShortcut } from "./platform-keys.ts";
@@ -185,6 +186,7 @@ for (const keymap of ["mac", "other"] as const) {
     await onKeymap(page, keymap);
     const first = await terminalInFocus(page);
     const second = await splitRight(page);
+    await atRest(page);
     const placed = { first: await paneBox(page, first.address), second: await paneBox(page, second.address) };
     const dialog = page.getByRole("dialog", { name: "Command palette" });
     await pressShortcut(page, "app.palette");

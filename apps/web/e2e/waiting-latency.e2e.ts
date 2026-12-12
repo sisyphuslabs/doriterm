@@ -18,7 +18,8 @@ const osc = (fields: string) => `printf '\\033]7501;${fields}\\033\\\\'`;
 /** A program that runs under hc, prints `working`, and starts `program` once its go-file appears. */
 function gated(name: string, program: string) {
   const dir = mkdtempSync(join(tmpdir(), "df-waiting-"));
-  const script = `printf 'working\\n'; while [ ! -e ${dir}/go ]; do sleep 0.01; done; ${program.replaceAll("$DIR", dir)}`;
+  // It reports working first, so the Agents list has the row the test opens it from (#3408).
+  const script = `${osc("state=working")}; printf 'working\\n'; while [ ! -e ${dir}/go ]; do sleep 0.01; done; ${program.replaceAll("$DIR", dir)}`;
   const started: unknown = JSON.parse(hcOn("host", ["run", "--bg", "--name", name, "--", "sh", "-c", script]));
   if (typeof started !== "object" || started === null || !("address" in started)) throw new Error("no address");
   const address = String(started.address);

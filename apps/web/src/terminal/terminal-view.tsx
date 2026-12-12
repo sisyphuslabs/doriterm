@@ -2,22 +2,28 @@ import type { TerminalStream } from "@doriface/client";
 import { cn } from "@doriface/ui";
 import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHeldGrid } from "./use-held-grid.ts";
+import { localTerminal, useGridHold } from "./grid-hold.ts";
+import { answersFromAnotherMachine } from "../approval/answerer.ts";
+import { ResizeVeil } from "./resize-veil.tsx";
+import { DIVIDER_DRAG } from "../layout/pane-resizing.ts";
+import { WINDOW_RESIZE } from "../layout/window-resize.ts";
+import { LAYOUT_MOVE } from "../workspace/layout-motion.ts";
 import { handBack } from "./hand-back.ts";
 import { useScreenAwake } from "../device/keep-awake.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
 import { isBrowsing, useBrowseMode } from "./browse-mode.ts";
 import { PasteDialog } from "./paste-dialog.tsx";
-import { type Point } from "./long-press.ts";
 import { KittyPngTranscoder } from "./kitty-png.ts";
 import { OutputPacer } from "./output-pacer.ts";
 import { useDarkScheme } from "./use-dark-scheme.ts";
 import { useTerminalPalette } from "./use-terminal-palette.ts";
 import { useBehaviors, type PendingPaste } from "./use-behaviors.ts";
 import { useFocusAfterSelect } from "./use-focus-after-select.ts";
-import { useLongPressSelect } from "./use-long-press-select.ts";
+import { useProgramWheel } from "./program-wheel.ts";
 import { useTouchWheel } from "./touch-wheel.ts";
+import { useWheelScroll } from "./use-wheel-scroll.ts";
 import { useSelectionCells } from "./use-selection-cells.ts";
 import { useShiftDragSelect } from "./use-shift-drag-select.ts";
 import { Ended } from "./ended.tsx";
@@ -44,7 +50,7 @@ import { PredictorView } from "./prediction-view.ts";
 import type { TerminalInput } from "./terminal-view-props.ts";
 import { wideGlyphScaler } from "./face-scales.ts";
 import { GlyphWarmup } from "./glyph-warmup.ts";
-import { SelectionMenu } from "./selection-menu.tsx";
+import { TerminalMenus } from "./terminal-menus.tsx";
 import { useTerminalCore } from "./use-terminal-core.ts";
 import { useTerminalInput } from "./use-terminal-input.ts";
 import { usePaneVisibility } from "./use-pane-visibility.ts";
@@ -53,8 +59,12 @@ import { type PaintHold, useTerminalAttach } from "./use-terminal-attach.ts";
 import { useKeyboardClaim } from "./use-keyboard-claim.ts";
 import { useSizeReclaim } from "./use-size-reclaim.ts";
 import { usePtySize } from "./use-pty-size.ts";
+import { usePtyFitScale } from "./pty-fit-scale.ts";
 import { useCursor } from "./use-cursor.ts";
 import { useTerminalSizing } from "./use-terminal-sizing.ts";
+
+/** What moves a terminal's box while its grid and host size wait (grid-hold.ts). */
+const MOVES = [DIVIDER_DRAG, WINDOW_RESIZE, LAYOUT_MOVE] as const;
 
 /** One libghostty terminal attached to one hc channel; output credit returns once it is written. */
 export function TerminalView(props: TerminalViewProps) {
@@ -73,12 +83,18 @@ export function TerminalView(props: TerminalViewProps) {
   const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
   const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
+  const veil = useGridHold(
+    wt,
+    pane,
+    hostSize,
+    stream,
+    MOVES,
+    !localTerminal(answersFromAnotherMachine(connection), address),
+  );
   const options = useMemo(() => rendererOptions(config), [config]);
   const dark = useDarkScheme();
   useScreenAwake();
   const [paste, setPaste] = useState<PendingPaste | null>(null);
-  /** Where a held touch lifted, while its menu of Copy and Paste is open. */
-  const [selectAt, setSelectAt] = useState<Point | null>(null);
   /** The find bar's open count while it is open (each ask selects its query again), null while closed. */
   const [finding, setFinding] = useState<number | null>(null);
   const openFind = useCallback(() => setFinding((count) => (count ?? 0) + 1), []);
@@ -154,8 +170,9 @@ export function TerminalView(props: TerminalViewProps) {
   useEffect(() => {
     if (wt !== null && softKeyboard) quietKeyboard(wt.element);
   }, [wt, softKeyboard]);
-  useSizeReclaim(softKeyboard, wt, stream, hostSize);
+  useSizeReclaim(softKeyboard || hostSize.touch, wt, stream, hostSize);
   usePtySize(connection, address, wt, stream, hostSize, pacer);
+  usePtyFitScale(wt, hostSize);
   useBehaviors(wt, stream, options, onUnsafePaste, pasteFiles);
   useTerminalFont(wt, config);
   // The real predictor reads every input and write of this view (#1595); a spec's stand-in replaces it when installed.
@@ -180,14 +197,11 @@ export function TerminalView(props: TerminalViewProps) {
   }, [wt, seam, linkReady]);
   useEffect(() => predictor?.refresh(), [predictor, predictMode]);
   // A reattach replay holds the paint until it has settled (D5), and a synchronized update until it has come in (#2040);
-  // the paint is held while either holds it, and the prop carries that through the view's renders.
-  const [paintHeld, setPaintHeld] = useState(false);
+  // tracked in a ref and applied imperatively so 20-60 Hz BSU/ESU toggles never re-render TerminalView (#3611).
   const paintHolds = useRef<Record<PaintHold, boolean>>({ replay: false, update: false });
   const holdPaint = useCallback((hold: PaintHold, held: boolean): boolean => {
     paintHolds.current = { ...paintHolds.current, [hold]: held };
-    const paused = paintHolds.current.replay || paintHolds.current.update;
-    setPaintHeld(paused);
-    return paused;
+    return paintHolds.current.replay || paintHolds.current.update;
   }, []);
   const paintHeldNow = useCallback((): boolean => paintHolds.current.replay || paintHolds.current.update, []);
   const predictedCursor = usePredictionOverlay(wt, seam ?? predictor, paintHeldNow);
@@ -204,18 +218,19 @@ export function TerminalView(props: TerminalViewProps) {
     };
   }, [wt]);
   const shown = usePaneVisibility(wt, pacer);
+  // @wterm/react's <Terminal> runs setRenderingPaused(false) inside a dependency-less useLayoutEffect on every parent
+  // render; restore any active hold or hidden-pane pause in the same commit before paint (#3611).
+  useLayoutEffect(() => {
+    if (wt !== null && (!shown || paintHeldNow())) wt.setRenderingPaused(true);
+  });
   useTerminalActions(wt, input, focused, shown, openFind);
   useFocusAfterSelect(wt, options.trimCopy);
-  useLongPressSelect(wt, setSelectAt);
   useTouchWheel(wt);
+  useWheelScroll(wt, options.scrollMultiplier, browsing);
+  useProgramWheel(wt, options.scrollMultiplier, browsing);
   useShiftDragSelect(wt);
   useSelectionCells(wt);
   useBrowseMode(wt, browsing);
-  useSharedScreen(address, wt, pacer);
-  const closeSelectionMenu = useCallback((): void => {
-    setSelectAt(null);
-    if (!browsing) handle.current?.focus();
-  }, [browsing]);
   const attachment = useTerminalAttach({
     connection,
     address,
@@ -236,11 +251,13 @@ export function TerminalView(props: TerminalViewProps) {
     holdPaint,
     hostSize,
   });
+  // Shared once the core's screen is in the grid: a blank grid before the attach would read as no dialog on screen.
+  useSharedScreen(address, attachment.painted, pacer);
 
   if (error !== null) return <p className="p-4 text-prose text-destructive">{error}</p>;
   if (attachment.restarting) {
     return (
-      <p role="status" className="p-4 text-prose text-muted-foreground">
+      <p role="status" className={cn("min-h-0 flex-1 bg-term-bg p-4 text-prose text-term-fg", className)}>
         The program in this terminal is restarting…
       </p>
     );
@@ -269,7 +286,8 @@ export function TerminalView(props: TerminalViewProps) {
       {/* The scrollbar and the jump button overlay the terminal: neither takes room from the grid. */}
       <div
         ref={pane}
-        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col", answer.held && "overflow-hidden")}
+        // The terminal's background: a grid a divider drag holds narrower than its pane (grid-hold.ts) shows no gap beside it.
+        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col bg-term-bg", answer.held && "overflow-hidden")}
         aria-busy={attachment.opening}
         data-held-grid={answer.held ? "" : undefined}
       >
@@ -278,7 +296,6 @@ export function TerminalView(props: TerminalViewProps) {
           core={core}
           autoResize
           renderer={TERMINAL_RENDERER}
-          renderingPaused={paintHeld}
           {...(options.cursorBlink === undefined ? {} : { cursorBlink: options.cursorBlink })}
           aria-label={label}
           data-slot="terminal-viewport"
@@ -287,7 +304,7 @@ export function TerminalView(props: TerminalViewProps) {
           data-predictor-ready={seam !== null || predictor !== null}
           className={cn("min-h-0 flex-1 bg-term-bg", options.hollowCursor && "cursor-hollow", className)}
           onReady={(ready) => {
-            // The renderer no longer focuses itself as it starts (patches/@wterm%2Fdom@0.5.9.patch); the view decides.
+            // The renderer no longer focuses itself as it starts (patches/@wterm%2Fdom@0.6.1.patch); the view decides.
             focusWhenFree(ready);
             // It attaches once it is shown (useTerminalAttach): a pane that mounts out of view opens no stream yet.
             setWt(ready);
@@ -314,10 +331,12 @@ export function TerminalView(props: TerminalViewProps) {
         />
         <QuietBusy
           busy={attachment.opening}
+          surface="terminal"
           label="Opening terminal"
           text="Opening…"
           className="absolute inset-0 z-10 bg-term-bg"
         />
+        <ResizeVeil veil={veil} />
         {wt === null ? null : (
           <>
             <TerminalScrollbar wt={wt} scroll={scroll} />
@@ -355,13 +374,12 @@ export function TerminalView(props: TerminalViewProps) {
             handle.current?.focus();
           }}
         />
-        <SelectionMenu
-          at={selectAt}
+        <TerminalMenus
+          wt={wt}
           handle={handle}
           trimCopy={options.trimCopy}
           pasteFiles={pasteFiles}
-          onClose={closeSelectionMenu}
-          readOnly={browsing}
+          browsing={browsing}
         />
       </div>
       {answer.held ? (

@@ -1,6 +1,7 @@
 // The layout spec's screens: each opens one state of the app with the layout host's long names on the page.
 import type { Page } from "@playwright/test";
 import { pickFile } from "./file-input";
+import { atRest } from "./at-rest.ts";
 import { BAD_LINK, fakeRelay, PAIR_LINK, PAIRING_SETTINGS } from "./capture-relay.ts";
 import { E2E_LAYOUT_PORT, E2E_TOKEN } from "./config.ts";
 import { expect } from "./fixtures.ts";
@@ -67,9 +68,11 @@ async function section(page: Page, label: string): Promise<void> {
   await openSettingsSection(page, label);
 }
 
-async function choose(page: Page, button: string, text: string): Promise<void> {
+// The import dialog by its own title: wide, Settings is a dialog too, so a bare dialog role is already visible before
+// the file is read and the import dialog opens.
+async function choose(page: Page, button: string, title: string, text: string): Promise<void> {
   await pickFile(page, button, "config", text);
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: title })).toBeVisible();
 }
 
 const LONG_VALUE = `${UNBROKEN}${UNBROKEN}`;
@@ -143,6 +146,9 @@ export const SCREENS: readonly Screen[] = [
       await tabs.last().click();
       await page.getByRole("button", { name: "Split right" }).click();
       await expect(page.locator("[data-terminal]:visible")).toHaveCount(2);
+      // The split moves the panes (#3459 U2) and holds the terminals' grids until it lands; they refit two frames on.
+      await atRest(page);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     },
   },
   {
@@ -196,6 +202,7 @@ export const SCREENS: readonly Screen[] = [
       await choose(
         page,
         "Import Ghostty config…",
+        "Import this Ghostty config?",
         `font-family = ${LONG_VALUE}\n${UNBROKEN} = 1\ncursor-style = ${UNBROKEN}\n`,
       );
     },
@@ -205,7 +212,12 @@ export const SCREENS: readonly Screen[] = [
     start: "layout",
     open: async (page) => {
       await section(page, "Keybindings");
-      await choose(page, "Import keybinds…", `keybind = ctrl+shift+t=new_tab\nkeybind = ${LONG_VALUE}\n`);
+      await choose(
+        page,
+        "Import keybinds…",
+        "Import these keybindings?",
+        `keybind = ctrl+shift+t=new_tab\nkeybind = ${LONG_VALUE}\n`,
+      );
     },
   },
 ];

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { atRest } from "./at-rest.ts";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell, startShell } from "./agents.ts";
 import { expect, openNewTerminal, test, pressNewTab } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { routeHcSocket } from "./hc-socket.ts";
@@ -127,8 +127,8 @@ test("the first screen does not animate in: nothing arrives on load, and a later
 test("a kept tab on an added machine does not arrive late on the way back from Settings while machine.list is slow", async ({
   page,
 }) => {
-  const faraway = startShell("machine", "faraway");
-  const nearby = startShell("host", "nearby");
+  const faraway = startIdleShell("machine", "faraway");
+  const nearby = startIdleShell("host", "nearby");
   const socket = await routeHcSocket(page);
   await page.goto("/");
   // A local tab beside the remote one: the local tab shows at once, the remote one only once machine.list names its
@@ -216,8 +216,9 @@ test("moving a tab is not an arrival: a drag, a keyboard move and a menu move st
     await page.getByRole("menuitem", { name: "Move tab left" }).click();
   });
   await twoFrames(page);
-  // A drag slides the neighbours (`translate`); an arrival is the opacity and transform from @starting-style.
-  expect((await arrivals(page)).filter((entry) => !entry.endsWith(":translate"))).toEqual([]);
+  // A drag slides the neighbours (`translate`) and fades the hover wash it crosses (DESIGN.md 6); an arrival is the
+  // opacity and transform from @starting-style.
+  expect((await arrivals(page)).filter((entry) => /:(opacity|transform)$/.test(entry))).toEqual([]);
   await pressNewTab(page.getByRole("button", { name: "New tab", exact: true }));
   await expect.poll(() => arrivals(page)).toContain("div:opacity");
 });

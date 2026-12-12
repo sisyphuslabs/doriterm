@@ -1,8 +1,27 @@
 import { HcCoreMismatchError } from "@doriface/client";
 import { describe, expect, test } from "bun:test";
-import { hostFailure } from "./host-failure.ts";
+import { AttemptTimeoutError } from "./attempt-budget.ts";
+import { DeviceNotPairedError, LoopbackTokenError } from "./connect.ts";
+import { hostFailure, hostFailureKind } from "./host-failure.ts";
 import { LoopbackAddressError } from "./loopback-address.ts";
 import { LinkCloseError } from "./ws-link.ts";
+
+describe("the class of a failure, never its words", () => {
+  test.each([
+    ["a device the host does not know", new DeviceNotPairedError(), "device_not_paired"],
+    ["this computer's host refusing its token", new LoopbackTokenError(), "local_token"],
+    ["an attempt past its deadline", new AttemptTimeoutError(10_000), "timeout"],
+    ["4404", new LinkCloseError(4404, ""), "host_offline"],
+    ["4403", new LinkCloseError(4403, ""), "relay_auth"],
+    ["4429", new LinkCloseError(4429, ""), "rate_limited"],
+    ["4413", new LinkCloseError(4413, ""), "resume_refused"],
+    ["4400 under a wrapping error", new Error("wrapped", { cause: new LinkCloseError(4400, "") }), "crypto"],
+    ["1006", new LinkCloseError(1006, ""), "network"],
+    ["an app code no class names", new LinkCloseError(4999, ""), "other"],
+  ] as const)("%s has its class", (_name, error, kind) => {
+    expect(hostFailureKind(error)).toBe(kind);
+  });
+});
 
 describe("why the host cannot be reached, in plain words (#477)", () => {
   test("a link that closed abnormally (1006) reads as a sentence with a next step, never as its code", () => {

@@ -3,9 +3,11 @@ import { expect, test } from "./fixtures.ts";
 import { reportedRows, reportRowOf, startMouseTracking, stopMouseTracking } from "./mouse-tracking.ts";
 import { openPhoneTerminal, PHONE, readOnlyButton, settledGrid, startBrowsing } from "./phone-key-bar.ts";
 import { pointOnRowStart } from "./terminal-points.ts";
+import { closeSettings, openTerminalSettings } from "./terminal-settings.ts";
 import { Touch } from "./touch.ts";
 
-test.use({ serviceWorkers: "block", ...PHONE });
+// Pin the ratio to one so Chromium's emulated wheel input and the scroll offset use the same pixels.
+test.use({ serviceWorkers: "block", ...PHONE, deviceScaleFactor: 1 });
 
 const browse = readOnlyButton;
 const input = (page: Page) => page.locator("[data-terminal] textarea");
@@ -27,16 +29,32 @@ test("the rest of the page keeps the base's manipulation beside the terminal's p
   expect(base).toBe("manipulation");
 });
 
-test("browsing read-only, a wheel over the rows reaches nothing the program reads", async ({ page }) => {
+test("browsing read-only, the configured wheel distance applies without reporting to the program", async ({ page }) => {
+  await page.goto("/");
+  await openTerminalSettings(page);
+  const sensitivity = page.getByRole("textbox", { name: "Scroll sensitivity", exact: true });
+  await sensitivity.fill("2");
+  await sensitivity.press("Enter");
+  await expect(sensitivity).toHaveValue("2");
+  await closeSettings(page);
+
   const terminal = await openPhoneTerminal(page);
+  await page.keyboard.type("seq 1 200\r");
+  await expect(terminal.locator(".term-row:not(.term-scrollback-row)").filter({ hasText: /^200\s*$/ })).toHaveCount(1);
   await startMouseTracking(page, terminal);
   await input(page).blur();
   await startBrowsing(page);
+  await settledGrid(page, terminal);
 
   const at = await pointOnRowStart(terminal, "delta epsilon zeta");
   await page.mouse.move(at.x, at.y);
+  const top = () => terminal.evaluate((element) => element.scrollTop);
+  const bottom = await terminal.evaluate((element) => element.scrollHeight - element.clientHeight);
+  await expect.poll(top).toBe(bottom);
   await page.mouse.wheel(0, -120);
+  await expect.poll(top).toBe(bottom - 240);
   await page.mouse.wheel(0, 120);
+  await expect.poll(top).toBe(bottom);
 
   await browse(page).click();
   await expect(browse(page)).toHaveCount(0);
@@ -48,6 +66,7 @@ test("browsing read-only, a wheel over the rows reaches nothing the program read
   await touch.tap(await pointOnRowStart(terminal, "alpha beta gamma"));
   await expect.poll(() => reportedRows(terminal).then((rows) => rows.length)).toBeGreaterThan(before);
   expect(await reportedRows(terminal)).not.toContain(await reportRowOf(terminal, "delta epsilon zeta"));
+  expect(await terminal.textContent()).not.toMatch(/\^\[\[<6[45];\d+;\d+M/);
   await stopMouseTracking(page);
 });
 

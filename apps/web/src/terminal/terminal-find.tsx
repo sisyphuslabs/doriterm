@@ -4,7 +4,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { findMatches, type FindMatch, MatchCache, matchAtOrBefore, stepMatch } from "./find.ts";
 import type { CellSource } from "./links.ts";
 import { scrollTopAtRow, type ScrollBox } from "./scrollbar.ts";
-import { type TerminalScroll, useScrollState } from "./terminal-scroll.tsx";
+import { scrollViewTo, type TerminalScroll, useScrollState } from "./terminal-scroll.tsx";
 
 /** Each terminal's last query, so reopening its find bar shows it selected (herdr-app keeps one per terminal). */
 const queries = new Map<string, string>();
@@ -90,7 +90,7 @@ export function TerminalFind({ wt, address, scroll, written, opened, onClose }: 
     if (row === undefined || box === null) return;
     const top = Math.floor(box.scrollTop / box.rowHeight);
     if (row >= top && row < top + box.rows) return;
-    wt.element.scrollTop = scrollTopAtRow(box, row - Math.floor(box.rows / 2));
+    scrollViewTo(wt, box, scrollTopAtRow(box, row - Math.floor(box.rows / 2)));
   };
   const onQueryChange = (next: string): void => {
     queries.set(address, next);

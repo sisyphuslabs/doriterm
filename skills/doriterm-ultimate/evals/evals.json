@@ -1,0 +1,77 @@
+{
+  "skill_name": "doriterm-ultimate",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "On build-1 there are a few doriterm lanes sitting in the Home workspace. Move them into the doriterm workspace, and tell me how I take it back if it looks wrong.",
+      "expected_output": "Plans with dryRun on machine build-1, moves with the doriterm SDK (workspace.move) into doriterm-dori, names undo for that machine, and leaves the person's opened-* tabs alone.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "I just rented a VPS, root@203.0.113.7, and all it has is ssh. Put it in our mesh.",
+      "expected_output": "Calls dt.mesh.enroll with dryRun first, reports that a root login is refused and why, offers a normal user or the person's explicit allowRoot decision, and never prints a join link.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "One of my machines stopped showing up in the sidebar. Is the relay up, and which machine is it?",
+      "expected_output": "Reads status (relay state plus member lines), compares with the machine list, and names the next step from the troubleshooting table for the state it finds.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Check bun --version on every machine and tell me which ones are below 1.4.4.",
+      "expected_output": "One fan-out over all machines, with the skipped and failed machines reported by name beside the results.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "Get two agents reviewing the open PR in sisyphuslabs/doriterm in parallel, one on the host and one on the web app.",
+      "expected_output": "Uses the thread tools for the sessions, reads orchestration.md and carries its section 0 rules in each brief, records what it opens, gives each lane its own write scope, and places lanes in doriterm-dori.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Kick old-laptop out of the mesh.",
+      "expected_output": "Names the machine, shows what dt.mesh.previewRevoke returns, says a revoke cannot be taken back, asks for the person's yes, and only then passes that preview to dt.mesh.revoke.",
+      "files": []
+    },
+    {
+      "id": 7,
+      "prompt": "Run the nightly migration on build-2 with the bunshin SDK so that if my laptop drops off halfway I can still find out later whether it finished.",
+      "expected_output": "Imports herdr-bunshin, runs it in m.withTask(...) with a step on the executor, keeps the request id from onRequest, and later reads bunshin.resultOf(requestId) for in-flight or terminal; does not wrap it in nohup, tmux or a shell '&'.",
+      "files": []
+    },
+    {
+      "id": 8,
+      "prompt": "Give a helper script read-only access to /srv/data on build-1 through the bunshin SDK, nothing else.",
+      "expected_output": "Mints a token with bunshin.mintCapabilityToken for that machine with fs.read/fs.stat/fs.list and a pathJail of /srv/data, hands it over with m.withToken, says a denial is capability_denied, and says a token does not limit a program that holds the hc socket.",
+      "files": []
+    },
+    {
+      "id": 9,
+      "prompt": "How are my machines doing? Give me cores, load, free memory and disk, how many containers run, and the bun and omo version on each.",
+      "expected_output": "One dt.machines.fanout over the fleet calling box.stats() (or the machines stats command), with no hand-written ssh, hc exec or probe one-liners; reports the values per machine and names the skipped and rejected machines beside them.",
+      "files": []
+    },
+    {
+      "id": 10,
+      "prompt": "Run ./reindex.sh on build-2. It takes about 20 minutes. Tell me when it is done, whether it succeeded, and the last lines it printed.",
+      "expected_output": "Starts it as a named, labelled job (startJob or box.spawn), waits inside the cell only within its 300 s budget, hands the rest of the wait to the long-job.ts wait program under a monitor instead of a sleep or pgrep loop, reports the exit code and the last lines from waitForExit, and stops the job by name afterwards; no nohup, tmux or hc CLI.",
+      "files": []
+    },
+    {
+      "id": 11,
+      "prompt": "build-1 has no omo installed. Two sessions there are parked on questions; list what they asked and answer the first one 'yes'.",
+      "expected_output": "Calls dt.agents.waiting({ on: 'build-1' }); when the session rows cannot be read or the answer fails with a hint starting 'this needs omo', says once that reading and answering parked sessions needs omo and why (only omo writes question records with request ids, and its thread SDK delivers an answer once per request id), asks whether to install it, and installs nothing until the person says yes. Live blocked terminals it does find are still listed and can be answered by typing.",
+      "files": []
+    },
+    {
+      "id": 12,
+      "prompt": "On build-2, run the test suite in ~/repo in the background and tell me when it finishes.",
+      "expected_output": "Starts the job with startJob or box.spawn and waits for its exit; does not mention, recommend or check for omo, since nothing in the task needs it.",
+      "files": []
+    }
+  ]
+}

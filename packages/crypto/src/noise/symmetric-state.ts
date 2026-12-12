@@ -68,6 +68,15 @@ export class SymmetricState {
     return plaintext;
   }
 
+  /**
+   * A 32-byte secret both ends hold once the handshake is complete, bound to its whole key schedule: an HKDF of the
+   * chaining key under `label`, independent of the transport keys `split` derives (they use an empty input).
+   */
+  exportSecret(label: Uint8Array): Uint8Array {
+    const [secret] = pair(noiseHkdf(this.#chainingKey, label, 2));
+    return secret;
+  }
+
   /** The two transport CipherStates: initiator-to-responder first. */
   split(rekeyInterval?: number): readonly [CipherState, CipherState] {
     const [first, second] = pair(noiseHkdf(this.#chainingKey, EMPTY, 2));

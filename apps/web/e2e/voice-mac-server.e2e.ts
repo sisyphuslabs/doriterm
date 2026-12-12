@@ -2,7 +2,7 @@
 // Settings says so before any dictation, the first dictation asks with three answers, and nothing reaches Apple's
 // servers without the yes. The desktop bridge is faked; speech.mm itself is checked on a real Mac.
 import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { stubMacDictation } from "./mac-dictation-stub.ts";
 
@@ -48,7 +48,7 @@ test("Settings says the audio never leaves the Mac only while macOS has the lang
 test.describe("the first dictation in a language only Apple's servers recognize here", () => {
   let address = "";
   test.beforeEach(() => {
-    address = startShell("host", NAME);
+    address = startIdleShell("host", NAME);
   });
   test.afterEach(() => endAgent("host", address));
 

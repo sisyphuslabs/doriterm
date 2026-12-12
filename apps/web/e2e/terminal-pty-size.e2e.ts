@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
 import { expect, openNewTerminal, openNewTerminalBehindLatency, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
@@ -52,16 +53,20 @@ test("a terminal re-attached after the link reconnects has the size of the grid 
 test("the pty follows the grid when the window resizes", async ({ page }) => {
   const { terminal } = await openNewTerminalBehindLatency(page, RELAY_LATENCY_MS);
   const address = (await terminal.getAttribute("data-terminal")) ?? "";
-  const before = await gridSize(terminal);
+  // At 900 px the sidebar becomes a rail and its width moves for --duration-standard, so the pane grows a few columns a
+  // frame and the pty takes each step (#2841). Played at a tenth of its speed, a read taken during that motion is always
+  // a step behind where the grid ends, not only on a slow run.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.1 });
   await page.setViewportSize({ width: 900, height: 600 });
-  // The resize has settled once the view shows a new grid and the core holds that size. Both are read without typing:
-  // a typed query takes a shell round trip, longer than a poll's whole budget on a loaded host.
-  await expect
-    .poll(async () => {
-      const view = await gridSize(terminal);
-      return view !== before && coreSize(address) === view;
-    })
-    .toBe(true);
+  // A width change keeps the shell it started with until the width has been still for a moment (window-resize.ts,
+  // #3459 P1); only then does the sidebar become a rail and start the motion the rest of the test waits out.
+  await expect(page.locator('aside[aria-label="Workspace"]')).toHaveAttribute("data-rail", "true");
+  // The resize has settled once nothing on the page moves and the core holds the grid the view then renders. Both are
+  // read without typing: a typed query takes a shell round trip, longer than a poll's whole budget on a loaded host.
+  await atRest(page);
+  await expect.poll(() => sizesAgree(address, terminal), { timeout: 15_000 }).toBe("agree");
   const { pty, view } = await sizes(page, terminal);
   expect(pty).toBe(view);
 });
@@ -120,13 +125,13 @@ async function splitWithUnfocusedPane(page: Page): Promise<{ readonly focused: L
  * made it the active viewer, so the page's reattach has been answered.
  */
 async function blipWithResize(page: Page, link: HcSocket, focused: Locator, unfocused: Locator): Promise<void> {
-  const before = await gridSize(unfocused);
+  const beforeFocused = await gridSize(focused);
   const opened = link.opened();
   await link.drop(true);
   const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting" });
   await expect(reconnecting).toBeVisible({ timeout: 20_000 });
   await page.setViewportSize({ width: 900, height: 600 });
-  await expect.poll(() => gridSize(unfocused)).not.toBe(before);
+  await expect.poll(() => gridSize(focused)).not.toBe(beforeFocused);
   const reattaches = (): number => link.sent().join("").split('"resumed":true').length - 1;
   const sentBefore = reattaches();
   const release = link.hold("terminal.attach");
@@ -179,10 +184,12 @@ test("an unfocused split pane another device is using keeps that device's pty si
     const theirs = await gridSize(there);
 
     await blipWithResize(page, link, focused, unfocused);
-    expect(await gridSize(unfocused)).not.toBe(theirs);
+    // The other device keeps the pty (#2390), and this background pane draws at that pty grid so footers never wrap (#3594).
     expect(coreSize(address)).toBe(theirs);
-    // Focusing the pane here (no key pressed) makes this page its active viewer, and its size applies.
+    expect(await gridSize(unfocused)).toBe(theirs);
+    // Focusing the pane here (no key pressed) makes this page its active viewer, and its own 960x600 grid applies.
     await unfocused.getByRole("textbox").focus();
+    await expect.poll(() => coreSize(address), { timeout: 10_000 }).not.toBe(theirs);
     await expect.poll(() => sizesAgree(address, unfocused), { timeout: 10_000 }).toBe("agree");
   } finally {
     await other.context().close();

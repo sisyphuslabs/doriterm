@@ -1,5 +1,5 @@
 import { inviteLink } from "../config/invite-link.ts";
-import type { PasteInviteAnswer } from "../shared/paste-invite.ts";
+import type { PasteInviteAnswer, PasteTextAnswer } from "../shared/paste-invite.ts";
 
 /** Input a person makes on purpose: a press, a key, a tap. A move, a scroll or a hover is not one. */
 const GESTURES: ReadonlySet<string> = new Set([
@@ -56,4 +56,10 @@ export async function pasteInvite(contentsId: number | undefined, deps: PasteInv
   if (contentsId === undefined || !deps.takeGesture(contentsId)) return { refused: "gesture" };
   const link = inviteLink(await deps.readClipboard());
   return link === undefined ? { refused: "not-invite" } : { link };
+}
+
+/** The terminal menu's Paste for the page `contentsId`: the clipboard's text only right after the person's own click. */
+export async function pasteText(contentsId: number | undefined, deps: PasteInviteDeps): Promise<PasteTextAnswer> {
+  if (contentsId === undefined || !deps.takeGesture(contentsId)) return { refused: "gesture" };
+  return { text: await deps.readClipboard() };
 }

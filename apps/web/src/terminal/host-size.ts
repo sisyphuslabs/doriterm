@@ -9,6 +9,9 @@ export interface GridSize {
   readonly rows: number;
 }
 
+/** What keeps the host from hearing the grid's sizes: a pinch moving, the terminal's box moving (grid-hold.ts). */
+export type SizeHold = "pinch" | "move";
+
 /** The view's grid: fitted to its box while `autoResize` is on, or held at a size it is given (wterm's WTerm). */
 export interface ViewGrid extends GridSize {
   autoResize: boolean;
@@ -48,15 +51,17 @@ function fitOwnBox(view: ViewGrid): void {
  * input (#2987). It knows it leads when the pty's size is one it gave the core.
  */
 export class HostSize {
+  readonly #touch: boolean;
   #watching: boolean;
   #focused = false;
-  /** The grid's latest size while a pinch holds it; null when nothing was held. */
+  /** The grid's latest size while a hold is on; null when nothing was held. */
   #held: GridSize | null = null;
   #holding = false;
+  readonly #holds = new Set<SizeHold>();
   #sent: GridSize | null = null;
-  /** While watching: the sizes this view gave the core (its attach, then its resizes), the core's latest one first. */
+  /** The sizes this view gave the core (its attach, then its resizes), the oldest still-unmatched one first. */
   #given: GridSize[] = [];
-  /** While watching or in the background: the pty's size is one this view gave the core, so its own sizes reach it. */
+  /** While watching or following the pty: the pty's size is one this view gave the core, so its own sizes reach it. */
   #leads = false;
   /**
    * A desk view reattached with `resumed: true` and not in use: the core gives it the pty only while no other viewer is
@@ -66,9 +71,43 @@ export class HostSize {
   #background = false;
   /** In the background: the grid's latest size the core has not been given, sent with its focus. */
   #unsent: GridSize | null = null;
+  /** Last grid seen by this controller, so gaining focus can restore autoResize and refit to its own box (#3594). */
+  #view: ViewGrid | null = null;
+  /** True while this view has disabled autoResize to match another viewer's pty grid (#2974, #3594). */
+  #followingPty = false;
+  /** Re-entrancy guard while matching or restoring the view's grid so wterm's onResize does not echo to the host. */
+  #matchingPty = false;
+  /** Listeners notified synchronously whenever `#followingPty` changes or a followed PTY size updates (#3406). */
+  readonly #followListeners = new Set<(following: boolean) => void>();
 
   constructor(deferred: boolean) {
+    this.#touch = deferred;
     this.#watching = deferred;
+  }
+
+  /** Whether this view was created for a touch pointer (phone, foldable, or tablet). */
+  get touch(): boolean {
+    return this.#touch;
+  }
+
+  /** Whether this view is currently drawing another viewer's PTY grid instead of fitting its own box. */
+  get followingPty(): boolean {
+    return this.#followingPty;
+  }
+
+  /**
+   * Subscribes to changes in `#followingPty`. Listeners run synchronously before `fitOwnBox()` restores autoResize
+   * so any visual scale on `.term-grid` is cleared before wterm re-measures its box (#3406).
+   */
+  onFollowingPty(listener: (following: boolean) => void): () => void {
+    this.#followListeners.add(listener);
+    return () => void this.#followListeners.delete(listener);
+  }
+
+  #setFollowing(following: boolean): void {
+    if (!following && !this.#followingPty) return;
+    this.#followingPty = following;
+    for (const listener of this.#followListeners) listener(following);
   }
 
   /** Whether an attach now should join without taking the host's size. */
@@ -78,6 +117,8 @@ export class HostSize {
 
   /** An attach is sent: it asks for the view's own box, which the core gives it unless another viewer leads (D1). */
   asks(view: ViewGrid): GridSize {
+    this.#view = view;
+    this.#setFollowing(false);
     fitOwnBox(view);
     const asked = { cols: view.cols, rows: view.rows };
     this.#given = [asked];
@@ -94,7 +135,25 @@ export class HostSize {
     return !this.#deferred() || this.#leads;
   }
 
+  #withMatchingPty(run: () => void): void {
+    this.#matchingPty = true;
+    try {
+      run();
+    } finally {
+      this.#matchingPty = false;
+    }
+  }
+
+  #followPty(view: ViewGrid, size: GridSize): void {
+    view.autoResize = false;
+    if (view.cols !== size.cols || view.rows !== size.rows) {
+      this.#withMatchingPty(() => view.resize(size.cols, size.rows));
+    }
+    this.#setFollowing(true);
+  }
+
   resize(stream: SizedStream | null, cols: number, rows: number): void {
+    if (this.#matchingPty) return;
     if (this.#holding) this.#held = { cols, rows };
     else if (this.#sizesHost()) this.#send(stream, { cols, rows });
     else if (this.#background) this.#unsent = { cols, rows };
@@ -111,15 +170,20 @@ export class HostSize {
     view: ViewGrid,
     answer: { readonly asked: GridSize; readonly size: GridSize; readonly reattach: "in use" | "background" | null },
   ): void {
+    this.#view = view;
+    const own = { cols: view.cols, rows: view.rows };
     this.#background = answer.reattach === "background" && !this.#watching;
+    if (answer.reattach === "in use") this.#focused = true;
     this.#unsent = null;
     // The attach that went may be the one sent ahead with the terminal's run, at the last size any view had (#3312): that
     // is the size this view gave the core, not the box asks() fitted, which was never sent. Kept as the box, a fresh
     // terminal's answer read as another viewer's and held the phone at a stale grid, blank rows over its keys.
     this.#given = [answer.asked];
+    // Reset #sent to the live pty size so a later hold release never skips sending a size that matches a prior stream (#3594).
+    this.#sent = answer.size;
     this.ptySized(stream, view, answer.size);
     if (answer.reattach === "in use") this.focus(stream, true);
-    if (view.cols !== answer.asked.cols || view.rows !== answer.asked.rows) this.resize(stream, view.cols, view.rows);
+    if (own.cols !== answer.asked.cols || own.rows !== answer.asked.rows) this.resize(stream, own.cols, own.rows);
   }
 
   /**
@@ -128,17 +192,24 @@ export class HostSize {
    * A watching view takes nothing back; it sends only a size its fit changed, and only while it leads.
    */
   shown(stream: SizedStream | null, view: ViewGrid): void {
+    this.#view = view;
     fitGrid(view);
     if (!this.#watching) this.resize(stream, view.cols, view.rows);
   }
 
-  /** A pinch is moving: the grid refits to each step here, and the host hears none of it (redesign section 7). */
-  hold(): void {
+  /**
+   * A pinch is moving (the grid refits to each step here, redesign section 7) or the terminal's box is moving (the grid
+   * keeps its size, #3459 U5): the host hears none of it until every hold is released.
+   */
+  hold(by: SizeHold): void {
+    this.#holds.add(by);
     this.#holding = true;
   }
 
-  /** The pinch is over: the size the grid settled on goes to the host once, if it changed. */
-  release(stream: SizedStream | null): void {
+  /** That hold is over: once none is left, the size the grid settled on goes to the host once, if it changed. */
+  release(stream: SizedStream | null, by: SizeHold): void {
+    this.#holds.delete(by);
+    if (this.#holds.size > 0) return;
     this.#holding = false;
     const held = this.#held;
     this.#held = null;
@@ -153,7 +224,8 @@ export class HostSize {
   #send(stream: SizedStream | null, grid: GridSize): void {
     if (stream?.resize(grid.cols, grid.rows) !== true) return;
     this.#sent = grid;
-    if (this.#deferred()) this.#given.push(grid);
+    this.#given.push(grid);
+    if (this.#given.length > 8) this.#given = this.#given.slice(-8);
   }
 
   /** The size held in the background goes first, so the focus that makes this view active applies it (#2390). */
@@ -165,50 +237,89 @@ export class HostSize {
 
   focus(stream: SizedStream | null, gained: boolean): void {
     this.#focused = gained;
-    if (gained && this.#background) {
+    if (gained && !this.#watching && (this.#background || this.#followingPty)) {
+      const wasBackground = this.#background;
+      const wasFollowing = this.#followingPty;
       this.#background = false;
-      this.#sendUnsent(stream);
+      this.#setFollowing(false);
+      if (wasFollowing && this.#view !== null) {
+        const view = this.#view;
+        this.#withMatchingPty(() => fitOwnBox(view));
+        const own = { cols: view.cols, rows: view.rows };
+        const lastGiven = this.#given.at(-1);
+        const needsResize =
+          this.#unsent !== null ||
+          lastGiven === undefined ||
+          own.cols !== lastGiven.cols ||
+          own.rows !== lastGiven.rows;
+        this.#unsent = null;
+        if (needsResize) this.#send(stream, own);
+      } else if (wasBackground) {
+        this.#sendUnsent(stream);
+      }
     }
     if (!this.#watching || !gained) stream?.focus(gained);
   }
 
   /**
-   * The pty's size as the core has it (the attach's answer, then each core RESIZE). A watching view that gave the core
-   * this size leads: its grid follows its own box. Any other size is another viewer's, which a watching view draws at.
+   * The pty's size as the core has it (the attach's answer, then each core RESIZE). A watching view or an unfocused /
+   * background desktop pane that gave the core this size leads and follows its own box; any other size belongs to another
+   * viewer, which this view draws at so full-width TUI footers never wrap into ghost rows (#2974, #3594).
    */
   ptySized(stream: SizedStream | null, view: ViewGrid, size: GridSize): void {
-    if (!this.#deferred()) return;
-    const mine = this.#given.findIndex((given) => given.cols === size.cols && given.rows === size.rows);
-    this.#leads = mine >= 0;
-    if (this.#background) {
-      // A desk's grid is its own: leading again (the other viewer left), it gives the core what it held meanwhile.
-      if (!this.#leads) {
-        this.#given = this.#given.slice(-1);
-        return;
-      }
-      this.#given = this.#given.slice(mine);
-      this.#sendUnsent(stream);
+    this.#view = view;
+    if (stream === null) return;
+    this.#sent = size;
+    if (this.#touch) {
+      if (!this.#watching) return;
+    } else if (!this.#background && this.#focused && !this.#followingPty) {
       return;
     }
-    if (this.#leads) {
-      // Sizes sent before this one are behind the core now.
-      this.#given = this.#given.slice(mine);
+    const mine = this.#given.findIndex((given) => given.cols === size.cols && given.rows === size.rows);
+    this.#leads = mine >= 0;
+    if (!this.#leads) {
+      // The core keeps the last size this view gave it, which it applies again once this view leads.
+      this.#given = this.#given.slice(-1);
+      this.#followPty(view, size);
+      return;
+    }
+    // Sizes sent before this one are behind the core now.
+    this.#given = this.#given.slice(mine);
+    const wasFollowing = this.#followingPty;
+    this.#setFollowing(false);
+    if (this.#watching) {
       fitOwnBox(view);
       return;
     }
-    // The core keeps the last size this view gave it, which it applies again once this view leads.
-    this.#given = this.#given.slice(-1);
-    view.autoResize = false;
-    if (view.cols !== size.cols || view.rows !== size.rows) view.resize(size.cols, size.rows);
+    if (wasFollowing) {
+      this.#withMatchingPty(() => fitOwnBox(view));
+      if (view.cols !== size.cols || view.rows !== size.rows) {
+        this.#unsent = null;
+        this.#send(stream, { cols: view.cols, rows: view.rows });
+        return;
+      }
+    }
+    if (this.#background) this.#sendUnsent(stream);
   }
 
   /** Called before each person's input is sent: the first one makes this view the one in use. */
   inputStarts(stream: SizedStream | null, view: ViewGrid): void {
-    if (!this.#watching) return;
-    // Fitted while still watching, so the grid's own resize is not sent ahead of the size below.
-    fitOwnBox(view);
-    this.#watching = false;
-    this.#send(stream, this.#held ?? { cols: view.cols, rows: view.rows });
-    if (this.#focused) stream?.focus(true);
+    this.#view = view;
+    if (this.#watching) {
+      this.#setFollowing(false);
+      // Fitted while still watching, so the grid's own resize is not sent ahead of the size below.
+      fitOwnBox(view);
+      this.#watching = false;
+      this.#send(stream, this.#held ?? { cols: view.cols, rows: view.rows });
+      if (this.#focused) stream?.focus(true);
+      return;
+    }
+    if (this.#followingPty) {
+      this.#setFollowing(false);
+      this.#background = false;
+      this.#unsent = null;
+      this.#withMatchingPty(() => fitOwnBox(view));
+      this.#send(stream, this.#held ?? { cols: view.cols, rows: view.rows });
+    }
   }
 }

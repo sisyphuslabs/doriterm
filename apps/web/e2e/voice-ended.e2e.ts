@@ -1,5 +1,5 @@
 import { devices, type Page } from "@playwright/test";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { removeTerminal, stateOn } from "./ended-terminal.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
@@ -45,7 +45,7 @@ test("a dictation under way ends when its machine drops: the recognizer is abort
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const speech = await stubSpeech(page);
-  const address = startShell("machine", "voice-drop");
+  const address = startIdleShell("machine", "voice-drop");
   try {
     const terminal = await openOnMachine(page, "voice-drop", address);
     await mic(page).click();
@@ -69,7 +69,7 @@ test("the ended view offers no dictation: no mic, no strip, no keys bar, and a b
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const speech = await stubSpeech(page);
-  const address = startShell("machine", "voice-ended");
+  const address = startIdleShell("machine", "voice-ended");
   try {
     await page.goto("/settings");
     await openSettingsSection(page, "Keybindings");

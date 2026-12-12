@@ -26,6 +26,8 @@ function machinesAt(ms: number): readonly MachineRow[] {
       route: "local",
       terminals: 4,
       load: 1.8,
+      problem: undefined,
+      member: undefined,
     },
     {
       id: "m2",
@@ -40,6 +42,8 @@ function machinesAt(ms: number): readonly MachineRow[] {
       route: "relay",
       terminals: reached ? 2 : undefined,
       load: reached ? 0.6 : undefined,
+      problem: undefined,
+      member: undefined,
     },
     {
       id: "m3",
@@ -54,6 +58,8 @@ function machinesAt(ms: number): readonly MachineRow[] {
       route: "relay",
       terminals: undefined,
       load: undefined,
+      problem: undefined,
+      member: undefined,
     },
   ];
 }
@@ -97,7 +103,7 @@ export function DevicesScene() {
           machines={machinesAt(ms)}
           devices={devicesAt(ms)}
           stored={() => null}
-          actions={{ addMachine: noop, revoke: noop }}
+          actions={{ addMachine: noop, revoke: noop, disconnect: null }}
         />
       </div>
     </section>

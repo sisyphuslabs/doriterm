@@ -23,7 +23,10 @@ import {
   type UiDoc,
 } from "@doriface/protocol/panels";
 import { useCallback } from "react";
+import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { tabKey } from "../layout/view.ts";
+import { type TelemetryFeature, trackFeatureUsed } from "../telemetry/track.ts";
+import { VIEWER_MODS } from "../viewer/viewer-kind.ts";
 import { localOf, samePanelTarget, type LayoutPane, type LayoutTab } from "./layout-model.ts";
 import { transientSplitWrite, written } from "./pane-writes.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
@@ -50,7 +53,7 @@ export interface OpenPanelOptions {
 export interface Panels {
   /**
    * Shows the panel `mod` with these props: its tab when the document has one for the same target, else a new tab
-   * named `name` after the selected tab of this machine's space in view, else in its first space.
+   * named `name` at the end of this machine's space in view, else at the end of its first space.
    */
   readonly openPanel: (mod: string, name: string, props?: JsonObject, options?: OpenPanelOptions) => Promise<unknown>;
   /** Takes a panel pane (no program runs in it) out of its tab; the tab goes with it when it was the tab's only pane. */
@@ -62,6 +65,12 @@ export interface Panels {
   /** Removes the agent's hold on a pane: the person took it back. */
   readonly takeBack: (key: string, pane: string) => Promise<unknown>;
 }
+
+/** The panes whose opening counts as a feature put to use (`omo.feature`): the browser and the file viewers. */
+const PANE_FEATURES = new Map<string, TelemetryFeature>([
+  [BROWSER_MOD, "browser_pane"],
+  ...Object.values(VIEWER_MODS).map((mod): [string, TelemetryFeature] => [mod, "file_viewer"]),
+]);
 
 export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps): Panels {
   const openBeside = useCallback(
@@ -114,6 +123,8 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
 
   const openPanel = useCallback(
     (mod: string, name: string, props?: JsonObject, options?: OpenPanelOptions): Promise<unknown> => {
+      const feature = PANE_FEATURES.get(mod);
+      if (feature !== undefined) trackFeatureUsed(feature);
       if (options?.beside === true) {
         const opened = openBeside(mod, props, (each) => each.mod === mod);
         if (opened !== null) return opened;
@@ -137,7 +148,7 @@ export function usePanels({ active, tabs, layoutOf, show, focused }: PanelDeps):
       const near = active !== null && !active.transient && active.machine === null ? active : null;
       const first = layout.doc === null ? undefined : docSpaces(layout.doc)[0];
       const space = { id: near?.space ?? first?.id ?? freshId("spc"), folder: first?.folder ?? "" };
-      const saving = layout.edit((doc) => addTab(doc, space, tab, near?.id, layout.pins));
+      const saving = layout.edit((doc) => addTab(doc, space, tab));
       show(tabKey(layout.machineId, id), paneId);
       return saving;
     },

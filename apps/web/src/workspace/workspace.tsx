@@ -47,6 +47,7 @@ import { useDropOnce } from "./use-drop-once.ts";
 import { useLayoutDocs } from "./use-layout-docs.ts";
 import { GitFactsContext, useGitFacts } from "./git-facts.ts";
 import { HostInfoContext, useHostInfos } from "./host-facts.ts";
+import { useSkillUpdateNotice } from "./skill-update-toast.ts";
 import { TodoProgressContext, useTodoProgress } from "./todo-progress.ts";
 import { layoutSpaces, liveTabs, phoneTabTitle, spaceOfAddress, tabName } from "./model.ts";
 import { nextAfterClosing } from "./phone-space-rows.ts";
@@ -112,6 +113,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const { layouts } = useLayoutDocs(connection, heardMachines, views);
   const gitOf = useGitFacts(connection, views);
   const hostOf = useHostInfos(connection, views);
+  useSkillUpdateNotice(connection.hello.core.id, hostOf, views);
   const todoOf = useTodoProgress(connection, fed.terminals);
   const order = useMachineOrder(connection, listed);
   const entries = order.entries;
@@ -188,7 +190,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // As a view's end does: an End of the session drops its pane only once it has removed the terminal (see afterEnd).
   const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);
   // A pane is asked about only on what hc said: a machine held connected through a redial may have no terminals listed.
-  useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, machineReads, dropDead);
+  useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, dropDead);
   const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
@@ -408,6 +410,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       views,
       retry,
       remove,
+      refresh,
       moveMachine,
       start: (params: TerminalRunParams) => runs.start(params, inNewSpaceNow.current),
       newTerminalOn: (machine: string) => runs.start({ on: machine }, inNewSpaceNow.current),
@@ -426,6 +429,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       views,
       retry,
       remove,
+      refresh,
       moveMachine,
       runs,
     ],
@@ -583,6 +587,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             onFile={openOnPhone}
                             recent={phoneRecent}
                             changes={phone.changes}
+                            devices={phone.devices}
                             panel={phone.panel}
                             onOpenPanel={phone.showPanel}
                             layout={layout}

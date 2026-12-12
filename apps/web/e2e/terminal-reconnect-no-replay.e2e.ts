@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { endAgent } from "./agents.ts";
 import { expect, laidOutBox, openNewTerminal, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -72,6 +73,7 @@ const historyRows = (terminal: Locator, rowHeight: number): Promise<number> =>
  * at its end.
  */
 async function oldestLine(terminal: Locator): Promise<number> {
+  await leaveEndAsReader(terminal);
   await terminal.evaluate((element) => {
     element.scrollTop = 0;
   });
@@ -106,6 +108,7 @@ async function oldestLine(terminal: Locator): Promise<number> {
  * from the test, each with its round trips and backoff, cost more than the test's whole budget under load (#2365).
  */
 async function lineCounts(terminal: Locator, rowHeight: number): Promise<Map<number, number>> {
+  await leaveEndAsReader(terminal);
   const rows = await terminal.evaluate(async (element, rowPx) => {
     const read = new Map<number, string>();
     const inView = (): (readonly [number, string])[] => {

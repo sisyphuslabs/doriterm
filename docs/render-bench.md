@@ -39,6 +39,10 @@ The paced phases (visible, hidden and prompt) start one `sleep` per tick in each
 - `bench/run.ts --compare` takes each gated metric's median over the rounds per pane count and fails when the candidate passes its limit in `apps/web/bench/thresholds.json`: a metric that grows when worse fails past `ratio` times the baseline **and** `floor` above it; drawn bytes per second fails under `ratio` times the baseline; a metric with a `max` (Close prompt ms: 200, #560's product budget) also fails past it, however slow the baseline was; a metric with a `ceiling` (Main busy: a share of wall time cannot pass 1) is reported ungated wherever its limit reaches that ceiling, so at 50 panes Main busy is in the table but neither passes nor fails, and Long-task ms gates there instead (#844);
 - a failure fails the release before its checksums are signed, so the draft is never published; once the bench and the smokes pass, `release.yml`'s `attach-bench` job attaches the table and every run to the draft as `Doriterm-<version>-render-bench.md` and `.json`, lists them in `SHA256SUMS.txt` and names them in the notes, and Sign waits for it.
 
+## On pull requests
+
+The same workflow runs on a pull request into `dev` that changes `apps/web`, `packages/ui`, `packages/ghostty-wasm`, `patches` or `bun.lock` (and on one that changes the workflow): the pull request's merge commit against the last published release, at 50 panes only, 5 rounds, with the same thresholds, as the check `Render bench (50 panes)`. 50 panes is where the release gate has caught every regression so far; 1 and 15 panes stay with the release. v0.1.48's regression (#3676: a `will-change` on every terminal's scrollbar, one forced composited layer per pane, drawn bytes per second down a fifth at 50 panes) reached the release gate through a merged pull request because no pull request check ran this bench. A newer push to the pull request cancels its running bench, and a draft runs none.
+
 ## Noise floor
 
 Measured on 2026-11-06 on GitHub's `ubuntu-24.04` runner, the one the release workflow uses: the same build benched against itself (`self-a` against `self-b`, Render bench run 42196735742, branch `bench/670-noise`), 5 rounds, medians per pane count. Each limit in `apps/web/bench/thresholds.json` records the spread it was set from.
@@ -90,7 +94,7 @@ Before the fixes below, measured on 2026-11-25 on an Apple M5 Max (`--use-angle=
 
 The same build pair at one pane, phone width (390x844, iPhone 14 emulation) and 1920x1080, 25 keys each, keydown to the first frame showing the echo: p50 23.5 / 22.1 ms (phone, dom / webgl) and 24.1 / 23.5 ms (desktop); the two renderers draw one terminal alike.
 
-That measurement also found where WebGL drew differently from the DOM, each fixed in `patches/@wterm%2Fdom@0.5.9.patch` and held by a spec that runs in WebGL (the whole e2e suite now does):
+That measurement also found where WebGL drew differently from the DOM, each fixed in `patches/@wterm%2Fdom@0.6.1.patch` and held by a spec that runs in WebGL (the whole e2e suite now does):
 
 - Wide glyphs were drawn at their face's own width, narrower than two cells: the host's wide-glyph scale (`setWideGlyphScale`, face-scales.ts) only reached the DOM rows. The atlas now draws each wide glyph at that scale (`terminal-wide-extent.e2e.ts`, WebGL against DOM).
 - On macOS, Latin looked heavier: the page draws text with `-webkit-font-smoothing: antialiased`, canvas text keeps the platform's stem dilation (about 20% more ink on the same words). The shader thins light-on-dark coverage there, by an exponent that matched the DOM's stems; on Linux the two already matched.

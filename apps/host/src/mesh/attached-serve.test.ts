@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ByteLink } from "@doriface/crypto";
+import { LinkClosedError } from "@doriface/client";
+import { type ByteLink, SecureLinkError } from "@doriface/crypto";
 import type { MachineView } from "@doriface/protocol";
 import { shareable } from "./attached-doc.ts";
 import { reachOf, remoteLine, serveAttached } from "./attached-serve.ts";
@@ -91,6 +92,22 @@ describe("a member's line to a machine attached here (#2997)", () => {
     expect(secure.closes).toEqual([1000]);
   });
 
+  test("a closed member's line stops forwarding buffered child output; another line still carries replies", async () => {
+    const closing = served();
+    const other = served();
+    for (const line of [closing, other]) line.secure.deliver('{"v":1,"name":"box1"}\n');
+    await settle();
+
+    closing.reach.deliver("before close");
+    closing.secure.end();
+    closing.reach.deliver("buffered stdout");
+    other.reach.deliver("still connected");
+
+    expect(closing.reach.closes).toHaveLength(1);
+    expect(closing.secure.sent).toEqual(["before close"]);
+    expect(other.secure.sent).toEqual(["still connected"]);
+  });
+
   test.each(["a", "far", "nope"])("refuses %s: not a plain machine attached to this core", async (name) => {
     const { secure, spawned } = served();
     secure.deliver(`${JSON.stringify({ v: 1, name })}\n`);
@@ -98,6 +115,25 @@ describe("a member's line to a machine attached here (#2997)", () => {
     expect(spawned).toEqual([]);
     expect(secure.closes).toEqual([4404]);
   });
+
+  test.each(["member", "child"] as const)(
+    "a %s write reporting closure ends the line even before close notification",
+    async (side) => {
+      const { secure, reach } = served();
+      const dest = side === "member" ? secure : reach;
+      dest.send = () => {
+        throw side === "member" ? new SecureLinkError(undefined, "closed") : new LinkClosedError("closed");
+      };
+      secure.deliver('{"v":1,"name":"box1"}\nfirst');
+      secure.deliver("second");
+      await settle();
+      reach.deliver("reply");
+      reach.end();
+
+      expect(secure.closes).toEqual([1011]);
+      expect(reach.closes).toHaveLength(1);
+    },
+  );
 
   test("refuses a line that does not start with its name line", async () => {
     const { secure, spawned } = served();

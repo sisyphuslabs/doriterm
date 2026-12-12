@@ -3,6 +3,7 @@ import { onTestFinished } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stopCore } from "./stop-core.ts";
 import { ByteReader } from "./byte-reader.ts";
 
 const encoder = new TextEncoder();
@@ -10,8 +11,9 @@ const encoder = new TextEncoder();
 /** The first line every framed client sends. */
 export const HELLO = encoder.encode('{"jsonrpc":"2.0","id":0,"method":"hello","params":{"framed":true}}\n');
 
-export function rpcFrame(id: number, method: string): Uint8Array {
-  return encodeFrame(RPC_CHANNEL, FrameKind.Data, encoder.encode(JSON.stringify({ jsonrpc: "2.0", id, method })));
+export function rpcFrame(id: number, method: string, params?: unknown): Uint8Array {
+  const call = params === undefined ? { jsonrpc: "2.0", id, method } : { jsonrpc: "2.0", id, method, params };
+  return encodeFrame(RPC_CHANNEL, FrameKind.Data, encoder.encode(JSON.stringify(call)));
 }
 
 export function resolveHcBin(): string {
@@ -40,26 +42,6 @@ export interface DirectConnection {
   readonly exited: Promise<number>;
   write(bytes: Uint8Array): Promise<void>;
   end(): void;
-}
-
-/**
- * Asks the core on `socket` to stop, on the socket itself: an `hc connect` would be one more process to start on a busy
- * machine, and one that starts a core when none serves (#3354). The core closes the connection as it shuts down.
- */
-async function stopCore(socket: string): Promise<void> {
-  const closed = Promise.withResolvers<void>();
-  try {
-    const control = await Bun.connect({
-      unix: socket,
-      socket: { data: () => {}, close: () => closed.resolve(), error: (_socket, error) => closed.reject(error) },
-    });
-    control.write('{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n');
-  } catch (error) {
-    // Gone since it was seen serving: there is nothing left to stop.
-    if (isErrno(error, "ENOENT") || isErrno(error, "ECONNREFUSED")) return;
-    throw error;
-  }
-  await closed.promise;
 }
 
 interface Scratch {

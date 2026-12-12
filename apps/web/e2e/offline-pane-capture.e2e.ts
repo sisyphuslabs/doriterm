@@ -4,7 +4,7 @@ import type { Browser } from "@playwright/test";
 import { join } from "node:path";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { MACHINE_NAME } from "./machine.ts";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { machineRow, reconnect, switchTo, OFFLINE_BOUND_MS, OFFLINE_TEST_TIMEOUT_MS } from "./machine-switch.ts";
 import { expect, test } from "./fixtures.ts";
 import { clearLayouts } from "./layout-doc.ts";
@@ -50,7 +50,7 @@ for (const theme of THEMES) {
     const { page, close } = await openPage(browser, theme);
     try {
       const name = `offline-${theme}`;
-      const address = `${MACHINE_NAME}/${startShell("machine", name)}`;
+      const address = `${MACHINE_NAME}/${startIdleShell("machine", name)}`;
       const terminal = page.locator(`[data-terminal="${address}"]`);
       await agentRow(page, name, true).click();
       await expect(terminal).toBeVisible({ timeout: 15_000 });

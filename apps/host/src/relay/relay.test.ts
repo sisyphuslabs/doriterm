@@ -12,7 +12,7 @@ import {
   SecureLinkError,
   SessionKind,
 } from "@doriface/crypto";
-import { pairSlotVerdict, encodeData } from "@doriface/relay-client";
+import { ACK_INTERVAL_BYTES, encodeData, pairSlotVerdict } from "@doriface/relay-client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -150,8 +150,8 @@ describe("the host's relay uplink", () => {
     second.close();
   });
 
-  test("acks the total bytes the relay sent once 64 KiB have arrived", async () => {
-    relay.sendRaw(encodeData(999, new Uint8Array(70_000)));
+  test("acks the total bytes the relay sent once ACK_INTERVAL_BYTES have arrived", async () => {
+    relay.sendRaw(encodeData(999, new Uint8Array(ACK_INTERVAL_BYTES)));
     expect(await ackReaching(relay.sentToHost)).toBe(relay.sentToHost);
   });
 

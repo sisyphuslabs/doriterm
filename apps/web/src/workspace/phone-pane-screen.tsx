@@ -9,7 +9,6 @@ import { type PanelActions, paneKindOf } from "./pane-kinds.tsx";
 import type { PaneSends } from "./pane-sends.ts";
 import type { ListedSpace, Session } from "./model.ts";
 import type { PanelPlace, PhoneSection } from "./phone-route.ts";
-import { PhoneTabBar } from "./phone-tab-bar.tsx";
 import { holdTyping } from "./pending-typing.ts";
 import type { Layout } from "./use-layout.ts";
 import { PushedScreen } from "./pushed-screen.tsx";
@@ -23,17 +22,26 @@ export function PhonePaneFrame(props: {
   readonly kind: string;
   readonly title: string;
   readonly icon: ReactNode;
-  readonly backTo: string;
+  /** Where Back goes; null at a tab bar's tab, which is a root with no Back and no Close (HIG Tab bars, #3704). */
+  readonly backTo: string | null;
   readonly arrive: boolean;
   readonly onBack: () => void;
   readonly onClose?: () => void;
   readonly footer?: ReactNode;
+  /** Rendered inside a shared tab frame rather than wrapping itself in PushedScreen (#3550). */
+  readonly embedded?: boolean;
   readonly children: ReactNode;
 }) {
-  return (
-    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-card">
-      <section data-pane-kind={props.kind} data-phone-pane="" className="flex min-h-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
+  const section = (
+    <section
+      data-pane-kind={props.kind}
+      data-phone-pane=""
+      className={props.embedded ? "flex min-h-0 flex-1 flex-col bg-card" : "flex min-h-0 flex-1 flex-col"}
+    >
+      <header className="flex min-h-(--control) shrink-0 items-center gap-1 border-b border-border px-2 pt-[max(0.5rem,var(--safe-top))] pb-1">
+        {props.backTo === null ? (
+          <span aria-hidden className="w-2" />
+        ) : (
           <Button
             variant="ghost"
             aria-label={`Back to ${props.backTo}`}
@@ -43,16 +51,29 @@ export function PhonePaneFrame(props: {
             <ChevronLeft aria-hidden />
             <span className="max-w-24 truncate">{props.backTo}</span>
           </Button>
-          {props.icon}
-          <h1 title={props.title} className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">
-            {props.title}
-          </h1>
-          {props.onClose === undefined ? null : (
-            <IconButton label="Close pane" icon={<X />} size="md" onClick={props.onClose} />
-          )}
-        </header>
-        {props.children}
-      </section>
+        )}
+        {props.icon}
+        <h1 title={props.title} className="min-w-0 flex-1 truncate text-base font-semibold text-foreground">
+          {props.title}
+        </h1>
+        {props.onClose === undefined ? null : (
+          <IconButton label="Close pane" icon={<X />} size="md" onClick={props.onClose} />
+        )}
+      </header>
+      {props.children}
+    </section>
+  );
+  if (props.embedded) {
+    return (
+      <>
+        {section}
+        {props.footer}
+      </>
+    );
+  }
+  return (
+    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-card">
+      {section}
       {props.footer}
     </PushedScreen>
   );
@@ -64,21 +85,25 @@ export function PhonePaneFrame(props: {
  */
 export function PhonePaneScreen(props: {
   readonly connection: HcConnection;
+  /** The machine whose layout document holds the pane, as this core names it; null for this core's own. */
+  readonly machine: string | null;
   readonly place: PanelPlace | null;
   readonly mod: string;
   readonly props: JsonObject | null;
   readonly actions: PanelActions;
   readonly sends: Pick<PaneSends, "typeWhenShown">;
-  readonly backTo: string;
+  readonly backTo: string | null;
   readonly arrive: boolean;
   readonly onBack: () => void;
   readonly footer?: ReactNode;
+  readonly embedded?: boolean;
 }) {
   const { connection, place, mod, actions, sends } = props;
   const kind = paneKindOf(mod, props.props);
   const Icon = kind.icon;
   const ctx = {
     connection,
+    machine: props.machine,
     tab: place?.tab ?? "",
     pane: place?.pane ?? "",
     mod,
@@ -97,11 +122,16 @@ export function PhonePaneScreen(props: {
       backTo={props.backTo}
       arrive={props.arrive}
       onBack={props.onBack}
-      onClose={() => {
-        if (place !== null) actions.closePanel(place.tab, place.pane);
-        props.onBack();
-      }}
+      {...(props.backTo === null
+        ? {}
+        : {
+            onClose: () => {
+              if (place !== null) actions.closePanel(place.tab, place.pane);
+              props.onBack();
+            },
+          })}
       footer={props.footer}
+      {...(props.embedded === undefined ? {} : { embedded: props.embedded })}
     >
       {kind.body(ctx)}
     </PhonePaneFrame>
@@ -120,11 +150,13 @@ export function phonePanelView(view: {
 }): ReactNode | null {
   const { place } = view;
   if (place === null) return null;
-  const pane = view.layout.tabs.find((tab) => tab.key === place.tab)?.panes.find((each) => each.id === place.pane);
-  if (pane?.mod == null) return null;
+  const tab = view.layout.tabs.find((each) => each.key === place.tab);
+  const pane = tab?.panes.find((each) => each.id === place.pane);
+  if (tab === undefined || pane?.mod == null) return null;
   return (
     <PhonePaneScreen
       connection={view.connection}
+      machine={tab.machine}
       place={place}
       mod={pane.mod}
       props={pane.props}
@@ -141,7 +173,8 @@ const SECTION_MODS: Partial<Record<PhoneSection, string>> = { devices: DEVICES_M
 
 /**
  * The lists' Devices or Sessions as the pane it is: the layout's pane of that kind when a tab has one (its Close takes it
- * out), else the kind drawn with no pane behind it. Null for the lists that are not a pane (Agents, Spaces).
+ * out), else the kind drawn with no pane behind it. Null for the lists that are not a pane (Agents, Spaces). Devices is a
+ * tab of the lists' bar, a root with no Back or Close; Sessions is reached from elsewhere and goes Back to Agents.
  */
 export function phoneSectionView(view: {
   readonly layout: Layout;
@@ -149,7 +182,8 @@ export function phoneSectionView(view: {
   readonly connection: HcConnection;
   readonly actions: PanelActions;
   readonly onBack: () => void;
-  readonly footer: ReactNode;
+  readonly footer?: ReactNode;
+  readonly embedded?: boolean;
 }): ReactNode | null {
   const mod = SECTION_MODS[view.section];
   if (mod === undefined) return null;
@@ -158,15 +192,17 @@ export function phoneSectionView(view: {
   return (
     <PhonePaneScreen
       connection={view.connection}
+      machine={tab?.machine ?? null}
       place={tab === undefined || pane === undefined ? null : { tab: tab.key, pane: pane.id }}
       mod={mod}
       props={pane?.props ?? null}
       actions={view.actions}
       sends={{ typeWhenShown: holdTyping }}
-      backTo="Agents"
+      backTo={view.section === "devices" ? null : "Agents"}
       arrive={false}
       onBack={view.onBack}
       footer={view.footer}
+      {...(view.embedded === undefined ? {} : { embedded: view.embedded })}
     />
   );
 }
@@ -196,7 +232,7 @@ export function usePhonePaneViews(shell: {
     connection,
     actions,
     onBack: () => onSection("agents"),
-    footer: <PhoneTabBar section={section} terminals={shell.terminals} onSection={onSection} />,
+    embedded: true,
   });
   const panelView = phonePanelView({
     layout,

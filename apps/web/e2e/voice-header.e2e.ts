@@ -1,5 +1,5 @@
 import { devices, type Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, laidOutBox, test } from "./fixtures.ts";
 import { removeSpeech, stubSpeech } from "./speech-stub.ts";
@@ -13,7 +13,7 @@ const header = (page: Page) => page.getByRole("banner");
 
 let address = "";
 test.beforeEach(() => {
-  address = startShell("host", NAME);
+  address = startIdleShell("host", NAME);
 });
 test.afterEach(() => {
   endAgent("host", address);

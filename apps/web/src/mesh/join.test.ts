@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { offerFrom, type PairingOffer } from "../pair/fragment.ts";
 import { memoryStore } from "../storage/idb.ts";
 import { DeviceCodeOffer, dialRefusalOf, type JoinDeps, joinMesh, refuseEarly } from "./join.ts";
+import { SuitePins } from "../connection/suite-pins.ts";
 import { MembershipStore } from "./membership.ts";
 
 /** An offer of the given target, parsed as the pair route parses one (hostId bound to the signing key). */
@@ -36,6 +37,7 @@ function deps(loaded: string[]): JoinDeps {
       return generateEd25519();
     },
     membership: new MembershipStore(memoryStore()),
+    pins: new SuitePins(memoryStore()),
   };
 }
 

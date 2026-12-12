@@ -39,6 +39,11 @@ export const bundleOptions = (
   format: bundle.format,
   external: ["electron"],
   sourcemap: "linked",
+  // Only a release build reports crashes, and only once its user turns crash reports on (#3469).
+  define:
+    env["DORIFACE_BUILD_VERSION"] && env["SENTRY_DSN_APP"]
+      ? { DORIFACE_SENTRY_DSN: JSON.stringify(env["SENTRY_DSN_APP"]) }
+      : {},
   plugins: env["DORITERM_E2E_RELEASE_KEYS"] === "1" ? [e2eReleaseKeys] : [],
 });
 

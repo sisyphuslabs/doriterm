@@ -8,6 +8,7 @@ import { routeHcSocket } from "./hc-socket.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { fakeSoftKeyboard, key } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
 
@@ -352,6 +353,7 @@ test("same-kind Appearance theme and custom theme edits repaint split panes and 
       });
 
     // Scroll back to the top of the left split: retained scrollback is intact and painted in Dracula.
+    await leaveEndAsReader(left);
     await left.evaluate((rootEl) => {
       const wterm = rootEl.classList.contains("wterm") ? rootEl : rootEl.querySelector<HTMLElement>(".wterm");
       if (wterm !== null) wterm.scrollTop = 0;

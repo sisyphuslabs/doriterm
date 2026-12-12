@@ -1,8 +1,12 @@
 import type { UpdateChannel, UpdateStatus } from "./update.ts";
 import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
-import type { PasteInviteAnswer } from "./paste-invite.ts";
+import type { PasteInviteAnswer, PasteTextAnswer } from "./paste-invite.ts";
 import type { LocalFilesBridge } from "./local-files.ts";
+import type { MeshJoinBridge } from "./mesh-join.ts";
+import type { MeshRevokeBridge } from "./mesh-revoke.ts";
+import type { OpenPathBridge } from "./open-path.ts";
+import type { TelemetryBridge } from "./telemetry.ts";
 
 /** IPC channels between the preload and the main process. */
 export const Channel = {
@@ -84,6 +88,8 @@ export const Channel = {
   dictationEvent: "doriface:dictation-event",
   /** Renderer to main: Paste invite, the clipboard's invite link read by the shell on the person's click (#2656). */
   pasteInvite: "doriface:paste-invite",
+  /** Renderer to main: the terminal menu's Paste, the clipboard's text read by the shell on the person's click. */
+  pasteText: "doriface:paste-text",
 } as const;
 
 /** The main process hands the app version to the sandboxed preload through this argv entry. */
@@ -91,6 +97,9 @@ export const VERSION_ARG = "--doriface-app-version=";
 
 /** Present only when this build's system recognizer loaded (macOS), so the preload offers dictation (#726). */
 export const DICTATION_ARG = "--doriface-dictation";
+
+/** Present only when DORIFACE_RELAY_TRAFFIC=test|internal is set in the main process (#3463). */
+export const RELAY_TRAFFIC_ARG = "--doriface-relay-traffic=";
 
 /** Why a dictation did not start: a system setting, no on-device model, another session or prompt, or anything else. */
 export const DICTATION_REFUSALS = [
@@ -420,13 +429,16 @@ export interface LocalHostStartFailed {
 }
 
 /** What the desktop shell exposes to the renderer as `window.doriface`. */
-export interface DorifaceBridge extends LocalFilesBridge {
+export interface DorifaceBridge
+  extends LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge, TelemetryBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
   readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };
   /** Browser panes; absent in a shell built before them. */
   readonly browser?: BrowserBridge;
   readonly platform: DesktopPlatform;
+  /** Optional relay traffic bucket from DORIFACE_RELAY_TRAFFIC (`test` or `internal`); absent for normal users. */
+  readonly relayTraffic?: "test" | "internal";
   /** Opens an allowlisted https link in the system browser; resolves false when the link is refused. */
   openExternal(url: string): Promise<boolean>;
   /** Opens a link a terminal printed in the system browser; resolves false when its scheme may not open. */
@@ -509,6 +521,8 @@ export interface DorifaceBridge extends LocalFilesBridge {
    * and answers only an invite link; the page holds no clipboard read permission (#2656).
    */
   pasteInvite(): Promise<PasteInviteAnswer>;
+  /** The terminal menu's Paste: the shell reads the clipboard's text only right after the person's own click. */
+  pasteText(): Promise<PasteTextAnswer>;
 }
 
 export function parsePlatform(value: string): DesktopPlatform {

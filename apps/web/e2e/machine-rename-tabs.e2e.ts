@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
@@ -47,8 +47,8 @@ test.describe("renaming a machine with two tabs open", () => {
   let second = "";
   let renamed = false;
   test.beforeEach(() => {
-    remote = startShell("machine", "e2e");
-    second = startShell("machine", "second");
+    remote = startIdleShell("machine", "e2e");
+    second = startIdleShell("machine", "second");
   });
   test.afterEach(() => {
     if (renamed) hcOn("host", ["machine", "rename", RENAMED, MACHINE_NAME]);
@@ -60,7 +60,7 @@ test.describe("renaming a machine with two tabs open", () => {
   });
 
   test("keeps both tabs of the space, their names, order and panes", async ({ page }) => {
-    local = startShell("host", "home");
+    local = startIdleShell("host", "home");
     await page.goto("/");
     await agentRow(page, "home", false).click();
     await agentRow(page, "e2e", true).click();
@@ -83,7 +83,7 @@ test.describe("renaming a machine with two tabs open", () => {
   });
 
   test("keeps both when the first was opened while the machine's layout was loading", async ({ page }) => {
-    local = startShell("host", "home");
+    local = startIdleShell("host", "home");
     const layout = await holdMachineLayout(page);
     await page.goto("/");
     await agentRow(page, "home", false).click();

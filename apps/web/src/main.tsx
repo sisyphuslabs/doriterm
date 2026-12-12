@@ -10,6 +10,7 @@ import { CrashScreen } from "./crash/crash-screen.tsx";
 import { RenderBoundary } from "./crash/render-boundary.tsx";
 import { DIRECT_PATH_ENABLED } from "./connection/direct-switch.ts";
 import { bootState } from "./connection/boot-state.ts";
+import { captureRelayTraffic } from "./connection/relay-traffic.ts";
 import { connectionStore } from "./connection/store.ts";
 import {
   closeDesktopWindow,
@@ -27,6 +28,7 @@ import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
 import { watchInteractions } from "./perf/interaction-watch.ts";
+import { watchPointerKind } from "./layout/pointer-kind.ts";
 import { startEdgeProbe } from "./pwa/edge-probe.ts";
 import { removeServiceWorkers } from "./pwa/remove-service-workers.ts";
 import { isNativeShell, paintAppBars } from "./native/shell.ts";
@@ -40,7 +42,10 @@ import { keepStorageOnceOpen } from "./storage/keep-storage.ts";
 import { currentContainer, markWhenOpen, readStorageMark } from "./storage/storage-mark.ts";
 import { reloadIntoWaitingWorker, resumeUpdate } from "./update/reload-into-waiting.ts";
 import { updateStore } from "./update/update-store.ts";
-import { stepTerminalFont, takesTextSizeKey } from "./workspace/use-app-actions.ts";
+import { startCrashReporting, startTelemetry } from "./telemetry/track.ts";
+import { reportCrash } from "./telemetry/crash-sink.ts";
+import { stepTerminalFont } from "./workspace/terminal-text-size.ts";
+import { takesTextSizeKey } from "./workspace/use-app-actions.ts";
 import { restoreMembership } from "./mesh/membership-lifecycle.ts";
 import { followMeshHeads } from "./mesh/roster-follow.ts";
 import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
@@ -48,7 +53,12 @@ import { desktopSessionDeps, followRoster } from "./mesh/roster-refresh.ts";
 // First: a browser below the baseline is told to update before the app starts or connects (#556).
 checkBaseline();
 startAppearance();
+startTelemetry(connectionStore);
+startCrashReporting();
 captureInstallPrompt();
+// Hover and layout motion follow the input of each event, not the device's primary pointer (#3459 P1).
+watchPointerKind(document.documentElement);
+captureRelayTraffic(location.search);
 startEdgeProbe(location.search);
 watchInteractions(
   String(import.meta.env["VITE_BUILD_SHA"] ?? "").slice(0, 9) ||
@@ -154,7 +164,7 @@ if (desktopBridge() !== null) {
   setActionFallback("tab.close", () => closeDesktopWindow());
   setActionFallback("pane.close", () => closeDesktopWindow());
   // The Shell menu runs the page's own actions and shows the page's own keys for them.
-  onDesktopRunAction((action) => void runAction(action));
+  onDesktopRunAction((action) => void runAction(action, "menu"));
   // A clicked notification opens its pane in the workspace, from Settings too.
   listenForDesktopNotices(toWorkspace);
   reportMenuKeys();
@@ -192,7 +202,7 @@ function Keys() {
 // Outside every provider: a render error that reaches here, from a provider too, shows the crash screen, not a blank window.
 createRoot(container).render(
   <StrictMode>
-    <RenderBoundary fallback={(error) => <CrashScreen error={error} />}>
+    <RenderBoundary onError={reportCrash} fallback={(error) => <CrashScreen error={error} />}>
       <CrashProbe region="app" />
       <TooltipProvider>
         <ToastProvider>

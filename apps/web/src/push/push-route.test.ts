@@ -1,6 +1,6 @@
 import { generateX25519, rawStaticKey } from "@doriface/crypto";
 import { startHost, type Host } from "@doriface/host";
-import { createHcSession, FakeRelay, type HcSession, RelayClientBridge } from "@doriface/host/testing";
+import { createHcSession, FakeRelay, type HcSession, RelayClientBridge, writersReady } from "@doriface/host/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import { SlotNotEnrolled, slotKeys } from "../mesh/identity-slots.ts";
 import { joinedStore, meshFixture, withDevice } from "../mesh/mesh-fixture.test-support.ts";
 import type { KeyValueStore } from "../storage/idb.ts";
 import { loadPushRoute, openPushLink, type PushRoute, routeOf, savePushRoute } from "./push-route.ts";
+import { SuitePins } from "../connection/suite-pins.ts";
 
 // #2070: the direct path is off, so the push stream is the relay's everywhere. #1381 §8: a browser's was already;
 // only the desktop shell could dial a saved direct address for it, and a service worker has no shell bridge at all. A
@@ -26,7 +27,7 @@ const DIRECT = "ws://192.0.2.10:7767/v1/e2ee";
 const stateDir = mkdtempSync(join(tmpdir(), "dw-push-route-"));
 const devicePair = generateX25519();
 const device = rawStaticKey(devicePair);
-const deps = { loadDeviceKey: () => Promise.resolve(device) };
+const deps = { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) };
 let relay: FakeRelay;
 let bridge: RelayClientBridge;
 let hc: HcSession;
@@ -100,10 +101,7 @@ beforeAll(async () => {
   const first = remembered[0];
   if (first === undefined) throw new Error("pairing saved nothing");
   saved = first;
-  // Pairing opened the host's first pipe, which starts its writers on the core. A test that ends while their hc connect
-  // children still launch leaves host.stop() waiting out each one's kill grace, past afterAll's budget on a busy runner,
-  // and a launch that outlives the host starts the core again after dispose (#3354): they settle before any test runs.
-  await Promise.all([host.hostInfoSettled(), host.gitFactsSettled(), host.meshStatusSettled()]);
+  await writersReady(host);
 }, 60_000);
 
 afterAll(async () => {
@@ -210,6 +208,7 @@ describe("a browser's push stream is the relay's (#1381 §8)", () => {
           asked.push(keySlot);
           return deps.loadDeviceKey();
         },
+        pins: deps.pins,
       },
     });
     expect(asked).toEqual(["second"]);
@@ -221,10 +220,10 @@ describe("a browser's push stream is the relay's (#1381 §8)", () => {
     await joinedStore(storage, withDevice(meshFixture(), devicePair), "second");
     const held = await loadDeviceKey(slotKeys(storage, "second"), null);
     const route = { ...relayRoute(DIRECT), keySlot: "second" };
-    const open = await openPushLink(route, { deps: { loadDeviceKey: async () => held } });
+    const open = await openPushLink(route, { deps: { loadDeviceKey: async () => held, pins: deps.pins } });
     open.close();
     await beginRetire(storage, "second");
-    const refused = openPushLink(route, { deps: { loadDeviceKey: async () => held } });
+    const refused = openPushLink(route, { deps: { loadDeviceKey: async () => held, pins: deps.pins } });
     // The handshake reports why it stopped as its cause: here, the retired identity's key refused its DH.
     await expect(refused).rejects.toMatchObject({ cause: expect.any(SlotNotEnrolled) });
   });
@@ -236,7 +235,8 @@ describe("a browser's push stream is the relay's (#1381 §8)", () => {
       put: (key, value) => backing.put(key, value),
     });
     const page = viewOf();
-    const worker = relayDepsFor(viewOf());
+    // The worker's own key cache over the page's store, and the pins the two share.
+    const worker = { ...relayDepsFor(viewOf()), pins: deps.pins };
     await joinedStore(page, meshFixture(), "");
     const stale = await worker.loadDeviceKey();
     const left = await beginRetire(page, "");
@@ -265,11 +265,30 @@ describe("the desktop shell's direct push race stays behind the switch (#446, #2
     }
   });
 
+  test("a direct listener that never answers falls back to the relay on the normal budget", async () => {
+    const shell = installShellForwarder();
+    const canary = dialCanary();
+    try {
+      const before = relayDials();
+      const link = await openPushLink(relayRoute(canary.url), { deps, directPath: true });
+      try {
+        expect(canary.opened()).toBe(1);
+        expect(relayDials()).toBe(before + 1);
+      } finally {
+        link.close();
+      }
+    } finally {
+      canary.stop();
+      shell.restore();
+    }
+  });
+
   test("switched on for this test, the push session opens on the host's own listener, and the relay is not dialled", async () => {
     const shell = installShellForwarder();
     try {
       const before = relayDials();
-      const link = await openPushLink(relayRoute(lanUrl), { deps, directPath: true });
+      // Exercise the switch independently of host scheduling. The stalled-listener case checks the real deadline.
+      const link = await openPushLink(relayRoute(lanUrl), { deps, directPath: true, budgetMs: Infinity });
       expect(relayDials()).toBe(before);
       link.close();
     } finally {

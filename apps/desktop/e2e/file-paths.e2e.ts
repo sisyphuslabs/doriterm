@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,9 +101,43 @@ test("a 12 MB file dropped from disk on a terminal of this computer is pasted as
   await expect(page.getByText(/Sending drop me\.bin/)).toHaveCount(0);
 });
 
-/** The file macOS's pasteboard holds now, read as any other app reads it; throws while it holds none. */
-const pasteboardFile = (): string =>
-  execFileSync("osascript", ["-e", "POSIX path of (the clipboard as «class furl»)"], { encoding: "utf8" }).trim();
+/** Runs a JavaScript for Automation script, its argv after the script, and answers what it printed. */
+const jxa = (script: string, ...argv: string[]): ReturnType<typeof spawnSync> =>
+  spawnSync("osascript", ["-l", "JavaScript", "-e", script, ...argv], { encoding: "utf8" });
+
+/**
+ * Finder's Copy: the file's URL written to the general pasteboard as an object, which Chromium hands a paste event as a
+ * File on disk.
+ */
+const copyAsFinder = (path: string): void => {
+  const write = jxa(
+    `ObjC.import("AppKit"); function run(argv) { const board = $.NSPasteboard.generalPasteboard; board.clearContents; return board.writeObjects($([$.NSURL.fileURLWithPath(argv[0])])); }`,
+    path,
+  );
+  if (write.status !== 0 || String(write.stdout).trim() !== "true") {
+    throw new Error(`the pasteboard refused the file: ${String(write.stderr).trim() || String(write.stdout).trim()}`);
+  }
+};
+
+/** The file URL macOS's pasteboard holds now, read back as an object as any app reads it, or "" when it holds none. */
+const pasteboardFile = (): string => {
+  const read = jxa(
+    `ObjC.import("AppKit"); function run() { const urls = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true })); return urls.count > 0 ? urls.objectAtIndex(0).path.js : ""; }`,
+  );
+  return read.status === 0 ? String(read.stdout).trim() : "";
+};
+
+/**
+ * Copies `path` as Finder does and answers the file the pasteboard then holds, read by another process. On the hosted
+ * macOS runner a writer that exits at once sometimes loses its item: its clear lands, its write never does, and the
+ * pasteboard stays empty (#3386). So a copy that did not land is made again, as a person would copy again.
+ */
+const copiedFile = (path: string): string => {
+  const held = pasteboardFile();
+  if (held !== "") return held;
+  copyAsFinder(path);
+  return pasteboardFile();
+};
 
 test("a file copied as Finder copies it and pasted with the app's own paste is pasted as its path, on a Mac", async () => {
   if (launched === undefined) throw new Error("the app did not launch");
@@ -112,10 +146,9 @@ test("a file copied as Finder copies it and pasted with the app's own paste is p
   const page = await launched.firstWindow();
   const terminal = await localTerminal(page);
   const held = bigFile("copied one.bin");
-  // Finder's Copy: the file itself on the pasteboard, which Chromium hands the paste event as a File on disk.
-  execFileSync("osascript", ["-e", `set the clipboard to (POSIX file "${held.path}")`]);
-  // The paste reads the pasteboard when it runs, so it waits until the pasteboard holds the file (#3354).
-  await expect.poll(pasteboardFile, { timeout: 15_000 }).toMatch(/\/copied one\.bin$/);
+  copyAsFinder(held.path);
+  // The paste reads the pasteboard when it runs, so it waits until the pasteboard holds the file (#3354, #3386).
+  await expect.poll(() => copiedFile(held.path), { timeout: 15_000 }).toMatch(/\/copied one\.bin$/);
   await page.keyboard.type("shasum -a 256 ");
   await page.evaluate(() => {
     document.addEventListener(

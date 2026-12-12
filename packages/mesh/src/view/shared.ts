@@ -22,6 +22,20 @@ interface Decided {
 
 type Tables = Map<string, Map<string, unknown>>;
 
+interface PerSet {
+  a0?: Map<string, unknown>;
+  a1?: Map<string, unknown>;
+  c0?: Map<string, unknown>;
+  st?: Map<string, unknown>;
+  t0?: Map<string, unknown>;
+  t1?: Map<string, unknown>;
+  vd0?: Map<string, unknown>;
+  vd1?: Map<string, unknown>;
+  own?: Map<string, unknown>;
+  authority?: Map<string, unknown>;
+  extra?: Tables;
+}
+
 /** The ack statuses of the last full views of one context, and every record those views held. */
 interface KeptAcks {
   readonly context: string;
@@ -29,12 +43,35 @@ interface KeptAcks {
   readonly statuses: Map<string, Status>;
 }
 
+const UNDEFINED = Symbol("undefined");
+const EMPTY: readonly string[] = [];
+
+function perSetTable(tables: PerSet, kind: string): Map<string, unknown> {
+  if (kind === "a0") return (tables.a0 ??= new Map());
+  if (kind === "a1") return (tables.a1 ??= new Map());
+  if (kind === "c0") return (tables.c0 ??= new Map());
+  if (kind === "st") return (tables.st ??= new Map());
+  if (kind === "t0") return (tables.t0 ??= new Map());
+  if (kind === "t1") return (tables.t1 ??= new Map());
+  if (kind === "vd0") return (tables.vd0 ??= new Map());
+  if (kind === "vd1") return (tables.vd1 ??= new Map());
+  if (kind === "own") return (tables.own ??= new Map());
+  if (kind === "authority") return (tables.authority ??= new Map());
+  tables.extra ??= new Map();
+  return Shared.table(tables.extra, kind);
+}
+
 export class Shared {
   readonly history: History;
+  readonly #va = new Map<string, unknown>();
+  readonly #pa = new Map<string, unknown>();
+  readonly #c = new Map<string, unknown>();
+  readonly #fk = new Map<string, unknown>();
+  readonly #vo = new Map<string, unknown>();
   readonly #once: Tables = new Map();
-  readonly #perSet = new WeakMap<RecordSet, Tables>();
+  readonly #perSet = new WeakMap<RecordSet, PerSet>();
   readonly #heads = new WeakMap<PastSet, readonly string[]>();
-  readonly #before = new Map<string, RuleView | undefined>();
+  readonly #before = new Map<string, RuleView | null>();
   /** The rule view of each set evaluated so far, under the set's heads, and of each context. No statuses. */
   readonly #views = new Map<string, RuleView>();
   readonly #contexts = new Map<string, RuleView>();
@@ -57,14 +94,22 @@ export class Shared {
 
   static memo<T>(store: Map<string, unknown>, key: string, compute: () => T): T {
     // A key is only ever stored by the computation that names it, so its value has that computation's type.
-    if (store.has(key)) return store.get(key) as T;
+    const hit = store.get(key);
+    if (hit !== undefined) return (hit === UNDEFINED ? undefined : hit) as T;
     const value = compute();
-    store.set(key, value);
+    store.set(key, value === undefined ? UNDEFINED : value);
     return value;
   }
 
   once<T>(kind: string, key: string, compute: () => T): T {
-    return Shared.memo(Shared.table(this.#once, kind), key, compute);
+    let store: Map<string, unknown>;
+    if (kind === "va") store = this.#va;
+    else if (kind === "pa") store = this.#pa;
+    else if (kind === "c") store = this.#c;
+    else if (kind === "fk") store = this.#fk;
+    else if (kind === "vo") store = this.#vo;
+    else store = Shared.table(this.#once, kind);
+    return Shared.memo(store, key, compute);
   }
 
   /**
@@ -72,25 +117,29 @@ export class Shared {
    * since the last call. Callers filter the result by their set, so records outside it are harmless.
    */
   growing(key: string, source: readonly string[], test: (id: string) => boolean): readonly string[] {
+    const len = source.length;
+    if (len === 0) return EMPTY;
     let entry = this.#growing.get(key);
     if (entry === undefined) {
       entry = { list: [], scanned: 0 };
       this.#growing.set(key, entry);
     }
-    for (; entry.scanned < source.length; entry.scanned++) {
-      const id = source[entry.scanned];
-      if (id !== undefined && test(id)) entry.list.push(id);
+    const list = entry.list;
+    for (let i = entry.scanned; i < len; i++) {
+      const id = source[i];
+      if (id !== undefined && test(id)) list.push(id);
     }
-    return entry.list;
+    entry.scanned = len;
+    return list;
   }
 
   cached<T>(S: RecordSet, kind: string, key: string, compute: () => T): T {
     let tables = this.#perSet.get(S);
     if (tables === undefined) {
-      tables = new Map();
+      tables = {};
       this.#perSet.set(S, tables);
     }
-    return Shared.memo(Shared.table(tables, kind), key, compute);
+    return Shared.memo(perSetTable(tables, kind), key, compute);
   }
 
   headsOf(S: PastSet, compute: () => readonly string[]): readonly string[] {
@@ -102,9 +151,10 @@ export class Shared {
   }
 
   before(id: string, compute: () => RuleView | undefined): RuleView | undefined {
-    if (this.#before.has(id)) return this.#before.get(id);
+    const hit = this.#before.get(id);
+    if (hit !== undefined) return hit === null ? undefined : hit;
     const view = compute();
-    this.#before.set(id, view);
+    this.#before.set(id, view ?? null);
     return view;
   }
 
@@ -136,8 +186,17 @@ export class Shared {
     holds: (added: readonly string[]) => (ack: string) => boolean,
   ): Map<string, Status> {
     const kept = this.#acks;
-    const added = kept === undefined ? [] : ids.filter((id) => !kept.seen.has(id));
-    if (kept === undefined || kept.context !== context || kept.seen.size + added.length !== ids.length) {
+    if (kept === undefined || kept.context !== context) {
+      const fresh: KeptAcks = { context, seen: new Set(ids), statuses: new Map() };
+      this.#acks = fresh;
+      return fresh.statuses;
+    }
+    const added: string[] = [];
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (id !== undefined && !kept.seen.has(id)) added.push(id);
+    }
+    if (kept.seen.size + added.length !== ids.length) {
       const fresh: KeptAcks = { context, seen: new Set(ids), statuses: new Map() };
       this.#acks = fresh;
       return fresh.statuses;
@@ -145,7 +204,10 @@ export class Shared {
     if (added.length > 0) {
       const stays = holds(added);
       for (const ack of kept.statuses.keys()) if (!stays(ack)) kept.statuses.delete(ack);
-      for (const id of added) kept.seen.add(id);
+      for (let i = 0; i < added.length; i++) {
+        const id = added[i];
+        if (id !== undefined) kept.seen.add(id);
+      }
     }
     return kept.statuses;
   }
@@ -155,13 +217,26 @@ export class Shared {
    * conflict) reuses the last one; any other context is evaluated again, and replaces it.
    */
   decide(heads: string, context: string, evaluate: () => Evaluation): Evaluation {
-    if (this.#decided?.context !== context) {
+    let decided = this.#decided;
+    let rv: RuleView | undefined;
+    if (decided === undefined || decided.context !== context) {
       const evaluation = evaluate();
-      this.#decided = { context, evaluation };
-      if (!this.#contexts.has(context)) this.#contexts.set(context, ruleViewOf(evaluation.view));
+      decided = { context, evaluation };
+      this.#decided = decided;
+      rv = this.#contexts.get(context);
+      if (rv === undefined) {
+        rv = ruleViewOf(evaluation.view);
+        this.#contexts.set(context, rv);
+      }
     }
-    const { evaluation } = this.#decided;
-    if (!this.#views.has(heads)) this.#views.set(heads, this.#contexts.get(context) ?? ruleViewOf(evaluation.view));
-    return evaluation;
+    if (!this.#views.has(heads)) {
+      rv ??= this.#contexts.get(context);
+      if (rv === undefined) {
+        rv = ruleViewOf(decided.evaluation.view);
+        this.#contexts.set(context, rv);
+      }
+      this.#views.set(heads, rv);
+    }
+    return decided.evaluation;
   }
 }

@@ -92,6 +92,13 @@ describe("the view's rows", () => {
 });
 
 describe("scroll targets", () => {
+  test("Page Up starts at the painted end when a write adds more than a page before its draw", () => {
+    const painted = box(BOTTOM);
+    const pending = { ...painted, scrollback: painted.scrollback + painted.rows + 3 };
+
+    expect(scrollTopFor(pending, { pages: -1 })).toBe((painted.scrollback - painted.rows) * painted.rowHeight);
+  });
+
   test("lines and pages move by whole rows from where the view is, ends go to the ends", () => {
     expect(scrollTopFor(box(160), { lines: -3 })).toBe(7 * 16);
     expect(scrollTopFor(box(160), { lines: 2 })).toBe(12 * 16);

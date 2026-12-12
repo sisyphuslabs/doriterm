@@ -35,6 +35,10 @@ permissions:
 # Re-running an older dev run's expensive job puts it in that job's group as the newest waiting one, so it replaces the
 # newest push's waiting job: re-run only the newest dev run's jobs (macos-rerun.yml re-runs a run only when its macOS
 # jobs were lost and nothing else failed, and a run whose jobs a newer push replaced is never one).
+# Only a run's first attempt asks for E2B runners; a re-run attempt runs on ubuntu-latest. No dispatcher sees a re-run:
+# e2b-runners.yml starts on workflow_run `requested`, which GitHub does not send for a re-run, and the dispatcher outside
+# Actions drops a run once it completes. A re-run that asked for E2B was never served and held its group for every later
+# push (#3687).
 #
 # A pull request into dev must pass three checks: Check, Relay e2e and Web e2e. The platform jobs — Desktop,
 # Desktop (macOS) and Windows private state — are gated to a push on dev, so they run after the merge and never on a
@@ -49,14 +53,14 @@ jobs:
   check:
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Check (draft: not run)' || 'Check' }}"
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-check"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-check"]', github.run_id)) || 'ubuntu-latest' }}
     # Twice the job's p95 (7.7 min over 23 runs since sharding, #2715).
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       # tsc and the web build run under Node; the same Node 24 as the relay job.
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -89,8 +93,30 @@ jobs:
       - run: bun run test
       - name: Build apps/web
         run: bun run --cwd apps/web build
+      # The bundle budget (B10, #3459): the gzip size of the initial JS + CSS graph of that build against
+      # apps/web/perf/budgets.json. Over the limit it fails with the table of the largest files, also on the run summary.
+      - name: Bundle budget (apps/web)
+        run: bun apps/web/perf/bundle-budget.ts
       - name: Build apps/landing
         run: bun run --cwd apps/landing build
+
+  skill-doriterm-ultimate:
+    # The doriterm-ultimate skill (skills/doriterm-ultimate) keeps its own toolchain: its verify runs codegen, vendor,
+    # typecheck, lint, format, size, docs and its tests. Not a required check.
+    name: Skill (doriterm-ultimate)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-skill-doriterm-ultimate"]', github.run_id)) || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: skills/doriterm-ultimate/scripts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run verify
 
   install-linux:
     # Two short checks on one runner, each reported on its own: the one-step host install (#668) on a runner with no
@@ -103,13 +129,13 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-install-linux' || format('ci-{0}-install-linux', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-install-linux"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-install-linux"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: Verify the committed Ghostty wasm against wasm/build.json
         run: bun packages/ghostty-wasm/scripts/verify.ts
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -145,7 +171,7 @@ jobs:
     # pull request is scoped the same way, for its Desktop jobs.
     name: macOS scope
     if: (github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-macos-scope"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-macos-scope"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       desktop: ${{ steps.scope.outputs.desktop }}
@@ -156,7 +182,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - name: Decide the macOS targets
         id: scope
         env:
@@ -198,7 +224,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: needs.macos-scope.outputs.install == 'true'
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
         if: needs.macos-scope.outputs.install == 'true'
       - name: The installer installs, starts and pairs
@@ -218,7 +244,7 @@ jobs:
     # plan a different split from its siblings, and a file would then run twice or not at all (#2688 review).
     name: Shard plan
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-shard-plan"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-shard-plan"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       current: ${{ steps.head.outputs.current }}
@@ -247,6 +273,7 @@ jobs:
         with:
           name: shard-plan
           path: ${{ runner.temp }}/plan
+          retention-days: 1
       # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
       # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
       # When the API does not answer, the run carries on as if current. It is this job's last step, so the read is as
@@ -280,7 +307,7 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && format('ci-dev-relay-e2e-part-{0}', matrix.shard) || format('ci-{0}-relay-e2e-part-{1}', github.run_id, matrix.shard) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
     # Twice the slowest part's p95 (6.0 min, #2715) plus the 12 min the Chromium install step may take on a slow
     # mirror in the part that runs it (#1012).
     timeout-minutes: 24
@@ -300,7 +327,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       # The relay suites run the private relay under wrangler dev, which needs Node 22 or newer.
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -386,6 +413,7 @@ jobs:
             ${{ runner.temp }}/relay-suites-${{ matrix.shard }}.xml
             ${{ runner.temp }}/relay-timings.json
           if-no-files-found: ignore
+          retention-days: 1
       # mesh-attach.e2e.ts, mesh-input-hold.e2e.ts and mesh-join-browser.e2e.ts are browser specs that need this job's relay
       # checkout: the web app paired with one mesh member attaches to a terminal on another, through the mesh (G009 C004);
       # mesh-input-hold.e2e.ts types into that terminal while the other member's line is down (#1489); and a browser joins
@@ -449,7 +477,7 @@ jobs:
         env:
           CI: "1"
           DORIFACE_RELAY_DIR: ${{ github.workspace }}/.relay
-      - if: always() && matrix.shard == 1
+      - if: failure() && matrix.shard == 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relay-web-e2e
@@ -457,7 +485,7 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
 
   relay-e2e:
     # This job is the only reporter of the required "Relay e2e" context, so it carries that name only on the paths that
@@ -473,7 +501,7 @@ jobs:
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Relay e2e (fork: not run)' || github.event_name == 'pull_request' && github.event.pull_request.draft && 'Relay e2e (draft: not run)' || 'Relay e2e' }}"
     needs: [relay-e2e-part, shard-plan]
     if: ${{ !cancelled() && needs.relay-e2e-part.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
       FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
@@ -553,7 +581,7 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && format('ci-dev-web-e2e-shard-{0}', matrix.shard) || format('ci-{0}-web-e2e-shard-{1}', github.run_id, matrix.shard) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
     # Twice the slowest shard's p95 (11.9 min over 21 runs, #2715); it also covers the 12 min Chromium install bound.
     timeout-minutes: 24
     strategy:
@@ -564,7 +592,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -659,6 +687,7 @@ jobs:
           name: e2e-ran-${{ matrix.shard }}
           path: ${{ runner.temp }}/e2e-ran/shard-${{ matrix.shard }}.json
           if-no-files-found: ignore
+          retention-days: 1
       # Once per run, not per shard: it starts two short suites of its own.
       - name: Two e2e runs at once, each on its own ports (#37)
         if: matrix.shard == 1
@@ -666,7 +695,7 @@ jobs:
         working-directory: apps/web
         env:
           CI: "1"
-      - if: always()
+      - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-e2e-${{ matrix.shard }}
@@ -674,7 +703,7 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
 
   web-e2e:
     # The only reporter of the required "Web e2e" context. It runs after a failed shard (!cancelled()) and reads the
@@ -685,7 +714,7 @@ jobs:
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Web e2e (draft: not run)' || 'Web e2e' }}"
     needs: [web-e2e-shard, shard-plan]
     if: ${{ !cancelled() && needs.web-e2e-shard.result != 'cancelled' && needs.shard-plan.outputs.current != 'false' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Every Web e2e shard passed
@@ -699,7 +728,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: e2e-ran-*
@@ -724,13 +753,13 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-android' || format('ci-{0}-android', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-android"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-android"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
@@ -762,7 +791,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: needs.macos-scope.outputs.ios == 'true'
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         if: needs.macos-scope.outputs.ios == 'true'
         with:
@@ -792,13 +821,13 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-desktop' || format('ci-{0}-desktop', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -866,7 +895,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: needs.macos-scope.outputs.desktop == 'true'
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       # bun's install cache and Electron's own downloads; the packed app itself is rebuilt every run.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: needs.macos-scope.outputs.desktop == 'true'
@@ -942,7 +971,7 @@ jobs:
           # Electron's own stdout/stderr, so a launch that never connects says why.
           DEBUG: pw:browser
         run: bun run test:e2e
-      - if: needs.macos-scope.outputs.desktop == 'true' && (always())
+      - if: needs.macos-scope.outputs.desktop == 'true' && failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-macos-e2e
@@ -950,7 +979,7 @@ jobs:
             apps/desktop/test-results
             apps/desktop/playwright-report
           if-no-files-found: ignore
-          retention-days: 2
+          retention-days: 1
       - name: Intended skip
         if: needs.macos-scope.outputs.desktop != 'true'
         run: |
@@ -977,7 +1006,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
           # setup-bun's cache restore on windows-11-arm comes back without bun.exe and the job re-saves the same key, so the arm64 leg opts out
           no-cache: ${{ matrix.arch == 'arm64' }}
       - run: bun install --frozen-lockfile

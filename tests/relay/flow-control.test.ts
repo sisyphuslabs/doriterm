@@ -212,6 +212,10 @@ describe("backpressure (C3)", () => {
     });
     defer(() => client.close());
     const session = await sessions.take();
+    // Answer the session first so it is active (not subject to the relay's 64 KiB pending-session DATA cap).
+    const atClient = received(client);
+    await session.send(Uint8Array.of(1));
+    await atClient.take();
     const consumed = Promise.withResolvers<void>();
     session.onData(() => consumed.promise);
     client.send(new Uint8Array(ACK_INTERVAL_BYTES));

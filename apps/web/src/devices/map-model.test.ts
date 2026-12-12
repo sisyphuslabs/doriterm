@@ -24,6 +24,8 @@ const row = (state: MachineRow["state"], terminals?: number): MachineRow => ({
   route: "relay",
   terminals,
   load: undefined,
+  problem: undefined,
+  member: undefined,
 });
 
 describe("machineTone", () => {

@@ -1,6 +1,6 @@
 import { generateX25519, rawStaticKey } from "@doriface/crypto";
 import { startHost, type Host } from "@doriface/host";
-import { createHcSession, FakeRelay, type HcSession, RelayClientBridge } from "@doriface/host/testing";
+import { createHcSession, FakeRelay, type HcSession, RelayClientBridge, writersReady } from "@doriface/host/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +10,8 @@ import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
 import { connect, type OpenConnection } from "./connect.ts";
 import { installShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 // #2070: the direct path is off. A saved direct address is a file an older build wrote (v0.1.0-v0.1.2 offered the
 // field, #458) or one edited by hand; it is kept, and never dialled, in a browser (#1381 §8) and in the desktop shell
@@ -19,7 +21,7 @@ const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const TOKEN = "web-relay-only-token-web-relay-only-token-web";
 const stateDir = mkdtempSync(join(tmpdir(), "dw-relay-only-"));
 const device = rawStaticKey(generateX25519());
-const deps = { loadDeviceKey: () => Promise.resolve(device) };
+const deps = { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) };
 let relay: FakeRelay;
 let bridge: RelayClientBridge;
 let hc: HcSession;
@@ -83,10 +85,7 @@ beforeAll(async () => {
   const first = remembered[0];
   if (first === undefined) throw new Error("pairing saved nothing");
   saved = first;
-  // Pairing opened the host's first pipe, which starts its writers on the core. A test that ends while their hc connect
-  // children still launch leaves host.stop() waiting out each one's kill grace, past afterAll's budget on a busy runner,
-  // and a launch that outlives the host starts the core again after dispose (#3354): they settle before any test runs.
-  await Promise.all([host.hostInfoSettled(), host.gitFactsSettled(), host.meshStatusSettled()]);
+  await writersReady(host);
 }, 60_000);
 
 afterAll(async () => {
@@ -203,7 +202,8 @@ describe("the desktop shell's direct path stays behind the switch (#446, #2070)"
     const shell = installShellForwarder();
     try {
       const before = relayDials();
-      const opened = await connect(settingsWith(lanUrl), undefined, deps, { directPath: true });
+      // This case checks routing. direct-budget.test.ts holds the hello past the real deadline.
+      const opened = await connect(settingsWith(lanUrl), undefined, deps, { directPath: true, budgetMs: Infinity });
       expect(opened.path).toBe("direct");
       expect(opened.connection.hello.framed).toBe(true);
       expect(relayDials()).toBe(before);
