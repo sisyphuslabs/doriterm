@@ -58,6 +58,12 @@ export class MeshConnections {
   #settings: ConnectionSettings;
   #view: readonly MemberTarget[] = [];
   #selection: string | undefined;
+  /**
+   * A member shown in place of the chosen one (`#chosenId`) while that one has not been reached since the start (`#failOver`).
+   * It is never the person's choice: the chosen member is shown again as soon as it opens, so a joined machine that
+   * answered first at boot does not keep this computer's own host out of view for the session (#3633).
+   */
+  #standIn: string | undefined;
   #visibleSettings: ConnectionSettings | undefined;
   readonly #make: StoreFactory;
   readonly #sight: ReconnectSight | undefined;
@@ -102,7 +108,16 @@ export class MeshConnections {
 
   /** The selected member's connection, which is the one the workspace shows: the saved selection, or the first member. */
   get selected(): MemberConnection | undefined {
-    const chosen = this.#stores.get(this.#selection ?? this.#settings.hostId);
+    return (this.#standIn === undefined ? undefined : this.#stores.get(this.#standIn)) ?? this.#chosen();
+  }
+
+  /** The member the person chose (or the boot did), whatever stands in for it meanwhile. */
+  #chosenId(): string {
+    return this.#selection ?? this.#settings.hostId;
+  }
+
+  #chosen(): MemberConnection | undefined {
+    const chosen = this.#stores.get(this.#chosenId());
     if (chosen !== undefined) return chosen;
     // A saved selection the roster does not hold cannot be dialled, and reporting it as unset would make every screen read "not
     // connected" while members are up. The first member answers for it until the person picks another.
@@ -128,6 +143,7 @@ export class MeshConnections {
     this.#view = members.map((member) => ({ ...member, directUrl: "" }));
     this.#sync();
     if (this.#selection !== undefined && !this.#targets.has(this.#selection)) this.#selection = undefined;
+    if (this.#standIn !== undefined && !this.#targets.has(this.#standIn)) this.#standIn = undefined;
     this.#syncSelection();
     if (this.#running) this.#startAll();
     this.#notify();
@@ -174,6 +190,7 @@ export class MeshConnections {
   /** `opened` is a session to the selected member that pairing already proved: its store runs on it instead of dialing. */
   #apply(settings: ConnectionSettings, opened?: OpenConnection): void {
     this.#selection = undefined;
+    this.#standIn = undefined;
     this.#settings = normalizeSettings(settings);
     saveSettings(this.#settings);
     // A settings change is the app asking to dial with them, which is how the boot path replaces a stale saved port. Members that
@@ -187,9 +204,17 @@ export class MeshConnections {
 
   /** Shows another member's connection without touching any connection: the others stay open while this app looks elsewhere. */
   select(hostId: string): void {
-    if (hostId === this.settings.hostId || !this.#targets.has(hostId)) return;
     const target = this.#targets.get(hostId);
     if (target === undefined) return;
+    // A pick ends any stand-in: picking the machine standing in keeps it, picking the chosen one shows it again.
+    const stoodIn = this.#standIn !== undefined;
+    this.#standIn = undefined;
+    if (hostId === this.#chosenId()) {
+      if (!stoodIn) return;
+      this.#syncSelection();
+      this.#notify();
+      return;
+    }
     if (!this.#settings.members.some((member) => member.hostId === hostId)) {
       this.#selection = hostId;
       this.#syncSelection();
@@ -241,8 +266,8 @@ export class MeshConnections {
   restoring(): void {
     // The store stops itself; this records that it must be dialled again by the settings the boot path hands over next. Only that
     // member is forgotten: the next settings change starts every member not in the set, and `start()` on an open store closes it
-    // (#1140).
-    const store = this.selected;
+    // (#1140). A member standing in for this computer's host is not it.
+    const store = this.#chosen();
     if (store === undefined) return;
     for (const [hostId, held] of this.#stores) if (held === store) this.#started.delete(hostId);
     store.restoring();
@@ -254,7 +279,7 @@ export class MeshConnections {
   }
 
   hostStartFailed(failure: HostStartFailure): void {
-    this.selected?.hostStartFailed(failure);
+    this.#chosen()?.hostStartFailed(failure);
   }
 
   stop(): void {
@@ -450,6 +475,10 @@ export class MeshConnections {
       saveSettings(this.#settings);
     }
     this.#adoptName(hostId, store);
+    if (this.#standIn !== undefined && this.#chosen()?.state.phase === "open") {
+      this.#standIn = undefined;
+      this.#syncSelection();
+    }
     this.#failOver();
     // One notification for both: a reader must see the new selection, not the dead machine the name update was about.
     this.#notify();
@@ -465,9 +494,10 @@ export class MeshConnections {
     const live = [...this.#stores.entries()].find(([, store]) => store.state.phase === "open");
     if (live === undefined) return;
     const [hostId] = live;
-    const target = this.#targets.get(hostId);
-    if (target === undefined || hostId === this.settings.hostId) return;
-    this.select(hostId);
+    if (!this.#targets.has(hostId) || hostId === this.settings.hostId) return;
+    // Shown in its place, not chosen: the chosen member is shown again once it opens (#3633).
+    this.#standIn = hostId;
+    this.#syncSelection();
   }
 
   #adoptName(hostId: string, store: MemberConnection): void {
@@ -487,7 +517,10 @@ export class MeshConnections {
   }
 
   #refresh(): void {
-    const selected = this.#targets.get(this.#selection ?? this.#settings.hostId) ?? this.#targets.values().next().value;
+    const selected =
+      (this.#standIn === undefined ? undefined : this.#targets.get(this.#standIn)) ??
+      this.#targets.get(this.#chosenId()) ??
+      this.#targets.values().next().value;
     const learned = selected !== undefined && !this.#pairedRoster().some((paired) => paired.hostId === selected.hostId);
     this.#visibleSettings =
       selected === undefined || selected.hostId === this.#settings.hostId
