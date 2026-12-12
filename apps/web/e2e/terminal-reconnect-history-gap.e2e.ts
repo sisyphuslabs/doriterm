@@ -7,6 +7,7 @@ import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { hcOn } from "./machine-switch.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { rowSamplesSoFar, startRowSampler, stopRowSampler } from "./prediction-frames.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { tabs } from "./tab-strip.ts";
 
@@ -177,13 +178,22 @@ test("a pane grown before reattach keeps every line and the prompt at the bottom
   await expect.poll(() => link.sent().slice(sent).join(""), { timeout: 15_000 }).toContain('"terminal.attach"');
   await page.setViewportSize({ width: 1280, height: 1080 });
   await expect.poll(() => rows.count()).toBeGreaterThan(before);
+  const grown = await rows.count();
   release();
   // A resize can take effect before the two terminal.read replies. Force that ordering as well.
   const releaseHistory = link.hold("terminal.read");
-  await expect.poll(() => Number(coreSize(address).split(" ")[0])).toBe(await rows.count());
-  releaseHistory();
+  await expect.poll(() => Number(coreSize(address).split(" ")[0])).toBe(grown);
 
+  // The penultimate row distinguishes the old screen from the repaint. Sample after layout, before each paint.
+  await startRowSampler(terminal, grown - 2, 0, "returned-42".length);
+  const paintedLine = async () => (await rowSamplesSoFar(page)).at(-1)?.grid.trimEnd();
+  await expect.poll(paintedLine).toBe("kept-200");
+  releaseHistory();
   await expect(terminal).toContainText("returned-42");
+  await expect.poll(paintedLine).toBe("returned-42");
+  const frames = await stopRowSampler(page);
+  expect([...new Set(frames.map((frame) => frame.gridRows))]).toEqual([grown]);
+  expect([...new Set(frames.map((frame) => frame.grid.trimEnd()))]).toEqual(["kept-200", "returned-42"]);
   const lines = await viewLines(page, address);
   expect(lines.at(-2)).toBe("returned-42");
   expectAllInOrder(lines, "kept", 200);
