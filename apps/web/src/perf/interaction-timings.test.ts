@@ -19,8 +19,8 @@ describe("interaction timings", () => {
     log = withSample(log, "bbb", "tap", 30);
     log = withSample(log, "bbb", "terminalOpen", 210.6);
     expect(log.builds.map((b) => b.build)).toEqual(["bbb", "aaa"]);
-    expect(log.builds[0]?.samples).toEqual({ firstScreen: [], tap: [30], terminalOpen: [211] });
-    expect(log.builds[1]?.samples).toEqual({ firstScreen: [], tap: [40], terminalOpen: [] });
+    expect(log.builds[0]?.samples).toEqual({ firstScreen: [], tap: [30], terminalOpen: [211], longFrame: [] });
+    expect(log.builds[1]?.samples).toEqual({ firstScreen: [], tap: [40], terminalOpen: [], longFrame: [] });
     log = withSample(log, "ccc", "firstScreen", 900);
     expect(log.builds.map((b) => b.build)).toEqual(["ccc", "bbb"]);
   });
@@ -34,7 +34,7 @@ describe("interaction timings", () => {
     expect(readTimings(storage)).toEqual({ builds: [] });
     recordTiming("bbb", "tap", 25, storage);
     expect(readTimings(storage).builds).toEqual([
-      { build: "bbb", samples: { firstScreen: [], tap: [25], terminalOpen: [] } },
+      { build: "bbb", samples: { firstScreen: [], tap: [25], terminalOpen: [], longFrame: [] } },
     ]);
   });
 

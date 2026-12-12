@@ -28,6 +28,7 @@ import { captureInstallPrompt } from "./device/install.ts";
 import { TerminalStyle } from "./ghostty/terminal-style.tsx";
 import { PAIR_PATH, pairingLink } from "./pair/link-capture.ts";
 import { watchInteractions } from "./perf/interaction-watch.ts";
+import { watchLongFrames } from "./perf/long-frames.ts";
 import { watchPointerKind } from "./layout/pointer-kind.ts";
 import { startEdgeProbe } from "./pwa/edge-probe.ts";
 import { removeServiceWorkers } from "./pwa/remove-service-workers.ts";
@@ -60,10 +61,11 @@ captureInstallPrompt();
 watchPointerKind(document.documentElement);
 captureRelayTraffic(location.search);
 startEdgeProbe(location.search);
-watchInteractions(
+const timingBuild =
   String(import.meta.env["VITE_BUILD_SHA"] ?? "").slice(0, 9) ||
-    String(import.meta.env["VITE_BUILD_VERSION"] || "local"),
-);
+  String(import.meta.env["VITE_BUILD_VERSION"] || "local");
+watchInteractions(timingBuild);
+watchLongFrames(timingBuild);
 // The desktop shell serves the app from its own app: scheme; an offline cache there only reloads the window,
 // so earlier desktop builds' workers and caches are removed instead. The iOS and Android apps carry the build
 // themselves and push through APNs and FCM (#705), so they run no worker either.

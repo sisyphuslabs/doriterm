@@ -16,6 +16,7 @@ const LABEL: Readonly<Record<TimingKind, string>> = {
   firstScreen: "First screen after a load",
   tap: "Tap to next paint",
   terminalOpen: "Tap to terminal drawn",
+  longFrame: "Long frames (50 ms or more)",
 };
 
 /** Every build's summaries as one line to paste: the same numbers the panel shows, with the device they came from. */

@@ -5,8 +5,8 @@ import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
  * can be read back and compared across builds. Each build keeps its own samples; the two latest builds are kept, so one
  * copy after an update holds the build before it and the build after it.
  */
-export type TimingKind = "firstScreen" | "tap" | "terminalOpen";
-export const TIMING_KINDS: readonly TimingKind[] = ["firstScreen", "tap", "terminalOpen"];
+export type TimingKind = "firstScreen" | "tap" | "terminalOpen" | "longFrame";
+export const TIMING_KINDS: readonly TimingKind[] = ["firstScreen", "tap", "terminalOpen", "longFrame"];
 
 type BuildSamples = Readonly<Record<TimingKind, readonly number[]>>;
 export interface TimingLog {
@@ -25,7 +25,7 @@ const KEY = "doriface.interactionTimings";
 const KEEP_BUILDS = 2;
 const KEEP_SAMPLES = 200;
 const EMPTY: TimingLog = { builds: [] };
-const NO_SAMPLES: BuildSamples = { firstScreen: [], tap: [], terminalOpen: [] };
+const NO_SAMPLES: BuildSamples = { firstScreen: [], tap: [], terminalOpen: [], longFrame: [] };
 
 const numbers = (value: unknown): number[] =>
   Array.isArray(value) ? value.filter((v): v is number => typeof v === "number" && Number.isFinite(v)) : [];
@@ -52,6 +52,7 @@ export function readTimings(storage: StorageLike = guardedLocalStorage()): Timin
               firstScreen: numbers(samples.firstScreen),
               tap: numbers(samples.tap),
               terminalOpen: numbers(samples.terminalOpen),
+              longFrame: numbers(samples.longFrame),
             },
           },
         ];
