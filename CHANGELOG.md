@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## v0.1.52 - 2026-12-12
+
+### Terminal
+
+- Making a pane taller while it reconnects no longer leaves the bottom of the terminal blank or skips lines. (#3756)
+- When you scroll up in a terminal and switch tabs, you keep your place even if more output arrives. (#3759)
+
+### Machine mesh
+
+- In the desktop app, after another machine joins, the sidebar's + starts a new space on this computer again. A
+  joined machine that answered first while this computer's host was starting no longer stays in view in its place.
+  (#3633)
+
 ## v0.1.51 - 2026-12-12
 
 ### Terminal
