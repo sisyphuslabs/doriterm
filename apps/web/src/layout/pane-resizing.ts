@@ -23,5 +23,8 @@ export function onPaneResizing(listener: () => void): () => void {
 
 export const usePaneResizing = (): boolean => useSyncExternalStore(onPaneResizing, isPaneResizing);
 
-/** A divider drag as a terminal's grid hold (terminal/grid-hold.ts): the grid and the host size wait for its end. */
-export const DIVIDER_DRAG: HoldSignal = { kind: "span", active: isPaneResizing, subscribe: onPaneResizing };
+/**
+ * A divider drag as a terminal's grid hold (terminal/grid-hold.ts): the host size waits for its end, and so does the grid
+ * of a terminal that does not follow it live (#3741).
+ */
+export const DIVIDER_DRAG: HoldSignal = { kind: "span", live: true, active: isPaneResizing, subscribe: onPaneResizing };

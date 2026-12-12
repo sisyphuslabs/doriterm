@@ -8,7 +8,7 @@ import {
   RAIL_BELOW,
   type Layout,
 } from "./layout.ts";
-import { setSidebarMoving } from "./sidebar-moving.ts";
+import { setSidebarDragging } from "./sidebar-moving.ts";
 
 const STEP = 16;
 
@@ -35,16 +35,15 @@ export interface SidebarEdgeProps {
  */
 export function SidebarEdge({ width, rail, railWidth, showWordmark, onChange, onDragging }: SidebarEdgeProps) {
   const start = useRef<number | null>(null);
-  const dragSource = useRef({});
   const [active, setActive] = useState(false);
-  useEffect(() => () => setSidebarMoving(dragSource.current, false), []);
+  useEffect(() => () => setSidebarDragging(false), []);
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     start.current = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
     setActive(true);
-    setSidebarMoving(dragSource.current, true);
+    setSidebarDragging(true);
     onDragging(true);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -55,7 +54,7 @@ export function SidebarEdge({ width, rail, railWidth, showWordmark, onChange, on
     if (start.current === null) return;
     start.current = null;
     setActive(false);
-    setSidebarMoving(dragSource.current, false);
+    setSidebarDragging(false);
     onDragging(false);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
