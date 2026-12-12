@@ -48,16 +48,18 @@ const CONNECTION = JSON.stringify({
  * Waits until the terminal's own face has loaded, so its grid is fitted to the cells it keeps (#3354). The face swaps in
  * (font-display: swap): on a slow runner the view first fits the fallback monospace (36 columns on a phone, not 37), the
  * core takes that size and the views agree; when the face arrives the app refits on `loadingdone` and, leading the pty,
- * sends the new size. This listener is added after the app's, so the refit has run when it returns.
+ * sends the new size. Request the face even if the page has not started loading it yet. FontFaceSet.ready settles
+ * after layout and the loadingdone handlers, including useTerminalFont's refit.
  */
-const faceLoaded = (terminal: Locator): Promise<void> =>
+export const faceLoaded = (terminal: Locator): Promise<void> =>
   terminal.evaluate(async (element) => {
     const style = getComputedStyle(element);
     const font = `${style.fontSize} ${style.fontFamily}`;
-    while (!document.fonts.check(font, "W")) {
-      // oxlint-disable-next-line no-await-in-loop -- another face can finish first
-      await new Promise((resolve) => document.fonts.addEventListener("loadingdone", resolve, { once: true }));
-    }
+    const faces = await document.fonts.load(font, "W").catch((cause: unknown) => {
+      throw new Error(`Could not load the terminal face for W in ${font}`, { cause });
+    });
+    if (faces.length === 0) throw new Error(`No terminal face covers W in ${font}`);
+    await document.fonts.ready;
   });
 
 /**
@@ -79,6 +81,7 @@ async function deskLeads(browser: Browser, name: string, address: string, phone:
   const shown = view.locator(`[data-terminal="${address}"]`);
   await expect(shown).toContainText("working", { timeout: 15_000 });
   await shown.getByRole("textbox").focus();
+  await faceLoaded(shown);
   await expect.poll(() => sizesAgree(address, shown), { timeout: 15_000 }).toBe("agree");
   const size = await gridSize(shown);
   await expect.poll(() => gridSize(phone), { timeout: 10_000 }).toBe(size);
