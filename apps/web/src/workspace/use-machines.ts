@@ -31,7 +31,7 @@ export interface Machines {
   /** Opens Connect a device on that kind (default Phone or browser): a phone or browser invite, or a computer's one-line command. */
   readonly openConnect: (tab?: ConnectDeviceTab) => void;
   /** Shows the Devices hub: its tab in this machine's layout, added when there is none (#3091). */
-  readonly openDevices: () => void;
+  readonly openDevices: (() => void) | undefined;
   /**
    * Opens a file of a machine (null: this one) in a viewer pane, or shows the pane already open on it; with a line (from
    * 1), the viewer opens there (`scroll.line` of its state).
@@ -67,7 +67,7 @@ export const MachinesContext = createContext<Machines>({
   start: () => {},
   listError: undefined,
   openConnect: () => {},
-  openDevices: () => {},
+  openDevices: undefined,
   openFile: () => {},
   openUrl: () => {},
   views: [],
