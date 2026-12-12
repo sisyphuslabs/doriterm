@@ -179,7 +179,12 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   scroll-behavior: smooth;
-  scroll-padding-top: 80px;
+}
+
+/* A jump to any anchor, a menu link or a docs heading, lands below the sticky header: its band (12 px above and 8 px
+   below the 56 px pill) plus 24 px of air. */
+[id] {
+  scroll-margin-top: calc(var(--space-3) + 56px + var(--space-2) + var(--space-5));
 }
 
 body {
@@ -277,12 +282,15 @@ pre kbd {
 /* ---------- 3. Components ---------- */
 
 /* 3.1 Nav */
-/* A floating bar: one rounded shell over the page, solid so text under it never shows through. */
+/* A floating bar: one rounded shell over the page, on an opaque band in the page colour, so scrolled text never shows
+   behind it or beside it. */
 .nav {
   position: sticky;
-  top: var(--space-3);
+  top: 0;
   z-index: 50;
-  padding-inline: var(--gutter);
+  padding: var(--space-3) var(--gutter) var(--space-2);
+  background: var(--bg);
+  transition: background-color var(--dur-ui) var(--ease-standard);
 }
 
 .nav__inner {
@@ -1564,6 +1572,16 @@ pre kbd {
   color: var(--ink);
 }
 
+/* The footer's theme switch is the phone's; on wider screens the switch stays in the header. */
+.footer .theme-switch {
+  display: none;
+}
+
+.footer .theme-switch button {
+  width: 44px;
+  height: 44px;
+}
+
 /* ---------- 5. Reveal on scroll ---------- */
 
 .reveal {
@@ -1639,9 +1657,20 @@ pre kbd {
   }
 }
 
+/* On a phone the header keeps the mark and the call to action; the theme switch moves to the footer, and GitHub is
+   already a footer link. */
 @media (max-width: 760px) {
-  .nav .btn--sm {
+  .nav .theme-switch,
+  .nav .nav__github {
     display: none;
+  }
+
+  .nav .btn--sm {
+    min-height: 44px;
+  }
+
+  .footer .theme-switch {
+    display: inline-flex;
   }
 
   .index ol {
