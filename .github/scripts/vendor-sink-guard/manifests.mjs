@@ -2,15 +2,15 @@
  * File classification and dependency manifest scanners for the vendor-sink guard.
  */
 import { basename, extname, posix } from "node:path";
-import { stripCStyleComments, stripHashComments, stripHtmlAndScriptComments } from "./strip.mjs";
+import { PODFILE_POD_RE } from "./patterns.mjs";
 import {
   matchConfigNameRule,
   matchDependencyAliasRule,
   matchGradleCoordinateRule,
   matchVendorPackageRule,
-  PODFILE_POD_RE,
   ruleById,
 } from "./rules.mjs";
+import { stripCStyleComments, stripHashComments, stripHtmlAndScriptComments } from "./strip.mjs";
 
 const CODE_EXTS = new Set([
   ".ts",
@@ -55,7 +55,18 @@ const CONFIG_EXTS = new Set([
   ".properties",
 ]);
 
-const JS_REGEX_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".mdx"]);
+const JS_REGEX_EXTS = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".mdx",
+]);
+const JSX_EXTS = new Set([".tsx", ".jsx", ".mdx"]);
 const HTML_LIKE_EXTS = new Set([".html", ".htm", ".vue", ".svelte", ".astro", ".plist"]);
 const HASH_COMMENT_EXTS = new Set([
   ".py",
@@ -129,8 +140,16 @@ export const stripCommentsForFile = (filePath, content) => {
     return stripHashComments(content, ext === ".py");
   }
   if (ext === ".rs") return stripCStyleComments(content, { supportsRegex: false, isRust: true });
-  if (JS_REGEX_EXTS.has(ext)) return stripCStyleComments(content, { supportsRegex: true });
-  if (CODE_EXTS.has(ext) || ext === ".css" || ext === ".jsonc" || ext === ".tf" || GRADLE_BASE.test(base)) {
+  if (JS_REGEX_EXTS.has(ext)) {
+    return stripCStyleComments(content, { supportsRegex: true, isJsx: JSX_EXTS.has(ext) });
+  }
+  if (
+    CODE_EXTS.has(ext) ||
+    ext === ".css" ||
+    ext === ".jsonc" ||
+    ext === ".tf" ||
+    GRADLE_BASE.test(base)
+  ) {
     return stripCStyleComments(content, { supportsRegex: false });
   }
   return content;
@@ -151,9 +170,9 @@ export const scanJsonLine = (line, recordRule) => {
 
 const TOML_DEP_LINE = /^\s*([A-Za-z0-9._-]+)\s*=/;
 const TOML_SECTION_DEP = /^\s*\[(?:[\w.'-]+\.)*(?:dev-|build-)?dependencies\.([A-Za-z0-9._-]+)\]/;
-const TOML_PKG_VALUE = /\bpackage\s*=\s*["']([^"'\n]+)["']/g;
 const TOML_GIT_VALUE = /\bgit\s*=\s*["']([^"'\n]+)["']/g;
-const TOML_QUOTED_DEP = /["']([A-Za-z0-9._-]+)(?:\[[^\]]+\])?(?:\s*(?:==|>=|<=|~=|!=|>|<|@)[^"'\n]*)?["']/g;
+const TOML_QUOTED_DEP =
+  /["']([A-Za-z0-9._-]+)(?:\[[^\]]+\])?(?:\s*(?:==|>=|<=|~=|!=|>|<|@)[^"'\n]*)?["']/g;
 const REQUIREMENTS_DEP = /^\s*([A-Za-z0-9._-]+)(?:\[[^\]]+\])?(?:\s*(?:==|>=|<=|~=|!=|>|<|@)|\s*$)/;
 const GO_MOD_DEP = /^\s*(?:require\s+)?([a-z0-9.-]+\/[a-z0-9._/-]+)\s+v[0-9]/i;
 const QUOTED_STR = /["']([^"'\n]{3,240})["']/g;
@@ -165,7 +184,6 @@ export const scanNonJsonManifestLine = (manifest, line, recordRule) => {
     if (keyMatch !== null) recordRule(matchVendorPackageRule(keyMatch[1]), keyMatch[1]);
     const secMatch = TOML_SECTION_DEP.exec(line);
     if (secMatch !== null) recordRule(matchVendorPackageRule(secMatch[1]), secMatch[1]);
-    for (const m of line.matchAll(TOML_PKG_VALUE)) recordRule(matchVendorPackageRule(m[1]), m[1]);
     for (const m of line.matchAll(TOML_GIT_VALUE)) recordRule(matchDependencyAliasRule(m[1]), m[1]);
     for (const m of line.matchAll(TOML_QUOTED_DEP)) recordRule(matchVendorPackageRule(m[1]), m[1]);
     return;

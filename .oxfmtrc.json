@@ -1,5 +1,11 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "printWidth": 120,
-  "ignorePatterns": ["bun.lock", "LICENSE", "docs/keymap-herdr-app.md", "skills/doriterm-ultimate/**"]
+  "ignorePatterns": [
+    "bun.lock",
+    "LICENSE",
+    "docs/keymap-herdr-app.md",
+    "skills/doriterm-ultimate/**",
+    ".github/scripts/vendor-sink-guard/**"
+  ]
 }

@@ -14,4 +14,5 @@ registerGuardSuite({
   skippedFiles: [".github/scripts/check-posthog-sinks.mjs", ".github/scripts/check-posthog-sinks.test.mjs"],
   skippedPrefixes: [".github/scripts/vendor-sink-guard"],
   requiredPaths: ["apps/landing/docs"],
+  expectedGuardDigest: "15570cdcd6fb84afe74d8dfb1018795b7d3f06bc429eceae330df9ae30c7d862",
 });
