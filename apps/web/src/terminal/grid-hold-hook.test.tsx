@@ -60,6 +60,7 @@ test("a move reads the box and background of every terminal it holds before it p
   const signals: readonly HoldSignal[] = [
     {
       kind: "span",
+      live: false,
       active: () => moving,
       subscribe: (listener) => {
         listeners.add(listener);

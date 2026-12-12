@@ -90,7 +90,7 @@ afterEach(async () => {
 });
 
 /** One terminal with a move it holds through; `notified` counts the veil's changes its listener heard. */
-async function mountTerminal(networked: boolean) {
+async function mountTerminal(networked: boolean, live = false) {
   const element = {
     style: {} as Record<string, string>,
     getBoundingClientRect: (): DOMRect => ({ width: 400, height: 300 }) as DOMRect,
@@ -109,6 +109,7 @@ async function mountTerminal(networked: boolean) {
   const signals: readonly HoldSignal[] = [
     {
       kind: "span",
+      live,
       active: () => moving,
       subscribe: (listener) => {
         listeners.add(listener);
@@ -138,7 +139,7 @@ async function mountTerminal(networked: boolean) {
     });
     if (!on) flushFrames();
   };
-  return { veil: state, move, notified: () => notified };
+  return { veil: state, move, notified: () => notified, pinned: () => (element.style["minWidth"] ?? "") !== "" };
 }
 
 test("a networked hold shows the veil once it has lasted 120 ms, and the settle takes it away at once", async () => {
@@ -184,6 +185,23 @@ test("a terminal that goes while its veil waits is never told to show it", async
   advance(1_000);
   expect(veil.shown()).toBe(false);
   expect(notified()).toBe(0);
+});
+
+test("through a live drag a local grid follows its box, unpinned and unveiled, and a networked one stays pinned under the veil (#3741)", async () => {
+  const local = await mountTerminal(false, true);
+  await local.move(true);
+  advance(1_000);
+  expect([local.pinned(), local.veil.shown()]).toEqual([false, false]);
+  await local.move(false);
+  await act(async () => root?.unmount());
+  root = null;
+
+  const networked = await mountTerminal(true, true);
+  await networked.move(true);
+  advance(120);
+  expect([networked.pinned(), networked.veil.shown()]).toEqual([true, true]);
+  await networked.move(false);
+  expect([networked.pinned(), networked.veil.shown()]).toEqual([false, false]);
 });
 
 test("a local terminal held through the same move never shows the veil", async () => {
