@@ -21,6 +21,7 @@ function pidOf(address: string): number | null {
 }
 
 test("a kept terminal whose program is lost keeps its tab and attaches to the restarted shell", async ({ page }) => {
+  const socket = await routeHcSocket(page);
   await page.goto("/");
   await openNewTerminal(page);
   const terminal = await openNewTerminal(page);
@@ -28,20 +29,31 @@ test("a kept terminal whose program is lost keeps its tab and attaches to the re
   const tabs = page.getByRole("tablist", { name: "Tabs" }).getByRole("tab");
   const tabsBefore = await tabs.count();
   hc(["keep", address]);
-  const pid = (): unknown => JSON.parse(hc(["get", address, "--json"])).pid;
-  const shellPid = pid();
+  const shellPid = pidOf(address);
+  if (shellPid === null) throw new Error(`${address} has no program`);
+  await terminal.evaluate((element) => element.setAttribute("data-before-restart", ""));
 
   // SIGKILL leaves no exit code, so the core counts the shell as lost and restarts it in place.
   await terminal.getByRole("textbox").focus();
+  // Let the core see the kill before the page sees its echo. The old prompt still satisfies both text checks.
+  socket.delay(400);
   await page.keyboard.type("kill -9 $$");
   await page.keyboard.press("Enter");
-  await expect.poll(pid, { timeout: 30_000 }).not.toBe(shellPid);
+  await expect
+    .poll(
+      () => {
+        const pid = pidOf(address);
+        return pid !== null && pid !== shellPid;
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true);
 
   await expect(tabs).toHaveCount(tabsBefore);
-  // The restarted shell's view is a new one: the lost shell's screen, with the kill, is gone from it.
-  const restarted = page.locator(`[data-terminal="${address}"]`);
-  await expect(restarted).not.toContainText("kill -9", { timeout: 15_000 });
+  // The address survives a restart. Only the new PID's view can take input for the replacement shell.
+  const restarted = page.locator(`[data-terminal="${address}"]:not([data-before-restart])`);
   await expect(restarted).toContainText("$", { timeout: 15_000 });
+  await expect(restarted).not.toContainText("kill -9", { timeout: 15_000 });
   await restarted.getByRole("textbox").focus();
   await page.keyboard.type("echo back-$((2+3))");
   await page.keyboard.press("Enter");
