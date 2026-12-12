@@ -863,11 +863,20 @@ pre kbd {
   margin-top: var(--space-6);
 }
 
-/* One line under the pair for returning visitors: the web app is for a machine that is already paired. */
-.hero__hint {
+/* Two short lines under the pair, set as one group: the facts a first visit asks (licence, platforms), then the way in
+   for a machine that is already paired. */
+.hero__notes {
   margin: var(--space-3) 0 0;
   font-size: var(--text-sm);
   color: var(--ink-2);
+}
+
+.hero__notes p {
+  margin: 0;
+}
+
+.hero__notes p + p {
+  margin-top: var(--space-1);
 }
 
 .hero__makers {
