@@ -144,6 +144,19 @@ export class HostSize {
     }
   }
 
+  /** A repaint uses the grid the core painted. Temporary local resizes must never reach the pty. */
+  repaintAt(view: ViewGrid, size: GridSize, paint: () => void): void {
+    const { cols, rows } = view;
+    this.#withMatchingPty(() => {
+      view.resize(size.cols, size.rows);
+      try {
+        paint();
+      } finally {
+        view.resize(cols, rows);
+      }
+    });
+  }
+
   #followPty(view: ViewGrid, size: GridSize): void {
     view.autoResize = false;
     if (view.cols !== size.cols || view.rows !== size.rows) {

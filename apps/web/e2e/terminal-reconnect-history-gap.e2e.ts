@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import type { Locator, Page } from "@playwright/test";
 import { endAgent } from "./agents.ts";
+import { coreSize } from "./core-size.ts";
 import { E2E_HOST_ENV } from "./config.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
+import { hcOn } from "./machine-switch.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { rowSamplesSoFar, startRowSampler, stopRowSampler } from "./prediction-frames.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { tabs } from "./tab-strip.ts";
 
@@ -149,6 +152,51 @@ test("output that reaches the core between the repaint and the history read show
   const lines = await viewLines(page, address);
   expectAllInOrder(lines, "kept", 200);
   expect(lines.filter((line) => line === "back-2")).toHaveLength(1);
+  await expect(note(page)).toHaveCount(0);
+});
+
+test("a pane grown before reattach keeps every line and the prompt at the bottom", async ({ page }) => {
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const address = (await terminal.getAttribute("data-terminal")) ?? "";
+  opened.push(address);
+  hcOn("host", ["send", address, "for i in $(seq 1 200); do echo kept-$i; done"]);
+  await expect(terminal).toContainText("kept-200");
+  const rows = terminal.locator(".term-row:not(.term-scrollback-row)");
+  const before = await rows.count();
+  await watchViewText(page);
+
+  // The core will repaint at the size already requested. Only that repaint can bring this marker to the view.
+  const release = link.hold("terminal.attach");
+  const sent = link.sent().length;
+  await link.drop(true);
+  await expect.poll(link.refused).toBeGreaterThan(0);
+  hcOn("host", ["send", address, "echo returned-$((6*7))"]);
+  await expect.poll(() => coreScreen(address)).toMatch(/^returned-42$/m);
+  link.restore();
+  await expect.poll(() => link.sent().slice(sent).join(""), { timeout: 15_000 }).toContain('"terminal.attach"');
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+  const grown = await rows.count();
+  release();
+  // A resize can take effect before the two terminal.read replies. Force that ordering as well.
+  const releaseHistory = link.hold("terminal.read");
+  await expect.poll(() => Number(coreSize(address).split(" ")[0])).toBe(grown);
+
+  // The penultimate row distinguishes the old screen from the repaint. Sample after layout, before each paint.
+  await startRowSampler(terminal, grown - 2, 0, "returned-42".length);
+  const paintedLine = async () => (await rowSamplesSoFar(page)).at(-1)?.grid.trimEnd();
+  await expect.poll(paintedLine).toBe("kept-200");
+  releaseHistory();
+  await expect(terminal).toContainText("returned-42");
+  await expect.poll(paintedLine).toBe("returned-42");
+  const frames = await stopRowSampler(page);
+  expect([...new Set(frames.map((frame) => frame.gridRows))]).toEqual([grown]);
+  expect([...new Set(frames.map((frame) => frame.grid.trimEnd()))]).toEqual(["kept-200", "returned-42"]);
+  const lines = await viewLines(page, address);
+  expect(lines.at(-2)).toBe("returned-42");
+  expectAllInOrder(lines, "kept", 200);
   await expect(note(page)).toHaveCount(0);
 });
 
