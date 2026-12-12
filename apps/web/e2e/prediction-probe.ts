@@ -5,6 +5,7 @@ interface Predictor {
   add(text: string, width: 1 | 2): { row: number; col: number; width: 1 | 2 };
   typing(on: boolean): void;
   cell(row: number, col: number): string;
+  cursor(): { row: number; col: number };
 }
 
 /** From now on the stand-in predicts each printable key and each committed composition, as the input path will. */
@@ -34,6 +35,10 @@ export const predict = (page: Page, text: string, width: 1 | 2 = 1) =>
       }),
     [text, width] as const,
   );
+
+/** The real cursor's cell as the terminal's core holds it, whichever renderer draws it. */
+export const realCursor = (page: Page) =>
+  page.evaluate(() => (Reflect.get(window, "__predictor") as Predictor).cursor());
 
 /** The text of the terminal's own cell, read from its core: blank ("" or " ") while nothing is printed there. */
 export const realCell = (page: Page, row: number, col: number) =>

@@ -3,7 +3,7 @@ import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { PHONE, openPhoneTerminal } from "./phone-key-bar.ts";
 import { shownPrefix, startRowSampler, stopRowSampler } from "./prediction-frames.ts";
-import { painted, predictTyping, realCell } from "./prediction-probe.ts";
+import { painted, predictTyping, realCell, realCursor } from "./prediction-probe.ts";
 import { installPredictor } from "./prediction-stand-in.ts";
 import { textCaughtUp } from "./terminal-points.ts";
 
@@ -29,7 +29,7 @@ for (const device of ["desktop", "phone"] as const) {
       link.delay(RTT_MS);
       await terminal.getByRole("textbox").focus();
       await predictTyping(page);
-      // The cursor's cell is measured on the page's rows, which a WebGL frame brings current a moment after its pixels.
+      // The first test measures the prediction against a DOM row. WebGL updates those rows after its pixels.
       await textCaughtUp(terminal);
       return { terminal, link };
     }
@@ -82,22 +82,11 @@ for (const device of ["desktop", "phone"] as const) {
       }) => {
         const { terminal } = await open(page);
         const typed = "echo predict-ok";
-        const start = await terminal.evaluate((element) => {
-          const first = element
-            .querySelector(".term-grid .term-row:not(.term-scrollback-row)")
-            ?.getBoundingClientRect();
-          const cursor = element.querySelector(".term-grid .term-cursor")?.getBoundingClientRect();
-          const cell = Number.parseFloat(getComputedStyle(element).getPropertyValue("--term-cell-width"));
-          if (first === undefined || cursor === undefined) return null;
-          return {
-            row: Math.round((cursor.top - first.top) / first.height),
-            col: Math.round((cursor.left - first.left) / cell),
-          };
-        });
-        expect(start).not.toBeNull();
-        await startRowSampler(terminal, start?.row ?? 0, start?.col ?? 0, typed.length);
+        // The cursor's cell as the core holds it: a WebGL frame rebuilds the page's rows after its pixels (#2810).
+        const start = await realCursor(page);
+        await startRowSampler(terminal, start.row, start.col, typed.length);
         await page.keyboard.type(typed, { delay: cadence });
-        await expect.poll(() => realCell(page, start?.row ?? 0, (start?.col ?? 0) + typed.length - 1)).toBe("k");
+        await expect.poll(() => realCell(page, start.row, start.col + typed.length - 1)).toBe("k");
         await expect(terminal.locator(".term-prediction-cell")).toHaveCount(0);
         const samples = await stopRowSampler(page);
         const prefixes = samples.map((sample) => shownPrefix(sample.row, typed));
