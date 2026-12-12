@@ -14,7 +14,7 @@ import type { MeshRecordsHead, MeshRelaySessions, MeshStatus, MeshUplink } from 
 /** The status fields newer hosts added: each may be absent, and a present one of another form refuses the document. */
 export type MeshStatusExtras = Pick<MeshStatus, "uplink" | "records" | "sessions">;
 
-const readUplink = objectOf<MeshUplink>({
+export const readUplink = objectOf<MeshUplink>({
   state: oneOfOrUnknown("up", "reconnecting", "stopped"),
   since: readTime,
   reason: nullable(readString),

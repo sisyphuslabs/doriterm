@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
-import { pressShortcut } from "./platform-keys.ts";
+import { pressShortcut, shortcut } from "./platform-keys.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
 import { fromEnd, scrolledRowsDrawn } from "./reader-scroll.ts";
 import { type Sample, sampleWhile } from "./transcript-follow.ts";
@@ -96,48 +96,41 @@ async function focusPane(page: Page, terminal: Locator): Promise<void> {
   );
 }
 
-/** The tab's own Split buttons act on the focused pane; each pane's header has its own once the tab has two. */
-async function split(page: Page, terminal: Locator, side: "right" | "down"): Promise<Locator> {
-  const before = new Set(
-    await page.locator("[data-terminal]").evaluateAll((els) => els.map((el) => el.getAttribute("data-terminal"))),
-  );
-  await focusPane(page, terminal);
-  await page
-    .getByRole("button", { name: side === "right" ? "Split right" : "Split down" })
-    .and(page.locator(":not(section *)"))
-    .click();
-  const focused = page.locator('[data-focused="true"] [data-terminal]');
-  await expect
-    .poll(
-      async () => {
-        const at = await focused.getAttribute("data-terminal").catch(() => null);
-        return at !== null && !before.has(at);
-      },
-      { timeout: 15_000 },
-    )
-    .toBe(true);
-  const added = page.locator(`[data-terminal="${(await focused.getAttribute("data-terminal")) ?? ""}"]`);
-  await expect(added).toContainText("$", { timeout: 15_000 });
-  return added;
-}
-
-async function closePane(page: Page, terminal: Locator): Promise<void> {
-  const address = (await terminal.getAttribute("data-terminal")) ?? "";
-  await focusPane(page, terminal);
-  await pressShortcut(page, "pane.close");
-  await expect(page.locator(`[data-terminal="${address}"]`)).toHaveCount(0);
+/** Only a newly opened terminal may satisfy the focus and shell-prompt check. */
+async function split(page: Page, button: Locator): Promise<Locator> {
+  const exclude = await page
+    .locator("[data-terminal]")
+    .evaluateAll((els) =>
+      els.map((el) => `:not([data-terminal="${CSS.escape(el.getAttribute("data-terminal") ?? "")}"])`).join(""),
+    );
+  const focused = page.locator(`[data-focused="true"] [data-terminal]${exclude}`);
+  await Promise.all([expect(focused).toContainText("$", { timeout: 15_000 }), button.click()]);
+  return page.locator(`[data-terminal="${await focused.getAttribute("data-terminal")}"]`);
 }
 
 function splitAndClose(page: Page, terminal: Locator, side: "right" | "down"): readonly Step[] {
+  const pane = (target: Locator) => page.locator('section[data-split="true"]').filter({ has: target });
   let added: Locator | null = null;
   return [
     {
       name: `a split ${side}`,
       run: async () => {
-        added = await split(page, terminal, side);
+        added = await split(
+          page,
+          pane(terminal).getByRole("button", { name: side === "right" ? "Split right" : "Split down" }),
+        );
       },
     },
-    { name: `the split ${side} closed`, run: () => (added === null ? Promise.resolve() : closePane(page, added)) },
+    {
+      name: `the split ${side} closed`,
+      run: async () => {
+        if (added === null) throw new Error("no split pane to close");
+        await Promise.all([
+          expect(added).toHaveCount(0),
+          pane(added).getByRole("button", { name: "Close pane" }).click(),
+        ]);
+      },
+    },
   ];
 }
 
@@ -146,7 +139,8 @@ async function streamingPane(page: Page, renderer: Renderer): Promise<Streaming>
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   const address = (await terminal.getAttribute("data-terminal")) ?? "";
-  await split(page, terminal, "right");
+  await focusPane(page, terminal);
+  await split(page, page.getByRole("button", { name: "Split right" }).and(page.locator(":not(section *)")));
   await focusPane(page, terminal);
   hcOn("host", ["send", address, STREAM]);
   await expect.poll(async () => (await shownView(terminal)).newest, { timeout: 30_000 }).toBeGreaterThan(430);
@@ -219,6 +213,8 @@ async function geometryChanges(page: Page, terminal: Locator, address: string): 
   const tabs = page.getByRole("tab");
   await tabs.first().click();
   await expect(terminal).toBeVisible();
+  const nextTab = await shortcut(page, "tab.next");
+  const previousTab = await shortcut(page, "tab.prev");
   let narrow = false;
   return [
     {
@@ -257,10 +253,8 @@ async function geometryChanges(page: Page, terminal: Locator, address: string): 
     {
       name: "its tab hidden and shown",
       run: async () => {
-        await tabs.last().click();
-        await expect(terminal).toBeHidden();
-        await tabs.first().click();
-        await expect(terminal).toBeVisible();
+        await Promise.all([expect(terminal).toBeHidden(), page.keyboard.press(nextTab)]);
+        await Promise.all([expect(terminal).toBeVisible(), page.keyboard.press(previousTab)]);
       },
     },
   ];
@@ -345,14 +339,47 @@ for (const renderer of RENDERERS) {
     ];
     expect(changes).toHaveLength(100);
     const marks: { readonly t: number; readonly name: string }[] = [];
-    const samples = await sampleWhile(page, address, () =>
-      inTurn(
-        changes.map((change) => async () => {
-          marks.push({ t: await page.evaluate(() => performance.now()), name: change.name });
-          await change.run();
-          await atEndWithNewOutput(terminal, change.name);
-        }),
-      ),
+    // The sampler already reads the painted terminal on every frame. Observe it before acting rather than resolving
+    // the locator and reading the screen again across the browser connection after each of the hundred changes.
+    const output = await page.evaluateHandle(() => {
+      const started = Promise.withResolvers<number>();
+      let check: ((frame: Sample) => void) | undefined;
+      return {
+        started: started.promise,
+        frame: (sample: Sample) => {
+          started.resolve(sample.t);
+          check?.(sample);
+        },
+        after: (name: string) =>
+          new Promise<number>((resolve, reject) => {
+            let first: number | undefined;
+            const deadline = setTimeout(() => reject(new Error(`no new output at the end after ${name}`)), 15_000);
+            check = (sample) => {
+              if (sample.newest === 0) return;
+              first ??= sample.newest;
+              if (sample.away >= 5 || sample.newest <= first + 3) return;
+              clearTimeout(deadline);
+              check = undefined;
+              resolve(performance.now());
+            };
+          }),
+      };
+    });
+    const observer = await output.getProperty("frame");
+    const samples = await sampleWhile(
+      page,
+      address,
+      async () => {
+        let t = await output.evaluate((view) => view.started);
+        await inTurn(
+          changes.map((change) => async () => {
+            marks.push({ t, name: change.name });
+            await change.run();
+            t = await output.evaluate((view, name) => view.after(name), change.name);
+          }),
+        );
+      },
+      observer,
     );
     expectBackAtEndWithin(samples, rowHeight, 2, marks);
   });

@@ -437,6 +437,18 @@ export class MeshConnections {
    */
   #onMember(hostId: string, store: MemberConnection): void {
     if (store.state.phase === "open") this.#lastSeen.set(hostId, Date.now());
+    // A restarted local host rotates both values. A later membership sync must compare against that endpoint,
+    // not redial the dead one and discard the workspace while its replacement is starting.
+    const { mode, loopbackUrl, token } = store.settings;
+    if (
+      hostId === this.#settings.hostId &&
+      mode === "loopback" &&
+      this.#settings.mode === "loopback" &&
+      (loopbackUrl !== this.#settings.loopbackUrl || token !== this.#settings.token)
+    ) {
+      this.#settings = { ...this.#settings, loopbackUrl, token };
+      saveSettings(this.#settings);
+    }
     this.#adoptName(hostId, store);
     this.#failOver();
     // One notification for both: a reader must see the new selection, not the dead machine the name update was about.

@@ -7,6 +7,7 @@ import { routeHcSocket } from "./hc-socket.ts";
 import { clearLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
+import { focusChord, pagePlatform } from "./platform-keys.ts";
 import { selectedIndex, tabNumberChord, tabs } from "./tab-strip.ts";
 
 endOwnTerminals();
@@ -63,19 +64,33 @@ test("a split from a tab saved while its terminal starts focuses the new pane, a
     const terminal = page.locator(`[data-terminal="${first}"]`);
     await expect(terminal).toContainText("$", { timeout: 15_000 });
     await terminal.getByRole("textbox").focus();
-    const before = runs(link.sent());
-    const starts = link.hold("terminal.run");
-    await page.getByRole("button", { name: "Split right" }).first().click();
-    await expect.poll(() => runs(link.sent()), { timeout: 15_000 }).toBe(before + 1);
+    const started = Promise.withResolvers<void>();
+    const starts = link.holdFromHost((frame) => {
+      if (!frame.includes('"result":{"address"')) return false;
+      started.resolve();
+      return true;
+    });
+    await Promise.all([started.promise, page.getByRole("button", { name: "Split right" }).first().click()]);
     saves();
     await expect(page.locator('[role="tabpanel"]:not(#tab-panel-transient)')).toHaveCount(1, { timeout: 15_000 });
-    starts();
-    const panes = page.locator("[data-terminal]");
-    await expect(panes).toHaveCount(2, { timeout: 15_000 });
-    const shown = await panes.evaluateAll((each) => each.map((element) => element.getAttribute("data-terminal")));
-    const second = shown.find((address) => address !== first) ?? "";
-    // The layout's focused pane is what a pane key, a palette action and the palette's focus return act on.
-    await expect(page.locator('[data-focused="true"] [data-terminal]')).toHaveAttribute("data-terminal", second);
+    // The adopted tab shows the split before its write is acknowledged. The keyboard and pane actions must agree now.
+    const saveSplit = link.hold("doc.set");
+    try {
+      starts();
+      const second = page.locator(`[data-terminal]:not([data-terminal="${first}"])`);
+      await expect(second.getByRole("textbox")).toBeFocused();
+      const selected = page.locator('[data-focused="true"] [data-terminal]');
+      await expect(selected).toHaveAttribute("data-terminal", (await second.getAttribute("data-terminal")) ?? "");
+      const field = terminal.getByRole("textbox");
+      const moved = await field.evaluateHandle((input) => ({
+        next: new Promise<void>((resolve) => input.addEventListener("focus", () => resolve(), { once: true })),
+      }));
+      await page.keyboard.press(focusChord(await pagePlatform(page), "left"));
+      await moved.evaluate((event) => event.next);
+      await expect(selected).toHaveAttribute("data-terminal", first);
+    } finally {
+      saveSplit();
+    }
   } finally {
     hcOn("host", ["kill", first]);
   }

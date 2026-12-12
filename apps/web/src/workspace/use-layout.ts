@@ -210,7 +210,7 @@ export function useLayout(
     () => keepMounts(buildTabs(layouts, terminals, loose), mounts.current, ids),
     [layouts, terminals, loose, ids],
   );
-  const { active, focused, zoomed } = pick(tabs, view);
+  const { active, focused, zoomed } = pick(tabs, view, fresh);
   // Read when a start answers, which can be after the person picked another tab: the tab in view now, not then.
   const activeNow = useRef(active);
   activeNow.current = active;
