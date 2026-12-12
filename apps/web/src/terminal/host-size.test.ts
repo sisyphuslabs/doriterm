@@ -106,6 +106,38 @@ test("a drag cancelled back to the size it started at sends nothing (U5)", () =>
   expect(stream.frames).toEqual(["resize 40x30"]);
 });
 
+test("each size the host is given is told as it goes: a move's refits are not, its one size at release is", () => {
+  const size = new HostSize(false);
+  const stream = recorder();
+  const told: string[] = [];
+  size.onSent(({ cols, rows }) => told.push(`${cols}x${rows}`));
+  size.resize(stream, 80, 24);
+  size.hold("move");
+  size.resize(stream, 82, 24);
+  size.resize(stream, 84, 24);
+  expect(told).toEqual(["80x24"]);
+  size.release(stream, "move");
+  expect(told).toEqual(["80x24", "84x24"]);
+  expect(stream.frames).toEqual(["resize 80x24", "resize 84x24"]);
+});
+
+test("a view that follows another viewer's size tells its listeners that size, and sends the host nothing (#3713 review)", () => {
+  const size = new HostSize(true);
+  const stream = recorder();
+  const view = grid({ cols: 48, rows: 43 });
+  const told: string[] = [];
+  size.onSent(({ cols, rows }) => told.push(`${cols}x${rows}`));
+  size.asks(view);
+  size.ptySized(stream, view, { cols: 123, rows: 36 });
+  // The desk resizes again: the grid follows, and the program's redraw is for this size.
+  size.ptySized(stream, view, { cols: 100, rows: 30 });
+  // The same size reported again moves nothing and is not told twice.
+  size.ptySized(stream, view, { cols: 100, rows: 30 });
+  expect(view.resizes).toEqual(["48x43", "123x36", "100x30"]);
+  expect(told).toEqual(["123x36", "100x30"]);
+  expect(stream.frames).toEqual([]);
+});
+
 test("a blur reaches the host even while watching, and an input with no stream yet is remembered", () => {
   const size = new HostSize(true);
   const stream = recorder();

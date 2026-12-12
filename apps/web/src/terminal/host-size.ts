@@ -79,6 +79,11 @@ export class HostSize {
   #matchingPty = false;
   /** Listeners notified synchronously whenever `#followingPty` changes or a followed PTY size updates (#3406). */
   readonly #followListeners = new Set<(following: boolean) => void>();
+  /**
+   * Listeners told each size the program redraws for: one this view gives the host, or another viewer's that this view's
+   * grid takes to follow the pty. Not each refit a hold keeps here.
+   */
+  readonly #sentListeners = new Set<(grid: GridSize) => void>();
 
   constructor(deferred: boolean) {
     this.#touch = deferred;
@@ -102,6 +107,15 @@ export class HostSize {
   onFollowingPty(listener: (following: boolean) => void): () => void {
     this.#followListeners.add(listener);
     return () => void this.#followListeners.delete(listener);
+  }
+
+  /**
+   * Subscribes to each size the program redraws for, as it goes: a size this view gives the host's pty, or another
+   * viewer's that this view's grid follows.
+   */
+  onSent(listener: (grid: GridSize) => void): () => void {
+    this.#sentListeners.add(listener);
+    return () => void this.#sentListeners.delete(listener);
   }
 
   #setFollowing(following: boolean): void {
@@ -148,6 +162,9 @@ export class HostSize {
     view.autoResize = false;
     if (view.cols !== size.cols || view.rows !== size.rows) {
       this.#withMatchingPty(() => view.resize(size.cols, size.rows));
+      // The program redraws for the size another viewer gave it, and this grid now draws at that size: the redraw that
+      // follows is its answer, as for a size this view sends.
+      for (const listener of this.#sentListeners) listener(size);
     }
     this.#setFollowing(true);
   }
@@ -226,6 +243,7 @@ export class HostSize {
     this.#sent = grid;
     this.#given.push(grid);
     if (this.#given.length > 8) this.#given = this.#given.slice(-8);
+    for (const listener of this.#sentListeners) listener(grid);
   }
 
   /** The size held in the background goes first, so the focus that makes this view active applies it (#2390). */
