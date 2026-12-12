@@ -292,7 +292,9 @@ pre kbd {
   max-width: 1080px;
   height: 56px;
   margin-inline: auto;
-  padding-inline: var(--space-4) var(--space-2);
+  /* The end inset matches the 10 px above and below the 34 px controls, so the last one sits concentric in the pill's
+     rounded end instead of pressing into its curve. */
+  padding-inline: var(--space-4) 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
@@ -357,6 +359,43 @@ pre kbd {
   gap: var(--space-2);
 }
 
+/* The repository, as a mark beside Open the app; it stays when the section links fold away on narrow screens. */
+.nav__github {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-2);
+  transition:
+    background-color var(--dur-ui) var(--ease-standard),
+    color var(--dur-ui) var(--ease-standard);
+}
+
+.nav__github:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.nav__github:focus-visible {
+  border-radius: var(--radius-pill);
+}
+
+.nav__github svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The nav's own call to action is a pill inside the pill, with room for the label on both sides. */
+.nav .btn--sm {
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+}
+
+.nav .btn--sm:focus-visible {
+  border-radius: var(--radius-pill);
+}
+
 /* 3.2 Theme switch: System, Light, Dark */
 .theme-switch {
   display: inline-flex;
@@ -395,13 +434,6 @@ pre kbd {
 .theme-switch svg {
   width: 15px;
   height: 15px;
-}
-
-/* Pause animations (WCAG 2.2.2): pressed while the loops are paused, showing play to resume them. */
-.motion-switch [aria-pressed="true"] .motion-switch__pause,
-.motion-switch [aria-pressed="false"] .motion-switch__play,
-.no-js .motion-switch {
-  display: none;
 }
 
 /* 3.3 Buttons */
@@ -829,12 +861,6 @@ pre kbd {
 .hero__inner .hero__cta {
   justify-content: center;
   margin-top: var(--space-6);
-}
-
-.hero__downloads {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-sm);
-  color: var(--ink-2);
 }
 
 .hero__makers {
@@ -1487,6 +1513,26 @@ pre kbd {
   margin-top: var(--space-7);
 }
 
+/* The way on to dori.bot: one line under the buttons, its link in the accent so it reads as the next step. */
+.closing__dori {
+  margin: var(--space-6) 0 0;
+  font-size: var(--text-lede);
+  color: var(--ink-2);
+}
+
+.closing__dori a {
+  color: var(--accent);
+  font-weight: 560;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--accent) 40%, transparent);
+  text-underline-offset: 4px;
+}
+
+.closing__dori a:hover {
+  text-decoration-color: currentColor;
+}
+
 /* 3.10 Footer */
 .footer {
   border-top: 1px solid var(--line);
@@ -1516,19 +1562,6 @@ pre kbd {
 
 .footer a:hover {
   color: var(--ink);
-}
-
-/* Loops run only while their scene is on screen and the tab is visible: main.js sets .is-running. */
-.caret,
-.wire__stream,
-.qr .scan {
-  animation-play-state: paused;
-}
-
-.is-running .caret,
-.is-running .wire__stream,
-.is-running .scan {
-  animation-play-state: running;
 }
 
 /* ---------- 5. Reveal on scroll ---------- */
@@ -1654,10 +1687,5 @@ pre kbd {
 
   .caret {
     animation: none;
-  }
-
-  /* Nothing moves, so there is nothing to pause. */
-  .motion-switch {
-    display: none;
   }
 }

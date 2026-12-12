@@ -90,14 +90,15 @@ Three things are missing, all of them in the client or at its edge:
 - **Inviter**: the machine member that serves a join. A client member can ask its machine to open an invite, but the
   inviter is always a machine, because only machines sign records.
 
-## 3. Two ways in, one membership
+## 3. Three ways in, one membership
 
 | how the browser arrives                               | path                                                                 | approval                                             |
 | ----------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------- |
 | **a join link or code from any member** (new default) | the existing mesh join on a mesh offer, with a `kind: "client"` card | the join code, confirmed on both sides (§9)          |
 | **already paired with one host** (migration)          | the `"roster"` stream admits the paired key (§5)                     | none: the pairing already was the approval (§5, §11) |
+| **a cleared app with a restore passkey**              | a `readmit` record replacing its old client key (§4.3)               | as §4.3 and [passkey restore](passkey-restore.md)    |
 
-Both end in the same state: the browser is a client member of the mesh, it holds a verified record bundle (§6), and it
+All three end in the same state: the browser is a client member of the mesh, it holds a verified record bundle (§6), and it
 dials every machine member over the relay (§8).
 
 ## 4. The web joins the mesh
@@ -128,15 +129,21 @@ does not sync (`sessionPeer` refuses a client on `"mesh"`).
 
 Any member can give one, and none of them is special afterwards:
 
-| on                                       | the person does                              | what is opened                                                                                                                                                                                                                                                                                                                                                                        |
-| ---------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a machine, CLI                           | `doriface-host mesh pair`                    | a single-use mesh offer (10 minutes): link, QR, code                                                                                                                                                                                                                                                                                                                                  |
-| any web member (browser, phone, desktop) | Settings > Mesh > **Add a browser or phone** | the same offer, opened through the `doriface-mesh-offer` document with `client: true` on one machine: by default the first online machine of the client's machine list (online first, then by name, §4.5), named in the dialog ("The invite is opened on _studio_") with a picker for another online machine. The approver is any client connected to that machine, this one included |
+| on                                       | the person does                                                                                          | what is opened                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a machine, CLI                           | `doriface-host mesh pair`                                                                                | a single-use mesh offer (10 minutes): link, QR, code                                                                                                                                                                                                                                                                                                                                  |
+| any web member (browser, phone, desktop) | **Connect a device** > Phone or browser (since #2949; formerly Settings > Mesh > Add a browser or phone) | the same offer, opened through the `doriface-mesh-offer` document with `client: true` on one machine: by default the first online machine of the client's machine list (online first, then by name, §4.5), named in the dialog ("The invite is opened on _studio_") with a picker for another online machine. The approver is any client connected to that machine, this one included |
 
-`client: true` makes the offer one that **asks** (§4.3). The one-line Add a machine (#668) keeps its auto-admitting
+`client: true` makes the offer one that **asks** (§4.3). The computer's one-line command (#668, the Computer tab of Connect a device) keeps its auto-admitting
 offer for machines.
 
 ### 4.3 Client invites always ask
+
+The separately reviewed [passkey restore](passkey-restore.md) is the `readmit` exception. It authorizes a fresh client
+key with continuity from the old client and, when the preceding view names another client, that client's verified
+approval. While the old app is live the holder asks it first, so with another client present both approve: the old
+app and one other client. The old app's approval is the holder's rule, because whether it was live is not in the
+record; the other client's approval is what every view checks. An ordinary invite is unchanged.
 
 An offer opened for a browser never auto-admits. A link sent through a messenger can leak, and the browser's membership
 is owner-equivalent on every machine (revision 4 §4). So a client is admitted only on an offer that carries the join
@@ -272,6 +279,13 @@ anywhere.
 - **Refresh.** After any member's session opens, the browser runs the roster stream to that member, once per session
   open and at most once per 10 minutes per member. The member must already be a machine member of the held view, with
   the Noise key the session authenticated. Each record passes `door` against the **held** set before it is kept.
+- **Follow (#3271).** Every member publishes the head of its record set (`records: { count, digest }`, `recordsHead`)
+  in its `doriface-mesh` status, at once on every write of `mesh.json` (the 10 s tick stays as the floor). The browser
+  compares that head with its held set's when each session opens and, on the session it shows, on every change to that
+  status and after every gap in its feed. When they differ it runs the roster stream to that member, once per head the
+  member publishes, so a member that is behind the browser is not asked again until its record set changes. A change
+  therefore reaches every browser with a session open within one publish, and a browser that was away catches up on its
+  next session, with no list in the app that can drift from the record set.
 - **Merge** is a union with history retention. A response that omits a record cannot remove it, so a revoke the browser
   holds is never erased.
 - **The roster** is the **machine** members of `viewOf(held)`, which excludes revoked members, superseded keys and
@@ -315,6 +329,10 @@ anywhere.
   states this.
 
 ### 7.1 The iOS home-screen app has its own storage
+
+[Passkey restore](passkey-restore.md) only enrolls a WebKit identity whose device and card keys are already raw. The
+holder envelope wraps the card key alone and cannot be used to open a session. Neither a durable CryptoKey nor the vault
+key is exported. Restore replaces both the device and card keys with fresh keys.
 
 On iOS, **Add to Home Screen** makes a web app whose storage (IndexedDB, Cache Storage, cookies) is a separate partition
 from Safari's, though the origin is the same. A browser that joined in Safari therefore opens the installed app with no
@@ -501,7 +519,7 @@ the pairing psk.
   link puts an attacker in the inviter's seat, so the joiner never lets a missing `commit` lower its check:
   - a browser refuses an offer without `commit` ("this machine needs an update");
   - `mesh join` **without** `--yes` refuses an offer without `commit`: "this invite does not ask for a code: either the
-    inviting machine needs an update, or it is a one-line Add a machine invite (run that command as given). Or ask for
+    inviting machine needs an update, or it is a computer's one-line invite (run that command as given). Or ask for
     an invite with `doriface-host mesh pair` on an updated machine". The joiner cannot tell those two apart, so the
     sentence names both.
     The 40-character fingerprint question is gone from `mesh join`;
@@ -529,7 +547,7 @@ the pairing psk.
 - **No terminal to ask on.** The offer carries `commit` before the joiner sends its card, so a `mesh join` with no TTY
   (the installer, a script) that meets an offer that asks closes the session **before sending a card**, which leaves
   the offer unspent, and exits "this invite asks for a code: run `doriface-host mesh join <link>` in a terminal, or use
-  Add a machine's one-line command". `--yes` never answers the code question.
+  the one-line command on the Computer tab of Connect a device". `--yes` never answers the code question.
 - **Through the running host.** `mesh join` hands the join to the running host over the control socket
   (`commands/mesh-join.ts`). Today every control call is one request and one reply, and the reply ends the connection
   (`apps/host/src/control.ts`: the handler's answer is written and the socket ended; `requestControl` resolves on
@@ -546,7 +564,7 @@ the pairing psk.
   - The request's `yes` field (`apps/host/src/control-requests.ts`) is never read for the code answer. The connection
     closing before the CLI's answer line, or the offer's expiry, makes the host send `abort`.
 - **An older machine CLI on an offer that asks** sends a card with no `sas`. The host refuses it with "this machine's
-  doriface-host is too old to join on an invite that asks: update it, or use Add a machine's one-line command", signs
+  doriface-host is too old to join on an invite that asks: update it, or use the one-line command on the Computer tab of Connect a device", signs
   nothing, and the offer is spent like any first card.
 
 **What each side verifies:**
@@ -692,10 +710,15 @@ joined on an invite would get no push.
 | a paired browser whose host is older        | §5.4: works through that host as today                                                                                                                                        | update the host |
 | a new browser                               | joins with an invite (§4). The web's `/pair` page leads to **Join a mesh**; a device-pairing link still pairs (legacy, §9)                                                    | —               |
 
-Settings' **Pair a device** becomes **Add a browser or phone** (§4.2). The host's `doriface-host pair` stays, for older
+Settings' **Pair a device** becomes **Add a browser or phone** (§4.2), which #2949 folds into **Connect a device** > Phone or browser. The host's `doriface-host pair` stays, for older
 web builds.
 
 ## 12. Threat model
+
+[Passkey restore](passkey-restore.md) adds a provider-account risk: someone with the passkey and its locator can attempt
+readmission. A mesh with no other current client and no live old client permits unattended readmission. Other meshes
+require signed approval from another current client, including when all such clients are offline. The relay sees holder
+routes, but not the credential, lookup id, or signed roster.
 
 | threat                                                                            | answer                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -727,7 +750,7 @@ web builds.
 | the browser admits others, or votes                                               | it signs nothing but its own card. A client is not a record author or witness (`packages/mesh/src/view`). It can ask its machine to open an invite, which that machine's owner-equivalent hc already allows                                                                                                                                                                                                                                                |
 | a `leave` names another client                                                    | refused: the host signs a leave only for the client that authenticated the roster session (§10.4)                                                                                                                                                                                                                                                                                                                                                          |
 | a card is replayed on another host or session                                     | the card is bound to that session's offer nonce and to its authenticated key                                                                                                                                                                                                                                                                                                                                                                               |
-| unbounded work from the stream                                                    | same parser bounds as a welcome (`MAX_RECORDS`, 2048-byte bodies, 4 MiB unread). An offer goes only to a paired device or a client member, and a browser refreshes at most once per session open, at most every 10 min per member. A refresh resends the whole record set (up to about 8 MiB per member per refresh at the record cap); a have-set or heads delta is a follow-up                                                                           |
+| unbounded work from the stream                                                    | same parser bounds as a welcome (`MAX_RECORDS`, 2048-byte bodies, 4 MiB unread). An offer goes only to a paired device or a client member. A browser refreshes once per session open (at most every 10 min per member) and once per record-set head a member publishes (§6 Follow), which changes only when its set grows. A refresh resends the whole set (about 8 MiB at the record cap); a have-set or heads delta is a follow-up                       |
 | a re-admit loop for an orphaned client                                            | §5.1: one admit per client `signPub`, ever. An orphan is refused and nothing is signed, so refreshes cannot fill the record log                                                                                                                                                                                                                                                                                                                            |
 | an old machine that cannot read a client admission                                | `admissionRefusal` withholds the admit until every machine has shown it reads the format (revision 4 §7). Until then the joiner gets the refusal sentence                                                                                                                                                                                                                                                                                                  |
 | browsers exhaust the plan                                                         | clients count against the admitting machine's `devices` limit, never `machines` (§5.2)                                                                                                                                                                                                                                                                                                                                                                     |
@@ -826,7 +849,7 @@ Three pull requests, one behaviour each. Each is `Part of #942` and `Part of #13
    - `leave` revokes exactly the session's client; a `leave` with another client's card is refused.
 2. **Web: the browser joins and learns the mesh** — card key custody; the join page and its states (§4.4); the join
    code; the bundle store and its checks; view members in `MeshConnections`; refresh; settling; removed and leave
-   states; **Add a browser or phone**; migration of a paired device. Unit tests:
+   states; **Connect a device** > Phone or browser (formerly Add a browser or phone); migration of a paired device. Unit tests:
    - a welcome from the inviter teaches B, and B is dialled; a record that fails `door` is refused and nothing kept;
    - a refresh that omits a held revoke keeps it; a view that revokes the browser, or orphans it, drops the members;
    - an older host's refusal leaves the roster as it was; a view member's 4401 is "settling" and retried, a paired

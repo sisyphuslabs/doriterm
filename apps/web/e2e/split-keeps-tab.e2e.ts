@@ -1,8 +1,13 @@
 // A split's terminal starts asynchronously. The person can pick another tab before it answers, and that pick is theirs:
-// the split still lands in the tab it was asked for, but it must not select that tab again (#1539).
+// the split still lands in the tab it was asked for, but it must not select that tab again (#1539). A tab saved while
+// the split's terminal starts is no such pick: the person is still on it, and the new pane takes the focus (#2891).
+import { startShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
+import { clearLayout } from "./layout-doc.ts";
+import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
+import { focusChord, pagePlatform } from "./platform-keys.ts";
 import { selectedIndex, tabNumberChord, tabs } from "./tab-strip.ts";
 
 endOwnTerminals();
@@ -42,4 +47,51 @@ test("a split that starts after the person picked another tab leaves that tab se
   await expect(tabs(page).nth(splitAt)).toHaveAttribute("aria-selected", "false");
   // The terminal in view keeps the keyboard as well (#1704's claim does not reach a tab out of view).
   await expect(pickedTerminal.getByRole("textbox")).toBeFocused();
+});
+
+test("a split from a tab saved while its terminal starts focuses the new pane, as the person is still on that tab", async ({
+  page,
+}) => {
+  // With no layout saved, a live terminal shows in a tab of no document until its adoption is saved. The save is held
+  // past the split's press and let go before the split's terminal answers, as a loaded core orders them.
+  clearLayout();
+  const first = startShell("host", "split-saved-meanwhile");
+  try {
+    const link = await routeHcSocket(page);
+    const saves = link.hold("doc.set");
+    await page.goto("/");
+    await expect(page.locator("#tab-panel-transient")).toBeVisible({ timeout: 20_000 });
+    const terminal = page.locator(`[data-terminal="${first}"]`);
+    await expect(terminal).toContainText("$", { timeout: 15_000 });
+    await terminal.getByRole("textbox").focus();
+    const started = Promise.withResolvers<void>();
+    const starts = link.holdFromHost((frame) => {
+      if (!frame.includes('"result":{"address"')) return false;
+      started.resolve();
+      return true;
+    });
+    await Promise.all([started.promise, page.getByRole("button", { name: "Split right" }).first().click()]);
+    saves();
+    await expect(page.locator('[role="tabpanel"]:not(#tab-panel-transient)')).toHaveCount(1, { timeout: 15_000 });
+    // The adopted tab shows the split before its write is acknowledged. The keyboard and pane actions must agree now.
+    const saveSplit = link.hold("doc.set");
+    try {
+      starts();
+      const second = page.locator(`[data-terminal]:not([data-terminal="${first}"])`);
+      await expect(second.getByRole("textbox")).toBeFocused();
+      const selected = page.locator('[data-focused="true"] [data-terminal]');
+      await expect(selected).toHaveAttribute("data-terminal", (await second.getAttribute("data-terminal")) ?? "");
+      const field = terminal.getByRole("textbox");
+      const moved = await field.evaluateHandle((input) => ({
+        next: new Promise<void>((resolve) => input.addEventListener("focus", () => resolve(), { once: true })),
+      }));
+      await page.keyboard.press(focusChord(await pagePlatform(page), "left"));
+      await moved.evaluate((event) => event.next);
+      await expect(selected).toHaveAttribute("data-terminal", first);
+    } finally {
+      saveSplit();
+    }
+  } finally {
+    hcOn("host", ["kill", first]);
+  }
 });

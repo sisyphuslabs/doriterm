@@ -1,10 +1,10 @@
-// #2464: the machine of the terminal in view drops. The view stays on that terminal's tab: it says it is reconnecting
-// beside the terminal, never over its output, and comes back by itself; a machine that stays gone reads offline in the
-// same place with one way on. A drop never moves the person to another tab.
+// #2464: the machine of the terminal in view drops. The view stays on that terminal's tab and keeps its screen: a drop
+// it comes back from by itself says nothing; one past 10 s says it reconnects beside the terminal, never over its output,
+// with nothing to press, since hc redials by itself (#2033). A drop never moves the person to another tab.
 import type { Locator, Page } from "@playwright/test";
 import { isJsonObject } from "@doriface/protocol";
 import { LAYOUT_DOC, panesOf, tabsOf } from "@doriface/protocol/layout";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
@@ -102,7 +102,7 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     split = "";
   });
 
-  test("a two-second drop keeps its tab in view and says Reconnecting beside the terminal", async ({ page }) => {
+  test("a two-second drop keeps its tab in view and says nothing", async ({ page }) => {
     test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
     remote = await remoteInView(page);
     const terminal = page.locator(`[data-terminal="${remote}"]`);
@@ -112,10 +112,8 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     const back = blip(2_000);
     await expect.poll(machineState, { timeout: 5_000 }).toBe("unreachable");
     const status = page.getByRole("status").filter({ hasText: `Reconnecting to ${MACHINE_NAME}` });
-    await expect(status.first()).toBeVisible({ timeout: STATE_BOUND_MS });
     await expect(terminal).toBeVisible();
-    const overlaps = await Promise.all((await status.all()).map((shown) => overlap(shown, terminal)));
-    expect(overlaps).not.toContain(true);
+    await expect(status).toHaveCount(0);
     await back;
     reconnect();
     await expect.poll(machineState, { timeout: STATE_BOUND_MS }).toBe("connected");
@@ -126,7 +124,9 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     await expect(focused(page)).toHaveAttribute("data-terminal", remote);
   });
 
-  test("a machine that stays gone reads offline in the same tab, with one action", async ({ page }) => {
+  test("a machine that stays gone reads offline beside its terminal, which keeps its screen, with nothing to press", async ({
+    page,
+  }) => {
     test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
     remote = await remoteInView(page);
     const tab = await selectedTab(page).getAttribute("data-tab-id");
@@ -135,25 +135,25 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     switchTo("drop");
     await expect.poll(machineState, { timeout: 5_000 }).toBe("unreachable");
     const status = page.getByRole("status").filter({ hasText: `Reconnecting to ${MACHINE_NAME}` });
-    await expect(status.first()).toBeVisible({ timeout: STATE_BOUND_MS });
+    await expect(status.first()).toBeVisible({ timeout: ACTION_GRACE_MS + STATE_BOUND_MS });
     await capture(page, "reconnecting-desktop");
     const bar = page.getByRole("contentinfo");
     await expect(bar).not.toContainText("Connected");
-    // Past the 5 s grace the bar says why, beside one Try again, while hc keeps redialing (the 2464 review): no warning
-    // is raised (#1686), and the machine reads offline only once its redial grace is over (#904).
-    const down = bar.locator("[data-machine-down]");
-    await expect(down).toContainText(MACHINE_NAME, { timeout: ACTION_GRACE_MS + STATE_BOUND_MS });
-    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(1);
-    expect(await shownWhole(down)).toBe(true);
+    // Past the grace the one item says why in its tooltip, with nothing to press, while hc keeps redialing (#2033): no
+    // warning is raised (#1686), and the machine reads offline only once its redial grace is over (#904).
+    await expect(status.first()).not.toHaveAttribute("title", /Your typing will be sent/, {
+      timeout: ACTION_GRACE_MS + STATE_BOUND_MS,
+    });
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    expect(await shownWhole(status.first())).toBe(true);
     const pane = page.locator('[data-focused="true"]');
-    await expect(pane.getByText(`${MACHINE_NAME} is offline`)).toHaveCount(0);
     await capture(page, "machine-down-desktop");
-    await expect(pane.getByText(`${MACHINE_NAME} is offline`)).toBeVisible({ timeout: OFFLINE_BOUND_MS });
-    // One way to try now; a machine added by hand also offers Remove beside it (#2456), which is not a retry.
-    await expect(pane.getByRole("button", { name: "Try again" })).toHaveCount(1);
-    await expect(pane.getByRole("button")).toHaveText(["Try again", /^Remove/]);
-    // The page's own link is up, but beside the machine's name the bar speaks for the machine: it is offline.
-    await expect(down).toHaveCount(0);
+    // The page's own link is up, but beside the machine's name the bar speaks for the machine: it is offline. The pane
+    // keeps the terminal's last screen; only a machine a person must act on takes its place (machine-cause.ts).
+    await expect(bar).toContainText(`${MACHINE_NAME} is offline`, { timeout: OFFLINE_BOUND_MS });
+    await expect(pane.locator(`[data-terminal="${remote}"]`)).toBeVisible();
+    await expect(pane.getByRole("button", { name: "Reconnect" })).toHaveCount(0);
+    await expect(status).toHaveCount(0);
     await expect(bar).toContainText(`${MACHINE_NAME} is offline`);
     await expect(bar).not.toContainText("Connected");
     await capture(page, "offline-desktop");
@@ -162,12 +162,14 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     await expect(selectedTab(page)).toHaveAttribute("data-tab-id", tab ?? "");
   });
 
-  test("on a phone, the open terminal says Reconnecting under its header, then offline in place", async ({ page }) => {
+  test("on a phone, the open terminal says Reconnecting under its header past 10 s, and keeps its screen", async ({
+    page,
+  }) => {
     test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
     // Its own named shell on the machine, opened from the phone's list by that name: no state from an earlier spec (a
     // desktop page, a title hc gave a shell after a redial) decides which row it opens.
     await expect.poll(machineState, { timeout: REDIAL_BOUND_MS }).toBe("connected");
-    remote = `${MACHINE_NAME}/${startShell("machine", "stays")}`;
+    remote = `${MACHINE_NAME}/${startIdleShell("machine", "stays")}`;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await agentRow(page, "stays", true).click();
@@ -176,26 +178,24 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
 
     switchTo("drop");
     const status = page.getByRole("status").filter({ hasText: `Reconnecting to ${MACHINE_NAME}` });
-    await expect(status.first()).toBeVisible({ timeout: STATE_BOUND_MS });
+    await expect(status.first()).toBeVisible({ timeout: ACTION_GRACE_MS + STATE_BOUND_MS });
     await expect(terminal).toBeVisible();
     await capture(page, "reconnecting-phone");
     const overlaps = await Promise.all((await status.all()).map((shown) => overlap(shown, terminal)));
     expect(overlaps).not.toContain(true);
-    // Past the 5 s grace the line under the header says why, beside one Try again, still not over the terminal.
-    const down = page.locator("[data-machine-down]");
-    await expect(down).toContainText(MACHINE_NAME, { timeout: ACTION_GRACE_MS + STATE_BOUND_MS });
-    await expect(down.getByRole("button", { name: "Try again" })).toHaveCount(1);
-    expect(await overlap(down, terminal)).toBe(false);
-    // The reason says it keeps trying, so it takes the reconnect line's place: one line, and the terminal keeps its rows.
-    await expect(status).toHaveCount(0);
+    // Past the grace the same line stays, still with nothing to press and not over the terminal; why it is not back yet
+    // is in the sheet its words open.
+    await expect(page.locator("[data-terminal-line] [data-terminal-line-action]")).toHaveCount(0);
+    expect(await overlap(status.first(), terminal)).toBe(false);
     await capture(page, "machine-down-phone");
-    await expect(page.getByText(`${MACHINE_NAME} is offline`)).toBeVisible({ timeout: OFFLINE_BOUND_MS });
-    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(1);
-    await expect(status).toHaveCount(0);
+    // Offline, the terminal keeps the screen it had; no notice takes its place, since no person can help it.
+    await expect.poll(machineState, { timeout: OFFLINE_BOUND_MS }).not.toBe("connected");
+    await expect(terminal).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reconnect", exact: true })).toHaveCount(0);
     await capture(page, "offline-phone");
   });
 
-  test("an unfocused split pane says its machine reconnects in its own header, not over its output", async ({
+  test("an unfocused split pane whose machine drops keeps its screen and says nothing over its output", async ({
     page,
   }) => {
     test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
@@ -228,19 +228,18 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
       .toBe(true);
 
     switchTo("drop");
-    const said = unfocused.locator("header").getByRole("status").filter({ hasText: "Reconnecting" });
-    await expect(said).toBeVisible({ timeout: STATE_BOUND_MS });
-    expect(await overlap(said, unfocused.locator(`[data-terminal="${remote}"]`))).toBe(false);
+    await expect.poll(machineState, { timeout: STATE_BOUND_MS }).not.toBe("connected");
+    // The status bar speaks for the focused terminal; the unfocused pane's header carries no notice of its own, and its
+    // terminal keeps the screen it had (#2033).
+    await expect(unfocused.locator("header").getByRole("status")).toHaveCount(0);
+    await expect(unfocused.locator(`[data-terminal="${remote}"]`)).toBeVisible();
     await capture(page, "split-reconnecting-desktop");
-    // Past the grace the pane says the machine is offline, and its header no longer says it reconnects (#2505 review).
-    await expect(unfocused.getByText(`${MACHINE_NAME} is offline`)).toBeVisible({ timeout: OFFLINE_BOUND_MS });
-    await expect(said).toHaveCount(0);
     reconnect();
   });
 });
 
 test.describe("the host link in view stays down past its grace (#2464 review)", () => {
-  test("it says why as text beside one Try again, and the workspace stays", async ({ page }) => {
+  test("it says Reconnecting with why in its detail, nothing to press, and the workspace stays", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.setViewportSize({ width: 1440, height: 900 });
     const socket = await routeHcSocket(page);
@@ -248,21 +247,23 @@ test.describe("the host link in view stays down past its grace (#2464 review)", 
     const terminal = await openNewTerminal(page);
     await socket.drop(true);
     const bar = page.getByRole("contentinfo");
-    const help = bar.locator("[data-host-down]");
-    await expect(help).toContainText("Your host", { timeout: 15_000 });
-    expect(await shownWhole(help)).toBe(true);
-    await expect(bar.getByRole("button", { name: "Try again" })).toHaveCount(1);
-    await expect(bar.getByRole("status").filter({ hasText: "Reconnecting" })).toBeVisible();
+    const reconnecting = bar.getByRole("status").filter({ hasText: "Reconnecting" });
+    await expect(reconnecting).toHaveAttribute("title", /Your host/, { timeout: ACTION_GRACE_MS + 10_000 });
+    expect(await shownWhole(reconnecting)).toBe(true);
+    // A redial the page makes by itself is no failure a person must fix: no separate line, nothing to press.
+    await expect(bar.locator("[data-host-down]")).toHaveCount(0);
+    await expect(bar.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expect(terminal).toBeVisible();
     await capture(page, "host-down-desktop");
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const line = page.locator("[data-host-down]").filter({ visible: true });
-    await expect(line).toContainText("Your host");
-    await expect(line.getByRole("button", { name: "Try again" })).toHaveCount(1);
+    // At a phone's width the list's one line says it reconnects, its whole sentence (with why) in its detail.
+    const line = page.getByRole("status").filter({ hasText: "Reconnecting" }).filter({ visible: true }).first();
+    await expect(line.locator("[title]").first()).toHaveAttribute("title", /Your host/);
+    await expect(page.getByRole("button", { name: "Try again", exact: true }).filter({ visible: true })).toHaveCount(0);
     await capture(page, "host-down-phone");
 
     socket.restore();
-    await expect(page.locator("[data-host-down]")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByRole("status").filter({ hasText: "Reconnecting" })).toHaveCount(0, { timeout: 15_000 });
   });
 });

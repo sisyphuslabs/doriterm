@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { E2E_HOST_ENV } from "./config.ts";
 import { expect, test } from "./fixtures.ts";
-import { key, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { FULL_ROW, key, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
 import { readSavedEnv } from "./saved-env.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
+
+// The keys these tests press are not all on a fresh phone's bar (mockup P8, #3185): seed the row they test.
+test.beforeEach(async ({ page }) => seedKeyBar(page, FULL_ROW));
 
 function hc(...args: string[]): string {
   const { hc: bin, env } = readSavedEnv(E2E_HOST_ENV);
@@ -56,12 +59,11 @@ test("the pad and the modifiers send the bytes a hardware keyboard would", async
   await key(page, "Control").click();
   await key(page, "Shift").click();
   await key(page, "Right arrow").click();
-  await key(page, "Clear screen").click();
+  await key(page, "Down arrow").click();
   await key(page, "Escape").click();
-  await page.keyboard.type("ab");
-  await key(page, "Delete").click();
+  await page.keyboard.type("a");
   await key(page, "Return").click();
-  await expect(terminal).toContainText("^[[A^[[1;5D^[[Z^[[1;6C^L^[a", { timeout: 10_000 });
+  await expect(terminal).toContainText("^[[A^[[1;5D^[[Z^[[1;6C^[[B^[a", { timeout: 10_000 });
   await expect(key(page, "Control")).toHaveAttribute("aria-pressed", "false");
   await expect(key(page, "Shift")).toHaveAttribute("aria-pressed", "false");
 });

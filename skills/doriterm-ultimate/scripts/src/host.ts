@@ -1,0 +1,187 @@
+import { join } from "node:path";
+import { checkOptions } from "./dialect/refusals.ts";
+import { DoritermError, fail, hasCode } from "./errors.ts";
+import type { Machine } from "./machine.ts";
+import { setting } from "./hc-socket.ts";
+import { isRaw, parseJson, text, type Raw } from "./json.ts";
+import { exchange } from "./lines.ts";
+
+export type HostEnv = {
+  readonly home: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly exists: (path: string) => boolean;
+};
+
+export type RelayState = "connected" | "connecting" | "reconnecting" | "stopped";
+export type Device = { readonly id: string; readonly pairedAt: string; readonly name: string };
+export type Control = (request: Raw, timeoutMs?: number) => Promise<unknown>;
+
+export const INSTALLER_URL = "https://get.doriterm.com";
+
+const LOG_TAIL_BYTES = 2 * 1024 * 1024;
+const CONTROL_TIMEOUT_MS = 30_000;
+
+export const lastLine = (output: string): string => output.trim().split("\n").at(-1) ?? "";
+
+export const locateStateDir = (where: HostEnv, stateDir?: string): string => {
+  const state = setting(where.env, "XDG_STATE_HOME") ?? join(where.home, ".local", "state");
+  const known = [join(state, "doriface-host-mesh"), join(state, "doriface-host")];
+  const holding = (file: string): string | undefined =>
+    known.find((dir) => where.exists(join(dir, file)));
+  return (
+    stateDir ??
+    setting(where.env, "DORIFACE_HOST_STATE_DIR") ??
+    holding("mesh.json") ??
+    holding("host.sock") ??
+    holding("host-keys.json") ??
+    join(state, "doriface-host")
+  );
+};
+
+export const hostControl =
+  (stateDir: () => string): Control =>
+  (request, timeoutMs = CONTROL_TIMEOUT_MS) => {
+    const op = String(request["op"]);
+    return exchange({
+      unix: join(stateDir(), "host.sock"),
+      request,
+      budgetMs: timeoutMs,
+      settle: (reply) =>
+        reply["ok"] === true
+          ? { value: reply["result"] }
+          : new DoritermError(
+              "host_refused",
+              `the host refused ${op}: ${text(reply, "error") ?? "?"}`,
+              "the host's reason is in the message; fix that and retry",
+            ),
+      unreachable: (error) =>
+        new DoritermError(
+          "host_unreachable",
+          `doriface-host unreachable: ${error.message}`,
+          `install or start it: curl -fsSL ${INSTALLER_URL} | sh`,
+        ),
+      closed: (detail) =>
+        new DoritermError(
+          "host_failed",
+          `the host closed the control socket${detail}`,
+          "check that the Doriterm host is running (dt.host.status()), then retry",
+        ),
+      timedOut: (ms) =>
+        new DoritermError(
+          "host_timeout",
+          `the host gave no answer to ${op} in ${ms} ms`,
+          "check the host is not stuck (dt.host.status()); the request may still finish",
+        ),
+    });
+  };
+
+export const relayStateIn = (log: string): RelayState | undefined =>
+  log.split("\n").reduce<RelayState | undefined>((state, line) => {
+    if (line.includes("relay: connected to ")) return "connected";
+    if (line.includes("relay: connecting to ")) return "connecting";
+    if (line.includes("relay: uplink closed")) return "reconnecting";
+    if (line.includes("relay: uplink stopped")) return "stopped";
+    return state;
+  }, undefined);
+
+const fingerprintId = (clientStaticPub: string): string =>
+  new Bun.CryptoHasher("sha256")
+    .update(Buffer.from(clientStaticPub, "base64url"))
+    .digest("hex")
+    .slice(0, 8)
+    .toUpperCase();
+
+const corrupt = (path: string, why: string): DoritermError =>
+  new DoritermError(
+    "host_state_corrupt",
+    `${path} ${why}`,
+    "the host rewrites it when a device pairs",
+  );
+
+export const parseDevices = (json: string, path = "devices.json"): readonly Device[] => {
+  const parsed = parseJson(json);
+  const devices = isRaw(parsed) ? parsed["devices"] : undefined;
+  if (!Array.isArray(devices)) throw corrupt(path, "holds no devices list");
+  return devices.map((device: unknown) => {
+    const key = isRaw(device) ? text(device, "clientStaticPub") : undefined;
+    if (!isRaw(device) || key === undefined) throw corrupt(path, "holds a device with no key");
+    return {
+      id: fingerprintId(key),
+      pairedAt: text(device, "pairedAt") ?? "",
+      name: text(device, "name") ?? "",
+    };
+  });
+};
+
+const logFiles = (home: string): readonly string[] => [
+  join(home, "Library", "Logs", "doriface-host.log"),
+  join(home, "Library", "Logs", "com.sisyphuslabs.doriface-host.log"),
+  join(home, ".local", "state", "doriterm-setup", "doriface-host.log"),
+];
+
+const hostLog = async (where: HostEnv): Promise<string | undefined> => {
+  const files = logFiles(where.home)
+    .filter(where.exists)
+    .map((path) => Bun.file(path));
+  const [newest] = files.toSorted((a, b) => b.lastModified - a.lastModified);
+  return newest === undefined
+    ? undefined
+    : newest.slice(Math.max(0, newest.size - LOG_TAIL_BYTES)).text();
+};
+
+/** The host's log when it goes to a service journal rather than a file (systemd on Linux). */
+export type JournalReader = () => Promise<string | undefined>;
+
+const JOURNAL_LINES = 2000;
+
+/**
+ * The Linux installer runs the host as the systemd user unit doriface-host, which logs to the
+ * journal. It is read through the core's own exec, since the SDK starts no process itself; an
+ * unreachable core, or a machine with no journalctl, leaves the relay state unknown, as with no
+ * log file.
+ */
+export const systemdJournal =
+  (box: Pick<Machine, "exec">): JournalReader =>
+  async () => {
+    const argv = ["journalctl", "--user", "-u", "doriface-host", "-o", "cat", "--no-pager"];
+    try {
+      const read = await box.exec([...argv, "-n", String(JOURNAL_LINES)], { timeoutSeconds: 10 });
+      return read.exitCode === 0 ? read.stdout : undefined;
+    } catch (error) {
+      if (hasCode(error, "hc_unreachable")) return undefined;
+      throw error;
+    }
+  };
+
+export const hostApi = (
+  control: Control,
+  where: HostEnv,
+  stateDir: () => string,
+  journal: JournalReader = async () => undefined,
+) => ({
+  status: async (options?: Readonly<Record<string, never>>) => {
+    checkOptions(fail, "host.status", options, []);
+    const [log, answering] = await Promise.all([
+      hostLog(where).then((file) => file ?? journal()),
+      control({ op: "mesh-status" }).then(
+        () => true,
+        (error: unknown) => {
+          if (hasCode(error, "host_unreachable")) return false;
+          if (hasCode(error, "host_refused")) return true;
+          throw error;
+        },
+      ),
+    ]);
+    return {
+      stateDir: stateDir(),
+      running: answering,
+      relay: log === undefined ? undefined : relayStateIn(log),
+    };
+  },
+  devices: async (options?: Readonly<Record<string, never>>): Promise<readonly Device[]> => {
+    checkOptions(fail, "host.devices", options, []);
+    const path = join(stateDir(), "devices.json");
+    const file = Bun.file(path);
+    return (await file.exists()) ? parseDevices(await file.text(), path) : [];
+  },
+});

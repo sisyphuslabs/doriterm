@@ -52,6 +52,6 @@ export const keepsPlace = (place: string, restoring: boolean): boolean => !(rest
 export function savePhonePlace(route: PhoneRoute, storage: StorageLike = guardedLocalStorage()): void {
   storage.setItem(
     PHONE_PLACE_KEY,
-    JSON.stringify({ v: route.section === "spaces" ? "spaces" : null, s: route.space, t: route.terminal }),
+    JSON.stringify({ v: route.section === "agents" ? null : route.section, s: route.space, t: route.terminal }),
   );
 }

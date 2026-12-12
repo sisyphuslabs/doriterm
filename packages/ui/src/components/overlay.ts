@@ -23,13 +23,18 @@ export const overlaySurface = cn(
 export const fitsViewportWidth = "max-w-(--available-width)";
 
 /**
- * A modal's backdrop and popup sit above everything in the page, so nothing under them takes a click meant for them:
- * a split's pane divider is `z-10` in the workspace (#321).
+ * A modal's backdrop and popup, and a menu, sit above everything in the page, so nothing under them takes a click meant
+ * for them: a split's pane divider and the sidebar's resize edge are `z-10` in the workspace (#321, #3195).
  */
 export const modalLayer = "z-50";
 
-export const backdropClass = cn(
+const backdropBase = cn(
   modalLayer,
-  "fixed inset-0 bg-black/40 transition-opacity duration-(--duration-standard)",
+  "fixed inset-0 bg-black/40 transition-opacity",
   "data-starting-style:opacity-0 data-ending-style:opacity-0",
 );
+
+export const backdropClass = cn(backdropBase, "duration-(--duration-standard) ease-out");
+
+/** Fades in and out on the sheet's own spring, so the dimming moves in step with the sheet. */
+export const sheetBackdropClass = cn(backdropBase, "duration-(--duration-spring-sheet) ease-spring-sheet");

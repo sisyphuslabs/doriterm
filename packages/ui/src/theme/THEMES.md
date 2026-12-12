@@ -1,6 +1,6 @@
 # Built-in themes
 
-Doriterm ships 40 themes: its own Night and Day, herdr-app's Graphite and Paper, and 36 well-known terminal themes
+Doriterm ships 41 themes: its own Night and Day, herdr-app's Graphite and Paper, and 37 well-known terminal themes
 (`library-dark.ts`, `library-light.ts`). Each library palette is the project's terminal palette (background,
 foreground, selection, cursor, ansi0..15) as collected by
 [iTerm2-Color-Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes) (MIT, Copyright (c) 2011 to Present Mark
@@ -20,7 +20,7 @@ Two changes are made, both recorded in code:
 
 The AA guard moves terminal text (the foreground) and the UI roles; it does not touch ansi0..15, so programs' coloured
 output looks the way each project designed it. Doriface's own four presets keep every ANSI text colour (ansi1-6 and
-ansi9-14) at 4.5:1 or more. These 18 library themes ship at least one below 3:1 on their own background, mostly yellow
+ansi9-14) at 4.5:1 or more. These 19 library themes ship at least one below 3:1 on their own background, mostly yellow
 on a light background:
 
 | Theme              | Lowest ANSI text contrast |
@@ -32,6 +32,7 @@ on a light background:
 | `tomorrow`         | 1.86                      |
 | `catppuccin-latte` | 1.87                      |
 | `one-half-light`   | 1.90                      |
+| `nord-light`       | 1.90                      |
 | `light-owl`        | 1.97                      |
 | `rose-pine-dawn`   | 2.05                      |
 | `gruvbox-light`    | 2.19                      |
@@ -71,6 +72,7 @@ Appearance says this beside the picker when a picked theme is one of these (`ans
 | Nightfox             | `nightfox`             | dark  | [Nightfox](https://github.com/EdenEast/nightfox.nvim)           | MIT        | upstream            |
 | Iceberg Dark         | `iceberg-dark`         | dark  | [Iceberg](https://github.com/cocopon/iceberg.vim)               | MIT        | tinted toward ansi4 |
 | Flexoki Dark         | `flexoki-dark`         | dark  | [Flexoki](https://github.com/kepano/flexoki)                    | MIT        | upstream            |
+| Nord Light           | `nord-light`           | light | [Nord](https://github.com/nordtheme/nord)                       | MIT        | upstream            |
 | Solarized Light      | `solarized-light`      | light | [Solarized](https://github.com/altercation/solarized)           | MIT        | upstream            |
 | Gruvbox Light        | `gruvbox-light`        | light | [Gruvbox](https://github.com/gruvbox-community/gruvbox)         | MIT        | tinted toward ansi4 |
 | Catppuccin Latte     | `catppuccin-latte`     | light | [Catppuccin](https://github.com/catppuccin/catppuccin)          | MIT        | upstream            |

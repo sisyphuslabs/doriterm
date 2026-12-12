@@ -55,5 +55,21 @@ export function guardedStorage(storage: StorageLike | undefined): StorageLike {
   };
 }
 
+/**
+ * Whether `storage` keeps what is written to it: a write and a read of one probe key, removed again. Storage refused by
+ * site settings or a sandbox, or one that drops writes, keeps nothing.
+ */
+export function keepsWrites(storage: StorageLike): boolean {
+  const probe = "doriface.storage-probe";
+  try {
+    storage.setItem(probe, "1");
+    const kept = storage.getItem(probe) === "1";
+    storage.removeItem(probe);
+    return kept;
+  } catch {
+    return false;
+  }
+}
+
 export const guardedLocalStorage = (): StorageLike => guardedStorage(browserStorage("localStorage"));
 export const guardedSessionStorage = (): StorageLike => guardedStorage(browserStorage("sessionStorage"));

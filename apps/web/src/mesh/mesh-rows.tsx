@@ -1,7 +1,10 @@
 import { type MeshMemberStatus, meshRevokeCommand, replacedMachineText } from "@doriface/protocol";
-import { IconButton, SettingRow, cn } from "@doriface/ui";
+import { IconButton, SettingRow, TechnicalDetails, cn } from "@doriface/ui";
 import { Check, Copy, Monitor, Server } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
+import type { MeshRevoke } from "../desktop/mesh-revoke.ts";
+import { describeProblem, type Problem } from "../problems/problem.ts";
+import { DisconnectMachineButton } from "./disconnect-machine.tsx";
 import { formatAge } from "../workspace/model.ts";
 import { REACH_LABEL, reachOf } from "./reach.ts";
 
@@ -57,47 +60,84 @@ export function Command({ command, label }: { readonly command: string; readonly
         <IconButton label={label} icon={state === "copied" ? <Check /> : <Copy />} onClick={copy} />
       </span>
       {/* The live region stays mounted and is filled on failure, so screen readers announce the message. */}
-      <span role="status" className="block text-xs text-status-blocked-text">
+      <span role="status" className="block text-status-blocked-text">
         {state === "failed" ? "Could not copy: select the command and copy it." : null}
       </span>
     </span>
   );
 }
 
-const Key = ({ fingerprint, hostId }: { readonly fingerprint: string | null; readonly hostId: string }) => (
-  <span className="mt-1 flex flex-wrap items-baseline gap-x-3 font-mono text-xs tracking-wide text-muted-foreground tabular-nums">
-    {fingerprint === null ? null : <span>{fingerprint}</span>}
-    <span>{`id ${hostId}`}</span>
-  </span>
-);
-
-function memberFacts(member: MeshMemberStatus, nameOf: NameOf, now: number): string[] {
+/** The row's one line of facts a person reads: never an id, a key, a count of records or a second timer. */
+function memberFacts(member: MeshMemberStatus, now: number): string[] {
   const parts: string[] = [];
-  if (member.admittedBy !== null) parts.push(`admitted by ${nameOf(member.admittedBy)}`);
-  else if (!member.overCap) parts.push("founder");
   if (member.overCap) parts.push("over an older host's member cap");
   if (member.unreachableSince === null && member.lastSync !== null) {
     parts.push(`last sync ${formatAge(Date.parse(member.lastSync), now)} ago`);
   }
-  if (member.owed > 0) parts.push(`${member.owed} ${member.owed === 1 ? "record" : "records"} to confirm`);
-  if (member.gate !== null) {
-    parts.push(`next try in ${formatAge(now, Math.max(now, Date.parse(member.gate.nextProbeAt)))}`);
-  }
   return parts;
+}
+
+const timeOf = (iso: string | null | undefined): number | undefined => {
+  const at = iso === null || iso === undefined ? Number.NaN : Date.parse(iso);
+  return Number.isNaN(at) ? undefined : at;
+};
+
+/**
+ * A member's state in the standard (#3439): one calm line for a line that needs care, and every diagnostic (the line's
+ * raw reason, its key, its id, who admitted it, records it owes) behind Details.
+ */
+export function memberProblem(member: MeshMemberStatus, nameOf: NameOf, now: number): Problem {
+  const admitted = member.admittedBy === null ? (member.overCap ? null : "founder") : nameOf(member.admittedBy);
+  const owed = member.owed > 0 ? `${member.owed} ${member.owed === 1 ? "record" : "records"}` : null;
+  const problem = describeProblem({
+    why: member.lineReason,
+    now,
+    since: timeOf(member.unreachableSince),
+    nextTryAt: timeOf(member.gate?.nextProbeAt),
+    facts: [
+      ["Fingerprint", member.fingerprint],
+      ["Machine ID", member.hostId],
+      ["Admitted by", admitted],
+      ["Pending records", owed],
+    ],
+  });
+  return NEEDS_CARE.has(member.line) || member.unreachableSince !== null
+    ? problem
+    : { ...problem, summary: LINE_LABEL[member.line] };
 }
 
 export interface MemberRowProps {
   readonly member: MeshMemberStatus;
   readonly nameOf: NameOf;
   readonly now: number;
+  /** Disconnect through this computer's host; null where no path to the signed revoke exists (the command is copied). */
+  readonly revoke?: MeshRevoke | null;
+  readonly onRevoked?: (name: string) => void;
 }
 
-export function MemberRow({ member, nameOf, now }: MemberRowProps) {
+/**
+ * Where a revoke of this member could be decided, kept behind a disclosure: it matters only when a key is lost, and in
+ * a small mesh it is true of every new member, so in the open it reads as an alarm on each device that just joined.
+ */
+function RevokeCaveat({ name, ask }: { readonly name: string; readonly ask: string | null }) {
+  return (
+    <details className="mt-1">
+      <summary>If its key is lost</summary>
+      {`A revoke of ${name} written here could not be decided`}
+      {ask === null ? "; re-found the mesh." : `; revoke it from ${ask}.`}
+    </details>
+  );
+}
+
+export function MemberRow({ member, nameOf, now, revoke = null, onRevoked = () => {} }: MemberRowProps) {
   const Icon = member.line === "self" ? Monitor : Server;
   const undecidable = member.line !== "self" && member.witnessPool.length === 0;
   const ask = member.witnessAsk;
   const name = member.name ?? member.hostId;
-  const revoke = member.revokeSuggested && member.name !== null ? meshRevokeCommand(member.name) : undefined;
+  const disconnect = revoke !== null && member.line !== "self" && member.name !== null;
+  const command =
+    !disconnect && member.revokeSuggested && member.name !== null ? meshRevokeCommand(member.name) : undefined;
+  const problem = memberProblem(member, nameOf, now);
   return (
     <SettingRow
       inline
@@ -109,31 +149,25 @@ export function MemberRow({ member, nameOf, now }: MemberRowProps) {
       }
       description={
         <>
-          <span className="block">
-            <span className={cn(NEEDS_CARE.has(member.line) && "text-status-blocked-text")}>
-              {LINE_LABEL[member.line]}
-              {member.unreachableSince === null ? null : ` for ${formatAge(Date.parse(member.unreachableSince), now)}`}
-              {member.lineReason === null ? null : `: ${member.lineReason}`}
-              {member.line === "self" ? null : ` · ${REACH_LABEL[reachOf(member)]}`}
-            </span>
-            {memberFacts(member, nameOf, now)
+          <span className="block" data-member-status>
+            <span className={cn(NEEDS_CARE.has(member.line) && "text-status-blocked-text")}>{problem.summary}</span>
+            {[...(member.line === "self" ? [] : [REACH_LABEL[reachOf(member)]]), ...memberFacts(member, now)]
               .map((part) => ` · ${part}`)
               .join("")}
           </span>
-          <Key fingerprint={member.fingerprint} hostId={member.hostId} />
-          {undecidable ? (
-            <span className="mt-1 block">
-              {`A revoke of ${name} written here could not be decided`}
-              {ask === null ? "; if its key is compromised, re-found the mesh." : `; revoke it from ${nameOf(ask)}.`}
-            </span>
-          ) : null}
+          <TechnicalDetails details={problem.details} label={name} />
+          {undecidable ? <RevokeCaveat name={name} ask={ask === null ? null : nameOf(ask)} /> : null}
           {member.replacedMachine === null ? null : (
             <span className="mt-1 block">{`R${replacedMachineText(member.replacedMachine).slice(1)}.`}</span>
           )}
-          {revoke === undefined ? null : <Command command={revoke} label={`Copy the command that revokes ${name}`} />}
+          {command === undefined ? null : <Command command={command} label={`Copy the command that revokes ${name}`} />}
         </>
       }
-      control={null}
+      control={
+        disconnect && revoke !== null ? (
+          <DisconnectMachineButton name={name} revoke={revoke} onDone={onRevoked} />
+        ) : null
+      }
     />
   );
 }

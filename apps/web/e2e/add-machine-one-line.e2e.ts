@@ -1,10 +1,11 @@
-// #668: Add a machine is one command. The dialog asks this host for a single-use mesh offer and shows the line to run on
+// #668: connecting a computer is one command. The dialog asks this host for a single-use mesh offer and shows the line to run on
 // the machine to add; running what that line runs (doriface-host mesh join with its link) on a second machine admits it
 // to this host's mesh, which the host writes back and the dialog reports with no second step. Each host keeps its own
 // uplink on the fake relay, so clients can reach the joiner directly.
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
+import { switchConnectTab } from "./connect-tabs.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
@@ -23,8 +24,10 @@ test("the dialog's one line, run on a second machine, joins it to this host's me
   const host = await startFakeRelayHost();
   try {
     await pair(page, host);
-    await page.getByRole("button", { name: "Add machine" }).click({ timeout: 60_000 });
-    const dialog = page.getByRole("dialog", { name: "Add a machine" });
+    await page.getByRole("button", { name: "Connect a device" }).click({ timeout: 60_000 });
+    const dialog = page.getByRole("dialog", { name: "Connect a device" });
+    // A computer joins from the Computer tab; the sheet opens on a phone or browser.
+    await switchConnectTab(dialog, "Computer");
     const command = dialog.getByLabel("Join command");
     await expect(command).toBeVisible({ timeout: 30_000 });
     const text = (await command.innerText()).trim();

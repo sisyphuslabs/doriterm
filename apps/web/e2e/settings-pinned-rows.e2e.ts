@@ -1,5 +1,6 @@
 import { devices, type Page } from "@playwright/test";
 import { endAgent, startAgent } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { drawnUnderSettings, workspaceInert } from "./under-settings.ts";
 
@@ -69,6 +70,8 @@ for (const scheme of ["light", "dark"] as const) {
         .first()
         .click();
       await expect(page.getByRole("heading", { name: "Settings" }).first()).toBeVisible();
+      // Settings slides in on the motion tokens (#2875): a tap point read while it is still moving can lie beyond its edge.
+      await atRest(page);
 
       // The workspace is out of reach, which is what makes the sweep below mean anything (#1885).
       expect(await workspaceInert(page)).toBe(true);

@@ -1,11 +1,13 @@
-import { themeVariables } from "@doriface/ui";
+import { applyMotionTokens, REDUCED_MOTION_QUERY, STYLE_TOKENS, themeVariables } from "@doriface/ui";
 import { useSyncExternalStore } from "react";
 import { themeChoices } from "./choices.ts";
-import { activeThemeId, parseAppearance, type Appearance } from "./stored.ts";
+import { activePaletteKey, activeThemeId, parseAppearance, terminalThemeId, type Appearance } from "./stored.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
+import { effectiveMotion, motionVariables } from "./motion-style.ts";
 
 export { themeChoices } from "./choices.ts";
-export type { Appearance, AppearanceMode, Density } from "./stored.ts";
+export { activePaletteKey } from "./stored.ts";
+export type { Appearance, AppearanceMode, Density, TerminalAppearance } from "./stored.ts";
 
 const KEY = "doriface.appearance";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
@@ -22,23 +24,36 @@ function load(): Appearance {
 }
 
 const systemDark = (): boolean => matchMedia(DARK_QUERY).matches;
+const systemReducesMotion = (): boolean => matchMedia(REDUCED_MOTION_QUERY).matches;
 
 /**
  * Writes the theme on screen as variables onto <html>, so the UI and every terminal re-theme without a reload, and the
- * density as `data-ui-density`, which tokens.css turns into row heights.
+ * density as `data-ui-density`, which tokens.css turns into row heights, and the Animation style as `data-motion` (Off:
+ * base.css stops travel as under Reduce Motion) with its durations for CSS and its tokens for scripts. The terminals' `--term-*` variables and their
+ * `--term-scheme` come from the terminal's own theme, which is the dark pick while they stay dark under a light app.
  */
 export function applyAppearance(
   appearance: Appearance,
   root: HTMLElement = document.documentElement,
   dark: boolean = systemDark(),
+  reducesMotion: boolean = systemReducesMotion(),
 ): void {
+  const motion = effectiveMotion(appearance.motion, reducesMotion);
   root.dataset["uiDensity"] = appearance.density;
+  root.dataset["motion"] = motion;
   for (const name of Array.from(root.style)) if (name.startsWith("--")) root.style.removeProperty(name);
+  for (const [name, value] of Object.entries(motionVariables(motion))) root.style.setProperty(name, value);
+  applyMotionTokens(STYLE_TOKENS[motion]);
   root.style.removeProperty("color-scheme");
-  const choice = themeChoices(appearance.custom).get(activeThemeId(appearance, dark));
+  const choices = themeChoices(appearance.custom);
+  const choice = choices.get(activeThemeId(appearance, dark));
   if (choice === undefined) return;
   for (const [name, value] of Object.entries(themeVariables(choice.theme))) root.style.setProperty(`--${name}`, value);
   root.style.setProperty("color-scheme", choice.theme.light ? "light" : "dark");
+  const terminal = choices.get(terminalThemeId(appearance, dark)) ?? choice;
+  for (const [name, value] of Object.entries(themeVariables(terminal.theme)))
+    if (name.startsWith("term-")) root.style.setProperty(`--${name}`, value);
+  root.style.setProperty("--term-scheme", terminal.theme.light ? "light" : "dark");
   // Every theme-color meta (the page starts with one): the theme in view already accounts for the system scheme and the user's pick.
   for (const meta of root.ownerDocument.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'))
     meta.content = choice.theme.roles.chrome;
@@ -64,12 +79,26 @@ class AppearanceStore {
 
 export const appearanceStore = new AppearanceStore();
 
-/** Applies the stored appearance now and again whenever the system switches between light and dark. */
+/**
+ * Applies the stored appearance now and again whenever the system switches between light and dark or turns Reduce
+ * Motion on or off.
+ */
 export function startAppearance(): void {
   applyAppearance(appearanceStore.value);
-  matchMedia(DARK_QUERY).addEventListener("change", () => applyAppearance(appearanceStore.value));
+  for (const query of [DARK_QUERY, REDUCED_MOTION_QUERY])
+    matchMedia(query).addEventListener("change", () => applyAppearance(appearanceStore.value));
 }
+
+export type AppearanceSource = Pick<AppearanceStore, "subscribe" | "value">;
 
 export function useAppearance(): Appearance {
   return useSyncExternalStore(appearanceStore.subscribe, () => appearanceStore.value);
+}
+
+/**
+ * The active terminal palette key for the current appearance and system scheme: only updates subscribers when the
+ * active theme or its custom terminal palette changes, ignoring density and inactive-kind picks.
+ */
+export function useActiveAppearancePalette(dark: boolean, store: AppearanceSource = appearanceStore): string {
+  return useSyncExternalStore(store.subscribe, () => activePaletteKey(store.value, dark));
 }

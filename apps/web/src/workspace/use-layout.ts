@@ -11,7 +11,8 @@ import {
   terminalBlock,
 } from "@doriface/protocol/layout";
 import { loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
-import { type PaneAt, splitWrite, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
+import { type PaneAt, splitWrite, stillInView, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
 import {
   buildTabs,
   landingPane,
@@ -25,6 +26,7 @@ import {
   type LayoutTab,
   keepMounts,
   newMounts,
+  selectionOf,
 } from "./layout-model.ts";
 import { tabAddress, tabKey as terminalKey } from "./tab-keys.ts";
 import { usePaneMoves, type PaneMoves } from "./use-pane-moves.ts";
@@ -33,10 +35,12 @@ import type { TabMove } from "./tab-order.ts";
 import type { Leaving } from "./use-drop-pane.ts";
 import { useTabClose } from "./use-tab-close.ts";
 import { useTabOpening } from "./use-tab-opening.ts";
+import { type Panels, usePanels } from "./use-panels.ts";
 import { useTabMoves } from "./use-tab-moves.ts";
+import { type TerminalDrops, useTerminalDrops } from "./use-terminal-drops.ts";
 import { layoutsRestored, type MachineLayout } from "./use-layout-docs.ts";
 
-export interface Layout extends PaneMoves {
+export interface Layout extends PaneMoves, TerminalDrops {
   /** Every tab of every machine's document, and this screen's own. */
   readonly tabs: readonly LayoutTab[];
   /** The tab bar's tabs: the selected space's (the space of the tab in view), in their document's order (#404). */
@@ -49,16 +53,23 @@ export interface Layout extends PaneMoves {
   readonly selectTab: (key: string) => void;
   readonly focusPane: (tab: string, pane: string) => void;
   /**
-   * Focuses the pane that shows the terminal, or opens it in a new tab: in the selected space, after its tab in view,
+   * Focuses the pane that shows the terminal, or appends a new tab to the selected space,
    * when the terminal is on that space's machine; else, or with `newSpace`, as the first tab of a new space. With `space`
    * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select.
    */
-  readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => void;
+  /** Settles once its tab's write has been saved or refused (at once when nothing is written). */
+  readonly openTerminal: (address: string, newSpace?: boolean, space?: string) => Promise<unknown>;
   /**
    * Focuses the pane that shows the terminal, or opens it in a new tab in the space adoption would put it in (`placeOf`:
    * its labels, else its folder, else Home), so an agent picked from a list before its adoption lands where it belongs.
    */
-  readonly placeTerminal: (address: string) => void;
+  readonly placeTerminal: (address: string) => Promise<unknown>;
+  readonly openPanel: Panels["openPanel"];
+  readonly layoutOf: (machine: string | null) => MachineLayout | undefined;
+  readonly closePanel: Panels["closePanel"];
+  readonly setPanelProps: Panels["setPanelProps"];
+  readonly answerGrant: Panels["answerGrant"];
+  readonly takeBack: Panels["takeBack"];
   /** Puts a terminal started for a pane (the focused one unless `target` names another) beside it, and focuses it. */
   readonly split: (axis: Axis, address: string, target?: PaneTarget, pane?: string) => void;
   /** Takes the terminal's pane out of its tab, and the tab when it was the last pane; the terminal is untouched. */
@@ -132,11 +143,16 @@ export function withoutClaim(place: () => void): void {
   }
 }
 
+/** How many times an edit the link went down under is made again after the reconnect before it is said to have failed. */
+const REPLAY_TRIES = 5;
+
 export function useLayout(
   core: string,
   layouts: readonly MachineLayout[],
   terminals: readonly Terminal[],
   failed: (message: string) => void,
+  /** Whether the workspace's link is up now: an edit the link went down under is made again once it is back. */
+  linkUp: boolean,
   told: (message: string) => void,
   /** This screen's selected tabs and focus could not be saved for the next reload; said once until a save works again. */
   unsaved: (message: string) => void,
@@ -194,12 +210,16 @@ export function useLayout(
     () => keepMounts(buildTabs(layouts, terminals, loose), mounts.current, ids),
     [layouts, terminals, loose, ids],
   );
-  const { active, focused, zoomed } = pick(tabs, view);
+  const { active, focused, zoomed } = pick(tabs, view, fresh);
   // Read when a start answers, which can be after the person picked another tab: the tab in view now, not then.
   const activeNow = useRef(active);
   activeNow.current = active;
-  // A document tab that took over the selected loose tab's view is the selected tab from now on, also after a reload.
-  const takenOver = active !== null && active.key !== view.active && active.mount === view.active ? active.key : null;
+  // A loose tab can inherit the mount of a refused write. Keep selecting it by that mount: the saved tab will inherit
+  // the same mount, not the loose key. Only the saved tab has a new key worth remembering across reloads.
+  const takenOver =
+    active !== null && !active.transient && active.key !== view.active && active.mount === view.active
+      ? active.key
+      : null;
   useEffect(() => {
     if (takenOver !== null) setView((prev) => ({ ...prev, active: takenOver }));
   }, [takenOver]);
@@ -211,19 +231,63 @@ export function useLayout(
     setView((prev) => ({ ...prev, spaces: { ...prev.spaces, [active.spaceKey]: active.key } }));
   }, [active, remembered]);
   const focusedIn = view.focused;
+  // An edit the link went down under is made again on the document as the reconnect reads it: a DocEdit is a change to
+  // whatever the document holds then, so nothing the person did is lost and nothing asks them to redo it. Such an edit
+  // may be refused, or never settle at all (its write and the re-read after it went with the link), so an edit still in
+  // flight when the link went down is made again too. Only an edit refused on a live link, or refused again after the
+  // reconnect, is said to have failed.
+  type Pending = { readonly machine: string | null; readonly change: DocEdit; interrupted: boolean; tries: number };
+  const afterReconnect = useRef<Pending[]>([]);
+  const inFlight = useRef(new Set<Pending>());
+  const linkUpNow = useRef(linkUp);
+  linkUpNow.current = linkUp;
   const layoutOf = useCallback(
     (machine: string | null) => {
       const layout = layouts.find((each) => each.machine === machine);
       if (layout === undefined) return undefined;
-      const edit = (change: DocEdit): Promise<boolean> =>
-        layout.edit(change).catch((cause: unknown) => {
-          failed(cause instanceof Error ? cause.message : String(cause));
-          return false;
-        });
+      const edit = (change: DocEdit): Promise<boolean> => {
+        const pending: Pending = { machine, change, interrupted: !linkUpNow.current, tries: 0 };
+        inFlight.current.add(pending);
+        return layout
+          .edit(change)
+          .catch((cause: unknown) => {
+            if (pending.interrupted || !linkUpNow.current) afterReconnect.current.push(pending);
+            else failed(cause instanceof Error ? cause.message : String(cause));
+            return false;
+          })
+          .finally(() => inFlight.current.delete(pending));
+      };
       return { ...layout, edit };
     },
     [failed, layouts],
   );
+  useEffect(() => {
+    if (!linkUp) {
+      for (const pending of inFlight.current) pending.interrupted = true;
+      return;
+    }
+    // Back up: an edit still waiting on a write the link took with it will not settle; it is made again now.
+    for (const pending of inFlight.current) {
+      if (!pending.interrupted) continue;
+      inFlight.current.delete(pending);
+      afterReconnect.current.push(pending);
+    }
+    for (const pending of afterReconnect.current.splice(0)) {
+      const { machine, change } = pending;
+      const layout = layouts.find((each) => each.machine === machine);
+      // The reconnect reads the document again first: the edit waits until it is loaded and takes edits.
+      if (layout === undefined || !layout.loaded || layout.readOnly !== null) afterReconnect.current.push(pending);
+      else {
+        pending.tries += 1;
+        // The session can be back a moment before its documents are read anew: an edit refused then is tried again on
+        // the next read, a few times, before it is said to have failed.
+        void layout.edit(change).catch((cause: unknown) => {
+          if (pending.tries < REPLAY_TRIES) afterReconnect.current.push(pending);
+          else failed(cause instanceof Error ? cause.message : String(cause));
+        });
+      }
+    }
+  }, [failed, layouts, linkUp]);
 
   // Panes focused per tab, oldest first, as herdr-app's `before`: moving focus prefers the pane left last.
   const history = useRef(new Map<string, string[]>());
@@ -232,6 +296,8 @@ export function useLayout(
   const show = useCallback((key: string, pane: string | null, select = true): void => {
     // Picking a tab claims the pane it focuses, so that terminal takes the keyboard from the tab left behind (#1704).
     const landing = pane ?? landingPane(picked.current.tabs, picked.current.focused, key);
+    const tab = select ? picked.current.tabs.find((each) => each.key === key) : undefined;
+    const selected = tab === undefined ? key : selectionOf(tab);
     if (landing !== null && !placingQuietly) setClaimed(landing);
     if (pane !== null) {
       const visited = (history.current.get(key) ?? []).filter((id) => id !== pane);
@@ -243,7 +309,7 @@ export function useLayout(
       const { [key]: inTab, ...others } = prev.zoomed;
       return {
         ...prev,
-        active: select ? key : prev.active,
+        active: select ? selected : prev.active,
         focused: pane === null ? prev.focused : { ...prev.focused, [key]: pane },
         zoomed: pane === null || inTab === undefined || inTab === pane ? prev.zoomed : others,
       };
@@ -288,6 +354,7 @@ export function useLayout(
     keepHere,
     setLoose,
   });
+  const panels = usePanels({ active, tabs, layoutOf, show, focused });
   const selectSpace = useCallback(
     (key: string): void => {
       const inSpace = tabs.filter((tab) => tab.spaceKey === key);
@@ -302,7 +369,8 @@ export function useLayout(
       const tab = target === undefined ? active : (tabs.find((each) => each.key === target.tab) ?? null);
       // A named pane may not be on screen yet (a split still being written); the document edit finds it.
       const from = target === undefined ? focused : { id: target.pane };
-      if (tab === null || from === null) return addTab(address);
+      if (tab === null || from === null) return void addTab(address);
+      trackFeatureUsed("terminal_split");
       const layout = layoutOf(tab.machine);
       if (layout === undefined || layout.readOnly !== null) return undefined;
       const pane = made;
@@ -330,7 +398,7 @@ export function useLayout(
         setFresh(pane);
         // The terminal starts asynchronously: a start that answers after the person picked another tab still places
         // its pane here, but their pick stays in view (#1539).
-        return show(asked, pane, tab.key === activeNow.current?.key);
+        return show(asked, pane, stillInView(tab, activeNow.current));
       }
       // Whether the edit last found the pane gone; a write that failed instead was already reported by `edit`.
       let gone = false;
@@ -358,7 +426,7 @@ export function useLayout(
       setFresh(pane);
       // The terminal starts asynchronously: a start that answers after the person picked another tab still places
       // its pane in this tab, but their pick stays in view (#1539).
-      return show(tab.key, pane, tab.key === activeNow.current?.key);
+      return show(tab.key, pane, stillInView(tab, activeNow.current));
     },
     [active, addTab, focused, goInstead, keepHere, layoutOf, show, tabs, told],
   );
@@ -393,6 +461,14 @@ export function useLayout(
   const { dropPane, closeTab } = useTabClose(tabs, active, view.spaces, layoutOf, setLoose, setView, leavePane);
 
   const moves = usePaneMoves({ active, focused, layoutOf, show, setView, history: history.current });
+  const drops = useTerminalDrops({
+    tabs,
+    focused: view.focused,
+    layoutOf,
+    show,
+    active: active?.key ?? null,
+    told,
+  });
   const selectTab = useCallback((key: string): void => show(key, null), [show]);
   const focusPane = useCallback((tab: string, pane: string): void => show(tab, pane), [show]);
   const { moveTab, lastMove } = useTabMoves(shown, layoutOf);
@@ -445,6 +521,8 @@ export function useLayout(
     focusPane,
     openTerminal,
     placeTerminal,
+    ...panels,
+    layoutOf,
     split,
     dropPane,
     closeTab,
@@ -453,6 +531,7 @@ export function useLayout(
     seen: view.seen,
     remember,
     ...moves,
+    ...drops,
     moveTab,
     renameTab,
     pinTab,

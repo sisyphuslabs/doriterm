@@ -6,40 +6,71 @@ import {
   parseHostInfo,
   parseSkillRequestDoc,
   parseSkillStatus,
+  type NamedSkillStatus,
   SKILL_REQUEST_DOC,
   type SkillStatus,
+  skillsOf,
 } from "@doriface/protocol";
 import type { DocHeard } from "../roster/roster.ts";
 
-/** What a machine's row says about the agent skill, and the one action it offers. */
+type Action = "install" | "update" | null;
+
+/** What a machine's row says about each agent skill (one line each), and the one action it offers for all of them. */
 export interface SkillLine {
-  readonly text: string;
-  readonly action: "install" | "update" | null;
+  readonly lines: readonly string[];
+  readonly action: Action;
 }
 
 const versioned = (word: string, version: string | undefined): string =>
   version === undefined ? word : `${word} v${version}`;
 
-/**
- * The row's line for what a host reported: `undefined` for a host older than the skill. Install writes only the missing
- * directories and never touches a foreign one, so a mix of foreign and missing still offers it.
- */
-export function skillLine(skill: SkillStatus | undefined): SkillLine | null {
-  if (skill === undefined) return { text: "Agent skill not reported (its host is older than the skill)", action: null };
-  if (skill.bundled === null) return { text: "This host build has no agent skill", action: null };
-  const outdated = skill.dirs.find((dir) => dir.state === "outdated");
-  if (outdated !== undefined) {
+/** How a person knows each skill: `doriterm` is the agent skill, `doriterm-ultimate` the SDK skill. */
+export const skillLabel = (name: string): string =>
+  name === "doriterm" ? "Agent skill" : name === "doriterm-ultimate" ? "SDK skill" : `${name} skill`;
+
+/** One skill's line and the action it asks for; a copy changed by hand is named, since no update will touch it. */
+function oneLine({ name, bundled, dirs }: NamedSkillStatus): { readonly text: string; readonly action: Action } | null {
+  const label = skillLabel(name);
+  if (bundled === null)
+    return name === "doriterm" ? { text: "This host build has no agent skill", action: null } : null;
+  const edited = dirs.filter((dir) => dir.kept === "edited").map((dir) => dir.dir);
+  const unmanaged = dirs.filter((dir) => dir.state === "foreign" && dir.kept !== "edited").map((dir) => dir.dir);
+  const note = [
+    edited.length === 0 ? "" : `; changed by you in ${edited.join(", ")}, so not updated`,
+    unmanaged.length === 0 ? "" : `; not installed by Doriterm in ${unmanaged.join(", ")}, so left alone`,
+  ].join("");
+  const outdated = dirs.find((dir) => dir.state === "outdated");
+  if (outdated !== undefined)
     return {
-      text: `Agent skill outdated${outdated.version === undefined ? "" : ` (v${outdated.version})`}`,
+      text: `${label} outdated${outdated.version === undefined ? "" : ` (v${outdated.version})`}${note}`,
       action: "update",
     };
-  }
-  if (skill.dirs.some((dir) => dir.state === "missing"))
-    return { text: "Agent skill not installed", action: "install" };
-  const installed = skill.dirs.find((dir) => dir.state === "installed");
-  if (installed !== undefined) return { text: versioned("Agent skill installed", installed.version), action: null };
-  if (skill.dirs.length > 0) return { text: "Agent skill not managed by Doriterm", action: null };
+  if (dirs.some((dir) => dir.state === "missing")) return { text: `${label} not installed${note}`, action: "install" };
+  const installed = dirs.find((dir) => dir.state === "installed");
+  if (installed !== undefined)
+    return { text: `${versioned(`${label} installed`, installed.version)}${note}`, action: null };
+  if (edited.length > 0)
+    return { text: `${label} changed by you, so not updated${note.replace(/^; changed[^;]*/, "")}`, action: null };
+  if (dirs.length > 0) return { text: `${label} not managed by Doriterm`, action: null };
   return null;
+}
+
+/**
+ * The row's lines for what a host reported: `undefined` for a host older than the skill. Install writes only the missing
+ * directories and never touches a foreign or changed one, so a mix of those and missing still offers it; Update wins
+ * over Install, since one request does both.
+ */
+export function skillLine(skill: SkillStatus | undefined): SkillLine | null {
+  if (skill === undefined)
+    return { lines: ["Agent skill not reported (its host is older than the skill)"], action: null };
+  const each = skillsOf(skill).flatMap((named) => oneLine(named) ?? []);
+  if (each.length === 0) return null;
+  const action: Action = each.some((line) => line.action === "update")
+    ? "update"
+    : each.some((line) => line.action === "install")
+      ? "install"
+      : null;
+  return { lines: each.map((line) => line.text), action };
 }
 
 type Call = Pick<HcConnection, "call">["call"];

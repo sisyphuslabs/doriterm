@@ -33,13 +33,13 @@ defaults:
     shell: bash
 
 env:
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.4.5
   NODE_VERSION: 24
 
 jobs:
   version:
     name: Version
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
       version: ${{ steps.resolve.outputs.version }}
@@ -111,18 +111,27 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Notarizing the app and then the dmg can take Apple a while.
     timeout-minutes: ${{ matrix.os == 'mac' && 120 || 45 }}
+    # Blacksmith runners (sisyphuslabs org) and InstaBox for macOS arm64, except macOS x64 and Windows arm64: neither
+    # has an Intel Mac and Blacksmith has no Windows on ARM, so those two stay on GitHub's runners.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS arm64, runner: macos-15, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
+          - { name: macOS arm64, runner: instabox-macos, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
           - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
-          - { name: Windows x64, runner: windows-2025, os: win, arch: x64, targets: nsis, files: exe }
+          - { name: Windows x64, runner: blacksmith-4vcpu-windows-2025, os: win, arch: x64, targets: nsis, files: exe }
           - { name: Windows arm64, runner: windows-11-arm, os: win, arch: arm64, targets: nsis, files: exe }
-          - { name: Linux x64, runner: ubuntu-24.04, os: linux, arch: x64, targets: AppImage deb, files: AppImage deb }
+          - {
+              name: Linux x64,
+              runner: blacksmith-4vcpu-ubuntu-2404,
+              os: linux,
+              arch: x64,
+              targets: AppImage deb,
+              files: AppImage deb,
+            }
           - {
               name: Linux arm64,
-              runner: ubuntu-24.04-arm,
+              runner: blacksmith-4vcpu-ubuntu-2404-arm,
               os: linux,
               arch: arm64,
               targets: AppImage deb,
@@ -151,10 +160,27 @@ jobs:
         env:
           # The host reports the version it is built as (apps/host/src/host-types.ts), a prerelease suffix included.
           DORIFACE_BUILD_VERSION: ${{ needs.version.outputs.version }}
+          # Crash reports stay off until a user turns them on; the DSNs only let a release build send once they do.
+          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
+          SENTRY_DSN_APP: ${{ secrets.SENTRY_DSN_APP }}
+          SENTRY_DSN_HOST: ${{ secrets.SENTRY_DSN_HOST }}
+          DORITERM_SENTRY_SOURCEMAPS: "1"
         run: |
           bun run build:web
           bun run build
           bun run build:host "${{ matrix.os }}-${{ matrix.arch }}"
+      - name: Upload the source maps to Sentry and strip them from the app
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+          RELEASE: doriterm-app@${{ needs.version.outputs.version }}
+        run: |
+          bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "$RELEASE"
+          bun .github/scripts/sentry-sourcemaps.ts apps/desktop/dist/app SENTRY_PROJECT_APP "$RELEASE"
+      - name: The shipped main bundle holds no e2e release key
+        working-directory: apps/desktop
+        run: bun scripts/check-release-keys.ts dist/app/main.js
       # Every runner builds its own platform, so the host it ships can be asked which version it reports (#1039).
       - name: The host reports this release's version
         working-directory: apps/desktop/dist/host/${{ matrix.os }}-${{ matrix.arch }}
@@ -292,7 +318,7 @@ jobs:
           name: desktop-${{ matrix.os }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
       - name: Workflow summary
         if: always()
         run: |
@@ -317,7 +343,7 @@ jobs:
   web:
     name: Web
     needs: version
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -336,7 +362,17 @@ jobs:
           restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
       - run: bun install --frozen-lockfile
       - name: Build apps/web
+        env:
+          DORIFACE_BUILD_VERSION: ${{ env.VERSION }}
+          VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
+          DORITERM_SENTRY_SOURCEMAPS: "1"
         run: bun run --cwd apps/web build
+      - name: Upload the source maps to Sentry and strip them from the build
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+        run: bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "doriterm-app@$VERSION"
       - name: Zip the build
         working-directory: apps/web/dist
         run: |
@@ -348,7 +384,7 @@ jobs:
           name: web
           path: ${{ runner.temp }}/out/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
       - name: Workflow summary
         if: always()
         run: |
@@ -376,7 +412,7 @@ jobs:
   release:
     name: Draft release
     needs: [version, desktop, web]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     permissions:
       contents: write
@@ -457,6 +493,8 @@ jobs:
   smoke-linux:
     name: Smoke Linux x64 AppImage
     needs: [version, release]
+    # GitHub's runner on purpose: this smoke stands for a stock Ubuntu 24.04 desktop, AppArmor's user-namespace
+    # restriction included, which a Blacksmith microVM's kernel does not have.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -479,8 +517,8 @@ jobs:
           restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
       - name: Install herdr-core
         env:
-          HC_URL: https://releases.herdr.dev/core/0.1.21/herdr-core-linux-x86_64.tar.gz
-          HC_SHA256: 78424755c10a40dde38a0bdb55c20ac19706e9ae05ed68fc2acf1fcff0d941c1
+          HC_URL: https://releases.herdr.dev/core/0.1.22/herdr-core-linux-x86_64.tar.gz
+          HC_SHA256: 3054ec3992ce80c5715d721caa9dcefa6056721d15dc113f4750afce763ba5df
         run: |
           mkdir -p "$RUNNER_TEMP/hc"
           curl -fsSL "$HC_URL" -o "$RUNNER_TEMP/hc.tar.gz"
@@ -528,6 +566,7 @@ jobs:
         env:
           DORIFACE_E2E_EXECUTABLE: ${{ env.APPIMAGE }}
           DORIFACE_HOSTED_RELAY_SMOKE: "1"
+          DORIFACE_RELAY_TRAFFIC: test
         run: xvfb-run --auto-servernum bun run test:e2e e2e/hosted-relay-pair.e2e.ts
       - name: Workflow summary
         if: always()
@@ -545,7 +584,7 @@ jobs:
   smoke-mac:
     name: Smoke macOS arm64 zip and dmg
     needs: [version, release]
-    runs-on: macos-15
+    runs-on: instabox-macos
     timeout-minutes: 25
     permissions:
       contents: write
@@ -627,7 +666,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, runner: windows-2025 }
+          - { arch: x64, runner: blacksmith-4vcpu-windows-2025 }
           - { arch: arm64, runner: windows-11-arm }
     permissions:
       contents: write
@@ -718,7 +757,7 @@ jobs:
   attach-bench:
     name: Attach the render bench
     needs: [version, release, render-bench, smoke-linux, smoke-mac, smoke-windows]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     permissions:
       contents: write
@@ -797,7 +836,7 @@ jobs:
     name: Sign the draft's checksums
     if: github.event_name == 'push'
     needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     environment: release-mirror-staging
     permissions:
@@ -827,10 +866,11 @@ jobs:
     # The sign job puts SHA256SUMS.txt.sig on the draft, and the first step refuses without it: a release is never public
     # unsigned (#2297).
     needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sign]
-    runs-on: ubuntu-24.04
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -844,6 +884,16 @@ jobs:
           fi
       - name: Publish the draft
         run: gh release edit "$TAG" --draft=false
+      # Every asset is now permanently attached to the published release (and mirror reads from the release, not Actions
+      # artifacts), so drop the ~1.84 GB of intermediate desktop-* and web build artifacts at once.
+      - name: Delete intermediate release artifacts
+        continue-on-error: true
+        run: |
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+            --jq '.artifacts[] | select((.name | startswith("desktop-")) or .name == "web") | .id')
       - name: Workflow summary
         if: always()
         run: |

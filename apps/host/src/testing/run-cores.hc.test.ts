@@ -168,6 +168,13 @@ test("an unmarked grandchild stays owned after its parent exits on TERM (#1433)"
   }
 }, 60_000);
 
+/** Settles with `promise`, or fails after `ms` naming `what`. */
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  const late = Promise.withResolvers<never>();
+  const timer = setTimeout(() => late.reject(new Error(`${what} did not happen within ${ms} ms`)), ms);
+  return Promise.race([promise, late.promise]).finally(() => clearTimeout(timer));
+}
+
 test("processes the suite recorded as left are found and stopped whatever their program, with no mark", async () => {
   const run = newRun();
   // Two Apple platform binaries on macOS, whose environment ps -E never shows, below a parent that prints their pids.
@@ -176,11 +183,13 @@ test("processes the suite recorded as left are found and stopped whatever their 
     stdout: "pipe",
     stderr: "inherit",
   });
+  let sleepers: number[] = [];
+  let reaped = false;
   try {
     const reader = parent.stdout.getReader();
     const line = new TextDecoder().decode((await reader.read()).value);
     reader.releaseLock();
-    const sleepers = line
+    sleepers = line
       .trim()
       .split(" ")
       .map(Number)
@@ -189,12 +198,18 @@ test("processes the suite recorded as left are found and stopped whatever their 
     expect((await runProcesses(run)).map((one) => one.pid).toSorted((a, b) => a - b)).toEqual(sleepers);
     const stopped = await stopRunProcesses(run);
     expect(stopped.map((one) => one.pid).toSorted((a, b) => a - b)).toEqual(sleepers);
+    // The stop's own event: the parent's wait returns once both children have ended and it has reaped them, so neither
+    // is left as a zombie that still answers a signal.
+    await within(parent.exited, 10_000, "the parent's wait returning after its children stopped");
+    reaped = true;
     expect(sleepers.filter(alive)).toEqual([]);
-    // Its children stopped, the parent's wait returns.
-    await parent.exited;
     expect(await runProcesses(run)).toEqual([]);
   } finally {
-    parent.kill();
+    // Every way out ends what this test started: the children by pid (a parent's end leaves them running), then it.
+    // Once the parent reaped them their pids may belong to someone else, so they are only signalled before that.
+    if (!reaped) for (const pid of sleepers) signalProcess(pid, "SIGKILL");
+    parent.kill("SIGKILL");
+    await parent.exited;
     await stopRunProcesses(run);
     rmSync(run.dir, { recursive: true, force: true });
   }

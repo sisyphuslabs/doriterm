@@ -1,18 +1,21 @@
 import { type ByteLink, relayOriginOf, type Unsubscribe, verifyRelayAnswer } from "@doriface/crypto";
 import {
   CHALLENGE_BYTES,
+  decodeBatch,
   decodeMux,
   decodePairSlotRequest,
   encodeClose,
   encodeData,
   encodeOpen,
   encodePairSlotAck,
+  type MuxFrame,
   MuxType,
   PairSlotAckStatus,
   parseAck,
   PING,
 } from "@doriface/relay-client";
 import type { Server, ServerWebSocket } from "bun";
+import { ForwardedBytes } from "./forwarded-bytes.ts";
 
 export class RelaySessionClosed extends Error {
   readonly code: number;
@@ -72,6 +75,7 @@ export class FakeRelay {
   readonly answers = new Inbox<{ readonly hostId: string; readonly verified: boolean }>();
   readonly pairSlots = new Inbox<PairSlotSeen>();
   readonly acks = new Inbox<number>();
+  readonly forwarded = new ForwardedBytes();
   /** Binary bytes sent to the first host's uplink, for the single-host accounting specs. */
   get sentToHost(): number {
     return this.#hosts.get(this.#defaultHost)?.data.sent ?? 0;
@@ -81,7 +85,7 @@ export class FakeRelay {
   #defaultHost = "";
   #nextSession = 100;
 
-  constructor() {
+  constructor(refuseUplink?: (hostId: string) => number | undefined) {
     this.#server = Bun.serve<Uplink>({
       hostname: "127.0.0.1",
       port: 0,
@@ -109,6 +113,11 @@ export class FakeRelay {
             ws.data.client = client;
             client.onData((bytes) => ws.send(bytes));
             void client.closed.then((code) => ws.close(code, ""));
+            return;
+          }
+          const refused = refuseUplink?.(ws.data.hostId);
+          if (refused !== undefined) {
+            ws.close(refused, "uplink refused by the test");
             return;
           }
           const previous = this.#hosts.get(ws.data.hostId);
@@ -149,6 +158,7 @@ export class FakeRelay {
     return {
       closed: session.closed.promise,
       send: (bytes) => {
+        this.forwarded.toHost(sessionId, bytes.byteLength);
         if (!send(encodeData(sessionId, bytes))) session.closed.resolve(4404);
       },
       onData: (listener): Unsubscribe => {
@@ -221,8 +231,15 @@ export class FakeRelay {
       }
       return this.answers.push({ hostId, verified: verifyRelayAnswer(origin, hostId, challenge, message) });
     }
+    // A BATCH (contract v1.13, `?batch=1`) is decoded whole, then each frame is handled as if it had come alone.
     const frame = decodeMux(message);
+    if (frame.type !== MuxType.Batch) return this.#frame(ws, frame);
+    for (const inner of decodeBatch(frame.payload).map((bytes) => decodeMux(bytes))) this.#frame(ws, inner);
+  }
+
+  #frame(ws: ServerWebSocket<Uplink>, frame: MuxFrame): void {
     if (frame.type === MuxType.PairSlot) return this.#pairSlot(ws, frame.payload);
+    if (frame.type === MuxType.Data) this.forwarded.fromHost(frame.sessionId, frame.payload.byteLength);
     if (frame.type === MuxType.Data)
       for (const listener of ws.data.sessions.get(frame.sessionId)?.data ?? []) listener(frame.payload);
     if (frame.type === MuxType.Close) {

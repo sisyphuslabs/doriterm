@@ -1,5 +1,6 @@
 import { expect, test, devices } from "@playwright/test";
 import { browserMeshFixture } from "./browser-mesh-fixture.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 for (const phone of [false, true]) {
   test(`joined ${phone ? "phone" : "desktop"} owns its device and lists every machine`, async ({
@@ -33,6 +34,7 @@ for (const phone of [false, true]) {
         db.close();
       }, browserMeshFixture());
       await page.goto("/settings");
+      await openSettingsSection(page, "This device");
       await expect(page.getByText("my-browser", { exact: true })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Host", exact: true })).toHaveCount(0);
       await expect(page.getByText("This machine", { exact: true })).toHaveCount(0);
@@ -41,11 +43,7 @@ for (const phone of [false, true]) {
         path: info.outputPath(`this-device-${phone ? "phone" : "desktop"}.png`),
         fullPage: true,
       });
-      await page
-        .getByRole("tab", { name: "Machines", exact: true })
-        .or(page.getByRole("button", { name: "Machines", exact: true }))
-        .first()
-        .click();
+      await openSettingsSection(page, "Machines");
       await expect(page.getByRole("list", { name: "Machines", exact: true })).toContainText("studio");
       await expect(page.getByRole("list", { name: "Machines", exact: true })).toContainText("workshop");
       await expect(page.getByText("my-browser (this browser)", { exact: true })).toBeVisible();
@@ -82,8 +80,10 @@ for (const phone of [false, true]) {
             });
             try {
               return await new Promise<unknown>((resolve, reject) => {
-                const request = db.transaction("device").objectStore("device").get("mesh-membership");
-                request.addEventListener("success", () => resolve(request.result ?? null));
+                const request = db.transaction("device").objectStore("device").get("mesh-memberships");
+                request.addEventListener("success", () =>
+                  resolve(Reflect.get(Object(request.result), "memberships") ?? null),
+                );
                 request.addEventListener("error", () => reject(request.error));
               });
             } finally {
@@ -91,7 +91,7 @@ for (const phone of [false, true]) {
             }
           }),
         )
-        .toBeNull();
+        .toEqual([]);
       await expect(page.getByRole("heading", { name: "Join a mesh", exact: true })).toBeVisible();
       await expect(page.getByText("This browser was removed from the mesh", { exact: true })).toHaveCount(0);
     } finally {

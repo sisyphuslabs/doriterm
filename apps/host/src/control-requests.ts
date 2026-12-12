@@ -4,9 +4,19 @@ import { isRecord } from "./state/files.ts";
 export type ControlRequest =
   | { readonly op: "pair" }
   | { readonly op: "devices-changed" }
+  | { readonly op: "mcp-changed" }
+  | { readonly op: "mcp-status" }
   | { readonly op: "mesh-changed" }
   | { readonly op: "mesh-status" }
+  | { readonly op: "relay-usage" }
   | { readonly op: "skill-changed" }
+  | { readonly op: "telemetry-changed" }
+  | {
+      readonly op: "telemetry-forget";
+      readonly rotate?: boolean | undefined;
+      readonly localOnly?: boolean | undefined;
+      readonly endpoint?: string | undefined;
+    }
   | {
       readonly op: "mesh-revoke";
       readonly member: string;
@@ -68,11 +78,22 @@ export function parseRequest(line: string): ControlRequest {
   switch (op) {
     case "pair":
     case "devices-changed":
+    case "mcp-changed":
+    case "mcp-status":
     case "mesh-changed":
     case "mesh-pending":
     case "mesh-status":
+    case "relay-usage":
     case "skill-changed":
+    case "telemetry-changed":
       return { op };
+    case "telemetry-forget":
+      return {
+        op,
+        ...(get("rotate") === undefined ? {} : { rotate: get("rotate") === true }),
+        ...(get("localOnly") === undefined ? {} : { localOnly: get("localOnly") === true }),
+        ...(get("endpoint") === undefined ? {} : { endpoint: optionalString(get("endpoint")) }),
+      };
     case "mesh-leave":
       return {
         op,

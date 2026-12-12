@@ -53,7 +53,10 @@ export class Sweeps {
   }
 
   async #sweep(candidates: readonly MemberEntry[]): Promise<void> {
-    for (const member of candidates) if (await this.#options.sync(member, "sweep")) return;
+    for (const member of candidates) {
+      // oxlint-disable-next-line no-await-in-loop -- one member at a time: the sweep stops at the first that answers
+      if (await this.#options.sync(member, "sweep")) return;
+    }
   }
 
   #armSafetyNet(): void {

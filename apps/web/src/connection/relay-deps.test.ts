@@ -2,6 +2,8 @@ import { afterAll, expect, test } from "bun:test";
 import { pairWithHost } from "../pair/handshake.ts";
 import { connect } from "./connect.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 let closed = Promise.withResolvers<number>();
 const relay = Bun.serve({
@@ -15,7 +17,7 @@ afterAll(() => relay.stop(true));
 const relayUrl = `http://127.0.0.1:${relay.port}`;
 const HOST_ID = "a".repeat(26);
 const keyFailure = new Error("IndexedDB is unavailable");
-const deps = { loadDeviceKey: () => Promise.reject(keyFailure) };
+const deps = { loadDeviceKey: () => Promise.reject(keyFailure), pins: new SuitePins(memoryStore()) };
 
 test("pairing closes the open relay socket when the device key cannot load", async () => {
   closed = Promise.withResolvers<number>();

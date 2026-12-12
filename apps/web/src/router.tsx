@@ -1,17 +1,48 @@
-import { createRootRoute, createRoute, createRouter, Outlet, useRouterState } from "@tanstack/react-router";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { MOTION, reducedMotion } from "@doriface/ui";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Outlet,
+  useRouterState,
+} from "@tanstack/react-router";
+import {
+  lazy,
+  type RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal, flushSync } from "react-dom";
 import { connectionStore } from "./connection/store.ts";
 import { CrashScreen } from "./crash/crash-screen.tsx";
 import { TerminalsOnScreen } from "./device/keep-awake.ts";
 import { ActionsPaused } from "./keys/dispatcher.ts";
 import { keyboardIsIdle, mayTakeFocus } from "./terminal/may-take-focus.ts";
 import { capturePairingLink } from "./pair/link-capture.ts";
-import { PairRoute } from "./routes/pair-route.tsx";
-import { JoinLanding } from "./pair/join-landing.tsx";
-import { SettingsRoute } from "./routes/settings-route.tsx";
-import { SettingsDialog, SettingsInDialog, useSettingsSheet } from "./settings/settings-dialog.tsx";
+import { SettingsDialog, SettingsInDialog, SettingsSheet, useSettingsSheet } from "./settings/settings-dialog.tsx";
+import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
+import { motionsOf } from "./workspace/motion-target.ts";
+import { COVERED_SHADE, PARALLAX, type PeekBack, PeekContext } from "./workspace/push-stack.tsx";
+
+// Off the initial graph (budget B10): the gate pulls in the telemetry runtime, SDK, and schema.
+const ConsentGate = lazy(() =>
+  import("./telemetry/consent-gate.tsx").then((module) => ({ default: module.TelemetryConsentGate })),
+);
+
+function TelemetryConsentGate() {
+  return (
+    <Suspense fallback={null}>
+      <ConsentGate />
+    </Suspense>
+  );
+}
 
 /** Where the settings body was scrolled to when its frame was taken out of the page, and which element scrolled. */
 interface KeptScroll {
@@ -58,6 +89,112 @@ function SettingsSlot({
 }
 
 /**
+ * The phone's Settings sheet is pushed over the workspace (DESIGN.md 6, Push): the real screen it covers moves a third of
+ * the way off and dims under it for the length of the push, so the sheet never slides over an emptied page, and is
+ * hidden once the push lands (#879). It is the screen itself, not a copy of it (#3090). Returns whether it is still
+ * showing under the push, and how to end the push's cover at once (an edge swipe that starts while it still plays). The
+ * sheet comes first in the page, so the screen sinks below it for that time.
+ */
+function useCoveredBySheet(
+  sheet: boolean,
+  workspace: RefObject<HTMLDivElement | null>,
+): { readonly covering: boolean; readonly endCover: () => void } {
+  const [covering, setCovering] = useState(false);
+  const cover = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    const screen = workspace.current?.firstElementChild;
+    if (!sheet || !(screen instanceof HTMLElement) || reducedMotion()) return undefined;
+    if (!document.documentElement.hasAttribute("data-ready")) return undefined;
+    setCovering(true);
+    const over = Object.assign(document.createElement("div"), { inert: true });
+    over.style.cssText = "position:absolute;inset:0;background:#000;pointer-events:none;z-index:2147483647;";
+    screen.append(over);
+    const slide = screen.animate([{ transform: "none" }, { transform: `translateX(${-PARALLAX * 100}%)` }], {
+      ...MOTION.push,
+      fill: "forwards",
+    });
+    over.animate([{ opacity: 0 }, { opacity: COVERED_SHADE }], { ...MOTION.push, fill: "forwards" });
+    const end = (): void => {
+      // Once only: the cancel below settles `finished` a microtask on, after a swipe may have sunk the screen again.
+      if (cover.current !== end) return;
+      cover.current = null;
+      slide.cancel();
+      over.remove();
+      setCovering(false);
+    };
+    cover.current = end;
+    slide.finished.then(end, end);
+    return end;
+  }, [sheet, workspace]);
+  const endCover = useCallback(() => cover.current?.(), []);
+  return { covering, endCover };
+}
+
+const workspaceScreen = (workspace: RefObject<HTMLDivElement | null>): HTMLElement | null => {
+  const screen = workspace.current?.firstElementChild;
+  return screen instanceof HTMLElement ? screen : null;
+};
+
+/**
+ * Sinks the workspace's screen below the phone's Settings sheet exactly while it is drawn under it (the push's cover, an
+ * edge swipe's peek), in the same commit that shows or hides it: a screen raised again a frame before it is hidden paints
+ * over Settings for that frame, since the sheet comes first in the page.
+ */
+function useSunkUnderSheet(workspace: RefObject<HTMLDivElement | null>, sunk: boolean): void {
+  useLayoutEffect(() => {
+    const screen = workspaceScreen(workspace);
+    if (screen === null) return;
+    if (sunk) {
+      screen.style.position = "relative";
+      screen.style.zIndex = "-1";
+    } else {
+      screen.style.removeProperty("position");
+      screen.style.removeProperty("z-index");
+    }
+  }, [workspace, sunk]);
+}
+
+/**
+ * An edge swipe on the phone's Settings sheet shows the real workspace under it, as the screen stack shows the screen
+ * under a swiped screen (DESIGN.md 6, Edge swipe): it is drawn again while the finger holds the sheet and slides in after
+ * it, sunk below the sheet as under the push. Returns whether it shows, and the peek the sheet's swipe takes.
+ */
+function useSheetPeek(
+  sheet: boolean,
+  workspace: RefObject<HTMLDivElement | null>,
+  endCover: () => void,
+): { readonly peeking: boolean; readonly peek: PeekBack } {
+  const [peeking, setPeeking] = useState(false);
+  const peek = useMemo<PeekBack>(
+    () => ({
+      show: () => {
+        const screen = workspaceScreen(workspace);
+        if (screen === null) return null;
+        // A swipe that starts while the sheet still arrives: the push's slide would hold the screen off the finger.
+        endCover();
+        flushSync(() => setPeeking(true));
+        return screen;
+      },
+      hide: () => {
+        const screen = workspaceScreen(workspace);
+        if (screen !== null) motionsOf(screen).stop();
+        setPeeking(false);
+      },
+    }),
+    [workspace, endCover],
+  );
+  // Settings left by the swipe: the workspace is in view again, and the swipe's slide of it plays on to its end.
+  useLayoutEffect(() => () => setPeeking(false), [sheet]);
+  return { peeking, peek };
+}
+
+/** Settings' keys, held here for as long as Settings shows, including while its screen's chunk still loads (#3101). */
+function SettingsKeys() {
+  useSettingsKeys();
+  return null;
+}
+
+/**
  * The workspace stays mounted under Settings, inert, so leaving Settings shows its terminals as they were: no pane
  * attaches again and replays its history (seconds over the relay), the scroll stays where it was, and the keyboard goes
  * back to the focused pane's terminal, as it did when the workspace mounted again. On a wide, tall enough screen Settings
@@ -69,34 +206,49 @@ function Root() {
   const settings = path === "/settings";
   const asSheet = useSettingsSheet();
   const sheet = settings && asSheet;
+  const workspace = useRef<HTMLDivElement>(null);
+  const { covering, endCover } = useCoveredBySheet(sheet, workspace);
+  const { peeking, peek } = useSheetPeek(sheet, workspace, endCover);
+  useSunkUnderSheet(workspace, sheet && (covering || peeking));
   const [frame] = useState(() => Object.assign(document.createElement("div"), { className: "h-full" }));
   const refocus = useRef<HTMLElement | null>(null);
   const scroll = useRef<KeptScroll | null>(null);
-  useEffect(() => {
+  // What the slot kept is for a move between the sheet and the dialog, which mounts the slot again in the same commit.
+  // Once Settings closes nothing reads it, and holding it would keep the closed Settings' whole tree alive (B12). The
+  // frame leaves the closed slot too: it would otherwise hold the closed dialog's or sheet's shell as its parent until
+  // the next open moves it.
+  useLayoutEffect(() => {
     if (settings) return;
+    scroll.current = null;
+    refocus.current = null;
+    frame.remove();
+  }, [frame, settings]);
+  useEffect(() => {
+    if (path !== "/") return;
     // Back at the workspace while a reconnect waits out its back-off: try now, not up to 10 s on (#403).
     connectionStore.retryNow();
     const input = document.querySelector<HTMLElement>('[data-focused="true"] [data-terminal] textarea');
     const terminal = input?.closest<HTMLElement>("[data-terminal]");
     if (input && terminal && mayTakeFocus(terminal) && keyboardIsIdle(terminal)) input.focus({ preventScroll: true });
-  }, [settings]);
-  if (path !== "/" && !settings) return <Outlet />;
+  }, [path]);
+  if (path !== "/" && !settings) {
+    return (
+      <>
+        <Outlet />
+        <TelemetryConsentGate />
+      </>
+    );
+  }
   return (
     <>
+      <TelemetryConsentGate />
+      {settings ? <SettingsKeys /> : null}
       {sheet ? (
-        // No z-index: a menu or dialog Settings portals to the body paints in DOM order, and a layer above it would
-        // cover the menu (the workspace behind is invisible, so this layer only has to paint over nothing). It is a modal
-        // dialog named Settings, as the wide screen's is: the workspace under it is hidden from assistive tech, so the
-        // sheet is the page's one landmark (#1378).
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Settings"
-          data-settings-sheet
-          className="fixed inset-0 bg-background"
-        >
-          <SettingsSlot frame={frame} refocus={refocus} scroll={scroll} />
-        </div>
+        <PeekContext value={peek}>
+          <SettingsSheet>
+            <SettingsSlot frame={frame} refocus={refocus} scroll={scroll} />
+          </SettingsSheet>
+        </PeekContext>
       ) : null}
       {/* The view on screen is #root's first child: the desktop window waits for `#root > *` to paint, and the
           workspace kept under the phone's sheet is invisible, so it must not come first there. Under the sheet every
@@ -107,7 +259,8 @@ function Root() {
           the dialog is read (aria-modal). */}
       <div
         data-workspace
-        className={sheet ? "invisible contents [&_*]:invisible!" : "contents"}
+        ref={workspace}
+        className={sheet && !covering && !peeking ? "invisible contents [&_*]:invisible!" : "contents"}
         inert={settings}
         aria-hidden={settings || undefined}
       >
@@ -136,12 +289,26 @@ function Root() {
   );
 }
 
+/**
+ * The screens a first paint never shows load as chunks of their own, so the workspace's first screen waits for none of
+ * their code (#3091). A navigation to one waits for its chunk before it commits (the router loads a lazy component as
+ * part of the route), so Settings never slides in empty. The service worker precaches every chunk of the build, so on
+ * an installed app that wait reads from the local cache.
+ */
+const SCREENS = {
+  pair: lazyRouteComponent(() => import("./routes/pair-route.tsx"), "PairRoute"),
+  perf: lazyRouteComponent(() => import("./routes/perf-route.tsx"), "PerfRoute"),
+  join: lazyRouteComponent(() => import("./pair/join-landing.tsx"), "JoinLanding"),
+  settings: lazyRouteComponent(() => import("./routes/settings-route.tsx"), "SettingsRoute"),
+};
+
 const root = createRootRoute({ component: Root });
 const routes = [
   createRoute({ getParentRoute: () => root, path: "/", component: () => null }),
-  createRoute({ getParentRoute: () => root, path: "/pair", component: PairRoute }),
-  createRoute({ getParentRoute: () => root, path: "/join", component: JoinLanding }),
-  createRoute({ getParentRoute: () => root, path: "/settings", component: SettingsRoute }),
+  createRoute({ getParentRoute: () => root, path: "/pair", component: SCREENS.pair }),
+  createRoute({ getParentRoute: () => root, path: "/perf", component: SCREENS.perf }),
+  createRoute({ getParentRoute: () => root, path: "/join", component: SCREENS.join }),
+  createRoute({ getParentRoute: () => root, path: "/settings", component: SCREENS.settings }),
 ];
 
 // The router reads the URL once, here, and main.tsx renders and dials out only after this module has run: a pairing

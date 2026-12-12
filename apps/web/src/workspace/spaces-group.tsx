@@ -16,6 +16,7 @@ import { filterMachineGroups, filterSpaces } from "./sidebar-filter.ts";
 import { FilterButton } from "./sidebar-filter-field.tsx";
 import { machineGroups } from "./sidebar-model.ts";
 import { useCollapsed, useSpaceColors } from "./sidebar-prefs.ts";
+import { RAIL_GROUP_GAP } from "./sidebar-split.tsx";
 import { useMachineReorder } from "./use-machine-reorder.tsx";
 import { useSpaceSelection } from "./space-selection.ts";
 import { useMachinesContext } from "./use-machines.ts";
@@ -223,7 +224,7 @@ function SpacesLists({
           {listOf(shownSpaces, false)}
         </section>
       ) : (
-        <div ref={list} className="relative flex flex-col gap-6">
+        <div ref={list} className={cn("relative flex flex-col", rail ? RAIL_GROUP_GAP : "gap-6")}>
           {overlay}
           {grouped.map(({ machine, spaces: own, tabs }, index) => (
             <MachineGroup
@@ -247,7 +248,12 @@ function SpacesLists({
                       onClick={() => newSpaceOn(machine)}
                     />
                   )}
-                  {machine.local || rail ? null : <MachineNotice name={machine.name} />}
+                  {/* On the desktop, the space on screen already shows this machine's offline pane, which says it and
+                      offers Reconnect; the header keeps its quiet offline state and the callout waits until another
+                      machine's space is shown (#3195). The phone's list is its own screen, so it keeps the callout. */}
+                  {machine.local || rail || (!phone && own.some((space) => space.id === selected)) ? null : (
+                    <MachineNotice name={machine.name} />
+                  )}
                 </>
               )}
             </MachineGroup>

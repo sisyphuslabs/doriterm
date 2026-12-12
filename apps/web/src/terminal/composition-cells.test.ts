@@ -8,11 +8,11 @@ import { dirname, join } from "node:path";
  */
 const input = join(dirname(Bun.resolveSync("@wterm/dom", import.meta.dir)), "input.js");
 const { InputHandler } = (await import(input)) as {
-  InputHandler: { prototype: { compositionCells(this: { textarea: { value: string } }, charWidth: number): number } };
+  InputHandler: { prototype: { compositionCells(this: { textarea: { value: string } }): number } };
 };
 
 function cells(value: string): number {
-  return InputHandler.prototype.compositionCells.call({ textarea: { value } }, 1);
+  return InputHandler.prototype.compositionCells.call({ textarea: { value } });
 }
 
 test.each([
