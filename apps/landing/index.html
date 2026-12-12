@@ -200,17 +200,18 @@
         </div>
 
         <nav class="wrap index" aria-label="On this page">
-          <ol>
+          <p class="index__label" id="index-do">What you do with it</p>
+          <ol aria-labelledby="index-do">
             <li>
-              <a href="#mesh"
-                ><span class="n">01</span><span class="t">Every machine you own, one mesh</span
-                ><span class="d">signed records, no open ports</span></a
+              <a href="#workspace"
+                ><span class="n">01</span><span class="t">The workspace, live</span
+                ><span class="d">spaces, agents and split panes</span></a
               >
             </li>
             <li>
-              <a href="#workspace"
-                ><span class="n">02</span><span class="t">The workspace, live</span
-                ><span class="d">spaces, agents and split panes</span></a
+              <a href="#phone"
+                ><span class="n">02</span><span class="t">Agents on your phone</span
+                ><span class="d">answer the one that's waiting</span></a
               >
             </li>
             <li>
@@ -226,21 +227,24 @@
               >
             </li>
             <li>
-              <a href="#phone"
-                ><span class="n">05</span><span class="t">Agents on your phone</span
-                ><span class="d">answer the one that's waiting</span></a
-              >
-            </li>
-            <li>
               <a href="#agents"
-                ><span class="n">06</span><span class="t">Let an agent in</span
+                ><span class="n">05</span><span class="t">Let an agent in</span
                 ><span class="d">one MCP tool, with the Doriterm skill</span></a
               >
             </li>
             <li>
               <a href="#devices"
-                ><span class="n">07</span><span class="t">Devices in one view</span
+                ><span class="n">06</span><span class="t">Devices in one view</span
                 ><span class="d">a map of your machines, phones and browsers</span></a
+              >
+            </li>
+          </ol>
+          <p class="index__label" id="index-trust">Why you can trust it</p>
+          <ol aria-labelledby="index-trust">
+            <li>
+              <a href="#mesh"
+                ><span class="n">07</span><span class="t">Every machine you own, one mesh</span
+                ><span class="d">signed records, no open ports</span></a
               >
             </li>
             <li>
@@ -255,6 +259,9 @@
                 ><span class="d">QR, link or an 8-character code</span></a
               >
             </li>
+          </ol>
+          <p class="index__label" id="index-runs">Where it runs</p>
+          <ol aria-labelledby="index-runs">
             <li>
               <a href="#everywhere"
                 ><span class="n">10</span><span class="t">Desktop, browser and phone</span
@@ -265,9 +272,325 @@
         </nav>
       </section>
 
+      <section class="section" id="workspace" aria-labelledby="workspace-title">
+        <div class="wrap">
+          <p class="eyebrow reveal"><span class="num">01</span><span class="rule"></span>Workspace</p>
+          <h2 class="h2 reveal" id="workspace-title">
+            Every terminal on every machine.<br /><span class="soft">One sidebar for all of them.</span>
+          </h2>
+          <p class="section__lede reveal">
+            Spaces sit on the left under their machine. Agents are grouped by whether they need you, are done or are
+            working. A file opens in a viewer beside its terminal.
+            <strong>This window is the app's own components, running live on sample data.</strong>
+          </p>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Doriterm</span>
+              <span class="frame__meta">studio + build-box</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1280; --h: 720; --nw: 400; --nh: 600">
+              <iframe
+                data-src="/mockup/?view=workspace"
+                title="Three agents on two machines in the Doriterm desktop app, drawn by the app's components with sample data"
+                tabindex="-1"
+                width="1280"
+                height="720"
+              ></iframe>
+            </div>
+          </figure>
+          <ul class="facts facts--3 reveal">
+            <li>
+              <strong>One order everywhere</strong> Needs you, then Done, then Working. The sidebar, the tab strip and
+              the command palette all list agents that way.
+            </li>
+            <li>
+              <strong>Any agent in a terminal</strong> OmO, Claude Code, Codex or your own script. One that reports over
+              OSC 7501 also shows when it needs you.
+            </li>
+            <li>
+              <strong>Close the tab, work continues</strong> Agents run in herdr-core on their own machine, so every
+              terminal is where you left it.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section" id="phone" aria-labelledby="phone-title">
+        <div class="wrap">
+          <p class="eyebrow reveal"><span class="num">02</span><span class="rule"></span>Phone</p>
+          <h2 class="h2 reveal" id="phone-title">
+            Your agents, on your phone.<br /><span class="soft">The one that needs you comes first.</span>
+          </h2>
+          <p class="section__lede reveal">
+            The Agents list groups them as Needs you, Done and Working. Its search narrows the list as you type. Open a
+            space and each tab is drawn as a map of its panes. Tap a pane to open it.
+          </p>
+          <div class="phones reveal">
+            <figure>
+              <div class="app-phone">
+                <div class="live" style="--w: 390; --h: 844">
+                  <iframe
+                    data-src="/mockup/?view=phone-agents"
+                    title="The phone's Agents list, drawn by the app's components with sample data"
+                    tabindex="-1"
+                    width="390"
+                    height="844"
+                  ></iframe>
+                </div>
+              </div>
+              <figcaption>The Agents list, with Needs you above Done and Working.</figcaption>
+            </figure>
+          </div>
+
+          <ul class="facts facts--3 reveal">
+            <li>
+              <strong>Answer under the output</strong> The card shows the agent's question, the command and its own
+              options as numbered rows. It never resizes the terminal.
+            </li>
+            <li>
+              <strong>Two panes at once</strong> A split tab shows two of its terminals, stacked in portrait and side by
+              side in landscape. One tap moves the focus.
+            </li>
+            <li>
+              <strong>Keys you choose</strong> Esc, Ctrl, Tab and an arrow pad sit above the keyboard. Settings &gt; Key
+              bar changes them. Voice input takes dictation.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section" id="browser" aria-labelledby="browser-title">
+        <div class="wrap">
+          <p class="eyebrow reveal"><span class="num">03</span><span class="rule"></span>Browser</p>
+          <h2 class="h2 reveal" id="browser-title">
+            Ask an agent to open a page.<br /><span class="soft">It drives a browser pane beside its terminal.</span>
+          </h2>
+          <p class="section__lede reveal">
+            In the desktop app, ask OmO in a terminal for a page and it opens one in a browser pane beside its terminal,
+            then clicks and scrolls it. The pane's header says OmO is driving, with a Take back button. A web link you
+            Ctrl or Cmd+click in a terminal also opens beside it by default. Add Shift to open it in the system browser.
+            In the web app the link opens in a new tab.
+          </p>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Doriterm desktop</span>
+              <span class="frame__meta">localhost:5173</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1280; --h: 720; --nw: 400; --nh: 680">
+              <iframe
+                data-src="/mockup/?view=browser"
+                title="A dev server's link opening omo.dev in a browser pane beside its terminal, drawn by the app's components"
+                tabindex="-1"
+                width="1280"
+                height="720"
+              ></iframe>
+            </div>
+          </figure>
+          <ul class="facts facts--3 reveal">
+            <li>
+              <strong>An address bar</strong> Back, Forward and Reload sit beside the page's address, which is shown
+              without its scheme.
+            </li>
+            <li>
+              <strong>Another machine's localhost</strong> A localhost link from another machine's terminal is never
+              loaded from this computer. The address bar names that machine.
+            </li>
+            <li>
+              <strong>Start from a blank pane</strong> In the desktop app, Browser under the tab strip's + opens a pane
+              with no page, ready for an address.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section" id="files" aria-labelledby="files-title">
+        <div class="wrap">
+          <p class="eyebrow reveal"><span class="num">04</span><span class="rule"></span>Files</p>
+          <h2 class="h2 reveal" id="files-title">
+            Files on any machine.<br /><span class="soft">Read them beside the terminal.</span>
+          </h2>
+          <p class="section__lede reveal">
+            The Files inspector lists a space's folder on the machine it lives on, with git change marks. Click a file
+            there, or Ctrl or Cmd+click a path a terminal printed, and it opens in a read-only viewer pane beside the
+            terminal.
+          </p>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Doriterm desktop</span>
+              <span class="frame__meta">website</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1280; --h: 640; --nw: 400; --nh: 640">
+              <iframe
+                data-src="/mockup/?view=files"
+                title="Files beside a terminal: deploy.ts open read-only, then hero.png in the image viewer, then the diff of deploy.ts, drawn by the app's components"
+                tabindex="-1"
+                width="1280"
+                height="640"
+              ></iframe>
+            </div>
+          </figure>
+
+          <ul class="facts facts--3 reveal">
+            <li>
+              <strong>Code and text</strong> Code opens with syntax colours and line numbers, a find bar, wrap and Copy.
+              The header says Read-only and names the machine.
+            </li>
+            <li>
+              <strong>Markdown</strong> A Markdown file opens rendered, with tables, math and Mermaid diagrams, as
+              Source, Split or Preview.
+            </li>
+            <li>
+              <strong>Images</strong> An image opens with Fit and a zoom percent in the pane header. Pinch or Ctrl and
+              the wheel zooms. Cmd+R rotates.
+            </li>
+            <li>
+              <strong>PDFs</strong> A PDF opens as pages, read from the machine the terminal runs on, up to about 8 MB.
+            </li>
+            <li>
+              <strong>Review a diff</strong> The Changes tab lists a folder's changed files. Click one and its diff
+              against HEAD opens as a pane, inline or split.
+            </li>
+            <li>
+              <strong>File from the tab strip</strong> The tab strip's + opens Terminal or File. Open file in the
+              command palette puts the keyboard in the Files tree.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section" id="agents" aria-labelledby="agents-title">
+        <div class="wrap">
+          <p class="eyebrow reveal"><span class="num">05</span><span class="rule"></span>Agents</p>
+          <h2 class="h2 reveal" id="agents-title">
+            Give an agent your terminals.<br /><span class="soft">Its first connection waits for you.</span>
+          </h2>
+          <p class="section__lede reveal">
+            MCP stays off on a machine until you turn it on. An AI agent then connects through Connect a device in the
+            app and gets one tool, doriterm, which runs any Doriterm command. Only your own devices can approve its
+            first connection.
+          </p>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Claude Code, laptop</span>
+              <span class="frame__meta">MCP</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1280; --h: 640; --nw: 400; --nh: 860">
+              <iframe
+                data-src="/mockup/?view=agents"
+                title="An assistant on another computer using the doriterm MCP tool, beside this computer's MCP settings, drawn by the app's components"
+                tabindex="-1"
+                width="1280"
+                height="640"
+              ></iframe>
+            </div>
+          </figure>
+          <div class="agents-split">
+            <ul class="facts reveal">
+              <li>
+                <strong>One tool, every command</strong> List terminals, read a screen, message an agent or run a
+                command, here or on another machine in the mesh.
+              </li>
+              <li>
+                <strong>The Doriterm skill</strong> An agent loads the Doriterm skill to start, read, message and wait
+                on terminals. Over MCP it comes attached to the tool.
+              </li>
+              <li>
+                <strong>Files and host status</strong> The same tool lists folders, searches and reads files, and
+                reports the host's version, relay and paired devices.
+              </li>
+              <li>
+                <strong>Agents drive a browser pane</strong> An agent drives a browser pane it asked for in the desktop
+                app, limited to that page until you press Take back.
+              </li>
+            </ul>
+            <div class="reveal">
+              <div class="code">
+                <div class="code__head">
+                  <span>~/.omo/agent/mcp.json</span>
+                  <button class="copy" type="button" data-copy>
+                    <svg
+                      width="13"
+                      height="13"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="9" y="9" width="12" height="12" rx="2" />
+                      <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                    </svg>
+                    <span data-copy-label>Copy</span>
+                  </button>
+                </div>
+                <pre data-copy-source><code>{
+  "mcpServers": {
+    "doriterm": {
+      "command": "doriface-host",
+      "args": ["connect", "--mcp", "&lt;hostId&gt;"]
+    }
+  }
+}</code></pre>
+              </div>
+              <p><a href="/docs/mcp/">Read the MCP docs</a></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="devices" aria-labelledby="devices-title">
+        <div class="wrap">
+          <p class="eyebrow reveal"><span class="num">06</span><span class="rule"></span>Devices</p>
+          <h2 class="h2 reveal" id="devices-title">
+            All your devices in one view.<br /><span class="soft">Each with its state and one action.</span>
+          </h2>
+          <p class="section__lede reveal">
+            The Devices hub opens on a map: this device in the middle, paired phones and browsers on one side and every
+            machine on the other. List shows them as rows. Open the hub from the sidebar, the command palette or the
+            phone's Devices tab.
+          </p>
+          <figure class="frame demo reveal">
+            <div class="frame__bar">
+              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="frame__title">Doriterm</span>
+              <span class="frame__meta">Devices</span>
+            </div>
+            <div class="live" data-narrow style="--w: 1100; --h: 700; --nw: 400; --nh: 880">
+              <iframe
+                data-src="/mockup/?view=devices"
+                title="The Devices hub's map: build-box reconnects over the relay and a phone comes online, drawn by the app's components with sample data"
+                tabindex="-1"
+                width="1100"
+                height="700"
+              ></iframe>
+            </div>
+          </figure>
+          <ul class="facts facts--3 reveal">
+            <li>
+              <strong>Machines</strong> Each says its system, its architecture and how it's reached. A connected one
+              adds its load.
+            </li>
+            <li>
+              <strong>Phones and browsers</strong> A paired one shows what it runs in, what it may do and whether it's
+              on now.
+            </li>
+            <li>
+              <strong>Unreachable, still running</strong> A pane whose machine is out of reach says its terminals still
+              run there, when it last had contact, and offers Reconnect.
+            </li>
+          </ul>
+        </div>
+      </section>
+
       <section class="section" id="mesh" aria-labelledby="mesh-title">
         <div class="wrap">
-          <p class="eyebrow reveal"><span class="num">01</span><span class="rule"></span>Mesh</p>
+          <p class="eyebrow reveal"><span class="num">07</span><span class="rule"></span>Mesh</p>
           <h2 class="h2 reveal" id="mesh-title">
             Every machine you own, one mesh.<br /><span class="soft">No ssh, no open port.</span>
           </h2>
@@ -375,322 +698,6 @@
               </p>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section class="section" id="workspace" aria-labelledby="workspace-title">
-        <div class="wrap">
-          <p class="eyebrow reveal"><span class="num">02</span><span class="rule"></span>Workspace</p>
-          <h2 class="h2 reveal" id="workspace-title">
-            Every terminal on every machine.<br /><span class="soft">One sidebar for all of them.</span>
-          </h2>
-          <p class="section__lede reveal">
-            Spaces sit on the left under their machine. Agents are grouped by whether they need you, are done or are
-            working. A file opens in a viewer beside its terminal.
-            <strong>This window is the app's own components, running live on sample data.</strong>
-          </p>
-          <figure class="frame demo reveal">
-            <div class="frame__bar">
-              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="frame__title">Doriterm</span>
-              <span class="frame__meta">studio + build-box</span>
-            </div>
-            <div class="live" data-narrow style="--w: 1280; --h: 720; --nw: 400; --nh: 600">
-              <iframe
-                data-src="/mockup/?view=workspace"
-                title="Three agents on two machines in the Doriterm desktop app, drawn by the app's components with sample data"
-                tabindex="-1"
-                width="1280"
-                height="720"
-              ></iframe>
-            </div>
-          </figure>
-          <ul class="facts facts--3 reveal">
-            <li>
-              <strong>One order everywhere</strong> Needs you, then Done, then Working. The sidebar, the tab strip and
-              the command palette all list agents that way.
-            </li>
-            <li>
-              <strong>Any agent in a terminal</strong> OmO, Claude Code, Codex or your own script. One that reports over
-              OSC 7501 also shows when it needs you.
-            </li>
-            <li>
-              <strong>Close the tab, work continues</strong> Agents run in herdr-core on their own machine, so every
-              terminal is where you left it.
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="section" id="browser" aria-labelledby="browser-title">
-        <div class="wrap">
-          <p class="eyebrow reveal"><span class="num">03</span><span class="rule"></span>Browser</p>
-          <h2 class="h2 reveal" id="browser-title">
-            Ask an agent to open a page.<br /><span class="soft">It drives a browser pane beside its terminal.</span>
-          </h2>
-          <p class="section__lede reveal">
-            In the desktop app, ask OmO in a terminal for a page and it opens one in a browser pane beside its terminal,
-            then clicks and scrolls it. The pane's header says OmO is driving, with a Take back button. A web link you
-            Ctrl or Cmd+click in a terminal also opens beside it by default. Add Shift to open it in the system browser.
-            In the web app the link opens in a new tab.
-          </p>
-          <figure class="frame demo reveal">
-            <div class="frame__bar">
-              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="frame__title">Doriterm desktop</span>
-              <span class="frame__meta">localhost:5173</span>
-            </div>
-            <div class="live" data-narrow style="--w: 1280; --h: 720; --nw: 400; --nh: 680">
-              <iframe
-                data-src="/mockup/?view=browser"
-                title="A dev server's link opening omo.dev in a browser pane beside its terminal, drawn by the app's components"
-                tabindex="-1"
-                width="1280"
-                height="720"
-              ></iframe>
-            </div>
-          </figure>
-          <ul class="facts facts--3 reveal">
-            <li>
-              <strong>An address bar</strong> Back, Forward and Reload sit beside the page's address, which is shown
-              without its scheme.
-            </li>
-            <li>
-              <strong>Another machine's localhost</strong> A localhost link from another machine's terminal is never
-              loaded from this computer. The address bar names that machine.
-            </li>
-            <li>
-              <strong>Start from a blank pane</strong> In the desktop app, Browser under the tab strip's + opens a pane
-              with no page, ready for an address.
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="section" id="files" aria-labelledby="files-title">
-        <div class="wrap">
-          <p class="eyebrow reveal"><span class="num">04</span><span class="rule"></span>Files</p>
-          <h2 class="h2 reveal" id="files-title">
-            Files on any machine.<br /><span class="soft">Read them beside the terminal.</span>
-          </h2>
-          <p class="section__lede reveal">
-            The Files inspector lists a space's folder on the machine it lives on, with git change marks. Click a file
-            there, or Ctrl or Cmd+click a path a terminal printed, and it opens in a read-only viewer pane beside the
-            terminal.
-          </p>
-          <figure class="frame demo reveal">
-            <div class="frame__bar">
-              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="frame__title">Doriterm desktop</span>
-              <span class="frame__meta">website</span>
-            </div>
-            <div class="live" data-narrow style="--w: 1280; --h: 640; --nw: 400; --nh: 640">
-              <iframe
-                data-src="/mockup/?view=files"
-                title="Files beside a terminal: deploy.ts open read-only, then hero.png in the image viewer, then the diff of deploy.ts, drawn by the app's components"
-                tabindex="-1"
-                width="1280"
-                height="640"
-              ></iframe>
-            </div>
-          </figure>
-
-          <ul class="facts facts--3 reveal">
-            <li>
-              <strong>Code and text</strong> Code opens with syntax colours and line numbers, a find bar, wrap and Copy.
-              The header says Read-only and names the machine.
-            </li>
-            <li>
-              <strong>Markdown</strong> A Markdown file opens rendered, with tables, math and Mermaid diagrams, as
-              Source, Split or Preview.
-            </li>
-            <li>
-              <strong>Images</strong> An image opens with Fit and a zoom percent in the pane header. Pinch or Ctrl and
-              the wheel zooms. Cmd+R rotates.
-            </li>
-            <li>
-              <strong>PDFs</strong> A PDF opens as pages, read from the machine the terminal runs on, up to about 8 MB.
-            </li>
-            <li>
-              <strong>Review a diff</strong> The Changes tab lists a folder's changed files. Click one and its diff
-              against HEAD opens as a pane, inline or split.
-            </li>
-            <li>
-              <strong>File from the tab strip</strong> The tab strip's + opens Terminal or File. Open file in the
-              command palette puts the keyboard in the Files tree.
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="section" id="phone" aria-labelledby="phone-title">
-        <div class="wrap">
-          <p class="eyebrow reveal"><span class="num">05</span><span class="rule"></span>Phone</p>
-          <h2 class="h2 reveal" id="phone-title">
-            Your agents, on your phone.<br /><span class="soft">The one that needs you comes first.</span>
-          </h2>
-          <p class="section__lede reveal">
-            The Agents list groups them as Needs you, Done and Working. Its search narrows the list as you type. Open a
-            space and each tab is drawn as a map of its panes. Tap a pane to open it.
-          </p>
-          <div class="phones reveal">
-            <figure>
-              <div class="app-phone">
-                <div class="live" style="--w: 390; --h: 844">
-                  <iframe
-                    data-src="/mockup/?view=phone-agents"
-                    title="The phone's Agents list, drawn by the app's components with sample data"
-                    tabindex="-1"
-                    width="390"
-                    height="844"
-                  ></iframe>
-                </div>
-              </div>
-              <figcaption>The Agents list, with Needs you above Done and Working.</figcaption>
-            </figure>
-          </div>
-
-          <ul class="facts facts--3 reveal">
-            <li>
-              <strong>Answer under the output</strong> The card shows the agent's question, the command and its own
-              options as numbered rows. It never resizes the terminal.
-            </li>
-            <li>
-              <strong>Two panes at once</strong> A split tab shows two of its terminals, stacked in portrait and side by
-              side in landscape. One tap moves the focus.
-            </li>
-            <li>
-              <strong>Keys you choose</strong> Esc, Ctrl, Tab and an arrow pad sit above the keyboard. Settings &gt; Key
-              bar changes them. Voice input takes dictation.
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="section" id="agents" aria-labelledby="agents-title">
-        <div class="wrap">
-          <p class="eyebrow reveal"><span class="num">06</span><span class="rule"></span>Agents</p>
-          <h2 class="h2 reveal" id="agents-title">
-            Give an agent your terminals.<br /><span class="soft">Its first connection waits for you.</span>
-          </h2>
-          <p class="section__lede reveal">
-            MCP stays off on a machine until you turn it on. An AI agent then connects through Connect a device in the
-            app and gets one tool, doriterm, which runs any Doriterm command. Only your own devices can approve its
-            first connection.
-          </p>
-          <figure class="frame demo reveal">
-            <div class="frame__bar">
-              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="frame__title">Claude Code, laptop</span>
-              <span class="frame__meta">MCP</span>
-            </div>
-            <div class="live" data-narrow style="--w: 1280; --h: 640; --nw: 400; --nh: 860">
-              <iframe
-                data-src="/mockup/?view=agents"
-                title="An assistant on another computer using the doriterm MCP tool, beside this computer's MCP settings, drawn by the app's components"
-                tabindex="-1"
-                width="1280"
-                height="640"
-              ></iframe>
-            </div>
-          </figure>
-          <div class="agents-split">
-            <ul class="facts reveal">
-              <li>
-                <strong>One tool, every command</strong> List terminals, read a screen, message an agent or run a
-                command, here or on another machine in the mesh.
-              </li>
-              <li>
-                <strong>The Doriterm skill</strong> An agent loads the Doriterm skill to start, read, message and wait
-                on terminals. Over MCP it comes attached to the tool.
-              </li>
-              <li>
-                <strong>Files and host status</strong> The same tool lists folders, searches and reads files, and
-                reports the host's version, relay and paired devices.
-              </li>
-              <li>
-                <strong>Agents drive a browser pane</strong> An agent drives a browser pane it asked for in the desktop
-                app, limited to that page until you press Take back.
-              </li>
-            </ul>
-            <div class="reveal">
-              <div class="code">
-                <div class="code__head">
-                  <span>~/.omo/agent/mcp.json</span>
-                  <button class="copy" type="button" data-copy>
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <rect x="9" y="9" width="12" height="12" rx="2" />
-                      <path d="M5 15V5a2 2 0 0 1 2-2h10" />
-                    </svg>
-                    <span data-copy-label>Copy</span>
-                  </button>
-                </div>
-                <pre data-copy-source><code>{
-  "mcpServers": {
-    "doriterm": {
-      "command": "doriface-host",
-      "args": ["connect", "--mcp", "&lt;hostId&gt;"]
-    }
-  }
-}</code></pre>
-              </div>
-              <p><a href="/docs/mcp/">Read the MCP docs</a></p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="section" id="devices" aria-labelledby="devices-title">
-        <div class="wrap">
-          <p class="eyebrow reveal"><span class="num">07</span><span class="rule"></span>Devices</p>
-          <h2 class="h2 reveal" id="devices-title">
-            All your devices in one view.<br /><span class="soft">Each with its state and one action.</span>
-          </h2>
-          <p class="section__lede reveal">
-            The Devices hub opens on a map: this device in the middle, paired phones and browsers on one side and every
-            machine on the other. List shows them as rows. Open the hub from the sidebar, the command palette or the
-            phone's Devices tab.
-          </p>
-          <figure class="frame demo reveal">
-            <div class="frame__bar">
-              <span class="frame__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="frame__title">Doriterm</span>
-              <span class="frame__meta">Devices</span>
-            </div>
-            <div class="live" data-narrow style="--w: 1100; --h: 700; --nw: 400; --nh: 880">
-              <iframe
-                data-src="/mockup/?view=devices"
-                title="The Devices hub's map: build-box reconnects over the relay and a phone comes online, drawn by the app's components with sample data"
-                tabindex="-1"
-                width="1100"
-                height="700"
-              ></iframe>
-            </div>
-          </figure>
-          <ul class="facts facts--3 reveal">
-            <li>
-              <strong>Machines</strong> Each says its system, its architecture and how it's reached. A connected one
-              adds its load.
-            </li>
-            <li>
-              <strong>Phones and browsers</strong> A paired one shows what it runs in, what it may do and whether it's
-              on now.
-            </li>
-            <li>
-              <strong>Unreachable, still running</strong> A pane whose machine is out of reach says its terminals still
-              run there, when it last had contact, and offers Reconnect.
-            </li>
-          </ul>
         </div>
       </section>
 
