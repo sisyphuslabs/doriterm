@@ -30,3 +30,18 @@ describe("the machines list keeps a row per member (#942 stage 6)", () => {
     expect(html.match(/<li[ >]/gu)).toHaveLength(2);
   });
 });
+
+test("a member whose session is being carried on reads Reconnecting, as the status bar does, not Connected (#2424)", () => {
+  const resuming = {
+    target: { hostId: "c", hostName: "Studio" },
+    state: { phase: "open", resuming: true },
+  } as unknown as MemberEntry;
+  const members = [member("Office", "open"), resuming];
+  const html = renderToStaticMarkup(<MemberConnections members={members} selectedHostId="Office" />);
+  const rows = [...html.matchAll(/<li>(.*?)<\/li>/gu)].map((match) => match[0].replace(/<[^>]+>/gu, ""));
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toContain("OfficeConnected");
+  expect(rows[1]).toContain("StudioReconnecting");
+  // A resume keeps the session open, so it must not flash the "one machine down" notice.
+  expect(summarizeMembers(members).open).toBe(2);
+});

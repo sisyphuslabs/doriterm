@@ -9,23 +9,24 @@ export function MeshDevice({
   mesh,
   fingerprint,
   installed,
-  online,
+  entries,
   onLeave,
 }: {
   readonly name: string;
   readonly mesh: string;
   readonly fingerprint: string;
   readonly installed: boolean;
-  readonly online: number;
+  readonly entries: readonly MemberEntry[];
   readonly onLeave: () => void;
 }) {
+  const online = entries.filter(({ state }) => state.phase === "open" && state.resuming !== true).length;
   return (
     <SettingRow
       title={name}
       description={
         <>
           <span className="block">{installed ? "Home-screen app" : "Browser"}</span>
-          <span className="block">{`Member of ${mesh} · ${online} machines online`}</span>
+          <span className="block">{`Member of ${mesh} · ${online} ${online === 1 ? "machine" : "machines"} online`}</span>
           <details className="mt-1">
             <summary className="cursor-pointer">Details</summary>
             <span className="font-mono [overflow-wrap:anywhere]">{fingerprint}</span>

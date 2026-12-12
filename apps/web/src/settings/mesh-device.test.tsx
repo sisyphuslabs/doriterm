@@ -16,11 +16,18 @@ const entries: readonly MemberEntry[] = [
 
 test("This device names the browser itself, without a host row", () => {
   const html = renderToStaticMarkup(
-    <MeshDevice name="Pixel 9" mesh="My mesh" fingerprint="ABCD" installed={false} online={1} onLeave={() => {}} />,
+    <MeshDevice
+      name="Pixel 9"
+      mesh="My mesh"
+      fingerprint="ABCD"
+      installed={false}
+      entries={entries}
+      onLeave={() => {}}
+    />,
   );
   expect(html).toContain("Pixel 9");
   expect(html).toContain("Member of My mesh");
-  expect(html).toContain("1 machines online");
+  expect(html).toContain("0 machines online");
   expect(html).not.toContain("This machine");
   expect(html).not.toContain("Host");
 });

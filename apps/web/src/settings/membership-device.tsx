@@ -121,7 +121,7 @@ export function MembershipDeviceSection() {
         mesh={mesh.mesh}
         fingerprint={fingerprintOf(base64urlDecode(mesh.self.signPub))}
         installed={runsInstalled()}
-        online={entries.filter((entry) => entry.state.phase === "open").length}
+        entries={entries}
         onLeave={() => setLeaving(true)}
       />
       <LeaveMeshDialog open={leaving} close={() => setLeaving(false)} />
