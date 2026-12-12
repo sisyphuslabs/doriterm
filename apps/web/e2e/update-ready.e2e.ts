@@ -43,6 +43,27 @@ async function deployableSite(upstream: string): Promise<{ url: string; deploy()
   };
 }
 
+test("the update proxy closes while an upstream request is still in flight", async () => {
+  const received = Promise.withResolvers<void>();
+  const upstream = createServer(() => received.resolve());
+  await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const { port } = upstream.address() as AddressInfo;
+  try {
+    const site = await deployableSite(`http://127.0.0.1:${port}/`);
+    const request = fetch(site.url).then(
+      () => "answered",
+      () => "disconnected",
+    );
+    // No response is released until after the proxy has closed. An idle keep-alive would miss this case.
+    await received.promise;
+    await site.close();
+    expect(await request).toBe("disconnected");
+  } finally {
+    upstream.close();
+    upstream.closeAllConnections();
+  }
+});
+
 const registration = (page: Page): Promise<{ readonly controlled: boolean; readonly waiting: boolean }> =>
   page.evaluate(async () => {
     const found = await navigator.serviceWorker.getRegistration();
