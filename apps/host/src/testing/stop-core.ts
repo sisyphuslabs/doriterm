@@ -4,27 +4,12 @@ import { isRecord } from "../state/files.ts";
 /** Stop only the core already serving this socket. Running hc connect here could start a new core (#3354). */
 export async function stopCore(socket: string, clock: Pick<Clock, "after"> = monotonicClock): Promise<void> {
   const closed = Promise.withResolvers<void>();
-  let line = "";
-  let accepted = false;
+  const reply = stopReply(closed);
   const control = await Bun.connect({
     unix: socket,
     socket: {
-      data(_socket, bytes) {
-        line += bytes.toString();
-        if (!line.includes("\n")) return;
-        try {
-          const reply: unknown = JSON.parse(line);
-          const result = isRecord(reply) && reply["id"] === 1 ? reply["result"] : undefined;
-          accepted = isRecord(result) && result["stopped"] === true;
-          if (!accepted) closed.reject(new Error("the scratch core refused server.stop"));
-        } catch (cause) {
-          closed.reject(new Error("invalid server.stop response", { cause }));
-        }
-      },
-      close() {
-        if (accepted) closed.resolve();
-        else closed.reject(new Error("scratch core closed before acknowledging server.stop"));
-      },
+      data: (_socket, bytes) => reply.data(bytes.toString()),
+      close: reply.close,
       error: (_socket, error) => closed.reject(error),
     },
   }).catch((error: unknown) => {
@@ -42,4 +27,28 @@ export async function stopCore(socket: string, clock: Pick<Clock, "after"> = mon
     cancel();
     control.end();
   }
+}
+
+/** A valid response accepts the stop request. Only the subsequent socket close finishes shutdown. */
+export function stopReply(closed: PromiseWithResolvers<void>) {
+  let line = "";
+  let accepted = false;
+  return {
+    data(chunk: string) {
+      line += chunk;
+      if (!line.includes("\n")) return;
+      try {
+        const reply: unknown = JSON.parse(line);
+        const result = isRecord(reply) && reply["id"] === 1 ? reply["result"] : undefined;
+        accepted = isRecord(result) && result["stopped"] === true;
+        if (!accepted) closed.reject(new Error("the scratch core refused server.stop"));
+      } catch (cause) {
+        closed.reject(new Error("invalid server.stop response", { cause }));
+      }
+    },
+    close() {
+      if (accepted) closed.resolve();
+      else closed.reject(new Error("scratch core closed before acknowledging server.stop"));
+    },
+  };
 }

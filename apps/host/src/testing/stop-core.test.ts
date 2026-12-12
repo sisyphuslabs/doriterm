@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stopCore } from "./stop-core.ts";
+import { stopCore, stopReply } from "./stop-core.ts";
 
 async function replyWith(reply: string, exercise: (path: string, received: Promise<void>) => Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), "stop-"));
@@ -31,8 +31,22 @@ test("a refusal fails teardown even if the core keeps the socket open", async ()
   });
 });
 
-test("acknowledgement alone does not mean that the core has closed its socket", async () => {
-  await replyWith('{"jsonrpc":"2.0","id":1,"result":{"stopped":true}}\n', async (path, received) => {
+test("a split acknowledgement does not finish shutdown until the core closes", async () => {
+  const closed = Promise.withResolvers<void>();
+  const reply = stopReply(closed);
+  const events: string[] = [];
+  const stopped = closed.promise.then(() => events.push("stopped"));
+  reply.data('{"jsonrpc":"2.0","id":1,');
+  reply.data('"result":{"stopped":true}}\n');
+  await Promise.resolve();
+  events.push("close");
+  reply.close();
+  await stopped;
+  expect(events).toEqual(["close", "stopped"]);
+});
+
+test("a server that never replies cannot hang teardown", async () => {
+  await replyWith("", async (path, received) => {
     let expire: (() => void) | undefined;
     const stopping = stopCore(path, {
       after: (_ms, run) => {
