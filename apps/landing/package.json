@@ -5,10 +5,11 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
+    "test:e2e": "playwright test",
+    "test:fleet": "playwright test e2e/fleet.e2e.ts",
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview",
-    "test:fleet": "playwright test e2e/fleet.e2e.ts"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@doriface/protocol": "workspace:*",
