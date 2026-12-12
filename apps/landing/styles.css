@@ -359,7 +359,7 @@ pre kbd {
   gap: var(--space-2);
 }
 
-/* The repository, as a mark beside Open the app; it stays when the section links fold away on narrow screens. */
+/* The repository, as a mark beside Download; it stays when the section links fold away on narrow screens. */
 .nav__github {
   display: grid;
   place-items: center;
@@ -861,6 +861,13 @@ pre kbd {
 .hero__inner .hero__cta {
   justify-content: center;
   margin-top: var(--space-6);
+}
+
+/* One line under the pair for returning visitors: the web app is for a machine that is already paired. */
+.hero__hint {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
 }
 
 .hero__makers {
@@ -1511,6 +1518,24 @@ pre kbd {
 .closing .hero__cta {
   justify-content: center;
   margin-top: var(--space-7);
+}
+
+/* The transport contract: a text link under the buttons, for readers who want the wire format. */
+.closing__contract {
+  margin: var(--space-5) 0 0;
+  font-size: var(--text-sm);
+}
+
+.closing__contract a {
+  display: inline-block;
+  padding-block: var(--space-1);
+  color: var(--ink);
+  text-underline-offset: 3px;
+  text-decoration-color: var(--line-strong);
+}
+
+.closing__contract a:hover {
+  text-decoration-color: currentColor;
 }
 
 /* The way on to dori.bot: one line under the buttons, its link in the accent so it reads as the next step. */
