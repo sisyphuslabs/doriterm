@@ -126,8 +126,9 @@ export function TerminalView(props: TerminalViewProps) {
     [output],
   );
   useEffect(() => () => pacer.drop(), [pacer]);
-  // The program answers the size the host is given, not each refit of the grid: a live move refits it every frame and
-  // sends one size at its end, and the pacer reads the output that follows against that send (resize-answer.ts).
+  // The program answers the size its pty takes, not each refit of the grid: a pinch refits it at every step and sends one
+  // size at its end, and a view drawing at another viewer's size answers to that one. The pacer reads the output that
+  // follows against that size (resize-answer.ts).
   useEffect(() => hostSize.onSent(({ cols }) => pacer.resized(cols)), [hostSize, pacer]);
   const { core, error } = useTerminalCore();
 
