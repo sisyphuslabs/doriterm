@@ -212,6 +212,7 @@ export class MeshConnections {
     if (hostId === this.#chosenId()) {
       if (!stoodIn) return;
       this.#syncSelection();
+      this.#wakeIfOffline(hostId);
       this.#notify();
       return;
     }

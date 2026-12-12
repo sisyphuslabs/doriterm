@@ -515,6 +515,8 @@ describe("one connection per member", () => {
     mesh.select("a");
     expect(mesh.selected).toBe(made[0]);
     expect(mesh.settings.hostId).toBe("a");
+    expect(made[0]?.retries).toBe(1);
+    expect(made[1]?.retries).toBe(0);
     // The connections are told too, so the stand-in stops pacing itself as the shown one.
     expect(made[0]?.shownSelected).toBe(true);
     expect(made[1]?.shownSelected).toBe(false);
