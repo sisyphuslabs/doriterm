@@ -1,5 +1,5 @@
 diff --git a/dist/gpu-renderer.d.ts b/dist/gpu-renderer.d.ts
-index 67c54bf..dda903f 100644
+index 67c54bff1d5dac142e242fe8b673f20f24fe0042..dda903fdae12d21c3a46251bda07f6924a893fab 100644
 --- a/dist/gpu-renderer.d.ts
 +++ b/dist/gpu-renderer.d.ts
 @@ -4,13 +4,24 @@ export interface GpuMetrics {
@@ -82,7 +82,7 @@ index 67c54bf..dda903f 100644
  //# sourceMappingURL=gpu-renderer.d.ts.map
 \ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b37..832d666 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..122b1823904135467a0186bfb9114d3af12d9bf2 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,19 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -716,7 +716,7 @@ index b754b37..832d666 100644
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,11 +715,31 @@ export class GpuGrid {
+@@ -411,11 +715,41 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -728,6 +728,16 @@ index b754b37..832d666 100644
 +         * clears it.
 +         */
 +        this.drawn = false;
++        /**
++         * What of the instance buffer the GPU holds differs from `data` (#3664): rows rewritten since the last upload
++         * (upFrom..upTo), the cursor's row as last uploaded (drawn into its cell for that upload only), and whether that
++         * upload was a selection's copy. `upAll` uploads every row: a new buffer, a palette or atlas change, a lost context.
++         */
++        this.upAll = true;
++        this.upFrom = Infinity;
++        this.upTo = -1;
++        this.upCursorRow = -1;
++        this.upSelected = false;
 +        /**
 +         * Whether the canvas holds a frame: set by a copy into it, cleared when it is sized anew, released or its context
 +         * (or the shared WebGL one) is lost. `onFramed` hears each change, `onLost` a loss, `onRestored` the canvas's
@@ -748,7 +758,7 @@ index b754b37..832d666 100644
          const gl = ctx.gl;
          this.vao = gl.createVertexArray();
          gl.bindVertexArray(this.vao);
-@@ -442,6 +766,8 @@ export class GpuGrid {
+@@ -442,6 +776,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -757,7 +767,7 @@ index b754b37..832d666 100644
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -452,6 +778,11 @@ export class GpuGrid {
+@@ -452,6 +788,11 @@ export class GpuGrid {
                      metrics.rowHeight !== this.metrics?.rowHeight));
          this.palette = palette;
          this.metrics = metrics;
@@ -769,7 +779,7 @@ index b754b37..832d666 100644
          this.atlas = atlas;
          this.atlasGeneration = atlas.generation;
          if (sizeChanged) {
-@@ -461,13 +792,18 @@ export class GpuGrid {
+@@ -461,13 +802,20 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -785,21 +795,25 @@ index b754b37..832d666 100644
          }
 -        return sizeChanged || paletteChanged || atlasChanged;
 +        const changed = sizeChanged || paletteChanged || atlasChanged;
-+        if (changed)
++        if (changed) {
 +            this.drawn = false;
++            this.upAll = true;
++        }
 +        return changed;
      }
      rgb(index, rgb, fallback) {
          if (rgb !== undefined)
-@@ -480,6 +816,7 @@ export class GpuGrid {
+@@ -480,6 +828,9 @@ export class GpuGrid {
      }
      /** Rewrites one row's instances from the core. */
      updateRow(core, row) {
 +        this.drawn = false;
++        this.upFrom = Math.min(this.upFrom, row);
++        this.upTo = Math.max(this.upTo, row);
          const p = this.palette;
          const atlas = this.atlas;
          const data = this.data;
-@@ -488,6 +825,11 @@ export class GpuGrid {
+@@ -488,6 +839,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -811,7 +825,7 @@ index b754b37..832d666 100644
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +857,8 @@ export class GpuGrid {
+@@ -515,7 +871,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -821,7 +835,7 @@ index b754b37..832d666 100644
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -543,28 +886,82 @@ export class GpuGrid {
+@@ -543,28 +900,82 @@ export class GpuGrid {
              Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
      }
      setCursor(cursor) {
@@ -910,7 +924,7 @@ index b754b37..832d666 100644
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,39 +970,89 @@ export class GpuGrid {
+@@ -573,39 +984,118 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;
@@ -941,7 +955,7 @@ index b754b37..832d666 100644
          }
 -        else {
 -            gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data);
-+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
++        this._upload(gl, data, o >= 0 ? c.row : -1);
 +        if (saved)
 +            this.data.set(saved, o);
 +        // Backgrounds, then glyphs over them, then the cursor's lines: a glyph that overhangs its cell is drawn over its
@@ -990,8 +1004,37 @@ index b754b37..832d666 100644
 +        this.framed = framed;
 +        this.onFramed?.(framed);
 +    }
++    /**
++     * Sends the GPU the rows of `data` that differ from what it holds: the rows rewritten since the last upload, and the
++     * cursor's row as last uploaded and as now (its cell is drawn into `data` for one upload). A selection's copy, and
++     * the first frame after one, go whole.
++     */
++    _upload(gl, data, cursorRow) {
++        const selected = this.selection.length > 0;
++        const rowWords = this.cols * STRIDE;
++        if (this.upAll || selected || this.upSelected) {
++            gl.bufferSubData(gl.ARRAY_BUFFER, 0, data);
++        }
++        else {
++            const rows = [];
++            if (this.upTo >= 0)
++                rows.push([this.upFrom, this.upTo]);
++            for (const row of [this.upCursorRow, cursorRow])
++                if (row >= 0 && !rows.some(([from, to]) => row >= from && row <= to))
++                    rows.push([row, row]);
++            rows.sort((a, b) => a[0] - b[0]);
++            for (const [from, to] of rows)
++                gl.bufferSubData(gl.ARRAY_BUFFER, from * rowWords * 4, data.subarray(from * rowWords, (to + 1) * rowWords));
++        }
++        this.upAll = false;
++        this.upFrom = Infinity;
++        this.upTo = -1;
++        this.upCursorRow = cursorRow;
++        this.upSelected = selected;
++    }
 +    _lost() {
 +        this.drawn = false;
++        this.upAll = true;
 +        this._frame(false);
 +        this.onLost?.();
 +    }
@@ -1013,7 +1056,7 @@ index b754b37..832d666 100644
      }
  }
 diff --git a/dist/graphics-layer.js b/dist/graphics-layer.js
-index 118caa6..c425e0a 100644
+index 118caa6f23aa3aec975f6303376e13a1263fb90b..c425e0a4e6b55f58acc633484ae81c8ab7d7fd45 100644
 --- a/dist/graphics-layer.js
 +++ b/dist/graphics-layer.js
 @@ -71,7 +71,9 @@ export class GraphicsLayer {
@@ -1101,7 +1144,7 @@ index 118caa6..c425e0a 100644
      }
      /** One reusable canvas for scaling and cropping; images paint one at a time. */
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 689b31a..31411db 100644
+index 689b31aa1aef3468aeff93c7fd331cbcd770880a..31411dbc89cae3da9c60dd89c66e32045f631298 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -3,6 +3,7 @@ export type { WTermOptions } from "./wterm.js";
@@ -1113,7 +1156,7 @@ index 689b31a..31411db 100644
  export { InputHandler } from "./input.js";
  export { DebugAdapter } from "./debug.js";
 diff --git a/dist/input.d.ts b/dist/input.d.ts
-index 3bc52a7..b274627 100644
+index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..b27462731291b37ad8479560339ab4e614111f06 100644
 --- a/dist/input.d.ts
 +++ b/dist/input.d.ts
 @@ -18,8 +18,10 @@ export declare class InputHandler {
@@ -1169,7 +1212,7 @@ index 3bc52a7..b274627 100644
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ff..81df0fc 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de89106336c98d13 100644
 --- a/dist/input.js
 +++ b/dist/input.js
 @@ -67,9 +67,56 @@ const FIXED_KEYS = {
@@ -1858,7 +1901,7 @@ index 78a86ff..81df0fc 100644
   * xterm modifyOtherKeys level 2: keys whose legacy encoding loses their
   * modifiers become `CSI 27 ; modifier ; code ~`. Like xterm, and unlike
 diff --git a/dist/renderer.d.ts b/dist/renderer.d.ts
-index dbff026..2e52ff7 100644
+index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..2e52ff7c307720b669d8829e801e16752462dc2f 100644
 --- a/dist/renderer.d.ts
 +++ b/dist/renderer.d.ts
 @@ -1,6 +1,8 @@
@@ -1970,7 +2013,7 @@ index dbff026..2e52ff7 100644
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c9353..6d086b9 100644
+index 05c93534c9ae3c6cde164329cd3ee0082c778f36..6d086b9d9f2003847de81567d324215eeaabae01 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -2765,7 +2808,7 @@ index 05c9353..6d086b9 100644
          this.gpu?.destroy();
          this.gpu = null;
 diff --git a/dist/wterm.d.ts b/dist/wterm.d.ts
-index f4a9d5d..12e6845 100644
+index f4a9d5d31b37ba4c6f97ebd4f9dd1016a3377d34..12e6845fb07a58952171f082f00dbf0c9547e6e4 100644
 --- a/dist/wterm.d.ts
 +++ b/dist/wterm.d.ts
 @@ -1,5 +1,6 @@
@@ -2863,7 +2906,7 @@ index f4a9d5d..12e6845 100644
      private _keyboardSpacer;
      private _keyboardInset;
 diff --git a/dist/wterm.js b/dist/wterm.js
-index 581372e..a2a5d92 100644
+index 581372e9dc3fe2213fac13e8de8d4dd975fad059..a2a5d92d64eb61fd9a67ea0b858a2b145fc6ec12 100644
 --- a/dist/wterm.js
 +++ b/dist/wterm.js
 @@ -13,7 +13,18 @@ import { SearchController, } from "./search.js";
@@ -3696,7 +3739,7 @@ index 581372e..a2a5d92 100644
          this.element.ownerDocument.removeEventListener("visibilitychange", this._onVisibilityChange);
          this.element.ownerDocument.removeEventListener("keydown", this._onModifierChange);
 diff --git a/src/terminal.css b/src/terminal.css
-index f6e2168..641be33 100644
+index f6e216811bfde7dee96c02347c1cce55b91a498d..641be338b382a3e97c55721934763984a9e74031 100644
 --- a/src/terminal.css
 +++ b/src/terminal.css
 @@ -477,3 +477,20 @@
