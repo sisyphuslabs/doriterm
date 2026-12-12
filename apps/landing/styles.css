@@ -905,7 +905,7 @@ pre kbd {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-xs);
@@ -926,10 +926,12 @@ pre kbd {
 .fleet__steps button[aria-pressed="true"] {
   background: var(--surface-2);
   color: var(--ink);
+  border-color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--ink-2);
 }
 
 .fleet__n {
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
 
@@ -941,7 +943,7 @@ pre kbd {
 }
 
 .fleet__caption {
-  min-height: 3.4em;
+  display: grid;
   margin-top: var(--space-3);
   padding-top: var(--space-4);
   border-top: 1px solid var(--line);
@@ -949,7 +951,14 @@ pre kbd {
   line-height: 1.6;
 }
 
+/* Let the longest scene reserve space without exposing its text in other scenes. */
+.fleet__caption p[hidden] {
+  display: block;
+  visibility: hidden;
+}
+
 .fleet__caption p {
+  grid-area: 1 / 1;
   max-width: 70ch;
   margin: 0;
 }
@@ -971,7 +980,7 @@ pre kbd {
   .fleet__steps button {
     flex: 1 1 40%;
     justify-content: center;
-    padding: 0 8px;
+    padding: var(--space-2);
   }
 }
 
@@ -1412,6 +1421,7 @@ pre kbd {
 
 .pair-lines {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
   font-family: var(--font-sans);
@@ -1423,7 +1433,7 @@ pre kbd {
 .pair-lines .k {
   display: block;
   color: var(--term-dim);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .pair-lines .v {
@@ -1439,7 +1449,8 @@ pre kbd {
 
 .fp {
   display: grid;
-  grid-template-columns: repeat(5, max-content);
+  grid-template-columns: repeat(auto-fit, minmax(5.5ch, 1fr));
+  max-width: min(33ch, 100%);
   gap: 2px 8px;
 }
 
@@ -1457,6 +1468,7 @@ pre kbd {
 
 .pair-note {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   padding: 10px 16px;

@@ -204,7 +204,7 @@ function setupPairing() {
   const show = (matched) => {
     fingerprint.classList.toggle("match", matched);
     label.textContent = matched ? "fingerprint matches" : "comparing fingerprint";
-    chip.style.opacity = matched ? "1" : "0.7";
+    chip.style.color = matched ? "var(--ok)" : "var(--ink-2)";
   };
   loopWhileVisible(
     root,
@@ -222,7 +222,10 @@ function setupPairing() {
       for (const group of groups) group.style.background = "";
       await sleep(3000, signal);
     },
-    () => show(true),
+    () => {
+      for (const group of groups) group.style.background = "";
+      show(true);
+    },
   );
 }
 
@@ -405,6 +408,7 @@ function setupFleet() {
   let geo;
   let raf = 0;
   let timer = 0;
+  let manual = false;
   let nextPacket = 0;
   let visible = false;
 
@@ -414,9 +418,8 @@ function setupFleet() {
     colors = {
       ink: v("--ink"),
       ink2: v("--ink-2"),
-      ink3: v("--ink-3"),
       dot: v("--dot"),
-      line: v("--line-strong"),
+      line: v("--ink-2"),
       accent: v("--accent"),
       cipher: v("--cipher"),
       ok: v("--ok"),
@@ -428,9 +431,8 @@ function setupFleet() {
   const layout = () => {
     const width = canvas.clientWidth;
     const narrow = width < 640;
-    const height = narrow ? 300 : 380;
+    const height = canvas.clientHeight;
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    canvas.style.height = height + "px";
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -441,10 +443,14 @@ function setupFleet() {
     const boxH = (narrow ? 10 : 12) * pitch;
     const rowW = boxW * count + gap * (count - 1);
     const left = Math.round((width - rowW) / 2);
-    const boxTop = height - boxH - (narrow ? 44 : 52);
+    const stagger = width < 360;
+    const boxTop = height - boxH - (stagger ? 84 : 52);
     const hub = { x: Math.round(width / 2), y: narrow ? 44 : 56 };
     const boxes = new Map(
-      FLEET_MACHINES.map((m, i) => [m.id, { x: left + i * (boxW + gap), y: boxTop, w: boxW, h: boxH }]),
+      FLEET_MACHINES.map((m, i) => [
+        m.id,
+        { x: left + i * (boxW + gap), y: boxTop, w: boxW, h: boxH, labelOffset: stagger && i % 2 ? 36 : 0 },
+      ]),
     );
     const paths = new Map(
       FLEET_MACHINES.map((m) => {
@@ -502,10 +508,10 @@ function setupFleet() {
         );
     ctx.globalAlpha = 1;
     ctx.font = (narrow ? "500 11px" : "500 12px") + ' "Timeless Sans", ui-sans-serif, system-ui, sans-serif';
-    ctx.textAlign = "left";
+    ctx.textAlign = narrow ? "center" : "left";
     ctx.textBaseline = "middle";
     ctx.fillStyle = colors.ink2;
-    ctx.fillText("relay \u00b7 ciphertext only", hub.x + pitch * 3.5, hub.y);
+    ctx.fillText("relay \u00b7 ciphertext only", narrow ? hub.x : hub.x + pitch * 3.5, narrow ? hub.y - 28 : hub.y);
     // machines
     ctx.textAlign = "center";
     for (const m of FLEET_MACHINES) {
@@ -513,6 +519,9 @@ function setupFleet() {
       const shown = state.shown.value(now);
       const box = boxes.get(m.id);
       const lift = (1 - shown) * 10;
+      const labelY = box.y + box.h + box.labelOffset;
+      // The outside slots also need room for “asks to join” at the smallest width.
+      const labelX = Math.max(32, Math.min(width - 32, box.x + box.w / 2));
       const cols = Math.round(box.w / pitch);
       const rows = Math.round(box.h / pitch);
       const load = state.load.value(now);
@@ -526,10 +535,10 @@ function setupFleet() {
             if (edge && (r + c) % 2 === 0)
               square(box.x + c * pitch + pitch / 2, box.y + r * pitch + pitch / 2, dot, colors.line, (1 - shown) * 0.7);
           }
-        ctx.globalAlpha = (1 - shown) * 0.7;
-        ctx.fillStyle = colors.ink3;
-        ctx.fillText(m.label, box.x + box.w / 2, box.y + box.h + 16);
-        ctx.fillText(state.ghost ?? "not joined", box.x + box.w / 2, box.y + box.h + 32);
+        ctx.globalAlpha = 1 - shown;
+        ctx.fillStyle = colors.ink2;
+        ctx.fillText(m.label, labelX, labelY + 16);
+        ctx.fillText(state.ghost ?? "not joined", labelX, labelY + 32);
       }
       for (let r = 0; r < rows; r++)
         for (let c = 0; c < cols; c++) {
@@ -548,13 +557,9 @@ function setupFleet() {
         }
       ctx.globalAlpha = shown;
       ctx.fillStyle = colors.ink;
-      ctx.fillText(m.label, box.x + box.w / 2, box.y + box.h + 16 + lift);
-      ctx.fillStyle = cut > 0.5 ? colors.danger : colors.ink3;
-      ctx.fillText(
-        narrow ? state.status.replace("OmO working", "OmO") : state.status,
-        box.x + box.w / 2,
-        box.y + box.h + 32 + lift,
-      );
+      ctx.fillText(m.label, labelX, labelY + 16 + lift);
+      ctx.fillStyle = cut > 0.5 ? colors.danger : colors.ink2;
+      ctx.fillText(narrow ? state.status.replace("OmO working", "OmO") : state.status, labelX, labelY + 32 + lift);
     }
     // packets: sealed (cipher) on the way, opened (accent) for the last stretch into the machine they are for
     for (const p of packets) {
@@ -693,19 +698,23 @@ function setupFleet() {
     if (running()) {
       packets = packets.filter((p) => p.parked === undefined);
       raf = requestAnimationFrame(frame);
-      timer = setTimeout(advance, 5600);
+      if (!manual) timer = setTimeout(advance, 5600);
     } else {
       apply(scene, performance.now(), false);
       draw(performance.now());
     }
   };
 
+  const holdScene = () => {
+    manual = true;
+    clearTimeout(timer);
+  };
+  root.addEventListener("focusin", holdScene);
   for (const [i, button] of buttons.entries())
     button.addEventListener("click", () => {
-      clearTimeout(timer);
+      holdScene();
       apply(i, performance.now(), running());
-      if (running()) timer = setTimeout(advance, 8000);
-      else draw(performance.now());
+      if (!running()) draw(performance.now());
     });
 
   readColors();
