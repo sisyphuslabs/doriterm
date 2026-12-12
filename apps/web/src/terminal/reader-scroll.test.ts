@@ -161,3 +161,39 @@ test("the host's move for the reader to the end makes the view follow again", ()
   scroll(300);
   expect(element.scrollTop).toBe(END);
 });
+
+test("a scroll while the terminal has no box (its tab hidden) is not the reader back at the end: they stay away", () => {
+  const { element, scroll } = following();
+  element.fire("wheel", {});
+  scroll(300);
+  expect(element.scrollTop).toBe(300);
+  // The tab is hidden within the reader's frames: the element loses its box, the browser clamps scrollTop to 0 and
+  // fires scroll. 0 - 0 - 0 reads as at the end, but nobody went there.
+  element.scrollHeight = 0;
+  element.clientHeight = 0;
+  scroll(0);
+  // Shown again: the box is back and the browser puts the reader's scroll back.
+  element.scrollHeight = CONTENT_HEIGHT;
+  element.clientHeight = VIEW_HEIGHT;
+  scroll(300);
+  runFrames(10);
+  // A scroll nobody made, which a view that follows would undo: the reader is still away and stays where it lands.
+  scroll(280);
+  expect(element.scrollTop).toBe(280);
+});
+
+test("a pointer held while the terminal has no box does not make its scroll the reader back at the end", () => {
+  const { element, scroll } = following();
+  element.fire("pointerdown", { pointerId: 1 });
+  scroll(300);
+  element.scrollHeight = 0;
+  element.clientHeight = 0;
+  scroll(0);
+  element.scrollHeight = CONTENT_HEIGHT;
+  element.clientHeight = VIEW_HEIGHT;
+  scroll(300);
+  element.ownerDocument.fire("pointerup", { pointerId: 1 });
+  runFrames(10);
+  scroll(280);
+  expect(element.scrollTop).toBe(280);
+});
