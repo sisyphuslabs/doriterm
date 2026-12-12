@@ -31,10 +31,18 @@ document.body.inert = true;
 
 const Scene = lazy(SCENES[params.get("view") ?? ""] ?? heroDesktop);
 
-/** As in the app, regions that arrive after the scene's first paint ease in (base.css .motion-arrive); that paint does not. */
+/**
+ * As in the app, regions that arrive after the scene's first paint ease in (base.css .motion-arrive); that paint does
+ * not. Once it has painted, the landing (main.js setupLive) swaps its still capture for this frame.
+ */
 function Ready() {
   useEffect(() => {
-    requestAnimationFrame(() => requestAnimationFrame(() => (document.documentElement.dataset["ready"] = "")));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        document.documentElement.dataset["ready"] = "";
+        parent.postMessage({ ready: true }, location.origin);
+      }),
+    );
   }, []);
   return null;
 }

@@ -100,6 +100,12 @@ function setupLive() {
   const start = () => idle(() => boxes.forEach((box) => load.observe(box)), { timeout: 1500 });
   if (document.readyState === "complete") start();
   else addEventListener("load", start, { once: true });
+  // A frame that has painted its scene replaces the still capture under it (index.html .live__still).
+  addEventListener("message", (event) => {
+    if (event.origin !== location.origin || event.data?.ready !== true) return;
+    const box = boxes.find((b) => b.querySelector("iframe").contentWindow === event.source);
+    if (box !== undefined) box.dataset.ready = "";
+  });
   for (const box of boxes) {
     resize.observe(box);
     const frame = box.querySelector("iframe");

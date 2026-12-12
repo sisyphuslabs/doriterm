@@ -23,12 +23,12 @@ export interface SceneClock {
 }
 
 /**
- * One virtual clock per scene (the omo.dev DAG playback): it advances only while at least 40% of the frame is on the
- * landing's screen and the tab is shown. Reduced motion never starts it and shows the
+ * One virtual clock per scene (the omo.dev DAG playback): it advances only while at least `minRatio` of the frame (40%
+ * unless a scene asks for less; 0 means any part) is on the landing's screen and the tab is shown. Reduced motion never starts it and shows the
  * scene's still, the moment that says what the scene is about (its last moment unless `stillMs` names one); `?t=`
  * holds it at a given time.
  */
-export function useSceneClock(loopMs: number, stillMs = loopMs - 100): SceneClock {
+export function useSceneClock(loopMs: number, stillMs = loopMs - 100, minRatio = 0.4): SceneClock {
   const reduced = useSyncExternalStore(subscribeReduced, () => matchMedia(REDUCED).matches);
   const [frozen] = useState(() => frozenAt(location.search));
   const [visible, setVisible] = useState(false);
@@ -38,9 +38,9 @@ export function useSceneClock(loopMs: number, stillMs = loopMs - 100): SceneCloc
 
   useEffect(() => {
     const observer = new IntersectionObserver(
-      (entries) => setVisible(entries.some((e) => e.intersectionRatio >= 0.4)),
+      (entries) => setVisible(entries.some((e) => e.isIntersecting && e.intersectionRatio >= minRatio)),
       {
-        threshold: [0, 0.4, 1],
+        threshold: [0, minRatio, 1],
       },
     );
     observer.observe(document.documentElement);
@@ -50,7 +50,7 @@ export function useSceneClock(loopMs: number, stillMs = loopMs - 100): SceneCloc
       observer.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [minRatio]);
 
   const playing = frozen === null && !reduced && visible && shown;
   useEffect(() => {

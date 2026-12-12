@@ -41,7 +41,7 @@ function cardAt(step: number): ApprovalBannerState | null {
 
 /** The hero's phone: Claude Code asks before it pushes, the card sits under the output, and one tap answers it. */
 export function HeroPhone() {
-  const { ms } = useSceneClock(LOOP_MS, STILL_MS);
+  const { ms } = useSceneClock(LOOP_MS, STILL_MS, 0);
   const step = stepAt(STEPS, ms);
   const card = cardAt(step);
   const waiting = step >= 0 && step < 2;

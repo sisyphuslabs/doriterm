@@ -31,9 +31,12 @@ function agentsAt(ms: number): readonly Agent[] {
   ];
 }
 
-/** The hero's desktop window: OmO runs the tests, then asks to apply the migration it is showing beside its terminal. */
+/**
+ * The hero's desktop window: OmO runs the tests, then asks to apply the migration it is showing beside its terminal.
+ * It is the first thing on the page, so it plays as soon as any part of it is on screen.
+ */
 export function HeroDesktop() {
-  const { ms } = useSceneClock(LOOP_MS);
+  const { ms } = useSceneClock(LOOP_MS, LOOP_MS - 100, 0);
   const asks = ms >= ASKS_AT;
   const tabs: readonly WorkspaceTab[] = [
     { id: "t1", title: "OmO", status: asks ? "blocked" : "working" },

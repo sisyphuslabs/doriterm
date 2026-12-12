@@ -794,7 +794,7 @@ pre kbd {
 /* 4.1 Hero */
 .hero {
   position: relative;
-  padding-block: var(--space-9) var(--space-8);
+  padding-block: var(--space-7) var(--space-8);
   isolation: isolate;
   overflow-x: clip;
 }
@@ -860,7 +860,7 @@ pre kbd {
 
 .hero__inner .hero__cta {
   justify-content: center;
-  margin-top: var(--space-6);
+  margin-top: var(--space-5);
 }
 
 .hero__makers {
@@ -882,8 +882,16 @@ pre kbd {
 /* 4.1a The app, live, as the hero's visual */
 .hero__stage {
   width: 100%;
-  margin-top: var(--space-8);
   text-align: left;
+}
+
+.hero__caption {
+  max-width: 70ch;
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-wrap: pretty;
 }
 
 /* 4.1b The fleet: the relay and the machines linked through it, in four scenes */
@@ -1054,7 +1062,10 @@ pre kbd {
 /* 4.1b Live app mockups: the app's components in lazy iframes, scaled to fit */
 .app-stage {
   position: relative;
-  margin-top: var(--space-8);
+}
+
+.hero__stage.app-stage {
+  margin-top: var(--space-6);
 }
 
 .app-desktop {
@@ -1067,6 +1078,32 @@ pre kbd {
   aspect-ratio: var(--w) / var(--h);
   overflow: hidden;
   background: var(--term-bg);
+}
+
+/* A still capture of the scene holds the frame until the live one has painted (main.js setupLive), then fades out. */
+.live__still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity 0.2s ease;
+}
+
+.live .mark-light {
+  display: var(--mark-light);
+}
+
+.live .mark-dark {
+  display: var(--mark-dark);
+}
+
+.live[data-ready] .live__still {
+  opacity: 0;
+}
+
+/* Until its scene has painted, a frame shows nothing, so its blank first paint never covers the still. */
+.live:not([data-ready]) iframe {
+  opacity: 0;
 }
 
 .live iframe {
@@ -1624,7 +1661,7 @@ pre kbd {
 
 @media (min-width: 1080px) {
   .hero {
-    padding-top: var(--space-9);
+    padding-top: var(--space-7);
   }
 }
 
