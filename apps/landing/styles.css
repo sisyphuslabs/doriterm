@@ -1644,6 +1644,32 @@ pre kbd {
     display: none;
   }
 
+  /* Touch targets: every control on a phone is at least 44 px tall (links inside a sentence excepted). */
+  .skip,
+  .brand,
+  .more-link a,
+  .footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .fleet__steps button,
+  .copy {
+    min-height: 44px;
+  }
+
+  /* The links' own 44 px boxes now space the footer rows. */
+  .footer nav {
+    row-gap: 0;
+  }
+
+  .theme-switch button,
+  .nav__github {
+    width: 44px;
+    height: 44px;
+  }
+
   .index ol {
     grid-template-columns: minmax(0, 1fr);
   }
