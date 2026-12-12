@@ -3,6 +3,7 @@ import { Renderer } from "@wterm/dom";
 import type { WTerm } from "@wterm/react";
 import { type RefObject, useEffect, useState } from "react";
 import { machineOf } from "../workspace/model.ts";
+import type { MoveSource, PaneFitDiagnostic } from "./pane-fit.ts";
 import type { HostSize } from "./host-size.ts";
 import { ResizeVeilState } from "./resize-veil.tsx";
 
@@ -107,6 +108,7 @@ function afterPinReads(write: () => void): void {
 /** What moves a terminal's box: a move with a start and an end, on while `active()` (a divider drag, pane-resizing.ts). */
 export interface HoldSignal {
   readonly kind: "span";
+  readonly source?: MoveSource;
   readonly active: () => boolean;
   readonly subscribe: (listener: () => void) => () => void;
 }
@@ -155,6 +157,7 @@ export function useGridHold(
   stream: RefObject<TerminalStream | null>,
   signals: readonly HoldSignal[],
   networked = false,
+  fit?: PaneFitDiagnostic,
 ): ResizeVeilState {
   const [veil] = useState(() => new ResizeVeilState());
   useEffect(() => {
@@ -162,11 +165,14 @@ export function useGridHold(
     if (wt === null || clip === null) return undefined;
     const element = wt.element;
     let seen: { readonly width: number; readonly height: number } | null = null;
-    const observer = new ResizeObserver(([entry]) => {
-      const size = entry?.borderBoxSize[0];
+    const observer = new ResizeObserver((entries) => {
+      if (seen !== null) fit?.schedule(wt, "container");
+      const size = entries.find((entry) => entry.target === element)?.borderBoxSize[0];
       if (size !== undefined) seen = { width: size.inlineSize, height: size.blockSize };
     });
     observer.observe(element);
+    // A stuck pin can leave the terminal unchanged while its pane grows.
+    if (fit) observer.observe(clip);
     let restore: (() => void) | null = null;
     /** A pin read in this task, whose write waits for the other terminals' reads; an unpin before it cancels it. */
     let pinning = false;
@@ -210,6 +216,7 @@ export function useGridHold(
         restore = null;
       },
       hold: () => {
+        if (fit) fit.held = true;
         host.hold("move");
         releaseTarget = Renderer.holdGpuTarget();
       },
@@ -218,17 +225,23 @@ export function useGridHold(
         releaseTarget = null;
         host.release(stream.current, "move");
         veil.held(false);
+        if (fit) {
+          fit.held = false;
+          fit.schedule(wt);
+        }
       },
       frame: (run) => void requestAnimationFrame(run),
     });
     const stops = new Map<HoldSignal, () => void>();
     const attach = (signal: HoldSignal): void => {
       if (stops.has(signal)) return;
-      if (signal.active()) hold.start(signal);
-      stops.set(
-        signal,
-        signal.subscribe(() => (signal.active() ? hold.start(signal) : hold.end(signal))),
-      );
+      const changed = (): void => {
+        if (!signal.active()) return hold.end(signal);
+        if (fit && signal.source) fit.lastResizeSource = signal.source;
+        hold.start(signal);
+      };
+      changed();
+      stops.set(signal, signal.subscribe(changed));
     };
     const detach = (signal: HoldSignal): void => {
       const stop = stops.get(signal);
@@ -250,7 +263,8 @@ export function useGridHold(
       stops.clear();
       observer.disconnect();
       hold.dispose();
+      fit?.cancel();
     };
-  }, [wt, pane, host, stream, signals, networked, veil]);
+  }, [wt, pane, host, stream, signals, networked, veil, fit]);
   return veil;
 }

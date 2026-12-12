@@ -38,6 +38,7 @@ export function layoutMoveStarted(move: Animation): void {
 /** The panes' layout moves as a terminal's grid hold (terminal/grid-hold.ts): the grid and the host size wait for their end. */
 export const LAYOUT_MOVE: HoldSignal = {
   kind: "span",
+  source: "layout",
   active: () => playing > 0,
   subscribe: (listener) => {
     listeners.add(listener);

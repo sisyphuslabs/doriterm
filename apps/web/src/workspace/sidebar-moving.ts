@@ -26,6 +26,11 @@ export function onSidebarMoving(listener: () => void): () => void {
 }
 
 /** A sidebar slide, rail transition, or edge drag as a terminal grid hold (terminal/grid-hold.ts). */
-export const SIDEBAR_MOVE: HoldSignal = { kind: "span", active: isSidebarMoving, subscribe: onSidebarMoving };
+export const SIDEBAR_MOVE: HoldSignal = {
+  kind: "span",
+  source: "sidebar",
+  active: isSidebarMoving,
+  subscribe: onSidebarMoving,
+};
 
 registerGridHoldSignal(SIDEBAR_MOVE);
