@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## v0.1.50 - 2026-12-11
+## v0.1.50 - 2026-12-12
 
 ### Terminal
 
@@ -10,11 +10,15 @@
   (Fixes #3618) (#3722)
 - After splitting a terminal whose tab is still being saved, pane shortcuts act on the pane that has the keyboard,
   without waiting for the save to finish. (Fixes #2743) (#3727)
+- Page Up and line-up shortcuts scroll from the rows on screen even when new terminal output is waiting to be drawn.
+  (#3733)
 
 ### Desktop
 
 - When this computer loses its mesh connection, Try again waits for the replacement host to report that it is still
   offline. Clicking it can no longer interrupt a host that is still starting. (#3720)
+- Try again remains available if this computer's first mesh join is interrupted and its replacement host cannot
+  reconnect. (#3725)
 
 ## v0.1.49 - 2026-12-11
 
