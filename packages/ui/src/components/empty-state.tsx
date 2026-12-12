@@ -9,6 +9,8 @@ export interface EmptyStateProps {
   readonly actions?: ReactNode;
   /** Extra evidence, e.g. a fingerprint comparison. */
   readonly children?: ReactNode;
+  /** A quiet line under the actions, e.g. when a machine was last in contact. */
+  readonly note?: ReactNode;
   /** "screen" makes the title a 2xl screen title, for empty states that are a whole step or page. */
   readonly size?: "panel" | "screen";
   readonly className?: string;
@@ -21,6 +23,7 @@ export function EmptyState({
   description,
   actions,
   children,
+  note,
   size = "panel",
   className,
 }: EmptyStateProps) {
@@ -51,6 +54,7 @@ export function EmptyState({
       )}
       {children}
       {actions === undefined ? null : <div className="mt-2 flex flex-wrap justify-center gap-2">{actions}</div>}
+      {note === undefined ? null : <p className="text-sm text-muted-foreground">{note}</p>}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { type ConnectionSettings, isConfigured } from "../connection/settings.ts
 import { connectionStore } from "../connection/store.ts";
 import { MoveQueue } from "./move-queue.ts";
 import { pushChannel } from "./push-channel.ts";
-import { recordPushMove } from "./push-move-probe.ts";
+import { recordPushMove, recordPushStep } from "./push-move-probe.ts";
 import {
   loadPushPrefs,
   loadPushRoute,
@@ -14,6 +14,7 @@ import {
   savePushRoute,
 } from "./push-route.ts";
 import { browserScope, type PushSupport, pushSupport } from "./push-support.ts";
+import { trackFeatureUsed, trackNotificationStep } from "../telemetry/track.ts";
 import { reconcile } from "./reconcile.ts";
 import { pushRegistrar } from "./registrar.ts";
 
@@ -109,6 +110,7 @@ class PushSettings {
       }
       const subscription = await pushRegistrar().current();
       const ready = await pushChannel.requestOnce({ t: "hello" }, route);
+      expect(ready, "send notifications");
       if (ready.t !== "ready") throw new Error("the host did not answer");
       const held = ready.subscriptions.find((entry) => entry.endpoint === subscription?.endpoint);
       const action = reconcile({
@@ -125,20 +127,38 @@ class PushSettings {
   }
 
   /** Runs from the Turn on click: the only place this app asks for the notification permission. */
-  async turnOn(): Promise<void> {
+  turnOn(): Promise<void> {
+    const done = this.#turnOn();
+    recordPushStep(done);
+    return done;
+  }
+
+  async #turnOn(): Promise<void> {
+    // Asking again for a permission already given shows nothing, so only a real prompt and its answer are steps.
+    const asks = this.#view.permission !== "granted";
+    if (asks) trackNotificationStep("permission_prompted");
     const permission = await pushRegistrar().requestPermission();
     this.#set({ permission });
+    if (asks) trackNotificationStep(permission === "granted" ? "permission_granted" : "permission_denied");
     if (permission !== "granted") return;
-    await this.#run("turn-on", "turn notifications on", async () => {
+    const failed = await this.#run("turn-on", "turn notifications on", async () => {
       await this.#register(routeOf(connectionStore.settings), this.#view.prefs);
       this.#settled(null);
       this.#set({ on: true });
+      trackFeatureUsed("push_enable");
     });
+    trackNotificationStep(failed === null ? "subscribed" : "subscribe_failed");
   }
 
   /** Removes the subscription from the host and the browser; the permission itself stays the browser's. */
-  async turnOff(): Promise<void> {
-    await this.#run("turn-off", "turn notifications off", async () => {
+  turnOff(): Promise<void> {
+    const done = this.#turnOff();
+    recordPushStep(done);
+    return done;
+  }
+
+  async #turnOff(): Promise<void> {
+    const failed = await this.#run("turn-off", "turn notifications off", async () => {
       const registrar = pushRegistrar();
       const subscription = await registrar.current();
       if (subscription !== null) {
@@ -149,6 +169,7 @@ class PushSettings {
       this.#settled(null);
       this.#set({ on: false, tested: false });
     });
+    if (failed === null) trackNotificationStep("unsubscribed");
   }
 
   /**
@@ -221,6 +242,7 @@ class PushSettings {
     let vapidKey = knownKey;
     if (vapidKey === undefined) {
       const ready = await pushChannel.requestOnce({ t: "hello" }, route);
+      expect(ready, "send notifications");
       if (ready.t !== "ready") throw new Error("the host did not answer");
       vapidKey = ready.vapidKey;
     }

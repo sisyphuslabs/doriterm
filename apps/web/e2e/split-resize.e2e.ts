@@ -1,9 +1,11 @@
 import type { Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test, terminalCount } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { fractionOf, paneOf, renameTab, savedTab, seedLayout, type Fraction, type SeedTab } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
+import { notSavedNotices } from "./not-saved.ts";
 import { chordFor, focusChord } from "./platform-keys.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -244,6 +246,24 @@ test("closing a pane in the middle gives its space to its neighbour and focus to
 test("a pane whose program ends while its layout write is refused stays, says so, and keeps focus", async ({
   page,
 }) => {
+  await paneEndsWhileRefused(page, 0);
+});
+
+test("a pane whose program ends while its layout write is refused says so however slowly the host answers (#2436)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await paneEndsWhileRefused(page, 1_200);
+});
+
+/** LayoutDoc's CONFLICT_RETRIES: the compare-and-sets one edit makes before it gives up (as split-write-fails.e2e.ts). */
+const ATTEMPTS = 8;
+
+/**
+ * Two panes, the right one focused, whose program exits while every layout write is refused: the pane stays, says its
+ * session ended, keeps focus, and the refusal is said. `hostDelayMs` holds every frame from the host that long.
+ */
+async function paneEndsWhileRefused(page: Page, hostDelayMs: number): Promise<void> {
   const [one = "", two = ""] = ["left", "right"].map(shell);
   seedLayout([
     {
@@ -255,7 +275,18 @@ test("a pane whose program ends while its layout write is refused stays, says so
       ],
     },
   ]);
-  const socket = await routeHcSocket(page);
+  // The refusal is the edit's last compare-and-set answered as a conflict, after every retry: the spec waits for that
+  // answer itself, however long the host takes, instead of guessing how long the retries' round trips last (#2436).
+  let counting = false;
+  let refused = 0;
+  const refusal = Promise.withResolvers<void>();
+  const socket = await routeHcSocket(page, {
+    received: (frame) => {
+      if (!counting || !frame.includes('"kind":"conflict"')) return;
+      refused += 1;
+      if (refused === ATTEMPTS) refusal.resolve();
+    },
+  });
   await page.goto("/");
   const focused = page.locator('[data-focused="true"] [data-terminal]');
   // Focus goes through both panes, so `two` has `one` before it to hand focus back to (the first pane may hold focus
@@ -268,23 +299,30 @@ test("a pane whose program ends while its layout write is refused stays, says so
   const saved = savedTab("tb-pair");
 
   // A program that exits drops its pane with no question asked, so nothing but the drop moves focus.
+  // A slow host answers every frame late, as a loaded runner does: the refusal takes its retries' whole round trips.
+  socket.delay(hostDelayMs);
+  counting = true;
   socket.staleWrites(true);
   await page.keyboard.type("exit\r");
-  await expect(page.getByText("The layout was not saved")).toBeVisible({ timeout: 15_000 });
+  await refusal.promise;
+  // The notice follows the last refusal at once, and stays up five seconds: no wait on the round trips is left in it.
+  await expect(page.getByText("The layout was not saved")).toBeVisible();
+  await expectRefusedAsConflict(page);
   // The layout kept the pane, which now says its session ended; focus stays on it, not on the pane before it.
   const kept = page.getByRole("region", { name: "resize-right terminal" });
   await expect(kept.getByRole("heading", { name: "This session ended" })).toBeVisible();
   await expect(kept).toHaveAttribute("data-focused", "true");
   await expect(page.getByRole("region", { name: "resize-left terminal" })).toHaveAttribute("data-focused", "false");
   expect(savedTab("tb-pair")).toBe(saved);
-});
+}
 
 /** Two one-pane tabs, `other` first, with the second, `solo`, in view and its pane focused; returns their shells. */
 async function soloInView(page: Page): Promise<{ solo: string; other: string }> {
   const [other = "", solo = ""] = ["other", "solo"].map(shell);
+  // A one-pane tab's name is its terminal's name too (#3060): each tab is named as its shell, so its pane keeps that name.
   seedLayout([
-    { id: "tb-other", name: "other", root: [{ pane: "p1", terminal: other, weight: 1 }] },
-    { id: "tb-solo", name: "solo", root: [{ pane: "p2", terminal: solo, weight: 1 }] },
+    { id: "tb-other", name: "resize-other", root: [{ pane: "p1", terminal: other, weight: 1 }] },
+    { id: "tb-solo", name: "resize-solo", root: [{ pane: "p2", terminal: solo, weight: 1 }] },
   ]);
   await page.goto("/");
   await page.getByRole("tab", { name: /solo/ }).click();
@@ -303,6 +341,7 @@ test("the last pane of the tab in view ending while its layout write is refused 
   socket.staleWrites(true);
   await page.keyboard.type("exit\r");
   await expect(page.getByText("The layout was not saved")).toBeVisible({ timeout: 15_000 });
+  await expectRefusedAsConflict(page);
   // The tab switch was part of the drop: the refused write puts the tab back in view, with focus on the pane it kept.
   await expect(page.getByRole("tab", { selected: true })).toHaveText(/solo/);
   const kept = page.getByRole("region", { name: "resize-solo terminal" });
@@ -312,26 +351,13 @@ test("the last pane of the tab in view ending while its layout write is refused 
 });
 
 /**
- * How many "The layout was not saved" notices the page has shown from now on, closed ones included: a notice closes
- * itself after five seconds, which a loaded runner can outlast between the refusal and a spec's last check (#1328).
+ * The notice is the refused write's own: the layout kept changing. A write that never went out (the layout reported as
+ * unable to take changes, #2436) shows the same title with another reason, and must not pass as the refusal.
  */
-async function notSavedNotices(page: Page): Promise<() => Promise<number>> {
-  await page.evaluate(() => {
-    let shown = 0;
-    Reflect.set(window, "__notSavedNotices", () => shown);
-    new MutationObserver((records) => {
-      for (const node of records.flatMap((record) => [...record.addedNodes]))
-        if (node instanceof Element)
-          shown += [node, ...node.querySelectorAll("*")].filter(
-            (element) => element.childElementCount === 0 && element.textContent === "The layout was not saved",
-          ).length;
-    }).observe(document.body, { subtree: true, childList: true });
-  });
-  return () =>
-    page.evaluate(() => {
-      const read: unknown = Reflect.get(window, "__notSavedNotices");
-      return typeof read === "function" ? Number(read()) : Number.NaN;
-    });
+async function expectRefusedAsConflict(page: Page): Promise<void> {
+  await expect(
+    page.getByText("The layout kept changing on another device, so this change was not saved").first(),
+  ).toBeVisible();
 }
 
 test("closing the tab in view while its layout write is refused keeps that tab in view, and says so once", async ({
@@ -409,6 +435,7 @@ test("a background pane whose program ends while its layout write is refused lea
   socket.staleWrites(true);
   hcOn("host", ["kill", right]);
   await expect(page.getByText("The layout was not saved")).toBeVisible({ timeout: 15_000 });
+  await expectRefusedAsConflict(page);
   // The page undoes a refused drop as soon as the refusal arrives; a later update from the core renders after that.
   hcOn("host", ["label", left, "herdr.name=after-the-refusal"]);
   await expect(page.locator('[data-focused="true"]')).toHaveAttribute("aria-label", "after-the-refusal terminal", {
@@ -427,6 +454,7 @@ test("a pane a refused write kept goes back to its place in the focus history, n
   socket.staleWrites(true);
   hcOn("host", ["kill", c]);
   await expect(page.getByText("The layout was not saved")).toBeVisible({ timeout: 15_000 });
+  await expectRefusedAsConflict(page);
   socket.staleWrites(false);
   await paneOf(page, a).getByRole("textbox").focus();
   await page.keyboard.type("exit\r");
@@ -493,6 +521,10 @@ test("in a left/right split made with Cmd+D, a dialog's button over the pane div
   await page.getByRole("menuitem", { name: "End session…" }).click();
   const ask = page.getByRole("dialog", { name: /^End / });
   const end = ask.getByRole("button", { name: "End session" });
+  await expect(end).toBeVisible();
+  // The split's move (200 ms) holds the left pane at its old full width until it lands (pane-motion.ts), and the dialog
+  // arrives in motion too: on a fast runner the boxes were read mid-move and the divider fell outside the button (#2390).
+  await atRest(page);
   // The case of #321: the part of the button that lies over the divider between the two panes takes the click.
   const button = await end.boundingBox();
   const leftBox = await paneOf(page, first).boundingBox();

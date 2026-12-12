@@ -17,9 +17,12 @@ export type CloseListener = (error: Error | undefined) => void;
 export class RelayCloseError extends Error {
   override readonly name = "RelayCloseError";
   readonly code: number;
+  /** The close frame's reason, empty when it had none. */
+  readonly reason: string;
 
   constructor(code: number, reason: string, options?: ErrorOptions) {
     super(`relay socket closed with ${code}${reason === "" ? "" : `: ${reason}`}`, options);
     this.code = code;
+    this.reason = reason;
   }
 }

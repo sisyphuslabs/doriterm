@@ -1,4 +1,5 @@
 import type { Signed, View } from "@doriface/mesh";
+import { NOT_ASKED, type Readiness } from "./format-readiness.ts";
 import type { CounterFloor } from "./merge.ts";
 import type { BudgetFacts, LineFacts, PeerFacts, PendingJoinFact } from "./status-sources.ts";
 
@@ -34,7 +35,7 @@ export interface MeshHooks {
    * Whether every member reads the format a client admission is written in. False while any member has not said so, which
    * is why the gate is asked before the record is signed and not after (design of #942).
    */
-  formatReady(records?: readonly Signed[], view?: View): boolean;
+  formatReady(records?: readonly Signed[], view?: View): Readiness;
 }
 
 export const IDLE_MESH_HOOKS: MeshHooks = {
@@ -42,7 +43,7 @@ export const IDLE_MESH_HOOKS: MeshHooks = {
   confirmations: () => Promise.resolve([]),
   left: () => Promise.resolve(),
   floor: () => undefined,
-  formatReady: () => false,
+  formatReady: () => NOT_ASKED,
   refreshLines: () => Promise.resolve(),
   live: () => ({
     pending: [],

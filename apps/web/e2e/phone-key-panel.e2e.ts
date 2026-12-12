@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
 
@@ -90,21 +91,18 @@ test("at 390 the keys are one panel with the keyboard down and up: the same stru
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
   const terminal = page.locator("[data-terminal]");
   await expect(terminal).toContainText("$", { timeout: 15_000 });
+  // The terminal slides in on New tab (#3024): boxes are read once it has landed.
+  await atRest(page);
 
-  // Down: the panel sits under the terminal, over the tabs bar, its toggle raising the keyboard.
+  // Down: the panel sits under the terminal, on the screen's bottom (no tabs bar, #2879), its toggle raising the keyboard.
   await expect(keysBar(page).getByRole("button", { name: "Show keyboard", exact: true })).toBeVisible();
   await expect(key(page, "Hide keyboard")).toHaveCount(0);
   const down = await panel(page);
-  const tabs = page.getByRole("navigation", { name: "Tabs in this space" });
-  await expect(tabs).toBeVisible();
-  const [screen, bar, below] = await Promise.all([
-    terminal.boundingBox(),
-    keysBar(page).boundingBox(),
-    tabs.boundingBox(),
-  ]);
-  if (screen === null || bar === null || below === null) throw new Error("a box is missing");
+  await expect(page.getByRole("navigation", { name: "Tabs in this space" })).toHaveCount(0);
+  const [screen, bar] = await Promise.all([terminal.boundingBox(), keysBar(page).boundingBox()]);
+  if (screen === null || bar === null) throw new Error("a box is missing");
   expect(screen.y + screen.height).toBeLessThanOrEqual(bar.y + 1);
-  expect(bar.y + bar.height).toBeLessThanOrEqual(below.y + 1);
+  expect(Math.abs(bar.y + bar.height - 844)).toBeLessThanOrEqual(1);
 
   // Up: the same panel rides on the keyboard.
   await keysBar(page).getByRole("button", { name: "Show keyboard", exact: true }).click();
@@ -115,9 +113,17 @@ test("at 390 the keys are one panel with the keyboard down and up: the same stru
   expect(up.actions).toEqual(down.actions);
   expect(up.styles).toEqual(down.styles);
   expect(up.size).toEqual(down.size);
-  // Two pills in one row: paged keys first, then Actions in Herdr's order; the input card stays closed until toggled.
-  expect(up.actions).toEqual(["Return", "keyboard toggle", "Type in a field"]);
-  expect(up.order.slice(-3)).toEqual(["Return", "keyboard toggle", "Type in a field"]);
+  // One bar: the scrolling strip (Paste in the person's row, Return and Switch session at its end), then the pinned
+  // group with the mic before the keyboard's button (mockup P8); the input card stays closed until toggled.
+  expect(up.actions).toEqual(["Type in a field", expect.stringMatching(/^Dictate into /), "keyboard toggle"]);
+  expect(up.order.slice(-5)).toEqual([
+    "Return",
+    "Switch session",
+    "Type in a field",
+    expect.stringMatching(/^Dictate into /),
+    "keyboard toggle",
+  ]);
+  expect(up.order.filter((name) => name === "Paste")).toHaveLength(1);
   await expect(keysBar(page).getByRole("textbox")).toHaveCount(0);
 
   // Down again: only the keyboard went.

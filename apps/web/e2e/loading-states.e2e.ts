@@ -67,7 +67,9 @@ test.describe("loading feedback waits a second before it shows (#1498, #2768)", 
     for (const address of started.splice(0)) endAgent("host", address);
   });
 
-  test("a terminal that is still opening shows nothing for a second, then says so with a spinner", async ({ page }) => {
+  test("a terminal that is still opening shows nothing for a second, then shows its inward cipher field with sr-only status and no center pill", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const socket = await routeHcSocket(page);
     await page.goto("/");
@@ -85,17 +87,33 @@ test.describe("loading feedback waits a second before it shows (#1498, #2768)", 
 
     const opening = page.getByRole("status", { name: "Opening terminal" });
     await expect(opening).toBeAttached({ timeout: 20_000 });
-    const text = opening.getByText("Opening…");
-    await expect(text).toHaveCount(0);
+    const matrix = opening.locator('[data-slot="terminal-opening-matrix"]');
+    const srText = opening.getByText("Opening…");
+    await expect(matrix).toHaveCount(0);
+    await expect(srText).toHaveCount(0);
     await page.clock.runFor(500);
-    await expect(text).toHaveCount(0);
+    await expect(matrix).toHaveCount(0);
+    await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toHaveCount(0);
+    await page.clock.runFor(500);
+    await expect(matrix).toBeVisible();
+    await expect(srText).toBeAttached();
+    await expect(opening.locator('[data-slot="terminal-opening-pill"]')).toHaveCount(0);
     await expect(opening.locator('[data-slot="spinner"]')).toHaveCount(0);
-    await page.clock.runFor(500);
-    await expect(text).toBeVisible();
-    await expect(opening.locator('[data-slot="spinner"]')).toBeVisible();
 
+    // Once shown it stays half a second, even when the attach is answered right after (review of #2775): no 50 ms blink.
+    await page.clock.runFor(50);
     release();
-    await expect(opening).toHaveCount(0, { timeout: 20_000 });
+    // The attach is answered: the pane is no longer busy (set from the attach itself, not from a timer).
+    await expect(page.locator(`[data-terminal="${address}"]`).locator("xpath=..")).not.toHaveAttribute(
+      "aria-busy",
+      "true",
+      { timeout: 20_000 },
+    );
+    await expect(matrix).toBeVisible();
+    await page.clock.runFor(449);
+    await expect(matrix).toBeVisible();
+    await page.clock.runFor(1);
+    await expect(opening).toHaveCount(0);
   });
 
   test("a connect that stays unanswered shows nothing for a second, then names the session with a spinner", async ({

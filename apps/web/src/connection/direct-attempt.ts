@@ -63,7 +63,12 @@ function reasonOf(error: unknown, expired: boolean): DirectReason {
   if (error instanceof LinkAbortedError) return "no-answer";
   if (error instanceof LinkCloseError) return "could-not-connect";
   if (error instanceof SecureLinkError) {
-    if (error.code === CloseCode.UnknownDevice || error.code === CloseCode.CryptoFailure)
+    // 4414 too: the host behind the relay holds the key the pin names, so an address that does not is not that host.
+    if (
+      error.code === CloseCode.UnknownDevice ||
+      error.code === CloseCode.CryptoFailure ||
+      error.code === CloseCode.StaleSuiteRecord
+    )
       return "authentication-failed";
     if (error.code === CloseCode.IdleTimeout) return "no-answer";
     return "could-not-connect";

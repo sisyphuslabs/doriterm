@@ -6,6 +6,7 @@ export interface LocalHostEndpoint {
   readonly url: string;
   readonly token: string;
 }
+import type { KeyholderRequest } from "@doriface/vault";
 
 /** Why this computer's host did not start; `details` is its raw output, shown only on request. */
 export interface HostStartFailure {
@@ -64,6 +65,8 @@ function failureOf(value: unknown): HostStartFailure | undefined {
 
 export interface DesktopBridge {
   startLocalHost(): Promise<LocalHostEndpoint>;
+  /** Ends this computer's host, so the page's retry starts a new one (#2378); absent from a shell that predates it. */
+  readonly restartLocalHost?: () => Promise<void>;
 }
 
 /** What one forward capability answers: the URL the page dials, or why the shell will not forward (#449). */
@@ -227,12 +230,28 @@ export function installDesktopUpdate(scope: object = globalThis): void {
     installing.catch((error: unknown) => console.error(`install update: ${String(error)}`));
 }
 
+/** The desktop app's vault keyholder (main process, OS key store) as one call, or null outside the desktop app. */
+export function desktopKeyholderCall(
+  scope: object = globalThis,
+): ((request: KeyholderRequest) => Promise<unknown>) | null {
+  const bridge: unknown = Reflect.get(scope, "doriface");
+  const holder: unknown =
+    typeof bridge === "object" && bridge !== null ? Reflect.get(bridge, "vaultKeyholder") : undefined;
+  const call: unknown = typeof holder === "object" && holder !== null ? Reflect.get(holder, "call") : undefined;
+  if (typeof call !== "function") return null;
+  return async (request) => Reflect.apply(call, holder, [request]);
+}
+
 export function desktopBridge(scope: object = globalThis): DesktopBridge | null {
   const bridge: unknown = Reflect.get(scope, "doriface");
   if (typeof bridge !== "object" || bridge === null) return null;
   const start: unknown = Reflect.get(bridge, "startLocalHost");
   if (typeof start !== "function") return null;
+  const restart: unknown = Reflect.get(bridge, "restartLocalHost");
   return {
+    ...(typeof restart === "function"
+      ? { restartLocalHost: async () => void (await Reflect.apply(restart, bridge, [])) }
+      : {}),
     startLocalHost: async () => {
       const answer: unknown = await Reflect.apply(start, bridge, []);
       const failure = failureOf(answer);

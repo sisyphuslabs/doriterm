@@ -4,6 +4,7 @@ import {
   guardedLocalStorage,
   guardedSessionStorage,
   guardedStorage,
+  keepsWrites,
   type StorageLike,
 } from "./guarded.ts";
 
@@ -63,5 +64,20 @@ describe("guardedStorage", () => {
 
   test("browserStorage keeps the refusal for a caller that reports it (saveView)", () => {
     expect(() => browserStorage("localStorage").setItem("k", "v")).toThrow("localStorage is not available");
+  });
+});
+
+describe("keepsWrites", () => {
+  test("a store that keeps a write says so and leaves no probe behind; a refused or forgetful one does not", () => {
+    const data = new Map<string, string>();
+    const kept = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    };
+    expect(keepsWrites(kept)).toBe(true);
+    expect(data.size).toBe(0);
+    expect(keepsWrites(guardedStorage(browserStorage("localStorage")))).toBe(false);
+    expect(keepsWrites({ getItem: refused, setItem: refused, removeItem: refused })).toBe(false);
   });
 });

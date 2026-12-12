@@ -1,3 +1,4 @@
+import { LOG_WARN_RECORDS, MAX_OPEN_RECORDS, MAX_RECORDS } from "@doriface/mesh";
 import {
   type MeshMemberStatus,
   type MeshStatus,
@@ -5,6 +6,7 @@ import {
   meshRevokeCommand,
   replacedMachineText,
 } from "@doriface/protocol";
+import { MAX_ACTIVE_SESSIONS } from "@doriface/relay-client";
 
 function stuckLine(reason: MeshStuckReason, nameOf: (hostId: string) => string): string {
   switch (reason.kind) {
@@ -23,7 +25,9 @@ function stuckLine(reason: MeshStuckReason, nameOf: (hostId: string) => string):
     case "removed_undecidable":
       return "removed by an undecidable revoke";
     case "log_full":
-      return `mesh log full (${reason.records})`;
+      return reason.records < MAX_RECORDS
+        ? `mesh log full (${reason.records}): only removals of other members still fit`
+        : `mesh log full (${reason.records}): no record fits any more, removals included`;
     case "counter_behind":
       return `counter behind its records (file ${reason.file}, mesh ${reason.mesh}): syncing before signing`;
     case "unknown":
@@ -71,6 +75,22 @@ export function formatMeshStatus(status: MeshStatus): string {
   const out = [`mesh ${status.meshId}, ${status.members.length} members`];
   out.push(status.sync === "ok" ? "sync: ok" : "sync: STUCK");
   for (const reason of status.stuck) out.push(`  STUCK: ${stuckLine(reason, nameOf)}`);
+  const uplink = status.uplink;
+  if (uplink !== undefined && uplink.state !== "up") {
+    const why = uplink.reason === null ? "" : ` (${uplink.reason})`;
+    out.push(`relay uplink ${uplink.state} since ${uplink.since}${why}: the other members see this host offline`);
+  }
+  const records = status.records?.count ?? 0;
+  if (records > LOG_WARN_RECORDS && records < MAX_OPEN_RECORDS) {
+    out.push(`mesh log ${records} of ${MAX_RECORDS} records: past ${MAX_OPEN_RECORDS} only removals fit`);
+  }
+  const sessions = status.sessions;
+  if (sessions !== undefined) {
+    const active = sessions.devices + sessions.peers + sessions.other;
+    out.push(
+      `relay sessions: ${active} of ${MAX_ACTIVE_SESSIONS} active (${sessions.devices} devices, ${sessions.peers} mesh peers, ${sessions.other} other)`,
+    );
+  }
   if (status.budget.waiting > 0) out.push(`waiting for dial budget: ${status.budget.waiting} dials`);
   if (status.budget.halvedUntil !== null) out.push(`relay rate limit until ${status.budget.halvedUntil}`);
   out.push("members:", ...status.members.map((member) => memberLine(member, nameOf)));

@@ -6,7 +6,7 @@ import type { DeviceStore } from "../state/devices.ts";
 import type { MeshStore } from "../state/mesh.ts";
 import { clientDeviceCount, isRejoin } from "./admission.ts";
 import { announceChange } from "./announce.ts";
-import { admissionRefusal } from "./format-readiness.ts";
+import { admissionRefusal, type Readiness } from "./format-readiness.ts";
 import { checkFloor, type CounterFloor } from "./merge.ts";
 import { RosterAdmits, type RosterAdmit, sweepRoster } from "./roster-admits.ts";
 import { removedKey, untilRemoval } from "./roster-removal.ts";
@@ -17,7 +17,7 @@ export interface RosterDeps {
   readonly mesh: MeshStore;
   readonly devices: DeviceStore;
   readonly policy: PlanPolicy;
-  readonly formatReady: (records?: readonly Signed[], view?: View) => boolean;
+  readonly formatReady: (records?: readonly Signed[], view?: View) => Readiness;
   readonly floor: () => CounterFloor | undefined;
   readonly log: (line: string) => void;
   readonly changed?: (() => void) | undefined;

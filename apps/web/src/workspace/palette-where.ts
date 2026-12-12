@@ -1,4 +1,5 @@
 import { type Terminal, terminalSpaceName } from "@doriface/protocol";
+import { homePath } from "../sessions/home-path.ts";
 import { machineOf } from "./model.ts";
 
 /**
@@ -14,6 +15,7 @@ export function agentWhere(
   const machine = machineOf(terminal.address) ?? host;
   return {
     place: `${machine} \u203a ${listed ?? terminalSpaceName(terminal)}`,
-    directory: terminal.foreground?.cwd ?? terminal.cwd,
+    // A home folder reads ~ as everywhere else in the app: the account name stays off the screen.
+    directory: homePath(terminal.foreground?.cwd ?? terminal.cwd),
   };
 }

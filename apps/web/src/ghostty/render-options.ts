@@ -8,6 +8,7 @@ export interface RendererOptions {
   readonly hollowCursor: boolean;
   /** Scrollback for new terminals in bytes, as the core's max_scrollback_bytes takes it. */
   readonly scrollbackBytes: number;
+  readonly scrollMultiplier: number;
   readonly copyOnSelect: boolean;
   readonly hideMouseWhileTyping: boolean;
   readonly pasteProtection: boolean;
@@ -32,6 +33,7 @@ export function rendererOptions(config: TerminalConfig): RendererOptions {
     cursorSequence: `\u001b[${blink === "false" ? steady : blinking} q`,
     hollowCursor: style === "block_hollow",
     scrollbackBytes: Number(single(config, "scrollback-limit")),
+    scrollMultiplier: Number(single(config, "mouse-scroll-multiplier")),
     copyOnSelect: copyOnSelect === "true" || copyOnSelect === "clipboard",
     hideMouseWhileTyping: single(config, "mouse-hide-while-typing") === "true",
     pasteProtection: single(config, "clipboard-paste-protection") === "true",

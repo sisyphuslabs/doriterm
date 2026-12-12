@@ -1,0 +1,94 @@
+name: E2B runners
+
+# The Linux jobs of a dev push's or the nightly's CI run ask for a single-job self-hosted runner on E2B (doriterm#3257,
+# ci.yml's runs-on); this workflow provides them. For each such run it starts one JIT runner in its own sandbox per job
+# (.github/e2b/dispatch.ts) and sweeps the run when it completes; hourly it sweeps whatever a dispatcher that died left
+# (.github/e2b/sweep.ts). The runners register into the org runner group doriterm-e2b, which admits only ci.yml on
+# refs/heads/dev of this repository, so a pull request can never reach them. The E2B key and the doriterm-ci-e2b App's
+# key live in the e2b-ci environment, which only deploys from dev. DORITERM_CI_E2B (a repository variable) other than
+# 'on' sends every job back to ubuntu-latest and stops the automatic dispatcher; a manual run is not held by that
+# switch, since it only serves jobs that already ask for these runners. Deploy web's gate, check and build jobs ask for
+# the same runners on dev (never its staging and production jobs, which hold the Cloudflare token), so its runs are
+# served too; the runner group admits ci.yml and deploy-web.yml on refs/heads/dev.
+# One dispatcher job per run does not hold under load: on 2026-12-01 about 17 of them, each reading its run every few
+# seconds, used up the App's hourly API limit. So the per-run job starts only while DORITERM_E2B_HOSTED_DISPATCH is
+# 'on' (unset by default); until a webhook-driven dispatcher replaces it, one process outside Actions serves every run
+# (dispatch.ts with several run ids). Neither serves a re-run (`requested` is not sent for one, and that process
+# drops a completed run), so ci.yml and deploy-web.yml send a re-run attempt to ubuntu-latest (#3687). The
+# hourly sweep and the manual run do not depend on that switch.
+on:
+  workflow_run:
+    workflows: [CI, Deploy web]
+    types: [requested]
+    branches: [dev]
+  schedule:
+    - cron: "23 * * * *"
+  # Serves runs by hand whose jobs already ask for E2B runners and that no dispatcher is serving (a run created while
+  # the switch was off asks for ubuntu-latest and cannot be served: re-run it instead).
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run id to serve, or several separated by commas
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2b-runners-${{ github.event_name == 'schedule' && 'sweep' || github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: Serve CI jobs on E2B
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      vars.DORITERM_E2B_HOSTED_DISPATCH == 'on' &&
+      vars.DORITERM_CI_E2B == 'on' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule' ||
+      github.event.workflow_run.event == 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    environment: e2b-ci
+    # A run can sit pending behind the dev run before it, then wait on its macOS jobs; the dispatcher stays for all of it.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile --filter doriterm-ci-e2b
+      - name: One runner per routed job, each in its own sandbox
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          APP_ID: ${{ vars.DORITERM_CI_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.DORITERM_CI_APP_PRIVATE_KEY }}
+          RUNNER_GROUP_ID: ${{ vars.DORITERM_CI_RUNNER_GROUP_ID }}
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
+        run: bun .github/e2b/dispatch.ts
+
+  sweep:
+    name: Sweep stray E2B sandboxes and runners
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    environment: e2b-ci
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile --filter doriterm-ci-e2b
+      - name: Sweep
+        env:
+          APP_ID: ${{ vars.DORITERM_CI_APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.DORITERM_CI_APP_PRIVATE_KEY }}
+          RUNNER_GROUP_ID: ${{ vars.DORITERM_CI_RUNNER_GROUP_ID }}
+          E2B_API_KEY: ${{ secrets.E2B_API_KEY }}
+        run: bun .github/e2b/sweep.ts

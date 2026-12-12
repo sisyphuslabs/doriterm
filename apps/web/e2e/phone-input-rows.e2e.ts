@@ -1,10 +1,11 @@
 import type { Page } from "@playwright/test";
 import { KEYS_BAR_HEIGHT } from "../src/workspace/phone-keys.tsx";
 import { expect, test } from "./fixtures.ts";
+import { atRest } from "./at-rest.ts";
 import { expectTouchTargets, key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 
-// With the soft keyboard up the keys bar is one row of two pills, and pressing "Type in a field" opens the Input card
-// (Type field and Send) in a row of its own above the keys (#1551, #2778). Enter is one of the default keys.
+// With the soft keyboard up the keys bar is one bar (a scrolling strip and a pinned pair), and pressing "Type in a field"
+// opens the Input card (one slim line with the mic and Send inline) above the keys. Return is one of the strip's keys.
 test.use({ serviceWorkers: "block", ...PHONE });
 
 const card = (page: Page) => page.getByRole("group", { name: "Input card", exact: true });
@@ -16,6 +17,7 @@ for (const width of [390, 320]) {
     const bar = keysBar(page);
     await expect(bar).toBeVisible();
     await key(page, "Type in a field").click();
+    await atRest(page);
     await expect(card(page)).toBeVisible();
     await expectTouchTargets(bar);
     await expectTouchTargets(card(page));
@@ -34,7 +36,7 @@ for (const width of [390, 320]) {
     expect(input.y + input.height).toBeLessThanOrEqual(scroll.y + 1);
     expect(send.y + send.height).toBeLessThanOrEqual(scroll.y + 1);
     expect(input.width).toBeGreaterThan(box.width * 0.6);
-    // The key pill shows one page of keys at once beside the three fixed action buttons.
+    // The strip shows the keys that fit beside the two pinned buttons.
     const shown = await page.locator('[data-slot="terminal-keys-scroll"]').evaluate((el) => {
       const edge = el.getBoundingClientRect();
       return [...el.querySelectorAll("button")]
@@ -46,7 +48,7 @@ for (const width of [390, 320]) {
     });
     expect(shown.length).toBeGreaterThanOrEqual(width === 390 ? 4 : 3);
     expect(shown).toContain("Control");
-    await expect(bar.getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(3);
+    await expect(bar.getByRole("group", { name: "Actions", exact: true }).getByRole("button")).toHaveCount(2);
     const screen = await terminal.boundingBox();
     if (screen === null) throw new Error("no terminal box");
     expect(screen.y + screen.height).toBeLessThanOrEqual(cardBox.y + 1);
@@ -65,9 +67,9 @@ test("the height the terminal keeps clear before the bar reports its own is the 
   expect(box.height).toBeCloseTo(Number.parseFloat(KEYS_BAR_HEIGHT) * rem, 0);
 });
 
-test("Enter from the key row ends the line the program reads", async ({ page }) => {
+test("Return from the key strip ends the line the program reads", async ({ page }) => {
   const terminal = await openPhoneTerminal(page);
   await page.keyboard.type("echo row-return-$((20+22))");
-  await keysBar(page).getByRole("button", { name: "Enter", exact: true }).click();
+  await keysBar(page).getByRole("button", { name: "Return", exact: true }).click();
   await expect(terminal).toContainText("row-return-42", { timeout: 10_000 });
 });

@@ -22,6 +22,20 @@ import {
 } from "./testing/secure-link-fixture.ts";
 
 describe("secureLink failures", () => {
+  test("closing a handshake settles both ends without interrupting an established session", async () => {
+    const live = await established({ synchronous: true });
+    const received = collect(live.server);
+    const opening = connect();
+    const failures = Promise.all([settledError(opening.initiator), settledError(opening.responder)]);
+    opening.clientEnd.close(1001, "going away");
+
+    const [, responderError] = await failures;
+    expect(responderError.code).toBe(1001);
+    live.client.send(Uint8Array.of(42));
+    expect(received).toEqual([Uint8Array.of(42)]);
+    live.client.close();
+  });
+
   test("a record with one flipped bit closes the link with 4400", async () => {
     const { client, server, clientEnd, hostEnd } = await established();
     const closed = nextClose(server);

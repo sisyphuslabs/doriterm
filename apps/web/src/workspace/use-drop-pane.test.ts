@@ -10,7 +10,7 @@ const tab = (key: string, machine: string | null, addresses: readonly string[]):
   machine,
   name: "",
   root: { children: [], id: key, type: "row" },
-  panes: addresses.map((address, index) => ({ id: `${key}-p${index}`, address, mod: null })),
+  panes: addresses.map((address, index) => ({ id: `${key}-p${index}`, address, mod: null, props: null })),
   readOnly: null,
   pinned: false,
   transient: false,

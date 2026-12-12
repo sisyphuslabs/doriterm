@@ -100,6 +100,7 @@ describe("paletteCommands", () => {
       "Smaller terminal text",
       "studio",
       "Keyboard shortcuts",
+      "Open Devices",
       "Open settings",
     ]);
   });

@@ -1,4 +1,5 @@
 import { isJsonObject } from "./json.ts";
+import { type MeshStatusExtras, readStatusExtras } from "./mesh-status-extras.ts";
 import {
   listOf,
   nullable,
@@ -30,6 +31,8 @@ import {
   type MeshRevokedStatus,
   type MeshStatus,
   type MeshStuckReason,
+  SOLO_JOINS_VERSION,
+  type SoloJoins,
 } from "./mesh-status.ts";
 
 type StuckKind = Exclude<MeshStuckReason["kind"], "unknown">;
@@ -94,7 +97,7 @@ const readReplaced = objectOf<MeshReplacedMachine>({
   name: readName,
   kind: oneOfOrUnknown("ssh", "connect", "command"),
 });
-const readMemberBase = objectOf<Omit<MeshMemberStatus, "lastSessionAt">>({
+const readMemberBase = objectOf<Omit<MeshMemberStatus, "lastSessionAt" | "kind">>({
   hostId: readId,
   name: nullable(readName),
   localName: nullable(readName),
@@ -120,7 +123,14 @@ const readMember: Reader<MeshMemberStatus> = (value) => {
   const supplied = value["lastSessionAt"];
   const lastSessionAt = supplied === undefined ? undefined : readCount(supplied);
   if (supplied !== undefined && lastSessionAt === undefined) return undefined;
-  return { ...base, ...(lastSessionAt === undefined ? {} : { lastSessionAt }) };
+  // A kind a newer host adds reads as no kind (a machine), as other closed sets read an added value (#1139).
+  const kind = value["kind"];
+  if (kind !== undefined && typeof kind !== "string") return undefined;
+  return {
+    ...base,
+    ...(lastSessionAt === undefined ? {} : { lastSessionAt }),
+    ...(kind === "machine" || kind === "client" ? { kind } : {}),
+  };
 };
 const readRevoked = objectOf<MeshRevokedStatus>({
   hostId: readId,
@@ -147,7 +157,7 @@ const readPendingBase = objectOf<Omit<MeshPendingJoin, "code" | "joinerConfirmed
   hostId: readId,
   fingerprint: readFingerprint,
   expiresAt: readTime,
-  kind: oneOf("machine", "client"),
+  kind: oneOf("machine", "client", "agent"),
 });
 const readPending: Reader<MeshPendingJoin> = (value) => {
   const base = readPendingBase(value);
@@ -162,7 +172,7 @@ const readPending: Reader<MeshPendingJoin> = (value) => {
     ...(joinerConfirmed === undefined ? {} : { joinerConfirmed }),
   };
 };
-const PENDING_KINDS: readonly MeshPendingJoin["kind"][] = ["machine", "client"];
+const PENDING_KINDS: readonly MeshPendingJoin["kind"][] = ["machine", "client", "agent"];
 /**
  * Approving a join grants what its kind says, so a join of a kind a newer host added is left out: this reader could not
  * say what approving it grants (#1139). Any other entry is read as it is.
@@ -178,7 +188,7 @@ const readPendingList: Reader<readonly MeshPendingJoin[]> = (value) =>
     : undefined;
 const readBudget = objectOf<MeshBudget>({ waiting: readCount, halvedUntil: nullable(readTime) });
 
-const STATUS: Shape<MeshStatus> = {
+const STATUS: Shape<Omit<MeshStatus, keyof MeshStatusExtras>> = {
   v: when((value): value is typeof MESH_STATUS_VERSION => value === MESH_STATUS_VERSION),
   meshId: readId,
   self: readId,
@@ -192,7 +202,13 @@ const STATUS: Shape<MeshStatus> = {
   pending: readPendingList,
   budget: readBudget,
 };
-const readMeshStatus = objectOf(STATUS);
+const readStatusBase = objectOf(STATUS);
+const readMeshStatus: Reader<MeshStatus> = (value) => {
+  const base = readStatusBase(value);
+  if (base === undefined || !isJsonObject(value)) return base;
+  const extras = readStatusExtras(value);
+  return extras === undefined ? undefined : { ...base, ...extras };
+};
 
 /**
  * The reasons a host is outside its own view (design 6.4, 3.7): then it has no self line, and says which. A reason of a
@@ -240,4 +256,15 @@ function isConsistent(status: MeshStatus): boolean {
 export function parseMeshStatus(value: unknown): MeshStatus | undefined {
   const status = readMeshStatus(value);
   return status !== undefined && isConsistent(status) ? status : undefined;
+}
+
+const readSoloJoins = objectOf<SoloJoins>({
+  v: when((value): value is typeof SOLO_JOINS_VERSION => value === SOLO_JOINS_VERSION),
+  self: readId,
+  pending: readPendingList,
+});
+
+/** The joins in a `doriface-joins` document, read as forward compatibly as the status's own; undefined otherwise. */
+export function parseSoloJoins(value: unknown): SoloJoins | undefined {
+  return readSoloJoins(value);
 }

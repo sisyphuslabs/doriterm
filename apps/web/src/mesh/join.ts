@@ -10,6 +10,8 @@ import {
 import { JoinRefused, type JoinTarget, type MeshInvite, meshInviteOf } from "@doriface/mesh/join";
 import { CloseCode, connectRelayClient } from "@doriface/relay-client";
 import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "../connection/relay-deps.ts";
+import { resolveRelayTraffic } from "../connection/relay-traffic.ts";
+import type { SuitePins } from "../connection/suite-pins.ts";
 import { slotOf } from "../pair/code.ts";
 import type { OfferSecret, PairingOffer } from "../pair/fragment.ts";
 import { loadSignKey } from "./identity.ts";
@@ -20,6 +22,8 @@ import type { CardKey } from "../connection/card-key.ts";
 import type { BrowserIdentity } from "./identity.ts";
 import type { BrowserJoinAnchor } from "../pair/join-anchor.ts";
 import type { KeyValueStore } from "../storage/idb.ts";
+import { isIos, runsInstalled } from "../device/install.ts";
+import { usedInSafariHint } from "../pair/invite-text.ts";
 
 export interface JoinDeps extends RelayDeps {
   readonly loadSignKey: () => Promise<CardKey | KeyPair>;
@@ -56,7 +60,11 @@ const UNREACHABLE = "The relay cannot be reached. Check the network and try agai
 
 function refusalOf(mode: OfferSecret["mode"], error: unknown): JoinRefused | undefined {
   const code = error instanceof Error ? closeCodeOf(error) : undefined;
-  const reason = code === undefined ? undefined : REASONS[mode][code];
+  const base = code === undefined ? undefined : REASONS[mode][code];
+  const reason =
+    base !== undefined && mode === "link" && code === CloseCode.UnknownDevice
+      ? base + usedInSafariHint(isIos() && runsInstalled())
+      : base;
   return reason === undefined ? undefined : new JoinRefused(reason, { cause: error });
 }
 
@@ -111,10 +119,12 @@ async function dialInviter(offer: PairingOffer, name: string, deps: JoinDeps): P
     secret.mode === "code"
       ? { mode: "code", code: secret.code, name }
       : { mode: "link", linkSecret: secret.linkSecret, name };
+  const traffic = resolveRelayTraffic();
   const link = await connectRelayClient({
     relayUrl: offer.relayUrl,
     hostId: offer.hostId,
     ...(secret.mode === "code" ? { pairSlot: slotOf(secret.code) } : {}),
+    ...(traffic === undefined ? {} : { traffic }),
     // One socket: the join's session closes once the welcome is stored (#1418).
     bestOf: 1,
   }).catch((error: unknown) => {
@@ -133,7 +143,9 @@ async function dialInviter(offer: PairingOffer, name: string, deps: JoinDeps): P
       remoteStatic: offer.noiseStaticPub,
       pairing,
       stream: "mesh",
+      suite: await deps.pins.quietSuite(offer.hostId),
     });
+    await deps.pins.remember(offer.hostId, secure.suiteRecord);
     return { secure, sign, device };
   } catch (error) {
     throw dialRefusalOf(offer, error) ?? error;
@@ -151,6 +163,8 @@ export async function joinMesh(
   deps: JoinDeps = BROWSER_JOIN_DEPS,
 ): Promise<BrowserJoined> {
   const invite = await refuseEarly(offer, deps.membership);
+  // A join commits only through a claim it holds (review of #2890); one run here claims its store's own slot.
+  if (deps.membership.enrollment === undefined) await deps.membership.enroll();
   const name = meshNameOf(deviceName);
   const { secure, sign, device } = await dialInviter(offer, name, deps);
   try {
@@ -183,6 +197,7 @@ export async function openBrowserJoin(
       loadDeviceKey: async () => identity.device,
       loadSignKey: async () => identity.card,
       membership: BROWSER_JOIN_DEPS.membership,
+      pins: BROWSER_DEPS.pins,
     })
   ).secure;
 }
@@ -197,16 +212,25 @@ export function openBrowserResume(anchor: BrowserJoinAnchor, identity: BrowserId
 export async function openRosterSession(
   member: { readonly hostId: string; readonly hostKey: string; readonly relayUrl: string },
   identity: BrowserIdentity,
+  pins: SuitePins = BROWSER_DEPS.pins,
 ): Promise<SecureLink> {
-  const link = await connectRelayClient({ relayUrl: member.relayUrl, hostId: member.hostId });
+  const traffic = resolveRelayTraffic();
+  const link = await connectRelayClient({
+    relayUrl: member.relayUrl,
+    hostId: member.hostId,
+    ...(traffic === undefined ? {} : { traffic }),
+  });
   try {
-    return await secureLink(link, {
+    const secure = await secureLink(link, {
       role: "initiator",
       hostId: member.hostId,
       staticKey: identity.device,
       remoteStatic: base64urlDecode(member.hostKey),
       stream: "roster",
+      suite: await pins.quietSuite(member.hostId),
     });
+    await pins.remember(member.hostId, secure.suiteRecord);
+    return secure;
   } catch (error) {
     link.close();
     throw error;

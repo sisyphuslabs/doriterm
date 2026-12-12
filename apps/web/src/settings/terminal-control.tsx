@@ -217,7 +217,7 @@ export function KeyControl(props: KeyControlProps) {
     case "number":
       return (
         <NumberStepper
-          label={def.key}
+          label={def.label ?? def.key}
           disabled={disabled}
           min={kind.min}
           max={kind.max}

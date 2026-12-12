@@ -1,5 +1,5 @@
 import { devices, type Page } from "@playwright/test";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { removeTerminal, stateOn } from "./ended-terminal.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
@@ -13,6 +13,7 @@ import {
   OFFLINE_TEST_TIMEOUT_MS,
 } from "./machine-switch.ts";
 import { stubSpeech } from "./speech-stub.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -44,7 +45,7 @@ test("a dictation under way ends when its machine drops: the recognizer is abort
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const speech = await stubSpeech(page);
-  const address = startShell("machine", "voice-drop");
+  const address = startIdleShell("machine", "voice-drop");
   try {
     const terminal = await openOnMachine(page, "voice-drop", address);
     await mic(page).click();
@@ -52,9 +53,9 @@ test("a dictation under way ends when its machine drops: the recognizer is abort
     await expect(strip(page)).toHaveAttribute("data-voice-strip", "listening");
 
     switchTo("drop");
-    await expect(terminal).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
-    await expect(page.getByText(`${MACHINE_NAME} is offline`)).toBeVisible();
-    await expect(strip(page)).toHaveCount(0);
+    // Offline, the terminal keeps its screen (#2033), but there is nothing to dictate into: the dictation ends.
+    await expect(strip(page)).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    await expect(terminal).toBeVisible();
     await expect(mic(page)).toHaveCount(0);
     await expect.poll(() => speech.aborts()).toBe(1);
   } finally {
@@ -68,23 +69,24 @@ test("the ended view offers no dictation: no mic, no strip, no keys bar, and a b
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const speech = await stubSpeech(page);
-  const address = startShell("machine", "voice-ended");
+  const address = startIdleShell("machine", "voice-ended");
   try {
     await page.goto("/settings");
-    await page.getByRole("tab", { name: "Keybindings" }).click();
+    await openSettingsSection(page, "Keybindings");
     await page.getByRole("button", { name: "Record a shortcut for Dictate", exact: true }).click();
     await page.keyboard.press("Control+Alt+Shift+D");
     await expect(
       page.locator('[id="keybinding-voice.dictate"]').locator("xpath=../..").getByText("Changed"),
     ).toBeVisible();
     // The speech service, so the bound key would start a real dictation if the ended view still took one.
-    await page.getByRole("tab", { name: "Voice input" }).click();
-    await page.getByRole("button", { name: "Service", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Service", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await openSettingsSection(page, "Voice input");
+    await page.getByRole("button", { name: "Browser", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Browser", exact: true })).toHaveAttribute("aria-pressed", "true");
 
-    const terminal = await openOnMachine(page, "voice-ended", address);
+    await openOnMachine(page, "voice-ended", address);
     switchTo("drop");
-    await expect(terminal).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    // Offline, the view keeps its screen (#2033), with nothing to type or dictate into: its mic goes.
+    await expect(mic(page)).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
     hcOn("machine", ["kill", address]);
     await expect.poll(() => stateOn("machine", address), { timeout: 15_000 }).toBe("finished");
     reconnect();

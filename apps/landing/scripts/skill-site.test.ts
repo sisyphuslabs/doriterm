@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { ARCHIVE, buildSkillSite, withoutFrontmatter, writeSkillSite } from "./skill-site.ts";
@@ -83,4 +92,18 @@ test("the page drops SKILL.md's YAML header, which is for agents; the raw file k
   expect(readFileSync(join(landing, "public", "skill", "SKILL.md"), "utf8").startsWith("---\nname: doriterm")).toBe(
     true,
   );
+});
+
+test.skipIf(process.platform === "win32")("the download cannot follow links out of the skill folder", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "landing-skill-link-"));
+  try {
+    const source = join(parent, "source");
+    mkdirSync(source);
+    writeFileSync(join(source, "SKILL.md"), "# Skill");
+    writeFileSync(join(parent, "outside"), "local scratch data");
+    symlinkSync(join(parent, "outside"), join(source, "reference.md"));
+    await expect(buildSkillSite(source)).rejects.toThrow("reference.md");
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
 });

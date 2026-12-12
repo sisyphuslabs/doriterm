@@ -5,6 +5,8 @@ import type { DesktopPlatform } from "../shared/bridge.ts";
 const ITEMS: readonly (readonly [string, string] | null | readonly [string, readonly (readonly [string, string])[]])[] =
   [
     ["tab.new", "New Tab"],
+    ["app.open_file", "Open File"],
+    ["app.open_browser", "Open Browser"],
     ["tab.rename", "Rename Tab…"],
     null,
     ["pane.split:right", "Split Right"],
@@ -89,19 +91,28 @@ export function acceleratorOf(trigger: string, platform: DesktopPlatform): strin
   return [...mods, name].join("+");
 }
 
-/** The Shell menu: what the page can do with tabs and panes, each item showing its current shortcut. */
-export function shellMenu(
+/** An item that runs the page's action `id` and shows the page's current shortcut for it without registering it. */
+export function actionItem(
   platform: DesktopPlatform,
   keys: ReadonlyMap<string, string>,
   run: (action: string) => void,
-): MenuItemConstructorOptions {
-  const item = ([id, label]: readonly [string, string]): MenuItemConstructorOptions => {
+): (entry: readonly [string, string]) => MenuItemConstructorOptions {
+  return ([id, label]) => {
     const trigger = keys.get(id);
     const accelerator = trigger === undefined ? undefined : acceleratorOf(trigger, platform);
     return accelerator === undefined
       ? { label, click: () => run(id) }
       : { label, accelerator, registerAccelerator: false, click: () => run(id) };
   };
+}
+
+/** The Shell menu: what the page can do with tabs and panes, each item showing its current shortcut. */
+export function shellMenu(
+  platform: DesktopPlatform,
+  keys: ReadonlyMap<string, string>,
+  run: (action: string) => void,
+): MenuItemConstructorOptions {
+  const item = actionItem(platform, keys, run);
   return {
     label: "Shell",
     submenu: ITEMS.map((entry): MenuItemConstructorOptions => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { viewOf } from "@doriface/mesh";
 import { MeshCommands } from "./commands.ts";
+import { NOT_ASKED, READY } from "./format-readiness.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import { Reconciler } from "./reconciler.ts";
 import { syncHooks } from "./sync-hooks.ts";
@@ -37,7 +38,7 @@ function threeMembers(closeRevokedOnMerge = false) {
     runtime: undefined,
     changed: () => undefined,
     stop: () => atA.gossip.stop(),
-    formatReady: () => false,
+    formatReady: () => NOT_ASKED,
     live: () => NOT_RUNNING,
   };
   const stateDir = mkdtempSync(join(tmpdir(), "dh-sync-hooks-"));
@@ -153,7 +154,7 @@ async function coreWithMachines(machines: FakeMachines) {
     gossip: undefined,
     runtime,
     changed: () => undefined,
-    formatReady: () => false,
+    formatReady: () => NOT_ASKED,
     live: () => NOT_RUNNING,
     stop: () => {
       stopped.push("sync");
@@ -202,12 +203,12 @@ test("the mesh hooks forward the records and the transaction's view to sync's fo
     stop: () => undefined,
     formatReady: (...args: unknown[]) => {
       seen.push(args);
-      return true;
+      return READY;
     },
     live: () => NOT_RUNNING,
   };
   const { records } = meshOf([peer("a")]);
   const view = viewOf(records);
-  expect(syncHooks(sync, new FakeClock(), () => []).formatReady(records, view)).toBe(true);
+  expect(syncHooks(sync, new FakeClock(), () => []).formatReady(records, view)).toEqual(READY);
   expect(seen).toEqual([[records, view]]);
 });

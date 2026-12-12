@@ -1,6 +1,7 @@
 import { ChevronRight, Folder } from "lucide-react";
 import { useRef } from "react";
 import { cn } from "../lib/cn.ts";
+import { ROW_FEEL } from "../lib/row-feel.ts";
 import { useRowFloors } from "./row-floors.ts";
 import { SpaceAvatar, type AvatarColor } from "./space-avatar.tsx";
 import { StatusIndicator, type AgentStatus } from "./status.tsx";
@@ -92,7 +93,7 @@ export function SpaceRow({
       <Folder aria-hidden className="size-4 shrink-0 text-muted-foreground" />
     ) : (
       // The avatar is 2 px wider than the size-4 glyph every sidebar row leads with; taking those 2 px out of the gap
-      // keeps the name on the label column the section titles start on (#1612).
+      // keeps its name on the same column as a folder-led row's.
       <SpaceAvatar name={space.name} color={space.color} {...(rail ? {} : { className: "-mr-0.5" })} />
     );
   return (
@@ -104,9 +105,11 @@ export function SpaceRow({
       onClick={() => onSelect?.(space.id)}
       className={cn(
         "flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md text-left text-sm text-foreground outline-none",
-        "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        ROW_FEEL,
+        "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         rail ? "justify-center px-0" : "px-2",
-        selected && "bg-selected",
+        // Selected beats hover: the selected row keeps its wash under the pointer (DESIGN.md 6).
+        selected ? "bg-selected" : "hover:bg-hover",
         className,
       )}
     >

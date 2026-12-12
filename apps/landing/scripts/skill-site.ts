@@ -5,7 +5,7 @@
  * SHA256SUMS next to it, and skill/index.html, the page that renders them, which vite builds like a docs page.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, lstatSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 export const ARCHIVE = "doriterm-skill.tar.gz";
@@ -21,7 +21,9 @@ const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes)
 function walk(root: string, dir: string, into: { path: string; bytes: Uint8Array }[]): void {
   for (const name of readdirSync(dir).toSorted()) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) walk(root, path, into);
+    const info = lstatSync(path);
+    if (!info.isDirectory() && !info.isFile()) throw new Error(`Unexpected skill entry: ${relative(root, path)}`);
+    if (info.isDirectory()) walk(root, path, into);
     else into.push({ path: relative(root, path).split(sep).join("/"), bytes: readFileSync(path) });
   }
 }
@@ -62,7 +64,7 @@ export function skillPage(template: string, site: SkillSite): string {
     .filter((file) => file.path.endsWith(".md"))
     .map((file) => {
       const html = Bun.markdown.html(withoutFrontmatter(new TextDecoder().decode(file.bytes)));
-      const raw = `/skill/${file.path}`;
+      const raw = `/skill/${file.path.split("/").map(encodeURIComponent).join("/")}`;
       return `<section class="docs__skill-file"><p class="eyebrow"><a href="${raw}">${escape(file.path)}</a></p>${html}</section>`;
     })
     .join("\n");

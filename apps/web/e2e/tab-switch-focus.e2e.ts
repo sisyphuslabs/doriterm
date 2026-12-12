@@ -82,7 +82,8 @@ for (const [index, { action, to }] of CHORDS.entries()) {
 test("opening an agent from the palette puts the keyboard in its terminal", async ({ page }) => {
   const addresses = await threeTabs(page);
   await page.keyboard.press(await shortcut(page, "app.palette"));
-  await combobox(page).fill("tsf-three");
+  // The agent goes by its one-pane tab's name (#3060).
+  await combobox(page).fill("three");
   await page.keyboard.press("Enter");
   await expect(palette(page)).toBeHidden();
   await expect(tabOf(page, "three")).toHaveAttribute("aria-selected", "true");

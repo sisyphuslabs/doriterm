@@ -10,8 +10,9 @@ const encoder = new TextEncoder();
 /** The first line every framed client sends. */
 export const HELLO = encoder.encode('{"jsonrpc":"2.0","id":0,"method":"hello","params":{"framed":true}}\n');
 
-export function rpcFrame(id: number, method: string): Uint8Array {
-  return encodeFrame(RPC_CHANNEL, FrameKind.Data, encoder.encode(JSON.stringify({ jsonrpc: "2.0", id, method })));
+export function rpcFrame(id: number, method: string, params?: unknown): Uint8Array {
+  const call = params === undefined ? { jsonrpc: "2.0", id, method } : { jsonrpc: "2.0", id, method, params };
+  return encodeFrame(RPC_CHANNEL, FrameKind.Data, encoder.encode(JSON.stringify(call)));
 }
 
 export function resolveHcBin(): string {
