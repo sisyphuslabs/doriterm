@@ -1997,7 +1997,7 @@ index dbff0264a6d9d0fe4feea8d7de0ef8c617216b8b..2e52ff7c307720b669d8829e801e1675
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
      private _readPalette;
 diff --git a/dist/renderer.js b/dist/renderer.js
-index 05c93534c9ae3c6cde164329cd3ee0082c778f36..6d086b9d9f2003847de81567d324215eeaabae01 100644
+index 05c93534c9ae3c6cde164329cd3ee0082c778f36..78b9b5665e4279d93f4acb87c3a03fa10eaca9da 100644
 --- a/dist/renderer.js
 +++ b/dist/renderer.js
 @@ -1,5 +1,7 @@
@@ -2649,7 +2649,16 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..6d086b9d9f2003847de81567d324215e
          this.gpu.setCursor(this._blinkedCursor(blinking));
      }
      /** Focus and blink classes change without output; redraw the cursor then. */
-@@ -1475,7 +1823,7 @@ export class Renderer {
+@@ -1471,15 +1819,20 @@ export class Renderer {
+         const host = this.container.parentElement;
+         if (!host || this.hostObserver)
+             return;
+-        this.hostObserver = new MutationObserver(() => {
++        this.hostObserver = new MutationObserver((records) => {
++            // A class list written again with the classes it had is a mutation all the same (classList.add of a class it
++            // holds, remove of one it lacks): only one that ends the batch other than it began changes the cursor drawn.
++            if (records[0]?.oldValue === host.getAttribute("class"))
++                return;
              if (!this.gpu || !this.gpuShown)
                  return;
              this._applyGpuCursor();
@@ -2658,7 +2667,12 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..6d086b9d9f2003847de81567d324215e
          });
          this.hostObserver.observe(host, {
              attributes: true,
-@@ -1500,23 +1848,110 @@ export class Renderer {
+             attributeFilter: ["class"],
++            attributeOldValue: true,
+         });
+     }
+     /** The cursor with the CSS blink phase applied: on for the first half second. */
+@@ -1500,23 +1853,110 @@ export class Renderer {
              if (!this.gpu || !this.gpuShown)
                  return;
              this.gpu.setCursor(this._blinkedCursor(true));
@@ -2771,7 +2785,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..6d086b9d9f2003847de81567d324215e
          this.gpuShown = false;
      }
      /** Resolves the theme's CSS colors to RGB for the GPU path. */
-@@ -1534,6 +1969,9 @@ export class Renderer {
+@@ -1534,6 +1974,9 @@ export class Renderer {
              fg: read("--term-app-fg", "var(--term-fg, #e5e5e5)"),
              bg: read("--term-app-bg", "var(--term-bg, #000)"),
              cursor: read("--term-app-cursor", "var(--term-cursor, var(--term-app-fg, var(--term-fg, #e5e5e5)))"),
@@ -2781,7 +2795,7 @@ index 05c93534c9ae3c6cde164329cd3ee0082c778f36..6d086b9d9f2003847de81567d324215e
              ansi: Array.from({ length: 16 }, (_, i) => read(`--term-color-${i}`, "#000")),
          };
          probe.remove();
-@@ -1542,6 +1980,9 @@ export class Renderer {
+@@ -1542,6 +1985,9 @@ export class Renderer {
      destroy() {
          this.hostObserver?.disconnect();
          this.hostObserver = null;
