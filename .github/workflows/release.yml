@@ -111,20 +111,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     # Notarizing the app and then the dmg can take Apple a while.
     timeout-minutes: ${{ matrix.os == 'mac' && 120 || 45 }}
-    # Blacksmith runners (sisyphuslabs org), except macOS x64 and Windows arm64: Blacksmith has no Intel Mac and no
-    # Windows on ARM, so those two stay on GitHub's runners.
+    # Blacksmith runners (sisyphuslabs org) and InstaBox for macOS arm64, except macOS x64 and Windows arm64: neither
+    # has an Intel Mac and Blacksmith has no Windows on ARM, so those two stay on GitHub's runners.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {
-              name: macOS arm64,
-              runner: instabox-macos,
-              os: mac,
-              arch: arm64,
-              targets: dmg zip,
-              files: dmg zip,
-            }
+          - { name: macOS arm64, runner: instabox-macos, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
           - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
           - { name: Windows x64, runner: blacksmith-4vcpu-windows-2025, os: win, arch: x64, targets: nsis, files: exe }
           - { name: Windows arm64, runner: windows-11-arm, os: win, arch: arm64, targets: nsis, files: exe }
