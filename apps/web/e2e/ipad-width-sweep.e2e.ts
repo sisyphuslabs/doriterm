@@ -140,6 +140,22 @@ test("a sweep to Slide Over's width swaps to the phone shell once, at its end, a
   expect((await counts(page, socket)).resizes - before.resizes).toBe(0);
 });
 
+test("a drag that pauses at the phone edge on its way across keeps its shell: no view built again (#3581)", async ({
+  page,
+}) => {
+  const { socket, address } = await openOnIpad(page);
+  const terminal = page.locator(`[data-terminal="${address}"]`);
+  const before = await counts(page, socket);
+  await drag(page, [WIDTHS.full, 596]);
+  // A finger resting on the divider for a moment, longer than the usual settle, then dragging on.
+  await page.clock.runFor(300);
+  await drag(page, [596, WIDTHS.twoThirds]);
+  expect(since(await counts(page, socket), before)).toEqual({ views: 0, resizes: 0, attaches: 0 });
+  await letGo(page);
+  await expect.poll(() => sizesAgree(address, terminal), { timeout: 15_000 }).toBe("agree");
+  expect(since(await counts(page, socket), before)).toMatchObject({ views: 0, attaches: 0 });
+});
+
 test("a hardware keyboard's shortcuts work in the touch layout, at full width and in Slide Over", async ({ page }) => {
   await openOnIpad(page);
   await page.clock.resume();
