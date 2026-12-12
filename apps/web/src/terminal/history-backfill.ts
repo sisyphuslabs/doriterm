@@ -1,4 +1,4 @@
-import type { HcConnection } from "@doriface/client";
+import type { HcConnection, TerminalSize } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
 
 /**
@@ -223,11 +223,13 @@ export async function catchUp(
   address: string,
   view: readonly string[],
   repaint: Promise<readonly string[] | null> = Promise.resolve(null),
-  paintRows?: number,
+  stream?: { readonly terminal: TerminalSize; readonly size: TerminalSize },
 ): Promise<Backfill> {
   const { found, core } = await readBack(connection, address, view, READ_STEPS);
   if (core === null) return found;
-  const growth = paintRows === undefined ? 0 : Math.max(0, core.screen.length - paintRows);
+  // Read the live size after the history replies: a resize can land while they are in flight. Both sizes count
+  // physical rows. The read joins soft wraps, so at most this many logical lines can precede the old repaint.
+  const growth = stream === undefined ? 0 : Math.max(0, stream.size.rows - stream.terminal.rows);
   if (found.kind === "none" && growth === 0) return found;
   const shown = await repaint;
   if (shown === null) return found;
