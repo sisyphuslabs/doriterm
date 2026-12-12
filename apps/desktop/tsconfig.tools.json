@@ -8,6 +8,6 @@
     "resolveJsonModule": true,
     "tsBuildInfoFile": "types/tools.tsbuildinfo"
   },
-  "include": ["scripts", "test", "e2e", "playwright.config.ts", "package.json"],
-  "references": [{ "path": "." }, { "path": "../host" }, { "path": "../../packages/crypto" }]
+  "include": ["scripts", "test", "e2e", "perf", "playwright.config.ts", "package.json"],
+  "references": [{ "path": "." }, { "path": "../host" }, { "path": "../web" }, { "path": "../../packages/crypto" }]
 }

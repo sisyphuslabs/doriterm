@@ -39,7 +39,7 @@
         "chromium4x": {
           "type-latin": {
             "p50Ms": 48.9,
-            "p95Ms": 57.0
+            "p95Ms": 57
           },
           "type-hangul-commit": {
             "p50Ms": 6.8,
@@ -67,7 +67,22 @@
           "paste-10k-ms": 460
         },
         "where": "I1 #3527, perf/run.ts typing.perf.ts, 5 interleaved rounds on one 4 vCPU Linux box; medians of per-run p50/p95",
-        "note": "Headless WebKit on Linux updates the terminal DOM 200-1100 ms after the key (measured with a MutationObserver too), so its numbers say more about headless WebKit than about the app; Electron is not measured yet."
+        "note": "Headless WebKit on Linux updates the terminal DOM 200-1100 ms after the key (measured with a MutationObserver too), so its numbers say more about headless WebKit than about the app; Electron (electron1x): apps/desktop/perf/typing.perf.ts (#3545), the desktop app from this checkout on xvfb with its window shown, no CPU throttle, 3 rounds on one Linux box; medians, round spread in the PR.",
+        "electron1x": {
+          "type-latin": {
+            "p50Ms": 53.6,
+            "p95Ms": 62.3
+          },
+          "type-hangul-commit": {
+            "p50Ms": 9.9,
+            "p95Ms": 13.3
+          },
+          "key-repeat": {
+            "p50Ms": 59.8,
+            "p95Ms": 69.6
+          },
+          "paste-10k-ms": 121.2
+        }
       },
       "surfaces": ["desktop", "web"],
       "gate": "perf/typing.perf.ts (I1)",
@@ -114,7 +129,11 @@
           "lostJamo": 0
         },
         "where": "I1 #3527, perf/run.ts typing.perf.ts, 5 interleaved rounds on one 4 vCPU Linux box; medians of per-run p50/p95; compositionupdate -> painted preedit through CDP Input.imeSetComposition",
-        "note": "WebKit and Electron not measured (no IME driver); real macOS, Windows and iPad IMEs need a device pass."
+        "note": "WebKit not measured (no IME driver); Electron (electron1x, #3545) through the same CDP driver, unthrottled, 3 rounds; real macOS, Windows and iPad IMEs need a device pass.",
+        "electron1x": {
+          "preeditP50Ms": 12.8,
+          "preeditP95Ms": 20.6
+        }
       },
       "surfaces": ["macos", "windows", "ipad", "phone"],
       "gate": "perf/typing.perf.ts (I1)",
@@ -208,7 +227,7 @@
       "name": "Initial JS + CSS graph",
       "unit": "KB gzip",
       "target": 380,
-      "now": 471.0,
+      "now": 471,
       "limit": 480,
       "surfaces": ["web", "pwa"],
       "gate": "perf/bundle-budget.ts, ci.yml Check job on every pull request",

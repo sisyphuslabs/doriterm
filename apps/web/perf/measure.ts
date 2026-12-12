@@ -36,12 +36,13 @@ const OUT = process.env["PERF_OUT"] ?? join(import.meta.dirname, "..", "perf-out
 /** The categories DevTools' Performance panel records: tasks, style and layout with their JS stacks. */
 const CATEGORIES = ["devtools.timeline", "disabled-by-default-devtools.timeline", "v8.execute"];
 
-const engineOf = (page: Page): string => page.context().browser()?.browserType().name() ?? "unknown";
+/** The page's engine; a page with no browser is an Electron window (the desktop harness, apps/desktop/perf, #3545). */
+const engineOf = (page: Page): string => page.context().browser()?.browserType().name() ?? "electron";
 
 /** The page's CDP session on Chromium (null elsewhere), created once per page. */
 const sessions = new WeakMap<Page, CDPSession>();
 export async function cdpOf(page: Page): Promise<CDPSession | null> {
-  if (engineOf(page) !== "chromium") return null;
+  if (engineOf(page) === "webkit" || engineOf(page) === "firefox") return null;
   const known = sessions.get(page);
   if (known !== undefined) return known;
   const session = await page.context().newCDPSession(page);
