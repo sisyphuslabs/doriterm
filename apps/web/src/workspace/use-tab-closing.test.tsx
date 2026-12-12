@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Terminal } from "@doriface/protocol";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { buildTabs, type LayoutTab, TRANSIENT } from "./layout-model.ts";
+import { blockFor, buildTabs, type LayoutTab, TRANSIENT } from "./layout-model.ts";
 import { newTabWrite, terminalRow } from "./pane-writes.ts";
 import type { SessionAsk } from "./session-context.ts";
 import { heldClose, type TabClosing, useTabClosing } from "./use-tab-closing.ts";
@@ -35,6 +35,7 @@ afterEach(async () => {
 const here: MachineLayout = {
   machine: null,
   machineId: null,
+  coreId: "id-here",
   doc: null,
   loaded: true,
   readOnly: null,
@@ -86,6 +87,7 @@ describe("heldClose", () => {
 interface Seen {
   readonly asks: (SessionAsk | null)[];
   readonly closedTabs: string[];
+  readonly droppedPanes: string[];
   got: TabClosing | undefined;
 }
 
@@ -99,7 +101,11 @@ interface ProbeProps {
 /** One component across renders, so the hook keeps its state from one render to the next. */
 function Probe({ seen, tabs, terminals, opening }: ProbeProps): null {
   seen.got = useTabClosing(
-    { tabs, closeTab: (key: string) => seen.closedTabs.push(key) },
+    {
+      tabs,
+      closeTab: (key: string) => seen.closedTabs.push(key),
+      dropPane: (address: string) => seen.droppedPanes.push(address),
+    },
     terminals,
     (ask) => seen.asks.push(typeof ask === "function" ? ask(null) : ask),
     () => opening,
@@ -119,7 +125,21 @@ async function render(
   return seen.got;
 }
 
-const fresh = (): Seen => ({ asks: [], closedTabs: [], got: undefined });
+const fresh = (): Seen => ({ asks: [], closedTabs: [], droppedPanes: [], got: undefined });
+
+const box: MachineLayout = { ...here, machine: "box", machineId: "id-box", coreId: "id-box" };
+const layoutOf = (machine: string | null): MachineLayout | undefined =>
+  [here, box].find((layout) => layout.machine === machine);
+
+const row = (id: string, ...addresses: string[]) => ({
+  id,
+  name: "",
+  root: {
+    id,
+    type: "row",
+    children: addresses.flatMap((address, at) => blockFor(`${id}-p${at}`, address, null, layoutOf) ?? []),
+  },
+});
 
 describe("useTabClosing (#2913 review)", () => {
   test("a close of the terminal shown alone is held, shown as taken, then asks Close space? once its tab is placed", async () => {
@@ -145,6 +165,38 @@ describe("useTabClosing (#2913 review)", () => {
     await act(async () => first.closeTab(TRANSIENT));
     const gone = await render(seen, [], [ended], false);
     expect([gone.holding, gone.closingTab, seen.asks, seen.closedTabs]).toEqual([null, null, [], []]);
+  });
+
+  test("closing a pane borrowed from another machine only takes it out of the tab; a tab of only such panes closes unasked", async () => {
+    const doc = {
+      spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("mixed", "t1", "box/t3"), row("away", "box/t4")] }],
+    };
+    const tabs = buildTabs([{ ...here, doc }, box], [terminal]);
+    const seen = fresh();
+    const closing = await render(seen, tabs, [terminal], false);
+    await act(async () => closing.closePane("box/t3"));
+    expect([seen.droppedPanes, seen.asks]).toEqual([["box/t3"], []]);
+    await act(async () => closing.closePane("t1"));
+    expect(seen.asks).toEqual([{ kind: "close", address: "t1" }]);
+    await act(async () => closing.closeTab(tabs[1]?.key ?? ""));
+    expect([seen.closedTabs, seen.asks.length]).toEqual([[tabs[1]?.key ?? ""], 1]);
+  });
+
+  test("a tab of one terminal of its own beside a borrowed pane closes as a whole tab, not as that one session (#3695)", async () => {
+    const doc = {
+      spaces: [{ id: "spc", name: "", folder: "/w", tabs: [row("mixed", "t1", "box/t3"), row("other", "t2")] }],
+    };
+    const tabs = buildTabs([{ ...here, doc }, box], [terminal]);
+    const mixed = tabs[0]?.key ?? "";
+    expect(tabs[0]?.panes.map((pane) => pane.address)).toEqual(["t1", "box/t3"]);
+    const seen = fresh();
+    const closing = await render(seen, tabs, [terminal], false);
+    await act(async () => closing.closeTab(mixed));
+    // The whole-tab question, which ends t1 alone (endedWith) and takes the tab away with its borrowed pane.
+    expect([seen.got?.closingTab, seen.asks, seen.closedTabs]).toEqual([mixed, [], []]);
+    // Its other tab, of one terminal and nothing borrowed, still closes as that session.
+    await act(async () => closing.closeTab(tabs[1]?.key ?? ""));
+    expect(seen.asks).toEqual([{ kind: "close", address: "t2" }]);
   });
 
   test("what the phone does after the close moves to the placed tab, and runs when that close goes ahead (#1478)", async () => {

@@ -54,21 +54,27 @@ export function settledPanes(
   };
 }
 
-/** The terminals this core's document panes show that are not settled (`listed`), each once; panels have none. */
+/**
+ * This core's terminals that document panes show and that are not settled (`listed`), each once; panels have none. A
+ * pane is judged by the machine its terminal runs on, not by the one whose document holds its tab: this core's tab can
+ * show another machine's terminal (a borrowed pane), which waits as that machine's panes do (absentRemotePanes).
+ */
 export function absentPanes(tabs: readonly LayoutTab[], listed: ReadonlySet<string>): string[] {
   const addresses = tabs.flatMap((tab) =>
-    tab.transient || tab.machine !== null
+    tab.transient
       ? []
-      : tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])),
+      : tab.panes.flatMap((pane) =>
+          pane.address === null || machineOf(pane.address) !== undefined ? [] : [pane.address],
+        ),
   );
   return [...new Set(addresses.filter((address) => !listed.has(address)))];
 }
 
 /**
- * The terminals an added machine's document panes show that are not settled (`listed`), each with that machine's
- * permanent id, for machines machine.list says are connected. While the feed (`feed`: every address it lists, finished
- * ones too) still names a machine machine.list no longer does (a rename read on one side only), nothing is returned:
- * the two disagree, and a live terminal would read as gone.
+ * The added machines' terminals that document panes show (in any machine's document) and that are not settled
+ * (`listed`), each with its machine's permanent id, for machines machine.list says are connected. While the feed
+ * (`feed`: every address it lists, finished ones too) still names a machine machine.list no longer does (a rename read
+ * on one side only), nothing is returned: the two disagree, and a live terminal would read as gone.
  */
 export function absentRemotePanes(
   tabs: readonly LayoutTab[],
@@ -86,9 +92,11 @@ export function absentRemotePanes(
   );
   const absent = new Map<string, string>();
   for (const tab of tabs) {
-    const id = tab.machine === null ? undefined : connected.get(tab.machine);
-    if (tab.transient || id === undefined) continue;
-    for (const pane of tab.panes) if (pane.address !== null && !listed.has(pane.address)) absent.set(pane.address, id);
+    if (tab.transient) continue;
+    for (const pane of tab.panes) {
+      const id = pane.address === null ? undefined : connected.get(machineOf(pane.address) ?? "");
+      if (pane.address !== null && id !== undefined && !listed.has(pane.address)) absent.set(pane.address, id);
+    }
   }
   return absent;
 }

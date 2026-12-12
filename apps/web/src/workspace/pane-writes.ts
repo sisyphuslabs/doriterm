@@ -127,7 +127,9 @@ export function transientSplitWrite(
 
 /**
  * A split's write: the new pane beside `from` in the tab `tab`. Nothing when a tab already shows the new terminal, and
- * the view goes there; nothing either when `from` is gone (`gone`: it closed on another device first).
+ * the view goes there; nothing either when `from` is gone (`gone`: it closed on another device first). `core` names the
+ * new terminal's machine when it is not the document's (a borrowed pane was split, so its new terminal runs beside it):
+ * the permanent id of that machine's core, as a borrowed pane names it.
  */
 export function splitWrite(
   doc: JsonObject | null,
@@ -135,8 +137,9 @@ export function splitWrite(
   from: string,
   terminal: string,
   split: NewSplit,
+  core?: string,
 ): PaneWrite & { readonly gone: boolean } {
-  const instead = shownIn(doc, terminal);
+  const instead = shownIn(doc, terminal, core);
   if (instead !== null) return { doc: null, instead, gone: false };
   const next =
     doc === null ? null : editTab(doc, tab, (root) => splitPane(root, from, split.axis, split.block, split.container));
