@@ -205,6 +205,49 @@ describe("OTLP delivery, opt-out queue deletion, and /v1/forget through the shar
     }
   });
 
+  test("a queued event survives a crash-only change but cannot cross a new usage grant", async () => {
+    const { storage, backend } = setup();
+    const other = browserTelemetryBackend({
+      storage,
+      env: {},
+      featureEnabled: true,
+      surface: "web",
+      serviceVersion: "0.1.38",
+      osType: "linux",
+      fetch: fakeCollector().fetch,
+    });
+    const choice = { consent: "accepted", analyticsEnabled: true, crashReportingEnabled: false } as const;
+    await other.setPreferences({ ...choice, updatedAt: "2026-01-01T00:00:00.000Z" });
+    const saved = Object.getOwnPropertyDescriptor(navigator, "locks");
+    const change = { ...choice, crashReportingEnabled: true, updatedAt: "2026-01-02T00:00:00.000Z" };
+    // Hold the next queue writer while a second tab commits its preference change.
+    const hold = () => {
+      const gate = Promise.withResolvers<void>();
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: { request: (_name: string, write: () => Promise<boolean>) => gate.promise.then(write) },
+      });
+      const queued = backend.track("omo.doriterm_app_started", launch);
+      if (saved === undefined) Reflect.deleteProperty(navigator, "locks");
+      else Object.defineProperty(navigator, "locks", saved);
+      return { queued, release: gate.resolve };
+    };
+
+    const allowed = hold();
+    await other.setPreferences(change);
+    allowed.release();
+    expect(await allowed.queued).toBe(true);
+    expect(backend.client.status().queuedCount).toBe(1);
+
+    const stale = hold();
+    // The clock can report the same millisecond for withdrawal and re-acceptance.
+    await other.setPreferences({ ...change, analyticsEnabled: false });
+    await other.setPreferences(change);
+    stale.release();
+    expect(await stale.queued).toBe(false);
+    expect(backend.client.status().queuedCount).toBe(0);
+  });
+
   test("turning usage analytics off deletes the unsent local queue immediately", async () => {
     const { storage, store } = setup();
     await store.choose({ usageAnalytics: true, crashReporting: true });

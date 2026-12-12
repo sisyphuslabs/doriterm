@@ -60,12 +60,10 @@ export function browserTelemetryBackend(options: BrowserTelemetryOptions): Brows
       return { result: await pending, hostForgotten: false };
     },
     async track(eventName, attributes) {
-      const choice = preferencesStore.read();
-      if (choice.consent !== "accepted" || !choice.analyticsEnabled) return false;
+      const grant = preferencesStore.usageGrant();
+      if (grant === undefined) return false;
       const queued = await withQueueWrite(
-        () =>
-          preferencesStore.read().updatedAt === choice.updatedAt &&
-          client.track(eventName, attributes).kind === "queued",
+        () => preferencesStore.usageGrant() === grant && client.track(eventName, attributes).kind === "queued",
       );
       if (!queued) return false;
       timer ??= setTimeout(() => {
