@@ -118,6 +118,8 @@ export interface Host {
    * no client has opened a pipe yet. Its next tick waits on a timer, like the git facts'.
    */
   meshStatusSettled(): Promise<void>;
+  /** The offer service has finished its first connect attempt, if started. */
+  meshOffersReady(): Promise<void>;
   /** The host's product events, when it keeps state: what its own self-update records through. */
   readonly events?: HostEvents | undefined;
   /** Closes every client and `hc connect` child, then the listener. */

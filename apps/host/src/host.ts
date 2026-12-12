@@ -283,6 +283,7 @@ async function serve(
     hostInfoSettled: writers.hostInfoSettled,
     gitFactsSettled: writers.gitFactsSettled,
     meshStatusSettled: writers.meshStatusSettled,
+    meshOffersReady: writers.meshOffersReady,
     events: hostTelemetry?.events,
     stop() {
       // First: a state change from now on must start nothing (a writer's hc connect would bring the core back).

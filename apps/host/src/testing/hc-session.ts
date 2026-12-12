@@ -3,6 +3,7 @@ import { onTestFinished } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stopCore } from "./stop-core.ts";
 import { ByteReader } from "./byte-reader.ts";
 
 const encoder = new TextEncoder();
@@ -41,15 +42,6 @@ export interface DirectConnection {
   readonly exited: Promise<number>;
   write(bytes: Uint8Array): Promise<void>;
   end(): void;
-}
-
-async function stopCore(session: HcSession): Promise<void> {
-  const control = session.connect();
-  await control.write(encoder.encode('{"jsonrpc":"2.0","id":1,"method":"server.stop"}\n'));
-  await control.reader.line();
-  control.end();
-  // The core closes the connection as it shuts down, which ends this hc connect.
-  await control.exited;
 }
 
 interface Scratch {
@@ -115,7 +107,7 @@ async function stopLeftover(only?: Iterable<HcSession>): Promise<Scratch[]> {
   const leftover = await Promise.all(
     checked.map(async (scratch) => {
       const alive = await serving(scratch.socket);
-      if (alive) await stopCore(scratch.session);
+      if (alive) await stopCore(scratch.socket);
       rmSync(scratch.dir, { recursive: true, force: true });
       return alive ? [scratch] : [];
     }),
@@ -133,7 +125,7 @@ function checkAtTestEnd(scratch: Scratch): void {
     onTestFinished(async () => {
       if (!scratch.disposed || !(await serving(scratch.socket))) return;
       scratches.delete(scratch);
-      await stopCore(scratch.session);
+      await stopCore(scratch.socket);
       rmSync(scratch.dir, { recursive: true, force: true });
       throw new Error(`herdr-core outlived the test that started it (now stopped): ${named(scratch)}`);
     });
@@ -193,7 +185,7 @@ export function createHcSession(prefix: string, extra: Readonly<Record<string, s
       scratch.disposed = true;
       // A core that never started has nothing to stop. Stopping it anyway would spawn hc connect, which starts a core
       // just to stop it, or fails a second time when hc itself is what kept it from starting (#1538).
-      if (await serving(socket)) await stopCore(session);
+      if (await serving(socket)) await stopCore(socket);
       // A core started again after this one (a dialer reconnecting) makes the dir anew; the session stays registered,
       // so `stopLeftoverCores` still finds that core, stops it and removes the dir again.
       rmSync(dir, { recursive: true, force: true });

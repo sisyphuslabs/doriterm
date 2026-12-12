@@ -1,6 +1,6 @@
 import { generateX25519, rawStaticKey } from "@doriface/crypto";
 import { startHost, type Host } from "@doriface/host";
-import { createHcSession, FakeRelay, type HcSession, RelayClientBridge } from "@doriface/host/testing";
+import { createHcSession, FakeRelay, type HcSession, RelayClientBridge, writersReady } from "@doriface/host/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -85,6 +85,7 @@ beforeAll(async () => {
   const first = remembered[0];
   if (first === undefined) throw new Error("pairing saved nothing");
   saved = first;
+  await writersReady(host);
 }, 60_000);
 
 afterAll(async () => {
@@ -201,7 +202,8 @@ describe("the desktop shell's direct path stays behind the switch (#446, #2070)"
     const shell = installShellForwarder();
     try {
       const before = relayDials();
-      const opened = await connect(settingsWith(lanUrl), undefined, deps, { directPath: true });
+      // This case checks routing. direct-budget.test.ts holds the hello past the real deadline.
+      const opened = await connect(settingsWith(lanUrl), undefined, deps, { directPath: true, budgetMs: Infinity });
       expect(opened.path).toBe("direct");
       expect(opened.connection.hello.framed).toBe(true);
       expect(relayDials()).toBe(before);

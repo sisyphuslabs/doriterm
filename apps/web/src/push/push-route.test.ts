@@ -1,6 +1,6 @@
 import { generateX25519, rawStaticKey } from "@doriface/crypto";
 import { startHost, type Host } from "@doriface/host";
-import { createHcSession, FakeRelay, type HcSession, RelayClientBridge } from "@doriface/host/testing";
+import { createHcSession, FakeRelay, type HcSession, RelayClientBridge, writersReady } from "@doriface/host/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -101,6 +101,7 @@ beforeAll(async () => {
   const first = remembered[0];
   if (first === undefined) throw new Error("pairing saved nothing");
   saved = first;
+  await writersReady(host);
 }, 60_000);
 
 afterAll(async () => {
@@ -264,11 +265,30 @@ describe("the desktop shell's direct push race stays behind the switch (#446, #2
     }
   });
 
+  test("a direct listener that never answers falls back to the relay on the normal budget", async () => {
+    const shell = installShellForwarder();
+    const canary = dialCanary();
+    try {
+      const before = relayDials();
+      const link = await openPushLink(relayRoute(canary.url), { deps, directPath: true });
+      try {
+        expect(canary.opened()).toBe(1);
+        expect(relayDials()).toBe(before + 1);
+      } finally {
+        link.close();
+      }
+    } finally {
+      canary.stop();
+      shell.restore();
+    }
+  });
+
   test("switched on for this test, the push session opens on the host's own listener, and the relay is not dialled", async () => {
     const shell = installShellForwarder();
     try {
       const before = relayDials();
-      const link = await openPushLink(relayRoute(lanUrl), { deps, directPath: true });
+      // Exercise the switch independently of host scheduling. The stalled-listener case checks the real deadline.
+      const link = await openPushLink(relayRoute(lanUrl), { deps, directPath: true, budgetMs: Infinity });
       expect(relayDials()).toBe(before);
       link.close();
     } finally {

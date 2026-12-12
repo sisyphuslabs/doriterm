@@ -171,6 +171,7 @@ export function coreWriters({
     },
     started: (): boolean => info !== undefined,
     skillChanged: skill?.changed,
+    meshOffersReady: () => offers?.ready ?? Promise.resolve(),
     hostInfoSettled: () => info?.settled ?? Promise.resolve(),
     gitFactsSettled: () => git?.settled() ?? Promise.resolve(),
     meshStatusSettled: () => meshDoc?.settled() ?? Promise.resolve(),
