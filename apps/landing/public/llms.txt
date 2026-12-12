@@ -21,6 +21,7 @@
 - Home: https://terminal.dori.bot/
 - Docs: https://terminal.dori.bot/docs/
 - MCP docs: https://terminal.dori.bot/docs/mcp/
+- Doriterm skill: https://terminal.dori.bot/skill/
 - Privacy Policy: https://terminal.dori.bot/privacy/
 - Telemetry & Diagnostics Notice (what optional analytics and crash reports send): https://terminal.dori.bot/telemetry/
 - Web app: https://app.doriterm.com
