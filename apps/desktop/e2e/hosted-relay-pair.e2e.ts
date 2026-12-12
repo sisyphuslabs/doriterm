@@ -4,12 +4,11 @@
 // stood in: the host dials relay-doriface.omo.dev and the page is doriface.omo.dev, as for a user. The release smoke
 // runs it against the downloaded AppImage, and the From zero workflow against a packed build.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { createWriteStream, mkdtempSync, rmSync } from "node:fs";
-import { createInterface } from "node:readline";
-import type { Readable } from "node:stream";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PAIRING_WEB_ORIGIN } from "../src/config/deep-link.ts";
+import { keepAppLog } from "./app-log.ts";
 import { scratchHcSession } from "./hc-session.ts";
 import { appDir, launchOptions, pressNewTab } from "./launch.ts";
 
@@ -24,32 +23,19 @@ const BROWSER_APP = join(appDir, "e2e", "browser-window.cjs");
 let hc: ReturnType<typeof scratchHcSession> | undefined;
 let profile: string | undefined;
 let app: ElectronApplication | undefined;
+let log: Promise<Error | undefined> | undefined;
 let phone: ElectronApplication | undefined;
 let phoneProfile: string | undefined;
 
 test.afterAll(async () => {
   await phone?.close().catch(() => undefined);
   await app?.close().catch(() => undefined);
+  const logError = await log;
   await hc?.dispose().catch(() => undefined);
   if (profile !== undefined) rmSync(profile, { recursive: true, force: true });
   if (phoneProfile !== undefined) rmSync(phoneProfile, { recursive: true, force: true });
+  if (logError !== undefined) throw logError;
 });
-
-/**
- * Keeps what the app's main process prints, its host's stderr included ("relay: connecting to", "relay: connected to",
- * "relay: uplink stopped"), in the test's output folder, which the From zero workflow uploads when the test fails: a
- * 4404 from the hosted relay then shows whether and when this computer's host was attached.
- */
-function keepAppLog(launched: ElectronApplication): void {
-  const file = createWriteStream(test.info().outputPath("desktop-main.log"));
-  const started = Date.now();
-  const keep = (stream: Readable | null, name: string): void => {
-    if (stream === null) return;
-    createInterface({ input: stream }).on("line", (line) => file.write(`+${Date.now() - started}ms ${name} ${line}\n`));
-  };
-  keep(launched.process().stdout, "out");
-  keep(launched.process().stderr, "err");
-}
 
 const originOf = (page: Page): string => {
   const url = new URL(page.url());
@@ -68,7 +54,8 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
     }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   app = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
-  keepAppLog(app);
+  // Keep the host relay lines in the failure artifact, including output during shutdown.
+  log = keepAppLog(app.process(), test.info().outputPath("desktop-main.log"));
   const page = await app.firstWindow();
   const started = page.getByRole("button", { name: "Use this computer" });
   const workspace = page
