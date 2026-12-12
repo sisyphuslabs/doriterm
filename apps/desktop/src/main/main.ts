@@ -75,6 +75,15 @@ import { browserPanes } from "./browser-panes.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
 const platform = parsePlatform(process.platform);
+// On macOS the terminal canvases can keep spare IOSurfaces after output stops.
+// Let Chromium reclaim them at idle unless the launcher supplied its own feature list.
+if (
+  platform === "darwin" &&
+  !app.commandLine.hasSwitch("enable-features") &&
+  !app.commandLine.hasSwitch("disable-features")
+) {
+  app.commandLine.appendSwitch("enable-features", "Canvas2DReclaimUnusedResources");
+}
 const pinnedStorage = storageDirToPin(app.getPath("appData"), app.commandLine.hasSwitch("user-data-dir"));
 if (pinnedStorage !== undefined) app.setPath("userData", pinnedStorage);
 const devSetting = app.isPackaged ? undefined : process.env["DORIFACE_DESKTOP_DEV_URL"];
