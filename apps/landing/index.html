@@ -306,11 +306,11 @@
             </li>
             <li>
               <strong>Any agent in a terminal</strong> OmO, Claude Code, Codex or your own script. One that reports over
-              OSC 7501 also shows when it needs you.
+              OSC 7501 (the terminal signal for working, blocked, idle or done) also shows when it needs you.
             </li>
             <li>
-              <strong>Close the tab, work continues</strong> Agents run in herdr-core on their own machine, so every
-              terminal is where you left it.
+              <strong>Close the tab, work continues</strong> Agents run in herdr-core (<code>hc</code>, the core that
+              runs the terminals) on their own machine, so every terminal is where you left it.
             </li>
           </ul>
         </div>
@@ -673,8 +673,8 @@
               </div>
               <h3>One sidebar, every machine</h3>
               <p>
-                Each member adds every other member as a herdr machine on its own. Their spaces and agents appear under
-                their names.
+                Each member adds every other member as a herdr machine (a machine entry in its herdr-core) on its own.
+                Their spaces and agents appear under their names.
               </p>
             </div>
             <div class="card reveal" style="--delay: 120ms">
@@ -708,9 +708,10 @@
             The relay is a pipe.<br /><span class="soft">It cannot read what it carries.</span>
           </h2>
           <p class="section__lede reveal">
-            Your phone and your machine agree on keys with a Noise IK handshake. They seal every record with
-            ChaCha20-Poly1305 and rekey every 2<sup>20</sup> messages. The relay, on Cloudflare Workers, matches the two
-            ends by host id and copies bytes between them. <strong>It keeps no accounts and stores no messages.</strong>
+            Your phone and your machine agree on keys with a Noise IK handshake (a Noise protocol handshake pinned to
+            the machine's known key). They seal every record with ChaCha20-Poly1305 and rekey every 2<sup>20</sup>
+            messages. The relay, on Cloudflare Workers, matches the two ends by host id and copies bytes between them.
+            <strong>It keeps no accounts and stores no messages.</strong>
           </p>
 
           <div class="pipe" data-pipe>
@@ -791,8 +792,8 @@
             <p class="section__lede reveal">
               The pairing secret lives in the link's <code>#fragment</code>, which a browser never sends to any server.
               No camera handy? Type the 8-character code instead.
-              <strong>CPace keeps the relay from testing guesses offline</strong>, and the host answers at most 10 tries
-              per offer.
+              <strong>CPace (a password-authenticated key exchange) keeps the relay from testing guesses offline</strong
+              >, and the Doriterm host (<code>doriface-host</code>) answers at most 10 tries per offer.
             </p>
             <ol class="steps reveal">
               <li>
