@@ -410,13 +410,35 @@ const FLEET_ROUTES = [
 /** The work scene, by name: a revoked machine works at its load here until the revoke record lands. */
 const WORK_SCENE = FLEET_SCENES.find((scene) => scene.name === "work");
 
+// The diagram is several screens below the hero. Warm it up as it approaches,
+// or synchronously on focus or click so the first interaction always works.
+function deferFleet() {
+  const root = document.querySelector("[data-fleet]");
+  const listeners = new AbortController();
+  const prepare = () => {
+    if (listeners.signal.aborted) return;
+    listeners.abort();
+    observer.disconnect();
+    setupFleet(root);
+  };
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) prepare();
+    },
+    { rootMargin: "600px 0px" },
+  );
+  observer.observe(root);
+  const options = { capture: true, signal: listeners.signal };
+  root.addEventListener("focusin", prepare, options);
+  root.addEventListener("click", prepare, options);
+}
+
 /**
  * The fleet: a dot-matrix view of the relay and the machines linked through it, in four scenes (link up, work,
  * join, revoke). Drawn on one canvas while on screen; under reduced motion each scene is drawn settled, with two
  * sealed records parked on their links instead of moving ones.
  */
-function setupFleet() {
-  const root = document.querySelector("[data-fleet]");
+function setupFleet(root) {
   const canvas = root.querySelector("canvas");
   const ctx = canvas.getContext("2d");
   const buttons = [...root.querySelectorAll("[data-fleet-step]")];
@@ -794,7 +816,7 @@ setupReveal();
 setupTheme((choice) => {
   for (const frame of document.querySelectorAll(".live iframe")) postTheme(frame, choice);
 });
-setupFleet();
+deferFleet();
 setupLive();
 setupWire();
 setupPipe();
