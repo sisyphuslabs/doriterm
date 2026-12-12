@@ -1,8 +1,13 @@
 import type { BaseWindow, BrowserWindow, MenuItemConstructorOptions } from "electron";
 import type { DesktopPlatform } from "../shared/bridge.ts";
-import { shellMenu } from "./shell-menu.ts";
+import { actionItem, SHELL_MENU_ACTIONS, shellMenu } from "./shell-menu.ts";
 
 export const REPOSITORY_URL = "https://github.com/sisyphuslabs/doriterm";
+
+const PALETTE = "app.palette";
+
+/** The page's actions whose shortcuts the menus show: the Shell menu's and View's Command Palette. */
+export const MENU_ACTIONS: ReadonlySet<string> = new Set([...SHELL_MENU_ACTIONS, PALETTE]);
 
 export interface MenuOptions {
   readonly platform: DesktopPlatform;
@@ -58,8 +63,9 @@ const hasPage = (window: BaseWindow | undefined): window is BrowserWindow =>
  * The standard View menu, except that in place of page zoom it sizes the terminal text, as Ghostty and herdr-app do: the
  * items run the page's own text-size actions and show their shortcuts without registering them, since the page's keymap
  * owns those keys. The window itself is never zoomed, so the chrome keeps its size beside the window buttons (#388).
+ * Command Palette opens the page's palette and shows the page's current shortcut for it, as the Shell menu's items do.
  */
-function viewMenu(runAction: (action: string) => void): MenuItemConstructorOptions {
+function viewMenu({ platform, keys, runAction }: MenuOptions): MenuItemConstructorOptions {
   const textItem = (id: string, label: string, accelerator: string, action: string): MenuItemConstructorOptions => ({
     id,
     label,
@@ -70,6 +76,8 @@ function viewMenu(runAction: (action: string) => void): MenuItemConstructorOptio
   return {
     label: "View",
     submenu: [
+      actionItem(platform, keys, runAction)([PALETTE, "Command Palette…"]),
+      { type: "separator" },
       { role: "reload" },
       // No key: Cmd+Shift+R (Ctrl+Shift+R) renames the tab in the page (#702), so the menu must not take it first.
       {
@@ -96,7 +104,7 @@ export function menuTemplate(options: MenuOptions): MenuItemConstructorOptions[]
     mac ? MAC_FILE_MENU : { role: "fileMenu" },
     { role: "editMenu" },
     shellMenu(options.platform, options.keys, options.runAction),
-    viewMenu(options.runAction),
+    viewMenu(options),
     { role: "windowMenu" },
     {
       role: "help",

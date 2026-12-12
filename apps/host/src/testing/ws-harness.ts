@@ -57,6 +57,8 @@ export interface RawWsClient {
   readonly socket: Socket;
   sendText(text: string): void;
   sendBinary(bytes: Uint8Array): void;
+  /** Several binary messages in one socket write, so the server reads them all at once. */
+  sendBinaries(messages: readonly Uint8Array[]): void;
   /** Every byte received after the 101 response (server frames are unmasked). */
   readonly received: () => Uint8Array;
 }
@@ -85,6 +87,7 @@ export async function rawWsClient(port: number): Promise<RawWsClient> {
     socket,
     sendText: (text) => socket.write(clientFrame(0x1, new TextEncoder().encode(text))),
     sendBinary: (bytes) => socket.write(clientFrame(0x2, bytes)),
+    sendBinaries: (messages) => socket.write(concatBytes(...messages.map((bytes) => clientFrame(0x2, bytes)))),
     received: () => concatBytes(...chunks),
   };
 }

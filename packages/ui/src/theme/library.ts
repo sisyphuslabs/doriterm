@@ -36,6 +36,7 @@ export const LIBRARY_PALETTES = {
   nightfox: dark.nightfox,
   "iceberg-dark": dark.icebergDark,
   "flexoki-dark": dark.flexokiDark,
+  "nord-light": light.nordLight,
   "solarized-light": light.solarizedLight,
   "gruvbox-light": light.gruvboxLight,
   "catppuccin-latte": light.catppuccinLatte,
@@ -137,6 +138,7 @@ export const LIBRARY_CREDITS: Readonly<Record<LibraryThemeName, ThemeCredit>> = 
     licence: "MIT",
   },
   "flexoki-dark": { name: "Flexoki Dark", family: "Flexoki", url: "https://github.com/kepano/flexoki", licence: "MIT" },
+  "nord-light": { name: "Nord Light", family: "Nord", url: "https://github.com/nordtheme/nord", licence: "MIT" },
   "solarized-light": {
     name: "Solarized Light",
     family: "Solarized",

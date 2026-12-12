@@ -35,7 +35,7 @@ function startHelper(name: string, state: string, parent: string): string {
 }
 
 const rowNamed = (scope: Locator, name: string) =>
-  rows(scope).filter({ has: scope.page().locator(`[data-floor="name"][title="${name}"]`) });
+  rows(scope).filter({ has: scope.page().locator(`:is([data-floor="name"], [data-card-name])[title="${name}"]`) });
 
 const foldOf = (scope: Locator, name: string) => rowNamed(scope, name).locator("..").locator("[data-agent-fold]");
 
@@ -48,7 +48,7 @@ const reached = (page: Page, points: readonly { readonly x: number; readonly y: 
     points,
   );
 
-test("on the phone, a 4-level chain caps guides at depth 2 and the fold button keeps a 44x44 touch target", async ({
+test("on the phone, a 4-level chain caps guides at depth 2 and the card's labelled fold keeps a 44 px tall touch target", async ({
   page,
 }) => {
   const p0 = startAgent("host", "ptree-0", "working", SPACE);
@@ -64,7 +64,9 @@ test("on the phone, a 4-level chain caps guides at depth 2 and the fold button k
   const r3 = rowNamed(working, "ptree-3");
   await expect(r3).toBeVisible({ timeout: 20_000 });
 
-  await expect(r0.locator("[data-tree-guides]")).toHaveAttribute("data-depth", "0");
+  // A top-level card draws no gutter at all: its fold sits inside the card's foot, not in a column left of it (#3050).
+  await expect(r0).toBeVisible();
+  await expect(r0.locator("[data-tree-guides]")).toHaveCount(0);
   await expect(r1.locator("[data-tree-guides]")).toHaveAttribute("data-depth", "1");
   await expect(r2.locator("[data-tree-guides]")).toHaveAttribute("data-depth", "2");
   await expect(r3.locator("[data-tree-guides]")).toHaveAttribute("data-depth", "2");
@@ -90,25 +92,59 @@ test("on the phone, a 4-level chain caps guides at depth 2 and the fold button k
 
   const midX = box.x + box.width / 2;
   const midY = box.y + box.height / 2;
-  const reach = 21.5;
+  const reachY = 21.5;
+  // The fold sits inside the card's foot and names its count, so its whole width is the target.
+  await expect(fold).toContainText("child sessions");
   const points = [
-    { x: midX - reach, y: midY },
-    { x: midX + reach, y: midY },
-    { x: midX, y: midY - reach },
-    { x: midX, y: midY + reach },
+    { x: box.x + 1, y: midY },
+    { x: box.x + box.width - 1, y: midY },
+    { x: midX, y: midY - reachY },
+    { x: midX, y: midY + reachY },
   ];
   expect(await reached(page, points)).toEqual([true, true, true, true]);
+  expect(await reached(page, [{ x: g0.x + g0.width / 2, y: g0.y + g0.height / 2 }])).toEqual([false]);
 
   await fold.tap();
   await expect(r1).toHaveCount(0);
   await expect(r2).toHaveCount(0);
   await expect(r3).toHaveCount(0);
   await expect(fold).toHaveAttribute("aria-expanded", "false");
-  await expect(fold.locator("[data-numeric]")).toHaveText("3");
+  // The count reads as one disclosure row, number and noun together (#3055).
+  await expect(fold.locator("[data-numeric]")).toHaveText("3 child sessions");
 
   await fold.tap();
   await expect(r1).toBeVisible();
   await expect(r2).toBeVisible();
   await expect(r3).toBeVisible();
   await expect(fold).toHaveAttribute("aria-expanded", "true");
+
+  const glyph = await laidOutBox(r0.getByRole("img", { name: "Working" }));
+  await page.touchscreen.tap(glyph.x + glyph.width / 2, glyph.y + glyph.height / 2);
+  const back = page.getByRole("button", { name: "Back to agents" });
+  await expect(back).toBeVisible();
+  await expect(page.locator(`[data-terminal="${p0}"]`)).toBeVisible();
+
+  await back.tap();
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
+  await expect(r1).toBeVisible();
+  await expect(r2).toBeVisible();
+  await expect(r3).toBeVisible();
+});
+
+test("the Needs you header says what the Agents badge says: a working agent drawn there for its sub-agent is not counted (#2881)", async ({
+  page,
+}) => {
+  const lead = startAgent("host", "ptree-count-lead", "working", SPACE);
+  startHelper("ptree-count-probe", "blocked", lead);
+
+  await page.goto("/");
+  const needsYou = page.getByRole("region", { name: "Needs you", exact: true });
+  await expect(rowNamed(needsYou, "ptree-count-probe")).toBeVisible({ timeout: 20_000 });
+  await expect(rowNamed(needsYou, "ptree-count-lead")).toBeVisible();
+  const badge = page
+    .getByRole("navigation", { name: "Sections" })
+    .getByRole("button", { name: /^Agents\b/ })
+    .locator("[data-slot='tab-badge']");
+  await expect(badge).toHaveText("1");
+  await expect(needsYou.locator("header [data-numeric]")).toHaveText("1");
 });

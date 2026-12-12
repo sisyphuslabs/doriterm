@@ -1,0 +1,36 @@
+import { type ChangeStatus, statusOf } from "./panels/state.ts";
+
+/**
+ * The change marks a file tree shows beside each name (M, A, D, R, ?), read with one `machine.exec` of git on the
+ * machine that owns the folder, as herdr-app's changes mod reads status (design, screen 1).
+ */
+
+/** Prints the repository's top folder, a NUL, then `git status --porcelain=v1 -z`; exit 5 when the folder is not in one. */
+export const MARKS_SCRIPT = `case "$1" in "~/"*) set -- "$HOME/\${1#"~/"}";; "~") set -- "$HOME";; esac; top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || exit 5; printf '%s\\0' "$top"; git -C "$top" status --porcelain=v1 -z --untracked-files=all`;
+
+export const gitMarksArgv = (folder: string): readonly string[] => ["sh", "-c", MARKS_SCRIPT, "sh", folder];
+
+export const NOT_A_REPO = 5;
+
+export interface GitMarks {
+  /** The repository's top folder, as the machine spells it. */
+  readonly top: string;
+  /** Each changed path, relative to `top`, and its mark. */
+  readonly marks: ReadonlyMap<string, ChangeStatus>;
+}
+
+export function parseGitMarks(out: Uint8Array): GitMarks {
+  const [top = "", ...records] = new TextDecoder().decode(out).split("\0");
+  const marks = new Map<string, ChangeStatus>();
+  for (let i = 0; i < records.length; i += 1) {
+    const record = records[i] ?? "";
+    if (record.length < 4) continue;
+    const mark = statusOf(record.slice(0, 2));
+    marks.set(record.slice(3), mark);
+    if (mark === "R") i += 1;
+  }
+  return { top, marks };
+}
+
+/** The mark a file's row shows for `path` (relative to `top`); folders carry none, as the mockups draw them (screens 1, 9). */
+export const markAt = (marks: GitMarks, path: string): ChangeStatus | undefined => marks.marks.get(path);

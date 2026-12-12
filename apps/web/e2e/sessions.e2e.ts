@@ -46,7 +46,7 @@ test("a pane has no title bar: the tab names the terminal and the status bar nam
   );
 });
 
-test("renaming a session from the tab strip renames its pane, and the tab keeps its number, as herdr-app's", async ({
+test("renaming a session from the tab strip renames its pane and the tab that shows only it: one name (#3119)", async ({
   page,
 }) => {
   await page.goto("/");
@@ -57,7 +57,8 @@ test("renaming a session from the tab strip renames its pane, and the tab keeps 
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: "Session actions for deploy-check" })).toBeVisible();
-  await expect(page.getByRole("tab", { selected: true })).toHaveText(/^\d+$/);
+  // The tab's own name is written too, so herdr-app's strip, which reads a tab by its own name, says the same.
+  await expect(page.getByRole("tab", { selected: true })).toHaveText(/deploy-check/);
   await expect(pane(page)).toHaveAttribute("aria-label", "deploy-check terminal");
 });
 

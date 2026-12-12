@@ -1,5 +1,5 @@
 import { devices, type Page } from "@playwright/test";
-import { AGENT_SHELL, agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { removeTerminal } from "./ended-terminal.ts";
 import { expect, opened, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
@@ -23,13 +23,6 @@ endOwnTerminals();
 
 const header = (page: Page) => page.getByRole("banner");
 
-function startShellIn(space: string, name: string): string {
-  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", ...AGENT_SHELL]);
-  const started: unknown = JSON.parse(out);
-  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
-  return String(started.address);
-}
-
 /** hc refuses to type into a blocked terminal unless forced. */
 function report(address: string, state: string): void {
   hcOn("host", ["send", "--force", address, `printf '\\033]7501;state=${state}\\033\\\\'`]);
@@ -42,7 +35,7 @@ test("the phone header's ... is one sheet: where the session lives, the next age
   const space = `pss-${run}`;
   const here = `pss-here-${run}`;
   const asks = `pss-asks-${run}`;
-  const started = [startShellIn(space, here), startShellIn(space, asks)];
+  const started = [startIdleShell("host", here, space), startIdleShell("host", asks, space)];
   seedSpaces([
     {
       id: "spc-pss",
@@ -86,7 +79,7 @@ test("the phone header's ... is one sheet: where the session lives, the next age
 
 test("the session sheet offers Find in terminal only while its machine is online (#1482)", async ({ page }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
-  const local = startShell("machine", "find-offline");
+  const local = startIdleShell("machine", "find-offline");
   try {
     await page.goto("/");
     // The phone lists machines on its Spaces tab (#1398); the agent row is back on Agents.
@@ -107,11 +100,10 @@ test("the session sheet offers Find in terminal only while its machine is online
     await sheet.getByRole("button", { name: "Done", exact: true }).click();
     await expect(sheet).toBeHidden();
 
-    // Offline, the screen draws MachineOffline in place of the terminal, so no view can take terminal.search.
+    // Offline, the terminal keeps its screen, but there is nothing to search or type into: the keys bar goes with it.
     switchTo("drop");
-    await expect(page.getByRole("heading", { name: `${MACHINE_NAME} is offline` })).toBeVisible({
-      timeout: OFFLINE_BOUND_MS,
-    });
+    await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    await expect(terminal).toBeVisible();
     await actions.click();
     await opened(sheet);
     await expect(find).toHaveCount(0);
@@ -137,7 +129,7 @@ test("a named tab's sheet and its trigger carry the name the header's heading re
   const space = `pssn-${run}`;
   const shell = `pssn-shell-${run}`;
   const tab = `pssn-tab-${run}`;
-  const address = startShellIn(space, shell);
+  const address = startIdleShell("host", shell, space);
   seedSpaces([{ id: "spc-pssn", name: space, folder: "", tabs: [{ id: "tb-pssn", name: tab, terminal: address }] }]);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });

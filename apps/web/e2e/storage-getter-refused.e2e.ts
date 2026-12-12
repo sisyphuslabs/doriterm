@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -60,13 +61,38 @@ test.describe("on the phone", () => {
     await page.goto("/settings");
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
-    await page.getByRole("tab", { name: "Appearance" }).click();
+    await openSettingsSection(page, "Appearance");
     await expect(page.getByLabel("Appearance", { exact: true }).getByRole("button", { name: "Dark" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    await page.getByRole("tab", { name: "This device" }).click();
+    await openSettingsSection(page, "This device");
     await expect(page.getByRole("switch", { name: "Keep the screen awake" })).not.toBeChecked();
     expect(errors).toEqual([]);
   });
+});
+
+test("with storage refused, telemetry asks nothing and sends nothing, even in a build with it on (#3650)", async ({
+  page,
+}) => {
+  const collector: string[] = [];
+  await page.route("https://t.omo.dev/**", (route) => {
+    collector.push(route.request().url());
+    return route.abort();
+  });
+  const sentry: string[] = [];
+  await page.route(/sentry\.io/, (route) => {
+    sentry.push(route.request().url());
+    return route.abort();
+  });
+  await page.addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
+  const errors = await openWithStorageRefused(page);
+  await expect(page.getByRole("heading", { name: "Join a mesh" })).toBeVisible();
+  await expect(page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Join a mesh" })).toBeVisible();
+  await expect(page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" })).toHaveCount(0);
+  expect(collector).toEqual([]);
+  expect(sentry).toEqual([]);
+  expect(errors).toEqual([]);
 });

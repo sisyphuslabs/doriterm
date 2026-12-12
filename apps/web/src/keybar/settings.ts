@@ -1,8 +1,8 @@
-import { DEFAULT_KEY_IDS, SPECIAL_KEYS } from "./catalog.ts";
+import { DEFAULT_KEY_IDS, PAD_KEY_ID, RETIRED_DEFAULT_KEY_ROWS, SPECIAL_KEYS } from "./catalog.ts";
 import { MAX_TEXT_BYTES } from "./custom.ts";
 import { isPackId } from "./packs.ts";
 
-export const KEYBAR_VERSION = 1;
+export const KEYBAR_VERSION = 3;
 
 /** A key the person defined: the label it shows, what they typed, and the exact bytes it sends. */
 export interface CustomKey {
@@ -74,12 +74,34 @@ function distinctFavorites(entries: readonly CustomKey[]): readonly CustomKey[] 
   });
 }
 
+const same = (keys: readonly string[], row: readonly string[]): boolean =>
+  keys.length === row.length && keys.every((id, index) => id === row[index]);
+
+/** The row a bar draws: the person's own, or, while it is still the default, the one the device's design calls for. */
+export const rowOf = (settings: KeyBarSettings, deviceDefault: readonly string[] | undefined): readonly string[] =>
+  deviceDefault !== undefined && same(settings.keys, DEFAULT_KEY_IDS) ? deviceDefault : settings.keys;
+
 /**
- * Reads a stored document. Anything unreadable falls back to the defaults, and a field that is missing takes its
+ * A stored row as today's bar takes it. A version-1 or version-2 row equal to any default a release shipped was never
+ * customized, so it becomes today's default: a bundle could save an older default under a newer version without anyone
+ * choosing it (#3139, #3312). Any other version-1 row keeps its order and gains the arrow pad's key at its end where it
+ * lacks one, so nobody loses the pad; an empty row stays empty, since its owner removed every key on purpose. Any other
+ * later row is taken as stored, so a key removed in Settings stays removed.
+ */
+function migrated(version: unknown, keys: readonly string[]): readonly string[] {
+  if (version !== 1 && version !== 2) return keys;
+  if (RETIRED_DEFAULT_KEY_ROWS.some((row) => same(keys, row))) return DEFAULT_KEY_IDS;
+  if (version === 2) return keys;
+  return keys.length === 0 || keys.includes(PAD_KEY_ID) ? keys : [...keys, PAD_KEY_ID];
+}
+
+/**
+ * Reads a stored document, version 1 migrated as `fromVersion1` says. Anything unreadable falls back to the defaults, and a field that is missing takes its
  * default while a field that is present but empty stays empty: a person who removed every key keeps an empty bar.
  */
 export function reviveSettings(stored: unknown): KeyBarSettings {
-  if (field(stored, "version") !== KEYBAR_VERSION) return defaultSettings();
+  const version = field(stored, "version");
+  if (version !== KEYBAR_VERSION && version !== 1 && version !== 2) return defaultSettings();
   const keys = onlyStrings(field(stored, "keys"));
   const packs = onlyStrings(field(stored, "packs"));
   const favorites = field(stored, "favorites");
@@ -87,7 +109,13 @@ export function reviveSettings(stored: unknown): KeyBarSettings {
   const kept = packs === null ? [] : distinct(packs, isPackId);
   return {
     version: KEYBAR_VERSION,
-    keys: keys === null ? DEFAULT_KEY_IDS : distinct(keys, (id) => SPECIAL_IDS.has(id)),
+    keys:
+      keys === null
+        ? DEFAULT_KEY_IDS
+        : migrated(
+            version,
+            distinct(keys, (id) => SPECIAL_IDS.has(id)),
+          ),
     packs: kept,
     activePack: typeof activePack === "string" && kept.includes(activePack) ? activePack : null,
     favorites:

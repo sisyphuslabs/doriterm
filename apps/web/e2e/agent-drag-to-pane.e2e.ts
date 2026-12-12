@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { startShell } from "./agents.ts";
+import { startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { fractionOf, paneOf, savedTab, seedLayout } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -13,7 +13,7 @@ test.afterEach(() => {
 });
 
 const shell = (name: string, core: "host" | "machine" = "host"): string => {
-  const address = startShell(core, name);
+  const address = startIdleShell(core, name);
   shells.push({ core, address });
   return address;
 };

@@ -3,7 +3,7 @@ import { DIAL_LIMITS } from "./dial-policy.ts";
 
 /**
  * Members whose add failed with herdr's retryable kinds, on section 8.2's probe backoff: retried 30 s later, doubling
- * to 5 minutes, or at once on the member's presence. An add refused for the dial budget is retried on the policy's
+ * to 15 minutes, or at once on the member's presence. An add refused for the dial budget is retried on the policy's
  * budget event alone, the moment the tokens it needs are free (section 8.2): it says nothing about the member, so it
  * neither waits on nor adds to that backoff. `fire` runs when one is due; a member that is added, leaves the view or
  * the host stops is cleared.

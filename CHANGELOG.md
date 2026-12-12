@@ -2,6 +2,1278 @@
 
 ## Unreleased
 
+## v0.1.50 - 2026-12-12
+
+### Terminal
+
+- A pane following output no longer gains blank space below its last painted row when it grows during a redraw.
+  (Fixes #3618) (#3722)
+- After splitting a terminal whose tab is still being saved, pane shortcuts act on the pane that has the keyboard,
+  without waiting for the save to finish. (Fixes #2743) (#3727)
+- Page Up and line-up shortcuts scroll from the rows on screen even when new terminal output is waiting to be drawn.
+  (#3733)
+
+### Desktop
+
+- When this computer loses its mesh connection, Try again waits for the replacement host to report that it is still
+  offline. Clicking it can no longer interrupt a host that is still starting. (#3720)
+- Try again remains available if this computer's first mesh join is interrupted and its replacement host cannot
+  reconnect. (#3725)
+
+## v0.1.49 - 2026-12-11
+
+### Workspace
+
+- After an update, a skill update that went fine on your machines no longer shows a popup per machine; only copies
+  an update could not reach are announced, as one notice for every machine, once. (#3709)
+- Switching tabs and opening or closing Settings no longer make the whole window lay out again an extra time. (#3697)
+- The window no longer redraws itself every 10 seconds when the list of machines has not changed. (#3697)
+
+### Terminal
+
+- After you stop typing, the terminal stops redrawing once no typed character is still waiting for its echo, instead of
+  redrawing at the display's rate for 11 seconds. (#3697)
+- A terminal at the end of its output keeps following it when the keyboard comes back from the command palette, the
+  sidebar or its filter: only your own scroll, with the wheel, a touch, the scrollbar or the scroll keys, takes it off
+  the end, and one you scrolled up keeps its line through a new font size. (Fixes #3618) (#3698)
+- The Jump to bottom button stays solid when hovered or pressed, in light and dark, instead of going see-through over
+  the terminal's text. (Fixes #3711) (#3712)
+
+### Settings
+
+- Settings no longer ticks a clock every second for pairing dialogs that are closed. (#3697)
+
+### Phone
+
+- The Waiting for input keys no longer show while a terminal is still opening or reconnecting; they come back once its
+  session and screen are. (#3702)
+- Opening Settings slides it in over the screen you were on, which moves aside and dims, instead of over an empty page. (#3708)
+- Devices in a space's bottom bar is now a tab of the space: the screen and the bar stay put instead of jumping to another screen. (#3706)
+- Switching tabs keeps each tab where you left it (its scroll and state), and Back goes to where you came from instead of stepping through tabs or landing on Agents. (#3706)
+- The Devices tab of the lists no longer shows a Back to Agents or a Close button. (#3706)
+
+### Devices
+
+- The list of machines and paired devices uses the same grouped rows as Settings, and each state shows as a dot with its name. (#3708)
+
+## v0.1.48 - 2026-12-10
+
+### Terminal
+
+- Terminals that print many different colors use less memory, and the memory they used goes to new terminals once
+  they are closed. (#3621)
+- The desktop app's helper processes use less memory with several terminals open. Terminals drawn with WebGL share a
+  drawing surface only as large as the terminals on screen need, which shrinks when nothing draws; each font's glyph
+  atlas grows with the glyphs drawn and is freed once no terminal uses that font while another terminal is open; and a
+  terminal drawn with WebGL keeps no second canvas of its cell colors. (#3645)
+- A terminal left in a background tab, or in a pane hidden by a zoom, gives back the memory of its drawing surfaces a
+  few seconds after it leaves the screen and draws them back when it is shown again; switching back and forth between
+  tabs keeps them, so a quick switch costs nothing extra. (#3649)
+- A terminal drawn with WebGL no longer paints its text rows a second time beneath the WebGL frame. (#3649)
+- After the link comes back, lines that scrolled past while it was down appear once. Before, output that landed during
+  the reconnect could make the last lines read back appear twice. (#3655)
+
+### Workspace
+
+- A scroll area's hidden scrollbar, as in the sidebar's lists, no longer makes the window hold an extra layer as large
+  as the window in GPU memory. (#3645)
+- Swiping sideways on a trackpad over the tab strip scrolls it with your fingers instead of switching tabs and making
+  the strip jump; a mouse wheel's notch still selects the next or previous tab. (#3672)
+- The sidebar's Spaces and Agents lists fade the edge that hides more content instead of cutting a group heading at
+  the pane's divider (seen at iPad landscape 1180x820). (#3684)
+- On a touch screen the sidebar's Spaces and Agents header icons sit on their title's line again and keep a 44 px tap
+  target (at iPad landscape 1180x820 they sat 13 px above the title). (#3677)
+
+### Settings
+
+- The first-run privacy dialog now starts with usage analytics and crash reports both off, and a headless host prints
+  the one command that turns usage analytics on. (#3651)
+- Usage analytics and crash reports can now be turned on from the first-run dialog. Nothing is sent until you choose,
+  both switches start off, and `DO_NOT_TRACK=1` or `DORITERM_DISABLE_TELEMETRY=1` still turn them off. (#3652)
+- With usage analytics on, Doriterm now also reports where first run stops, why a connection never opened, how an
+  agent's question was answered (the kind only, never the text) and one row of counts per day; a host reports its own
+  day. Nothing is counted before you turn it on, and turning it off deletes the day's counts. (#3656)
+
+### Connection and offline wording
+
+- With usage data on, a session's "connected" event also says which key exchange it used (X25519 or the hybrid
+  post-quantum one), so we can see when every device has moved to the hybrid exchange. (#3648)
+
+### Website
+
+- The Browser section's heading now says what its scene shows: an agent opening a page in a browser pane beside its
+  terminal and driving it. The other sections' copy was rewritten to read plainer. (#3662)
+
+### Documentation
+
+- The telemetry notice lists the events the next release can send with usage analytics on, such as first-run steps and
+  daily counts, and says what those numbers can and cannot tell us. Nothing new is sent yet. (#3653)
+
+## v0.1.47 - 2026-12-09
+
+### Terminal
+
+- In a program that reads the mouse, a quick spin of the wheel scrolls as far as macOS's wheel acceleration says, and
+  Scroll sensitivity scales it as it scales history. (#3608)
+- On macOS, in a program that reads the mouse, a trackpad flick slows down as its momentum does instead of scrolling
+  at one steady pace until it stops. (#3608)
+
+### Phone
+
+- A phone turned on its side gives its terminal the new width at once, instead of showing it at the upright width for a
+  moment first. (#3588)
+
+### Connection and offline wording
+
+- Devices and hosts now agree a hybrid post-quantum key exchange (X25519 with ML-KEM-768) when both are updated. Once a
+  device has connected to a host this way, it never falls back to the older exchange with that host. A device that is
+  not updated yet connects as before. (#3643)
+- A host started with `--require-pq` accepts only the hybrid exchange. Turn it on only after every device that uses the
+  host is updated: a device that is not is refused. (#3643)
+
+## v0.1.46 - 2026-12-09
+
+### Fonts, Korean text and the terminal
+
+- A Korean syllable still being typed at the end of a row is drawn exactly where it lands once committed, also when
+  the browser measures the font a hair under a whole pixel. Before, every column drifted a fraction of a pixel. (#3630)
+
+### Connection and offline wording
+
+- Hardens session resume key handling. A reconnect between an updated and a not-yet-updated side opens a fresh session
+  instead of resuming the old one; once both sides are updated, reconnects resume as before. (#3634)
+
+### Website
+
+- The landing page no longer shows a download count under the hero, and it fetches nothing from another site.
+  (#3624)
+- The Pause animations button is gone: the page's animations simply play. A system that asks for reduced motion
+  still gets still frames. (#3624)
+- The Browser section shows an agent opening a page beside its terminal, then clicking and scrolling it, with the
+  pane's header saying the agent drives it. (#3627)
+- The page ends on a line that links to dori.bot. (#3627)
+- The landing page's loops (the relay's typing caret and ciphertext streams, the pairing QR's scan line) play whenever
+  they are on screen. The live app mockups no longer scroll the page back to themselves as they load. (#3632)
+
+## v0.1.45 - 2026-12-08
+
+### Terminal
+
+- A terminal drawn with WebGL now shows its text through the page while the graphics context is lost (display sleep, a GPU switch), and draws with WebGL again once the browser restores it, instead of staying on the slower path until a reload. (#3619)
+
+### Workspace
+
+- A tab renamed from another device while this one is opening for the first time keeps that new name, instead of
+  going back to the name it had saved here. (#3208)
+
+## v0.1.44 - 2026-12-08
+
+### Terminal
+
+- Idle WebGL terminals now rebuild their glyph slots before focus, blink, or selection redraws after another tab clears the shared glyph atlas. (#3600)
+- Coalesce manual `consumed()` terminal flow-control credits in the web/desktop renderer into 64 KiB steps (or a 100 ms quiet flush) to match `autoCredit` streams and cut per-frame `CREDIT` relay traffic. (#2398)
+- Direct WebGL redraws that overflow the shared glyph atlas now render live DOM rows immediately, and shared WebGL tiles flush via microtask so tab-switch ResizeObserver draws never defer past the drawing buffer. (#3600)
+- Gate manual terminal credit quiet flushes on `requestAnimationFrame` while the page is visible so no delayed `CREDIT` frame leaves after drawing pauses (#560, #3605).
+- Flush coalesced manual terminal credits synchronously when `OutputPacer` drains its queue instead of polling `requestAnimationFrame` or `setTimeout`, keeping idle terminals at zero frame callbacks while preserving 64 KiB burst coalescing and `#560` backpressure.
+- Eliminate scroll-time main-thread CPU spikes under active multi-pane agent output by removing React state re-renders on synchronized output toggles, caching terminal scroll and wheel row geometry across resizes, skipping unchanged scroll-overlay notifications, and removing unnecessary pointer/scroll DOM work and listener churn (#3611).
+
+### Workspace
+
+- In the sidebar a sub-agent's tree line hangs from its parent's state glyph and turns into its own, and an agent's
+  name stays whole while what it said can still give way to its five characters. (#3374)
+
+### Machine mesh
+
+- Your phone or browser can always reach a computer in a large mesh: when 32 sessions are already open on it, the
+  newest connection from another machine makes room and reconnects on its own once there is space again. `mesh status`
+  shows how many open sessions are your devices and how many are other machines. (#3509)
+
+### Settings
+
+- See how much your computer sends and receives through the relay: Settings > Machines > Relay usage shows the last
+  24 hours by device and purpose (terminal, mesh sync, notifications, ...) and a daily total for up to 35 days, and
+  `doriface-host relay usage` prints the same. Your computer counts only the size of the encrypted traffic, never what
+  it says, and keeps the numbers to itself. This works on a single computer as well as in a mesh, and a computer that
+  keeps no relay connection says so. (#3496)
+
+### Host
+
+- Raise the mesh offline-member probe backoff ceiling (`DIAL_LIMITS.probeMaxMs`) from 5 minutes to 15 minutes while keeping instant presence wakeup, cutting 24/7 `PROVEN_HOST` offline-probe relay wakes by 3x (`doriface-relay#85`).
+
+## v0.1.43 - 2026-12-07
+
+### Terminal
+
+- Mobile and foldable PWA views watching a terminal led by a wider PC viewer now scale the rendered `.term-grid`
+  (DOM rows and WebGL canvas together) to fit inside the terminal's content box across folded cover screens, unfolded
+  inner screens, fold/unfold transitions, and PC resizes without clipping right-edge glyphs, restoring native 1:1 scale
+  before re-measuring when input starts or the PC leaves; watching touch views also keep following the PC's PTY on bare
+  focus without stealing or desyncing the PTY, unfolded touch devices reclaim on visibility return after starting input,
+  and wterm measures font probes directly on `.wterm` so fit scaling never distorts cell metrics. (#3406)
+
+### Workspace
+
+- Terminal output and machine events still arrive immediately. The client now batches automatic acknowledgments to reduce relay traffic. Terminals that acknowledge output after drawing still do so on the draw schedule. (#2729)
+- On desktop, splitting, closing and zooming a pane now moves the panes over 200 ms instead of snapping; each terminal keeps its grid while the panes move and resizes once when they land, a second click mid-move turns the pane around where it is, and nothing moves with Reduce Motion on (#3514)
+
+## v0.1.42 - 2026-12-07
+
+### Terminal
+
+- Desktop split panes that sit unfocused or reattach in the background while another viewer leads the PTY now draw at
+  the PTY's grid instead of wrapping full-width TUI footers into ghosted rows, restore and reclaim their own box on
+  focus or once the other viewer leaves, and keep hold-release resizes synced after reattaches; narrow split panes also
+  reserve right-edge clearance past the scrollbar and card border, drop the redundant inner radius on `.wterm`,
+  invalidate cached cell metrics on explicit `fit()` / `adjust-cell-width` changes, and guard column counts against
+  device-pixel rounding overflow. (#3594)
+
+### Phone
+
+- Swiping back from the left edge of a phone terminal on iOS (Safari, Home Screen app, and iOS app) now steps back one screen to its space instead of popping twice to the list. (#3593)
+
+## v0.1.41 - 2026-12-07
+
+### Terminal
+
+- Scrolling inside a program no longer switches the terminal away from its GPU-rendered frame. (#3415)
+- Opening the pane of an agent that is waiting on a permission prompt shows its card at once, instead of a short flash
+  of the Enter/Esc keys strip, and its announcement, while the pane is still loading the screen. (#3583)
+
+### Workspace
+
+- Retry on "The machine order was not saved" now moves the machine once another device has fixed the order, even if
+  this page has not yet heard about the fix. (#3583)
+- Toggling, collapsing to the icon rail, or resizing the sidebar now holds the terminal grid until the motion settles,
+  eliminating mid-slide vertical row and scrollback jumps, aligns the tab strip to the 44 px macOS titlebar, and keeps
+  the Doriterm wordmark, sidebar toggle, and traffic-lights safe zone cleanly separated without clipping or overlap.
+  (#3586)
+
+### Reliability
+
+- While a machine's host stays offline, its devices wait longer between tries, up to a minute, instead of trying again
+  every few seconds; coming back to the window, the network returning, or selecting the machine still tries at once.
+  (#3585)
+
+## v0.1.40 - 2026-12-06
+
+### Terminal
+
+- Jump to bottom pressed just as new output arrives now lands on the true bottom and follows output again, instead of
+  stopping a couple of rows short of it until more output came. (#3580)
+
+### Workspace
+
+- On an iPad in Split View, Slide Over or Stage Manager, and in a desktop window dragged by its edge, a live resize keeps the layout and the terminal's grid until it stops, then settles once: the program gets one resize instead of one per step, and the sidebar no longer animates its width on the way. (#3498)
+- Hover follows the pointer in use, not the device: an iPad with a trackpad now shows hover, and a finger on a touchscreen laptop leaves none behind; splits and pane moves animate for a finger and snap for a trackpad or mouse. (#3498)
+
+### Joining a mesh
+
+- Safari and every iPhone browser on WebKit 27 join again: Join and They match no longer stay greyed out forever,
+  because a device key WebKit stores but will not read back is now kept as bytes. (#3574)
+
+### Connection and offline wording
+
+- A host with several terminals open sends their output to the relay in fewer messages: what they write within the same
+  8 ms leaves together, and a single keystroke's echo still arrives within one screen refresh. (#3576)
+
+### Reliability
+
+- Terminal output nobody is typing into, such as an agent streaming or a TUI repainting at 20-50 Hz, now leaves the
+  host as one encrypted record per 75 ms instead of one per read, so unattended sessions send far fewer relay
+  messages; output within half a second of a keystroke still goes out at once. (#3572)
+
+### Pairing
+
+- Pair a device in the desktop app keeps the offer it shows: the app's own request to join this computer's mesh no longer replaces it seconds after it opens, so a phone that scans the QR code pairs instead of being told the link was used already or replaced. (#3520)
+
+## v0.1.39 - 2026-12-06
+
+### Terminal
+
+- An idle terminal no longer wakes the page: the cursor blinks on the compositor instead of a timer that restyled,
+  repainted and, with WebGL, redrew the whole terminal twice a second (also while the window was hidden), and a hidden
+  window stops asking its machines for git facts, pane previews and the round-trip time. (#3508)
+- Replace the terminal `Opening…` center pill and spinner with a pill-free, theme-native inward-converging cipher field that pulls into the center focal core and dissolves smoothly into the live terminal on attach, adapting live across Nord, Light, Dark, and all themes while rendering a clean static single-frame fallback (zero rAF) under `prefers-reduced-motion` and `Animation: Off`. (#3557)
+- Programs that ask whether the terminal theme is dark or light (`CSI ? 996 n`, mode 2031), such as editors that pick
+  their colors from it, now get an answer, and hear about it when the theme switches.
+- Box-drawing corners and T-junctions meet the line they join instead of overshooting it by half a stroke.
+
+### Workspace
+
+- Avoid layout thrash, subtree animation scans, and idle 3-second polling across navigation, roving focus, overlay focus restoration, scroll restoration, and interaction timing. (#3472)
+- Answer cards, join requests and other entering cards now ease in from their first frame instead of jumping
+  most of the way at once. (#3490)
+- A pane dragged onto the tab strip now glides into its new tab. In production builds that arrival played
+  instantly: it read its duration from the stylesheet, which the build minifies from 240ms to .24s, and took that
+  for 0.24 ms. (#3490)
+- Dragging the line between panes no longer reflows the terminals at every step: each keeps its grid while the line
+  moves and redraws once at its new size when you let go, and Escape puts the line back without resizing anything.
+  (#3493)
+- Rows in the sidebar, tabs, menus, file lists and Settings light the moment the pointer arrives and fade out over 120 ms instead of snapping off; a selected row keeps its look under the pointer, and small icon buttons answer only where they are drawn and no longer shrink when pressed. (#3536)
+- Give the phone bottom tab bar's active pill breathing room below the top hairline border and center it on the icon across both the 3-tab Home bar and 4-tab Space bar. (#3551)
+- Style the terminal `Opening…` loading overlay with terminal-paired foreground and background tokens inside a high-contrast pill so it stays legible on dark terminals in light mode. (#3551)
+- Rename user-facing `sub-agent` / `sub-agents` disclosure labels and screen-reader annotations to `child session` / `child sessions`. (#3551)
+- Unify bottom tab bar transitions across the Home 3-tab and Space 4-tab bars with persistent bars, `MOTION.layout` pill travel, synchronized icon/label color transitions, and a lightweight opacity-only panel settle that respects `prefers-reduced-motion` and Animation style (`Natural`, `Snappy`, `Off`). (#3551)
+- Fix the browser pane toolbar overflowing vertically on mobile and tablet touch viewports so the URL address field and Back/Forward/Reload controls sit cleanly inside the toolbar row. (#3553)
+- Keep PC-parity Spaces above Agents/Needs you on iPad (dockable rail in landscape, crisp slide-over sidebar in portrait), auto-hide the touch keybar when an external keyboard is active with a status-bar toggle fallback, and make the portrait/Split View workspace and inspector drawers mutually exclusive with zero overlap.
+
+### Machine mesh
+
+- Reduce cold mesh view allocations and cache lookups across DAG evaluation, cutting 512–4096 record evaluation time by 38–47% and peak test RSS by 44%. (#3460)
+- Fix a mesh view ancestry check that could reuse a stale answer after new records arrived. (#3461)
+- Removing a machine from a mesh always works, even when the mesh log is nearly full: its last 256 places are kept for
+  removals. A removal applies on the machine that made it at once, and mesh status warns once the log is past half
+  full. (#3502)
+- A computer that wakes from sleep shows as connected again within seconds, instead of up to about a minute later. A phone or browser that was open on it carries on where it was, without redrawing the screen. (#3503)
+- A phone or browser paired with a machine stays connected while that machine joins a mesh: it no longer drops and redials
+  its session each time the mesh's member list is refreshed, and a machine it reaches through the mesh is no longer
+  redialled because its own name differs from its mesh name. (#3524)
+
+### Phone
+
+- A terminal opened again on a phone whose web app was closed or reloaded fills its pane at once. It no longer keeps
+  the shorter size of the phone's earlier visit, with blank rows below, until the first key. (#3491)
+- The bottom tab bars (Agents, Spaces, Devices, and a space's Terminals, Files, Changes, Devices) now feel like a
+  native tab bar: a tap shows on the tab in the very next frame (a Material press layer on Android, a dim and shrink
+  elsewhere), a pill behind the current tab's icon glides to the tab you tap, and tapping again mid-glide turns it
+  round from where it is instead of jumping. With Reduce Motion on, the
+  pill moves without travel. Long-press no longer selects a tab's label or opens a callout.
+- A swipe that grabs a screen while it still springs back from the last swipe now follows the finger from where the screen is drawn, and the screen under it stays; a running move that a new command interrupts turns around where it is instead of jumping (#3512)
+- Calibrate the phone tab bar retargeting e2e step check against each animation frame's elapsed delta on the 200 ms `MOTION.layout` curve so a single dropped frame no longer causes false positives while still catching snaps and jumps.
+
+### Web app
+
+- Lazy-load the first-run pairing screen and dictation runtime so the initial page preload drops 71 KB raw (19 KB gzip) and terminal loads transfer 152 KB less JavaScript. (#3465)
+- Replace Base UI's ScrollArea viewport with a native-scroll overlay thumb so scrolling does not mutate viewport CSS variables or restyle scrolled lists across Chromium and WebKit. (#3478)
+
+### Desktop window
+
+- A returning launch draws the workspace as soon as it can, instead of holding a blank window for about a third of a
+  second first: on Linux the first prompt now shows about 0.5 s after the app starts, also on the first launch after an
+  update, where it took about 0.75 s. (#3505)
+
+### Settings
+
+- Settings navigation rows no longer flicker, jolt, or drop clicks near edges when hovering and clicking between sections. (#3476)
+- Add Settings > Privacy with independent toggles for usage analytics and crash
+  reports, a one-click Turn off all switch, immediate local queue deletion on
+  opt-out, a Delete my telemetry data action, and automatic sync to this
+  computer's bundled host daemon. (#3477)
+- Add the one-time first-run diagnostics consent modal (gated off by default
+  until rollout) with zero network sends before a choice and closed-schema
+  client event instrumentation. (#3477)
+- Closing Settings no longer keeps the closed Settings in memory: about 600 page nodes and over 1 MB stayed alive until it opened again. (#3516)
+- Settings › Appearance has an Animation choice: Snappy plays every motion in three quarters of the time, Natural
+  keeps today's motion, and Off cross-fades instead of moving screens and panels. When the device's Reduce Motion is
+  on, Animation stays at Off. (#3518)
+
+### Host install
+
+- Host setup now asks for Bun 1.4.5 or newer, the release with Bun's November security fixes for TLS, HTTP and DNS;
+  an older Bun is refused with `bun upgrade` as the fix. (#3500)
+
+### Website
+
+- The nav shows the GitHub mark beside Open the app, on phones too, and that button now sits as a pill clear of the
+  nav's rounded end. (#3479)
+- The unlabelled pause button left the top bar; a Pause animations line under the live app does the same job. (#3480)
+- The Dori links on the makers section and in the opening line go to dori.bot instead of sisyphuslabs.ai. (#3513)
+- Publish the Privacy Policy (`/privacy/`) and the Telemetry & Diagnostics Notice (`/telemetry/`), linked from every
+  footer, and document every field Doriterm can send in `docs/telemetry-and-privacy.md`, checked against the code in
+  CI. (#3526)
+
+### Reliability
+
+- Crash reports: an error-only reporter that sends nothing until you turn crash reports on, scrubs terminal output,
+  commands, tokens, ids and home paths from every report, and stops the moment you turn it off. (#3528)
+- The desktop app now keeps its loopback host session open when own-mesh admission records the host id (including when
+  the host was already published as a learned view member), preventing the workspace and browser panes from unmounting
+  and dropping an agent's browser CDP connection.
+- Browser pane agent grants now survive re-renders and remounts without leaking listeners or leaving stale dead ports,
+  and `agent-browser-pane.e2e.ts` deterministically disposes its scratch `hc` core even on timeout.
+- Hidden tabs now pause offline relay reconnect and session-resume loops instead of retrying indefinitely in the
+  background, and resume immediately (0 ms) when the tab becomes visible, regains focus, or comes back online.
+- Reconnect retries and post-`4404` offline probes now open a single relay socket (`bestOf: 1`) while keeping initial
+  connects on `bestOf: 3` for lowest latency.
+- Unselected offline mesh members now back off progressively (`30 s -> 60 s -> 120 s`) on `4404 HostOffline`, waking
+  immediately when selected or when an online peer signals their presence.
+- Added handshake-negotiated Noise-record batching (`"batch": 1`) that packs multiple 64 KiB Noise transport records
+  into single binary WebSocket messages up to 512 KiB during bulk terminal bursts and session resume replays, while
+  keeping 0 ms flush latency on keystrokes and control RPCs and 100% backward compatibility with older hosts and
+  browsers.
+- Coalesced rapid host terminal output bursts into full 64 KiB Noise frames on a leading-edge 16 ms cadence (0 ms delay
+  when idle or typing), batched concurrent same-tick client JSON-RPC requests into a single write, and raised relay flow
+  acknowledgements to 256 KiB to cut relayed WebSocket message volume without adding interactive latency.
+
+### Host
+
+- Add the shared OTLP/HTTP telemetry SDK (`@doriface/telemetry`, off by default), `doriface-host telemetry status|enable|disable|forget` CLI and loopback routes, `DORITERM_DISABLE_TELEMETRY` / `DORITERM_DISABLE_SENTRY` / `DO_NOT_TRACK` propagation from Desktop to the bundled host, immediate offline queue purge on opt-out, and `/v1/forget` deletion. (#3475)
+
+## v0.1.38 - 2026-12-05
+
+### Terminal
+
+- Right-clicking a terminal opens its own menu: Copy, Paste, Select all, Find, Clear screen, Split right, Split down,
+  New tab and Close pane, each with its shortcut. A program that tracks the mouse (tmux, vim, htop) still gets the
+  click; Shift+right-click opens the menu there. (#3448)
+
+### Workspace
+
+- Tapping a PDF or another viewer beside a terminal on a touch tablet no longer resizes the split. (#3454)
+
+### Keys
+
+- A focused browser pane takes a browser's standard keys, from its toolbar and from inside its page: ⌘L / Ctrl+L,
+  Alt+D, F6 select the address; ⌘R / Ctrl+R, F5 reload and ⇧⌘R / Ctrl+Shift+R, Ctrl+F5 reload past the cache;
+  ⌘[ ⌘] ⌘← ⌘→ / Alt+← Alt+→ go back and forward; ⌘F / Ctrl+F find in the page and ⌘G ⇧⌘G / F3 Shift+F3 step
+  through it; ⌘= ⌘- ⌘0 / Ctrl+= Ctrl+- Ctrl+0 zoom the page; Escape stops a loading page. Copy, paste, cut,
+  select all, undo and redo stay with the page, and a focused terminal keeps every key it had. (#3450)
+
+### Machine mesh
+
+- Disconnecting from an attached machine no longer interrupts commands on other connections through the same host. (#3456)
+
+### Website
+
+- The website now lives at terminal.dori.bot: doriterm.com and www.doriterm.com send every page there. (#3447)
+
+### Files
+
+- Source files in the hosted app show keywords, strings and comments in the selected theme's colours. (#3453)
+
+## v0.1.37 - 2026-12-04
+
+### Workspace
+
+- Files browses this machine and added machines with remembered folders, a compact breadcrumb path, and viewers opened on the selected machine. (#3436)
+
+### Desktop updates
+
+- The agent skills the app installs now carry their version, and update with the app. A skill you changed by hand,
+  or copied in yourself, is left as it is, and a notice says what was updated and what was not, and why. (#3440)
+- A skill with a file linked into it by hand, or installed into a folder named with `skill install --dir`, is
+  now kept or updated with the app as it should be, and an update notice never shows twice. (#3443)
+
+### Settings
+
+- Machines shows each agent skill on its own line, including the SDK skill and a copy changed by hand. (#3440)
+
+### Devices
+
+- A machine that is offline or refused now reads as one short line, such as "Offline for 12h · Retrying in 4m", with
+  the full reason, fingerprint and machine ID behind Details and a Copy button. (#3441)
+- Disconnect… on a mesh machine's row asks first, then removes it from the mesh with the host's signed revoke; it has to
+  be paired again to reconnect. (#3441)
+
+## v0.1.36 - 2026-12-04
+
+### Terminal
+
+- Resizing a terminal, or opening one on a phone, with a full-screen program running draws the program's new screen
+  in one go, instead of row by row from the top with the lower part of the view still blank. (#3432)
+- Phone terminal previews stay readable in Light appearance when terminals use a dark theme. (#3433)
+
+### Workspace
+
+- Cmd+W (Close tab) with a Files, file, browser or other non-terminal pane focused beside a terminal closes that
+  pane, as its own Close does, and leaves the terminal running; with a terminal focused it still closes the tab.
+  This holds in the desktop app while a browser pane's page holds the keyboard too. (#3422)
+- New tabs open at the end of their space, keeping the existing tabs in order. (#3428)
+
+### Joining a mesh
+
+- A Windows PC joins a mesh as a machine from the desktop app: Connect a device > Computer has a Windows choice that
+  hands over the invite, and opening or pasting it in Doriterm on the PC offers Join this computer, which names the
+  inviting host and its key first and keeps the app running in the background afterwards. (#3416)
+
+### Fixed
+
+- File links from a terminal try its machine first, then the same local path only when the remote file is missing, and show which machine served the file. (#3427)
+
+## v0.1.35 - 2026-12-03
+
+### Terminal
+
+- Adjust how far a mouse wheel or trackpad scrolls through terminal history in Settings → Terminal. (#3401)
+- An italic glyph's slant is drawn over the next cell instead of being cut off at the edge of its own. (#3407)
+
+### Workspace
+
+- Files opens as a pane, like a file, a diff or a browser: from the tab strip's + Files and the palette's Open Files, as a tab of its own, split, moved and zoomed like every pane. Each Files pane keeps its own folder, open folders, selection and filter, and a file opened from it shows beside it. (#3394)
+- A file, image, PDF or diff pane that names no machine now reads its file on the machine whose window holds it, so
+  it opens from every device instead of saying "no such file or folder" on another one. (#3398)
+- Dragging the line between panes no longer shakes or lags beside a browser pane or a PDF: the page holds still behind
+  a picture of itself until you let go, and PDF pages stretch with the pane without blanking, then redraw once sharp.
+  (#3399)
+- The Agents list shows only terminals running an agent: a shell at its prompt is no longer listed under Idle or
+  counted there. It stays in its space's tabs, and a shell that started an agent is still shown above that agent.
+  (#3409)
+
+### Desktop
+
+- A click inside a browser pane's page focuses that pane, as a click in any other pane does, and a pane, tab or agent
+  dragged over a browser pane shows its drop preview there instead of under the page. (#3331)
+- In a browser pane whose page holds the keyboard, the app's own keys (move between panes, close, split, zoom, the palette) act on the pane as they do in every other pane, instead of going to the page. The page keeps its zoom and text-selection keys. (#3356)
+
+### Files
+
+- In the desktop app, a file Doriterm cannot preview (a video, a binary, one over the preview limit) offers Open in
+  default app and Show in Finder (Show in folder off a Mac), and Cmd+Click (Ctrl+Click off a Mac) on a file in Files
+  opens it in its default app. An app, script or installer is shown in its folder instead of run, and a file on
+  another machine says so instead of opening here. (#3412)
+
+## v0.1.34 - 2026-12-02
+
+### Terminal
+
+- On a phone, the Korean syllable you are still typing is drawn exactly where and as large as it stays once it is
+  committed: a terminal drawn with WebGL now centres wide glyphs in their cells, sets their baseline as the page does and
+  no longer draws text a little smaller at zoomed sizes. (#3343)
+- The phone's key bar has the input card's button again, pinned before the mic, whatever keys you saved. A bar saved with the short-lived "Type in a field" key loads without it, so the button is never drawn twice. (#3362)
+- A mouse drag no longer makes the text jump and snap back on a terminal drawn with WebGL, and a selection is a solid
+  block in the theme's colours (the window's colours inverted unless a selection colour is configured), shown during the
+  drag, after the release and after new output. (#3378)
+
+### Workspace
+
+- The Changes diff is readable in the Day theme, a long line scrolls sideways instead of being cut off, and the
+  summary shows how far the branch is ahead of or behind its upstream. (#3242)
+- On a phone, Devices and Sessions open as panes, in the same frame as every other pane (Back, the pane's icon and
+  title, Close pane) over the tab bar. Close takes the desktop's Devices or Sessions pane out of its tab when the layout
+  has one. (#3330)
+- Sessions' Peek opens the running terminal as a pane, beside Sessions on a desktop and as its own screen on a phone,
+  instead of showing its last lines in a dialog. A stopped terminal is brought back with Restore. (#3330)
+- A web link clicked in a terminal opens its page beside that terminal, as a file link does, instead of in a tab of its
+  own; the next link reuses that page pane. Every kind now opens by one rule: from a pane, beside it; from the tab strip's
+  +, the palette or the sidebar, as a tab of its own. (#3330)
+- Who drives a pane is shown the same way for every kind: an agent chip with Take back in the pane's own header, in place of the browser's own bar and coloured border. A pane an agent drives shows its header even alone in its tab. (#3330)
+- The tab strip's + lists every kind of pane as peers, each opening as a tab of its own: Terminal, File (pick from the space's files), Diff (pick one of the space's changed files), Browser in the desktop app, Devices and Sessions. A file picked from + or the palette's Open file now opens as its own tab, as a terminal does; a file or page opened from a pane (a link, Files) still opens beside it. (#3330)
+- The tab strip's + File and the palette's Open file list the space's files to pick one, and open it as a file pane beside the focused pane, as Terminal and Browser open their panes; they no longer open the Files inspector. Quick open lists files git has not tracked yet too. (#3330)
+
+### Machine mesh
+
+- A host whose relay uplink is closed with 4403 (an answer that came too late, or a refused key) now redials with a
+  backoff that grows to 30 s and answers a fresh challenge, instead of staying off the relay until it is restarted. The
+  log and `mesh status` keep the relay's close reason, so a timeout and a refused key can be told apart. (#2671)
+- The Devices map is one orbit you read at a glance: this device in the middle inside the Encrypted Relay, every
+  machine and paired phone around it with its terminals as dots, its state in its ring's colour and mark. A link through
+  the relay shows a lock where it passes through it; a direct link goes under it. The whole fleet fits the card on a
+  computer and on a phone, where tapping a machine opens its one action. (#3334)
+
+### Phone
+
+- A compatible Home Screen app can use a passkey to ask to rejoin its mesh after its storage is cleared. The restore
+  replaces the old device keys; other browser members can verify the request and see when the device rejoined. (#2969)
+- Tapping a filter on the Agents screen answers sooner when it brings working agents back: their spinners no longer
+  make the page work out its style once each. (#3322)
+- Opening Settings no longer flashes the screen under it for a frame once its slide lands. (#3335)
+- Opening a terminal does less work before it shows: the terminal measures its cell once for its font instead of once
+  for every fit while it opens. (#3344)
+- The agents list appears and filters a little sooner. (#3348)
+- A phone terminal leaves an 8 px margin under its header and at both edges, so its text no longer sits on the header or the screen's edge. (#3363)
+- In the phone's agents list, a session's name gets the whole first line; its space, machine, pin and age move to the line under it, so a name is no longer cut to a few letters. (#3363)
+- Redesign phone sub-agent rows with curved tree connectors aligned under the parent tile, recessed child surface and subordinate tile/type scale, inset sibling dividers that leave the tree stem unbroken, and a pill-styled sub-agent fold toggle (#3371).
+
+### Web app
+
+- Join a mesh tells an iPhone's Home Screen app and its Safari tab apart: a Home Screen app added from a paired tab no
+  longer says its storage was cleared, a Safari tab that iOS cleared after 7 days without use is sent to the Home Screen
+  app (which keeps its own storage), and a tab next to a joined Home Screen app is told to open the app. (#3249)
+- Fixed phone terminal header bottom and badge spacing under iOS safe-area insets, synced the Settings Key bar preview with the pinned "Type in a field" toggle, aligned phone AgentCard sub-agent disclosures with the bottom space/machine row, and tightened sub-agent tree-guide alignment. (#3359)
+
+### Settings
+
+- This device's own timings (first screen after a load, tap to next paint, tap to terminal drawn), kept per build on the
+  device only, open from Settings > This device and copy from `/perf` into a report. (#3342)
+
+### Web
+
+- doriterm.com shows what Doriterm does today: browser panes, the file, image and diff viewers, the phone's Agents list,
+  MCP with the one doriterm tool, and the Devices map, each drawn live by the app's own components. The MCP docs page
+  now describes that one tool. (#3338)
+- On doriterm.com the code in the live app pictures is drawn again instead of a security-policy error: the page's
+  policy now lets the code highlighter compile WebAssembly, as the app's already does. (#3350)
+
+### Desktop
+
+- A click inside a browser pane's page no longer focuses the pane, and the app's pane keys no longer reach a browser pane while its page holds the keyboard: both are taken back for now while their desktop test is fixed, and return in one change. (#3331, #3356)
+
+### CI
+
+- A ready pull request that reaches the desktop app (apps/desktop, apps/web, apps/host or a shared input) runs Desktop and Desktop (macOS), so a desktop change is launched packaged on Linux and macOS before it can merge, not only after it lands on dev. (#3330)
+- CI can be started by hand on dev (`workflow_dispatch`); that run takes the nightly's path: every macOS job, and the same runners as a dev push. GitHub fires the nightly schedule hours late or not at all when Actions is busy. (#3257)
+
+## v0.1.33 - 2026-12-01
+
+### Terminal
+
+- A new phone's key bar is esc, ctrl, tab, ^C, ^D, the arrow pad, Paste, | and ~, and Paste can be moved like any key.
+  A bar you never changed takes the new row; one you changed stays as it was. (#3189)
+- The phone's mic moves to the end of the key bar, before the keyboard's button. (#3189)
+- A terminal opens with less work: it reads its theme colors once, in one pass. (#3190)
+- Scrolling back through a terminal's history does less work per frame on a phone. (#3200)
+- A relative file path a terminal prints (`src/deploy.ts`, `./a/b.ts`, `a/b.ts:12:3`) is a link when a file is there,
+  from the terminal's working folder; Cmd/Ctrl-click opens it in its viewer like an absolute path. A word that names no
+  file is never underlined. (#3205)
+- A file over 8 MB pasted or dropped into a terminal is no longer refused. A file already on the terminal's machine is
+  pasted as its path, with nothing sent. One that another machine of your mesh holds stays there at any size, and the terminal gets
+  a `doriterm://file/` reference that an agent fetches with the Doriterm skill. Only a file no Doriterm host holds
+  (a browser's) is sent, up to 8 MB. (#3224, #3287)
+- After a reconnect, output printed while the connection was down is read back into the terminal's history, so
+  nothing scrolls away unseen. "Output may be missing" now shows only when it really could not be recovered. (#3228)
+- When an agent clears its history and draws a shorter transcript (omo compacting its context), the terminal ends at its
+  last line again: scrolling no longer goes on past it into blank space, and new output is followed. (#3236)
+
+### Workspace
+
+- Sessions lists the terminals a machine restart stopped, with their folder and command, and restores one or all of
+  them; only a shell or an agent session re-runs, and any other command is typed at the prompt for you to run. (#3162)
+- The command palette has a Files group: typing part of a file name finds it in the space, on whichever machine the
+  space is, and opens it in a viewer. When the files cannot be listed, the group says a newer core finds them. (#3179)
+- A text file opens with line numbers and syntax colours in the theme's own colours, drawn by Pierre's open-source code
+  renderer and its fast Highlights engine, with its find bar (Cmd/Ctrl+F), wrap, Copy, and a footer naming the language,
+  encoding, line ending and line count; a Markdown file opens rendered by Pierre's Words (headings, lists, tables,
+  math, Mermaid diagrams, links, its images, highlighted code with Copy), as Source, Split or Preview. (#3202)
+- An agent or a `path:line` link can steer an open text viewer: the pane's `scroll.line` brings that line into view and
+  marks it, `wrap` wraps long lines, and the new `find` marks matches. (#3202)
+- The hosted app's security policy lets the image viewer show the picture it read (`img-src` allows `blob:`, as the
+  desktop app already did). (#3202)
+- The tab strip's + opens Terminal and File; the agents you can start sit under Terminal. File, also Open file in the
+  command palette and the Shell menu, opens Files with the keyboard in its tree, and the file you pick opens beside the
+  pane you were in. (#3206)
+- In the desktop app a web link from a terminal opens in a browser pane by default; add Shift to the click to open it in
+  the system browser. A choice already made in Settings, Links stays. (#3206)
+- Image, PDF and text viewers are framed as cards like terminals, open beside the focused pane with the row shared
+  evenly, and a Cmd/Ctrl-clicked path opens beside like a file from Files, reusing that tab's viewer of the same kind.
+  (#3210)
+- An unreachable machine's pane says so and offers Reconnect and Open Devices; Remove stays in the machine's menu and in
+  Settings, and the sidebar no longer repeats the warning while that machine's space is on screen. With the Devices panel
+  focused, the status bar says how many machines are reachable. (#3214)
+- In the desktop app the tab strip's + also opens Browser, and the command palette has Open browser: a browser pane with
+  no page yet, ready for you to type an address. (#3217)
+- A file's diff in the Changes view is drawn by Pierre's diff renderer: syntax colours, word-level changes, line numbers that a screen reader reads as "Added line N" or "Removed line N", coloured +/- counts in its header, wrap and Copy patch as in the file viewer, and Open file to show the working-tree file beside the diff. (#3222)
+- The Devices hub no longer says a connected machine has 0 spaces while its layout is still being read: it shows the
+  count this device saw last, or "Counting…" until one is known, and 0 only when the machine has no spaces. (#3227)
+- The Devices hub opens on a map: this device in the middle, paired phones and browsers on one side and every machine
+  on the other, grouped by how it is reached, each with a link whose style says whether it is in use, standing by,
+  connecting, asking for a login or unreachable. A state change restyles its link in place and pulses once. Select a
+  node for its one action (Open, Sign in, Reconnect); on a phone the map stands up and a tap opens it in a sheet. Find a
+  machine, zoom, and Map | List (the rows as before), which the hub remembers. Motion pauses when the map is out of view
+  and stops under reduced motion. (#3273)
+- A tab dragged past the end of the tab strip no longer scrolls it on into empty space, a tab with several panes
+  dropped onto a pane moves all of its panes, and a double-click on the line between two panes evens them out. Thanks
+  to @StableFluffy. (#3277)
+- The command palette finds a command from several words in any order, and lists your spaces and the Settings sections
+  to jump straight to. Thanks to @StableFluffy. (#3279)
+- A file opened in a viewer pane closes like a terminal pane: the × at the end of its header, or the close-pane key
+  while it is focused, which no longer closes the terminal beside it. (#3311)
+- The inspector has a Changes tab: the focused folder's changed files (edited ones with their added and removed lines,
+  new ones marked New), its branch and how far ahead or behind it is, and a box to commit them all. Clicking a file opens its diff against HEAD as a pane, inline
+  or split. Git runs on the machine that owns the folder. (#3128)
+- The inspector has a Worktrees tab: every checkout of the focused folder's repository with its branch, its folder, and
+  whether it is clean or changed and how far ahead or behind its upstream. A checkout opens as a new space, or switches to
+  the space already showing it; a branch name makes a new worktree beside herdr-app's, and a clean one can be removed
+  after a confirmation. Git runs on the machine that owns the folder. (#3209)
+- Every pane is one kind of pane: files, images, PDFs, diffs, web pages, Devices and Sessions are drawn in the same
+  frame as a terminal, with the same header in a split (Split right, Split down, Zoom, Close, drag to move), take the
+  focus when clicked, and the pane keys act on them. The close-pane key in a page, a diff or Devices no longer closes
+  the terminal beside it, and a tab showing a file or a page drags into another tab's panes like a terminal's tab. (#3330)
+- Typing straight after choosing Terminal from the tab strip's + reaches the new terminal in full again, however busy the
+  computer is; the first key was sometimes lost. (#3281)
+
+### Machine mesh
+
+- A device added to the mesh appears on every other device within about a second, on the connection it already has:
+  phones and browsers follow their machines' membership instead of reading it once per connection, and a device that
+  was offline catches up when it reconnects. Settings > Machines, Settings > Devices and Settings > Mesh now agree.
+  (#3282)
+
+### Joining a mesh
+
+- Pasting an invite that traveled through a chat app now works: the escaped `&`, `<link|label>` wrapping, zero-width
+  characters and stray `mailto:` a chat adds are taken back out before the link is read, and an invite a chat still
+  damaged says to copy it from a code block or scan its QR code. (#3253)
+
+### Phone
+
+- Opening a terminal or a space answers the tap sooner: the list underneath is no longer
+  restyled while the new screen slides in. (#3188)
+- Swiping the key bar no longer makes the page lay itself out on every step. (#3191)
+- Back tapped while a screen is still sliding in takes it off from where it is, and the screen underneath slides back
+  from where it was, instead of both jumping first. (#3234)
+- Swiping Settings away slides it off from where your finger let go, over the screen it returns to, instead of making
+  it vanish over an empty page. (#3234)
+- Inside a space the phone has its own bottom bar: Terminals, Files, Changes and Devices. Changes reviews the space's changed files, each diff under its row, and commits them with one button. A terminal's header shows the agent's name chip, its title over space and machine, and a split button, as in the design photo. (#3288)
+- A terminal opened on the phone fills down to the keys at once: its grid no longer stays at the size its first attach
+  was sent at, leaving blank rows over the keys until the first key, the input card or the keyboard. A stored key row
+  equal to any default an earlier release shipped takes today's default; a row you changed stays as you set it. (#3312)
+- With the keys docked over the home indicator, raising the keyboard no longer leaves a band of page between the
+  terminal and the keys: the terminal ends at the keys at once, not only after the input card opens and closes. (#3139)
+- Settings > This device shows which build the app runs (version and commit), and the top-edge readout adds a keys
+  line with the terminal's bottom, the key bar's top and the page height, for checking the key bar's spacing on an
+  iPhone. (#3139)
+- A key bar still holding the default keys from before the scrolling strip now shows the current default (ctrl, cmd,
+  shift, tab, esc, arrow pad, shift-tab, ...); a key row you arranged yourself stays as you left it. (#3139)
+- A space lists every tab, also one that shows a file, a page, Devices or Sessions, and draws those panes in its tab map
+  with their icon and title. A tap opens the pane as a screen of its own, the same way for every kind: Back to the space,
+  its icon and title, Close pane. A file opened from Files uses the same screen. (#3171)
+
+### Desktop window
+
+- The Devices hub lists a phone or browser taken into the mesh while it is open, without reopening it. (#3282)
+
+### Settings
+
+- Settings > Keyboard is now Key bar: the bar as the terminal draws it, the keys in the bar's order with a grip on every
+  row to drag them, Edit to remove one, and Add keys to put one in. (#3189)
+- Searching Settings for skill, Claude, Codex or opencode finds the agent skill, and the desktop app's View menu opens
+  the command palette. Thanks to @StableFluffy. (#3280)
+
+### Connection and offline wording
+
+- A short drop shows nothing at all: the page reconnects by itself. Only an outage past 10 s shows one small
+  indicator beside the terminal, never over it, with no Try again buttons for what the page retries on its own. (#3230)
+- A terminal whose machine goes offline keeps its last screen instead of being replaced by a notice, unless you need to
+  act (sign in, pair again). (#3230)
+- Typing that could not be sent is now a small note on that terminal, and layout changes made while disconnected are
+  saved once the connection is back. (#3230)
+
+### Files
+
+- On a phone, a space's screen opens its Files: folders open one screen each, a file opens as its own screen with its path from the space and its change mark, and Back walks up the same way. The file opened last in the space's Files shows under the list with its change and when it was written. (#3182)
+
+### Web
+
+- The "Waiting for input" keys and the answer card show as soon as the agent's prompt is on screen: they are read from
+  the page's own copy of the screen as output lands, where a Claude Code or Codex prompt the card could not read used
+  to keep the keys hidden for about 2.5 s (3 s or more over the relay). (#3269)
+- After you answer a card from this device, it goes as soon as the agent moves on instead of staying 4 s; an answer
+  from another device still says who answered. (#3269)
+- The "Waiting for input" keys are now an answer card like the approval card: a Needs you badge, the agent's own prompt
+  line, Enter, Esc and the arrows as buttons that show the key you pressed, under the output on every layout and in one
+  row on a phone. (#3269)
+- An agent can show you a pane (the doriterm-ultimate skill's `dt.workspace.focus`): every device showing that window
+  moves to it, except one where you typed or clicked in the last few seconds, which says "<agent> opened <name>" with
+  Go instead, so an agent never takes the keyboard from you. A reload never replays an old request.
+- Files: a filter field above the tree shows only the files whose name matches, and the folders above them. The filter
+  is the space's, so another device or an agent (the doriterm-ultimate skill's `dt.files.filter`) sets it too; Escape
+  clears it.
+- Files: an open tree follows folders another device or an agent opens or closes (the space's inspector state, written
+  by the doriterm-ultimate skill's `dt.files.expand` and `collapse`); a person's own toggle is never undone by its echo.
+- A Codex approval card offers every option of the dialog: a row only the cursor reaches (an MCP request's "No, but
+  continue without it") is kept and answered with the arrow keys, and a dialog with a row the screen cuts short shows
+  the "Waiting for input" keys instead of a card missing that option. (#3194)
+
+### Desktop
+
+- macOS dictation keeps listening when the microphone changes before you speak, for example AirPods connecting just
+  after you press the mic, instead of stopping with "microphone unavailable". A change after you have spoken still
+  ends the dictation and keeps your words. (#869)
+- Browser panes: the address bar matches the design, with back, forward and reload, the page's address without its
+  scheme, and "via" the machine whose terminal opened it. A link to another machine's localhost no longer opens this
+  computer's page under that machine's name; the pane says the port is only open there. (#3127)
+- macOS dictation works in a language this Mac has no on-device recognizer for, such as Korean before its Dictation
+  download is installed. Settings > Voice input says that language's audio goes to Apple's servers, and the first
+  dictation asks once: Use Apple's servers, Choose Soniox, or Cancel. Once macOS has the language on the Mac, dictation
+  goes back on the device by itself. A failed dictation now says why, with macOS's own error code where it has no
+  named reason, and "Dictation is off in macOS" gets its own message. (#3262)
+
+### Tablet
+
+- On a touch tablet the terminal keys from the phone sit under the panes and type into the focused pane, and the sidebar lists the agents (Needs you, Done, Working) above the spaces, as in the design photo. (#3319)
+- On a touch tablet in landscape the sidebar holds only its lists: the sidebar toggle leads the tab bar, search and a menu with Devices, Settings and Connect a device end it, as in the design photo. (#3319)
+
+### Browser pane
+
+- An agent can drive a browser pane in the desktop app when it asks for it: the pane shows which agent is
+  driving, the agent reaches only that pane's page, and Take back ends its access at once.
+- A browser pane keeps a page zoom of its own, set by an agent or on another device, and the page keeps it as it
+  navigates.
+
+## v0.1.32 - 2026-12-01
+
+### Terminal
+
+- A terminal whose stream ends while its first screen is still arriving is drawn as it stands instead of staying on
+  its old screen. (#3172)
+- On Windows, a terminal opens with its prompt and history again instead of a blank pane with only a cursor: the first
+  screen a Windows host sends now ends where the view expects it to. (#3192)
+
+### Workspace
+
+- The Devices hub reads like the design: each machine says its system, architecture and how it is reached, a connected one its load,
+  and every row has one Open action; a paired phone or browser shows what it runs in, what it may do and whether it is on now.
+  (#3133)
+- A pane whose machine cannot be reached says its terminals are still running there, when it was last in
+  contact, and offers Reconnect and Open Devices; it never reads as if the work were gone.
+
+### Joining a mesh
+
+- A browser join no longer ends in "Not joined: The operation failed for an operation-specific reason" when Safari's
+  engine refuses a new key once: the key is made again. (#3174)
+
+### Phone
+
+- The approval card for a waiting agent sits under the terminal output and above the key bar, as in the phone mockup,
+  and neither it nor the "Waiting for input" strip resizes the terminal as it appears or goes, so the agent does not
+  redraw under the answer. (#3165)
+- In the installed iPhone app the key bar sits right on the keyboard again, with no empty band between the terminal, the bar
+  and the keyboard: the home-indicator space is kept only while the keyboard is down. (#3139)
+
+### Files
+
+- Doriterm can list a folder and its git change marks on any machine, the base of the Files inspector. (#3123)
+- A file opened from Files shows its path from the space folder, a Modified chip when it has
+  changes and Read-only with its machine in the viewer header, with line numbers beside the text.
+
+### Web
+
+- The answer card for a waiting agent looks like the phone mockup: a Needs you badge, the agent's question as its title,
+  the command, and the agent's own options as numbered rows. It grows before it scrolls, so a few short options all show
+  at once on a phone. (#3184)
+- On an iPad and on a desktop, too, the card and the "Waiting for input" strip sit under the terminal output instead of
+  over it, and neither resizes the terminal as it appears or goes. (#3184)
+
+## v0.1.31 - 2026-12-01
+
+### Terminal
+
+- Agent images drawn with Kitty Unicode placeholders appear at their cells instead of showing placeholder characters. (#2724)
+- Terminals draw with WebGL where a GPU draws them, and fall back to the
+  previous renderer on a software GPU or when WebGL is missing. Many busy
+  panes now use about half the main-thread time. (#2831)
+- Korean and other wide characters fill their two cells with WebGL, and a
+  full-screen redraw on a phone keeps the view at the bottom. (#2831)
+- A terminal opened over a slow link (a page reload, the app reopened after the system closed it, a phone opening a
+  running terminal) draws the end of its history at once instead of scrolling through it from the top. (#3151)
+- An image still arriving when a terminal is opened or reconnected is no longer cut by the cursor shape and drawn as
+  base64 text. (#3152)
+
+### Workspace
+
+- Dragging a split pane up to the tab strip now shows a hollow "Move to new tab" tab where it will land, the new tab appears in that place with a short move, focus follows only a pane that had it, and a toast says it moved. (#3074)
+- Drag a tab onto another space in the sidebar to move it there: the space shows a hollow slot where it lands, a space on another machine is dimmed and says why it cannot take it, focus follows only the tab in view, and a toast says where it moved. (#3077)
+- A tab dragged over a space on another machine now gets a plain no: the space dims, shows no slot or highlight, the cursor turns not-allowed, and one line says why (#3087).
+- Devices: one view of every machine this window reaches and every phone or browser paired to this computer, each
+  with its state (Connected, Connecting, Needs login, Unreachable) and one action. Open it from the sidebar's
+  Devices, the command palette (Open Devices) or the phone's Devices tab; agents open it with dt.devices.show(). (#3092)
+- A Doriterm panel this version cannot show says so and offers Close panel, instead of naming herdr-app. (#3092)
+- File paths a terminal prints (absolute or from ~) open with Cmd or Ctrl and a click in a read-only viewer pane on
+  that terminal's machine: text as text, images as images, PDFs as pages, up to about 8 MB. (#3099)
+- Panels share one contract: kinds, addresses, saved state and events, so Files, Changes, viewers, the browser and the
+  Devices hub behave alike for people and agents. (#3130)
+- A tab that shows one terminal goes by that terminal's name wherever it was renamed (the session menu, the Agents
+  list, a phone, herdr-app or hc): the tab strip, the phone's lists and its header no longer keep an older name.
+  Renaming from the session menu renames the tab too. (#3119)
+
+### Machine mesh
+
+- A host whose link to the relay died without a close (after sleep, a VPN or network change) notices within 75 s and
+  reconnects, instead of staying offline to every other device until restarted. (#3082)
+- The status bar says Mesh offline, with the reason, while this machine's host cannot reach the relay, instead of
+  Connected while the other devices see it offline; `doriface-host mesh status` says it too. (#3082)
+
+### Phone
+
+- Opening a terminal, going Back and opening Settings on a phone run on the graphics chip again: the spring motion
+  is a curve Safari hands to it instead of one it plays frame by frame, the screen underneath is copied and laid out
+  once instead of twice, and it dims by a fading shade instead of a filter repainted every frame. The motion looks
+  the same. (#3089)
+- The search at the top of the Agents list now narrows the list in place as you
+  type, instead of opening the command palette over it; the palette has its own
+  button in the header. (#3106)
+- Going Back from a space no longer leaves a dimmed ghost of its tabs on the screen: it no longer flashes over the
+  Spaces list after Back, or under a space you open right after. (#3109)
+- A tap no longer leaves a hover look on a row or button: hover shows only for a mouse or trackpad, and a Settings
+  row's press fill now covers the whole row and follows the card's rounded corners. (#3107)
+- When iOS or the browser clears an installed app's storage, Join a mesh now says so plainly: the device was paired
+  before, its machines and terminals are untouched, and an invite joins it again. A device that was never paired, or
+  left its mesh on purpose, sees no such notice. (#3116)
+- Opening a screen or going Back does less work: the app reads the window's size once per resize instead of on
+  every render. (#3145)
+- Letting go of a swipe back starts the slide sooner: fitting its curve takes a few milliseconds instead of
+  about fifteen. (#3147)
+- Lists and Settings scroll smoothly on iPhone: a scroll no longer makes Safari restyle every row on each scroll
+  event. (#3156)
+- Opening a terminal or a space, going Back and swiping back are quicker: the screen underneath is the real one,
+  kept in place for the slide, instead of a copy drawn again for every push. (#3164)
+- The "Waiting for input" card sits under the terminal output and above the key bar, as in the phone mockup, so it no
+  longer covers the newest lines. (#3113)
+
+### Web app
+
+- app.doriterm.com answers robots.txt with real rules instead of the app page, and names its canonical address, so
+  search engines index its start page and leave pairing and settings links alone. (#3092)
+- The app starts with less code: Settings, pairing, joining and the perf page load as their own pieces when they are
+  opened, so the first screen shows sooner. (#3096)
+
+### Settings
+
+- A browser paired with a host can list that host's terminals over MCP from
+  Settings > Device > MCP. It disconnects after showing the list. (#2845)
+- After a reload while the host is down, the host row in Settings > This device keeps saying why the host is not
+  answering between reconnect attempts, instead of showing Connecting almost all the time. (#3085)
+- Links: choose whether web links and email addresses a terminal prints open at once, ask first, or are copied. (#3092)
+- Links: File paths open in a viewer pane, ask first, or are copied. (#3099)
+- A fresh install picks Nord for dark and the new Nord Light for light, and its terminals stay on dark Nord even while
+  the app is light. Appearance > Terminal switches between Always dark and Match app, and the theme list marks the
+  defaults. An appearance you already saved keeps its themes and its terminals as they were. (#3122)
+- Settings > This device > MCP lists the paired host's terminals again: the
+  browser now asks the host's one MCP tool, which replaced the one it looked
+  for. (#3160)
+- Pressing Ctrl+Comma (Cmd+Comma on a Mac) on Settings closes it again, as do Escape and the close shortcuts, even
+  right after it opens: no key pressed while Settings first loads is lost. (#3101)
+
+### Connection and offline wording
+
+- In loopback mode, a host on this computer that no longer accepts the page's token now says so ("This computer's host
+  no longer accepts this page's token") and stops retrying, instead of "Your host isn't answering" retried for ever. The
+  desktop app, which hands the page its host's current token, keeps retrying with the new token.
+
+### Website
+
+- doriterm.com describes Doriterm to search engines as an application (structured data) and gives link previews its
+  own title and description. (#3092)
+- doriterm.com's pages reach the browser gzipped, about a quarter of their size, so the page shows sooner on a phone.
+  (#3098)
+
+### Desktop
+
+- While this computer's host is out of the mesh, the app restarts it by itself first, and offers Try again only if it
+  is still out after that. (#3082)
+- Browser panes: in the desktop app a web link can open as a pane beside your terminals, in a session of its own
+  with no access to the app. Choose it in Settings, Links, Web links. (#3100)
+
+### Files
+
+- Images open with Fit and a zoom percent in the pane header, and zoom with
+  Command plus and minus, pinch or Control and the wheel; Command R turns them. (#3135)
+
+## v0.1.30 - 2026-11-30
+
+### Terminal
+
+- On an iPhone, the Korean syllable still being typed is drawn at the same size as the syllables already in the
+  terminal, also after the terminal resizes. (#3046)
+- Typing Korean on a phone now draws the syllable being typed exactly as the grid draws it once committed: same
+  size, same cells, same baseline, drawn by the preedit overlay instead of the input field's own text. (#3071)
+
+### Machine mesh
+
+- Settings > Machines no longer warns that the status document disagrees with machine.list for a machine that was
+  removed from the mesh and joined it again under the same name, or for a member whose line state comes from a newer
+  host. A removed key whose own line is still connected is still flagged. (#3065, #1820)
+- A browser or phone paired to a machine and connected to it is taken into that machine's mesh while it stays
+  connected, retrying on its own, and Settings shows it being added, or the machine's reason it has not been yet, instead
+  of asking it to join a mesh. A machine that is switched off no longer stops new devices from joining after a restart
+  once it has said it reads the current format; a refusal names the machines that still have to. (#3070)
+- A host no longer starts a line to every attached machine of another member on every poll: failed adds back off (30 s doubling to 30 min), at most 4 run at once and 6 a minute, and a machine its own core does not reach is not added at all. (#3079)
+
+### Phone
+
+- Opening a space or a terminal on a phone no longer shows the Spaces list and the new screen drawn over each other:
+  the new screen always covers the one beneath it, which slides a third of the way off and dims, as on iOS, and comes
+  back the same way on Back. (#3045)
+- On the Agents list, each filter pill takes a tap anywhere in its 44 px box, the state glyph is read out again, the space and the machine each keep their own tooltip and a few characters, and a long word in an agent's summary wraps instead of running past the card. (#3080)
+
+### Reliability
+
+- A layout change you make right after the page lost one read of the layout (a slow or dropped link) is saved again
+  instead of being refused or, for a pane whose program ended, silently put off until something else reloaded the
+  layout. When the layout still cannot be read, the notice now says why. (#2437)
+
+### MCP clients
+
+- An MCP client now sees one tool, `doriterm`, which runs any Doriterm command the way the `hc` CLI takes it (`["ls"]`,
+  `["send","t3","hi"]`, `["file","read","/etc/hostname"]`, `["mesh","status"]`). The Doriterm skill comes attached as its
+  manual, as MCP resources and a prompt. Commands that need a person (attach, stopping the core, removing a machine) and
+  any path into the host's private state are refused. `doriface-host connect --mcp` no longer takes `--tools`. (#2789)
+- An MCP client can list a folder, stat a path, find files by name, search file contents and read a binary file in
+  parts (`file_list`, `file_stat`, `file_glob`, `file_grep`, `file_read_bytes`), on this machine or another one, and
+  `host_status` answers the host's version, id, relay and paired devices. (#2735)
+
+## v0.1.29 - 2026-11-30
+
+### Terminal
+
+- A new terminal opened with nothing focused (the first tab, or New tab from the phone's Agents list) starts in your
+  home folder. It used to start wherever herdr-core happened to be started from, which could be `/tmp`, so files
+  saved there were lost on the next restart. (#3040)
+- The host's service on macOS and Linux runs from your home folder. (#3040)
+
+### Workspace
+
+- Hiding and showing the sidebar slides it with the terminals beside it, and the terminals resize once instead of on
+  every frame. (#3036)
+
+### Phone
+
+- Screens, Back and sheets move on iOS springs, and a release carries the speed of your finger. (#3036)
+- Swipe from the left edge of a terminal, a space or Settings to go back; the screen follows your finger and springs
+  back if you let go early. (#3036)
+- Drag a bottom sheet down by its title to dismiss it. (#3036)
+
+## v0.1.28 - 2026-11-29
+
+### Terminal
+
+- A pane split off right after the first terminal opened is the focused pane, as it holds the keyboard: a pane key, a
+  pane action from the palette, or closing the palette no longer acts on the pane it was split from. (#2942)
+- Program resume is sturdier: opening Doriterm again right after the core stopped now brings resumable programs back
+  at once instead of on a later connect, a resume report ended by BEL at the full 4096-byte size is read, and a
+  report that repeats its `mac` is refused. (#3016)
+- New keys for the phone's key bar: Shift Tab, ^R (reverse search), ^D (end of input) and ^Z (suspend), and the arrow
+  pad is now a key you can move or remove in Settings > Keyboard like any other. (#3027)
+
+### Fonts, Korean text and the terminal
+
+- On a phone's Korean keyboard, the syllable still being typed is drawn only in its own cells at the cursor: the
+  syllable before it no longer shows through it, also while the keyboard's suggestion bar comes and goes or the
+  terminal resizes. (#3019)
+
+### Workspace
+
+- Agents are listed in one order everywhere: Needs you, Done, Working, Idle, then an unreachable machine's. A finished
+  agent you have not looked at now sits right under Needs you in the sidebar, as it already did in the tab strip and
+  the command palette. (#3020)
+
+### Phone
+
+- Opening a terminal slides its screen in again, mirroring the Back that slides it off; pushed screens stay opaque while
+  they slide, so the list no longer shows through them. (#3025)
+- Back, sheets and the drawer start moving on the first frame and leave at an even pace, instead of holding still after
+  the tap and then whipping off. (#3025)
+- With Reduce Motion on, sheets and pushed screens cross-fade instead of appearing in one frame. (#3025)
+- The Agents screen shows each agent as a card: its state, name and age, what it said last, and its space and machine.
+  An agent that needs you is outlined and says so. (#3020)
+- The terminal's key bar is one bar: the input card and keyboard buttons stay put at its right end, and every other
+  key scrolls in one strip with a fade at the edges, instead of pages with dots. (#3027)
+- The default keys are ctrl, shift, tab, esc, the arrow pad, Shift Tab, ^C, ^R, ^D, ^Z, alt and ~ | / -, then Return,
+  Switch session and Paste. A bar you never changed takes the new order; a bar you changed keeps its order and gains
+  the arrow pad at its end. (#3027)
+- The arrow pad opens right above its key wherever the strip is scrolled, and closes when the strip scrolls. (#3027)
+- The terminal's header is one compact row (Back, the session's name and place, how it is connected, and its menu),
+  so the terminal shows more rows. (#3027)
+- The input card is one slim line with the mic and Send inside it; it grows as the text wraps, up to five lines. (#3027)
+- Settings slides in opaque over a still picture of the screen under it; the list no longer shows through it while it
+  slides. (#3030)
+
+### Web app
+
+- A paired or joined browser, installed app or phone no longer shows Join a mesh for a moment at launch before its
+  workspace: until the app has read what the device is joined to, it shows a quiet start screen instead. (#3023)
+
+## v0.1.27 - 2026-11-29
+
+### Terminal
+
+- Korean typed quickly in a remote terminal shows each syllable as soon as it is typed, as English letters already did:
+  a syllable the macOS input method finished after the next one had started used to wait for the remote machine's echo,
+  so typing stuttered on a slow or Wi-Fi link. (#3010)
+
+### Workspace
+
+- The icon rail never cuts a row in half at the divider or the footer: its lists show whole rows and scroll a row at a
+  time. (#3001)
+
+### Machine mesh
+
+- Only your own devices approve an AI agent's first connection or open an invite that admits without asking: an
+  assistant connected over MCP can no longer answer an agent's join, open a device invite, or write the approval and
+  invite documents. A device invite also ends a recent `mesh pair --auto` window. (#2993)
+
+### Settings
+
+- Settings keeps one size at every width: on a wide phone the section cards reach the same edges as the search field,
+  on an iPad in portrait the dialog fills the height instead of leaving the lower part of the screen empty, and the
+  search field draws its "e.g. theme" hint whole. (#3001)
+
+## v0.1.26 - 2026-11-28
+
+### Terminal
+
+- Keep the filled page dot within the phone's keys row when a resize reduces the number of pages. (#2811)
+- On an iPhone, Korean typed in the terminal no longer repeats a syllable or loses the space after it when the
+  keyboard's key release arrives before its edits, on the 2-set and 천지인 keyboards alike. (#2854)
+- A program can now ask to come back after a restart. Doriterm gives each terminal it starts its own OSC 7577 token,
+  and a program that reports how to resume itself (the Program Resume Protocol) is started again in your shell after
+  the core restarts or the machine reboots, once, with its arguments exactly as reported. Reports without the
+  terminal's token are ignored, nothing runs as another user or as root, and `doriface-host --no-resume` turns it off.
+  See docs/program-resume.md. (#2857)
+- A terminal's own answers to a program's questions (its replies to queries, its focus reports) no longer count as you
+  typing: they no longer make that window size the terminal for everyone, and the terminal core can tell them from your
+  keys. (#2883)
+- On a slow or busy page, a program's full redraw (an agent's transcript after a resize) is no longer let go halfway
+  and drawn climbing up the screen line by line: it is drawn once, whole. (#2901)
+- Choosing a theme in Settings → Appearance now repaints open terminals, including split panes and scrollback, without reopening them. (#2971)
+- A phone or iPad only watching a terminal that a desktop is using draws it at the desktop's size, so an agent's
+  status line, spinner and rules are no longer left behind in copies; the first typing or keyboard makes the phone's own
+  size the terminal's, as before. (#2974)
+- A phone opening a terminal no other device is using draws it at the screen's size and gives the program that size
+  as the page settles (the terminal font arriving, the browser's bars settling, a rotation, coming back from another
+  app), with nothing to tap first. (#2988)
+- With a terminal open on two devices, a window that reconnects no longer takes the terminal's size from the device
+  you are using: a pane in the background keeps its own grid until you focus it there (#2995).
+- On a busy computer, resizing a terminal (dragging a split or the window) while a program had left the screen
+  mid-update no longer freezes the screen until the drag stops: the update shows a second after the program's last
+  output, as on an idle computer. (#2941)
+- With a terminal core that marks where its paint ends, reopening a terminal on a slow link or a busy phone draws its
+  history once, whole, however long it takes to arrive, instead of sometimes climbing up the screen line by line.
+  (#2794)
+- On a Mac, resizing a terminal (dragging a split or the window) while a program had left the screen mid-update no
+  longer freezes the screen for up to 20 seconds: it shows the update a second after it began, as on other machines.
+  (#2922)
+
+### Workspace
+
+- A space the app makes for a terminal no tab shows (a lane an agent opens for new work) is now named after the work
+  itself, its directory or the program it started, and only an existing Home space still takes them as before, instead
+  of every such terminal landing in a generic Home. Two such directories that end the same way are told apart by
+  their parent folder, as other folder spaces are. (#2670)
+- A lane's tab (a command started with a name, as agents start their lanes) now reads the lane's name from the first
+  tab on, and follows it when the lane is renamed. The label truncates with its whole title on hover. A bare shell
+  keeps its place as a number, renamed or not, and a program's window title never names a tab. (#2670)
+- A pinned sub-agent no longer moves its parent into its own section, an added machine keeps its folded agents until
+  its terminals arrive, and on a phone the fold control no longer takes taps meant for the agent's status. (#2799)
+- Drag an agent from the sidebar onto the panes to make it a pane there: near an edge it goes beside that pane, in the
+  middle the two trade places, with the same preview as dragging a pane by its header. On touch, hold the row first.
+  (#2817)
+- On an iPad in portrait the sidebar drawer slides in from the edge with its backdrop fading in, and slides back out when it closes; Escape closes it again. (#2875)
+- Settings fades and scales in over the workspace on a wide screen and fades out when it closes. (#2875)
+- A split pane's header and the dimming of the other panes follow focus over a short colour change. (#2875)
+- Closing a just-opened tab before the machine has placed it in a space now waits until it is placed, with the tab's
+  close button showing the close was taken, and then asks "Close space?" as closing a space's last tab always does,
+  instead of ending the shell without asking. (#2911, #2913)
+- A terminal ended or closed before the machine placed its tab no longer leaves a tab behind that waits for a terminal
+  that is gone. (#2913)
+- Turn off **Show app name** in Settings → Appearance to keep the workspace icon without the Doriterm name beside it. (#2970)
+- A tab whose program ended because its holder process died or the core stopped now goes by itself, as one that exited
+  does, instead of waiting to be shown and then saying "This session ended" (#2986).
+- Close tab on a pane that says "This session ended" always closes it, as does closing that tab, even after an earlier
+  layout write was refused; if the layout still refuses the change, it says so again instead of doing nothing (#2986).
+- A sub-agent no longer goes away when the agent that started it ends: it keeps running, listed on its own with an
+  ownerless mark, until you close it. (#2991)
+- The Agents list's Needs you count now says what the Agents badge says: an agent listed there only because one of
+  its sub-agents needs you is shown but not counted. Every status section counts its agents whose own state is that
+  section's, and an agent placed there by a sub-agent only when nothing else under it is counted, so a listed section
+  never shows 0. (#2881)
+- A sub-agent an agent starts on another machine is listed under that agent, folds with it and counts toward its
+  urgency, as a sub-agent on the same machine does. Before, it was a row of its own. (#2779)
+- Drag a top tab onto a pane edge to split it there, or onto the center to swap terminals. If the tab has several panes,
+  only its focused terminal moves. Drag a split pane's header back to the tab strip to give it a tab of its own (#2924).
+
+### Machine mesh
+
+- A macOS or Linux member no longer dials its peers with herdr's Windows command line: `doriface-host connect` now
+  exits 255 when it could not reach a member (no host running, a refusal, a line closed before the member spoke), the
+  code herdr reads as "the connection itself failed", so it keeps the one reason instead of trying the member again as
+  a Windows machine, a second try per failed redial that could pin a member as Windows until its core restarted. (#2019)
+- One machine can be in several meshes: `DORITERM_PROFILE=<name>` (or the setup skill's `--profile <name>`) runs a
+  separate host with its own keys, state dir, hc session and port, and every `doriface-host` command follows it.
+  Profiles share the OS user, so they are not a security boundary between meshes. (#2858)
+- A browser or phone can be a member of several meshes at once, each knowing it by keys of its own, so no mesh can link it to its identity in another. Joining another mesh adds it instead of refusing (two joins at once, in two tabs, still get two identities), and with more than one mesh Settings lists them with Show to pick the one in view and every machine row names its mesh. Leaving or forgetting one mesh keeps the others, deletes that mesh's keys and its saved push route, and drops it in every open tab; a leave cut short is finished on the next start. A browser's existing membership moves over unchanged. A machine you also pair this browser with directly is reached with the pairing key, so that machine sees both identities. (#2890)
+- After Approve on a join waiting in Settings > Machines, the row now says what the host made of it: still sending,
+  waiting for the joining device to confirm the code, no longer held there (it expired or was answered elsewhere, so a
+  new invite is needed), or the host's reason for refusing it, with the answers offered again. A refused or stale
+  approval used to read "Waiting for <name> to confirm the code" for good. (#2936)
+- A device or machine asking to join now reaches you wherever you are: a card rises over the workspace on every device
+  you use, with the name, the code to compare and what approving gives, and Approve or Deny answers it on the machine
+  that opened the invite. Settings > Machines lists joins waiting on any machine of the mesh, not only on the one this
+  app is attached to, where an invite opened on another machine used to wait unseen until it expired. (#2939)
+- A browser or phone that just joined your mesh now shows under Browsers and phones in Settings > Machines, with when
+  it last opened a session, instead of as an offline machine "not added here". Where a revoke of a member could be
+  decided now sits behind "If its key is lost" rather than under every new member. (#2939)
+- Connect a device is the one place to connect a phone, a browser or a computer. A phone or browser gets an invite as a
+  QR code and a link that opens in any browser, and waits for your approval; a computer runs one command that joins
+  without asking, or takes an invite it already has. It replaces Add machine and Add a browser or phone. (#2939)
+- Asking for a phone's invite and then a computer's command in the same sheet no longer fails with "document is at
+  version 2, not 1": the request is written again on a fresh read. (#2939)
+- A host whose `mesh.json` cannot be read now starts anyway, instead of not starting at all. It admits no member from that file and never writes over it. `mesh status` and the MCP mesh status say "mesh state unreadable: <file> (<why>); fix or remove it", and a mesh offer or join is refused with that reason before anything is dialed. Once the file is repaired (or removed), the running host picks it up without a restart. (#2951)
+- A machine added to one mesh member over ssh or a `--via` command (an InstaBox box, say) is now listed on every
+  machine member, under the same name and marked temporary as it is there, and goes away everywhere when it is removed.
+  The others reach it through the member it was added to, which runs its own ssh or via command, so no key, target or
+  command leaves that member. A member that leaves the mesh takes its machines with it; one that stays unreachable for
+  five minutes does too. (#2997)
+- Connect a device has an AI agent tab: OmO first, with a prompt that sets OmO up; then one prompt to paste into any
+  agent that can run a command, and the config for Claude Code, Codex, Cursor or any other agent by hand. (#2939)
+- The first connection of an AI agent now waits for your approval: the agent shows a code, and the approval card on any
+  of your devices shows the same code and what approving gives. A denial or the invite running out leaves nothing
+  paired, and `doriface-host connect` says so and exits with an error. It waits as long as the invite lives, and a
+  computer in no mesh shows the request too, on the card and in Settings > Machines. (#2939)
+
+### Phone
+
+- The Type field no longer draws a thin unlabeled bar down its right edge: the idle pill fits its one line exactly,
+  where it used to be 2 px too short for it and so drew a scroll strip inside itself. (#2670)
+- Pinching a terminal with two fingers now changes its text size (8 to 24 pt) instead of zooming the page. The size is kept on this device, a two-finger double tap puts it back, and the columns change once, when the fingers lift. (#2796)
+- A phone that only watches a terminal no longer resizes it for the computer you type on; it takes the size once you start typing on it. (#2796)
+- Screens slide in from the edge and slide back out on Back; sheets, presses, the answer card and colour changes follow the redesign's timings. On a desktop, splits and pane moves change at once, as in herdr-app. (#2796)
+- In the iOS home-screen app and Safari the keys bar stays on the soft keyboard when the page scrolls after the
+  keyboard came up; the empty band over the keyboard still showed some of the time. (#2847)
+- The input card is drawn as in the Herdr app: the field across the full width, and under it the mic and then Enter. While the card is open the mic is there rather than in the header. One tap on Type in a field now raises the keyboard, and Enter with nothing written presses Return. (#2851)
+- A reconnect no longer shows a "Reconnected" toast; the terminal is already back and redrawn. (#2853)
+- The arrow pad is Doriterm's own 3x3 again (Delete, Up, Clear; Left, Enter, Right; Down) inside the bubble over the arrow key, instead of the inverted T. (#2852)
+- Coming back to the app after its connection dropped in the background picks the session up within about a second and a half instead of holding your typing for 10 seconds first, and time spent in another app no longer counts against carrying the session on, so it is not given up the moment you return. (#2853)
+- A network blip that recovers within a second shows nothing, and "Offline" waits that second too. On a phone terminal, "Reconnecting" is said in the header's line under the title, so the terminal keeps its rows while it reconnects. (#2853)
+- In the iPhone home-screen app the top blur stays off the headers on every screen, also after pulling the page down
+  and with the keyboard up: each screen's header is itself the edge iOS colours the status bar from, and the page no
+  longer stretches past its top. (#2867)
+- In the iPhone home-screen app the system no longer blurs the top of the screen over the headers: an agent's title
+  and its status in the terminal's header read sharp, and the status bar takes the header's colour. (#2867)
+- A line of only spaces sent from the input card now reaches the program as written (a pager pages on a space, a
+  prompt can read it), instead of being sent as a bare Return. An empty card still presses Return alone. (#2869)
+- Send in the input card ends the line once: line breaks left at the end of the field are no longer sent as extra
+  Returns that could answer the next prompt. (#2876)
+- A tap on an empty cell or the padding of the arrow pad's bubble no longer puts the soft keyboard down. (#2876)
+- Settings slides in from the right like any other screen and slides off when you leave it; Back's sliding screen no longer flashes before it slides. (#2875)
+- The keys panel and the input card rise and fall with the keyboard instead of jumping. (#2539)
+- With Reduce Motion on, these movements become fades or happen at once. (#2875)
+- A phone terminal shows more of its output: its bottom is the keys row alone, as in the Herdr app, so 390x844 shows
+  about four more rows and a phone on its side 15 rows instead of 11. The tab's place (`n/m`) and the switch to other
+  tabs moved to a chip in the header, and Read-only to the header's "..." sheet. (#2884)
+- An app added to the iPhone Home Screen asks iOS to keep its storage at every launch, Settings > This device says whether
+  the browser keeps it, and the Join screen explains that iOS may have cleared the app's data when it asks to pair again. (#2897)
+- In an app added to the iPhone or iPad Home Screen, an invite refused as already used now says that tapping it opened it in Safari,
+  and to ask for a new code and type it into the app. (#2899)
+- Settings > This device can show the top-edge readout, so an app added to the iPhone Home Screen (which has no address bar)
+  can show what iOS finds at the top of the screen when the header looks blurred. (#2900)
+- A phone terminal keeps every row through a reconnect. Offline, why the machine can't be reached (with Try again) and the note that output may be missing are now said in the header's second line, where Reconnecting already was; tap the line for the whole explanation. (#2904)
+- A connection that comes back within a second shows nothing: the app tries again at 250, 500 and 1000 ms and says a lost connection only once it has lasted a second and a half. (#2904)
+- After an outage of a few seconds, the app finds the connection within 3 seconds of its return, so "Can't connect" no longer stays up for several seconds after the network is back. (#2928)
+
+### Settings
+
+- Voice input can use Soniox. Its API key is kept in the mesh vault: encrypted on the device that saves it, copied
+  between your machines only as ciphertext, and opened on each of your devices with a key held by the OS (Keychain,
+  DPAPI) or a browser key that cannot be read out. The key is never shown again, and removing a device moves the vault
+  to a new key and asks you to replace the Soniox key. (#2793)
+- Every Settings section now uses one type scale, one row height and one spacing scale. The title matches the section
+  titles, rows line up the same way in every section, and buttons in rows and toolbars are all the same height. (#2878)
+- Settings is laid out like the Herdr apps. On a phone it opens on a list of sections under short captions (Connection,
+  Look, Input, More), each a row with a coloured icon that opens the section's page, with Done at the top and one
+  search row under the title. On a tablet or a computer the same groups label the side navigation. Rows sit on rounded
+  cards on touch screens and stay flat with a mouse, every row has one height, and a value at the end of a row is the
+  size of its title. (#2914)
+
+### Connection and offline wording
+
+- A machine now keeps a dropped session for 10 minutes instead of 2 for the device to come back to, so a phone that spent a few minutes in another app carries its terminals on where they were instead of redrawing them with "Some output may be missing". A machine keeps at most 16 such sessions at once, each holding its terminal process (about 6-8 MB) until it ends, and ends the one that has waited longest first. Under a plan's session limit, a device that opens a new session replaces the one it left waiting instead of being refused. This takes the host from this release; the app needs no update for it. (#2853)
+
+### Host install
+
+- Installing herdr-core (from the app or `doriface-host --install-hc`) now takes it only from Doriterm's mirror of the releases Doriterm signed, and checks that signature against the keys built into this version before downloading anything. A tampered download, one signed by anyone else, or an older version than the one installed is refused, and on a Mac herdr's own code signature is checked before the new binary first runs. (#2945)
+- `doriface-host --local-only` runs a host with no relay at all: only this computer reaches it, and pairing a device or joining a mesh is refused with the reason instead of handing out a relay link. (#2945)
+- The host keeps herdr-core current by itself: when it starts on an hc older than the version this release recommends (0.1.22) and hc is the user's own install, it runs `hc update` in the background. Terminals keep running through it, and the host checks that the new version reports and that every terminal is still there. Package-manager installs are left alone; set `DORIFACE_HC_AUTO_UPDATE=0` to turn it off. (#2812)
+
+### Top bar
+
+- The top bar has one order: the tabs with New tab right after the last one, then on the right a "N needs you" pill that opens the next agent waiting for you, the split buttons, and the mic and session menu, divided by hairlines. On a tablet the two split buttons are one Split pane menu. A strip with more tabs than fit fades at its hidden edge and offers All tabs. On a phone, the terminal header shows a compact count of other agents that need you so you can jump straight to them. (#2863)
+
+### Agents
+
+- The agent list is quieter: every section header starts on its rows' edge with its count after the title, a row shows one status glyph (product marks such as Claude, Gemini and omo stay; the generic agent mark goes), an age under a minute is not written, and the tree's guides are one continuous hairline. (#2864)
+- MCP is off on a machine until you turn it on (`doriface-host mcp on`, or Settings > MCP clients), so pairing a phone no longer also lets an assistant drive that machine. A machine that already has paired devices keeps MCP on after the update, so assistants that are already connected keep working; a setting you wrote is never changed. (#2945)
+
 ## v0.1.25 - 2026-11-25
 
 ### Workspace

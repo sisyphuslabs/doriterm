@@ -86,7 +86,10 @@ export function directVia(core: Core): string {
  * The environment of a core whose `ssh` reaches `core` whatever the target: an `ssh` first on its PATH that runs
  * `core`'s `hc connect`, so `machine.add` with a plain target adds `core` the way it adds a machine over ssh.
  */
-export function sshTo(core: Core): { readonly env: { readonly PATH: string }; readonly dispose: () => void } {
+export function sshTo(core: Core): {
+  readonly env: { readonly PATH: string; readonly HC_SSH: string };
+  readonly dispose: () => void;
+} {
   const bin = mkdtempSync(join(tmpdir(), "ssh-"));
   const { env, hc, name } = core.session;
   const vars = ["HC_SOCKET", "XDG_STATE_HOME", "XDG_RUNTIME_DIR"].map((key) => `${key}=${shellQuote(env[key] ?? "")}`);
@@ -95,8 +98,10 @@ export function sshTo(core: Core): { readonly env: { readonly PATH: string }; re
     `#!/bin/sh\nexec env ${vars.join(" ")} ${shellQuote(hc)} connect --session ${name}\n`,
   );
   chmodSync(join(bin, "ssh"), 0o755);
-  const path = { PATH: `${bin}:${process.env["PATH"] ?? "/usr/bin:/bin"}` };
-  return { env: path, dispose: () => rmSync(bin, { recursive: true, force: true }) };
+  // hc dials through a login shell, whose profile may set PATH afresh (Debian's /etc/profile does), so the shim is also
+  // named by path in HC_SSH, which hc runs as its ssh.
+  const shim = { PATH: `${bin}:${process.env["PATH"] ?? "/usr/bin:/bin"}`, HC_SSH: join(bin, "ssh") };
+  return { env: shim, dispose: () => rmSync(bin, { recursive: true, force: true }) };
 }
 
 /** `hc machine add <target> --name <name>` on `core`: herdr dials the target with `ssh`, as a person's add does. */
@@ -168,12 +173,12 @@ export function recorded(machines: HcMachines): Recorded {
     maxConcurrentAdds: () => most,
     list: () => machines.list(),
     connect: (name) => machines.connect(name),
-    add: async (name, via) => {
+    add: async (name, via, temporary) => {
       calls.push(`add ${name}`);
       inFlight += 1;
       most = Math.max(most, inFlight);
       try {
-        return await machines.add(name, via);
+        return await machines.add(name, via, temporary);
       } finally {
         inFlight -= 1;
       }

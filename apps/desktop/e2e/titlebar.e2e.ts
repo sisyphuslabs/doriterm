@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TITLEBAR_CONTROLS, TRAFFIC_LIGHTS } from "../src/config/window.ts";
+import { atRest } from "./at-rest.ts";
 import { scratchHcSession } from "./hc-session.ts";
 import { launchOptions } from "./launch.ts";
 
@@ -168,6 +169,8 @@ test("nothing sits under the window buttons, in every state and size, and full s
   ).toBeLessThanOrEqual(1);
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await expect(page.getByRole("complementary", { name: "Workspace" })).toBeHidden();
+  // The sidebar and the content slide as it is hidden or shown (#3032): boxes are read where they rest.
+  await atRest(page);
   const closed = await page.getByRole("button", { name: "Show sidebar" }).boundingBox();
   if (closed === null) throw new Error("no sidebar toggle with the sidebar closed");
   for (const side of ["x", "y", "width", "height"] as const) {
@@ -178,6 +181,7 @@ test("nothing sits under the window buttons, in every state and size, and full s
   }
   await page.getByRole("button", { name: "Show sidebar" }).click();
   await expect(page.getByRole("complementary", { name: "Workspace" })).toBeVisible();
+  await atRest(page);
   const reopened = await page.getByRole("button", { name: "Hide sidebar" }).boundingBox();
   expect(reopened).toEqual(opened);
 
@@ -214,6 +218,7 @@ test("nothing sits under the window buttons, in every state and size, and full s
 
   await page.getByRole("button", { name: "Hide sidebar" }).click();
   await expect(page.getByRole("complementary", { name: "Workspace" })).toBeHidden();
+  await atRest(page);
   await check("workspace with the sidebar hidden");
   await page.keyboard.press("ControlOrMeta+Comma");
   await expect(page).toHaveURL(/\/settings$/);

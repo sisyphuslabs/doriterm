@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { hostFailure } from "../connection/host-failure.ts";
+import { hostFailure, isFinal } from "../connection/host-failure.ts";
 import { staysOnThisComputer } from "../connection/settings.ts";
 import { type ConnectionState, connectionStore, useConnection } from "../connection/store.ts";
 import { useOnline } from "../pwa/use-online.ts";
@@ -53,6 +53,12 @@ connectionStore.subscribe(() => {
   downSince ??= Date.now();
   lastWhy = failureWhy(state) ?? lastWhy;
 });
+
+/** Whether the host's last failure is one no redial can fix, so the person has something to do (host-down-help.tsx). */
+export function useHostNeedsPerson(): boolean {
+  const state = useConnection();
+  return state.phase === "failed" && isFinal(state.error);
+}
 
 /** hostDownWhy for the workspace's connection as it is now; null while the network itself is what is missing. */
 export function useHostDownWhy(): string | null {

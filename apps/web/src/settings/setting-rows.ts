@@ -20,6 +20,9 @@ const row = (section: SectionId, title: string, detail: string, words: readonly 
   words,
 });
 
+/** The id of this machine's row in Machines, which carries its agent skill line and Install or Update. */
+export const AGENT_SKILL_ROW = "machines-agent-skill";
+
 /** The rows each section draws, in its words. Keep a row here next to the row itself when its title changes. */
 const ROWS: readonly SettingHit[] = [
   row("device", "Keep the screen awake", "While a terminal is open", ["screen", "sleep", "wake lock"]),
@@ -32,23 +35,92 @@ const ROWS: readonly SettingHit[] = [
   row("device", "Install Doriterm", "As an app on this device", ["install", "app"]),
   row("device", "Add to Home Screen", "As an app on this phone", ["install", "home screen", "app"]),
   row("device", "Getting started", "The first-run guide", ["guide", "tour"]),
+  row("device", "Timings on this device", "How long taps, terminals and loads took here", [
+    "timings",
+    "performance",
+    "speed",
+    "perf",
+  ]),
   row("device", "Relay", "The relay this app connects through", ["relay", "self-hosted"]),
   row("device", "Connect through", "Relay or loopback", ["loopback", "route"]),
   row("machines", "Open an invite on your host", "One command on the host", ["invite", "pair", "join"]),
   row("machines", "Join from the other computer", "With the invite", ["join", "pair"]),
   row("machines", "A phone that uses one host only", "Pair a phone", ["phone", "pair", "qr"]),
-  row("keyboard", "Keys", "The keys on the phone's key bar", ["key bar", "keys bar", "extra keys", "phone keys"]),
+  {
+    ...row("machines", "Agent skill", "Install the Doriterm skill for Claude Code, Codex and OpenCode", [
+      "skill",
+      "agent skill",
+      "claude",
+      "codex",
+      "opencode",
+    ]),
+    anchor: AGENT_SKILL_ROW,
+  },
+  row("keyboard", "In the bar", "The keys on the phone's key bar, in order", [
+    "keys",
+    "key bar",
+    "keys bar",
+    "extra keys",
+    "phone keys",
+  ]),
+  row("keyboard", "Add keys", "Keys to put in the bar", ["add keys", "more keys"]),
   row("keyboard", "Packs", "Shortcut packs for the key bar", ["packs", "ctrl chords"]),
   row("keyboard", "Your keys", "Keys you made", ["custom keys", "your keys"]),
+  row("links", "Web links", "Where http and https links open", ["link", "url", "browser", "open", "hyperlink"]),
+  row("links", "File paths", "Where file paths open", ["file", "path", "viewer", "image", "pdf"]),
+  row("links", "Email addresses", "Where mailto links open", ["mail", "mailto", "email", "link"]),
   row("notifications", "Notifications on this device", "Alerts when an agent needs you", ["alerts", "push"]),
   row("notifications", "Send a test notification", "Check that alerts arrive", ["test", "alerts", "push"]),
   row("appearance", "Text size", "The interface's text size", ["font size", "zoom"]),
   row("appearance", "Appearance", "Theme: dark, light or the system's", ["theme", "dark", "light", "night", "day"]),
+  row("appearance", "Terminal", "Keep the terminals dark while the app is light", [
+    "terminal theme",
+    "always dark",
+    "match app",
+    "nord",
+  ]),
   row("appearance", "Density", "How much room the rows take", ["compact", "spacing"]),
+  row("appearance", "Show app name", "Show Doriterm beside the icon in the workspace sidebar", [
+    "doriterm",
+    "wordmark",
+    "logo",
+    "app name",
+    "brand",
+    "sidebar",
+    "title bar",
+    "titlebar",
+  ]),
   row("appearance", "Import a herdr-app theme", "From a theme file", ["theme", "herdr-app theme", "import"]),
   row("keybindings", "Import keybinds…", "From a Ghostty config", ["keybinds", "keybindings", "import", "ghostty"]),
-  row("voice", "Language", "The language dictation listens for", ["dictation", "speech"]),
-  row("voice", "Speech recognition", "Where dictation runs", ["dictation", "dictate", "microphone"]),
+  row("voice", "Languages", "The languages dictation listens for", ["dictation", "speech", "language"]),
+  row("voice", "Speech engine", "Where dictation runs", ["dictation", "dictate", "microphone", "soniox"]),
+  row("privacy", "Usage analytics", "Anonymous app and connection events over OTLP", [
+    "telemetry",
+    "analytics",
+    "otlp",
+    "diagnostics",
+    "privacy",
+  ]),
+  row("privacy", "Crash reports", "Error and crash diagnostics only", [
+    "crash",
+    "errors",
+    "sentry",
+    "diagnostics",
+    "privacy",
+  ]),
+  row("privacy", "Turn off all telemetry", "Disable usage analytics and crash reports at once", [
+    "opt out",
+    "disable",
+    "telemetry",
+    "privacy",
+  ]),
+  row("privacy", "Delete my telemetry data", "Clear local queue and request collector erasure", [
+    "forget",
+    "erase",
+    "delete",
+    "telemetry",
+    "privacy",
+  ]),
 ];
 
 const TERMINAL_ROWS: readonly SettingHit[] = KEYS.map((def) => ({

@@ -3,6 +3,7 @@ import { availableParallelism } from "node:os";
 import { defineConfig, devices } from "@playwright/test";
 import { join } from "node:path";
 import { E2E_LAYOUT_PORT, E2E_WEB_PORT } from "./e2e/config.ts";
+import { declinedTelemetry } from "./e2e/telemetry-choice.ts";
 
 /** This run's build, apart from any other run's in the same checkout. */
 const WEB_OUT = join(RUN_DIR, `doriface-web-e2e-${E2E_WEB_PORT}-dist`);
@@ -13,13 +14,21 @@ const WEB_OUT = join(RUN_DIR, `doriface-web-e2e-${E2E_WEB_PORT}-dist`);
  */
 const WINDOW = { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 };
 
+/**
+ * WebKit on Linux reads navigator.onLine from GLib's network monitor, which asks NetworkManager when it runs. A host whose
+ * interface NetworkManager does not manage (systemd-networkd brings it up) reports "disconnected", so every page reads
+ * offline and the connection store dials nothing (#636): a joined browser never reconnects after a reload (#3163).
+ * The netlink monitor answers from the kernel's routes instead, and Playwright's offline emulation still overrides it.
+ */
+const WEBKIT_ENV = { ...process.env, GIO_USE_NETWORK_MONITOR: "netlink" };
+
 const e2eProjects = (): { name: string; use: Record<string, unknown> }[] => {
   const chromium = { name: "chromium", use: { ...devices["Desktop Chrome"], ...WINDOW } };
   if ((process.env["E2E_BROWSERS"] ?? "") !== "all") return [chromium];
   return [
     chromium,
     { name: "firefox", use: { ...devices["Desktop Firefox"], ...WINDOW } },
-    { name: "webkit", use: { ...devices["Desktop Safari"], ...WINDOW } },
+    { name: "webkit", use: { ...devices["Desktop Safari"], ...WINDOW, launchOptions: { env: WEBKIT_ENV } } },
   ];
 };
 
@@ -56,6 +65,7 @@ export default defineConfig({
   // between Playwright releases would move them silently. e2eProjects() carries the same pin into every engine.
   use: {
     baseURL: `http://127.0.0.1:${E2E_WEB_PORT}`,
+    storageState: declinedTelemetry(`http://127.0.0.1:${E2E_WEB_PORT}`),
     trace: "retain-on-failure",
     viewport: { width: 1280, height: 720 },
     deviceScaleFactor: 1,
@@ -72,7 +82,10 @@ export default defineConfig({
     },
     {
       // E2E_WEB_MODE=development serves a dev build (import.meta.env.DEV), for specs that differ by build (#458).
-      command: `${process.env["E2E_WEB_MODE"] === "development" ? "NODE_ENV=development " : ""}bunx --bun vite build --outDir ${WEB_OUT} --emptyOutDir && bunx --bun vite preview --outDir ${WEB_OUT} --host 127.0.0.1 --port ${E2E_WEB_PORT} --strictPort`,
+      // The restore specs stand up their own restore route, so this build offers passkey restore (passkey.ts).
+      // --bypass-lock: Vite 8.4 refuses a second build or preview of the same project while one runs, but each run builds
+      // into its own WEB_OUT and serves its own port, so two runs in one checkout share nothing (#37, e2e-two-runs.ts).
+      command: `${process.env["E2E_WEB_MODE"] === "development" ? "NODE_ENV=development " : ""}VITE_PASSKEY_RESTORE=1 bunx --bun vite build --bypass-lock --outDir ${WEB_OUT} --emptyOutDir && bunx --bun vite preview --bypass-lock --outDir ${WEB_OUT} --host 127.0.0.1 --port ${E2E_WEB_PORT} --strictPort`,
       url: `http://127.0.0.1:${E2E_WEB_PORT}`,
       reuseExistingServer: false,
       timeout: 120_000,

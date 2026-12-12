@@ -1,3 +1,4 @@
+import { machineName } from "../connection/attached-name.ts";
 import type { EventFeed, HcConnection } from "@doriface/client";
 import {
   DEFAULT_PUSH_PREFS,
@@ -15,7 +16,6 @@ import { type NoticeBridge, noticeBridge, permissionOf } from "./notice-bridge.t
 import { NoticeTrigger, type Trigger, wanted } from "./notice-trigger.ts";
 import type { NoticeStep, PushView } from "./push-settings.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
-import { machineName } from "../connection/attached-name.ts";
 
 export const DESKTOP_NOTICES_KEY = "doriface.desktop-notices";
 

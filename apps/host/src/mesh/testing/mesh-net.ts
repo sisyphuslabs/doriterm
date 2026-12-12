@@ -2,6 +2,7 @@ import { type ByteLink, SecureLinkError, type Unsubscribe } from "@doriface/cryp
 import { memoryLinkPair, type MemoryEnd } from "@doriface/crypto/testing";
 import type { RecordBody, Signed, Subject } from "@doriface/mesh";
 import { DialPolicy, type DueReason } from "../dial-policy.ts";
+import { FormatAnswers } from "../format-answers.ts";
 import { Gossip, type GossipTimings } from "../gossip.ts";
 import type { MeshLine } from "../lines.ts";
 import { type MeshView, meshViewOfIndex } from "../mesh-view.ts";
@@ -15,11 +16,12 @@ export interface NetHost {
   readonly store: MeshStore;
   readonly policy: DialPolicy;
   readonly gossip: Gossip;
+  readonly formats: FormatAnswers;
   readonly dials: string[];
   readonly views: MeshView[];
   records(): readonly Signed[];
   /** Signs this host's next record through its store (the counter persisted first) and pushes it. */
-  write(type: RecordBody["type"], subject?: Subject): Signed;
+  write(type: Extract<RecordBody, { v: 2 }>["type"], subject?: Subject): Signed;
   /** Admits `joiner` with a card it signed, as a join on this host would. */
   admit(joiner: Peer): Signed;
   /** The names of the members of this host's stored view. */
@@ -100,6 +102,7 @@ export class MeshNet {
     const dials: string[] = [];
     const views: MeshView[] = [];
     const meshId = meshIdOfRecords(records);
+    const formats = new FormatAnswers();
     const gossip = new Gossip({
       store,
       identity: member.machine.identity,
@@ -115,6 +118,7 @@ export class MeshNet {
         views.push(view);
         onView?.(view);
       },
+      formats,
       log: () => undefined,
       ...(this.#timings === undefined ? {} : { timings: this.#timings }),
     });
@@ -127,6 +131,7 @@ export class MeshNet {
       store,
       policy,
       gossip,
+      formats,
       dials,
       views,
       records: () => store.read()?.records ?? [],

@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
-import { openFour, selectedIndex, strip, tabOf, tabs } from "./tab-strip.ts";
+import { openFour, selectedIndex, strip, tabNumberChord, tabOf, tabs } from "./tab-strip.ts";
 
 endOwnTerminals();
 
@@ -57,7 +57,7 @@ test("5: + sits outside the scrolling tabs, so with 22 tabs it stays in view and
   });
 });
 
-test("7: + opens the new menu (a terminal, the agents hc can start, a new space); Ctrl+Shift+T stays a new tab", async ({
+test("7: + opens the new menu (a terminal, the agents hc can start under it, a file); Ctrl+Shift+T stays a new tab", async ({
   page,
 }) => {
   await page.goto("/");
@@ -65,20 +65,17 @@ test("7: + opens the new menu (a terminal, the agents hc can start, a new space)
   const before = await tabs(page).count();
 
   await newTab(page).click();
-  const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: /^Terminal/ })).toBeVisible();
-  await expect(menu.getByText("Start an agent")).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "New space" })).toBeVisible();
+  const terminal = page.getByRole("menu").getByRole("menuitem", { name: /^Terminal/ });
+  await terminal.hover();
+  const agents = page.getByRole("menu").filter({ hasText: "Start an agent" });
+  await expect(agents).toBeVisible();
   // The agents come from hc's templates; this host's list has loaded once Checking is gone.
-  await expect(menu.getByText("Checking installed agents…")).toHaveCount(0);
+  await expect(agents.getByText("Checking installed agents…")).toHaveCount(0);
   await expect(tabs(page)).toHaveCount(before);
 
-  await menu.getByRole("menuitem", { name: /^Terminal/ }).click();
+  await terminal.click();
   await expect(tabs(page)).toHaveCount(before + 1);
-
-  await newTab(page).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "New space" }).click();
-  await expect(tabs(page)).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.getByRole("menu")).toHaveCount(0);
 });
 
 test("8: the wheel over the strip wraps at the ends, as tab.next and tab.prev", async ({ page }) => {
@@ -90,6 +87,91 @@ test("8: the wheel over the strip wraps at the ends, as tab.next and tab.prev", 
   await expect.poll(() => selectedIndex(page)).toBe(0);
   await page.mouse.wheel(0, -100);
   await expect.poll(() => selectedIndex(page)).toBe(3);
+});
+
+/** A sideways two-finger swipe with momentum, as a MacBook trackpad delivers it over the strip: [deltaX, deltaY]. Its
+ * start, end and momentum tail lean vertical by a point or two (#3671). */
+const SWIPE: readonly (readonly [number, number])[] = [
+  [1, 2],
+  [2, 2],
+  [9, 3],
+  [24, 4],
+  [31, 3],
+  [18, 2],
+  [6, 2],
+  [2, 2],
+  [1, 2],
+  [1, 1],
+  [0, 1],
+];
+
+/** A trackpad event as Chromium on macOS gives it: [deltaX, deltaY, wheelDeltaY], deltaY whole points, wheelDeltaY -3 × it. */
+const trackpad = (deltaX: number, deltaY: number) => [deltaX, deltaY, Math.trunc(-3 * deltaY)] as const;
+
+/** 22 tabs, the first selected and in view; the strip at rest, room left to scroll right. */
+async function overflowingStrip(page: Page) {
+  const seeded = 21;
+  Array.from({ length: seeded }, (_, index) => startShell("host", `wheel-shell-${index + 1}`));
+  await page.goto("/");
+  await tabs(page)
+    .nth(seeded - 1)
+    .waitFor();
+  await openNewTerminal(page);
+  await expect(tabs(page)).toHaveCount(22);
+  await page.keyboard.press(await tabNumberChord(page, 1));
+  await expect.poll(() => selectedIndex(page)).toBe(0);
+  const scroller = strip(page).locator("[data-tab-scroll]");
+  await expect(tabs(page).nth(0)).toBeInViewport();
+  const start = await scroller.evaluate((element) => element.scrollLeft);
+  return { scroller, start };
+}
+
+test("8b: a trackpad's sideways swipe scrolls the strip 1:1 and selects nothing (#3671)", async ({ page }) => {
+  const { scroller, start } = await overflowingStrip(page);
+  const room = await scroller.evaluate((element) => element.scrollWidth - element.clientWidth - element.scrollLeft);
+  const swiped = SWIPE.reduce((sum, [deltaX]) => sum + deltaX, 0);
+  expect(room).toBeGreaterThan(swiped);
+  await strip(page).hover();
+  // One event after another, as the fingers deliver them.
+  await SWIPE.reduce<Promise<void>>(
+    (previous, [deltaX, deltaY]) => previous.then(() => page.mouse.wheel(deltaX, deltaY)),
+    Promise.resolve(),
+  );
+  // Exactly the fingers' travel: no tab stepped (which scrolled the strip to it), nothing applied twice.
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBe(start + swiped);
+  expect(await selectedIndex(page)).toBe(0);
+});
+
+test("8c: on a Mac, a trackpad gesture over the strip never selects a tab, and a wheel notch selects one (#3671)", async ({
+  page,
+}) => {
+  const { scroller, start } = await overflowingStrip(page);
+  // The strip reads the platform at each wheel, so the Mac's device sign applies from here on.
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "platform", { get: () => "MacIntel", configurable: true }),
+  );
+  // As Chromium on macOS delivers them: a trackpad's deltaY is whole points with wheelDeltaY -3 × it; a notch's deltaY is
+  // the accelerated line count × 40, its wheelDeltaY the notch's 120.
+  const fire = (events: readonly (readonly [number, number, number])[]) =>
+    strip(page).evaluate((list, wheels) => {
+      for (const [deltaX, deltaY, wheelDeltaY] of wheels) {
+        const event = new WheelEvent("wheel", { deltaX, deltaY, deltaMode: 0, bubbles: true, cancelable: true });
+        Object.defineProperty(event, "wheelDeltaY", { value: wheelDeltaY });
+        list.dispatchEvent(event);
+      }
+    }, events);
+
+  await fire([
+    ...SWIPE.map(([deltaX, deltaY]) => trackpad(deltaX, deltaY)),
+    trackpad(0, 4),
+    trackpad(0, 12),
+    trackpad(0, 30),
+  ]);
+  expect(await selectedIndex(page)).toBe(0);
+  expect(await scroller.evaluate((element) => element.scrollLeft)).toBe(start);
+
+  await fire([[0, 4.000244140625, -120]]);
+  await expect.poll(() => selectedIndex(page)).toBe(1);
 });
 
 test("9: a tab is 29 px tall with radius 7, 3 px apart, its label capped at 170 px", async ({ page }) => {

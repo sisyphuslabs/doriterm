@@ -1,4 +1,5 @@
 import {
+  AgentCard,
   AgentFold,
   AgentRow,
   IconButton,
@@ -70,12 +71,15 @@ export interface AgentItemProps {
   readonly compactBlocked: boolean;
   readonly onOpen: (address: string) => void;
   readonly rail: boolean;
+  /** The phone's Agents screen: the agent as a card with its state, what it said and where it runs (#3020). */
+  readonly card: boolean;
   /** A double-click asks for a new name, as a space row's does (#2658); not on the phone, where a tap opens the agent. */
   readonly doubleClickRenames: boolean;
   readonly depthCap: number;
   readonly disclosure: boolean;
   readonly parentName?: string;
   readonly folded: boolean;
+  readonly foldDisabled: boolean;
   readonly foldCount: number;
   readonly foldBlocked: number;
   readonly foldUrgency: AgentStatus;
@@ -90,11 +94,13 @@ export const AgentItem = memo(function AgentItem({
   compactBlocked,
   onOpen,
   rail,
+  card,
   doubleClickRenames,
   depthCap,
   disclosure,
   parentName,
   folded,
+  foldDisabled,
   foldCount,
   foldBlocked,
   foldUrgency,
@@ -103,23 +109,32 @@ export const AgentItem = memo(function AgentItem({
 }: AgentItemProps) {
   const ask = useAskSession();
   const grab = useTerminalGrab();
-  const row = (
+  const shared = {
+    agent,
+    selected,
+    onSelect: onOpen,
+    depthCap,
+    disclosure,
+    ...(parentName === undefined ? {} : { parentName }),
+    ...(doubleClickRenames ? { onDoubleClick: () => ask({ kind: "rename", address: agent.id }) } : {}),
+    ...(grab === null
+      ? {}
+      : {
+          onPointerDown: (event: PointerEvent<HTMLElement>) => grab.onPointerDown(event, agent.id, agent.name),
+          onClickCapture: grab.onClickCapture,
+        }),
+  };
+  // The card draws its fold inside, at its foot, so it keeps no fold column left of it.
+  const row = card ? (
+    <AgentCard {...shared} disclosure={false} footRoom={foldCount > 0} compactBlocked={compactBlocked} />
+  ) : (
     <AgentRow
-      agent={agent}
-      selected={selected}
+      {...shared}
       compactBlocked={compactBlocked}
-      onSelect={onOpen}
       rail={rail}
-      depthCap={depthCap}
-      disclosure={disclosure}
-      {...(parentName === undefined ? {} : { parentName })}
-      {...(doubleClickRenames ? { onDoubleClick: () => ask({ kind: "rename", address: agent.id }) } : {})}
-      {...(grab === null
-        ? {}
-        : {
-            onPointerDown: (event: PointerEvent<HTMLElement>) => grab.onPointerDown(event, agent.id, agent.name),
-            onClickCapture: grab.onClickCapture,
-          })}
+      // A sub-agent with its own fold carries that control on its guide; an open parent runs its guide down to theirs.
+      knot={(agent.depth ?? 0) > 0 && foldCount > 0}
+      thread={!rail && foldCount > 0 && !folded}
     />
   );
   // The rail has no room for the hover actions or tree controls, but its right-click opens the same menu (#699).
@@ -129,17 +144,18 @@ export const AgentItem = memo(function AgentItem({
       <AgentFold
         name={agent.name}
         folded={folded}
+        disabled={foldDisabled}
         count={foldCount}
         blocked={foldBlocked}
         urgency={foldUrgency}
         onToggle={() => onToggleFold(agent.id)}
-        style={{ marginLeft: foldLead }}
+        {...(card ? { labeled: true } : { style: { marginLeft: foldLead } })}
       />
     ) : undefined;
   return (
     <RowWithActions
       row={row}
-      {...(leading === undefined ? {} : { leading })}
+      {...(leading === undefined ? {} : { leading, leadingAt: card ? ("foot" as const) : ("start" as const) })}
       actions={<AgentActions agent={agent} />}
       menu={<AgentMenuItems agent={agent} />}
       coarseActions

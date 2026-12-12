@@ -13,6 +13,8 @@
     { "path": "../../packages/crypto" },
     { "path": "../../packages/mesh" },
     { "path": "../../packages/policy" },
-    { "path": "../../packages/relay-client" }
+    { "path": "../../packages/relay-client" },
+    { "path": "../../packages/telemetry" },
+    { "path": "../../packages/sentry" }
   ]
 }

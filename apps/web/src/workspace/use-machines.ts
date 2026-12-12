@@ -2,13 +2,14 @@ import type { HcConnection } from "@doriface/client";
 import type { MachineView, Terminal, TerminalRunParams } from "@doriface/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { MACHINE_REFRESH_MS } from "../roster/roster.ts";
+import type { ConnectDeviceTab } from "./connect-device-dialog.tsx";
 import { useRoster } from "../roster/use-roster.ts";
 import { graceEnds, graceViews } from "./machine-grace.ts";
 import { machineEntries, type MachineEntry } from "./machines.ts";
 import type { Session } from "./model.ts";
 import { withReach } from "./reach.ts";
 import { useSteady } from "./steady.ts";
-import { machineName } from "../connection/attached-name.ts";
+import { useMachineName } from "../connection/attached-name.ts";
 
 export { MACHINE_REFRESH_MS };
 
@@ -28,8 +29,17 @@ export interface Machines {
   readonly start: (params: TerminalRunParams) => void;
   /** Why the last machine.list failed, until one succeeds. */
   readonly listError: string | undefined;
-  /** Shows how to add a machine (the pairing commands). */
-  readonly openAddMachine: () => void;
+  /** Opens Connect a device on that kind (default Phone or browser): a phone or browser invite, or a computer's one-line command. */
+  readonly openConnect: (tab?: ConnectDeviceTab) => void;
+  /** Shows the Devices hub: its tab in this machine's layout, added when there is none (#3091). */
+  readonly openDevices: (() => void) | undefined;
+  /**
+   * Opens a file of a machine (null: this one) in a viewer pane, or shows the pane already open on it; with a line (from
+   * 1), the viewer opens there (`scroll.line` of its state).
+   */
+  readonly openFile: (path: string, on: string | null, line?: number) => void;
+  /** Opens a web page of a machine (null: this one) in a browser pane (desktop app), or shows the pane already on it. */
+  readonly openUrl: (url: string, on: string | null) => void;
   /**
    * The added machines as the page shows them: as machine.list last said (state, `why`, since when), except a machine
    * whose line hc is redialing, which reads reconnecting for `OFFLINE_GRACE_MS` (#904).
@@ -39,6 +49,8 @@ export interface Machines {
   readonly retry: (machine: string) => Promise<void>;
   /** Takes an added machine off the core's machine list (`machine.rm`), so it leaves every device's lists (#2456). */
   readonly remove: (machine: string) => Promise<void>;
+  /** Reads machine.list again now: after a Disconnect, so the machine's row leaves at once (#3439). */
+  readonly refresh: () => void;
   /**
    * Moves a machine (by its permanent core id) to index `to` of `entries` and saves the order for every device;
    * resolves true once saved, false when the move no longer applies or was not saved (the person was told why).
@@ -55,10 +67,14 @@ export const MachinesContext = createContext<Machines>({
   newTerminalOn: () => {},
   start: () => {},
   listError: undefined,
-  openAddMachine: () => {},
+  openConnect: () => {},
+  openDevices: undefined,
+  openFile: () => {},
+  openUrl: () => {},
   views: [],
   retry: async () => {},
   remove: async () => {},
+  refresh: () => {},
   moveMachine: async () => false,
 });
 
@@ -78,7 +94,10 @@ export interface MachineState {
   readonly retry: (machine: string) => Promise<void>;
   /** Removes the machine, then reads machine.list again before it settles, so this page drops it at once; rejects as hc refused. */
   readonly remove: (machine: string) => Promise<void>;
-  /** How many machine.list reads have come back: a tab waits one read before taking a gone terminal as removed. */
+  /**
+   * How many machine.list reads had come back when what they show last changed (`shownSnapshot`): above 0 once one is
+   * in. A wait on every read, as a tab's before it takes a gone terminal as removed, counts them from the roster.
+   */
   readonly listed: number;
 }
 
@@ -99,7 +118,7 @@ export function useMachines(connection: HcConnection, terminals: readonly Termin
   }, [ends]);
   const views = useMemo(() => graceViews(read.views, read.held, now), [read, now]);
   const coreId = connection.hello.core.id;
-  const coreName = machineName(connection);
+  const coreName = useMachineName(connection);
   const reached = useMemo(() => withReach(terminals, views), [terminals, views]);
   const entries = useSteady(
     useMemo(() => machineEntries({ id: coreId, name: coreName }, views, reached), [coreId, coreName, views, reached]),

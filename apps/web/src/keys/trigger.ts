@@ -172,6 +172,39 @@ export function triggerFromEvent(
   return [...mods, key].join("+");
 }
 
+/** A key with its modifiers by its layout-independent code, the shape a native view reports a key in. */
+export interface CodeChord {
+  readonly code: string;
+  readonly control: boolean;
+  readonly alt: boolean;
+  readonly shift: boolean;
+  readonly meta: boolean;
+}
+
+const KEY_CODES: ReadonlyMap<string, string> = new Map(
+  Object.entries(CODE_KEYS)
+    .filter(([code]) => code !== "NumpadEnter")
+    .map(([code, key]) => [key, code]),
+);
+
+/** The code a trigger's key is pressed with: `triggerFromEvent` read backwards. */
+function codeOfKey(key: string): string | undefined {
+  if (/^[a-z]$/.test(key)) return `Key${key.toUpperCase()}`;
+  if (/^\d$/.test(key)) return `Digit${key}`;
+  if (/^f([1-9]|1[0-2])$/.test(key)) return key.toUpperCase();
+  return KEY_CODES.get(key);
+}
+
+/** The chord a canonical trigger is pressed as, or null for one no single code presses. */
+export function chordOfTrigger(trigger: string): CodeChord | null {
+  const parts =
+    trigger === "+" ? ["+"] : trigger.endsWith("++") ? [...trigger.slice(0, -2).split("+"), "+"] : trigger.split("+");
+  const code = codeOfKey(parts.at(-1) ?? "");
+  if (code === undefined) return null;
+  const mods = new Set(parts.slice(0, -1));
+  return { code, control: mods.has("ctrl"), alt: mods.has("alt"), shift: mods.has("shift"), meta: mods.has("super") };
+}
+
 const MAC_SYMBOLS: Readonly<Record<string, string>> = { ctrl: "⌃", alt: "⌥", shift: "⇧", super: "⌘" };
 const OTHER_NAMES: Readonly<Record<string, string>> = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", super: "Super" };
 const KEY_LABELS: Readonly<Record<string, string>> = {

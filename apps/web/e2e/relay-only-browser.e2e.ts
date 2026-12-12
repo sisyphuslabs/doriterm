@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { type FakeRelayHost, startFakeRelayHost } from "./relay-route.ts";
+import { switchConnectTab } from "./connect-tabs.ts";
 
 // #1381 §8, PR 3: a browser reaches every member over the relay. The page refuses every WebSocket that is not the
 // relay's, so a direct dial cannot succeed; the workspace and the mesh status still come up over the relay alone.
@@ -47,13 +48,15 @@ async function withDirectAddress(page: Page, paired: string, directUrl: string):
 }
 
 /**
- * The relay line the Add machine dialog offers, the one `doriface-host mesh join` takes. A desktop opens it from the
+ * The relay line the Connect a device sheet offers on its Computer tab, the one `doriface-host mesh join` takes. A desktop opens it from the
  * sidebar; a phone has no sidebar and opens it from Settings, Machines.
  */
 async function joinOneMachine(page: Page, host: FakeRelayHost, phone: boolean): Promise<void> {
   if (phone) await openMachines(page);
-  await page.getByRole("button", { name: phone ? "Add a machine" : "Add machine" }).click({ timeout: 60_000 });
-  const dialog = page.getByRole("dialog", { name: "Add a machine" });
+  await page.getByRole("button", { name: "Connect a device" }).click({ timeout: 60_000 });
+  const dialog = page.getByRole("dialog", { name: "Connect a device" });
+  // A computer joins from the Computer tab; the sheet opens on a phone or browser.
+  await switchConnectTab(dialog, "Computer");
   const command = dialog.getByLabel("Join command");
   await expect(command).toBeVisible({ timeout: 30_000 });
   const text = (await command.innerText()).trim();
@@ -91,8 +94,12 @@ function pastTheRelay(refused: readonly string[]): string[] {
 async function pathSaysRelay(page: Page, phone: boolean): Promise<void> {
   const sections = page.getByRole("navigation", { name: "Sections" });
   if (phone) await sections.getByRole("button", { name: "Spaces", exact: true }).click({ timeout: 30_000 });
-  await expect(page.locator('[data-connection-path="relay"]')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("contentinfo")).toContainText("Relay");
+  // The path is quiet information a desktop's bar shows; a phone's bar does not carry it (#2033).
+  if (phone) await expect(page.locator('[data-connection-path="relay"]')).toHaveCount(0);
+  else {
+    await expect(page.locator('[data-connection-path="relay"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("contentinfo")).toContainText("Relay");
+  }
   if (phone) await sections.getByRole("button", { name: /^Agents\b/ }).click();
 }
 

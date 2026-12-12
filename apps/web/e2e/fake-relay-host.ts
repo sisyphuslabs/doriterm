@@ -15,6 +15,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { IDLE_SHELL } from "./agents.ts";
 import { addMachine, DEMO_MACHINE } from "./machine.ts";
 import { shellEnv } from "./shell-env.ts";
 import { requestControl } from "../../host/src/control.ts";
@@ -76,7 +77,7 @@ let joiner:
     }
   | undefined;
 
-/** What the one-line Add a machine command does on the machine to add, minus the install: its host joins with the link. */
+/** What the one-line command on the Computer tab of Connect a device does on the machine to add, minus the install: its host joins with the link. */
 async function joinWith(link: string): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "dw-fake-joiner-"));
   const session = createHcSession("web-e2e-joiner");
@@ -165,9 +166,10 @@ try {
   stage("host");
   await relay.answers.next();
   stage("uplink");
-  // With --terminal, the host's core already runs a shell before any device pairs, as a host in use does (#668).
+  // With --terminal, the host's core already runs a shell before any device pairs, as a host in use does (#668): an
+  // idle agent's prompt, so the Agents list, which lists no bare shell (#3408), lists it.
   if (process.argv.includes("--terminal")) {
-    const ran = Bun.spawnSync([hc.hc, "run", "--bg", "--name", "existing", "--", "env", "PS1=$ ", "sh"], { env });
+    const ran = Bun.spawnSync([hc.hc, "run", "--bg", "--name", "existing", "--", ...IDLE_SHELL], { env });
     if (ran.exitCode !== 0) throw new Error(`hc run failed: ${ran.stderr.toString()}`);
     stage("terminal");
   }
@@ -224,6 +226,14 @@ try {
       say({ members });
     } else if (line === "devices") {
       say({ devices: new DeviceStore(stateDir).list() });
+    } else if (line.startsWith("size ")) {
+      // The pty's size as this host's core holds it, read with hc so nothing is typed into the terminal.
+      const read = Bun.spawnSync([hc.hc, "get", line.slice("size ".length), "--json"], { env });
+      if (read.exitCode !== 0) throw new Error(`hc get failed: ${read.stderr.toString()}`);
+      const terminal: unknown = JSON.parse(read.stdout.toString());
+      if (!isJsonObject(terminal) || typeof terminal["rows"] !== "number" || typeof terminal["cols"] !== "number")
+        throw new Error("hc get printed no size");
+      say({ size: `${String(terminal["rows"])} ${String(terminal["cols"])}` });
     } else if (line === "pending") {
       say({ pending: await requestControl(stateDir, { op: "mesh-pending" }) });
     } else if (line.startsWith("answer ")) {

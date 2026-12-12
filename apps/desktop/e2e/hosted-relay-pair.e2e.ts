@@ -1,5 +1,5 @@
 // docs/getting-started.md, end to end through the hosted relay (#672): the desktop app starts this computer's host,
-// Settings > Machines > Connect a machine > Pair a device shows its QR code, and a fresh browser opens what that QR code
+// Settings > Machines > From a terminal > Pair a device shows its QR code, and a fresh browser opens what that QR code
 // encodes, the hosted web app's pair page, checks the key, pairs and types into a terminal on this computer. Nothing is
 // stood in: the host dials relay-doriface.omo.dev and the page is doriface.omo.dev, as for a user. The release smoke
 // runs it against the downloaded AppImage, and the From zero workflow against a packed build.
@@ -42,9 +42,12 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   hc = scratchHcSession();
   profile = mkdtempSync(join(tmpdir(), "dd-hosted-pair-"));
   const env = Object.fromEntries(
-    Object.entries({ ...process.env, ...hc.env, DORIFACE_E2E_RELAY_GUARD: "off" }).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
+    Object.entries({
+      ...process.env,
+      ...hc.env,
+      DORIFACE_E2E_RELAY_GUARD: "off",
+      DORIFACE_RELAY_TRAFFIC: "test",
+    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   app = await electron.launch(await launchOptions([`--user-data-dir=${profile}`], { env }));
   const page = await app.firstWindow();
@@ -61,7 +64,7 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   await page
     .getByRole("navigation", { name: "Settings", exact: true })
     .getByRole("button", { name: "Machines", exact: true })
-    .or(page.getByRole("tab", { name: "Machines", exact: true }))
+    .or(page.locator("[data-settings-list]").getByRole("button", { name: "Machines", exact: true }))
     .filter({ visible: true })
     .click();
   await page.getByRole("button", { name: "Pair a device", exact: true }).click();
@@ -81,13 +84,26 @@ test("a fresh browser pairs with the desktop app through the hosted relay and ty
   expect(scanned.slice(scanned.indexOf("#"))).toBe(link.slice(link.indexOf("#")));
   const fingerprint = (await dialog.locator("figure p").innerText()).replace(/\s/g, "");
 
+  const phoneUrl = new URL(scanned);
+  phoneUrl.searchParams.set("traffic", "test");
   phoneProfile = mkdtempSync(join(tmpdir(), "dd-hosted-phone-"));
-  phone = await electron.launch({ args: [BROWSER_APP, scanned, `--user-data-dir=${phoneProfile}`], env });
+  phone = await electron.launch({ args: [BROWSER_APP, phoneUrl.toString(), `--user-data-dir=${phoneProfile}`], env });
   const browser = await phone.firstWindow();
+  // A fresh browser on the hosted web app is a first visit: with telemetry on there (#3652) it asks the first-run
+  // telemetry choice over the pair page, and a user answers it, as this browser does. The dialog loads in a chunk of its
+  // own, so it can mount before or after the pair page: the handler answers it whenever it shows, through pairing.
+  const consent = browser.getByRole("alertdialog", { name: "Diagnostics and usage analytics" });
+  await browser.addLocatorHandler(consent, (choice) => choice.getByRole("button", { name: "Decline all" }).click(), {
+    times: 1,
+  });
   await expect(browser.getByRole("heading", { name: "Check the host's key" })).toBeVisible({ timeout: 120_000 });
   await expect(browser.locator("body")).toContainText(fingerprint.slice(0, 4));
   await browser.getByRole("button", { name: "They match", exact: true }).click();
-  await expect(browser.getByText("Paired", { exact: true })).toBeVisible({ timeout: 120_000 });
+  // The pair page answers within seconds either way; a refusal is reported as itself, not as a 120 s timeout (#3520).
+  const paired = browser.getByText("Paired", { exact: true });
+  await expect(paired.or(browser.getByRole("alert"))).toBeVisible({ timeout: 120_000 });
+  expect(await browser.getByRole("alert").allInnerTexts()).toEqual([]);
+  await expect(paired).toBeVisible();
   await expect(dialog.getByText(/^Paired with .+/)).toBeVisible({ timeout: 60_000 });
 
   await browser.getByRole("link", { name: "Open terminals" }).click();

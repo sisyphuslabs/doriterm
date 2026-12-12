@@ -1,3 +1,4 @@
+import { NOT_ASKED, READY } from "./format-readiness.ts";
 import { base64urlEncode } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { parseRecord, signCard } from "@doriface/mesh";
@@ -43,7 +44,7 @@ test("the format check of a roster admission is asked with the records the admis
       ...deps,
       formatReady: (records) => {
         asked.push(records);
-        return true;
+        return READY;
       },
     },
     c,
@@ -72,7 +73,7 @@ test("the roster admission hands its transaction's own view to the format check,
       ...deps,
       formatReady: (records, view) => {
         if (records !== undefined) views.push(view);
-        return true;
+        return READY;
       },
     },
     c,
@@ -107,7 +108,7 @@ test.each(["nonce", "key", "machine"] as const)("a card for another %s is refuse
 
 test("format readiness refuses client admission before signing", async () => {
   const { a, c, deps } = setup();
-  const run = await exchange({ ...deps, formatReady: () => false }, c);
+  const run = await exchange({ ...deps, formatReady: () => NOT_ASKED }, c);
   expect(run.first.t).toBe("refused");
   expect(a.mesh.read()?.records).toHaveLength(1);
 });

@@ -1,3 +1,4 @@
+import { NOT_ASKED } from "./format-readiness.ts";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,7 +54,7 @@ function restoredB(seed: number) {
         gossip,
         runtime: undefined,
         changed: () => undefined,
-        formatReady: () => false,
+        formatReady: () => NOT_ASKED,
         stop: () => undefined,
         live: () => NOT_RUNNING,
       },

@@ -1,63 +1,42 @@
 import { expect, test } from "bun:test";
 import type { HcConnection } from "@doriface/client";
+import type { MemberEntry } from "./mesh-connections.ts";
 import { attachedMachineName } from "./hello-name.ts";
-import type { MemberTarget } from "./settings.ts";
 
 const answering = (name: string) => ({ hello: { core: { id: "core-1", name } } }) as unknown as HcConnection;
-const member = (hostId: string, hostName: string): MemberTarget => ({ hostId, hostName, hostKey: "k", directUrl: "" });
-const roster = [member("host-a", "m942-a"), member("host-b", "m942-b")];
-
-test("a joined browser names the machine it is attached to by its mesh member name, not its hc name (#1902)", () => {
-  expect(
-    attachedMachineName(
-      answering("os-host"),
-      { viewMember: true, hostId: "host-x", hostName: "", members: roster },
-      "host-a",
-    ),
-  ).toBe("m942-a");
+const member = (connection: HcConnection, hostId: string, hostName: string): MemberEntry => ({
+  target: { hostId, hostName, hostKey: "k", directUrl: "", meshId: "mesh" },
+  state: { phase: "open", connection, path: "relay" },
 });
 
-test("as a joined browser holds it: the attached member is its own hostId and mesh hostName, with no members (#1902)", () => {
-  const joined = { viewMember: true, hostId: "host-a", hostName: "studio-mesh", members: [] };
-  expect(attachedMachineName(answering("studio"), joined, "host-a")).toBe("studio-mesh");
+test("switching between two members keeps each name on its own connection (#1902)", () => {
+  const a = answering("os-a");
+  const b = answering("os-b");
+  const alpha = member(a, "a", "Office");
+  const beta = member(b, "b", "Studio");
+  for (const entries of [
+    [alpha, beta],
+    [beta, alpha],
+  ]) {
+    expect(attachedMachineName(a, entries)).toBe("Office");
+    expect(attachedMachineName(b, entries)).toBe("Studio");
+  }
+  expect(attachedMachineName(a, [beta, member(a, "a", "Upstairs")])).toBe("Upstairs");
+  expect(attachedMachineName(a, [beta])).toBe("os-a");
 });
 
-test("after it re-attaches through another member, that member is named by its member name too (#1902)", () => {
-  expect(
-    attachedMachineName(
-      answering("other-os-host"),
-      { viewMember: true, hostId: "host-x", hostName: "", members: roster },
-      "host-b",
-    ),
-  ).toBe("m942-b");
+test("a reconnecting workspace retains the name of its dropped connection", () => {
+  const stale = answering("os-a");
+  const entry = member(stale, "a", "Office");
+  expect(attachedMachineName(stale, [{ ...entry, state: { phase: "connecting", attempt: 1, stale } }])).toBe("Office");
 });
 
-test("a paired host, which is no mesh member, keeps the name its hc answered with", () => {
+test("paired, unnamed and unknown hosts fall back to their own hello", () => {
+  const a = answering("os-a");
+  const paired = member(a, "a", "Office");
   expect(
-    attachedMachineName(answering("os-host"), { hostId: "host-a", hostName: "os-host", members: [] }, "host-a"),
-  ).toBe("os-host");
-});
-
-test("a joined browser shown a member the roster does not hold, or one with no name yet, falls back to the hc name", () => {
-  expect(
-    attachedMachineName(
-      answering("os-host"),
-      { viewMember: true, hostId: "host-x", hostName: "", members: roster },
-      "host-z",
-    ),
-  ).toBe("os-host");
-  expect(
-    attachedMachineName(
-      answering("os-host"),
-      { viewMember: true, hostId: "host-x", hostName: "", members: [member("host-a", "")] },
-      "host-a",
-    ),
-  ).toBe("os-host");
-  expect(
-    attachedMachineName(
-      answering("os-host"),
-      { viewMember: true, hostId: "host-x", hostName: "", members: roster },
-      undefined,
-    ),
-  ).toBe("os-host");
+    attachedMachineName(a, [{ ...paired, target: { hostId: "a", hostName: "Office", hostKey: "k", directUrl: "" } }]),
+  ).toBe("os-a");
+  expect(attachedMachineName(a, [member(a, "a", "")])).toBe("os-a");
+  expect(attachedMachineName(a, [])).toBe("os-a");
 });

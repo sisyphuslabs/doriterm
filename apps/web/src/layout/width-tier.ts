@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { windowResize } from "./window-resize.ts";
 
 /**
  * The shell's three widths (design proposal section 4): compact is the phone shell (a phone, an iPad's 1/3 Split View,
@@ -31,29 +32,74 @@ export function widthTier({ width, screen, coarse }: TierInput): WidthTier {
 
 const COARSE = "(pointer: coarse)";
 
-function subscribe(listener: () => void): () => void {
-  const pointer = matchMedia(COARSE);
-  window.addEventListener("resize", listener);
-  pointer.addEventListener("change", listener);
-  return () => {
-    window.removeEventListener("resize", listener);
-    pointer.removeEventListener("change", listener);
-  };
+interface WindowShape {
+  readonly tier: WidthTier;
+  readonly portrait: boolean;
+  readonly coarse: boolean;
 }
 
-const current = (): WidthTier =>
-  widthTier({
-    width: window.innerWidth,
-    screen: { width: window.screen.width, height: window.screen.height },
-    coarse: matchMedia(COARSE).matches,
-  });
+/**
+ * The window's shape, read once and again only after a resize or a pointer change. Reading the window's size lays the
+ * page out when it has changed, and every component that follows the tier asks for it on every render: read on each
+ * ask, a phone laid its page out several times in the middle of one screen change. A live change of the width (an iPad's
+ * Split View divider, Stage Manager, a desktop window's edge) keeps the shape it started with until it settles, so a
+ * sweep across the tiers swaps the shell once, at its end, and never for a width it only passed (#3459 P1).
+ */
+let shape: WindowShape | null = null;
+let watching = false;
+const listeners = new Set<() => void>();
+
+function changed(): void {
+  if (windowResize().shapeHeld) return;
+  shape = null;
+  for (const listener of listeners) listener();
+}
+
+function shapeNow(): WindowShape {
+  if (shape !== null) return shape;
+  if (!watching) watch();
+  const coarse = matchMedia(COARSE).matches;
+  shape = {
+    tier: widthTier({
+      width: window.innerWidth,
+      screen: { width: window.screen.width, height: window.screen.height },
+      coarse,
+    }),
+    portrait: window.innerHeight > window.innerWidth,
+    coarse,
+  };
+  return shape;
+}
+
+function watch(): void {
+  watching = true;
+  const resize = windowResize();
+  resize.onShape(changed);
+  resize.onImmediate(changed);
+  matchMedia(COARSE).addEventListener("change", changed);
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The window's tier now, outside React (a picture deciding whether it leaves, leave-motion.ts). */
+export const currentWidthTier = (): WidthTier => shapeNow().tier;
 
 /** The window's tier, following resizes, rotation, folding and a pointer change. */
 export function useWidthTier(): WidthTier {
-  return useSyncExternalStore(subscribe, current);
+  return useSyncExternalStore(subscribe, currentWidthTier);
 }
 
-const portrait = (): boolean => window.innerHeight > window.innerWidth;
+const portrait = (): boolean => shapeNow().portrait;
+
+const coarse = (): boolean => shapeNow().coarse;
+
+/** Whether the primary pointer is a finger: a touch tablet's shell follows the design photo (#3319). */
+export function useCoarsePointer(): boolean {
+  return useSyncExternalStore(subscribe, coarse);
+}
 
 /** Whether the window is taller than it is wide. */
 export function usePortrait(): boolean {

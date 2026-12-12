@@ -1,3 +1,6 @@
+// First, so the launch trace (off unless DORITERM_LAUNCH_TRACE is set) starts before any other module runs.
+// oxlint-disable-next-line import/no-unassigned-import -- the module's top level is the point: it must run first
+import "./launch-trace.ts";
 import {
   app,
   BrowserWindow,
@@ -6,6 +9,7 @@ import {
   Menu,
   nativeTheme,
   Notification,
+  safeStorage,
   screen,
   session,
   shell,
@@ -32,6 +36,13 @@ import { applyDevCsp, hardenContents, lockPermissions } from "./harden.ts";
 import { InputGestures } from "./paste-invite.ts";
 import { findHc, hostChildEnv, hostCommand, type HostContext, saveHc, savedHc, usualHcDirs } from "./host-command.ts";
 import { registerIpc } from "./ipc.ts";
+import { registerVaultIpc } from "./ipc-vault.ts";
+import { registerLocalFilesIpc } from "./ipc-local-files.ts";
+import { registerMeshJoinIpc } from "./ipc-mesh-join.ts";
+import { registerMeshRevokeIpc } from "./ipc-mesh-revoke.ts";
+import { registerOpenPathIpc } from "./ipc-open-path.ts";
+import { openVaultKey } from "./vault-key.ts";
+import { localKeyholder, serveKeyholder } from "@doriface/vault";
 import { LocalHost } from "./local-host.ts";
 import { menuTemplate } from "./menu.ts";
 import { showNotice } from "./notice.ts";
@@ -41,6 +52,14 @@ import { NoticeRequest, noticesSupported } from "./notice-request.ts";
 import { requestPairOffer } from "./pair-offer.ts";
 import { requestPairedDevices, revokePairedDevice } from "./devices.ts";
 import { requestMcp } from "./mcp.ts";
+import {
+  createDesktopTelemetryClient,
+  DESKTOP_TELEMETRY_FILE,
+  forgetHostTelemetry,
+  hostTelemetryChildEnv,
+  readSavedDesktopTelemetry,
+  syncDesktopTelemetry,
+} from "./telemetry.ts";
 import { loadSpeech, speechAddonPath } from "./speech.ts";
 import { registerAppScheme, serveApp } from "./protocol.ts";
 import { applyMacTitlebar } from "./titlebar.ts";
@@ -48,6 +67,11 @@ import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved 
 import { revealWhenReady } from "./window-reveal.ts";
 import { UPDATE_ORIGIN, UPDATE_ORIGINS, UpdateWatch } from "./updater.ts";
 import { registerUpdateIpc } from "./ipc-update.ts";
+import { registerBrowserIpc } from "./ipc-browser.ts";
+import { registerTelemetryIpc } from "./ipc-telemetry.ts";
+import { desktopSentryBuild, startDesktopCrashReporting } from "./crash-reporting.ts";
+import { isPanePage } from "./browser-views.ts";
+import { browserPanes } from "./browser-panes.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
 const platform = parsePlatform(process.platform);
@@ -67,10 +91,13 @@ const noticeAuthorization =
     ? loadNoticeAuthorization(speechAddonPath(app.isPackaged, process.resourcesPath, app.getAppPath()))
     : undefined;
 const noticeRequest = new NoticeRequest(noticeAuthorization);
+const rawRelayTraffic = process.env["DORIFACE_RELAY_TRAFFIC"];
+const relayTraffic = rawRelayTraffic === "test" || rawRelayTraffic === "internal" ? rawRelayTraffic : undefined;
 const webPreferences = secureWebPreferences(
   join(import.meta.dirname, "preload.cjs"),
   app.getVersion(),
   speech !== undefined,
+  relayTraffic,
 );
 
 /** The built web app: bundled as a resource, or overridden in a checkout. */
@@ -104,6 +131,8 @@ const backgroundFile = (): string => savedFile("run-in-background.json");
 
 const liveWindow = (): BrowserWindow | undefined =>
   mainWindow !== undefined && !mainWindow.isDestroyed() ? mainWindow : undefined;
+
+const { views: browserViews, agents: paneCdp } = browserPanes(liveWindow);
 
 /** The app has one window: brings it back when it exists and creates it, at `path`, only when it does not. */
 function showWindow(path = "/"): BrowserWindow {
@@ -194,7 +223,10 @@ function createWindow(path: string): BrowserWindow {
   };
   window.webContents.on("did-start-loading", dropForwards);
   window.webContents.on("render-process-gone", dropForwards);
+  // A page reload or crash drops the panes it drew; their views go with them.
+  window.webContents.on("did-start-loading", () => browserViews.closeAll());
   window.on("closed", () => {
+    browserViews.closeAll();
     dropForwards();
     if (mainWindow === window) mainWindow = undefined;
   });
@@ -215,20 +247,43 @@ function setWindowBackground(color: string): void {
  */
 const revealWindow = () => (app.isReady() ? showWindow().webContents : undefined);
 
+const TELEMETRY_FLUSH_DELAY_MS = 2_000;
+
 function ready(): void {
   const context = hostContext();
+  const telemetryFile = savedFile(DESKTOP_TELEMETRY_FILE);
+  const telemetry = createDesktopTelemetryClient({
+    file: telemetryFile,
+    serviceVersion: app.getVersion(),
+    env: process.env,
+  });
+  let telemetryFlush: ReturnType<typeof setTimeout> | undefined;
+  const flushTelemetrySoon = (): void => {
+    telemetryFlush ??= setTimeout(() => {
+      telemetryFlush = undefined;
+      void telemetry.flush();
+    }, TELEMETRY_FLUSH_DELAY_MS);
+  };
+  const crashes = startDesktopCrashReporting({
+    status: telemetry.status(),
+    env: process.env,
+    build: desktopSentryBuild(app.getVersion()),
+  });
+  app.on("will-quit", () => void crashes.stop());
+  const hc = () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json")));
   const localHost = new LocalHost({
     command: hostCommand(context),
-    hc: () => findHc(context, usualHcDirs(context), savedHc(savedFile("hc.json"))),
+    hc,
     searched: () => usualHcDirs(context),
     // A new terminal with no directory opens in the home folder, not where the app was launched from (#2047).
     cwd: context.home,
-    env: hostChildEnv(context),
+    env: () => hostTelemetryChildEnv(hostChildEnv(context), readSavedDesktopTelemetry(telemetryFile)),
     log: (line) => console.log(line),
   });
   app.on("will-quit", () => void localHost.stop());
   forwarder = new DirectForwarder({ origin });
   app.on("will-quit", () => void forwarder?.stop());
+  app.on("will-quit", () => void paneCdp.stop());
   dictation =
     speech === undefined
       ? undefined
@@ -251,6 +306,9 @@ function ready(): void {
           origin: updateOrigin(),
           onReady: () => liveWindow()?.webContents.send(Channel.updateReady),
           onStatus: (status) => liveWindow()?.webContents.send(Channel.updateStatus, status),
+          report: (attributes) => {
+            if (telemetry.track("omo.doriterm_update_result", attributes).kind === "queued") flushTelemetrySoon();
+          },
           log: (line) => console.log(line),
         })
       : undefined;
@@ -260,6 +318,15 @@ function ready(): void {
       openSettings();
     };
   }
+  registerBrowserIpc(origin, browserViews, paneCdp);
+  registerTelemetryIpc({
+    origin,
+    client: telemetry,
+    savePreferences: (preferences) => syncDesktopTelemetry(telemetryFile, preferences, localHost.runningEndpoint()),
+    onStatus: (status) => crashes.apply(status),
+    forgetHost: () => forgetHostTelemetry(localHost.runningEndpoint()),
+    flushSoon: flushTelemetrySoon,
+  });
   registerUpdateIpc({
     origin,
     status: () => updates?.status ?? null,
@@ -276,9 +343,39 @@ function ready(): void {
   if (devUrl === undefined) serveApp(webRoot(), csp);
   else applyDevCsp(session.defaultSession, origin, csp);
   showMenu(new Map());
+  let vaultServe: Promise<(request: unknown) => Promise<unknown>> | undefined;
+  registerVaultIpc({
+    origin,
+    serve: () => {
+      vaultServe ??= openVaultKey(app.getPath("userData"), {
+        available: () => safeStorage.isEncryptionAvailable(),
+        backend: () => (process.platform === "linux" ? safeStorage.getSelectedStorageBackend() : "os"),
+        encrypt: (text) => safeStorage.encryptString(text),
+        decrypt: (data) => safeStorage.decryptString(data),
+      }).then((key) => serveKeyholder(localKeyholder(key)));
+      vaultServe.catch(() => {
+        vaultServe = undefined;
+      });
+      return vaultServe;
+    },
+  });
+  registerLocalFilesIpc({ origin, hc, env: hostChildEnv(context) });
+  registerOpenPathIpc({ origin, takeGesture: (contentsId) => gestures.take(contentsId) });
+  registerMeshJoinIpc({
+    origin,
+    takeGesture: (contentsId) => gestures.take(contentsId),
+    localHost: () => localHost.start(),
+    keepRunning: () => saveRunInBackground(backgroundFile(), true),
+  });
+  registerMeshRevokeIpc({
+    origin,
+    takeGesture: (contentsId) => gestures.take(contentsId),
+    localHost: () => localHost.start(),
+  });
   registerIpc({
     origin,
     startLocalHost: () => localHost.start(),
+    restartLocalHost: () => localHost.stop(),
     pairOffer: async (request) => {
       try {
         return await requestPairOffer(await localHost.start(), request);
@@ -367,7 +464,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("web-contents-created", (_event, contents) => {
-    hardenContents(contents, origin, navigate);
+    if (!isPanePage(contents)) hardenContents(contents, origin, navigate);
     const id = contents.id;
     contents.on("input-event", (_input, input) => gestures.note(id, input.type));
     contents.once("destroyed", () => gestures.forget(id));

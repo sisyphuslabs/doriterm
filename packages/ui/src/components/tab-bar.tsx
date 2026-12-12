@@ -1,14 +1,35 @@
-import { Plus } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { cn } from "../lib/cn.ts";
-import { IconButton } from "./icon-button.tsx";
-import { Menu } from "./menu.tsx";
 import { useTabActions } from "./tab-actions.ts";
-import { useTabDrag } from "./tab-drag.ts";
-import { DropCaret, DropIndicator, placement } from "./tab-drop.tsx";
+import { type TabDragOut, useTabDrag } from "./tab-drag.ts";
+import { DropCaret, DropIndicator, DropSlot, placement, type TabDropSlot } from "./tab-drop.tsx";
 import { TabItem, type WorkspaceTab } from "./tab-item.tsx";
+import { TabNewButton } from "./tab-new-button.tsx";
+import { TabOverflowMenu } from "./tab-overflow-menu.tsx";
+import { type TabOverflow, useTabOverflow } from "./tab-overflow.ts";
+import { tabWheelStep } from "./tab-wheel.ts";
 
+export type { TabDragOut } from "./tab-drag.ts";
+export type { TabDropSlot } from "./tab-drop.tsx";
 export type { WorkspaceTab } from "./tab-item.tsx";
+
+/**
+ * One group of tabs, pinned or not: it scrolls sideways once its tabs no longer fit, fading the edge that hides tabs.
+ * While both fit, both keep their natural width. When they do not, the other tabs give way first (their shrink weight is
+ * a thousand times the pinned group's), so pinned tabs stay whole (#1621) until the others are down to their padding;
+ * only then does the pinned group shrink and scroll, and a strip of only pinned tabs may use all of it (review of #2865).
+ */
+const STRIP_GROUP = cn(
+  "relative flex min-w-0 items-center gap-[3px] overflow-x-auto overflow-y-hidden px-1 py-1 coarse:pr-2",
+  "data-overflow-start:[mask-image:linear-gradient(to_right,transparent,black_16px)]",
+  "data-overflow-end:[mask-image:linear-gradient(to_right,black_calc(100%-16px),transparent)]",
+  "data-overflow-start:data-overflow-end:[mask-image:linear-gradient(to_right,transparent,black_16px,black_calc(100%-16px),transparent)]",
+);
+
+const edgeAttributes = (edges: TabOverflow) => ({
+  ...(edges.start ? { "data-overflow-start": "" } : {}),
+  ...(edges.end ? { "data-overflow-end": "" } : {}),
+});
 
 /** A tab that moved, by any path (drag, its menu, a key); counted so moving it to the same place again is news. */
 export interface TabMoved {
@@ -43,12 +64,20 @@ export interface TabBarProps {
   /** Before the tabs, e.g. the button that brings a hidden sidebar back where the sidebar was. */
   readonly leading?: ReactNode;
   readonly trailing?: ReactNode;
+  /** Shows edge fades and an "All tabs" menu when the tab scroller overflows horizontally. Defaults to true. */
+  readonly overflow?: boolean;
+  /** Ref to the strip's outer bar element, e.g. to hit-test drops onto the strip. */
+  readonly barRef?: RefObject<HTMLDivElement | null>;
+  /** Handles a tab dragged past the strip's lower edge onto another drop surface. */
+  readonly onDragOut?: TabDragOut;
+  /** While a dragged pane header hovers over the strip: the hollow tab where it will land as a tab of its own. */
+  readonly dropSlot?: TabDropSlot | null;
   readonly className?: string;
 }
 
 /**
  * herdr-app's tab strip: raised pill for the active tab, which alone shows its close button; status glyph instead of
- * colour bars, and a tooltip only on a title cut short; tabs reorder by drag, the wheel steps through them, and a tab's
+ * colour bars, and a tooltip only on a title cut short; tabs reorder by drag, a wheel's notches step through them, and a tab's
  * menu renames, adds or closes.
  */
 export function TabBar({
@@ -68,14 +97,15 @@ export function TabBar({
   moved,
   leading,
   trailing,
+  overflow = true,
+  barRef,
+  onDragOut,
+  dropSlot = null,
   className,
 }: TabBarProps) {
+  const bar = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  // Whether the New tab menu closed on one of its items, rather than Escape or a click away, and what that item gave the
-  // keyboard to (a terminal being started takes it at once, type-ahead).
-  const chose = useRef(false);
-  const handedTo = useRef<HTMLElement | null>(null);
   // Whether the open tab menu's item handed the keyboard to a question it opened. The choice decides, not who holds
   // the keyboard as the menu closes: the question's first paint can come after that, and the strip would take it back.
   const handedOn = useRef(false);
@@ -94,6 +124,7 @@ export function TabBar({
   const pins = firstUnpinned === -1 ? tabs.length : firstUnpinned;
   const pinnedList = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const wheelCarry = useRef({ pixels: 0 });
   const dragOptions = (from: number) => ({
     onMove: onMove === undefined ? undefined : (id: string, to: number) => onMove(id, to + from),
     onStart: () => setMenuFor(null),
@@ -101,6 +132,8 @@ export function TabBar({
       const item = list.current?.querySelector(`[data-tab-id="${CSS.escape(id)}"]`);
       item?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
     },
+    bounds: bar,
+    ...(onDragOut === undefined ? {} : { onDragOut }),
   });
   const pinnedDrag = useTabDrag(pinnedList, ids.slice(0, pins), dragOptions(0));
   const restDrag = useTabDrag(scroller, ids.slice(pins), dragOptions(pins));
@@ -111,9 +144,25 @@ export function TabBar({
   // with the tabs to carry them along. Again when its title changes: a new tab's label settles after it arrives.
   const activeTitle = tabs.find((tab) => tab.id === activeId)?.title;
   useEffect(() => {
-    // The whole tab, with its close button, not only its label button.
-    buttons.current.get(activeId)?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // The whole tab, with its close button, not only its label button. Only its own group scrolls: scrollIntoView would
+    // scroll every scrolled ancestor too, the page around a frame included, and the landing's live mockups pulled the
+    // reader back up to themselves as they loaded.
+    const tab = buttons.current.get(activeId)?.parentElement ?? null;
+    if (tab === null) return;
+    const group = [scroller.current, pinnedList.current].find((element) => element?.contains(tab) === true);
+    if (group === undefined || group === null) return;
+    const box = group.getBoundingClientRect();
+    const at = tab.getBoundingClientRect();
+    if (at.left < box.left) group.scrollLeft -= box.left - at.left;
+    else if (at.right > box.right) group.scrollLeft += Math.min(at.right - box.right, at.left - box.left);
   }, [activeId, key, activeTitle]);
+
+  const overflowKey = `${key}\0${activeId}\0${tabs.map((tab) => tab.title).join("\n")}`;
+  const edges = useTabOverflow(scroller, overflow, overflowKey);
+  // Pinned tabs shrink and scroll in their own group too, so a strip of mostly or only pinned tabs still says what it
+  // hides: either group overflowing offers All tabs (review of #2865).
+  const pinEdges = useTabOverflow(pinnedList, overflow && pins > 0, overflowKey);
+  const overflowing = edges.start || edges.end || pinEdges.start || pinEdges.end;
 
   // Said once per move, as the strip stood then: a later title change or a tab opening or closing does not say it again.
   // The count's parity changes the text each time, so a second move to the same place is still read out.
@@ -134,6 +183,11 @@ export function TabBar({
     { pinnedDrag, restDrag, touching },
     { buttons, handedOn, setMenuFor },
   );
+  // The hollow tab follows the tab it goes after, in that tab's own group, so the tabs after it make room.
+  const slotAfter = (tab: WorkspaceTab, index: number): ReactNode[] =>
+    tab.id === dropSlot?.after
+      ? [tabItem(tab, index), <DropSlot key="drop-slot" slot={dropSlot} />]
+      : [tabItem(tab, index)];
   const lastUnpinned = tabs.findLastIndex((tab) => tab.pinned !== true);
 
   // One tab, in whichever group it sits: `index` is its place among all the tabs, which the menu's moves use.
@@ -173,9 +227,15 @@ export function TabBar({
     // controls. A shell that puts a control over the row's start moves the row past it (a margin) rather than unmarking
     // the row: Electron applies the regions in layout order and the last one over a point wins (#643, #688).
     <div
+      ref={(element) => {
+        bar.current = element;
+        if (barRef !== undefined) barRef.current = element;
+      }}
       data-titlebar
+      {...(dropSlot === null ? {} : { "data-tab-strip-drop": "" })}
       className={cn(
         "flex h-(--tabbar-height) shrink-0 items-center gap-[3px] border-b border-border bg-chrome px-2.5",
+        dropSlot !== null && "cursor-grabbing",
         className,
       )}
     >
@@ -184,101 +244,53 @@ export function TabBar({
         ref={list}
         role="tablist"
         aria-label="Tabs"
-        // As herdr-app's strip: a vertical wheel step selects the previous or next tab, wrapping at the ends as tab.next
-        // and tab.prev do (#466 item 8); sideways scrolls the strip.
+        // As herdr-app's strip: a notch of a vertical wheel selects the previous or next tab, wrapping at the ends as
+        // tab.next and tab.prev do (#466 item 8); a trackpad's gesture and sideways wheels scroll the strip (#3671).
         onWheel={(event) => {
-          if (Math.abs(event.deltaY) < 1 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+          const device = { mac: navigator.platform.startsWith("Mac"), ratio: devicePixelRatio };
+          const step = tabWheelStep(event.nativeEvent, wheelCarry.current, device);
+          if (step === 0) return;
           const at = tabs.findIndex((tab) => tab.id === activeId);
           if (at === -1) return;
-          const next = tabs[(at + (event.deltaY > 0 ? 1 : -1) + tabs.length) % tabs.length];
+          const next = tabs[(at + step + tabs.length) % tabs.length];
           if (next !== undefined && next.id !== activeId) onSelect?.(next.id);
         }}
-        className="flex min-w-0 flex-1 items-center gap-[3px]"
+        className="flex min-w-0 flex-initial items-center gap-[3px]"
       >
         {pins === 0 ? null : (
           <div
             ref={pinnedList}
             data-tab-pins
+            {...edgeAttributes(pinEdges)}
             onClickCapture={pinnedDrag.onClickCapture}
-            className="relative flex shrink-0 items-center gap-[3px] py-1"
+            className={STRIP_GROUP}
           >
             {pinnedDrag.drag === null ? null : <DropIndicator drag={pinnedDrag.drag} />}
             {pinnedDrag.drag === null ? null : <DropCaret drag={pinnedDrag.drag} />}
-            {tabs.slice(0, pins).map((tab, index) => tabItem(tab, index))}
+            {tabs.slice(0, pins).flatMap((tab, index) => slotAfter(tab, index))}
           </div>
         )}
         {/* herdr-app's #tab-scroll: tabs alone scroll, with a scrollbar once they overflow, and gap(3) between them.
-            py-1 holds the buttons' 4 px hit area (after:-inset-1) inside the strip: past its edge it was scrollable
-            overflow, and classic scrollbars drew a vertical bar for it (#343). The strip scrolls only sideways. */}
+            px-1 py-1 holds the buttons' 4 px hit area (after:-inset-1) inside the strip on all sides: past its edge it
+            was scrollable overflow (vertical bars #343, and false horizontal overflow when non-growing). On a coarse
+            pointer the selected tab's Close grows a 44 px hit area about 7 px past the tab, so the end pads 8 px there
+            (tablet-top-bar.e2e.ts fails if that stops holding). */}
         <div
           ref={scroller}
           data-tab-scroll
+          {...edgeAttributes(edges)}
           onClickCapture={restDrag.onClickCapture}
-          className="relative flex min-w-0 flex-1 items-center gap-[3px] overflow-x-auto overflow-y-hidden py-1"
+          className={cn(STRIP_GROUP, "shrink-[1000]")}
         >
           {restDrag.drag === null ? null : <DropIndicator drag={restDrag.drag} />}
           {restDrag.drag === null ? null : <DropCaret drag={restDrag.drag} />}
-          {tabs.slice(pins).map((tab, index) => tabItem(tab, index + pins))}
+          {tabs.slice(pins).flatMap((tab, index) => slotAfter(tab, index + pins))}
         </div>
       </div>
 
-      {/* Outside the scrolling tabs, as herdr-app's tab-new beside #tab-scroll: 22 tabs never push it away (item 5). */}
-      {newMenu === undefined ? (
-        <IconButton
-          label="New tab"
-          {...(newTabKeys === undefined ? {} : { keys: newTabKeys })}
-          icon={<Plus />}
-          disabled={newDisabled}
-          onClick={onNew}
-        />
-      ) : (
-        <Menu
-          trigger={
-            <IconButton
-              label="New tab"
-              {...(newTabKeys === undefined ? {} : { keys: newTabKeys })}
-              icon={<Plus />}
-              disabled={newDisabled}
-            />
-          }
-          className="w-[250px]"
-          disabled={newDisabled}
-          onOpenChange={(open) => {
-            if (!open) return;
-            chose.current = false;
-            handedTo.current = null;
-          }}
-          // A choice starts a tab that takes the keyboard at once, so the page stays live (not modal) and, as the menu
-          // closes, focus goes where the choice put it rather than back to +, where the next keys typed would press it.
-          modal={false}
-          // Base UI asks once the closing animation has ended. The page was live all along, so by then the person may
-          // have moved on (another menu, a dialog): what holds the keyboard now keeps it (#1014).
-          finalFocus={() => {
-            const holder = document.activeElement;
-            const movedOn = holder instanceof HTMLElement && holder !== document.body && holder !== handedTo.current;
-            if (movedOn) return false;
-            return chose.current ? (handedTo.current ?? false) : true;
-          }}
-        >
-          <div
-            className="contents"
-            onClickCapture={(event) => {
-              chose.current = true;
-              const popup = event.currentTarget;
-              const record = (focus: FocusEvent): void => {
-                if (focus.target instanceof HTMLElement && !popup.contains(focus.target))
-                  handedTo.current = focus.target;
-              };
-              document.addEventListener("focusin", record, true);
-              // Removed once the whole click has been dispatched (microtasks would run between its listeners, before the
-              // item's own handler focuses anything).
-              setTimeout(() => document.removeEventListener("focusin", record, true), 0);
-            }}
-          >
-            {newMenu}
-          </div>
-        </Menu>
-      )}
+      <TabNewButton onNew={onNew} disabled={newDisabled} menu={newMenu} keys={newTabKeys} />
+      {overflowing ? <TabOverflowMenu tabs={tabs} activeId={activeId} onSelect={onSelect} /> : null}
+      <div aria-hidden className="flex-1 self-stretch" />
       <span role="status" aria-live="polite" className="sr-only">
         {said.text}
       </span>

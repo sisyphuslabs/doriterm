@@ -1,5 +1,7 @@
 import type { JsonObject } from "@doriface/protocol";
 import {
+  addTab,
+  docSpaces,
   editTab,
   movePane,
   paneNode,
@@ -11,6 +13,7 @@ import {
   swapPanes,
   tabsOf,
   terminalBlock,
+  withoutField,
   type Node,
 } from "@doriface/protocol/layout";
 import type { Zone } from "../layout/drop-zone.ts";
@@ -93,4 +96,86 @@ export function terminalDropWrite(
   const placed =
     left === null ? null : editTab(left, tab, (root) => placeBeside(root, target, zone, moving, fresh.container));
   return placed === null ? null : { doc: placed, pane: from.pane };
+}
+
+/**
+ * The write that docks split tab `source`, dragged from the strip, onto pane `drop.target` of another tab with all its
+ * panes, as they are arranged: beside the target on an edge (the source tab goes), or in its place in the middle, where
+ * the target takes the source tab's place as its only pane. A tab of one pane brings that pane alone, as a pane dragged by
+ * its header lands (a tab of one terminal moves as a dropped terminal does instead, terminalDropWrite). Every pane keeps
+ * its id, so no terminal restarts. Null when there is nothing to write: either tab or the target is gone, or the two are
+ * one tab.
+ */
+export function tabDropWrite(
+  doc: JsonObject | null,
+  source: string,
+  drop: TerminalDrop,
+  container: string,
+): JsonObject | null {
+  if (doc === null || source === drop.tab) return null;
+  const { tab, target, zone } = drop;
+  const root = rootOf(doc, source);
+  const targetNode = paneIn(doc, tab, target);
+  if (root === undefined || targetNode === null) return null;
+  const [only, ...more] = panesOf(root);
+  const moving = only !== undefined && more.length === 0 ? paneNode(root, only.id) : root;
+  if (moving === null) return null;
+  if (zone !== "swap") {
+    const left = removeTab(doc, source);
+    return left === null ? null : editTab(left, tab, (each) => placeBeside(each, target, zone, moving, container));
+  }
+  const here = editTab(doc, tab, (each) => replacePane(each, target, moving));
+  const alone: Node = { children: [withoutField(targetNode, "size")], id: container, type: "row" };
+  return here === null ? null : editTab(here, source, () => alone);
+}
+
+/**
+ * The tab (by key, of the strip's `shown` tabs in order) a pane leaving tab `key` lands right after as a tab of its own,
+ * as paneToTabWrite's addTab places it: after `key`, and never before the last pinned tab. Null when `key` is not shown.
+ */
+export function landsAfter(
+  shown: readonly { readonly key: string; readonly pinned: boolean }[],
+  key: string,
+): string | null {
+  const at = shown.findIndex((each) => each.key === key);
+  if (at === -1) return null;
+  const pinnedEnd = shown.filter((each) => each.pinned).length;
+  return shown[Math.max(at, pinnedEnd - 1)]?.key ?? null;
+}
+
+/** What to save when a pane leaves a split tab for a new tab of its own, and that new tab and pane. */
+export interface PaneToTabWrite {
+  readonly doc: JsonObject;
+  readonly tab: string;
+  readonly pane: string;
+}
+
+/**
+ * The write that moves pane `pane` out of split tab `tab` into a new tab `newTab` in the same space, right after `tab`
+ * (and after pinned tabs), keeping the pane's block node and id so its terminal never restarts. Null when the document,
+ * tab, space or pane is gone, or when `tab` holds only one pane (already a tab of its own).
+ */
+export function paneToTabWrite(
+  doc: JsonObject | null,
+  tab: string,
+  pane: string,
+  newTab: string,
+  pins?: ReadonlySet<string>,
+): PaneToTabWrite | null {
+  if (doc === null) return null;
+  const source = tabsOf(doc).find((each) => each.id === tab);
+  if (source === undefined || panesOf(source.root).length < 2) return null;
+  const moving = paneNode(source.root, pane);
+  if (moving === null) return null;
+  const space = docSpaces(doc).find((each) => each.id === source.space);
+  if (space === undefined) return null;
+  const left = editTab(doc, tab, (root) => removePane(root, pane));
+  if (left === null) return null;
+  const created: JsonObject = {
+    id: newTab,
+    name: "",
+    root: { children: [withoutField(moving, "size")], id: newTab, type: "row" },
+  };
+  const next = addTab(left, { id: space.id, folder: space.folder, name: space.name }, created, tab, pins);
+  return { doc: next, tab: newTab, pane };
 }

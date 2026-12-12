@@ -12,12 +12,13 @@ import {
   SecureLinkError,
   SessionKind,
 } from "@doriface/crypto";
-import { pairSlotVerdict, encodeData } from "@doriface/relay-client";
+import { ACK_INTERVAL_BYTES, encodeData, pairSlotVerdict } from "@doriface/relay-client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateToken } from "../auth.ts";
+import { pairCommand } from "../commands/pair.ts";
 import { type Host, startHost } from "../host.ts";
 import { DeviceStore } from "../state/devices.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
@@ -25,7 +26,6 @@ import { ByteReader } from "../testing/byte-reader.ts";
 import { FakeRelay } from "../testing/fake-relay.ts";
 import { createHcSession, HELLO, type HcSession, rpcFrame } from "../testing/hc-session.ts";
 
-const CLI = join(import.meta.dir, "..", "cli.ts");
 let stateDir: string;
 let identity: ReturnType<typeof loadHostIdentity>;
 let devices: DeviceStore;
@@ -88,12 +88,17 @@ async function slotRegistered(slot: string): Promise<void> {
   if (seen === "clear" || seen.slot !== slot) return slotRegistered(slot);
 }
 
+/**
+ * A pairing offer made by the `pair` command itself, run in this process: a spawned CLI pays a cold start on every
+ * test, which on a loaded runner ate the whole test's time budget (#3134).
+ */
 async function pairOffer(): Promise<{ readonly code: string; readonly linkSecret: Uint8Array }> {
-  const args = ["pair", "--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir];
-  const proc = Bun.spawn([process.execPath, CLI, ...args], { stdout: "pipe", stderr: "pipe" });
-  const stdout = await new Response(proc.stdout).text();
+  let stdout = "";
+  await pairCommand(["--no-qr", "--web-origin", "https://web.example", "--state-dir", stateDir], (text) => {
+    stdout += text;
+  });
   const url = stdout.split("\n").find((line) => line.startsWith("https://web.example/pair#"));
-  if ((await proc.exited) !== 0 || url === undefined) throw new Error(`pair failed: ${stdout}`);
+  if (url === undefined) throw new Error(`pair failed: ${stdout}`);
   const code = /^code\s+(\S{4}) (\S{4})/m.exec(stdout);
   if (code === null) throw new Error(`pair printed no code: ${stdout}`);
   return { code: `${code[1]}${code[2]}`, linkSecret: parsePairingUrl(url).linkSecret };
@@ -145,8 +150,8 @@ describe("the host's relay uplink", () => {
     second.close();
   });
 
-  test("acks the total bytes the relay sent once 64 KiB have arrived", async () => {
-    relay.sendRaw(encodeData(999, new Uint8Array(70_000)));
+  test("acks the total bytes the relay sent once ACK_INTERVAL_BYTES have arrived", async () => {
+    relay.sendRaw(encodeData(999, new Uint8Array(ACK_INTERVAL_BYTES)));
     expect(await ackReaching(relay.sentToHost)).toBe(relay.sentToHost);
   });
 

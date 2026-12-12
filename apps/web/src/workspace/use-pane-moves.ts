@@ -2,6 +2,7 @@ import {
   childrenOf,
   editTab,
   equalize,
+  equalizeAt,
   freshId,
   movePane,
   nodeAt,
@@ -42,6 +43,8 @@ export interface PaneMoves {
   /** Moves the focused pane's nearest edge that way by one step, as Ghostty's `resize_split`. */
   readonly resizeFocused: (direction: Direction) => boolean;
   readonly equalize: () => boolean;
+  /** Evens the two sides of the line between children `index` and `index + 1` of a row or column of the tab in view. */
+  readonly equalizeAt: (container: string, index: number) => Promise<boolean>;
   readonly toggleZoom: () => boolean;
   /**
    * Moves pane `source` of the tab in view beside pane `target` on `edge`, or swaps the two (`swap`), as herdr-app's
@@ -119,6 +122,11 @@ export function usePaneMoves({ active, focused, layoutOf, show, setView, history
   );
 
   const equalizeTab = useCallback((): boolean => editSizes(equalize) !== null, [editSizes]);
+  const equalizeLine = useCallback(
+    (container: string, index: number): Promise<boolean> =>
+      editSizes((root) => equalizeAt(root, container, index)) ?? Promise.resolve(false),
+    [editSizes],
+  );
 
   const toggleZoom = useCallback((): boolean => {
     if (active === null || focused === null || active.panes.length < 2) return false;
@@ -160,7 +168,7 @@ export function usePaneMoves({ active, focused, layoutOf, show, setView, history
     [active, editSizes, focused],
   );
 
-  return { go, bumped, resize, resizeFocused, equalize: equalizeTab, toggleZoom, move, swap };
+  return { go, bumped, resize, resizeFocused, equalize: equalizeTab, equalizeAt: equalizeLine, toggleZoom, move, swap };
 }
 
 /** The line Ghostty's `resize_split` moves: in the nearest row (left, right) or column (up, down) around the pane. */

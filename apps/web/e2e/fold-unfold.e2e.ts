@@ -1,4 +1,4 @@
-import { startShell } from "./agents.ts";
+import { startIdleShell, startShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { fold } from "./fold.ts";
 import { seedLayout } from "./layout-doc.ts";
@@ -20,7 +20,7 @@ test.afterEach(() => {
 
 for (const device of DEVICES) {
   test(`${device.name}: unfolding and folding keeps the open terminal and its output`, async ({ page }) => {
-    const address = startShell("host", `fold-${device.folded.width}`);
+    const address = startIdleShell("host", `fold-${device.folded.width}`);
     shells.push(address);
     seedLayout([{ id: "tb-fold", root: [{ pane: "pf", terminal: address, weight: 1 }] }]);
     await fold(page, device.folded);
