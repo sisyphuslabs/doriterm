@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitArgv, diffArgv, GIT_REFUSALS, parseChanges, statusArgv } from "./git-changes.ts";
@@ -140,4 +140,23 @@ test("a renamed and edited file, and a path holding a tab, keep their counts", (
   const files = parseChanges(sh(dir, ...statusArgv(dir)).out).files;
   expect(files.find((file) => file.path === "ship.ts")).toMatchObject({ status: "R", added: 1, removed: 0 });
   expect(files.find((file) => file.path === "tab\tname.ts")).toMatchObject({ added: 1, removed: 0 });
+});
+
+test("from a folder inside the repository, a new file keeps its line count and every listed path diffs", () => {
+  const dir = repo();
+  mkdirSync(join(dir, "app"));
+  writeFileSync(join(dir, "app", "main.ts"), "1\n");
+  sh(dir, "git", "add", "-A");
+  sh(dir, "git", "commit", "-q", "-m", "app");
+  writeFileSync(join(dir, "app", "main.ts"), "1\n2\n");
+  writeFileSync(join(dir, "app", "notes.md"), "x\ny\n");
+  const sub = join(dir, "app");
+  const changes = parseChanges(sh(sub, ...statusArgv(sub)).out);
+  expect(changes.root).toBe(realpathSync(dir));
+  expect(changes.files).toEqual([
+    { path: "app/main.ts", status: "M", added: 1, removed: 0 },
+    { path: "app/notes.md", status: "?", added: 2, removed: 0 },
+  ]);
+  expect(hunk(sh(sub, ...diffArgv(sub, "app/main.ts")).out)).toEqual(["@@ -1 +1,2 @@", " 1", "+2"]);
+  expect(hunk(sh(sub, ...diffArgv(sub, "app/notes.md")).out)).toEqual(["@@ -0,0 +1,2 @@", "+x", "+y"]);
 });

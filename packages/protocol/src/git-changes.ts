@@ -8,12 +8,15 @@ import { statusOf, type ChangesFile, type ChangesSummary } from "./panels/state.
 const NUL = "\u0000";
 const PART = `${NUL}--${NUL}`;
 
-/** Enters the folder (a leading ~/ is the machine's home); exit 3: missing, 5: not a repository (git's
- * own fatal errors exit 128, so that code is left to them and the panel shows git's reason). BASE is HEAD, or the
- * empty tree in a repository with no commit yet, so every diff below works before the first commit. */
+/** Enters the folder (a leading ~/ is the machine's home), then its work tree's top, since status and numstat name
+ * paths from there while ls-files and pathspecs read them from the current folder; exit 3: missing, 5: not a
+ * repository (git's own fatal errors exit 128, so that code is left to them and the panel shows git's reason). BASE is
+ * HEAD, or the empty tree in a repository with no commit yet, so every diff below works before the first commit. */
 const ENTER = `f=$1; case "$f" in "~/"*) f="$HOME/\${f#"~/"}";; esac
 cd "$f" 2>/dev/null || exit 3
 git rev-parse --git-dir >/dev/null 2>&1 || exit 5
+top=$(git rev-parse --show-toplevel) || exit $?
+cd "$top" || exit 3
 BASE=$(git rev-parse -q --verify HEAD 2>/dev/null || echo 4b825dc642cb6eb9a060e54bf8d69288fbee4904)`;
 
 /** Prints the work tree's top folder, status, numstat against BASE, then "lines<TAB>path" for each new file. */
