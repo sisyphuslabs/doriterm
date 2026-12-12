@@ -2,8 +2,10 @@ import {
   encodeCredit,
   encodeResize,
   FrameKind,
+  readPosition,
   readResize,
   type AttachResult,
+  type OutputPosition,
   type Display,
   type Frame,
   type Terminal,
@@ -31,7 +33,8 @@ export interface TerminalSize {
 
 type Queued =
   | { readonly kind: "data"; readonly bytes: Uint8Array }
-  | { readonly kind: "resize"; readonly size: TerminalSize };
+  | { readonly kind: "resize"; readonly size: TerminalSize }
+  | { readonly kind: "position"; readonly position: OutputPosition };
 
 const INPUT_CHUNK_BYTES = 16 * 1024;
 const MAX_U16 = 0xffff;
@@ -57,6 +60,7 @@ export class TerminalStream implements ChannelHandler {
   #queue: Queued[] | undefined = [];
   #uncredited = 0;
   #size: TerminalSize;
+  #position: OutputPosition | null = null;
   #state: "open" | "closing" | "closed" = "open";
   #closeInfo: StreamClose | undefined;
 
@@ -78,6 +82,14 @@ export class TerminalStream implements ChannelHandler {
   /** The grid this viewer last set, or the core last announced to an observer. */
   get size(): TerminalSize {
     return this.#size;
+  }
+
+  /**
+   * Where this stream is in the terminal's output: the last POSITION the core sent plus the DATA delivered since. Null
+   * on a stream that did not ask for positions, or before its first paint.
+   */
+  get position(): OutputPosition | null {
+    return this.#position;
   }
 
   onData(listener: (bytes: Uint8Array) => void): Unsubscribe {
@@ -156,6 +168,11 @@ export class TerminalStream implements ChannelHandler {
           this.#deliver({ kind: "resize", size: readResize(frame.payload) });
         }
         return;
+      case FrameKind.Position:
+        if (this.#state === "open" && frame.payload.byteLength === 16) {
+          this.#deliver({ kind: "position", position: readPosition(frame.payload) });
+        }
+        return;
       case FrameKind.Close:
         this.#finish(closeFromPayload(frame.payload, this.#state === "closing"));
         return;
@@ -180,7 +197,15 @@ export class TerminalStream implements ChannelHandler {
     switch (item.kind) {
       case "data":
         this.#credit(item.bytes.byteLength);
+        if (this.#position !== null) {
+          const offset = this.#position.offset + item.bytes.byteLength;
+          // An inexact offset could skip bytes. Fall back to repaint until the next POSITION.
+          this.#position = Number.isSafeInteger(offset) ? { epoch: this.#position.epoch, offset } : null;
+        }
         this.#data.emit(item.bytes);
+        return;
+      case "position":
+        this.#position = item.position;
         return;
       case "resize":
         this.#size = item.size;
