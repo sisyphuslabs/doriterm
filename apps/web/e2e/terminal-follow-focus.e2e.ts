@@ -3,7 +3,7 @@ import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { pressShortcut, shortcut } from "./platform-keys.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
-import { fromEnd, scrolledRowsDrawn } from "./reader-scroll.ts";
+import { fromEnd, scrolledRowsDrawn, scrollUpAsReader } from "./reader-scroll.ts";
 import { type Sample, sampleWhile } from "./transcript-follow.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -476,5 +476,36 @@ for (const renderer of RENDERERS) {
     await atEndWithNewOutput(terminal, "Jump to bottom");
     await waitForNewLines(terminal);
     await atEndWithNewOutput(terminal, "more output");
+  });
+
+  test(`${renderer}: a scroll clamped in a hidden tab keeps the reader on the same line (#3758)`, async ({ page }) => {
+    if (renderer === "webgl") await drawWithWebgl(page);
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    const address = (await terminal.getAttribute("data-terminal")) ?? "";
+    hcOn("host", ["send", address, "seq -f 'row %05g' 1 400"]);
+    if (renderer === "webgl") await expect(terminal.locator("canvas.term-gpu-canvas:not([hidden])")).toHaveCount(1);
+    // The GPU can show the last row before the native scroll range catches up.
+    await expect(terminal).toContainText("row 00400");
+    await scrollUpAsReader(terminal, 40);
+    expect(await fromEnd(terminal)).toBeGreaterThan(5);
+    const line = await topRow(terminal);
+    expect(line).toBeGreaterThan(0);
+
+    await openNewTerminal(page);
+    await expect(terminal).toBeHidden();
+    // Deliver the tail of a wheel gesture and the browser's clamp in the same turn, while the tab has no box.
+    const hidden = await terminal.evaluate((element) => {
+      element.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));
+      element.dispatchEvent(new Event("scroll"));
+      return [element.clientHeight, element.scrollHeight, element.scrollTop];
+    });
+    expect(hidden).toEqual([0, 0, 0]);
+    hcOn("host", ["send", address, "seq -f 'row %05g' 401 420"]);
+    await page.getByRole("tab").first().click();
+    await expect(terminal).toBeVisible();
+    await expect.poll(async () => (await shownView(terminal)).newest).toBe(420);
+    await scrolledRowsDrawn(terminal);
+    expect(await topRow(terminal)).toBe(line);
   });
 }
