@@ -1,11 +1,25 @@
 import { bindCopy } from "./copy.js";
+import { setupNavigation } from "./navigation.js";
 import { setupTheme } from "./theme.js";
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** The loops move unless the system asks for less motion; `onMotionChange` re-syncs a loop when that setting changes. */
-const motionAllowed = () => !reducedMotion.matches;
-const onMotionChange = (sync) => reducedMotion.addEventListener("change", sync);
+const motionButton = document.querySelector("[data-motion]");
+const motionAllowed = () => !reducedMotion.matches && !document.body.hasAttribute("data-paused");
+const onMotionChange = (sync) => {
+  reducedMotion.addEventListener("change", sync);
+  motionButton.addEventListener("click", sync);
+};
+
+motionButton.addEventListener("click", () => {
+  const paused = document.body.toggleAttribute("data-paused");
+  motionButton.title = paused ? "Play animations" : "Pause animations";
+  motionButton.setAttribute("aria-label", motionButton.title);
+  for (const frame of document.querySelectorAll(".live iframe[src]")) {
+    frame.contentWindow?.postMessage({ paused }, location.origin);
+  }
+});
 
 const randomHex = (bytes) =>
   Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -67,11 +81,25 @@ function loopWhileVisible(element, scene, reset) {
 
 /** Tells a live mockup which theme the page pins; "system" lets it follow prefers-color-scheme like the page. */
 function postTheme(frame, choice) {
-  frame.contentWindow?.postMessage({ theme: choice === "system" ? null : choice }, location.origin);
+  frame.contentWindow?.postMessage(
+    { theme: choice === "system" ? null : choice, paused: document.body.hasAttribute("data-paused") },
+    location.origin,
+  );
 }
 
 function setupLive() {
   const phone = matchMedia("(max-width: 639px)");
+  const loadFrame = (box) => {
+    const frame = box.querySelector("iframe");
+    // Match the rendered layout even after rotating a phone with a scene already loaded.
+    const narrow = "narrow" in box.dataset && phone.matches;
+    frame.src = narrow ? `${frame.dataset.src}&narrow` : frame.dataset.src;
+  };
+  phone.addEventListener("change", () => {
+    for (const box of document.querySelectorAll(".live[data-narrow]")) {
+      if (box.querySelector("iframe[src]")) loadFrame(box);
+    }
+  });
   const resize = new ResizeObserver((entries) => {
     for (const entry of entries) {
       const box = entry.target;
@@ -85,10 +113,7 @@ function setupLive() {
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting || entry.target.offsetParent === null) continue;
-        const frame = entry.target.querySelector("iframe");
-        // features.css gives a [data-narrow] box its phone size; the scene inside then stacks its panes to match.
-        const narrow = "narrow" in entry.target.dataset && phone.matches;
-        frame.src = narrow ? `${frame.dataset.src}&narrow` : frame.dataset.src;
+        loadFrame(entry.target);
         load.unobserve(entry.target);
       }
     },
@@ -763,6 +788,7 @@ function setupFleet() {
   document.addEventListener("visibilitychange", sync);
 }
 
+setupNavigation();
 setupReveal();
 // Pinning Light or Dark pins the mockups' palette too; "system" lets them follow prefers-color-scheme like the page.
 setupTheme((choice) => {
