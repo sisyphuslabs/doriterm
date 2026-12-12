@@ -16,8 +16,12 @@ test.use({ serviceWorkers: "block" });
 const LINES = 5_000;
 const LAST_LINE = `line ${String(LINES).padStart(5, "0")}`;
 
-/** 5,000 lines of 37 cells, the last one left on the cursor's row, then the program waits (as terminal-first-paint). */
+/**
+ * 5,000 lines of 37 cells, the last one left on the cursor's row, then the program waits (as terminal-first-paint). It
+ * reports idle first, so the Agents list has the row the test opens it from (#3408).
+ */
 const AGENT = String.raw`
+printf '\033]7501;state=idle\033\\'
 awk -v n=${LINES} 'BEGIN {
   fill = ""
   for (k = 0; k < 26; k++) fill = fill "."

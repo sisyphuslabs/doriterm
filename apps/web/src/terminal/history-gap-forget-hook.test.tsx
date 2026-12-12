@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { dismissHistoryGap, historyGapFor, noteHistoryGap, useForgetEndedHistoryGaps } from "./history-gap-notice.ts";
+import { dismissHistoryGap, historyGapFor, historyGaps, noteHistoryGap } from "./history-gap-notice.ts";
+import { useForgetEndedNotes } from "./terminal-notes.ts";
+
+const NOTES = [historyGaps];
 
 // bun test has no DOM: React's client renderer reads `window` and a container, as in use-push-presence-hook.test.tsx.
 const view = { HTMLIFrameElement: function NoFrame() {}, document: { activeElement: null } };
@@ -31,7 +34,7 @@ afterEach(async () => {
 type Feed = readonly { readonly address: string; readonly state: string }[];
 
 function Workspace({ loaded, terminals }: { readonly loaded: boolean; readonly terminals: Feed }) {
-  useForgetEndedHistoryGaps(loaded, terminals);
+  useForgetEndedNotes(NOTES, loaded, terminals);
   return null;
 }
 

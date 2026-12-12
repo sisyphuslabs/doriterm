@@ -103,6 +103,9 @@ for (const where of ["local", "remote"] as const) {
       await expect(terminal).toContainText("GOT-QUIT-42", { timeout: 15_000 });
       await page.keyboard.type("sleep 101; echo SLEPT-$((6*7))");
       await page.keyboard.press("Enter");
+      // Ctrl+Z stops the tty's foreground job: pressed while the shell still holds the terminal, it reaches the shell, which
+      // ignores it, and nothing is ever stopped. It is pressed once hc names sleep as the terminal's foreground program.
+      await expect(page.getByRole("button", { name: /^Session actions for sleep\b/ })).toBeVisible({ timeout: 15_000 });
       await page.keyboard.press("Control+z");
       await expect(terminal).toContainText(/Stopped/, { timeout: 15_000 });
       await page.keyboard.type("kill -9 %1");

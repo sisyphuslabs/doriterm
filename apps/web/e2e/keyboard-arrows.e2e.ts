@@ -1,12 +1,17 @@
-import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { startIdleShell } from "./agents.ts";
+import { expect, test } from "./fixtures.ts";
+import { endOwnTerminals } from "./own-terminals.ts";
 import { rows } from "./sidebar-measure.ts";
 
 test.use({ serviceWorkers: "block" });
 
+endOwnTerminals();
+
 test("the arrow keys, Home and End stay inside the focused list", async ({ page }) => {
+  // Two idle agents, listed under Idle: a New tab shell is no Agents row (#3408).
+  startIdleShell("host", "arrows-one");
+  startIdleShell("host", "arrows-two");
   await page.goto("/");
-  await openNewTerminal(page);
-  await openNewTerminal(page);
   const sidebar = page.getByRole("complementary", { name: "Workspace" });
   const spaces = rows(sidebar.getByRole("region", { name: "Spaces" }));
   const idle = rows(sidebar.getByRole("region", { name: "Idle" }));

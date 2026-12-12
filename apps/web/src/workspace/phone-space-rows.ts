@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus } from "@doriface/ui";
+import { statusRank, type Agent } from "@doriface/ui";
 import { agentStatus } from "./attention.ts";
 import { type ListedSpace, liveAddresses, liveTabsOf, type Session, terminalTitle, toAgent } from "./model.ts";
 
@@ -30,9 +30,8 @@ export function nextAfterClosing(tabs: readonly (readonly string[])[], closing: 
   return (kept[at] ?? kept.at(-1))?.[0] ?? null;
 }
 
-/** Most urgent first: a split tab reads as the pane that most needs the person. */
-const URGENCY: readonly AgentStatus[] = ["blocked", "working", "done", "idle", "unknown"];
-const urgency = (terminal: Session): number => URGENCY.indexOf(agentStatus(terminal));
+/** Most urgent first, in STATUS_ORDER: a split tab reads as the pane that most needs the person. */
+const urgency = (terminal: Session): number => statusRank(agentStatus(terminal));
 
 /**
  * A space screen's rows: one per tab that shows a live terminal, in tab order. A row is named by its tab, else by the
@@ -110,9 +109,12 @@ export function switchTabRows(
   }));
 }
 
-/** The space screen's subtitle: where it runs, how many tabs run, and how many of them need the person. */
-export function spaceSummary(place: string, rows: readonly Agent[]): string {
-  const tabs = rows.length === 0 ? "no running tabs" : `${rows.length} ${rows.length === 1 ? "tab" : "tabs"}`;
+/**
+ * The space screen's subtitle: where it runs, how many tabs it lists (`listed`: those with a running terminal or a pane
+ * that shows no terminal), and how many of its terminal rows need the person.
+ */
+export function spaceSummary(place: string, listed: number, rows: readonly Agent[]): string {
+  const tabs = listed === 0 ? "no running tabs" : `${listed} ${listed === 1 ? "tab" : "tabs"}`;
   const needs = rows.filter((row) => row.status === "blocked").length;
   return [place, tabs, ...(needs === 0 ? [] : [`${needs} ${needs === 1 ? "needs" : "need"} you`])].join(" · ");
 }

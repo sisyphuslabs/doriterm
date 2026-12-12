@@ -1,49 +1,18 @@
-import { Pin } from "lucide-react";
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
+import { ROW_FEEL } from "../lib/row-feel.ts";
 import { AgentMark } from "./agent-mark.tsx";
-import { hasAgentMark } from "./agent-marks.ts";
+import { brandKindOf, OwnerlessMark, PinnedMark, TodoProgress, todoLabel } from "./agent-row-parts.tsx";
+import {
+  AGENT_TREE_DISCLOSURE_PX,
+  AGENT_TREE_GUIDE_PX,
+  AgentTreeGutter,
+  guideCells,
+  type AgentTreeGuide,
+} from "./agent-tree-guides.tsx";
 import { useRowFloors } from "./row-floors.ts";
+import type { AvatarColor } from "./space-avatar.tsx";
 import { STATUS_LABEL, StatusChip, StatusIndicator, type AgentStatus } from "./status.tsx";
-
-/** One cell of a row's tree guides: "│" a continuing ancestor, "├" / "└" the row's own joint, "" a spent ancestor. */
-export type AgentTreeGuide = "│" | "├" | "└" | "";
-
-/** Width of one tree guide column in pixels. */
-export const AGENT_TREE_GUIDE_PX = 14;
-
-/** Width of the reserved fold-control column in pixels. */
-export const AGENT_TREE_DISCLOSURE_PX = 18;
-
-/** Left padding of an AgentRow (`px-2`), in pixels. */
-const ROW_PADDING_LEFT_PX = 8;
-
-/** X offset in pixels where the disclosure column starts for a row at `depth`, capped at `depthCap`. */
-export const agentRowLead = (depth: number, depthCap = 3): number =>
-  ROW_PADDING_LEFT_PX + AGENT_TREE_GUIDE_PX * Math.min(Math.max(0, depth), Math.max(0, depthCap));
-
-function guideCells(guides: readonly AgentTreeGuide[] | undefined, drawn: number): readonly AgentTreeGuide[] {
-  if (drawn <= 0) return [];
-  const raw = guides ?? [];
-  if (raw.length >= drawn) return raw.slice(raw.length - drawn);
-  return [...Array.from<AgentTreeGuide>({ length: drawn - raw.length }).fill(""), ...raw];
-}
-
-function TreeGuideCell({ guide }: { readonly guide: AgentTreeGuide }) {
-  return (
-    <span className="relative h-full w-[14px] shrink-0">
-      {guide === "│" || guide === "├" ? (
-        <span className="absolute top-0 -bottom-px left-1/2 w-[1.5px] -translate-x-1/2 bg-border" />
-      ) : null}
-      {guide === "└" ? (
-        <span className="absolute top-0 left-1/2 h-[calc(50%+0.75px)] w-[1.5px] -translate-x-1/2 bg-border" />
-      ) : null}
-      {guide === "├" || guide === "└" ? (
-        <span className="absolute top-1/2 right-0 left-[calc(50%+0.75px)] h-[1.5px] -translate-y-1/2 bg-border" />
-      ) : null}
-    </span>
-  );
-}
 
 export interface Agent {
   readonly id: string;
@@ -51,6 +20,10 @@ export interface Agent {
   readonly status: AgentStatus;
   /** The tab name or the agent's title, after a middle dot. */
   readonly detail?: string;
+  /** The space the agent's terminal is in: the phone card's last line, beside the machine. */
+  readonly space?: string;
+  /** The colour of that space's avatar, as the spaces list draws it: the phone card leads with that tile. */
+  readonly spaceColor?: AvatarColor;
   /** Shown for agents on another machine. */
   readonly machine?: string;
   /** Pre-formatted age: "<1m", "4m", "2h". */
@@ -69,11 +42,9 @@ export interface Agent {
   readonly descendants?: number;
   /** The most urgent of the agent and its live sub-agents, a sub-agent's done read as idle. */
   readonly urgency?: AgentStatus;
+  /** The agent that started it ended or went away: it runs on with no owner until someone closes it. */
+  readonly ownerless?: boolean;
 }
-
-/** The todo progress in words, for the label and the tooltip. */
-export const todoLabel = (todo: { readonly done: number; readonly total: number }): string =>
-  `${todo.done} of ${todo.total} tasks done`;
 
 export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect" | "children" | "className"> {
   readonly agent: Agent;
@@ -89,14 +60,24 @@ export interface AgentRowProps extends Omit<ComponentProps<"button">, "onSelect"
   readonly disclosure?: boolean;
   /** Name of the immediate parent agent, announced visually hidden after the name. */
   readonly parentName?: string;
+  /** A sub-agent with its own fold control: its guide leaves room around that control, the joint of its row. */
+  readonly knot?: boolean;
+  /** Its sub-agents are drawn under it: a guide runs down from its glyph to theirs. */
+  readonly thread?: boolean;
+  /**
+   * The compact row a touch tablet's sidebar draws (the design photo, #3319): this short name in a chip, the agent's
+   * name, and its age at the end ("now" under a minute); no detail. The state is spoken, and drawn by its group.
+   */
+  readonly chip?: string;
   readonly className?: string;
 }
 
 /**
- * One agent in the sidebar or the phone list: status glyph, name, detail, machine, age. When the row is short, the
- * detail gives way first, then the machine, then the name, each down to five characters and an ellipsis (three for
- * the machine, then the detail, when the row cannot hold every five; see useRowFloors), with its full text as its
- * title. The age keeps a fixed column so ages line up.
+ * One agent in the sidebar or the phone list: status glyph, name, detail, machine, age. The name is what a person
+ * reads the row by, so it stays whole while the detail and the machine can still give way to five characters and an
+ * ellipsis; a name that cannot be whole takes all the room they leave, and only a row too narrow for that cuts the
+ * others further, as every row does (see useRowFloors). Each cut text keeps its full text as its title. The age keeps a
+ * fixed column so ages line up.
  */
 export function AgentRow({
   agent,
@@ -107,15 +88,20 @@ export function AgentRow({
   depthCap = 3,
   disclosure = false,
   parentName,
+  knot = false,
+  thread = false,
+  chip,
   className,
   ref,
   ...props
 }: AgentRowProps) {
   const quiet = agent.status === "idle" && !selected;
   const row = useRef<HTMLButtonElement | null>(null);
-  const drawn = Math.min(Math.max(0, agent.depth ?? 0), Math.max(0, depthCap));
-  const cells = guideCells(agent.guides, drawn);
+  const cells = guideCells(agent.guides, agent.depth, depthCap);
+  const drawn = cells.length;
   // The age and tree indent are in the key too: wider ages or deeper indents leave less room for the parts.
+  const shownAge = agent.age === "<1m" ? undefined : agent.age;
+  const brandKind = brandKindOf(agent.kind);
   const todo = agent.todo === undefined ? undefined : `${agent.todo.done}/${agent.todo.total}`;
   useRowFloors(
     row,
@@ -123,19 +109,55 @@ export function AgentRow({
       agent.name,
       agent.detail,
       agent.machine,
-      agent.age,
-      agent.kind,
+      shownAge,
+      brandKind,
       todo,
+      agent.ownerless === true ? "ownerless" : "",
       drawn,
       disclosure ? "1" : "0",
       cells.join(""),
     ].join("\u0000"),
+    { nameFirst: true },
   );
+  if (chip !== undefined) {
+    return (
+      <button
+        {...props}
+        ref={ref}
+        type="button"
+        aria-current={selected ? "true" : undefined}
+        onClick={() => onSelect?.(agent.id)}
+        className={cn(
+          "flex h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 text-left text-base outline-none",
+          ROW_FEEL,
+          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          selected ? "bg-selected" : "hover:bg-hover",
+          className,
+        )}
+      >
+        <span className="sr-only">{STATUS_LABEL[agent.status]}, </span>
+        <span
+          aria-hidden
+          className="flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md bg-selected px-1 font-mono text-2xs text-muted-foreground"
+        >
+          {chip}
+        </span>
+        <span title={agent.name} data-floor="name" className="min-w-0 flex-1 truncate text-foreground">
+          {agent.name}
+        </span>
+        {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
+        <time data-numeric className="shrink-0 text-sm text-muted-foreground">
+          {agent.age === undefined || agent.age === "<1m" ? "now" : agent.age}
+        </time>
+      </button>
+    );
+  }
   if (rail) {
     const label = [
       agent.name,
       STATUS_LABEL[agent.status],
       ...(agent.todo === undefined ? [] : [todoLabel(agent.todo)]),
+      ...(agent.ownerless === true ? ["ownerless"] : []),
     ].join(", ");
     return (
       <button
@@ -148,8 +170,9 @@ export function AgentRow({
         onClick={() => onSelect?.(agent.id)}
         className={cn(
           "flex h-(--row) w-full items-center justify-center rounded-md outline-none",
-          "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-          selected && "bg-selected",
+          ROW_FEEL,
+          "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          selected ? "bg-selected" : "hover:bg-hover",
           className,
         )}
       >
@@ -170,23 +193,28 @@ export function AgentRow({
       aria-current={selected ? "true" : undefined}
       onClick={() => onSelect?.(agent.id)}
       className={cn(
-        "group flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none",
-        "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
-        selected && "bg-selected",
+        "group relative flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none",
+        ROW_FEEL,
+        "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        selected ? "bg-selected" : "hover:bg-hover",
         className,
       )}
     >
-      {drawn > 0 || disclosure ? (
-        <span aria-hidden className="-mr-1.5 flex shrink-0 items-center self-stretch">
-          <span aria-hidden data-tree-guides data-depth={drawn} className="flex h-full shrink-0">
-            {cells.map((guide, index) => (
-              <TreeGuideCell key={index} guide={guide} />
-            ))}
-          </span>
-          {disclosure ? <span aria-hidden className="h-full w-[18px] shrink-0" /> : null}
-        </span>
+      <AgentTreeGutter cells={cells} disclosure={disclosure} knot={knot} className="-mr-1.5" />
+      {thread ? (
+        // From under the glyph (8 px of padding, the gutter less its 6 px pull, the 10 px gap, half the 16 px glyph) to
+        // the row's foot, where the first sub-agent's guide picks it up.
+        <span
+          aria-hidden
+          data-row-thread
+          className="absolute -bottom-px w-px bg-dim"
+          style={{
+            top: "calc(50% + 10px)",
+            left: 8 + (disclosure ? AGENT_TREE_DISCLOSURE_PX : 0) + AGENT_TREE_GUIDE_PX * drawn + 12 - 0.5,
+          }}
+        />
       ) : null}
-      <span className="flex size-4 shrink-0 items-center justify-center">
+      <span data-row-glyph className="flex size-4 shrink-0 items-center justify-center">
         {agent.status === "blocked" && !compactBlocked ? (
           <StatusIndicator status="blocked" decorative />
         ) : (
@@ -194,11 +222,11 @@ export function AgentRow({
         )}
       </span>
       {agent.icon ??
-        (agent.kind !== undefined && hasAgentMark(agent.kind) ? (
+        (brandKind !== undefined ? (
           // 14 px, held 2 px after the status glyph rather than the row's 10 px gap: the glyph draws inside its 16 px box, so
           // the two read as one cluster, and the mark costs the row's texts 16 px, which a narrow row with a long machine
           // name can give and still keep five characters of each (#2746).
-          <AgentMark kind={agent.kind} size={14} className="-ml-2 text-muted-foreground" />
+          <AgentMark kind={brandKind} size={14} className="-ml-2 text-muted-foreground" />
         ) : null)}
       <span
         title={agent.name}
@@ -207,7 +235,7 @@ export function AgentRow({
       >
         {agent.name}
       </span>
-      {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
+      {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
       {agent.detail === undefined ? null : (
         <>
           <span aria-hidden className="-mx-1.5 shrink-0 text-muted-foreground">
@@ -233,27 +261,13 @@ export function AgentRow({
           {agent.machine}
         </span>
       )}
-      {agent.todo === undefined ? null : (
-        <span
-          role="img"
-          aria-label={todoLabel(agent.todo)}
-          title={todoLabel(agent.todo)}
-          data-numeric
-          data-row-meta
-          data-todo
-          className="shrink-0 text-xs text-muted-foreground tabular-nums"
-        >
-          {todo}
-        </span>
-      )}
+      {agent.todo === undefined ? null : <TodoProgress todo={agent.todo} />}
+      {agent.ownerless === true ? <OwnerlessMark /> : null}
       {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
-      {agent.pinned === true ? (
-        // The same 14 px as the row's Unpin action that takes its place on hover, so the pin never jumps in size (#1562).
-        <Pin role="img" aria-label="Pinned" data-row-meta className="size-3.5 shrink-0 text-muted-foreground" />
-      ) : null}
-      {agent.age === undefined ? null : (
+      {agent.pinned === true ? <PinnedMark /> : null}
+      {shownAge === undefined ? null : (
         <time data-numeric data-row-meta className="min-w-7 shrink-0 text-right text-xs text-muted-foreground">
-          {agent.age}
+          {shownAge}
         </time>
       )}
     </button>

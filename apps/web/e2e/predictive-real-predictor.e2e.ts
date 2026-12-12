@@ -1,6 +1,8 @@
 import type { CDPSession, Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
+import { KOREAN_RACE_ORDERS } from "./korean-ime-recorded.ts";
+import { replay } from "./korean-ime-replay.ts";
 import { untilShellReads } from "./prediction-probe.ts";
 
 // The real predictor, wired into the view (#1595), with no stand-in: the acceptance of #1439 HIGH 1 and HIGH 3(a).
@@ -61,6 +63,39 @@ test("HIGH 3(a): a Hangul syllable composed with predictions on is predicted, th
 
   release();
   await expect(prompt(terminal).filter({ hasText: `$ eab${GA}` })).toHaveCount(1, { timeout: 15_000 });
+  await expect(terminal.locator(".term-prediction-cell")).toHaveCount(0);
+  expect(await judgedWrong(page)).toEqual([]);
+});
+
+test("syllables typed at speed are predicted, including one macOS commits after the next composition started (#3008)", async ({
+  page,
+}) => {
+  const link = await routeHcSocket(page);
+  await predictionMode(page, "always");
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const field = terminal.getByRole("textbox");
+  await field.focus();
+  await untilShellReads(page, terminal);
+  await echoed(page, terminal, "e");
+
+  link.delay(300);
+  const release = link.holdFromHost("");
+  // 가나다 in the #2640 order: 가 ends its composition before 나's starts, while 나 arrives as inserted text once 다's
+  // composition is live. Each commit is a finished key, so both are drawn before the host echoes them; 다 still composes.
+  const steps = KOREAN_RACE_ORDERS[0]?.steps ?? [];
+  await replay(
+    field,
+    steps.slice(
+      0,
+      steps.findIndex((step) => step.kind === "keydown" && step.key === "Enter"),
+    ),
+  );
+  await expect(terminal.locator(".term-prediction-cell")).toHaveText(["\u{AC00}", "\u{B098}"]);
+  await expect(terminal.locator(".term-preedit")).toHaveText("\u{B2E4}");
+
+  release();
+  await expect(prompt(terminal).filter({ hasText: "$ e\u{AC00}\u{B098}" })).toHaveCount(1, { timeout: 15_000 });
   await expect(terminal.locator(".term-prediction-cell")).toHaveCount(0);
   expect(await judgedWrong(page)).toEqual([]);
 });

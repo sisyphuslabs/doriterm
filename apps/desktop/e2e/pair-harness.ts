@@ -115,5 +115,12 @@ export async function freshBrowser(
       headers: { "content-type": "application/json" },
     });
   });
+  // A fresh browser is a new install: it starts with the first-run telemetry choice made (declined), as launch.ts does
+  // for the app, so the consent dialog does not cover the pairing screens this harness drives.
+  await page.evaluate(([key, value]) => localStorage.getItem(key) ?? localStorage.setItem(key, value), [
+    "doriface.telemetry.preferences.v1",
+    JSON.stringify({ consent: "declined", analyticsEnabled: false, crashReportingEnabled: false }),
+  ] as const);
+  await page.reload();
   return { app, page };
 }

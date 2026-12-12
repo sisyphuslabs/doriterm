@@ -1,17 +1,18 @@
 import { afterAll } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { stopLeftoverCoresNamed } from "./hc-session.ts";
 import { recordLeft, RUN_DIR, RUN_MARK, type RunProcess, stopRunProcesses } from "./run-cores.ts";
-import { socketSafeBase } from "./short-tmp.ts";
+import { makeRunDir, reapDeadRuns } from "./run-dir.ts";
 
 // Direct `bun test` needs the same ownership boundary as the wrapper, even under a short custom TMPDIR (#1433).
 // A nested suite gets its own mark: its sweep must never stop the outer suite.
 const ownRun =
   process.env[RUN_DIR] === undefined && process.platform !== "win32"
-    ? { mark: crypto.randomUUID(), dir: realpathSync(mkdtempSync(join(socketSafeBase(), "dh-tmp-"))) }
+    ? { mark: crypto.randomUUID(), dir: makeRunDir("dh-tmp-") }
     : undefined;
 if (ownRun !== undefined) {
+  await reapDeadRuns(dirname(ownRun.dir));
   process.env[RUN_MARK] = ownRun.mark;
   process.env[RUN_DIR] = ownRun.dir;
   process.env["TMPDIR"] = ownRun.dir;

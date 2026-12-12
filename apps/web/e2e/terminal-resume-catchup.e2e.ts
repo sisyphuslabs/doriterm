@@ -2,7 +2,7 @@ import type { Locator, Page, WebSocketRoute } from "@playwright/test";
 import { endAgent } from "./agents.ts";
 import { E2E_HOST_PORT } from "./config.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
-import { routeHcSocket } from "./hc-socket.ts";
+import { loseConnection, routeHcSocket } from "./hc-socket.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 import { hiddenDocumentFrames, hide, sampledFrames, startLastLineSampler, transitions } from "./resume-probe.ts";
 
@@ -111,7 +111,7 @@ function sampleFromLoad(address: string): void {
  * Later messages pass as they come.
  */
 async function routeReplayInOneGo(page: Page, whole: string): Promise<{ opened: () => number; drop: () => void }> {
-  const live = new Set<WebSocketRoute>();
+  const live = new Map<WebSocketRoute, WebSocketRoute>();
   let connections = 0;
   await page.routeWebSocket(`ws://127.0.0.1:${E2E_HOST_PORT}/v1/hc`, (socket) => {
     const host = socket.connectToServer();
@@ -147,13 +147,13 @@ async function routeReplayInOneGo(page: Page, whole: string): Promise<{ opened: 
       for (const held of waiting) socket.send(held);
       waiting = null;
     });
-    live.add(socket);
+    live.set(socket, host);
     socket.onClose(() => live.delete(socket));
   });
   return {
     opened: () => connections,
     drop: () => {
-      for (const socket of live) void socket.close({ code: 1011, reason: "relay blip" });
+      for (const [socket, host] of live) void loseConnection(socket, host);
       live.clear();
     },
   };
@@ -309,7 +309,10 @@ for (const device of ["desktop", "phone"] as const) {
         link.delay(rttMs);
         arrivals.since();
         await page.reload();
-        await expect(page.locator(`[data-terminal="${address}"]`)).toContainText(`line-${LAST}`, { timeout: 60_000 });
+        // The screen showing the last line is the event this waits on, within the test's own budget: a core that marks the
+        // end of its paint has it held until then, and how long a 10x slower page takes to draw it grows with the host's
+        // load (19-71 s measured at load 50-120, #2794). The frames below, not a deadline, are what this test checks.
+        await expect(page.locator(`[data-terminal="${address}"]`)).toContainText(`line-${LAST}`, { timeout: 0 });
         const frames = await sampledFrames(page);
         console.log(`history ${device} ${rttMs} ${slowdown}x: the replay came in ${arrivals.report()}`);
 

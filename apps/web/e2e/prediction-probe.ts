@@ -36,11 +36,11 @@ export const predict = (page: Page, text: string, width: 1 | 2 = 1) =>
     [text, width] as const,
   );
 
-/** The text of the terminal's own cell, read from its core: blank ("" or " ") while nothing is printed there. */
 /** The real cursor's cell as the terminal's core holds it, whichever renderer draws it. */
 export const realCursor = (page: Page) =>
   page.evaluate(() => (Reflect.get(window, "__predictor") as Predictor).cursor());
 
+/** The text of the terminal's own cell, read from its core: blank ("" or " ") while nothing is printed there. */
 export const realCell = (page: Page, row: number, col: number) =>
   page.evaluate(([r, c]) => (Reflect.get(window, "__predictor") as Predictor).cell(r, c), [row, col] as const);
 

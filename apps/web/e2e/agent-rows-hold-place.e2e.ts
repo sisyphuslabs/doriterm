@@ -71,9 +71,10 @@ test("an agent that idles between watch turns keeps its row in Working, so the r
       id: "spc-hold1949",
       name: SPACE,
       tabs: [
-        { id: "tb-hold-a", name: "a", terminal: first },
-        { id: "tb-hold-b", name: "b", terminal: flapping },
-        { id: "tb-hold-c", name: "c", terminal: below },
+        // A one-pane tab's name is its terminal's name too (#3060): each tab is named as its shell, so the rows read it.
+        { id: "tb-hold-a", name: "hold-a", terminal: first },
+        { id: "tb-hold-b", name: "hold-b", terminal: flapping },
+        { id: "tb-hold-c", name: "hold-c", terminal: below },
       ],
     },
   ]);

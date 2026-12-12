@@ -46,12 +46,19 @@ test("an agent from the new menu opens in the selected space, not a new one, whe
     await page.goto("/");
     const shell = await openNewTerminal(page);
     const address = (await shell.getAttribute("data-terminal")) ?? "";
+    // The page shows the terminal before the host's core writes it into a space of the layout doc: wait for the doc.
+    await expect.poll(() => spacesShowing(address), { timeout: 20_000 }).toHaveLength(1);
     const selected = docSpaces().find((space) => spacesShowing(address).includes(space.name));
     if (selected === undefined) throw new Error(`no space shows ${address}`);
     const before = docSpaces().map((space) => space.id);
 
     await page.getByRole("button", { name: "New tab", exact: true }).click();
-    await page.getByRole("menu").getByRole("menuitem", { name: TEMPLATE }).click();
+    // The agents hc can start sit under the menu's Terminal (#3201).
+    await page
+      .getByRole("menu")
+      .getByRole("menuitem", { name: /^Terminal/ })
+      .hover();
+    await page.getByRole("menuitem", { name: TEMPLATE }).click();
 
     // The run has answered once its tab is the selected one: the page shows the tab it opened for it.
     await expect.poll(agentAddress, { timeout: 20_000 }).not.toBeUndefined();
@@ -61,7 +68,7 @@ test("an agent from the new menu opens in the selected space, not a new one, whe
     });
 
     expect(docSpaces().map((space) => space.id)).toEqual(before);
-    expect(spacesShowing(agent)).toEqual([selected.name]);
+    await expect.poll(() => spacesShowing(agent), { timeout: 20_000 }).toEqual([selected.name]);
     expect(docSpaces().find((space) => space.id === selected.id)?.tabs).toHaveLength(2);
   } finally {
     rmSync(join(templates, `${TEMPLATE}.md`), { force: true });

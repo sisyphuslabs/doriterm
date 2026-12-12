@@ -7,21 +7,24 @@ import { fieldLabelClass, inputClass } from "./input.tsx";
 import { Notice } from "./notice.tsx";
 import { Spinner } from "./spinner.tsx";
 import { VOICE_ERROR_COPY, type VoiceError } from "./voice-copy.ts";
+import { VoiceServerConsent } from "./voice-server-consent.tsx";
 
 /**
  * unavailable: no recognizer here, with why. consent: before the browser's speech service hears anything (device:
- * on-device recognition is offered too). preparing: the on-device language pack installs. listening: recording, with
+ * on-device recognition is offered too). server-consent: before Apple's servers hear a language this Mac cannot
+ * recognize on the device (the macOS app). preparing: the on-device language pack installs. listening: recording, with
  * what has been heard so far. transcribing: the speech ended or Done was pressed, the last words still owed. ready: the transcript, editable,
- * not yet typed. error: what went wrong and the next step.
+ * not yet typed. error: what went wrong and the next step, with the system's own error code where it gave one.
  */
 export type VoiceState =
   | { readonly kind: "unavailable"; readonly why: string }
   | { readonly kind: "consent"; readonly device: boolean }
+  | { readonly kind: "server-consent" }
   | { readonly kind: "preparing" }
   | { readonly kind: "listening"; readonly seconds: number; readonly heard: boolean; readonly text: string }
   | { readonly kind: "transcribing"; readonly seconds: number }
   | { readonly kind: "ready"; readonly transcript: string }
-  | { readonly kind: "error"; readonly reason: VoiceError };
+  | { readonly kind: "error"; readonly reason: VoiceError; readonly detail?: string };
 
 export interface VoiceStripProps {
   readonly state: VoiceState;
@@ -37,6 +40,9 @@ export interface VoiceStripProps {
   readonly onEdit?: (transcript: string) => void;
   readonly onAllow?: () => void;
   readonly onDevice?: () => void;
+  /** The macOS app's question: Use Apple's servers, or Choose Soniox. */
+  readonly onServer?: () => void;
+  readonly onSoniox?: () => void;
   /** Moves focus into the transcript once it is ready, so it can be edited straight away. */
   readonly focusTranscript?: boolean;
   readonly className?: string;
@@ -111,6 +117,17 @@ export function VoiceStrip(props: VoiceStripProps) {
       </Notice>,
     );
   }
+  if (state.kind === "server-consent") {
+    return frame(
+      <VoiceServerConsent
+        language={language}
+        className={WRAP_ACTIONS}
+        {...(onCancel === undefined ? {} : { onCancel })}
+        {...(props.onServer === undefined ? {} : { onServer: props.onServer })}
+        {...(props.onSoniox === undefined ? {} : { onSoniox: props.onSoniox })}
+      />,
+    );
+  }
   if (state.kind === "error") {
     const copy = VOICE_ERROR_COPY[state.reason];
     return frame(
@@ -130,6 +147,11 @@ export function VoiceStrip(props: VoiceStripProps) {
         }
       >
         {copy.body(language)}
+        {state.detail === undefined ? null : (
+          <span data-voice-detail className="mt-1 block text-muted-foreground">
+            The system reported {state.detail}.
+          </span>
+        )}
       </Notice>,
     );
   }

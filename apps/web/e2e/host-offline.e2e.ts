@@ -21,8 +21,9 @@ test.describe("the screen shown while this device cannot reach its host", () => 
       await expect(screen).toContainText(words);
       await expect(screen).not.toContainText(WIRE_TERMS);
 
-      // The first retries come every 0.5-2 s, each swapping this screen for Connecting; click once it waits longer.
-      await expect(screen).toContainText(/Trying again in (5|10) s/, { timeout: 15_000 });
+      // Non-4404 retries start at 0.25-2 s, swapping this screen for Connecting, before settling at 5/10 s;
+      // 4404 uses HOST_OFFLINE_BACKOFF_MS ([5, 10, ...] s) with ±20% jitter -> 4-6 s, 8-12 s (#3585, #3591).
+      await expect(screen).toContainText(/Trying again in ([4-9]|1[0-2]) s/, { timeout: 15_000 });
       offline = false;
       await screen.getByRole("button", { name: "Try now" }).click();
       await expect(page.getByRole("contentinfo").getByText(/^\d+ terminals?\b/)).toBeVisible({ timeout: 15_000 });

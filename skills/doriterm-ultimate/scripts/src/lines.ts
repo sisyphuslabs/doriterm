@@ -1,0 +1,116 @@
+import { DoritermError, hasCode } from "./errors.ts";
+import { isRaw, parseJson, type Raw } from "./json.ts";
+
+/** `send` takes bytes made by `wireLine`: a request is fixed when it is made, not when it is sent. */
+export type Line = { readonly send: (wire: Uint8Array) => void; readonly close: () => void };
+
+export const wireLine = (value: unknown): Uint8Array =>
+  new TextEncoder().encode(`${JSON.stringify(value)}\n`);
+
+// setTimeout keeps its delay in a signed 32-bit millisecond count; a longer one fires at once.
+export const MAX_TIMER_MS = 2 ** 31 - 1;
+
+export const reasonOf = (error: unknown): string => {
+  if (!(error instanceof Error)) return String(error);
+  const code = "code" in error && typeof error.code === "string" ? `${error.code}: ` : "";
+  return `${code}${error.message}`;
+};
+
+/**
+ * Opens a unix socket that carries one JSON value per line. `onEnd` runs once, after the last
+ * line (a final line without a newline included). A socket nobody listens on rejects with the
+ * neutral kind `socket_unreachable`; the caller names its peer.
+ */
+export const openLines = (
+  unix: string,
+  onLine: (value: Raw) => void,
+  onEnd: (error?: Error) => void,
+): Promise<Line> => {
+  const decoder = new TextDecoder();
+  let pending = "";
+  let ended = false;
+  const deliver = (line: string): void => {
+    const value = parseJson(line);
+    if (isRaw(value)) onLine(value);
+  };
+  const end = (error?: Error): void => {
+    if (ended) return;
+    ended = true;
+    const rest = pending + decoder.decode();
+    pending = "";
+    if (rest.trim() !== "") deliver(rest);
+    onEnd(error);
+  };
+  // A large request does not fit the socket buffer in one write: keep the rest and send it on drain.
+  let unsent: Uint8Array = new Uint8Array(0);
+  const flush = (socket: { write: (data: Uint8Array) => number }): void => {
+    const wrote = socket.write(unsent);
+    unsent = unsent.subarray(Math.max(wrote, 0));
+  };
+  return Bun.connect({
+    unix,
+    socket: {
+      drain: flush,
+      data(_socket, chunk) {
+        if (ended) return;
+        const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n");
+        pending = lines.pop() ?? "";
+        for (const line of lines) deliver(line);
+      },
+      close: () => end(),
+      error: (_socket, error) => end(error),
+    },
+  }).then(
+    (socket) => ({
+      send: (wire: Uint8Array) => {
+        unsent = wire;
+        flush(socket);
+      },
+      close: () => {
+        socket.end();
+      },
+    }),
+    (error: unknown) => {
+      throw new DoritermError(
+        "socket_unreachable",
+        `nothing answers on ${unix} (${reasonOf(error)})`,
+        "start the program that serves this socket, then retry",
+      );
+    },
+  );
+};
+
+export type Exchange = {
+  readonly unix: string;
+  readonly request: Raw;
+  readonly budgetMs: number;
+  readonly settle: (line: Raw) => { readonly value: unknown } | Error | undefined;
+  readonly unreachable: (error: DoritermError) => DoritermError;
+  readonly closed: (detail: string) => DoritermError;
+  readonly timedOut: (ms: number) => DoritermError;
+};
+
+export const exchange = async (call: Exchange): Promise<unknown> => {
+  const wire = wireLine(call.request);
+  const answer = Promise.withResolvers<unknown>();
+  const line = await openLines(
+    call.unix,
+    (reply) => {
+      const outcome = call.settle(reply);
+      if (outcome instanceof Error) answer.reject(outcome);
+      else if (outcome !== undefined) answer.resolve(outcome.value);
+    },
+    (error) => answer.reject(call.closed(error === undefined ? "" : `: ${reasonOf(error)}`)),
+  ).catch((error: unknown) => {
+    throw hasCode(error, "socket_unreachable") ? call.unreachable(error) : error;
+  });
+  const ms = Math.min(Math.max(call.budgetMs, 0), MAX_TIMER_MS);
+  const timer = setTimeout(() => answer.reject(call.timedOut(ms)), ms);
+  line.send(wire);
+  try {
+    return await answer.promise;
+  } finally {
+    clearTimeout(timer);
+    line.close();
+  }
+};

@@ -61,6 +61,9 @@ export type PairingParse =
   | { readonly ok: false; readonly reason: string };
 
 const OLDER_HOST = "This pairing link comes from an older doriface-host. Run doriface-host pair again.";
+/** A secret that failed its own checks after the paste was normalised (#3253): the invite changed on its way here. */
+const CHANGED_IN_TRANSIT =
+  "This invite looks changed in transit (chat apps can alter links). Copy it from a code block or scan the QR code.";
 
 const paramsOf = (hash: string): URLSearchParams => new URLSearchParams(hash.replace(/^#/, ""));
 
@@ -79,7 +82,7 @@ export function parsePairingFragment(hash: string): PairingParse {
   const relayUrl = params.get("r") ?? "";
   const target = linkTarget(hash);
   if (noiseStaticPub === null || signPub === null) return { ok: false, reason: "The host's keys are missing." };
-  if (linkSecret?.byteLength !== 32) return { ok: false, reason: "The pairing link's secret is malformed." };
+  if (linkSecret?.byteLength !== 32) return { ok: false, reason: CHANGED_IN_TRANSIT };
   if (!/^wss?:\/\//.test(relayUrl)) return { ok: false, reason: "The relay address is not a WebSocket URL." };
   return offerFrom({ hostId, noiseStaticPub, signPub }, { mode: "link", linkSecret }, { relayUrl, target });
 }

@@ -1,14 +1,28 @@
 import type { HcConnection } from "@doriface/client";
-import { HcRpcError, isJsonObject, type JsonValue, MESH_STATUS_DOC, type MeshStatus } from "@doriface/protocol";
+import {
+  HcRpcError,
+  isJsonObject,
+  type JsonValue,
+  MESH_STATUS_DOC,
+  type MeshStatus,
+  RELAY_USAGE_DOC,
+  type RelayUsageDoc,
+  SOLO_JOINS_DOC,
+  type SoloJoins,
+} from "@doriface/protocol";
+import { ATTACHED_DOC } from "./attached-doc.ts";
 
-/** herdr's documents: `doc.get` and a `doc.set` that refuses with `conflict` when the version moved. */
+/**
+ * herdr's documents: `doc.get` (with `on`, a connected machine's document, read through its line) and a `doc.set` that
+ * refuses with `conflict` when the version moved.
+ */
 export interface DocStore {
-  get(name: string): Promise<{ readonly value: JsonValue; readonly version: number }>;
+  get(name: string, on?: string): Promise<{ readonly value: JsonValue; readonly version: number }>;
   set(name: string, value: JsonValue, version: number): Promise<{ readonly version: number }>;
 }
 
 export const docStoreOf = (connection: Pick<HcConnection, "call">): DocStore => ({
-  get: (name) => connection.call("doc.get", { name }),
+  get: (name, on) => connection.call("doc.get", on === undefined ? { name } : { name, on }),
   set: (name, value, version) => connection.call("doc.set", { name, value, version }),
 });
 
@@ -33,7 +47,34 @@ export function publishMeshStatus(
   current: () => MeshStatus | undefined,
   self: string,
 ): Promise<MeshStatusPublish> {
-  return attemptPublish(store, current, self, 1);
+  return attemptPublish(store, MESH_STATUS_DOC, current, self, 1);
+}
+
+/** Writes the joins waiting on a host in no mesh to `doriface-joins` by the same rules (#2939), clearing only its own. */
+export function publishSoloJoins(
+  store: DocStore,
+  current: () => SoloJoins | undefined,
+  self: string,
+): Promise<MeshStatusPublish> {
+  return attemptPublish(store, SOLO_JOINS_DOC, current, self, 1);
+}
+
+/** Writes what this host passed through its relay to `doriface-relay-usage`, in a mesh or not, by the same rules (#3489). */
+export function publishRelayUsage(
+  store: DocStore,
+  current: () => RelayUsageDoc | undefined,
+  self: string,
+): Promise<MeshStatusPublish> {
+  return attemptPublish(store, RELAY_USAGE_DOC, current, self, 1);
+}
+
+/** Writes the machines attached to this host's core that it shares with the mesh (#2997), by the same rules. */
+export function publishAttached(
+  store: DocStore,
+  current: () => JsonValue | undefined,
+  self: string,
+): Promise<MeshStatusPublish> {
+  return attemptPublish(store, ATTACHED_DOC, current, self, 1);
 }
 
 /**
@@ -45,19 +86,20 @@ const ours = (value: JsonValue, self: string): boolean => isJsonObject(value) &&
 
 async function attemptPublish(
   store: DocStore,
-  current: () => MeshStatus | undefined,
+  name: string,
+  current: () => JsonValue | undefined,
   self: string,
   attempt: number,
 ): Promise<MeshStatusPublish> {
-  const doc = await store.get(MESH_STATUS_DOC);
+  const doc = await store.get(name);
   const status = current();
   if (status === undefined && !ours(doc.value, self)) return "unchanged";
   if (status !== undefined && isJsonObject(doc.value) && Bun.deepEquals(doc.value, status)) return "unchanged";
   try {
-    await store.set(MESH_STATUS_DOC, status ?? null, doc.version);
+    await store.set(name, status ?? null, doc.version);
     return status === undefined ? "cleared" : "written";
   } catch (error) {
     if (!isConflict(error) || attempt >= ATTEMPTS) throw error;
-    return attemptPublish(store, current, self, attempt + 1);
+    return attemptPublish(store, name, current, self, attempt + 1);
   }
 }

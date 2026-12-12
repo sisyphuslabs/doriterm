@@ -1,3 +1,4 @@
+import type { SessionClass } from "./admission.ts";
 import { CloseSignal, Inbox } from "./inbox.ts";
 import {
   type ByteLink,
@@ -23,8 +24,8 @@ export interface SessionTransport {
   /** False when the uplink socket can no longer carry the frame. */
   sendFrame(frame: Uint8Array<ArrayBuffer>): boolean;
   release(sessionId: number): void;
-  /** Whether this pending session may become active: false once the host's active-session cap is full. */
-  answer(sessionId: number): boolean;
+  /** Whether this pending session may become active: false once the host's active-session cap is full for its class. */
+  answer(sessionId: number, sessionClass: SessionClass | undefined): boolean;
 }
 
 /**
@@ -36,6 +37,7 @@ export class SessionLink implements ByteLink {
   readonly sessionId: number;
   /** The slot of an IKpsk2 pairing session (the client dialed `?pair=<slot>`); undefined for an ordinary session. */
   readonly pairSlot: string | undefined;
+  readonly restore: boolean;
   readonly #transport: SessionTransport;
   readonly #inbox: Inbox;
   readonly #closed = new CloseSignal();
@@ -44,10 +46,12 @@ export class SessionLink implements ByteLink {
   #creditFlows = false;
   #uncredited = 0;
   #answered = false;
+  #class: SessionClass | undefined;
 
-  constructor(sessionId: number, pairSlot: string | undefined, transport: SessionTransport) {
+  constructor(sessionId: number, pairSlot: string | undefined, transport: SessionTransport, restore = false) {
     this.sessionId = sessionId;
     this.pairSlot = pairSlot;
+    this.restore = restore;
     this.#transport = transport;
     this.#inbox = new Inbox(
       (error) => this.#end(error instanceof Error ? error : new Error(String(error)), true),
@@ -60,6 +64,16 @@ export class SessionLink implements ByteLink {
     return this.#answered;
   }
 
+  /** Who this session serves, once the host's handshake told; it decides admission at the active cap (#3488). */
+  get sessionClass(): SessionClass | undefined {
+    return this.#class;
+  }
+
+  /** Called by the host's handshake before it answers; a session already active keeps the class it was admitted as. */
+  classify(sessionClass: SessionClass): void {
+    if (!this.#answered) this.#class = sessionClass;
+  }
+
   send(bytes: Uint8Array): Promise<void> {
     if (this.#closed.fired) return Promise.reject(new LinkClosedError(`session ${this.sessionId} is closed`));
     if (bytes.byteLength > MAX_SESSION_SEND_BYTES) {
@@ -67,7 +81,7 @@ export class SessionLink implements ByteLink {
       return Promise.reject(new RangeError(`${bytes.byteLength} bytes exceed ${cap}`));
     }
     if (!this.#answered) {
-      if (!this.#transport.answer(this.sessionId)) {
+      if (!this.#transport.answer(this.sessionId, this.#class)) {
         const refused = new RelayCloseError(CloseCode.RateLimited, "the host's active session cap is full");
         this.#end(refused, true, CloseCode.RateLimited);
         return Promise.reject(refused);
@@ -81,6 +95,11 @@ export class SessionLink implements ByteLink {
     };
     this.#window.admit(bytes.byteLength, go, reject);
     return promise;
+  }
+
+  /** Bytes that can be admitted immediately without waiting for session credit; undefined when unrestricted. */
+  availableWindow(): number | undefined {
+    return this.#window.available();
   }
 
   /** Called by the uplink with each CREDIT for this session; false when it credits bytes never sent. */

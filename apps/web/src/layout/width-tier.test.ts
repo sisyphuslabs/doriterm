@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { widthTier } from "./width-tier.ts";
+import { currentWidthTier, widthTier } from "./width-tier.ts";
 
 // CSS px. Foldables from their makers' specs: Galaxy Z Fold7 cover 1080 x 2520 and inner 1968 x 2184 at DPR 2.625;
 // iPhone Duo outer 1398 x 2034 and inner 1878 x 2670 at 3x.
@@ -34,6 +34,37 @@ describe("the three width tiers (design proposal section 4)", () => {
   test("a touch screen's short side, not the window, decides a phone: a phone window wider than 600 stays compact", () => {
     expect(widthTier({ width: 844, screen: { width: 390, height: 844 }, coarse: true })).toBe("compact");
     expect(widthTier({ width: 844, screen: { width: 390, height: 844 }, coarse: false })).toBe("medium");
+  });
+
+  // Reading the window's size lays the page out when it changed; every component following the tier asks on each render.
+  // The first ask also starts the resize watch (window-resize.ts), which reads the width once, and once per resize.
+  test("the window is read once, and again only after it resizes", () => {
+    let reads = 0;
+    const target = new EventTarget();
+    const fake = Object.defineProperties(target, {
+      innerWidth: {
+        get: () => {
+          reads += 1;
+          return 390;
+        },
+      },
+      innerHeight: { value: 844 },
+      screen: { value: { width: 390, height: 844 } },
+    });
+    const media = { matches: true, addEventListener: () => undefined };
+    const saved = { window: globalThis.window, document: globalThis.document, matchMedia: globalThis.matchMedia };
+    Object.assign(globalThis, { window: fake, document: new EventTarget(), matchMedia: () => media });
+    try {
+      const before = reads;
+      expect([currentWidthTier(), currentWidthTier(), currentWidthTier()]).toEqual(["compact", "compact", "compact"]);
+      const once = reads - before;
+      target.dispatchEvent(new Event("resize"));
+      currentWidthTier();
+      currentWidthTier();
+      expect([once, reads - before - once]).toEqual([3, 3]);
+    } finally {
+      Object.assign(globalThis, saved);
+    }
   });
 
   test("the edges: 600 is medium, 1024 is wide", () => {

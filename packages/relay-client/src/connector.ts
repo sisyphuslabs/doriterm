@@ -2,6 +2,7 @@ import { raceFastest } from "./fastest.ts";
 import { RelayCloseError } from "./link.ts";
 import type { RelayProofs } from "./pass-book.ts";
 import { type CreateSocket, defaultCreateSocket, relaySocketUrl, roomRoundTrip } from "./socket.ts";
+import type { WakeClock } from "./wake-watch.ts";
 import { WebSocketLink } from "./websocket-link.ts";
 import {
   CloseCode,
@@ -11,6 +12,8 @@ import {
   PING_INTERVAL_MS,
   PROOF_QUERY,
   relayOriginOf,
+  TRAFFIC_QUERY,
+  type TrafficClass,
 } from "./wire/index.ts";
 
 export interface ClientConnectOptions {
@@ -38,6 +41,10 @@ export interface ClientConnectOptions {
    * the relay charges each upgrade of those to a per-slot or per-key budget.
    */
   readonly bestOf?: number | undefined;
+  /** A device program's link to another machine watches for a wake it cannot have survived (#3485); a browser has its own. */
+  readonly wakeClock?: WakeClock | undefined;
+  /** Optional traffic bucket (`?traffic=test` or `?traffic=internal`); omitted for normal end-user sessions. */
+  readonly traffic?: TrafficClass | undefined;
 }
 
 export const RELAY_BEST_OF = 3;
@@ -75,7 +82,10 @@ function isSingleRoute(relayUrl: string): boolean {
   );
 }
 
-function socketCount(options: ClientConnectOptions): number {
+/** How many sockets a dial with these options opens: what it costs the relay's per-source upgrade limit. */
+export function clientSocketCount(
+  options: Pick<ClientConnectOptions, "relayUrl" | "pairSlot" | "proofs" | "bestOf">,
+): number {
   if (options.pairSlot !== undefined || options.proofs !== undefined) return 1;
   const count = options.bestOf ?? (isSingleRoute(options.relayUrl) ? 1 : RELAY_BEST_OF);
   return Math.max(1, Math.floor(count));
@@ -92,7 +102,7 @@ export async function connectRelayClient(options: ClientConnectOptions): Promise
   if (pairSlot !== undefined && !PAIR_SLOT_PATTERN.test(pairSlot)) throw new Error(`invalid pairing slot ${pairSlot}`);
   const { signal } = options;
   if (signal?.aborted === true) throw cancelledBy(signal);
-  const count = socketCount(options);
+  const count = clientSocketCount(options);
   if (count === 1) return openSocket(options).opened;
   const entrants = Array.from({ length: count }, (_, index) => {
     const { ws, opened } = openSocket(options, index);
@@ -130,9 +140,13 @@ function openSocket(
   const relayOrigin = relayOriginOf(relaySocketUrl(options.relayUrl, "/"));
   const proof = options.proofs?.proof("client", hostId, relayOrigin);
   if (proof !== undefined) query.set(PROOF_QUERY, proof);
+  if (options.traffic !== undefined) query.set(TRAFFIC_QUERY, options.traffic);
   const url = relaySocketUrl(relayUrl, `/v1/client/${hostId}?${query.toString()}`);
   const ws = (options.createSocket ?? defaultCreateSocket)(url);
-  const link = new WebSocketLink(ws, options.pingIntervalMs ?? PING_INTERVAL_MS, { credit: true });
+  const link = new WebSocketLink(ws, options.pingIntervalMs ?? PING_INTERVAL_MS, {
+    credit: true,
+    wakeClock: options.wakeClock,
+  });
   if (proof !== undefined) {
     link.onClose((error) => {
       if (error instanceof RelayCloseError && error.code === CloseCode.PassRefused)

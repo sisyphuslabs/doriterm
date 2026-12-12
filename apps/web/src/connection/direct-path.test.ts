@@ -10,6 +10,8 @@ import { pairAndRemember, type RememberedHost } from "../pair/handshake.ts";
 import { connect, type OpenConnection, type OpenOptions } from "./connect.ts";
 import { installShellForwarder, type ShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 // The direct path is off (#2070): these are the mechanism's tests, run with the switch on for the test alone, so the
 // path a later decision may turn back on stays proven. relay-only.test.ts proves the default.
@@ -19,7 +21,7 @@ const CLI = join(import.meta.dir, "..", "..", "..", "host", "src", "cli.ts");
 const stateDir = mkdtempSync(join(tmpdir(), "dw-direct-path-"));
 const otherStateDir = mkdtempSync(join(tmpdir(), "dw-direct-path-other-"));
 const device = rawStaticKey(generateX25519());
-const deps = { loadDeviceKey: () => Promise.resolve(device) };
+const deps = { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) };
 let relay: FakeRelay;
 let bridge: RelayClientBridge;
 let hc: HcSession;

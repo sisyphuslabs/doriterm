@@ -1,41 +1,52 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { expectTouchTargets, key, keysBar, openPhoneTerminal, PHONE, showKeyboard } from "./phone-key-bar.ts";
+import { atRest } from "./at-rest.ts";
+import {
+  expectTouchTargets,
+  key,
+  keysBar,
+  openPhoneTerminal,
+  PHONE,
+  scrollDocument,
+  showKeyboard,
+} from "./phone-key-bar.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
 
+/** A fresh phone's bar, mockup P8's row (#3185), then the strip's own keys and the pinned pair. */
 const BAR_KEYS = [
-  "Control",
-  "Shift",
-  "Tab",
   "Escape",
-  "Arrow left",
-  "Arrow up",
-  "Arrow down",
-  "Arrow right",
+  "Control",
+  "Tab",
+  "Control C",
+  "Control D",
   "Arrow keys",
   "Paste",
-  "Switch session",
+  "Vertical bar",
+  "Tilde",
   "Return",
+  "Switch session",
   "Hide keyboard",
   "Type in a field",
 ];
-const PAD_KEYS = ["Up arrow", "Left arrow", "Down arrow", "Right arrow"];
-/** Return, the keyboard toggle and the input-card toggle live in the fixed Actions pill. */
-const FIXED_KEYS = ["Return", "Hide keyboard", "Type in a field"];
+const PAD_KEYS = ["Delete", "Up arrow", "Clear screen", "Left arrow", "Enter", "Right arrow", "Down arrow"];
+/** The input-card toggle and the keyboard toggle are pinned at the bar's right end; every other key scrolls. */
+const FIXED_KEYS = ["Type in a field", "Hide keyboard"];
 const SCROLL_KEYS = BAR_KEYS.length - FIXED_KEYS.length;
 const names = (scope: Locator) =>
   scope.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? ""));
 
-async function expectPagedKey(page: Page, scroller: Locator, label: string): Promise<void> {
+async function expectScrolledKey(page: Page, scroller: Locator, label: string): Promise<void> {
   const button = key(page, label);
   await button.scrollIntoViewIfNeeded();
   await expect(button).toBeInViewport({ ratio: 1 });
-  expect(Number(await scroller.getAttribute("data-page"))).toBeGreaterThan(1);
+  expect(await scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
 }
 
 for (const width of [390, 320]) {
-  test(`at ${width} the keys bar is two pills of 44 pt keys in one row inside the screen`, async ({ page }) => {
+  test(`at ${width} the keys bar is one bar of 44 pt keys: a scrolling strip and a pinned pair, inside the screen`, async ({
+    page,
+  }) => {
     await openPhoneTerminal(page, width);
     const bar = keysBar(page);
     await expect(bar).toBeVisible();
@@ -43,11 +54,13 @@ for (const width of [390, 320]) {
     await expectTouchTargets(bar);
     const keysPill = bar.getByRole("group", { name: "Keys", exact: true });
     const actionsPill = bar.getByRole("group", { name: "Actions", exact: true });
+    await atRest(page);
     const [keysBox, actionsBox] = await Promise.all([keysPill.boundingBox(), actionsPill.boundingBox()]);
     if (keysBox === null || actionsBox === null) throw new Error("pill not laid out");
     expect(Math.abs(keysBox.y - actionsBox.y)).toBeLessThanOrEqual(1);
     expect(keysBox.x + keysBox.width).toBeLessThan(actionsBox.x);
-    expect(await names(actionsPill)).toEqual(FIXED_KEYS);
+    // The mic sits between them, before the keyboard's button (mockup P8).
+    expect(await names(actionsPill)).toEqual([FIXED_KEYS[0], expect.stringMatching(/^Dictate into /), FIXED_KEYS[1]]);
     const shown = await page.locator('[data-slot="terminal-keys-scroll"]').evaluate((el) => {
       const edge = el.getBoundingClientRect();
       return [...el.querySelectorAll("button")]
@@ -57,12 +70,10 @@ for (const width of [390, 320]) {
         })
         .map((button) => button.getAttribute("aria-label"));
     });
-    // The key pill shows one page at a time; the rest are reached by paging sideways.
+    // The strip shows what fits; the rest are reached by scrolling it sideways.
     if (width === 390) {
-      // The keys in the row's own order, of which the first page fits: the row pages for the rest (#195, #2778).
-      expect(shown.slice(0, 3)).toEqual(
-        process.platform === "darwin" ? ["Control", "Command", "Shift"] : ["Control", "Shift", "Tab"],
-      );
+      // The keys in the row's own order, of which the first few fit: the strip scrolls for the rest (#195).
+      expect(shown.slice(0, 3)).toEqual(["Escape", "Control", "Tab"]);
       expect(shown.length).toBeLessThan(SCROLL_KEYS);
     }
     const box = await bar.boundingBox();
@@ -106,6 +117,25 @@ test("the bar rides on the soft keyboard; with the keyboard down it stays under 
   await expect(show).toBeVisible();
 });
 
+test("the bar stays on the keyboard when the document scrolls after the keyboard came up (#2847)", async ({ page }) => {
+  await openPhoneTerminal(page);
+  const bar = keysBar(page);
+  await expect(bar).toBeVisible();
+  // The bar's bottom and the keyboard's top, both in the page: the document's scroll moves the keys with the page.
+  const gap = (): Promise<number> =>
+    bar.evaluate((element) => {
+      const viewport = window.visualViewport;
+      const keyboardTop = (viewport?.pageTop ?? 0) + (viewport?.height ?? 0);
+      return Math.round(element.getBoundingClientRect().bottom + window.scrollY - keyboardTop);
+    });
+  await expect.poll(gap).toBe(0);
+  // iOS's order: the keyboard's resize came first; the document scrolls afterwards, with no visualViewport event.
+  await scrollDocument(page, 49);
+  await expect.poll(gap).toBe(0);
+  await scrollDocument(page, 0);
+  await expect.poll(gap).toBe(0);
+});
+
 test("a browser that shrinks the layout viewport for the keyboard shows the bar too", async ({ page }) => {
   await openPhoneTerminal(page, 390, "resize");
   const bar = keysBar(page);
@@ -116,8 +146,13 @@ test("a browser that shrinks the layout viewport for the keyboard shows the bar 
   await key(page, "Show keyboard").click();
   await page.setViewportSize({ width: 390, height: 844 - 336 });
   await expect(key(page, "Hide keyboard")).toBeVisible();
-  const box = await bar.boundingBox();
-  expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(844 - 336);
+  // The bar rides up to its place over the keyboard (#2875): its drawn bottom arrives there.
+  await expect
+    .poll(async () => {
+      const box = await bar.boundingBox();
+      return Math.round((box?.y ?? 0) + (box?.height ?? 0));
+    })
+    .toBe(844 - 336);
 
   // It closes by its own key: the page grows back and the bar stays, under the terminal (#2499).
   await page.setViewportSize({ width: 390, height: 844 });
@@ -125,7 +160,8 @@ test("a browser that shrinks the layout viewport for the keyboard shows the bar 
   await expect(bar).toBeVisible();
 });
 
-test("the D-pad toggle opens an inverted-T arrow bubble over its key", async ({ page }) => {
+// Our own 3x3 pad, not the Herdr app's inverted T (Q, 2026-11-26), in the bubble over its key that #2778 brought.
+test("the D-pad toggle opens the 3x3 pad in a bubble over its key", async ({ page }) => {
   await openPhoneTerminal(page);
   const toggle = key(page, "Arrow keys");
   await toggle.scrollIntoViewIfNeeded();
@@ -134,6 +170,20 @@ test("the D-pad toggle opens an inverted-T arrow bubble over its key", async ({ 
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   const pad = page.getByRole("group", { name: "Arrow keys", exact: true });
   await expect(pad).toBeVisible();
+  const order = await pad
+    .locator(":scope > :not([data-slot=pad-tail])")
+    .evaluateAll((cells) => cells.map((cell) => cell.getAttribute("aria-label") ?? ""));
+  expect(order).toEqual([
+    "Delete",
+    "Up arrow",
+    "Clear screen",
+    "Left arrow",
+    "Enter",
+    "Right arrow",
+    "",
+    "Down arrow",
+    "",
+  ]);
   expect(await names(pad)).toEqual(PAD_KEYS);
   await expect(pad.locator('[data-slot="pad-tail"]')).toHaveCount(1);
   const [padBox, toggleBox, up, left, down, right] = await Promise.all([
@@ -147,13 +197,14 @@ test("the D-pad toggle opens an inverted-T arrow bubble over its key", async ({ 
   if (padBox === null || toggleBox === null || up === null || left === null || down === null || right === null) {
     throw new Error("arrow pad not laid out");
   }
+  // Up over Enter over Down in the middle column; Left, Enter and Right on the middle row.
   expect(padBox.y + padBox.height).toBeLessThanOrEqual(toggleBox.y);
-  expect(up.y + up.height).toBeLessThanOrEqual(down.y);
+  expect(up.y + up.height).toBeLessThanOrEqual(left.y);
+  expect(left.y + left.height).toBeLessThanOrEqual(down.y);
   expect(Math.abs(up.x - down.x)).toBeLessThanOrEqual(1);
   expect(left.x + left.width).toBeLessThanOrEqual(down.x);
   expect(down.x + down.width).toBeLessThanOrEqual(right.x);
-  expect(Math.abs(left.y - down.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(right.y - down.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
   await expectTouchTargets(pad);
   // Pressing pad keys keeps the keyboard up: the terminal keeps focus.
   await key(page, "Up arrow").click();
@@ -162,23 +213,43 @@ test("the D-pad toggle opens an inverted-T arrow bubble over its key", async ({ 
   await expect(pad).toHaveCount(0);
 });
 
-test("paging the key pill sideways moves its dots and reveals ~ | / -", async ({ page }) => {
+// #2871: a press anywhere in the bubble, an empty cell or its padding as well as a key, keeps the keyboard up.
+test("a press on an empty cell or the padding of the pad's bubble keeps the terminal focused", async ({ page }) => {
+  await openPhoneTerminal(page);
+  const toggle = key(page, "Arrow keys");
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.click();
+  const pad = page.getByRole("group", { name: "Arrow keys", exact: true });
+  await expect(pad).toBeVisible();
+  const focused = page.locator("[data-terminal] textarea");
+  await expect(focused).toBeFocused();
+  await pad.locator(":scope > span[aria-hidden]:not([data-slot=pad-tail])").first().click();
+  await expect(focused).toBeFocused();
+  const box = await pad.boundingBox();
+  if (box === null) throw new Error("arrow pad not laid out");
+  // Inside the 6 px padding, level with the middle row, between the border and Left arrow.
+  await pad.click({ position: { x: 3, y: box.height / 2 } });
+  await expect(focused).toBeFocused();
+  await expect(pad).toBeVisible();
+});
+
+test("the strip scrolls freely, with no pages or dots, and reveals | ~ and its own keys at its end", async ({
+  page,
+}) => {
   await openPhoneTerminal(page);
   const keysPill = keysBar(page).getByRole("group", { name: "Keys", exact: true });
   const scroller = keysPill.locator('[data-slot="terminal-keys-scroll"]');
-  const total = Number(await scroller.getAttribute("data-pages"));
-  expect(total).toBeGreaterThan(1);
-  await expect(scroller).toHaveAttribute("data-page", "1");
-  await expect(keysPill.locator('[data-slot="page-dot"]')).toHaveCount(total);
-  await expect(scroller.locator('[data-slot="key-page"]')).toHaveCount(total);
+  await expect(keysPill.locator('[data-slot="page-dot"], [data-slot="key-page"]')).toHaveCount(0);
+  await expect(scroller).toHaveAttribute("data-overflow-end", "");
+  await expect(scroller).not.toHaveAttribute("data-overflow-start", "");
+  expect(await scroller.evaluate((el) => getComputedStyle(el).scrollSnapType)).toBe("none");
 
+  await expectScrolledKey(page, scroller, "Vertical bar");
+  await expectScrolledKey(page, scroller, "Tilde");
+  await expectScrolledKey(page, scroller, "Switch session");
   await scroller.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
-  await expect(scroller).toHaveAttribute("data-page", String(total));
-  // Paging through the key pill reveals each character key fully inside the viewport.
-  await expectPagedKey(page, scroller, "Tilde");
-  await expectPagedKey(page, scroller, "Vertical bar");
-  await expectPagedKey(page, scroller, "Slash");
-  await expectPagedKey(page, scroller, "Hyphen");
+  await expect(scroller).toHaveAttribute("data-overflow-start", "");
+  await expect(scroller).not.toHaveAttribute("data-overflow-end", "");
 });
 
 test("reduced motion moves the bar without animating it", async ({ page }) => {

@@ -5,6 +5,10 @@ const SEQUENCES: Readonly<Record<string, string>> = {
   esc: "\u001b",
   // One tap for ^C, the key a phone keyboard has no way to type without latching Ctrl first (#673).
   interrupt: "\u0003",
+  shifttab: "\u001b[Z",
+  "ctrl-r": "\u0012",
+  "ctrl-d": "\u0004",
+  "ctrl-z": "\u001a",
   tab: "\t",
   enter: "\r",
   backspace: "\u007f",

@@ -1,0 +1,109 @@
+[
+  {
+    "shape": "one offered option",
+    "requestId": "toolu_01FzuFedJ2F4y4r44SjHB2iF",
+    "tool": "ask_user_question",
+    "arguments": {
+      "questions": [
+        {
+          "question": "(trimmed)",
+          "header": "dev 보호",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "잠깐 허용 후 복구"
+            },
+            {
+              "label": "dev는 그대로 두기"
+            }
+          ]
+        }
+      ]
+    },
+    "answer": "잠깐 허용 후 복구",
+    "content": [
+      {
+        "type": "text",
+        "text": "[Answer to question toolu_01FzuFedJ2F4y4r44SjHB2iF]\ndev 보호: 잠깐 허용 후 복구"
+      }
+    ]
+  },
+  {
+    "shape": "free text",
+    "requestId": "toolu_01SjGZZwsoHZdBQWcrM61jrK",
+    "tool": "ask_user_question",
+    "arguments": {
+      "questions": [
+        {
+          "question": "(trimmed)",
+          "header": "공지 접근",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "봇에 읽기 권한 줌"
+            },
+            {
+              "label": "내용 붙여줌"
+            }
+          ]
+        }
+      ]
+    },
+    "answer": "도리릴리즈했어퍼블릭으로",
+    "content": [
+      {
+        "type": "text",
+        "text": "[Answer to question toolu_01SjGZZwsoHZdBQWcrM61jrK]\n공지 접근: (see [The user's answer to 공지 접근 for question toolu_01SjGZZwsoHZdBQWcrM61jrK] below)"
+      },
+      {
+        "type": "text",
+        "text": "[The user's answer to 공지 접근 for question toolu_01SjGZZwsoHZdBQWcrM61jrK]"
+      },
+      {
+        "type": "text",
+        "text": "도리릴리즈했어퍼블릭으로"
+      }
+    ]
+  },
+  {
+    "shape": "unanswered with a comment",
+    "requestId": "toolu_01RJf5n5HrbRK2QkYoByqJjK",
+    "tool": "ask_user_question",
+    "arguments": {
+      "questions": [
+        {
+          "question": "(trimmed)",
+          "header": "A5 test key",
+          "multiSelect": false,
+          "options": [
+            {
+              "label": "Existing static key"
+            },
+            {
+              "label": "New test key"
+            },
+            {
+              "label": "Skip the live run"
+            }
+          ]
+        }
+      ]
+    },
+    "answer": [],
+    "comment": "묻지마",
+    "content": [
+      {
+        "type": "text",
+        "text": "[Answer to question toolu_01RJf5n5HrbRK2QkYoByqJjK]\nThe user responded: (see [The user's comment for question toolu_01RJf5n5HrbRK2QkYoByqJjK] below)\nUnanswered: A5 test key"
+      },
+      {
+        "type": "text",
+        "text": "[The user's comment for question toolu_01RJf5n5HrbRK2QkYoByqJjK]"
+      },
+      {
+        "type": "text",
+        "text": "묻지마"
+      }
+    ]
+  }
+]

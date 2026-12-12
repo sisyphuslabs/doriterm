@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { terminalConfigStore } from "../ghostty/config-store.ts";
 import { rendererOptions } from "../ghostty/render-options.ts";
 import { sendBytes } from "../keys/actions.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { copiedText } from "./copied-text.ts";
 import { useActionHandler } from "../keys/dispatcher.ts";
 import { ClipboardWaits } from "./clipboard-waits.ts";
@@ -78,6 +79,7 @@ export function useTerminalActions(
         return true;
       }
       case "terminal.search":
+        trackFeatureUsed("terminal_find");
         openFind();
         return true;
       case "terminal.clear":

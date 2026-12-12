@@ -11,6 +11,12 @@ const REASONS: Readonly<Record<DirectReason, string>> = {
   "authentication-failed": "The direct link failed its security check, so the relay carries it.",
 };
 
+/** The same carried path in one word, for the phone header's route chip; the long label is its tooltip. */
+export function sessionPathWord(path: ConnectionPath, directPath: boolean = directPathAvailable()): string {
+  if (path === "loopback") return "Local";
+  return directPath && path === "direct" ? "Direct" : "Relay";
+}
+
 /**
  * The session as it is actually carried, not the route as configured: the connection line says what is set up, and only
  * this says what happened (#768).

@@ -1,4 +1,5 @@
 import { x25519 } from "@noble/curves/ed25519.js";
+import { generateKeyPair } from "./generate-key-pair.ts";
 import type { KeyPair } from "./identity.ts";
 
 /**
@@ -50,8 +51,7 @@ export async function generateWebCryptoStaticKey(): Promise<{
   readonly privateKey: CryptoKey;
   readonly staticKey: StaticKey;
 }> {
-  const pair = await crypto.subtle.generateKey(X25519, false, ["deriveBits"]);
-  if (!("privateKey" in pair)) throw new Error("X25519 generateKey returned a single key");
+  const pair = await generateKeyPair(crypto.subtle, X25519, ["deriveBits"]);
   const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
   return { privateKey: pair.privateKey, staticKey: webCryptoStaticKey(pair.privateKey, publicKey) };
 }

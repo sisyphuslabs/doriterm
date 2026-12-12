@@ -4,6 +4,7 @@ import { JOINER_EXPECTS, MeshLines } from "../../packages/mesh/src/join/index.ts
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { connect } from "../../apps/web/src/connection/connect.ts";
 import { DEFAULT_SETTINGS } from "../../apps/web/src/connection/settings.ts";
+import { SuitePins } from "../../apps/web/src/connection/suite-pins.ts";
 import { joinMesh, openRosterSession } from "../../apps/web/src/mesh/join.ts";
 import { MembershipStore, reachableTargets } from "../../apps/web/src/mesh/membership.ts";
 import { parsePairingFragment } from "../../apps/web/src/pair/fragment.ts";
@@ -43,6 +44,7 @@ async function browser() {
     loadSignKey: async () => sign,
     membership,
     storage,
+    pins: new SuitePins(storage),
     log: (line: string) => void logs.push(line),
   };
   return { device, sign, logs, membership, storage, keys, deps, hostId: hostIdOf(sign.publicKey) };
@@ -103,7 +105,10 @@ scenario("a browser joins the mesh as its own member (#1386, stage 2)", ["join",
         new ConnectionStore(
           settings,
           (target, options) =>
-            connect({ ...target, relayUrl: transport }, options, { loadDeviceKey: web.deps.loadDeviceKey }),
+            connect({ ...target, relayUrl: transport }, options, {
+              loadDeviceKey: web.deps.loadDeviceKey,
+              pins: web.deps.pins,
+            }),
           () => undefined,
         ),
     );
@@ -123,7 +128,7 @@ scenario("a browser joins the mesh as its own member (#1386, stage 2)", ["join",
       await state.connection.call("terminal.kill", { terminal: terminal.address });
       await state.connection.call("terminal.rm", { terminal: terminal.address });
       const browserIdentity = { device: web.device, card: web.sign };
-      const secure = await openRosterSession({ ...toB, relayUrl: transport }, browserIdentity);
+      const secure = await openRosterSession({ ...toB, relayUrl: transport }, browserIdentity, web.deps.pins);
       await exchangeRoster(new MeshLines(secure, JOINER_EXPECTS), {
         identity: browserIdentity,
         bundle: restored,
@@ -160,7 +165,7 @@ scenario("a browser joins the mesh as its own member (#1386, stage 2)", ["join",
     if (toA === undefined) throw new Error("a is not among the browser's targets");
     const identity = { device: web.device, card: web.sign };
     const transport = hosts.relay?.url ?? relayUrl;
-    const secure = await openRosterSession({ ...toA, relayUrl: transport }, identity);
+    const secure = await openRosterSession({ ...toA, relayUrl: transport }, identity, web.deps.pins);
     await exchangeRoster(new MeshLines(secure, JOINER_EXPECTS), {
       identity,
       bundle: web.membership,
@@ -176,6 +181,8 @@ scenario("a browser joins the mesh as its own member (#1386, stage 2)", ["join",
     const hosts = running();
     const a = hosts.host("a");
     const web = await browser();
+    // A membership is committed through the claim a join holds (#2890), as a real first join made it.
+    await web.membership.enroll();
     await web.membership.adopt({
       meshId: meshIdOf(a),
       records: [],

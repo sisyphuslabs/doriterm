@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { endAgent, startAgent } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
+import { AWAY } from "./push-layers.ts";
 
 /** Enough rows that a 390x844 list scrolls well past one screen. */
 const COUNT = 24;
@@ -37,8 +38,12 @@ interface Place {
   readonly row: RegExp;
 }
 
-/** An agent row: its name leads. A space row leads with its avatar's initial, so it is matched by name anywhere. */
-const AGENT_ROW = /^\s*keep\d\d/;
+/**
+ * An agent card: its name leads, after its space's avatar initial (#3020). A space row leads with its avatar's initial too,
+ * so it is matched by name anywhere.
+ */
+// A row's text may start with its tile's glyph (the phone card's ">_" for an agent with no mark).
+const AGENT_ROW = /^\s*\S{0,2}keep\d\d/;
 const SPACE_ROW = /keep\d\d/;
 
 /** Where the list is: its offset and the first seeded row in view, an agent's or a space's (headers are not counted). */
@@ -95,6 +100,13 @@ const arrived = (screen: Locator): Promise<void> =>
   });
 
 async function expectSamePlace(list: Locator, before: Place): Promise<void> {
+  // Back has landed: the screen it took away is gone and the one it returned to has slid back in from a third of the way
+  // (push-stack.tsx). A row clicked while it still moves is scrolled into view by the click, as on arrival (#1968).
+  await expect(list.page().locator(AWAY)).toHaveCount(0);
+  await list.evaluate(async (el) => {
+    const layer = el.closest("[data-push-layer]");
+    await Promise.all((layer?.getAnimations() ?? []).map((each) => each.finished.catch(() => undefined)));
+  });
   // A row pattern that matches nothing would pass below as '' === ''.
   expect(before.first, "a first row was found").not.toBe("");
   await expect.poll(() => list.evaluate((el) => el.scrollTop), "the same offset").toBe(before.top);
@@ -117,7 +129,8 @@ function seedSpacesEach(): string[] {
   return addresses;
 }
 
-const agentsList = (page: Page) => page.locator('[data-slot="agents-list"]');
+/** The list of the tab in view: the lists' other tab stays mounted, hidden and inert, so it keeps its place (#3704). */
+const agentsList = (page: Page) => page.locator('[data-slot="tab-panel"]:not([inert]) [data-slot="agents-list"]');
 const sections = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 const spaceTabs = (page: Page) => page.locator('[data-slot="space-tabs"]');
 const agentsHeading = (page: Page) => page.getByRole("heading", { name: "Agents", exact: true });

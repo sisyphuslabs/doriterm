@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { E2E_HOST_ENV } from "./config.ts";
 import { expect, test } from "./fixtures.ts";
-import { key, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { FULL_ROW, key, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
 import { readSavedEnv } from "./saved-env.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
+
+// The keys these tests press are not all on a fresh phone's bar (mockup P8, #3185): seed the row they test.
+test.beforeEach(async ({ page }) => seedKeyBar(page, FULL_ROW));
 
 function hc(...args: string[]): string {
   const { hc: bin, env } = readSavedEnv(E2E_HOST_ENV);
