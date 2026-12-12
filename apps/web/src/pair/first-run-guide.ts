@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { guardedLocalStorage, type StorageLike } from "../storage/guarded.ts";
+import { trackOnboardingStep } from "../telemetry/track.ts";
 import { type MachineIds, tabAddress, tabKey } from "../workspace/tab-keys.ts";
 
 /**
@@ -68,20 +69,27 @@ export class GuideStore {
   /** A pairing finished on this device, or Settings reopened the guide: every step after pairing starts over. */
   start(): void {
     this.#set({ status: "active", opened: false, key: null });
+    trackOnboardingStep("guide_started");
   }
 
   /** This device started or opened the terminal at `address` (`ids`: the machines as now named); counts only while the guide runs. */
   opened(address: string, ids: MachineIds): void {
     const key = tabKey(address, ids);
-    if (this.#value.status === "active" && this.#value.key !== key) this.#set({ ...this.#value, opened: true, key });
+    if (this.#value.status !== "active" || this.#value.key === key) return;
+    if (!this.#value.opened) trackOnboardingStep("first_terminal_opened");
+    this.#set({ ...this.#value, opened: true, key });
   }
 
   skip(): void {
-    if (this.#value.status === "active") this.#set({ ...this.#value, status: "skipped" });
+    if (this.#value.status !== "active") return;
+    this.#set({ ...this.#value, status: "skipped" });
+    trackOnboardingStep("guide_skipped");
   }
 
   finish(): void {
-    if (this.#value.status === "active") this.#set({ ...this.#value, status: "done" });
+    if (this.#value.status !== "active") return;
+    this.#set({ ...this.#value, status: "done" });
+    trackOnboardingStep("guide_finished");
   }
 
   #set(next: GuideState): void {

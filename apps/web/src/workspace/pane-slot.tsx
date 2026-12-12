@@ -1,15 +1,19 @@
 import type { HcConnection } from "@doriface/client";
 import type { Axis } from "@doriface/protocol/layout";
+import type { PaneGrant } from "../browser/use-agent-grant.ts";
+import type { JsonObject } from "@doriface/protocol";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
 import { Pane } from "./pane.tsx";
+import { PaneFrame } from "./pane-frame.tsx";
+import { paneKindOf, type PanelActions } from "./pane-kinds.tsx";
 import type { PaneSends } from "./pane-sends.ts";
 import { usePaneMotion } from "./pane-motion.ts";
 import type { Bump } from "./use-pane-moves.ts";
 
-/** What a pane asks of its tab, by tab key and pane id: one object for every pane, the same on every render. */
-export interface PaneActions {
+/** What a pane asks of its tab beyond what its kind's body asks: its frame's verbs and its terminal's ends. */
+export interface PaneActions extends PanelActions {
   readonly focus: (tab: string, pane: string) => void;
   readonly split: (axis: Axis, tab: string, pane: string) => void;
   readonly zoom: (tab: string, pane: string) => void;
@@ -20,10 +24,14 @@ export interface PaneActions {
 
 export interface PaneSlotProps {
   readonly connection: HcConnection;
+  /** The machine whose layout document holds this pane, as this core names it; null for this core's own. */
+  readonly machine: string | null;
   readonly tab: string;
   readonly pane: string;
   /** herdr-app's panel this pane shows instead of a terminal, or null. */
   readonly mod: string | null;
+  /** The panel's own state (`content.props`), e.g. a viewer's path and machine. */
+  readonly props: JsonObject | null;
   readonly terminal: Session | undefined;
   readonly split: boolean;
   readonly focused: boolean;
@@ -36,11 +44,35 @@ export interface PaneSlotProps {
   readonly sends: PaneSends;
   readonly dock: ReactNode;
   readonly onGrab: Parameters<typeof Pane>[0]["onGrab"];
+  /** An agent's request to drive this browser pane, from the machine's `doriterm.ui` (#3207). */
+  readonly grant?: PaneGrant | null;
+  /** The agent driving this pane, by the name its hold gives, whatever the pane shows; null when the person drives it. */
+  readonly driver?: string | null;
 }
 
 function PaneSlot(props: PaneSlotProps) {
-  const { connection, tab, pane, mod, terminal, split, focused, shown, claimed, zoomed, actions, sends, dock, onGrab } =
-    props;
+  const {
+    connection,
+    machine,
+    tab,
+    pane,
+    mod,
+    props: panel,
+    terminal,
+    split,
+    focused,
+    shown,
+    claimed,
+    zoomed,
+    actions,
+    sends,
+    dock,
+    onGrab,
+    grant = null,
+    driver: driverName = null,
+  } = props;
+  const onTakeBack = useCallback(() => actions.takeBack(tab, pane), [actions, tab, pane]);
+  const driver = driverName === null ? null : { name: driverName, onTakeBack };
   const onFocus = useCallback(() => actions.focus(tab, pane), [actions, tab, pane]);
   const onSplit = useCallback((axis: Axis) => actions.split(axis, tab, pane), [actions, tab, pane]);
   const onZoom = useCallback(() => actions.zoom(tab, pane), [actions, tab, pane]);
@@ -65,20 +97,59 @@ function PaneSlot(props: PaneSlotProps) {
         onPort={sends.onPort(terminal.address)}
         dock={dock}
         onGrab={onGrab}
+        driver={driver}
       />
     );
   }
-  const text = mod !== null ? `herdr-app's ${mod} panel opens in herdr-app.` : "Waiting for this terminal to start…";
+  if (mod === null)
+    return (
+      <section
+        aria-label="Starting terminal"
+        data-focused={focused}
+        tabIndex={-1}
+        onFocus={onFocus}
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+      >
+        <p className="max-w-measure">Waiting for this terminal to start…</p>
+      </section>
+    );
+  const take = (): void => {
+    if (!focused) onFocus();
+  };
+  const ctx = {
+    connection,
+    machine,
+    tab,
+    pane,
+    mod,
+    props: panel,
+    shown,
+    titled: split,
+    actions,
+    sends,
+    grant,
+    focus: take,
+  };
+  const kind = paneKindOf(mod, panel);
+  const Icon = kind.icon;
   return (
-    <section
-      aria-label={mod === null ? "Starting terminal" : `${mod} panel`}
-      data-focused={focused}
-      tabIndex={-1}
-      onFocus={onFocus}
-      className="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+    <PaneFrame
+      kind={kind.id}
+      title={kind.title(mod, panel)}
+      icon={<Icon aria-hidden className="size-3.5 shrink-0" />}
+      focused={focused}
+      split={split}
+      zoomed={zoomed}
+      onSplit={onSplit}
+      onZoom={onZoom}
+      onClose={() => actions.closePanel(tab, pane)}
+      onGrab={onGrab}
+      driver={driver}
+      onFocusCapture={take}
+      onPointerDownCapture={take}
     >
-      {text}
-    </section>
+      {kind.body(ctx)}
+    </PaneFrame>
   );
 }
 
@@ -104,9 +175,18 @@ export interface PlacedPaneProps extends PaneSlotProps {
 export const PlacedPane = memo(function PlacedPane(props: PlacedPaneProps) {
   const { x, y, width, height, frame, grow, bump, hidden, ...slot } = props;
   const ref = useRef<HTMLDivElement>(null);
-  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump });
+  // Its tab is in view: a tab not in view is laid out unzoomed (split-panes.tsx), so only a zoom in the tab in view hides
+  // a pane.
+  const tabShown = slot.shown || hidden;
+  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump, tabShown });
   return (
-    <div ref={ref} hidden={hidden} className="absolute flex" style={{ left: x, top: y, width, height }}>
+    <div
+      ref={ref}
+      hidden={hidden}
+      data-pane={slot.pane}
+      className="absolute flex"
+      style={{ left: x, top: y, width, height }}
+    >
       <PaneSlot {...slot} />
     </div>
   );

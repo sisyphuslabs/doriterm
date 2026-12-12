@@ -1,11 +1,10 @@
-import { Button, SettingRow } from "@doriface/ui";
+import { Button, SettingRow, TechnicalDetails } from "@doriface/ui";
 import { Monitor, Server } from "lucide-react";
-import type { HcConnection } from "@doriface/client";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import type { ConnectionState } from "../connection/store.ts";
 import { formatAge } from "../workspace/model.ts";
 import { AgentSkill } from "./agent-skill-line.tsx";
-import { useHostRoundTrip } from "./use-host-round-trip.ts";
+import { measuredConnection, useHostRoundTrip } from "./use-host-round-trip.ts";
 
 export function MeshDevice({
   name,
@@ -29,7 +28,7 @@ export function MeshDevice({
         <>
           <span className="block">{installed ? "Home-screen app" : "Browser"}</span>
           <span className="block">{`Member of ${mesh} · ${online} machines online`}</span>
-          <details className="mt-2 text-xs">
+          <details className="mt-1">
             <summary className="cursor-pointer">Details</summary>
             <span className="font-mono [overflow-wrap:anywhere]">{fingerprint}</span>
           </details>
@@ -64,24 +63,9 @@ function stateOf(entry: MemberEntry): string {
   }
 }
 
-/** The session a round trip may be measured on: an open one, not one being carried on over a new socket (#2000). */
-export function measuredConnection(state: ConnectionState): HcConnection | null {
-  return state.phase === "open" && state.resuming !== true ? state.connection : null;
-}
-
-function MachineDescription({ entry, local }: { readonly entry: MemberEntry; readonly local: boolean }) {
-  const roundTrip = useHostRoundTrip(measuredConnection(entry.state));
-  return (
-    <>
-      {local ? <span className="block">This machine</span> : null}
-      <span>{`${stateOf(entry)} · Relay`}</span>
-      {roundTrip === undefined ? null : <span className="block tabular-nums">{roundTrip} ms round trip</span>}
-      {entry.state.phase !== "open" && entry.lastSeen !== undefined ? (
-        <span className="block">{`Last seen ${formatAge(entry.lastSeen, Date.now())} ago`}</span>
-      ) : null}
-      {entry.state.phase === "host-failed" ? <span className="block">{entry.state.failure.message}</span> : null}
-    </>
-  );
+function MachineRoundTrip({ state }: { readonly state: ConnectionState }) {
+  const roundTrip = useHostRoundTrip(measuredConnection(state));
+  return roundTrip === undefined ? null : <span className="block tabular-nums">{roundTrip} ms round trip</span>;
 }
 
 /** Every machine has one row; the local marker is supplied only by the shell's own-computer identity. */
@@ -96,6 +80,8 @@ export function MeshMachineList({
   readonly retry: (hostId: string) => void;
   readonly openMember?: (hostId: string) => void;
 }) {
+  // A browser in one mesh says so once, on its device row; in several, every machine names the mesh it is in (#2861).
+  const meshes = new Set(entries.flatMap((entry) => entry.target.meshId ?? []));
   return (
     <ul aria-label="Machines" className="flex flex-col divide-y divide-border">
       {sortedMachines(entries).map((entry) => (
@@ -120,7 +106,24 @@ export function MeshMachineList({
                 }
                 description={
                   <>
-                    <MachineDescription entry={entry} local={ownComputer === entry.target.hostId} />
+                    {ownComputer === entry.target.hostId ? <span className="block">This machine</span> : null}
+                    {meshes.size > 1 && entry.target.meshId !== undefined ? (
+                      <span className="block [overflow-wrap:anywhere]">{`Mesh ${entry.target.meshId}`}</span>
+                    ) : null}
+                    <span>{`${stateOf(entry)} · Relay`}</span>
+                    <MachineRoundTrip state={entry.state} />
+                    {entry.state.phase !== "open" && entry.lastSeen !== undefined ? (
+                      <span className="block">{`Last seen ${formatAge(entry.lastSeen, Date.now())} ago`}</span>
+                    ) : null}
+                    {entry.state.phase === "host-failed" ? (
+                      <>
+                        <span className="block">{entry.state.failure.message}</span>
+                        <TechnicalDetails
+                          details={entry.state.failure.details}
+                          label={entry.target.hostName || entry.target.hostId}
+                        />
+                      </>
+                    ) : null}
                     {skill.line}
                   </>
                 }
@@ -129,15 +132,11 @@ export function MeshMachineList({
                     <span className="flex flex-wrap justify-end gap-2">
                       {skill.action}
                       {openMember === undefined ? null : (
-                        <Button size="sm" onClick={() => openMember(entry.target.hostId)}>
-                          Open
-                        </Button>
+                        <Button onClick={() => openMember(entry.target.hostId)}>Open</Button>
                       )}
                     </span>
                   ) : entry.state.phase === "failed" ? (
-                    <Button size="sm" onClick={() => retry(entry.target.hostId)}>
-                      Try now
-                    </Button>
+                    <Button onClick={() => retry(entry.target.hostId)}>Try now</Button>
                   ) : null
                 }
               />

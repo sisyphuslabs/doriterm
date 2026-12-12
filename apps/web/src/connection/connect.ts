@@ -1,25 +1,35 @@
-import { HcConnection, HcHandshakeTimeoutError, HELLO_REQUEST_LINE } from "@doriface/client";
+import { HcConnection, HcHandshakeTimeoutError } from "@doriface/client";
 import type { ByteLink } from "@doriface/client";
-import { base64urlDecode, CloseCode, type SecureSession, secureLink, SecureLinkError } from "@doriface/crypto";
-import { connectRelayClient } from "@doriface/relay-client";
+import { type ClientSuite, earlyAllowed, type SecureSession } from "@doriface/crypto";
+import { clientSocketCount, connectRelayClient } from "@doriface/relay-client";
 import { directDial, type PageAccess, pageAccess, parseDirectAddress } from "./direct-address.ts";
 import { attemptDirect, DIRECT_BUDGET_MS, DirectFailure, type DirectReason, openDirectLink } from "./direct-attempt.ts";
 import { directBudgetProbe } from "./direct-budget-probe.ts";
 import { canForwardPlainWs, openForwardedLink } from "./direct-forward.ts";
-import { BROWSER_DEPS, deviceKeyFor, type RelayDeps } from "./relay-deps.ts";
+import { DIRECT_PATH_ENABLED } from "./direct-switch.ts";
+import { type DialBudget, relayUpgrades } from "./relay-dial-budget.ts";
+import { BROWSER_DEPS, type RelayDeps } from "./relay-deps.ts";
+import { resolveRelayTraffic } from "./relay-traffic.ts";
+import { DeviceNotPairedError, openSessionOn } from "./session-open.ts";
 import type { ResumableSession } from "./session-resume.ts";
 import type { ConnectionSettings } from "./settings.ts";
 import { loopbackOnly } from "./loopback-address.ts";
+import { answersWithoutToken, refusedWithoutCode } from "./loopback-probe.ts";
 import { openWebSocketLink } from "./ws-link.ts";
 
 const SUBPROTOCOL = "doriface.v1";
 const TOKEN_PREFIX = "doriface.token.";
 
-/** The host no longer knows this device (revoked, or its state was reset): retrying cannot help, pairing again can. */
-export class DeviceNotPairedError extends Error {
-  override readonly name = "DeviceNotPairedError";
+export { DeviceNotPairedError };
+
+/**
+ * This computer's host is there and turned this page's loopback token down: it was started again with a new one. Dialing
+ * again with the same token cannot help; the new token can (#2003).
+ */
+export class LoopbackTokenError extends Error {
+  override readonly name = "LoopbackTokenError";
   constructor() {
-    super("The host does not know this device anymore. Pair it again.");
+    super("This computer's host no longer accepts this page's token. Set the token it prints now in Settings.");
   }
 }
 
@@ -45,21 +55,29 @@ export interface OpenOptions {
   readonly budgetMs?: number | undefined;
   /** This attempt dials the relay at once: the one before it was a direct link that dropped (#446 §4). */
   readonly skipDirect?: boolean | undefined;
+  /** Runs the direct race though the switch is off (`DIRECT_PATH_ENABLED`): for tests of the mechanism only. */
+  readonly directPath?: boolean | undefined;
   /**
    * How long the whole attempt may take before it fails and everything it opened is closed (#653). The store grows this
    * after an attempt times out, so a slower path still gets a chance while a dead one cannot hold the UI.
    */
   readonly deadlineMs?: number | undefined;
+  /**
+   * How many relay sockets to race (`RELAY_BEST_OF` = 3 on initial connects; 1 on reconnect retries and after 4404
+   * HostOffline so offline probes never open 3 simultaneous sockets).
+   */
+  readonly bestOf?: number | undefined;
 }
 
 /** This page's access: a secure context refuses plain `ws://` to another machine unless the shell forwards it (#449). */
 const thisPage = (): PageAccess => ({ ...pageAccess(), forwardsPlainWs: canForwardPlainWs() });
 
 /**
- * Opens a framed herdr-core connection with the given settings. In relay mode the desktop shell tries a saved direct
- * address first with the same pinned Noise session; the relay carries the session when direct does not answer within the
- * budget, or fails for any reason, so a broken direct address never costs the connection (#446 §2). A browser has no
- * direct path: its sessions are the relay's (#1381 §8).
+ * Opens a framed herdr-core connection with the given settings. In relay mode the relay carries the session (#2070).
+ * With the direct path switched on, the desktop shell tries a saved direct address first with the same pinned Noise
+ * session; the relay carries the session when direct does not answer within the budget, or fails for any reason, so a
+ * broken direct address never costs the connection (#446 §2). A browser has no direct path either way: its sessions are
+ * the relay's (#1381 §8).
  */
 export async function connect(
   settings: ConnectionSettings,
@@ -120,22 +138,46 @@ async function openOnPath(
   options: OpenOptions,
 ): Promise<OpenConnection> {
   if (settings.mode === "loopback") {
+    const url = loopbackOnly(settings.loopbackUrl, "hc");
     const link = await openWebSocketLink(
-      loopbackOnly(settings.loopbackUrl, "hc"),
+      url,
       [SUBPROTOCOL, TOKEN_PREFIX + settings.token],
       signal === undefined ? {} : { signal },
-    );
+    ).catch(async (error: unknown) => {
+      if (refusedWithoutCode(error) && (await answersWithoutToken(url, signal))) throw new LoopbackTokenError();
+      throw error;
+    });
     return { connection: await HcConnection.open(link, signal === undefined ? {} : { signal }), path: "loopback" };
   }
-  const direct = await openDirect(settings, signal, deps, options);
+  // The host's pin (contract v1.14) decides the kind for both paths; a 4414 is tried once more with session-pq-eph.
+  return deps.pins.dial(
+    settings.hostId,
+    (suite) => openHostPaths(settings, signal, deps, options, suite),
+    (opened) => opened.session?.secure,
+  );
+}
+
+async function openHostPaths(
+  settings: ConnectionSettings,
+  signal: AbortSignal | undefined,
+  deps: RelayDeps,
+  options: OpenOptions,
+  suite: ClientSuite,
+): Promise<OpenConnection> {
+  const direct = await openDirect(settings, signal, deps, options, suite);
   if ("connection" in direct) return { connection: direct.connection, path: "direct", session: direct.session };
   signal?.throwIfAborted();
-  const relayed = await openRelaySession(settings, deps, signal);
-  const connection = await HcConnection.open(relayed, { helloSent: true, ...(signal === undefined ? {} : { signal }) });
+  const relayed = await openRelaySession(settings, deps, signal, options.bestOf, suite);
+  const helloSent = earlyAllowed(suite);
+  const connection = await HcConnection.open(relayed, { helloSent, ...(signal === undefined ? {} : { signal }) });
   return {
     connection,
     path: "relay",
-    session: { secure: relayed, redial: (again) => dialRelay(settings, again) },
+    // A resume carries a session on, so it needs no race for the nearest socket: one socket, one upgrade of the budget.
+    session: {
+      secure: relayed,
+      redial: (again) => dialRelay(settings, again, deps.dials ?? relayUpgrades, 1, deps.createSocket),
+    },
     ...(direct.reason === undefined ? {} : { directReason: direct.reason }),
   };
 }
@@ -153,7 +195,11 @@ async function openDirect(
   signal: AbortSignal | undefined,
   deps: RelayDeps,
   options: OpenOptions,
+  suite: ClientSuite,
 ): Promise<DirectOutcome> {
+  // #2070: the direct path is off. connect() goes to the relay, and the address a file holds is left unused; no reason
+  // is set, as no attempt was made.
+  if (!(options.directPath ?? DIRECT_PATH_ENABLED)) return { reason: undefined };
   // #1381 §8: a browser reaches every member over the relay. Only the desktop shell's forwarder may dial a saved
   // address, so everywhere else connect() goes to the relay and the address an older file holds is left unused.
   if (!canForwardPlainWs()) return { reason: undefined };
@@ -172,9 +218,10 @@ async function openDirect(
       ...(open === undefined ? {} : { open }),
       budgetMs,
       ...(signal === undefined ? {} : { signal }),
-      secure: (link) => openSessionOn(link, settings, deps),
+      secure: (link) => openSessionOn(link, settings, deps, suite),
     });
-    const connection = await provedSession(secured, budgetMs - (performance.now() - startedAt), signal);
+    const left = budgetMs - (performance.now() - startedAt);
+    const connection = await provedSession(secured, left, signal, earlyAllowed(suite));
     const redial = (again: AbortSignal): Promise<ByteLink> =>
       open === undefined ? openDirectLink(dial.url, again) : open(dial.url, again);
     return { connection, session: { secure: secured, redial } };
@@ -200,11 +247,12 @@ async function provedSession(
   link: SecureSession,
   leftMs: number,
   signal: AbortSignal | undefined,
+  helloSent: boolean,
 ): Promise<HcConnection> {
   const left = Math.max(0, leftMs);
   try {
     return await HcConnection.open(link, {
-      helloSent: true,
+      helloSent,
       handshakeTimeoutMs: left,
       ...(signal === undefined ? {} : { signal }),
     });
@@ -222,40 +270,43 @@ function directFailureReason(error: unknown): DirectReason {
   return error instanceof DirectFailure ? error.reason : "could-not-connect";
 }
 
-/** One relay socket to the host: the session's first, and each one a resume carries it on over. */
-const dialRelay = (settings: ConnectionSettings, signal: AbortSignal | undefined): Promise<ByteLink> =>
-  connectRelayClient({
+/**
+ * A relay socket to the host: the session's first (the nearest of up to 3), and each one a resume carries it on over
+ * (`bestOf` 1: one socket, since the relay charges every socket of an unproven dial to the page's source, #2928 review).
+ * Every dial first takes its sockets from the page's upgrade budget, so fresh connects and resumes together stay under
+ * the relay's per-source limit (#2933 review).
+ */
+async function dialRelay(
+  settings: ConnectionSettings,
+  signal: AbortSignal | undefined,
+  dials: DialBudget,
+  bestOf?: number,
+  createSocket?: RelayDeps["createSocket"],
+): Promise<ByteLink> {
+  const traffic = resolveRelayTraffic();
+  const options = {
     relayUrl: settings.relayUrl,
     hostId: settings.hostId,
     ...(signal === undefined ? {} : { signal }),
-  });
+    ...(bestOf === undefined ? {} : { bestOf }),
+    ...(traffic === undefined ? {} : { traffic }),
+    ...(createSocket === undefined ? {} : { createSocket }),
+  };
+  await dials.acquire(clientSocketCount(options), signal);
+  return connectRelayClient(options);
+}
 
 async function openRelaySession(
   settings: ConnectionSettings,
   deps: RelayDeps,
   signal: AbortSignal | undefined,
+  bestOf: number | undefined,
+  suite: ClientSuite,
 ): Promise<SecureSession> {
-  return openSessionOn(await dialRelay(settings, signal), settings, deps);
-}
-
-const HELLO_LINE = new TextEncoder().encode(HELLO_REQUEST_LINE);
-
-/**
- * The session both paths run after their socket is open: Noise IK as the initiator, pinned to the paired host key. hc's
- * hello rides in message 1, so its answer can come back with message 2 instead of a round trip later (#1271).
- */
-async function openSessionOn(link: ByteLink, settings: ConnectionSettings, deps: RelayDeps): Promise<SecureSession> {
-  const staticKey = await deviceKeyFor(link, deps);
-  try {
-    return await secureLink(link, {
-      role: "initiator",
-      hostId: settings.hostId,
-      staticKey,
-      remoteStatic: base64urlDecode(settings.hostKey),
-      early: HELLO_LINE,
-    });
-  } catch (error) {
-    if (error instanceof SecureLinkError && error.code === CloseCode.UnknownDevice) throw new DeviceNotPairedError();
-    throw error;
-  }
+  return openSessionOn(
+    await dialRelay(settings, signal, deps.dials ?? relayUpgrades, bestOf, deps.createSocket),
+    settings,
+    deps,
+    suite,
+  );
 }

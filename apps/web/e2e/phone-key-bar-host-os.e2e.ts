@@ -1,9 +1,12 @@
 import { coreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { fakeHostOs } from "./host-os.ts";
-import { key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { FULL_ROW, key, keysBar, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
 
 test.use({ serviceWorkers: "block", ...PHONE });
+
+// The keys these tests press are not all on a fresh phone's bar (mockup P8, #3185): seed the row they test.
+test.beforeEach(async ({ page }) => seedKeyBar(page, FULL_ROW));
 
 const HOST_INFO_DOC = "doriface-host";
 

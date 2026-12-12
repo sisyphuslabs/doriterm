@@ -1,6 +1,7 @@
 import type { HcConnection } from "@doriface/client";
 import { END_LABEL, eventAddress, type HcEvent, HcRpcError, type Terminal } from "@doriface/protocol";
 import { type HcTarget, type KillableLink, openOnCore, spawnHcLink } from "./mesh/hc-machines.ts";
+import type { CoreObserver } from "./telemetry/core-usage.ts";
 
 export interface EndSweeper {
   /**
@@ -20,12 +21,14 @@ const KILLED = "killed";
  * Removes every terminal whose program was killed and that carries END_LABEL: an End that marked and killed a terminal
  * finishes on the core even when the page that asked closed before its own terminal.rm went out. A marked program that
  * exits by itself is left alone: its End did not happen (the kill never landed), so its output stays. Watches over one
- * connection of its own, through `link` (an `hc connect` child).
+ * connection of its own, through `link` (an `hc connect` child). `observer` hears every terminal and event the watch
+ * reads, as they come.
  */
 export function endSweeper(
   core: HcTarget,
   log: (line: string) => void,
   link: (core: HcTarget) => KillableLink = spawnHcLink,
+  observer?: CoreObserver,
 ): EndSweeper {
   let watching: Promise<HcConnection | undefined> | undefined;
   let open: HcConnection | undefined;
@@ -79,6 +82,7 @@ export function endSweeper(
       sweep(terminal.address);
     };
     const apply = (event: HcEvent): void => {
+      observer?.event(event);
       const address = eventAddress(event);
       if (address === undefined) return;
       switch (event.type) {
@@ -107,7 +111,9 @@ export function endSweeper(
     const feed = await connection.subscribe();
     feed.onEvent(apply);
     const listAll = async (): Promise<void> => {
-      for (const terminal of (await connection.call("terminal.list", { all: true })).terminals) learn(terminal);
+      const { terminals } = await connection.call("terminal.list", { all: true });
+      observer?.listed(terminals);
+      for (const terminal of terminals) learn(terminal);
     };
     feed.onSnapshot(() => void listAll().catch((error: unknown) => log(`end: listing terminals: ${String(error)}`)));
     await listAll();

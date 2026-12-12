@@ -5,12 +5,12 @@ export const GHOSTTY = {
   archiveSha256: "7759929eadaddf602d6fd5ad6b3403d854b91b7083975cd984bb525bc8275187",
 } as const;
 
-/** The wterm release whose Zig export layer @wterm/ghostty 0.5.9 loads. */
+/** The wterm release whose Zig export layer @wterm/ghostty 0.6.1 loads. */
 export const WTERM = {
   repository: "vercel-labs/wterm",
-  tag: "v0.5.9",
-  commit: "f797b1e2dc30242b434f0944c1b5b396e0702da9",
-  archiveSha256: "b84cd4b7424ca7cba6f6c386eb74ca65d427d8e1a1f2add4970b15fa028c9232",
+  tag: "v0.6.1",
+  commit: "3a6dd93580e5038de4ea32db6c0802d058bf9f89",
+  archiveSha256: "145c9fd65abcdc4c4d65fc5a7caaff76b66638d17650475f40c5b3e014de2b44",
   wrapperDir: "packages/@wterm/ghostty/zig",
 } as const;
 

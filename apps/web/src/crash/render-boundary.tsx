@@ -1,9 +1,11 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ErrorInfo, type ReactNode } from "react";
 
 export interface RenderBoundaryProps {
   /** What shows instead of the children after one of them threw while rendering; `retry` draws them again. */
   readonly fallback: (error: unknown, retry: () => void) => ReactNode;
   readonly children?: ReactNode;
+  /** Told about each error the boundary catches (crash reporting, when the user turned it on). */
+  readonly onError?: ((error: unknown) => void) | undefined;
 }
 
 interface RenderBoundaryState {
@@ -20,6 +22,10 @@ export class RenderBoundary extends Component<RenderBoundaryProps, RenderBoundar
 
   static getDerivedStateFromError(error: unknown): RenderBoundaryState {
     return { failed: true, error };
+  }
+
+  override componentDidCatch(error: unknown, _info: ErrorInfo): void {
+    this.props.onError?.(error);
   }
 
   readonly retry = (): void => this.setState({ failed: false, error: null });

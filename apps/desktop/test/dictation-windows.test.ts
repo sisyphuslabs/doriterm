@@ -62,7 +62,7 @@ describe("Windows SAPI status mapping (#749)", () => {
     addon.supportsOnDevice = () => false;
     expect(await host.start(owner, "ko-KR")).toEqual({ refused: "device-windows" });
     expect(calls).toEqual(["microphone"]);
-    expect(host.available("ko-KR")).toBe(false);
+    expect(host.reach("ko-KR")).toBe("none");
   });
 
   test("Windows refusals cross the same validated IPC boundary", () => {

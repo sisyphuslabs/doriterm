@@ -1,36 +1,52 @@
 import type { MachineView, MeshMemberStatus, MeshPendingJoin, MeshRemovedStatus, MeshStatus } from "@doriface/protocol";
 import { HOST_ID_PATTERN } from "@doriface/relay-client";
+import type { Answered, JoinRequest } from "./mesh-reader.ts";
 
-/** What a pending join's row offers: the two answers, nothing (expired), or the answer this device gave. */
-export type PendingAnswer = "open" | "expired" | "approve" | "deny";
+/**
+ * What a pending join's row offers: the two answers (also after the host refused one), nothing (expired), an answer
+ * the host has not read yet, the answer the host took, or word that the host holds no such join any more.
+ */
+export type PendingAnswer = "open" | "expired" | "sending" | "approve" | "deny" | "gone";
 
 /**
  * A join dies with its offer (design 4.3), and the document can outlive the host that wrote it, so an expired offer
- * takes no answer and never reads as admitted, even if this device approved it before it expired.
+ * takes no answer and never reads as admitted, even if this device approved it before it expired. An answer counts only
+ * once the host says it took it (#2936).
  */
-export function pendingAnswer(
-  join: MeshPendingJoin,
-  now: number,
-  answered: "approve" | "deny" | undefined,
-): PendingAnswer {
+export function pendingAnswer(join: MeshPendingJoin, now: number, answered: Answered | undefined): PendingAnswer {
   if (now >= Date.parse(join.expiresAt)) return "expired";
-  return answered ?? "open";
+  if (answered === undefined || answered.nonce !== join.nonce) return "open";
+  switch (answered.outcome.kind) {
+    case "sent":
+      return "sending";
+    case "taken":
+      return answered.verdict;
+    case "gone":
+      return "gone";
+    case "refused":
+      return "open";
+  }
 }
 
 export interface MeshGroups {
-  /** Joins whose offer is still open: only these wait for the owner. */
-  readonly pending: readonly MeshPendingJoin[];
+  /** Joins whose offer is still open, on any machine this app reaches: only these wait for the owner. */
+  readonly pending: readonly JoinRequest[];
   /** Joins whose offer ended; they need nothing and come last. */
-  readonly expired: readonly MeshPendingJoin[];
+  readonly expired: readonly JoinRequest[];
   readonly removed: readonly MeshRemovedStatus[];
+  /** Machines whose line is up, and those whose line is not; a client is never one of them (#2939). */
   readonly online: readonly MeshMemberStatus[];
   readonly offline: readonly MeshMemberStatus[];
+  /** Browsers and phones: never dialed, so they have no line to be up or down. */
+  readonly clients: readonly MeshMemberStatus[];
   /**
    * Revoked keys are counted, never listed: a removed machine is gone for the person, on every device at once. The
    * signed revoke stays, and `doriface-host mesh status --json` still lists every one.
    */
   readonly revokedCount: number;
 }
+
+export const isClient = (member: MeshMemberStatus): boolean => member.kind === "client";
 
 export const isOnline = (member: MeshMemberStatus): boolean =>
   !member.overCap && (member.line === "self" || member.line === "connected");
@@ -42,24 +58,35 @@ export const isOnline = (member: MeshMemberStatus): boolean =>
  * approving control of every machine it can reach, and the row has to say that rather than call it a device (design of
  * #942, section 4). A machine joining is the ordinary case and gets no line of its own.
  */
-export function approvalConsequence(kind: "machine" | "client", name: string): string | undefined {
-  return kind === "client" ? `Approving gives ${name} control of every machine in this mesh.` : undefined;
+export function approvalConsequence(kind: "machine" | "client" | "agent", name: string): string | undefined {
+  if (kind === "client") return `Approving gives ${name} control of every machine in this mesh.`;
+  // An agent pairs as a device of the inviting host (#2939): what a paired device gets there, it gets.
+  if (kind === "agent")
+    return `Approving lets the agent ${name} read and type into your terminals, run commands and write files on this computer.`;
+  return undefined;
+}
+
+/** Joins whose offer is still open, which wait for the owner, and the ones whose offer ended. */
+export function joinGroups(requests: readonly JoinRequest[], now: number): Pick<MeshGroups, "pending" | "expired"> {
+  const open = (request: JoinRequest): boolean => pendingAnswer(request.join, now, undefined) !== "expired";
+  return { pending: requests.filter(open), expired: requests.filter((request) => !open(request)) };
 }
 
 /**
- * The panel's groups, most urgent first: joins waiting for this device, members an undecidable revoke removed, then
- * the members by whether their line is up, then how many keys were revoked. A member a fail-closed conflict removed
- * is also revoked in the view; it shows once, under the removal that explains it, and is not counted again.
+ * The panel's groups, most urgent first: joins waiting for this device (on whichever machine holds them), members an
+ * undecidable revoke removed, then the members by whether their line is up, then how many keys were revoked. A member a
+ * fail-closed conflict removed is also revoked in the view; it shows once, under the removal that explains it, and is
+ * not counted again.
  */
-export function meshGroups(status: MeshStatus, now: number): MeshGroups {
+export function meshGroups(status: MeshStatus, requests: readonly JoinRequest[], now: number): MeshGroups {
   const removed = new Set(status.removed.flatMap((group) => group.members.map((entry) => entry.hostId)));
-  const open = (join: MeshPendingJoin): boolean => pendingAnswer(join, now, undefined) !== "expired";
+  const machines = status.members.filter((member) => !isClient(member));
   return {
-    pending: status.pending.filter(open),
-    expired: status.pending.filter((join) => !open(join)),
+    ...joinGroups(requests, now),
     removed: status.removed,
-    online: status.members.filter(isOnline),
-    offline: status.members.filter((member) => !isOnline(member)),
+    online: machines.filter(isOnline),
+    offline: machines.filter((member) => !isOnline(member)),
+    clients: status.members.filter(isClient),
     revokedCount: status.revoked.filter((entry) => !removed.has(entry.hostId)).length,
   };
 }
@@ -101,21 +128,31 @@ export function disagreement(
     if (hostId !== undefined) lines.set(hostId, machine);
   }
   const named = new Map(machines.map((machine) => [machine.name, machine]));
+  const machineOf = (hostId: string, localName: string | null): MachineView | undefined =>
+    lines.get(hostId) ?? (localName === null ? undefined : named.get(localName));
   const connectedHere = (hostId: string, localName: string | null): boolean =>
-    (lines.get(hostId) ?? (localName === null ? undefined : named.get(localName)))?.state === "connected";
+    machineOf(hostId, localName)?.state === "connected";
+  // A machine a live member owns is that member's, never a revoked key's that shares its name (a host revoked, then rejoined).
+  const owned = new Set(status.members.map((m) => machineOf(m.hostId, m.localName)));
+  const revokedConnectedHere = (hostId: string, localName: string): boolean => {
+    const dialed = lines.get(hostId);
+    const byName = dialed === undefined ? named.get(localName) : undefined;
+    return (dialed ?? (byName !== undefined && owned.has(byName) ? undefined : byName))?.state === "connected";
+  };
   const listed = new Set([status.self, ...status.members.map((m) => m.hostId), ...status.revoked.map((r) => r.hostId)]);
   const names = new Set([
     ...status.members
       .filter((m) => {
         const here = connectedHere(m.hostId, m.localName);
         const justUp = m.line === "connecting" && m.unreachableSince === null && !m.revokeSuggested;
+        if (m.line === "unknown") return false;
         return m.line === "connected" ? !here : here && m.line !== "self" && !justUp;
       })
       .map((m) => m.name ?? m.hostId),
     ...[...lines]
       .filter(([hostId, machine]) => machine.state === "connected" && !listed.has(hostId))
       .map(([, machine]) => machine.name),
-    ...status.revoked.filter((entry) => connectedHere(entry.hostId, entry.localName)).map((entry) => entry.name),
+    ...status.revoked.filter((entry) => revokedConnectedHere(entry.hostId, entry.localName)).map((entry) => entry.name),
   ]);
   const otherHost = pairedHostId !== undefined && pairedHostId !== "" && pairedHostId !== status.self;
   return names.size === 0 && !otherHost ? undefined : { otherHost, names: [...names] };

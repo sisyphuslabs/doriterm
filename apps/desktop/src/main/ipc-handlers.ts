@@ -1,12 +1,12 @@
 import { allowedExternal } from "../config/external.ts";
 import { terminalLinkTarget } from "../config/terminal-link.ts";
 import { isHexColour } from "../config/window.ts";
-import { isSameOrigin } from "../config/origin.ts";
 import { HcInstallError, type HcInstalled } from "@doriface/host/hc-install";
 import { parseNoticeContext } from "@doriface/protocol";
 import {
   Channel,
   type DesktopNotice,
+  type DictationReach,
   type DictationStartAnswer,
   type DirectForwardAnswer,
   type HcInstallAnswer,
@@ -15,16 +15,20 @@ import {
   type LocalHostStartFailed,
   type NoticeAnswer,
   type NoticeAuthorization,
+  type McpAnswer,
+  type McpRequest,
   type PairedDevicesAnswer,
   type PairOfferAnswer,
+  type PairOfferRequest,
   type RevokeDeviceAnswer,
   type UpdateReady,
 } from "../shared/bridge.ts";
 import type { DictationHost, DictationOwner } from "./dictation.ts";
-import type { PasteInviteAnswer } from "../shared/paste-invite.ts";
+import type { PasteInviteAnswer, PasteTextAnswer } from "../shared/paste-invite.ts";
+import { assertAppFrame } from "./app-frame.ts";
 import { LocalHostStartError } from "./local-host.ts";
-import { pasteInvite, type PasteInviteDeps } from "./paste-invite.ts";
-import { SHELL_MENU_ACTIONS } from "./shell-menu.ts";
+import { MENU_ACTIONS } from "./menu.ts";
+import { pasteInvite, type PasteInviteDeps, pasteText } from "./paste-invite.ts";
 
 /** The part of an IPC event the gate reads; `senderFrame` is null once the frame is gone. */
 export interface IpcSender {
@@ -46,11 +50,15 @@ export interface IpcReplySender extends IpcSender {
 export interface IpcDeps extends PasteInviteDeps {
   readonly origin: string;
   readonly startLocalHost: () => Promise<LocalHostEndpoint>;
+  /** Ends the local host; the page's retry starts the next one. */
+  readonly restartLocalHost: () => Promise<void>;
   /** This computer's pairing offer: `open` replaces a pending one, `state` reads what stands. */
-  readonly pairOffer: (request: "open" | "state") => Promise<PairOfferAnswer>;
+  readonly pairOffer: (request: PairOfferRequest) => Promise<PairOfferAnswer>;
   /** Every device this computer has stored, and revoking one of them from here. */
   readonly pairedDevices: () => Promise<PairedDevicesAnswer>;
   readonly revokeDevice: (id: string) => Promise<RevokeDeviceAnswer>;
+  /** This computer's MCP switch and connected clients; `on` and `off` set the switch. */
+  readonly mcp: (request: McpRequest) => Promise<McpAnswer>;
   readonly openExternal: (url: string) => Promise<void>;
   readonly setWindowBackground: (color: string) => void;
   readonly closeWindow: () => void;
@@ -86,6 +94,7 @@ export interface IpcHandlers {
   /** A link a terminal printed: any host, but only http, https and mailto (`terminalLinkTarget`). */
   openLink(event: IpcSender, candidate: unknown): Promise<boolean>;
   startLocalHost(event: IpcSender): Promise<LocalHostEndpoint | LocalHostStartFailed>;
+  restartLocalHost(event: IpcSender): Promise<void>;
   /**
    * This computer's pairing offer; anything but the two known requests is refused rather than guessed at. `open`
    * replaces a pending offer and `state` reads it.
@@ -94,6 +103,8 @@ export interface IpcHandlers {
   pairedDevices(event: IpcSender): Promise<PairedDevicesAnswer>;
   /** A short id only: anything else is refused here, so a hand-edited renderer cannot address a path. */
   revokeDevice(event: IpcSender, candidate: unknown): Promise<RevokeDeviceAnswer | null>;
+  /** This computer's MCP switch; anything but the three known requests is refused rather than guessed at. */
+  mcp(event: IpcSender, candidate: unknown): Promise<McpAnswer | null>;
   /** Paints the window and the next launch with the in-app theme's background; only `#rrggbb` is taken. */
   setWindowBackground(event: IpcSender, candidate: unknown): Promise<boolean>;
   /** Closes the window the way its Close Window item does, so the close events (and the saved placement) run. */
@@ -123,15 +134,17 @@ export interface IpcHandlers {
   forwardDirect(event: IpcSender): Promise<DirectForwardAnswer>;
   /** Forgets a capability this window gave up on. */
   cancelDirectForward(event: IpcSender, candidate: unknown): Promise<boolean>;
-  /** Whether this Mac recognizes the language on the device; false for anything that is not a language tag. */
-  dictationAvailable(event: IpcSender, candidate: unknown): Promise<boolean>;
-  /** One session for the page that asked, after the system's prompts, or why not (as a value). */
-  dictationStart(event: IpcOwnerSender, candidate: unknown): Promise<DictationStartAnswer>;
+  /** Where this Mac recognizes the language; none for anything that is not a language tag. */
+  dictationAvailable(event: IpcSender, candidate: unknown): Promise<DictationReach>;
+  /** One session for the page that asked, after the system's prompts, or why not (as a value); `server` is the person's yes to Apple's servers. */
+  dictationStart(event: IpcOwnerSender, candidate: unknown, server: unknown): Promise<DictationStartAnswer>;
   /** Only the page that owns the current session may stop or end it. */
   dictationStop(event: IpcOwnerSender, candidate: unknown): Promise<boolean>;
   dictationAbort(event: IpcOwnerSender, candidate: unknown): Promise<boolean>;
   /** Paste invite (#2656): the clipboard's invite link, read only right after the person's own click or key. */
   pasteInvite(event: IpcSender): Promise<PasteInviteAnswer>;
+  /** The terminal menu's Paste: the clipboard's text, read only right after the person's own click or key. */
+  pasteText(event: IpcSender): Promise<PasteTextAnswer>;
 }
 
 const TRIGGER = /^[a-z0-9_+=\-[\];',./`\\]{1,40}$/;
@@ -141,15 +154,9 @@ function menuKeys(candidate: unknown): Map<string, string> | undefined {
   if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) return undefined;
   const keys = new Map<string, string>();
   for (const [action, trigger] of Object.entries(candidate)) {
-    if (SHELL_MENU_ACTIONS.has(action) && typeof trigger === "string" && TRIGGER.test(trigger))
-      keys.set(action, trigger);
+    if (MENU_ACTIONS.has(action) && typeof trigger === "string" && TRIGGER.test(trigger)) keys.set(action, trigger);
   }
   return keys;
-}
-
-function assertAppFrame(event: IpcSender, origin: string): void {
-  const url = event.senderFrame?.url ?? "";
-  if (!isSameOrigin(url, origin)) throw new Error(`refused IPC from ${url === "" ? "a detached frame" : url}`);
 }
 
 /** Every handler refuses senders outside the app origin before doing anything. */
@@ -178,9 +185,13 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
         throw error;
       }
     },
+    async restartLocalHost(event) {
+      assertAppFrame(event, deps.origin);
+      await deps.restartLocalHost();
+    },
     async pairOffer(event, candidate) {
       assertAppFrame(event, deps.origin);
-      if (candidate !== "open" && candidate !== "state") return null;
+      if (candidate !== "open" && candidate !== "open-agent" && candidate !== "state") return null;
       try {
         return await deps.pairOffer(candidate);
       } catch (error) {
@@ -191,6 +202,15 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
       assertAppFrame(event, deps.origin);
       try {
         return await deps.pairedDevices();
+      } catch (error) {
+        return { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    async mcp(event, candidate) {
+      assertAppFrame(event, deps.origin);
+      if (candidate !== "state" && candidate !== "on" && candidate !== "off") return null;
+      try {
+        return await deps.mcp(candidate);
       } catch (error) {
         return { state: "unavailable", reason: error instanceof Error ? error.message : String(error) };
       }
@@ -293,12 +313,12 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     },
     async dictationAvailable(event, candidate) {
       assertAppFrame(event, deps.origin);
-      return deps.dictation?.available(candidate) ?? false;
+      return deps.dictation?.reach(candidate) ?? "none";
     },
-    async dictationStart(event, candidate) {
+    async dictationStart(event, candidate, server) {
       assertAppFrame(event, deps.origin);
       if (deps.dictation === undefined) return { refused: "service" };
-      return deps.dictation.start(event.sender, candidate);
+      return deps.dictation.start(event.sender, candidate, server);
     },
     async dictationStop(event, candidate) {
       assertAppFrame(event, deps.origin);
@@ -311,6 +331,10 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     async pasteInvite(event) {
       assertAppFrame(event, deps.origin);
       return pasteInvite(event.sender?.id, deps);
+    },
+    async pasteText(event) {
+      assertAppFrame(event, deps.origin);
+      return pasteText(event.sender?.id, deps);
     },
   };
 }

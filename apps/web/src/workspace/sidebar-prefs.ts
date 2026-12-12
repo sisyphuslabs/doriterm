@@ -1,6 +1,7 @@
 import type { AvatarColor } from "@doriface/ui";
 import { AVATAR_COLORS } from "@doriface/ui";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { machineOf } from "./model.ts";
 import { assignColors, type AgentSort } from "./sidebar-model.ts";
 import { guardedLocalStorage } from "../storage/guarded.ts";
 
@@ -10,10 +11,15 @@ export interface SidebarPrefs {
   readonly colors: Readonly<Record<string, AvatarColor>>;
   /** Machines (by id) whose spaces are folded under their header. */
   readonly collapsed: readonly string[];
+  /** Agents (by address) whose sub-agents are folded under their row, on this device (#2746). */
+  readonly folded: readonly string[];
 }
 
 export const SIDEBAR_KEY = "doriface.sidebar";
-const DEFAULT: SidebarPrefs = { sort: "status", colors: {}, collapsed: [] };
+const DEFAULT: SidebarPrefs = { sort: "status", colors: {}, collapsed: [], folded: [] };
+
+const strings = (value: unknown): readonly string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 
 const isColor = (value: unknown): value is AvatarColor => AVATAR_COLORS.some((color) => color === value);
 
@@ -27,7 +33,6 @@ export function loadSidebarPrefs(storage: Pick<Storage, "getItem"> = guardedLoca
   if (typeof parsed !== "object" || parsed === null) return DEFAULT;
   const sort: unknown = Reflect.get(parsed, "sort");
   const colors: unknown = Reflect.get(parsed, "colors");
-  const collapsed: unknown = Reflect.get(parsed, "collapsed");
   const kept =
     typeof colors === "object" && colors !== null
       ? Object.fromEntries(Object.entries(colors).filter((entry): entry is [string, AvatarColor] => isColor(entry[1])))
@@ -35,7 +40,8 @@ export function loadSidebarPrefs(storage: Pick<Storage, "getItem"> = guardedLoca
   return {
     sort: sort === "space" ? "space" : "status",
     colors: kept,
-    collapsed: Array.isArray(collapsed) ? collapsed.filter((id): id is string => typeof id === "string") : [],
+    collapsed: strings(Reflect.get(parsed, "collapsed")),
+    folded: strings(Reflect.get(parsed, "folded")),
   };
 }
 
@@ -83,4 +89,50 @@ export function useCollapsed(): readonly [readonly string[], (id: string) => voi
     sidebarPrefs.update({ collapsed: now.includes(id) ? now.filter((one) => one !== id) : [...now, id] });
   };
   return [collapsed, toggle];
+}
+
+/**
+ * The folds that are still of a listed agent (`listed`, the live ones), so the saved list cannot grow without bound.
+ * Nothing is dropped before the terminal list has loaded: a reload would otherwise wipe every fold before the feed
+ * arrives. An added machine's folds wait the same way until its feed lists a terminal in any state (`fed`, every address
+ * the feed lists), so one whose terminals arrive later keeps them and one whose agents have all finished does not, but
+ * only while it is still in the machine list (`added`, its names; null before machine.list has answered). Gives back
+ * `folded` itself when nothing goes.
+ */
+export function pruneFolded(
+  folded: readonly string[],
+  listed: ReadonlySet<string>,
+  fed: ReadonlySet<string>,
+  terminalsLoaded: boolean,
+  added: ReadonlySet<string> | null,
+): readonly string[] {
+  if (!terminalsLoaded) return folded;
+  const feeding = new Set([...fed].map(machineOf));
+  const waiting = (machine: string | undefined): boolean =>
+    machine !== undefined && !feeding.has(machine) && (added === null || added.has(machine));
+  const kept = folded.filter((address) => listed.has(address) || waiting(machineOf(address)));
+  return kept.length === folded.length ? folded : kept;
+}
+
+/**
+ * The agents whose sub-agents are folded, and the toggle; the choice outlives a reload, on this device. `listed` is the
+ * addresses the Agents list draws and `fed` every address the feed lists: a fold of one that is gone is dropped once
+ * the terminals have loaded (`pruneFolded`).
+ */
+export function useFolded(
+  listed: ReadonlySet<string>,
+  fed: ReadonlySet<string>,
+  terminalsLoaded: boolean,
+  added: ReadonlySet<string> | null,
+): readonly [readonly string[], (address: string) => void] {
+  const folded = useSyncExternalStore(sidebarPrefs.subscribe, () => sidebarPrefs.value.folded);
+  useEffect(() => {
+    const kept = pruneFolded(sidebarPrefs.value.folded, listed, fed, terminalsLoaded, added);
+    if (kept !== sidebarPrefs.value.folded) sidebarPrefs.update({ folded: kept });
+  }, [folded, listed, fed, terminalsLoaded, added]);
+  const toggle = (address: string): void => {
+    const now = sidebarPrefs.value.folded;
+    sidebarPrefs.update({ folded: now.includes(address) ? now.filter((one) => one !== address) : [...now, address] });
+  };
+  return [folded, toggle];
 }

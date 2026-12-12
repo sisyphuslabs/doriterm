@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { useHostRoundTrip } from "./use-host-round-trip.ts";
+import { measuredConnection, useHostRoundTrip } from "./use-host-round-trip.ts";
 
 // bun test has no DOM: React's client renderer reads `window` and a container. These stand in for exactly what is
 // read, and are taken away after each test.
@@ -18,15 +18,29 @@ const container = {
 } as unknown as Element;
 
 let root: Root;
+let page: EventTarget & { visibilityState: DocumentVisibilityState };
+const saved = new Map<string, PropertyDescriptor | undefined>();
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: view });
+  page = Object.assign(new EventTarget(), { visibilityState: "visible" as DocumentVisibilityState });
+  const globals = { IS_REACT_ACT_ENVIRONMENT: true, window: view, document: page };
+  for (const [key, value] of Object.entries(globals)) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  }
   root = createRoot(container);
 });
 
 afterEach(async () => {
-  await act(async () => root.unmount());
-  for (const key of ["IS_REACT_ACT_ENVIRONMENT", "window"]) Reflect.deleteProperty(globalThis, key);
+  try {
+    await act(async () => root.unmount());
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, key);
+      else Object.defineProperty(globalThis, key, descriptor);
+    }
+    saved.clear();
+  }
 });
 
 const connectionAnsweredBy = () => {
@@ -37,7 +51,7 @@ const connectionAnsweredBy = () => {
   const answer = (): void => {
     for (const reply of pending.splice(0)) reply();
   };
-  return { connection, answer };
+  return { connection, answer, outstanding: () => pending.length };
 };
 
 const shown: (number | undefined)[] = [];
@@ -85,4 +99,42 @@ test("a disconnected machine shows no round trip, not the last one measured", as
 
   await act(async () => root.render(<Probe connection={null} />));
   expect(shown.at(-1)).toBeUndefined();
+});
+
+test("only a live session is measured: one being carried on over a new socket shows no round trip", () => {
+  const { connection } = connectionAnsweredBy();
+  expect(measuredConnection({ phase: "open", connection, path: "relay" })).toBe(connection);
+  expect(measuredConnection({ phase: "open", connection, path: "relay", resuming: true })).toBeNull();
+  expect(measuredConnection({ phase: "connecting", attempt: 1, stale: connection })).toBeNull();
+});
+
+test("a hidden page waits to measure until shown, even when the connection changes", async () => {
+  page.visibilityState = "hidden";
+  const first = connectionAnsweredBy();
+  await act(async () => root.render(<Probe connection={first.connection} />));
+  expect(first.outstanding()).toBe(0);
+  page.visibilityState = "visible";
+  await act(async () => {
+    page.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(first.outstanding()).toBe(1);
+
+  page.visibilityState = "hidden";
+  await act(async () => {
+    page.dispatchEvent(new Event("visibilitychange"));
+  });
+  const second = connectionAnsweredBy();
+  await act(async () => root.render(<Probe connection={second.connection} />));
+  await act(async () => first.answer());
+  expect(second.outstanding()).toBe(0);
+  expect(shown.at(-1)).toBeUndefined();
+
+  page.visibilityState = "visible";
+  await act(async () => {
+    page.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(first.outstanding()).toBe(0);
+  expect(second.outstanding()).toBe(1);
+  await act(async () => second.answer());
+  expect(shown.at(-1)).toBeNumber();
 });

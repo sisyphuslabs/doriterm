@@ -55,6 +55,48 @@ export function urlsIn(text: string): TextSpan[] {
   return spans;
 }
 
+/**
+ * A path after a space, a quote, a bracket or the line's start, then perhaps `:line` or `:line:col` as compilers, test
+ * runners and agents print it. The path itself holds no colon, so the place after it is never read as its name.
+ */
+const PATH = /(?<=^|[\s('"`])[^\s<>"'`:]*[^\s<>"'`:.,;!?)\]}](?::(\d+)(?::\d+)?)?/gu;
+
+/** Absolute, from the home folder, or explicitly from the working folder: plainly meant as a path. */
+const ROOTED = /^(?:~\/|\/|\.\.?\/)/u;
+/** A last segment with an extension that starts with a letter (`deploy.ts`), unlike a version or a number. */
+const NAMED = /(?:^|\/)[^/]*\.[A-Za-z][\w-]*$/u;
+
+/**
+ * Whether a word reads as a file path: rooted, or with a folder or an extension in it. A folder (a trailing slash) or a
+ * bare word is not, so plain prose is never sent to the core to be checked.
+ */
+const looksLikePath = (path: string): boolean =>
+  path.length > 1 && !path.endsWith("/") && (ROOTED.test(path) || path.includes("/") || NAMED.test(path));
+
+export interface PathSpan extends TextSpan {
+  /** The line it names (`src/a.ts:12`), from 1. */
+  readonly line?: number;
+  /** Not absolute nor from `~`: it names a file only if one is there, from the terminal's working folder. */
+  readonly relative: boolean;
+}
+
+/** Every file path in `text`, with its span (its `:line:col` included) and the path alone as `url`; a URL's own path is not one. */
+export function pathsIn(text: string): PathSpan[] {
+  const urls = urlsIn(text);
+  const spans: PathSpan[] = [];
+  for (const match of text.matchAll(PATH)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const [, place] = match;
+    const path = place === undefined ? match[0] : match[0].slice(0, match[0].indexOf(":"));
+    if (!looksLikePath(path) || urls.some((url) => start < url.end && end > url.start)) continue;
+    const line = place === undefined ? 0 : Number(place);
+    const relative = !path.startsWith("/") && !path.startsWith("~/");
+    spans.push({ start, end, url: path, relative, ...(line >= 1 ? { line } : {}) });
+  }
+  return spans;
+}
+
 /** One terminal cell, by absolute row (0 is the oldest row kept) and column. */
 export interface CellAt {
   readonly row: number;
@@ -69,8 +111,16 @@ export interface LinkRun {
 }
 
 export interface TerminalLink {
-  /** What it opens; null when the scheme is not one that opens (it is still shown, never opened). */
+  /** What it opens; null when the scheme is not one that opens (it is still shown, never opened), and for a file path. */
   readonly href: string | null;
+  /**
+   * A file path on the terminal's machine, opened in a viewer pane rather than a browser: absolute or from ~, or relative
+   * as printed (`relative`), to be resolved from the terminal's working folder and opened only if a file is there.
+   */
+  readonly path?: string;
+  readonly relative?: boolean;
+  /** The line a file path names (`src/a.ts:12:3`), for the viewer to open at. */
+  readonly line?: number;
   /** The target as the program gave it. */
   readonly target: string;
   /** The text on screen. For an OSC 8 link it may differ from the target, and then the target is shown first. */
@@ -192,8 +242,21 @@ export function linkAt(core: CellSource, at: CellAt): TerminalLink | null {
     };
   }
   const span = urlsIn(line.text).find(({ start, end }) => index >= start && index < end);
-  if (span === undefined) return null;
-  return { href: openableLink(span.url), target: span.url, text: span.url, runs: runsOf(line, span.start, span.end) };
+  if (span !== undefined) {
+    return { href: openableLink(span.url), target: span.url, text: span.url, runs: runsOf(line, span.start, span.end) };
+  }
+  const file = pathsIn(line.text).find(({ start, end }) => index >= start && index < end);
+  if (file === undefined) return null;
+  const shown = line.text.slice(file.start, file.end);
+  return {
+    href: null,
+    path: file.url,
+    ...(file.relative ? { relative: true } : {}),
+    ...(file.line === undefined ? {} : { line: file.line }),
+    target: shown,
+    text: shown,
+    runs: runsOf(line, file.start, file.end),
+  };
 }
 
 /** An OSC 8 link whose text is not its own target: the target is shown before it opens. */

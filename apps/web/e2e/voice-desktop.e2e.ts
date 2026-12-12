@@ -1,4 +1,4 @@
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { spacesShowing } from "./core-tabs.ts";
 import { removeTerminal, stateOn } from "./ended-terminal.ts";
 import { expect, test } from "./fixtures.ts";
@@ -26,8 +26,8 @@ let other = "";
 /** A shell a test started by splitting a pane: ended with the others, so no spec leaves a live terminal. */
 let split = "";
 test.beforeEach(() => {
-  address = startShell("host", NAME);
-  other = startShell("host", OTHER);
+  address = startIdleShell("host", NAME);
+  other = startIdleShell("host", OTHER);
   split = "";
 });
 test.afterEach(() => {
@@ -135,7 +135,7 @@ test("a dictation under way ends when its terminal's machine drops: the recogniz
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const speech = await stubSpeech(page);
-  const remote = startShell("machine", "dictate-drop");
+  const remote = startIdleShell("machine", "dictate-drop");
   try {
     await page.goto("/");
     await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
@@ -163,7 +163,7 @@ test("an ended program's tab offers no dictation: its tab goes, and nothing offe
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const speech = await stubSpeech(page);
-  const remote = startShell("machine", "dictate-ended");
+  const remote = startIdleShell("machine", "dictate-ended");
   try {
     await page.goto("/settings");
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Keybindings" }).click();
@@ -174,8 +174,8 @@ test("an ended program's tab offers no dictation: its tab goes, and nothing offe
     ).toBeVisible();
     // The speech service, so the bound key would start a real dictation if the ended view still took one.
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Voice input" }).click();
-    await page.getByRole("button", { name: "Service", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Service", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Browser", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Browser", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     await page.goto("/");
     await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
@@ -183,11 +183,12 @@ test("an ended program's tab offers no dictation: its tab goes, and nothing offe
     const terminal = page.locator(`[data-terminal="${MACHINE_NAME}/${remote}"]`);
     await expect(terminal).toContainText("$", { timeout: 15_000 });
     switchTo("drop");
-    await expect(terminal).toHaveCount(0, { timeout: OFFLINE_BOUND_MS });
+    // Offline, the pane keeps its screen (#2033) and the bar says the machine is offline.
+    await expect(page.locator("[data-machine-offline]")).toBeVisible({ timeout: OFFLINE_BOUND_MS });
     hcOn("machine", ["kill", remote]);
     await expect.poll(() => stateOn("machine", remote), { timeout: 15_000 }).toBe("finished");
     reconnect();
-    // The pane was hidden while offline; once the machine is back, its ended program's tab leaves the machine's saved
+    // Once the machine is back, its ended program's tab leaves the machine's saved
     // layout (the tabs follow the core), so only then is there nothing left to dictate into.
     await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
     await expect.poll(() => spacesShowing(remote, MACHINE_NAME), { timeout: OFFLINE_BOUND_MS }).toEqual([]);
@@ -205,7 +206,7 @@ test("an ended program's tab offers no dictation: its tab goes, and nothing offe
 
 test("a program that ended while the page was closed leaves no Dictate in the tab bar (#269)", async ({ page }) => {
   const speech = await stubSpeech(page);
-  const ended = startShell("host", "dictate-gone");
+  const ended = startIdleShell("host", "dictate-gone");
   try {
     await page.goto("/");
     await agentRow(page, "dictate-gone", false).click();

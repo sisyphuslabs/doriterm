@@ -1,4 +1,5 @@
 import {
+  type MotionStyle,
   AA_GRAPHIC,
   ansiTextContrast,
   Button,
@@ -6,6 +7,7 @@ import {
   Notice,
   SegmentedControl,
   SettingRow,
+  Switch,
   ThemeBrowser,
   type ThemeOption,
 } from "@doriface/ui";
@@ -17,12 +19,16 @@ import {
   useAppearance,
   type AppearanceMode,
   type Density,
+  type TerminalAppearance,
 } from "../appearance/appearance.ts";
+import { DEFAULT_APPEARANCE } from "../appearance/stored.ts";
+import { useSystemReducedMotion } from "../appearance/use-system-reduced-motion.ts";
 import { useTerminalConfig } from "../ghostty/config-store.ts";
 import { isDefault, single } from "../ghostty/config.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { useDarkScheme } from "../terminal/use-dark-scheme.ts";
-import { stepTerminalFont } from "../workspace/use-app-actions.ts";
+import { stepTerminalFont } from "../workspace/terminal-text-size.ts";
 import { importThemeFile } from "./import-theme.ts";
 
 const MODES = [
@@ -31,11 +37,49 @@ const MODES = [
   { value: "dark", label: "Dark" },
 ] as const satisfies readonly { value: AppearanceMode; label: string }[];
 
+const TERMINALS = [
+  { value: "dark", label: "Always dark" },
+  { value: "app", label: "Match app" },
+] as const satisfies readonly { value: TerminalAppearance; label: string }[];
+
+const DEFAULT_PICKS: ReadonlySet<string> = new Set([DEFAULT_APPEARANCE.dark, DEFAULT_APPEARANCE.light]);
+
 const DENSITIES = [
   { value: "compact", label: "Compact" },
   { value: "comfortable", label: "Comfortable" },
   { value: "spacious", label: "Spacious" },
 ] as const satisfies readonly { value: Density; label: string }[];
+
+const MOTIONS = [
+  { value: "snappy", label: "Snappy" },
+  { value: "natural", label: "Natural" },
+  { value: "off", label: "Off" },
+] as const satisfies readonly { value: MotionStyle; label: string }[];
+
+/** The Animation style; the system's Reduce Motion holds it at Off and says so. */
+function AnimationRow() {
+  const appearance = useAppearance();
+  const systemReduces = useSystemReducedMotion();
+  return (
+    <SettingRow
+      title="Animation"
+      description={
+        systemReduces
+          ? "Reduce Motion is on in this device's settings, so screens cross-fade instead of moving."
+          : "Snappy shortens every motion; Off cross-fades instead of moving screens and panels."
+      }
+      control={
+        <SegmentedControl
+          label="Animation"
+          value={systemReduces ? "off" : appearance.motion}
+          options={MOTIONS}
+          disabled={systemReduces}
+          onValueChange={(motion) => appearanceStore.update({ motion })}
+        />
+      }
+    />
+  );
+}
 
 /**
  * The terminals' text size beside the other display choices, stepped as the zoom keys step it; Settings > Terminal has
@@ -67,7 +111,6 @@ function TextSizeRow() {
             onClick={() => stepTerminalFont("app.zoom_in")}
           />
           <Button
-            size="sm"
             variant="ghost"
             disabled={isDefault(config, "font-size")}
             onClick={() => stepTerminalFont("app.zoom_reset")}
@@ -89,12 +132,14 @@ export function AppearanceSection() {
   const options: ThemeOption[] = [...themeChoices(appearance.custom)].map(([id, { name, source, theme }]) => ({
     id,
     name,
-    source,
+    source: DEFAULT_PICKS.has(id) ? `${source} · Default` : source,
     theme,
   }));
+  /** The picks the terminals draw with: only the dark one while they stay dark. */
+  const terminalPicks = appearance.terminal === "dark" ? [appearance.dark] : [appearance.dark, appearance.light];
   /** Picks whose ANSI text colours fall under 3:1 on their own background, as their project ships them. */
   const faint = options
-    .filter((option) => [appearance.dark, appearance.light].includes(option.id))
+    .filter((option) => terminalPicks.includes(option.id))
     .filter((option) => ansiTextContrast(option.theme) < AA_GRAPHIC)
     .map((option) => option.name);
   const shownKind = appearance.mode === "system" ? (systemDark ? "dark" : "light") : appearance.mode;
@@ -118,9 +163,10 @@ export function AppearanceSection() {
         dark={appearance.dark}
         light={appearance.light}
         defaultKind={shownKind}
-        onPick={(id, kind) =>
-          appearanceStore.update({ [kind]: id, mode: appearance.mode === "system" ? "system" : kind })
-        }
+        onPick={(id, kind) => {
+          trackFeatureUsed("theme_change");
+          appearanceStore.update({ [kind]: id, mode: appearance.mode === "system" ? "system" : kind });
+        }}
         className={faint.length === 0 ? "border-b border-border" : ""}
       />
       {faint.length === 0 ? null : (
@@ -130,6 +176,18 @@ export function AppearanceSection() {
           (3=#rrggbb); minimum-contrast, which would lift them all, is not available in the web terminal yet.
         </p>
       )}
+      <SettingRow
+        title="Terminal"
+        description="Always dark keeps the terminals on the dark theme while the app is light."
+        control={
+          <SegmentedControl
+            label="Terminal appearance"
+            value={appearance.terminal}
+            options={TERMINALS}
+            onValueChange={(terminal) => appearanceStore.update({ terminal })}
+          />
+        }
+      />
       <SettingRow
         title="Density"
         description="Row height in the sidebar, lists and menus. The terminals' text has its own size, below."
@@ -142,7 +200,20 @@ export function AppearanceSection() {
           />
         }
       />
+      <AnimationRow />
       <TextSizeRow />
+      <SettingRow
+        inline
+        title="Show app name"
+        description="Show Doriterm beside the icon in the workspace sidebar."
+        control={
+          <Switch
+            aria-label="Show app name"
+            checked={appearance.showWordmark}
+            onCheckedChange={(showWordmark) => appearanceStore.update({ showWordmark })}
+          />
+        }
+      />
       <SettingRow
         title="Import a herdr-app theme"
         description="A herdr-app theme file (.json) imports unchanged."
@@ -164,9 +235,7 @@ export function AppearanceSection() {
                 );
               }}
             />
-            <Button size="sm" onClick={() => picker.current?.click()}>
-              Choose file…
-            </Button>
+            <Button onClick={() => picker.current?.click()}>Choose file…</Button>
           </>
         }
       />

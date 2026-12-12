@@ -13,7 +13,7 @@ test("the bar draws the person's keys in their own order, with the bytes each on
 });
 
 test("the command key is left out where the terminal's host is not a Mac", () => {
-  const settings = defaultSettings();
+  const settings = { ...defaultSettings(), keys: ["ctrl", "cmd", "shift"] };
   expect(specialEntries(settings, "mac").map((entry) => entry.id)).toContain("cmd");
   expect(specialEntries(settings, "other").map((entry) => entry.id)).not.toContain("cmd");
 });

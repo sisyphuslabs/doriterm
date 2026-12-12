@@ -1,11 +1,11 @@
 import type { Command } from "./command-palette.tsx";
-import type { AgentStatus } from "./status.tsx";
+import { STATUS_ORDER, type AgentStatus } from "./status.tsx";
 
 /**
- * Most urgent first, as the sidebar's sections are ordered. An offline machine's agents (`unknown`) get no segment: there
- * is nothing to answer there until it is back.
+ * Most urgent first, in STATUS_ORDER as the sidebar's sections are. An offline machine's agents (`unknown`) get no
+ * segment: there is nothing to answer there until it is back.
  */
-const ORDER: readonly AgentStatus[] = ["blocked", "working", "done", "idle"];
+const ORDER: readonly AgentStatus[] = STATUS_ORDER.filter((status) => status !== "unknown");
 /**
  * With All, three segments: they fit a 320 px touch phone at its larger type with room for wider platform fonts (#1454),
  * and All still lists every agent.

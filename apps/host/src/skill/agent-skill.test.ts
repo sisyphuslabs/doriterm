@@ -30,7 +30,7 @@ const FILES = [
   { path: "SKILL.md", text: "---\nname: doriterm\n---\nuse hc\n" },
   { path: "references/hc.md", text: "hc run\n" },
 ];
-const bundle = (version: string, files = FILES): SkillBundle => ({ version, files });
+const bundle = (version: string, files = FILES): SkillBundle => ({ name: "doriterm", version, files });
 const clock = () => new Date("2026-11-19T00:00:00.000Z");
 
 let root: string;
@@ -223,11 +223,11 @@ describe("the bundle", () => {
     mkdirSync(join(root, "src", "references"), { recursive: true });
     writeFileSync(join(root, "src", "SKILL.md"), "a");
     writeFileSync(join(root, "src", "references", "b.md"), "b");
-    expect(readSkillSource(join(root, "src"))).toEqual([
+    expect(readSkillSource("doriterm", join(root, "src"))).toEqual([
       { path: "SKILL.md", text: "a" },
       { path: "references/b.md", text: "b" },
     ]);
-    expect(() => readSkillSource(join(root, "none"))).toThrow("skills/doriterm");
+    expect(() => readSkillSource("doriterm", join(root, "none"))).toThrow("skills/doriterm");
   });
 
   test("the host carries every file under the repository's skills/doriterm, SKILL.md among them", () => {

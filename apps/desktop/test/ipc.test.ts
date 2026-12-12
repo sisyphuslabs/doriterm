@@ -7,7 +7,7 @@ import { ipcHandlers, type IpcReplySender, type IpcSender } from "../src/main/ip
 import { DictationHost } from "../src/main/dictation.ts";
 import { LocalHostStartError } from "../src/main/local-host.ts";
 import { readNoticeAuthorization } from "../src/main/notice-authorization.ts";
-import type { DesktopNotice } from "../src/shared/bridge.ts";
+import type { DesktopNotice, PairOfferRequest } from "../src/shared/bridge.ts";
 
 const endpoint = { url: "ws://127.0.0.1:1/v1/hc", token: "t".repeat(43) };
 const app: IpcSender = { senderFrame: { url: "app://doriface/hosts" }, sender: { id: 7 } };
@@ -33,9 +33,11 @@ const setup = (
   const opened: string[] = [];
   const painted: string[] = [];
   let starts = 0;
+  let restarts = 0;
   let closes = 0;
-  const pairs: ("open" | "state")[] = [];
+  const pairs: PairOfferRequest[] = [];
   const revokes: string[] = [];
+  const mcpRequests: string[] = [];
   const menus: ReadonlyMap<string, string>[] = [];
   const notices: DesktopNotice[] = [];
   const targets: string[] = [];
@@ -60,11 +62,18 @@ const setup = (
       starts += 1;
       return start();
     },
+    restartLocalHost: async () => {
+      restarts += 1;
+    },
     pairOffer: async (request) => {
       pairs.push(request);
       return { state: "none" };
     },
     pairedDevices: async () => ({ state: "listed", devices: [] }),
+    mcp: async (request) => {
+      mcpRequests.push(request);
+      return { state: "read", enabled: request === "on", clients: [] };
+    },
     revokeDevice: async (id) => {
       revokes.push(id);
       return { state: "not-found", devices: [] };
@@ -112,9 +121,11 @@ const setup = (
     notices,
     pairs,
     revokes,
+    mcpRequests,
     targets,
     background,
     starts: () => starts,
+    restarts: () => restarts,
     closes: () => closes,
     chooses: () => chooses,
     installs: () => installs,
@@ -142,8 +153,10 @@ describe("IPC sender gate", () => {
         expect(handlers.openExternal(event, "https://github.com/")).rejects.toThrow("refused IPC"),
         expect(handlers.openLink(event, "https://example.com/")).rejects.toThrow("refused IPC"),
         expect(handlers.startLocalHost(event)).rejects.toThrow("refused IPC"),
+        expect(handlers.restartLocalHost(event)).rejects.toThrow("refused IPC"),
         expect(handlers.pairOffer(event, "open")).rejects.toThrow("refused IPC"),
         expect(handlers.pairedDevices(event)).rejects.toThrow("refused IPC"),
+        expect(handlers.mcp(event, "on")).rejects.toThrow("refused IPC"),
         expect(handlers.revokeDevice(event, "3FA94C0E")).rejects.toThrow("refused IPC"),
         expect(handlers.setWindowBackground(event, "#131518")).rejects.toThrow("refused IPC"),
         expect(handlers.closeWindow(event)).rejects.toThrow("refused IPC"),
@@ -159,6 +172,7 @@ describe("IPC sender gate", () => {
         expect(handlers.forwardDirect(event)).rejects.toThrow("refused IPC"),
         expect(handlers.cancelDirectForward(event, "ws://127.0.0.1:1/cap")).rejects.toThrow("refused IPC"),
         expect(handlers.pasteInvite(event)).rejects.toThrow("refused IPC"),
+        expect(handlers.pasteText(event)).rejects.toThrow("refused IPC"),
       ]),
     );
     expect(notices).toEqual([]);
@@ -216,9 +230,15 @@ describe("IPC sender gate", () => {
     expect(refused.hcInstalls()).toBe(0);
   });
 
-  test("the Shell menu takes only its own actions and short trigger text from the page, entry by entry", async () => {
+  test("the menus take only their own actions and short trigger text from the page, entry by entry", async () => {
     const { handlers, menus } = setup();
-    expect(await handlers.setMenuKeys(app, { "pane.split:right": "super+d", "pane.go:up": "super+alt+up" })).toBe(true);
+    expect(
+      await handlers.setMenuKeys(app, {
+        "pane.split:right": "super+d",
+        "pane.go:up": "super+alt+up",
+        "app.palette": "super+shift+p",
+      }),
+    ).toBe(true);
     // One entry the menu cannot take is left out; the rest still reach the menu.
     expect(await handlers.setMenuKeys(app, { "app.quit": "super+q", "tab.new": "super+t" })).toBe(true);
     expect(await handlers.setMenuKeys(app, { "tab.new": "super+t\nRole: quit", "tab.close": "super+alt+w" })).toBe(
@@ -229,6 +249,7 @@ describe("IPC sender gate", () => {
       new Map([
         ["pane.split:right", "super+d"],
         ["pane.go:up", "super+alt+up"],
+        ["app.palette", "super+shift+p"],
       ]),
       new Map([["tab.new", "super+t"]]),
       new Map([["tab.close", "super+alt+w"]]),
@@ -258,6 +279,13 @@ describe("IPC sender gate", () => {
     const { handlers, starts } = setup();
     expect(await handlers.startLocalHost(app)).toBe(endpoint);
     expect(starts()).toBe(1);
+  });
+
+  test("the app origin can restart the local host, which ends it for the page's retry to start again (#2378)", async () => {
+    const { handlers, restarts, starts } = setup();
+    await handlers.restartLocalHost(app);
+    expect(restarts()).toBe(1);
+    expect(starts()).toBe(0);
   });
 
   test("a host that did not start answers with its failure as a value; any other error still rejects", async () => {
@@ -361,16 +389,29 @@ describe("IPC sender gate", () => {
     expect(opened).toEqual(["https://anywhere.example/a%20b", "http://plain.example/", "mailto:me@example.com"]);
   });
 
-  test("the app origin can ask for this computer's pairing offer, and only for the two known requests", async () => {
+  test("the app origin can ask for this computer's pairing offer, and only for the three known requests", async () => {
     const { handlers, pairs } = setup();
     expect(await handlers.pairOffer(app, "open")).toEqual({ state: "none" });
+    expect(await handlers.pairOffer(app, "open-agent")).toEqual({ state: "none" });
     expect(await handlers.pairOffer(app, "state")).toEqual({ state: "none" });
-    expect(pairs).toEqual(["open", "state"]);
-    const refused = ["pair", "", null, 7, { request: "open" }];
+    expect(pairs).toEqual(["open", "open-agent", "state"]);
+    const refused = ["pair", "", null, 7, { request: "open" }, "agent", "open-agent "];
     expect(await Promise.all(refused.map((candidate) => handlers.pairOffer(app, candidate)))).toEqual(
       refused.map(() => null),
     );
-    expect(pairs).toEqual(["open", "state"]);
+    expect(pairs).toEqual(["open", "open-agent", "state"]);
+  });
+
+  test("the app origin can read and set this computer's MCP switch, and only with the three known requests", async () => {
+    const { handlers, mcpRequests } = setup();
+    expect(await handlers.mcp(app, "state")).toEqual({ state: "read", enabled: false, clients: [] });
+    expect(await handlers.mcp(app, "on")).toEqual({ state: "read", enabled: true, clients: [] });
+    expect(await handlers.mcp(app, "off")).toEqual({ state: "read", enabled: false, clients: [] });
+    const refused = ["enable", "", null, true, { request: "on" }];
+    expect(await Promise.all(refused.map((candidate) => handlers.mcp(app, candidate)))).toEqual(
+      refused.map(() => null),
+    );
+    expect(mcpRequests).toEqual(["state", "on", "off"]);
   });
 
   test("a revoke takes a short device id only, so a hand-edited page cannot address a path", async () => {
@@ -419,21 +460,21 @@ describe("dictation over IPC (#726)", () => {
         const owner = { ...event, sender: page.sender };
         return [
           expect(handlers.dictationAvailable(event, "en-US")).rejects.toThrow("refused IPC"),
-          expect(handlers.dictationStart(owner, "en-US")).rejects.toThrow("refused IPC"),
+          expect(handlers.dictationStart(owner, "en-US", false)).rejects.toThrow("refused IPC"),
           expect(handlers.dictationStop(owner, 1)).rejects.toThrow("refused IPC"),
           expect(handlers.dictationAbort(owner, 1)).rejects.toThrow("refused IPC"),
         ];
       }),
     );
     expect(speech.started).toEqual([]);
-    expect(await handlers.dictationStart(page, "en-US")).toEqual({ session: 1 });
+    expect(await handlers.dictationStart(page, "en-US", false)).toEqual({ session: 1 });
     expect(speech.started).toEqual(["en-US"]);
   });
 
   test("a build without the system recognizer answers no and refuses every start", async () => {
     const { handlers } = setup();
-    expect(await handlers.dictationAvailable(app, "en-US")).toBe(false);
-    expect(await handlers.dictationStart(page, "en-US")).toEqual({ refused: "service" });
+    expect(await handlers.dictationAvailable(app, "en-US")).toBe("none");
+    expect(await handlers.dictationStart(page, "en-US", true)).toEqual({ refused: "service" });
     expect(await handlers.dictationStop(page, 1)).toBe(false);
   });
 });

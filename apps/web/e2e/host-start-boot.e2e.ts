@@ -39,8 +39,12 @@ async function bootFailing(page: Page, loopbackUrl: string): Promise<string[]> {
     },
     [FAILURE, saved, { url: loopbackUrl, token: E2E_TOKEN }] as const,
   );
+  // Connections to a host (/v1/hc), as the boot rule is about them: a desktop page's own self-join reaches its host's
+  // relay separately (#3258), and this stand-in host runs on no relay.
   const sockets: string[] = [];
-  page.on("websocket", (socket) => sockets.push(socket.url()));
+  page.on("websocket", (socket) => {
+    if (new URL(socket.url()).pathname === "/v1/hc") sockets.push(socket.url());
+  });
   await page.goto("/");
   return sockets;
 }

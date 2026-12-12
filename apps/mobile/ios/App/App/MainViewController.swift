@@ -9,6 +9,12 @@ class MainViewController: CAPBridgeViewController {
 
     override var preferredStatusBarStyle: UIStatusBarStyle { statusStyle }
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        // The web app's useEdgeSwipeBack owns leading-edge navigation; WKWebView's own gesture would pop a second time (#3593).
+        webView?.allowsBackForwardNavigationGestures = false
+    }
+
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(DorifacePushPlugin())
         bridge?.registerPluginInstance(DorifaceShellPlugin())

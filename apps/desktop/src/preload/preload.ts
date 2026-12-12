@@ -3,6 +3,7 @@ import {
   Channel,
   DICTATION_ARG,
   isDictationEvent,
+  isDictationReach,
   isDictationStartAnswer,
   isDirectForward,
   isDirectForwardRefused,
@@ -11,18 +12,26 @@ import {
   isLocalHostStartFailed,
   isNoticeAnswer,
   isNoticeAuthorization,
+  isMcpAnswer,
   isPairedDevicesAnswer,
   isPairOfferAnswer,
   isRevokeDeviceAnswer,
   isUpdateReady,
   parsePlatform,
+  RELAY_TRAFFIC_ARG,
   VERSION_ARG,
   type DorifaceBridge,
 } from "../shared/bridge.ts";
 import { isUpdateChannel, isUpdateStatus } from "../shared/update.ts";
-import { isPasteInviteAnswer } from "../shared/paste-invite.ts";
+import { isPasteInviteAnswer, isPasteTextAnswer } from "../shared/paste-invite.ts";
+import { VaultChannel } from "../shared/vault.ts";
+import { browser } from "./browser.ts";
+import { localFiles } from "./local-files.ts";
+import { telemetry } from "./telemetry.ts";
 
 const version = process.argv.find((arg) => arg.startsWith(VERSION_ARG))?.slice(VERSION_ARG.length) ?? "0.0.0";
+const rawRelayTraffic = process.argv.find((arg) => arg.startsWith(RELAY_TRAFFIC_ARG))?.slice(RELAY_TRAFFIC_ARG.length);
+const relayTraffic = rawRelayTraffic === "test" || rawRelayTraffic === "internal" ? rawRelayTraffic : undefined;
 
 /** Dictation through the system recognizer, offered only when the main process loaded it (#726). */
 const dictation: Pick<
@@ -31,11 +40,11 @@ const dictation: Pick<
 > = process.argv.includes(DICTATION_ARG)
   ? {
       async dictationAvailable(lang) {
-        const available: unknown = await ipcRenderer.invoke(Channel.dictationAvailable, lang);
-        return available === true;
+        const reach: unknown = await ipcRenderer.invoke(Channel.dictationAvailable, lang);
+        return isDictationReach(reach) ? reach : "none";
       },
-      async dictationStart(lang) {
-        const answer: unknown = await ipcRenderer.invoke(Channel.dictationStart, lang);
+      async dictationStart(lang, server) {
+        const answer: unknown = await ipcRenderer.invoke(Channel.dictationStart, lang, server === true);
         return isDictationStartAnswer(answer) ? answer : { refused: "service" };
       },
       async dictationStop(session) {
@@ -54,10 +63,20 @@ const dictation: Pick<
     }
   : {};
 
+/** The mesh vault keyholder in the main process: the page sends it calls and gets handles, never a key. */
+const vaultKeyholder = {
+  call: (request: unknown): Promise<unknown> => ipcRenderer.invoke(VaultChannel.keyholder, request),
+};
+
 const bridge: DorifaceBridge = {
   ...dictation,
+  ...localFiles,
+  browser,
+  telemetry,
+  vaultKeyholder,
   version,
   platform: parsePlatform(process.platform),
+  ...(relayTraffic === undefined ? {} : { relayTraffic }),
   async openExternal(url) {
     const opened: unknown = await ipcRenderer.invoke(Channel.openExternal, url);
     return opened === true;
@@ -72,6 +91,9 @@ const bridge: DorifaceBridge = {
     if (!isLocalHostEndpoint(answer)) throw new Error("the main process returned no local host endpoint");
     return { url: answer.url, token: answer.token };
   },
+  async restartLocalHost() {
+    await ipcRenderer.invoke(Channel.restartLocalHost);
+  },
   async pairOffer(request) {
     const answer: unknown = await ipcRenderer.invoke(Channel.pairOffer, request);
     if (!isPairOfferAnswer(answer)) throw new Error("the main process returned no pairing offer");
@@ -85,6 +107,11 @@ const bridge: DorifaceBridge = {
   async revokeDevice(id) {
     const answer: unknown = await ipcRenderer.invoke(Channel.revokeDevice, id);
     if (!isRevokeDeviceAnswer(answer)) throw new Error("the main process returned no revoke answer");
+    return answer;
+  },
+  async mcp(request) {
+    const answer: unknown = await ipcRenderer.invoke(Channel.mcp, request);
+    if (!isMcpAnswer(answer)) throw new Error("the main process returned no MCP answer");
     return answer;
   },
   onNavigate(listener) {
@@ -213,6 +240,10 @@ const bridge: DorifaceBridge = {
   async pasteInvite() {
     const answer: unknown = await ipcRenderer.invoke(Channel.pasteInvite);
     return isPasteInviteAnswer(answer) ? answer : { refused: "not-invite" };
+  },
+  async pasteText() {
+    const answer: unknown = await ipcRenderer.invoke(Channel.pasteText);
+    return isPasteTextAnswer(answer) ? answer : { refused: "gesture" };
   },
 };
 

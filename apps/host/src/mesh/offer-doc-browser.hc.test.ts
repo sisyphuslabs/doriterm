@@ -11,8 +11,8 @@ test("a browser offer request reaches the opener as an invite that must ask", as
     target,
     () => {},
     noJoins,
-    async (browser) => {
-      requested.push(browser);
+    async (asked) => {
+      requested.push(asked.client);
       return { link: "doriface://pair#h=x&m=1", expiresAt: Date.now() + 60_000 };
     },
   );

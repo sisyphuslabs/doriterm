@@ -104,6 +104,8 @@ export interface Rig {
   readonly paired: Set<string>;
   /** Every line the service logged. */
   readonly logs: string[];
+  /** Each notice count the service recorded toward the day, in order. */
+  readonly counted: string[];
   status: number;
   /** Decrypts each posted body as the subscribed browser would. */
   notices(): Promise<unknown[]>;
@@ -117,6 +119,7 @@ export async function rig(): Promise<Rig> {
   const posted: Posted[] = [];
   const paired = new Set(["device-a", "device-b"]);
   const logs: string[] = [];
+  const counted: string[] = [];
   const keys = await receiverKeys();
   const state = { status: 201 };
   const post: PushFetch = async (url, init) => {
@@ -131,6 +134,7 @@ export async function rig(): Promise<Rig> {
     subscriptions: store,
     paired: () => paired,
     post,
+    notices: { count: (name) => void counted.push(name) },
     log: (line) => void logs.push(line),
   });
   service.attach(core);
@@ -142,6 +146,7 @@ export async function rig(): Promise<Rig> {
     keys,
     paired,
     logs,
+    counted,
     get status() {
       return state.status;
     },

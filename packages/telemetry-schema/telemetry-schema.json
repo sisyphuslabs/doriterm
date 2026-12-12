@@ -1,0 +1,1099 @@
+{
+  "artifact_format": 1,
+  "product": "doriterm",
+  "schema_version": 3,
+  "proto_tag": "v1.7.0",
+  "identity": "install",
+  "relay": true,
+  "semconv_map_sha256": "2cf8b859a1fbad492a3ee51864f73762ea7263f34423d4965e7a557184d1f053",
+  "resource": {
+    "host.arch": {
+      "type": "string",
+      "values": ["amd64", "arm64", "x86", "arm32", "other"],
+      "required": true,
+      "posthog_name": "arch"
+    },
+    "omo.ci": {
+      "type": "boolean",
+      "required": true,
+      "posthog_name": "ci"
+    },
+    "omo.install.hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "required": true,
+      "posthog_name": "install_hash"
+    },
+    "omo.schema.version": {
+      "type": "number",
+      "integer": true,
+      "min": 1,
+      "max": 1000,
+      "required": true,
+      "posthog_name": "schema_version"
+    },
+    "omo.surface": {
+      "type": "string",
+      "values": ["desktop", "web", "mobile", "host"],
+      "required": true,
+      "posthog_name": "surface"
+    },
+    "os.type": {
+      "type": "string",
+      "values": ["darwin", "linux", "windows", "ios", "android", "other"],
+      "required": true,
+      "posthog_name": "$os"
+    },
+    "os.version": {
+      "type": "string",
+      "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){1,3}$",
+      "required": false,
+      "posthog_name": "$os_version"
+    },
+    "service.instance.id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "required": true
+    },
+    "service.name": {
+      "type": "string",
+      "values": ["doriterm"],
+      "required": true,
+      "posthog_name": "product"
+    },
+    "service.version": {
+      "type": "string",
+      "pattern": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}(-(alpha|beta|rc|dfa)\\.[0-9]{1,6}|-(nightly|preview)\\.[0-9]{8}\\.[0-9]{1,6}|-[0-9]{1,6})?$",
+      "required": true,
+      "posthog_name": "package_version"
+    },
+    "telemetry.sdk.language": {
+      "type": "string",
+      "values": ["nodejs", "webjs"],
+      "required": true
+    },
+    "telemetry.sdk.name": {
+      "type": "string",
+      "values": ["opentelemetry"],
+      "required": true
+    },
+    "telemetry.sdk.version": {
+      "type": "string",
+      "pattern": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}(-(alpha|beta|rc|dfa)\\.[0-9]{1,6}|-(nightly|preview)\\.[0-9]{8}\\.[0-9]{1,6}|-[0-9]{1,6})?$",
+      "required": true
+    }
+  },
+  "scope": {
+    "name": ["doriterm"],
+    "version": "^[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}(-(alpha|beta|rc|dfa)\\.[0-9]{1,6}|-(nightly|preview)\\.[0-9]{8}\\.[0-9]{1,6}|-[0-9]{1,6})?$"
+  },
+  "events": {
+    "omo.doriterm_agent_access_changed": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.enabled": {
+        "type": "boolean",
+        "required": true,
+        "posthog_name": "enabled"
+      },
+      "omo.origin": {
+        "type": "string",
+        "required": false,
+        "values": ["cli", "settings"],
+        "posthog_name": "origin"
+      },
+      "omo.scope": {
+        "type": "string",
+        "required": false,
+        "values": ["read", "act"],
+        "posthog_name": "scope"
+      }
+    },
+    "omo.doriterm_app_started": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.channel": {
+        "type": "string",
+        "values": ["stable", "beta", "nightly", "dev"],
+        "required": true,
+        "posthog_name": "channel"
+      },
+      "omo.display_mode": {
+        "type": "string",
+        "required": false,
+        "values": ["browser_tab", "installed_app", "desktop_shell", "native_shell"],
+        "posthog_name": "display_mode"
+      },
+      "omo.launch_kind": {
+        "type": "string",
+        "values": ["cold", "warm", "background"],
+        "required": true,
+        "posthog_name": "launch_kind"
+      },
+      "omo.paired_hosts_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "paired_hosts_count"
+      },
+      "omo.start_state": {
+        "type": "string",
+        "required": false,
+        "values": ["configured", "fresh", "storage_cleared"],
+        "posthog_name": "start_state"
+      }
+    },
+    "omo.doriterm_attention_answered": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.answer_kind": {
+        "type": "string",
+        "required": true,
+        "values": ["approve", "deny", "choice", "typed", "dismissed"],
+        "posthog_name": "answer_kind"
+      },
+      "omo.entry": {
+        "type": "string",
+        "required": true,
+        "values": ["card", "terminal", "notification", "agents_list"],
+        "posthog_name": "entry"
+      },
+      "omo.outcome": {
+        "type": "string",
+        "required": true,
+        "values": ["delivered", "stale", "taken_by_another_device", "failed"],
+        "posthog_name": "outcome"
+      },
+      "omo.remote": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "remote"
+      },
+      "omo.wait_s": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 86400,
+        "required": false,
+        "posthog_name": "wait_s"
+      }
+    },
+    "omo.doriterm_connect_failed": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.attempt": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "attempt"
+      },
+      "omo.failure": {
+        "type": "string",
+        "required": true,
+        "values": [
+          "host_offline",
+          "device_not_paired",
+          "local_token",
+          "relay_auth",
+          "crypto",
+          "rate_limited",
+          "resume_refused",
+          "timeout",
+          "network",
+          "other"
+        ],
+        "posthog_name": "failure"
+      },
+      "omo.final": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "final"
+      },
+      "omo.is_first_connect": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "is_first_connect"
+      },
+      "omo.manual_retry": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "manual_retry"
+      }
+    },
+    "omo.doriterm_consent_decided": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.analytics_enabled": {
+        "type": "boolean",
+        "required": true,
+        "posthog_name": "analytics_enabled"
+      },
+      "omo.consent_source": {
+        "type": "string",
+        "values": ["first_run_modal", "settings", "cli_banner", "env_opt_out"],
+        "required": true,
+        "posthog_name": "consent_source"
+      },
+      "omo.crash_reports_enabled": {
+        "type": "boolean",
+        "required": true,
+        "posthog_name": "crash_reports_enabled"
+      }
+    },
+    "omo.doriterm_daily_active": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.day_utc": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "required": true,
+        "posthog_name": "day_utc"
+      },
+      "omo.mesh_member_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "mesh_member_count"
+      },
+      "omo.paired_hosts_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "paired_hosts_count"
+      }
+    },
+    "omo.doriterm_feature_used": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.entry": {
+        "type": "string",
+        "required": false,
+        "values": ["menu", "shortcut", "palette", "key_bar", "context_menu", "agent"],
+        "posthog_name": "entry"
+      },
+      "omo.feature": {
+        "type": "string",
+        "values": [
+          "terminal_open",
+          "terminal_split",
+          "browser_pane",
+          "file_viewer",
+          "command_palette",
+          "approval_card",
+          "dictation",
+          "keys_bar",
+          "theme_change",
+          "skill_install",
+          "mcp_connect",
+          "push_enable",
+          "terminal_find",
+          "files_browse",
+          "changes_view",
+          "tab_rename",
+          "custom_key_saved",
+          "link_open",
+          "worktree_create",
+          "agent_grant"
+        ],
+        "required": true,
+        "posthog_name": "feature"
+      }
+    },
+    "omo.doriterm_host_start_result": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.attempt": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "attempt"
+      },
+      "omo.duration_ms": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 600000,
+        "required": false,
+        "posthog_name": "duration_ms"
+      },
+      "omo.outcome": {
+        "type": "string",
+        "required": true,
+        "values": ["success", "host_timeout", "host_exited", "host_spawn_failed", "hc_binary_missing", "other"],
+        "posthog_name": "outcome"
+      }
+    },
+    "omo.doriterm_host_started": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.launch_mode": {
+        "type": "string",
+        "values": ["bundled", "standalone", "service", "cli"],
+        "required": true,
+        "posthog_name": "launch_mode"
+      },
+      "omo.mesh_enabled": {
+        "type": "boolean",
+        "required": true,
+        "posthog_name": "mesh_enabled"
+      },
+      "omo.paired_devices_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": true,
+        "posthog_name": "paired_devices_count"
+      },
+      "omo.service_persistent": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "service_persistent"
+      }
+    },
+    "omo.doriterm_host_usage_day": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.agent_terminals_max": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "agent_terminals_max"
+      },
+      "omo.agent_tool_calls_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 100000,
+        "required": false,
+        "posthog_name": "agent_tool_calls_count"
+      },
+      "omo.agent_tool_sessions_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "agent_tool_sessions_count"
+      },
+      "omo.day_utc": {
+        "type": "string",
+        "required": true,
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "posthog_name": "day_utc"
+      },
+      "omo.devices_connected_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "devices_connected_count"
+      },
+      "omo.mesh_runs_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 100000,
+        "required": false,
+        "posthog_name": "mesh_runs_count"
+      },
+      "omo.notices_failed_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "notices_failed_count"
+      },
+      "omo.notices_sent_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "notices_sent_count"
+      },
+      "omo.sleep_gaps_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "sleep_gaps_count"
+      },
+      "omo.terminals_started_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "terminals_started_count"
+      },
+      "omo.uplink_reconnects_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "uplink_reconnects_count"
+      },
+      "omo.uptime_minutes": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1440,
+        "required": false,
+        "posthog_name": "uptime_minutes"
+      }
+    },
+    "omo.doriterm_mesh_action": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.action": {
+        "type": "string",
+        "values": ["create", "join", "approve", "leave", "revoke"],
+        "required": true,
+        "posthog_name": "action"
+      },
+      "omo.member_count": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "member_count"
+      },
+      "omo.outcome": {
+        "type": "string",
+        "values": ["success", "refused", "expired", "timeout", "network_error", "other"],
+        "required": true,
+        "posthog_name": "outcome"
+      }
+    },
+    "omo.doriterm_notification_step": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.provider": {
+        "type": "string",
+        "required": false,
+        "values": ["webpush", "apns", "fcm", "desktop"],
+        "posthog_name": "provider"
+      },
+      "omo.step": {
+        "type": "string",
+        "required": true,
+        "values": [
+          "permission_prompted",
+          "permission_granted",
+          "permission_denied",
+          "subscribed",
+          "subscribe_failed",
+          "unsubscribed",
+          "tapped"
+        ],
+        "posthog_name": "step"
+      }
+    },
+    "omo.doriterm_onboarding_step": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.elapsed_s": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 86400,
+        "required": false,
+        "posthog_name": "elapsed_s"
+      },
+      "omo.offline": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "offline"
+      },
+      "omo.step": {
+        "type": "string",
+        "required": true,
+        "values": [
+          "entry_shown",
+          "use_this_computer_chosen",
+          "pair_a_host_chosen",
+          "scan_opened",
+          "code_entry_opened",
+          "key_check_shown",
+          "key_check_matched",
+          "key_check_mismatched",
+          "guide_started",
+          "guide_skipped",
+          "guide_finished",
+          "first_terminal_opened",
+          "first_agent_seen",
+          "install_offer_shown",
+          "install_offer_accepted"
+        ],
+        "posthog_name": "step"
+      }
+    },
+    "omo.doriterm_pairing_attempted": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.duration_ms": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 600000,
+        "required": false,
+        "posthog_name": "duration_ms"
+      },
+      "omo.error_code": {
+        "type": "string",
+        "values": [
+          "none",
+          "4400",
+          "4401",
+          "4402",
+          "4408",
+          "4409",
+          "4410",
+          "4411",
+          "timeout",
+          "network",
+          "cancelled",
+          "other"
+        ],
+        "required": true,
+        "posthog_name": "error_code"
+      },
+      "omo.is_first_pairing": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "is_first_pairing"
+      },
+      "omo.outcome": {
+        "type": "string",
+        "values": ["success", "cancelled", "expired", "invalid_code", "refused", "timeout", "network_error", "other"],
+        "required": true,
+        "posthog_name": "outcome"
+      },
+      "omo.pairing_method": {
+        "type": "string",
+        "values": ["qr", "link", "code", "deep_link", "mesh_invite"],
+        "required": true,
+        "posthog_name": "pairing_method"
+      }
+    },
+    "omo.doriterm_scan_result": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.duration_ms": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 600000,
+        "required": false,
+        "posthog_name": "duration_ms"
+      },
+      "omo.outcome": {
+        "type": "string",
+        "required": true,
+        "values": ["decoded", "not_an_invite", "stopped", "timeout", "unsupported", "decode_error", "camera_failed"],
+        "posthog_name": "outcome"
+      }
+    },
+    "omo.doriterm_session_closed": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.close_category": {
+        "type": "string",
+        "values": [
+          "normal",
+          "client_closed",
+          "host_offline",
+          "uplink_replaced",
+          "backpressure",
+          "auth_refused",
+          "timeout",
+          "network_error",
+          "other"
+        ],
+        "required": true,
+        "posthog_name": "close_category"
+      },
+      "omo.duration_s": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 8640000,
+        "required": false,
+        "posthog_name": "duration_s"
+      },
+      "omo.transport": {
+        "type": "string",
+        "values": ["relay", "direct", "local"],
+        "required": true,
+        "posthog_name": "transport"
+      }
+    },
+    "omo.doriterm_session_connected": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.is_first_session": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "is_first_session"
+      },
+      "omo.is_reconnect": {
+        "type": "boolean",
+        "required": true,
+        "posthog_name": "is_reconnect"
+      },
+      "omo.kex": {
+        "type": "string",
+        "values": ["x25519", "hybrid"],
+        "required": false,
+        "posthog_name": "kex"
+      },
+      "omo.latency_ms": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 600000,
+        "required": false,
+        "posthog_name": "latency_ms"
+      },
+      "omo.resumed": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "resumed"
+      },
+      "omo.transport": {
+        "type": "string",
+        "values": ["relay", "direct", "local"],
+        "required": true,
+        "posthog_name": "transport"
+      }
+    },
+    "omo.doriterm_session_reconnected": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.attempt_count": {
+        "type": "number",
+        "integer": true,
+        "min": 1,
+        "max": 1000,
+        "required": true,
+        "posthog_name": "attempt_count"
+      },
+      "omo.outcome": {
+        "type": "string",
+        "values": ["success", "failed", "aborted", "repaired"],
+        "required": true,
+        "posthog_name": "outcome"
+      },
+      "omo.recovery_ms": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 600000,
+        "required": false,
+        "posthog_name": "recovery_ms"
+      },
+      "omo.transport": {
+        "type": "string",
+        "values": ["relay", "direct", "local"],
+        "required": true,
+        "posthog_name": "transport"
+      }
+    },
+    "omo.doriterm_update_result": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.channel": {
+        "type": "string",
+        "values": ["stable", "beta", "nightly", "dev"],
+        "required": true,
+        "posthog_name": "channel"
+      },
+      "omo.failure_stage": {
+        "type": "string",
+        "required": false,
+        "values": ["check", "download", "stalled", "below_floor", "manifest", "signature", "verify", "install"],
+        "posthog_name": "failure_stage"
+      },
+      "omo.outcome": {
+        "type": "string",
+        "values": ["available", "downloaded", "installed", "failed", "up_to_date", "held", "below_minimum"],
+        "required": true,
+        "posthog_name": "outcome"
+      }
+    },
+    "omo.doriterm_usage_day": {
+      "log.record.uid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "required": true,
+        "posthog_name": "event_id"
+      },
+      "omo.traffic": {
+        "type": "string",
+        "values": ["product", "internal", "test"],
+        "required": true,
+        "posthog_name": "traffic"
+      },
+      "omo.active_minutes": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1440,
+        "required": false,
+        "posthog_name": "active_minutes"
+      },
+      "omo.agent_terminals_max": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "agent_terminals_max"
+      },
+      "omo.answers_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "answers_count"
+      },
+      "omo.browser_loads_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "browser_loads_count"
+      },
+      "omo.day_utc": {
+        "type": "string",
+        "required": true,
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+        "posthog_name": "day_utc"
+      },
+      "omo.key_bar_presses_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 100000,
+        "required": false,
+        "posthog_name": "key_bar_presses_count"
+      },
+      "omo.machines_reached_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "machines_reached_count"
+      },
+      "omo.notices_tapped_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "notices_tapped_count"
+      },
+      "omo.remote_answers_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "remote_answers_count"
+      },
+      "omo.sessions_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "sessions_count"
+      },
+      "omo.splits_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "splits_count"
+      },
+      "omo.terminals_opened_count": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000,
+        "required": false,
+        "posthog_name": "terminals_opened_count"
+      }
+    }
+  },
+  "spans": {},
+  "values": {
+    "host.arch": {
+      "source": "node os.arch()",
+      "rows": [
+        {
+          "id": "x64",
+          "wire": "amd64"
+        },
+        {
+          "id": "arm64",
+          "wire": "arm64"
+        },
+        {
+          "id": "ia32",
+          "wire": "x86"
+        },
+        {
+          "id": "arm",
+          "wire": "arm32"
+        },
+        {
+          "id": "other",
+          "wire": "other"
+        }
+      ]
+    },
+    "os.type": {
+      "source": "client os platform",
+      "rows": [
+        {
+          "id": "darwin",
+          "wire": "darwin"
+        },
+        {
+          "id": "linux",
+          "wire": "linux"
+        },
+        {
+          "id": "win32",
+          "wire": "windows"
+        },
+        {
+          "id": "ios",
+          "wire": "ios"
+        },
+        {
+          "id": "android",
+          "wire": "android"
+        },
+        {
+          "id": "other",
+          "wire": "other"
+        }
+      ]
+    }
+  },
+  "sha256": "9a3663a376b624e5203a6afa143b9b3777e676c79f7df30b537688ed6bc8ad70"
+}

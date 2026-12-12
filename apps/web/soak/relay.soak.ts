@@ -38,6 +38,12 @@ interface Probe {
 }
 
 function trackSockets(): void {
+  // Tag every soak browser dial as test traffic so CI soaks are excluded from product relay counts (#3463).
+  try {
+    localStorage.setItem("doriface.relayTraffic", "test");
+  } catch {
+    // Storage may be unavailable on about:blank before navigating to the app origin.
+  }
   // Whether the page counts as visible, and how many animation frames it has drawn: the terminal draws only on frames.
   const visibility: { readonly at: number; readonly state: string }[] = [{ at: 0, state: document.visibilityState }];
   Object.defineProperty(window, "__soakVisibility", { value: visibility });

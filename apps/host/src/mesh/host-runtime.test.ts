@@ -24,6 +24,10 @@ function counting() {
         rename: () => Promise.reject(new Error("unused")),
         connect: () => Promise.reject(new Error("unused")),
       },
+      docs: {
+        get: () => Promise.reject(new Error("unused")),
+        set: () => Promise.reject(new Error("unused")),
+      },
     });
   };
   return { opened, open };

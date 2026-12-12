@@ -61,7 +61,7 @@ async function dropIfExpired(connection: HcConnection, now: number): Promise<voi
 }
 
 /**
- * Answers a client's one-line Add a machine (#668): a `{request}` in the `doriface-mesh-offer` document opens one
+ * Answers a client's one-line join command (Connect a device > Computer, #668, #2949): a `{request}` in the `doriface-mesh-offer` document opens one
  * single-use mesh offer that admits without asking, written back beside the request; the link is dropped from the
  * document once the offer expires, so it does not outlive its use there. A request already answered is left alone, so
  * the host's own write (a doc event too) opens nothing. Anyone who can write this core's documents already reaches its
@@ -73,7 +73,7 @@ export function serveMeshOffers(
   onAdmitted: (
     listener: (join: { readonly name: string; readonly hostId: string; readonly expiresAt: number }) => void,
   ) => () => void,
-  open: (client: boolean) => Promise<MeshOffer>,
+  open: (request: { readonly client: boolean; readonly own: boolean }) => Promise<MeshOffer>,
   openLink: (core: HcTarget) => OfferLink = spawnHcLink,
   time: MeshOfferTime = systemTime,
   decide?: MeshDecision,
@@ -164,7 +164,7 @@ export function serveMeshOffers(
     const { request } = current;
     answering = request;
     try {
-      const offer = await open(current.client === true);
+      const offer = await open({ client: current.client === true, own: current.own === true });
       // Followed before the link is out: a machine can join the moment a client reads it.
       const unfollow = follow(request, offer.expiresAt);
       if (await write(connection, { request, link: offer.link, expiresAt: offer.expiresAt }, doc.version)) {

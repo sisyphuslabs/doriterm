@@ -2,10 +2,15 @@ import { expect, test } from "bun:test";
 import { connect } from "./connect.ts";
 import { installShellForwarder } from "./direct-forward.test-support.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 const HOST_ID = "a".repeat(26);
 const HOST_KEY = "a".repeat(43);
-const deps = { loadDeviceKey: () => Promise.reject(new Error("this path never loads the device key")) };
+const deps = {
+  loadDeviceKey: () => Promise.reject(new Error("this path never loads the device key")),
+  pins: new SuitePins(memoryStore()),
+};
 
 /** A listener that accepts and never answers, so a WebSocket to it stays CONNECTING and counts nothing as opened. */
 function neverAnswers(hooks: { readonly open?: () => void; readonly close?: () => void } = {}): {
@@ -61,8 +66,9 @@ test("a connect the caller abandons rejects at once and closes the relay socket 
   }
 });
 
-// Only the desktop shell races a direct leg first (#1381 §8); a browser goes to the relay at once.
-test("in the desktop shell, an attempt abandoned during the direct leg does not dial the relay at all", async () => {
+// Only the desktop shell races a direct leg first (#1381 §8); a browser goes to the relay at once. The direct path is
+// off (#2070): the leg is tested with the switch on for this test alone.
+test("in the desktop shell with the direct path on, an attempt abandoned during the direct leg does not dial the relay at all", async () => {
   const shell = installShellForwarder();
   const cancelled = new AbortController();
   const lan = neverAnswers({ open: () => cancelled.abort(new Error("the person changed the settings")) });
@@ -74,7 +80,7 @@ test("in the desktop shell, an attempt abandoned during the direct leg does not 
   });
   try {
     const outcome = await Promise.race([
-      connect(settings(relay.port, lan.port), cancelled.signal, deps).then(
+      connect(settings(relay.port, lan.port), cancelled.signal, deps, { directPath: true }).then(
         () => "opened",
         (caught: unknown) => caught,
       ),

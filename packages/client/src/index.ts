@@ -1,4 +1,5 @@
 export {
+  DEFAULT_HANDSHAKE_TIMEOUT_MS,
   HcConnection,
   type AttachOptions,
   type CallArgs,
@@ -8,6 +9,13 @@ export {
   type SubscribeOptions,
 } from "./connection.ts";
 export { EventFeed, type FeedClose } from "./event-feed.ts";
+export {
+  FIRST_PAINT_END,
+  FIRST_PAINT_END_SET,
+  FIRST_PAINT_START,
+  FirstPaint,
+  type FirstPaintState,
+} from "./first-paint.ts";
 export {
   HcConnectionClosedError,
   HcCoreMismatchError,

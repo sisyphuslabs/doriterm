@@ -1,5 +1,7 @@
+import { generateKeyPair } from "@doriface/crypto";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { deviceStore, refusesToClone, type KeyValueStore } from "../storage/idb.ts";
+import { authorityOf, checkedStatic } from "../storage/key-authority.ts";
 
 /** The device's X25519 static key: its public half plus the DH the Noise handshake needs. */
 export interface DeviceKey {
@@ -22,10 +24,6 @@ export function isStored(value: unknown): value is StoredWebCrypto | StoredRaw {
   return (
     kind === "webcrypto" && privateKey instanceof CryptoKey && Reflect.get(value, "publicKey") instanceof Uint8Array
   );
-}
-
-function isKeyPair(value: CryptoKey | CryptoKeyPair): value is CryptoKeyPair {
-  return "privateKey" in value && "publicKey" in value;
 }
 
 async function importPeer(subtle: SubtleCrypto, peerPublic: Uint8Array): Promise<CryptoKey> {
@@ -59,16 +57,15 @@ function fromRaw(stored: StoredRaw): DeviceKey {
 export async function webCryptoX25519(subtle: SubtleCrypto | null): Promise<boolean> {
   if (subtle === null) return false;
   try {
-    const pair = await subtle.generateKey(ALGORITHM, false, ["deriveBits"]);
-    return isKeyPair(pair);
+    await generateKeyPair(subtle, ALGORITHM, ["deriveBits"]);
+    return true;
   } catch {
     return false;
   }
 }
 
 async function generateWebCrypto(subtle: SubtleCrypto): Promise<StoredWebCrypto> {
-  const pair = await subtle.generateKey(ALGORITHM, false, ["deriveBits"]);
-  if (!isKeyPair(pair)) throw new Error("X25519 generateKey returned no key pair");
+  const pair = await generateKeyPair(subtle, ALGORITHM, ["deriveBits"]);
   const publicKey = new Uint8Array(await subtle.exportKey("raw", pair.publicKey));
   return { kind: "webcrypto", privateKey: pair.privateKey, publicKey };
 }
@@ -78,13 +75,13 @@ const keepsKeys = new WeakMap<KeyValueStore, Promise<boolean>>();
 
 /**
  * Whether this store gives a stored CryptoKey back. WebKit's IndexedDB hands an X25519 CryptoKey back as null
- * (bugs.webkit.org 312279), and some WebKit builds refuse to clone it at write time with a DataCloneError (#1634);
- * either way the key must be kept as bytes there or the device is new on every load (#1329).
+ * (bugs.webkit.org 312279), some WebKit builds refuse to clone it at write time with a DataCloneError (#1634), and
+ * WebKit 27 stores it but refuses to clone it back out on read (#3368); either way the key must be kept as bytes there or the device is new on every load (#1329).
  *
  * Any other failure (busy, quota, abort) says nothing about whether it can keep a CryptoKey, so it is raised rather
  * than read as "this browser cannot": answering false there would quietly drop a working browser to raw bytes.
  */
-async function keepsStoredKeys(storage: KeyValueStore, subtle: SubtleCrypto): Promise<boolean> {
+export async function keepsStoredKeys(storage: KeyValueStore, subtle: SubtleCrypto): Promise<boolean> {
   const held = keepsKeys.get(storage);
   if (held !== undefined) return held;
   const probe = (async (): Promise<boolean> => {
@@ -95,7 +92,15 @@ async function keepsStoredKeys(storage: KeyValueStore, subtle: SubtleCrypto): Pr
       if (refusesToClone(cause)) return false;
       throw cause;
     }
-    const back = await storage.get(PROBE);
+    let back: unknown = null;
+    try {
+      back = await storage.get(PROBE);
+    } catch (cause) {
+      if (!refusesToClone(cause)) throw cause;
+    } finally {
+      // The probe is a real private key: it must not stay behind once the answer is known (review of #2890).
+      await storage.put(PROBE, null);
+    }
     return isStored(back) && back.kind === "webcrypto";
   })();
   keepsKeys.set(storage, probe);
@@ -135,16 +140,35 @@ export async function forgetDeviceKey(storage: KeyValueStore): Promise<void> {
   pending.delete(storage);
 }
 
+export function forgetCachedDeviceKey(storage: KeyValueStore): void {
+  pending.delete(storage);
+}
+
 /**
  * Loads the device key, generating it on first use. The private half is a non-extractable
  * CryptoKey when WebCrypto has X25519, else 32 raw bytes; either survives in IndexedDB by structured clone.
  * Concurrent first calls share one creation: per store in this page, and across tabs through the Web
  * Locks API where it exists, re-reading the store inside the lock so a second tab gets the first's key.
  */
-export function loadDeviceKey(
+export async function loadDeviceKey(
   storage: KeyValueStore = deviceStore,
   subtle: SubtleCrypto | null = globalThis.crypto?.subtle ?? null,
 ): Promise<DeviceKey> {
+  // A slot's keys (`slotKeys`) are checked against its live authority on every DH, as `loadBrowserIdentity` does.
+  const authority = authorityOf(storage);
+  if (authority === undefined) return loadCachedDeviceKey(storage, subtle);
+  const grant = await authority();
+  let key = await loadCachedDeviceKey(storage, subtle);
+  // A cached key is used only while it is still the slot's stored key (another context may have replaced it).
+  if (!(await grant.current({ "device-key": key.publicKey }))) {
+    pending.delete(storage);
+    key = await loadCachedDeviceKey(storage, subtle);
+  }
+  await grant.bind({ "device-key": key.publicKey });
+  return checkedStatic(key, grant);
+}
+
+function loadCachedDeviceKey(storage: KeyValueStore, subtle: SubtleCrypto | null): Promise<DeviceKey> {
   const inFlight = pending.get(storage);
   if (inFlight !== undefined) return inFlight;
   const loading = withIdentityLock(() => readOrCreateDeviceKey(storage, subtle));

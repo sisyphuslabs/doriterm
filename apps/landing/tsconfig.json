@@ -10,7 +10,13 @@
   "include": ["src", "vite.config.ts"],
   "references": [
     {
+      "path": "../../packages/protocol"
+    },
+    {
       "path": "../../packages/ui"
+    },
+    {
+      "path": "../web"
     }
   ]
 }

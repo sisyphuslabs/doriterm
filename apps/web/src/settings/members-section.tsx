@@ -1,9 +1,10 @@
-import { Button, Notice, SettingRow, cn } from "@doriface/ui";
+import { Button, Notice, SettingRow, TechnicalDetails, cn } from "@doriface/ui";
 import { Monitor, Server } from "lucide-react";
 import type { ReactNode } from "react";
 import type { MemberEntry } from "../connection/mesh-connections.ts";
 import { connectionStore, useConnectionSettings, useMeshMembers } from "../connection/store.ts";
 import { RetryButton } from "../workspace/retry-button.tsx";
+import { showMachine } from "../mesh/membership-state.ts";
 
 const WORDS: Readonly<Record<MemberEntry["state"]["phase"], string>> = {
   open: "Connected",
@@ -61,8 +62,12 @@ function stateLine(entry: MemberEntry): ReactNode {
   return (
     <>
       <span className={cn(problem && "text-status-blocked-text")}>{WORDS[state.phase]}</span>
-      {state.phase === "failed" ? <span className="block">{state.error.message}</span> : null}
-      {state.phase === "host-failed" ? <span className="block">{state.failure.details}</span> : null}
+      {state.phase === "failed" ? (
+        <TechnicalDetails details={state.error.message} label={entry.target.hostName || entry.target.hostId} />
+      ) : null}
+      {state.phase === "host-failed" ? (
+        <TechnicalDetails details={state.failure.details} label={entry.target.hostName || entry.target.hostId} />
+      ) : null}
     </>
   );
 }
@@ -93,17 +98,15 @@ export function MemberConnections({
               control={
                 action === "retry" ? (
                   <RetryButton
-                    size="sm"
                     onRetry={async () => {
                       connectionStore.retry(entry.target.hostId);
                     }}
                   />
                 ) : action === null ? null : (
                   <Button
-                    size="sm"
                     variant="secondary"
                     onClick={() => {
-                      connectionStore.select(entry.target.hostId);
+                      void showMachine(entry.target.hostId);
                     }}
                   >
                     Switch to this machine

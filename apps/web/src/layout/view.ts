@@ -71,6 +71,9 @@ export const tabKey = (machineId: string | null, tabId: string): string =>
 /** A space's key: its id in the document, behind its machine's permanent id when it is not this core's, as tabKey. */
 export const spaceKey = (machineId: string | null, spaceId: string): string => `space:${tabKey(machineId, spaceId)}`;
 
+/** The space's id in its document, back from its key: what the space's inspector state is filed under. */
+export const spaceIdOfKey = (key: string): string => key.slice(key.lastIndexOf("/") + 1).replace(/^space:/, "");
+
 /**
  * The view with the finishes this screen has shown noted (#611); a finish already noted is not written again, so a screen
  * that has already looked at an agent does not change and save its view on every render.

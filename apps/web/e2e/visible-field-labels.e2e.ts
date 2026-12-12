@@ -1,9 +1,10 @@
 import { devices, type Locator, type Page } from "@playwright/test";
-import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startAgent, startIdleShell } from "./agents.ts";
 import { startAskingAgent } from "./approval-agent.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { openPhoneTerminal } from "./phone-key-bar.ts";
 import { stubSpeech } from "./speech-stub.ts";
+import { openSettingsSection } from "./settings-sections.ts";
 
 // Every text field keeps a label a sighted person can read while typing; the placeholder only shows the format (#1497).
 test.use({ serviceWorkers: "block" });
@@ -106,11 +107,9 @@ for (const width of [390, 1440] as const) {
       const settings = settingsDialog(page);
       await expectVisibleLabel(settings.getByRole("searchbox", { name: "Search settings" }));
       const open = async (name: string) => {
-        await settings
-          .getByRole(width === 390 ? "tab" : "button", { name, exact: true })
-          .first()
-          .click();
-        await expect(settings.getByRole("heading", { name, level: 2 })).toBeVisible();
+        await openSettingsSection(page, name);
+        // The section's page title on a phone, its caption from md (#2914).
+        await expect(settings.getByRole("heading", { name, exact: true })).toBeVisible();
       };
       await open("Keybindings");
       await expectVisibleLabel(settings.getByRole("searchbox", { name: "Search keybindings" }));
@@ -136,7 +135,7 @@ for (const width of [390, 1440] as const) {
 
     test("the voice transcript shows its label", async ({ page }) => {
       const name = `label-voice-${width}`;
-      const address = startShell("host", name);
+      const address = startIdleShell("host", name);
       try {
         const speech = await stubSpeech(page);
         await page.goto("/");
@@ -163,7 +162,7 @@ for (const width of [390, 1440] as const) {
         await page.goto("/");
         await agentRow(page, name, false).click({ timeout: 20_000 });
         const card = page.locator(`[data-approval="${agent.address}"]`);
-        await expect(card).toContainText("Claude Code", { timeout: 15_000 });
+        await expect(card.getByRole("region", { name: /^Claude Code / })).toBeVisible({ timeout: 15_000 });
         await card.locator('[data-option="4"]').click();
         const answer = card.getByRole("textbox", { name: "Type something." });
         await expectVisibleLabel(answer);
@@ -181,14 +180,22 @@ for (const width of [390, 1440] as const) {
   });
 }
 
-// The inline rename lives in the sidebar, which a phone does not draw (a tap there opens the space, and its Rename
-// dialog labels its field through Field): it is checked at the narrowest window that has the sidebar, and at 1440.
+// The inline rename lives in the full sidebar, which a phone does not draw (a tap there opens the space, and its Rename
+// dialog labels its field through Field): it is checked in the tablet layout's drawer at 768 (its sidebar is a rail,
+// width-tier.ts) and at 1440.
 for (const width of [768, 1440] as const) {
   test(`the inline space rename shows its label at ${width}`, async ({ page }) => {
     const address = startAgent("host", `visible-label-${width}`, "idle", "website");
     try {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/");
+      if (width === 768) {
+        await page.getByRole("button", { name: "Show sidebar" }).click({ timeout: 20_000 });
+        // The drawer fades in as it opens (motion-arrive): its label is read once it has arrived, not halfway.
+        await page
+          .locator("[data-sidebar-drawer]")
+          .evaluate((drawer) => Promise.all(drawer.getAnimations({ subtree: true }).map((each) => each.finished)));
+      }
       const sidebar = page.getByRole("complementary", { name: "Workspace" });
       await sidebar.getByRole("button", { name: /^website\b/ }).dblclick({ timeout: 20_000 });
       const field = sidebar.getByRole("textbox", { name: "Rename space website" });

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { endAgent } from "./agents.ts";
+import { endAgent, IDLE_SHELL } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -16,7 +16,7 @@ const started: string[] = [];
 const NAMES = ["alpha673", "beta673", "gamma673"] as const;
 
 function startIn(cwd: string, name: string): string {
-  const out = hcOn("host", ["run", "--bg", "--name", name, "--cwd", cwd, "--", "sh", "-c", "exec sleep 600"]);
+  const out = hcOn("host", ["run", "--bg", "--name", name, "--cwd", cwd, "--", ...IDLE_SHELL]);
   const parsed: unknown = JSON.parse(out);
   if (typeof parsed !== "object" || parsed === null || !("address" in parsed)) throw new Error(out);
   const address = String(parsed.address);
@@ -43,7 +43,8 @@ test("typing in the sidebar filter narrows spaces and agents by their labels, ke
       id: `spc-${name}`,
       name,
       folder: join(dir, name),
-      tabs: [{ id: `tb-${name}`, name, terminal: startIn(join(dir, name), `${name}-agent`) }],
+      // A one-pane tab's name is its terminal's name too (#3060): the tab is named as its agent, so the agent row reads it.
+      tabs: [{ id: `tb-${name}`, name: `${name}-agent`, terminal: startIn(join(dir, name), `${name}-agent`) }],
     })),
   );
   await page.goto("/");

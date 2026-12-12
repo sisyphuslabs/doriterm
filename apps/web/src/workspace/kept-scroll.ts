@@ -33,17 +33,24 @@ export function keepScroll(
  * The result is a ref for the element that scrolls. It follows that element, not the component: the agents list comes
  * and goes under a shell that stays mounted while a terminal is open.
  */
-export function useKeptScroll(key: string, ready: boolean): (element: HTMLDivElement | null) => void {
+export function useKeptScroll(
+  key: string,
+  ready: boolean,
+  store: Map<string, number> = offsets,
+): (element: HTMLDivElement | null) => void {
   const [element, setElement] = useState<HTMLDivElement | null>(null);
   const restored = useRef<{ readonly element: HTMLDivElement; readonly key: string } | null>(null);
   const current = useRef(key);
   useLayoutEffect(() => {
     current.current = key;
     if (element === null || !ready) return;
-    if (restored.current?.element === element && restored.current.key === key) return;
+    const prevElement = restored.current?.element ?? null;
+    if (prevElement === element && restored.current?.key === key) return;
     restored.current = { element, key };
-    element.scrollTop = offsets.get(key) ?? 0;
-  }, [element, key, ready]);
-  useEffect(() => (element === null ? undefined : keepScroll(element, () => current.current)), [element]);
+    const target = store.get(key) ?? 0;
+    if (element !== prevElement && target === 0) return;
+    element.scrollTop = target;
+  }, [element, key, ready, store]);
+  useEffect(() => (element === null ? undefined : keepScroll(element, () => current.current, store)), [element, store]);
   return setElement;
 }

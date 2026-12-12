@@ -1,0 +1,139 @@
+.dt-markdown {
+  max-width: var(--container-measure);
+  padding: 1rem 1.25rem 2rem;
+  font-size: var(--type-prose);
+  line-height: 1.5;
+  color: var(--card-foreground);
+  overflow-wrap: anywhere;
+}
+.dt-markdown > :first-child {
+  margin-top: 0;
+}
+.dt-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.dt-markdown h1 {
+  font-size: var(--type-2xl);
+}
+.dt-markdown h2 {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--type-xl);
+}
+.dt-markdown h3 {
+  font-size: var(--type-lg);
+}
+.dt-markdown :is(h4, h5, h6) {
+  font-size: var(--type-base);
+}
+.dt-markdown :is(p, ul, ol, table, blockquote, [data-markdown="code-block"]) {
+  margin: 0 0 1em;
+}
+.dt-markdown :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.dt-markdown ul {
+  list-style: disc;
+}
+.dt-markdown ol {
+  list-style: decimal;
+}
+.dt-markdown li + li {
+  margin-top: 0.25em;
+}
+.dt-markdown li:has(> input[type="checkbox"]) {
+  list-style: none;
+}
+.dt-markdown a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.dt-markdown blockquote {
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+.dt-markdown :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-xs);
+  background: var(--muted);
+  font-family: var(--font-term);
+  font-size: 0.9em;
+}
+.dt-markdown [data-markdown="code-block"] {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.dt-markdown [data-markdown="code-header"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-family: var(--font-term);
+  font-size: var(--type-xs);
+}
+.dt-markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.dt-markdown .dt-markdown-copy {
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+  font-family: var(--font-ui);
+  font-size: var(--type-xs);
+}
+.dt-markdown .dt-markdown-copy:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.dt-markdown .dt-markdown-copy:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.dt-markdown :is(th, td) {
+  padding: 0.35em 0.75em;
+  border: 1px solid var(--border);
+}
+.dt-markdown th {
+  background: var(--muted);
+  font-weight: 600;
+}
+.dt-markdown .pele {
+  --pele-bg: var(--card);
+  --pele-fg: var(--card-foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: var(--muted-foreground);
+  --pele-surface: var(--muted);
+  --pele-surface-alt: var(--raised);
+  --pele-border: var(--border);
+  --pele-accent: var(--brand);
+  --pele-font: var(--font-ui);
+  --pele-radius: var(--radius-sm);
+  --pele-series-1: var(--term-color-4);
+  --pele-series-2: var(--term-color-2);
+  --pele-series-3: var(--term-color-3);
+  --pele-series-4: var(--term-color-5);
+  --pele-series-5: var(--term-color-6);
+  --pele-series-6: var(--term-color-1);
+  --pele-series-7: var(--term-color-12);
+  --pele-series-8: var(--term-color-10);
+}
+.dt-markdown img {
+  max-width: 100%;
+  border-radius: var(--radius-sm);
+}
+.dt-markdown hr {
+  margin: 1.5em 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}

@@ -1,5 +1,5 @@
 import { bridgeMethod } from "./bridge.ts";
-import type { DesktopPairedDevice } from "./pair-bridge.ts";
+import { pairedDeviceOf, type DesktopPairedDevice } from "./pair-bridge.ts";
 
 /** Every device this computer has stored; `unavailable` says why this app cannot ask its host at all. */
 export type DesktopDevicesAnswer =
@@ -27,12 +27,7 @@ const text = (value: unknown, key: string): string | undefined => {
 };
 
 /** A device the shell relayed, checked here because the page reads the bridge as an untrusted boundary. */
-export function relayedDevice(value: unknown): DesktopPairedDevice | undefined {
-  const name = text(value, "name");
-  const id = text(value, "id");
-  const pairedAt = text(value, "pairedAt");
-  return name === undefined || id === undefined || pairedAt === undefined ? undefined : { name, id, pairedAt };
-}
+export const relayedDevice = pairedDeviceOf;
 
 export function relayedDevices(value: unknown): readonly DesktopPairedDevice[] | undefined {
   if (!Array.isArray(value)) return undefined;

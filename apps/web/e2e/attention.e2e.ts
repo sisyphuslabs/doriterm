@@ -22,6 +22,7 @@ const glyph = (scope: Page | Locator, status: string) => scope.getByRole("img", 
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Workspace" });
 const section = (page: Page, title: string) => sidebar(page).getByRole("region", { name: title, exact: true });
 /** An agent's row in one of the sidebar's status sections, when it is in that section at all. */
+/** An agent's row in a state's section, by the name it goes by: a one-pane tab's name is its terminal's name too (#3060). */
 const rowOf = (page: Page, title: string, name: string) => rows(section(page, title)).filter({ hasText: name });
 
 /** A shell in this test's space: it reports a status only when told to, as an agent does when its turn changes. */
@@ -77,32 +78,32 @@ test("an agent that finished where this screen was not looking is Done until sho
   // The agent finishes while its tab is not the one on screen: herdr-app's dot, and its row waits under Done.
   report(flip, "done");
   await expect(glyph(tabOf(page, "flip"), "Done")).toBeVisible({ timeout: 15_000 });
-  await expect(rowOf(page, "Done", "att-flip")).toBeVisible({ timeout: 15_000 });
+  await expect(rowOf(page, "Done", "flip")).toBeVisible({ timeout: 15_000 });
 
   // Another device has not looked either, so it still says Done.
   const other = await secondDevice(browser);
   await other.goto("/");
   await expect(strip(other).getByRole("tab")).toHaveCount(2, { timeout: 20_000 });
   await expect(glyph(tabOf(other, "flip"), "Done")).toBeVisible();
-  await expect(rowOf(other, "Done", "att-flip")).toBeVisible();
+  await expect(rowOf(other, "Done", "flip")).toBeVisible();
 
   // This screen shows the tab: the dot clears here and the row moves to Idle, with nothing left to attend to.
   await tabOf(page, "flip").click();
   await expect(tabOf(page, "flip")).toHaveAttribute("aria-selected", "true");
   await expect(glyph(tabOf(page, "flip"), "Done")).toHaveCount(0);
   await expect(tabOf(page, "flip").getByRole("img")).toHaveCount(0);
-  await expect(rowOf(page, "Idle", "att-flip")).toBeVisible();
-  await expect(rowOf(page, "Done", "att-flip")).toHaveCount(0);
+  await expect(rowOf(page, "Idle", "flip")).toBeVisible();
+  await expect(rowOf(page, "Done", "flip")).toHaveCount(0);
 
   // It is this screen's memory only: the device that never showed it still says Done.
   await expect(glyph(tabOf(other, "flip"), "Done")).toBeVisible();
-  await expect(rowOf(other, "Done", "att-flip")).toBeVisible();
+  await expect(rowOf(other, "Done", "flip")).toBeVisible();
 
   // And it is kept: a reload of this screen still reads Idle, not Done.
   await page.reload();
   await expect(tabOf(page, "flip")).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
   await expect(glyph(tabOf(page, "flip"), "Done")).toHaveCount(0);
-  await expect(rowOf(page, "Idle", "att-flip")).toBeVisible();
+  await expect(rowOf(page, "Idle", "flip")).toBeVisible();
 
   // A later finish asks again: hc reports it with a new status_ms, and this screen is not showing that tab.
   await tabOf(page, "quiet").click();
@@ -111,7 +112,7 @@ test("an agent that finished where this screen was not looking is Done until sho
   await expect(glyph(tabOf(page, "flip"), "Working")).toBeVisible({ timeout: 15_000 });
   report(flip, "done");
   await expect(glyph(tabOf(page, "flip"), "Done")).toBeVisible({ timeout: 15_000 });
-  await expect(rowOf(page, "Done", "att-flip")).toBeVisible();
+  await expect(rowOf(page, "Done", "flip")).toBeVisible();
 
   await other.context().close();
 });
@@ -176,10 +177,10 @@ test("an agent that finishes in the tab on screen asks for nobody: its row goes 
   await expect(tabOf(page, "live")).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
   report(live, "working");
   await expect(glyph(tabOf(page, "live"), "Working")).toBeVisible({ timeout: 15_000 });
-  await expect(rowOf(page, "Working", "att-live")).toBeVisible();
+  await expect(rowOf(page, "Working", "live")).toBeVisible();
 
   report(live, "done");
-  await expect(rowOf(page, "Idle", "att-live")).toBeVisible({ timeout: 15_000 });
-  await expect(rowOf(page, "Done", "att-live")).toHaveCount(0);
+  await expect(rowOf(page, "Idle", "live")).toBeVisible({ timeout: 15_000 });
+  await expect(rowOf(page, "Done", "live")).toHaveCount(0);
   await expect(glyph(tabOf(page, "live"), "Done")).toHaveCount(0);
 });

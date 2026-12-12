@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { admitPairing } from "../e2ee/accept.ts";
+import { admitPairing } from "../e2ee/admit.ts";
 import { DeviceStore } from "./devices.ts";
 import { type ClaimRefusal, type PairingClaim, PairingStore } from "./pairing.ts";
 
@@ -67,6 +67,13 @@ describe("pairing consumption", () => {
     const claim = claimed(pairing.claimLink(Date.now(), true));
     expect(new PairingStore(dir).withdrawMesh()).toBe(true);
     expect(claim.complete()).toBe(false);
+  });
+
+  test("a mesh offer is never an agent offer, whatever the caller asked (#2993)", () => {
+    const pairing = new PairingStore(dir);
+    expect(pairing.offer(Date.now(), true, true).agent).toBe(false);
+    expect(pairing.read()?.agent).toBe(false);
+    expect(pairing.offer(Date.now(), false, true).agent).toBe(true);
   });
 
   test("withdrawing leaves a device offer open", () => {
