@@ -75,7 +75,7 @@ function outcomeIn(value: { readonly [key: string]: JsonValue }): HostOutcome {
   return { kind: "sent" };
 }
 
-function answeredIn(value: JsonValue): Answered | undefined {
+export function answeredIn(value: JsonValue): Answered | undefined {
   if (!isJsonObject(value)) return undefined;
   const approve = value["approve"];
   const deny = value["deny"];

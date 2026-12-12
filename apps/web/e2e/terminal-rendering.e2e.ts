@@ -220,28 +220,51 @@ test("a terminal's output runs only the components that read its scroll position
   socket.holdFromHost('"method":"event"');
   const release = socket.hold("machine.list");
   const LINES = 6;
+  // First sample: output that does not change scrollback skips React scroll commits altogether (#3611).
+  // Second sample: after filling past the viewport so every line grows scrollback, only scroll subscribers run (#2607).
   await page.keyboard.type(
-    `stty -echo; printf 'render-sampler-%s\\n' ready; for i in $(seq 1 ${LINES}); do IFS= read -r line; printf 'render-proof-%s\\n' "$line"; done; stty echo`,
+    `stty -echo; printf 'render-sampler-%s\\n' ready; for i in $(seq 1 ${LINES}); do IFS= read -r line; printf 'render-proof-%s\\n' "$line"; done; IFS= read -r _; seq 1 120; printf 'render-scrollback-%s\\n' ready; for i in $(seq ${LINES + 1} ${LINES * 2}); do IFS= read -r line; printf 'render-proof-%s\\n' "$line"; done; stty echo`,
   );
   await page.keyboard.press("Enter");
   await expect(terminal.locator(".term-row").filter({ hasText: /^render-sampler-ready\s*$/ })).toBeVisible();
   // Each trigger prints just one marker, so a later marker cannot open or close a sample still in progress.
-  const sample = async (i: number): Promise<void> => {
-    await page.keyboard.type(String(i));
-    await page.keyboard.press("Enter");
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, "__terminalPainted").length)).toBe(i);
-    if (i < LINES) await sample(i + 1);
+  const sampleRange = async (start: number, end: number): Promise<void> => {
+    for (let i = start; i <= end; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each trigger must paint before the next one opens a sample
+      await page.keyboard.type(String(i));
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await page.keyboard.press("Enter");
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await expect.poll(() => page.evaluate(() => Reflect.get(window, "__terminalPainted").length)).toBe(i);
+    }
   };
-  await sample(1);
-  const evidence = await page.evaluate(() => ({
-    painted: Reflect.get(window, "__terminalPainted"),
-    runs: Reflect.get(window, "__terminalFreshRuns"),
+  await sampleRange(1, LINES);
+  const unchangedEvidence = await page.evaluate(() => ({
+    painted: [...(Reflect.get(window, "__terminalPainted") as boolean[])],
+    runs: [...(Reflect.get(window, "__terminalFreshRuns") as number[])],
   }));
+  await page.keyboard.press("Enter");
+  await expect(terminal.locator(".term-row").filter({ hasText: /^render-scrollback-ready\s*$/ })).toBeVisible();
+  // Wait for the pre-fill scrollback commit to settle before sampling per-line scrollback growth.
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  const runsBeforeOverflow = await page.evaluate(() => (Reflect.get(window, "__terminalFreshRuns") as number[]).length);
+  await sampleRange(LINES + 1, LINES * 2);
+  const overflowEvidence = await page.evaluate(
+    ([paintedOffset, runsOffset]) => ({
+      painted: (Reflect.get(window, "__terminalPainted") as boolean[]).slice(paintedOffset),
+      runs: (Reflect.get(window, "__terminalFreshRuns") as number[]).slice(runsOffset),
+    }),
+    [LINES, runsBeforeOverflow] as const,
+  );
   release();
   releaseFacts();
-  console.log(`output render evidence ${JSON.stringify(evidence)}`);
-  expect(evidence.painted).toEqual(Array.from({ length: LINES }, () => true));
-  expect(evidence.runs.length).toBeGreaterThanOrEqual(LINES);
+  console.log(
+    `output render evidence unchanged=${JSON.stringify(unchangedEvidence)} overflow=${JSON.stringify(overflowEvidence)}`,
+  );
+  expect(unchangedEvidence.painted).toEqual(Array.from({ length: LINES }, () => true));
+  expect(unchangedEvidence.runs).toEqual([]);
+  expect(overflowEvidence.painted).toEqual(Array.from({ length: LINES }, () => true));
+  expect(overflowEvidence.runs.length).toBeGreaterThanOrEqual(LINES);
   // The scrollbar and the jump button run, each a component or two; the view around them ran twelve (#2607).
-  expect(Math.max(0, ...evidence.runs)).toBeLessThanOrEqual(4);
+  expect(Math.max(0, ...overflowEvidence.runs)).toBeLessThanOrEqual(4);
 });

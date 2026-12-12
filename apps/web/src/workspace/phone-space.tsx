@@ -31,11 +31,17 @@ export interface PhoneSpaceProps {
   /** The list it was opened from, where its Back goes. */
   readonly from: PhoneSection;
   readonly onOpen: (address: string) => void;
+  /** Opens a pane that shows no terminal, by its tab's key and its id. */
+  readonly onOpenPanel: (tab: string, pane: string) => void;
   readonly onBack: () => void;
   /** Starts a terminal as a new tab of this space and opens it. */
   readonly onNew: () => void;
   /** Opens the space's Files screen over this one (mockup 09). */
   readonly onFiles: () => void;
+  /** Under New tab: the space's bar (Terminals, Files, Changes, Devices). */
+  readonly footer?: ReactNode;
+  /** Rendered inside the unified Space tab frame rather than wrapping itself in PushedScreen (#3550). */
+  readonly embedded?: boolean;
 }
 
 /**
@@ -43,7 +49,7 @@ export interface PhoneSpaceProps {
  * pushed over the list, so it slides in from the trailing edge (DESIGN.md 6, Standard); Back unmounts it at once.
  */
 export function PhoneSpace(props: PhoneSpaceProps) {
-  const { connection, space, terminals, host, arrive, from, onOpen, onBack, onNew, onFiles } = props;
+  const { connection, space, terminals, host, arrive, from, onOpen, onOpenPanel, onBack, onNew, onFiles } = props;
   const now = useNow();
   const closing = useSpaceClosing();
   const shownTerminals = useShown(terminals);
@@ -71,10 +77,11 @@ export function PhoneSpace(props: PhoneSpaceProps) {
   // with why, and come back by themselves (#2455).
   const waiting = closing.refusal(space.id);
   // Back from a terminal opened here mounts this screen anew: its tabs come back where they were (#1553).
-  const tabsViewport = useKeptScroll(`space:${space.id}`, rows.length > 0);
+  const tabsViewport = useKeptScroll(`space:${space.id}`, maps.length > 0);
   return (
     <SpaceFrame
       arrive={arrive}
+      embedded={props.embedded === true}
       from={from}
       onBack={onBack}
       actions={
@@ -91,12 +98,12 @@ export function PhoneSpace(props: PhoneSpaceProps) {
             {space.name}
           </h1>
           <p className="truncate text-xs leading-tight text-muted-foreground">
-            {spaceSummary(space.machine ?? host, rows)}
+            {spaceSummary(space.machine ?? host, maps.length, rows)}
           </p>
         </>
       }
     >
-      {rows.length === 0 ? (
+      {maps.length === 0 ? (
         <EmptyState
           className="my-auto"
           icon={<SquareTerminal aria-hidden />}
@@ -133,6 +140,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
                   live={live}
                   tails={tails}
                   onOpen={onOpen}
+                  onOpenPanel={(pane) => onOpenPanel(space.tabKeys?.[at] ?? "", pane)}
                 />
               ))}
             </section>
@@ -152,6 +160,8 @@ export function PhoneSpace(props: PhoneSpaceProps) {
           </div>
         </>
       )}
+      {/* The space bar, on the empty space too: its four tabs are always there (design screen 9). */}
+      {props.footer}
     </SpaceFrame>
   );
 }
@@ -180,6 +190,7 @@ export function PhoneSpaceLoading(props: {
 /** The space screen's frame: Back to the list and the title in the header, the content as the page's main landmark. */
 function SpaceFrame(props: {
   readonly arrive: boolean;
+  readonly embedded?: boolean;
   readonly from: PhoneSection;
   readonly onBack: () => void;
   readonly title: ReactNode;
@@ -187,8 +198,8 @@ function SpaceFrame(props: {
   readonly actions?: ReactNode;
   readonly children: ReactNode;
 }) {
-  return (
-    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-sidebar">
+  const content = (
+    <>
       <header
         data-titlebar
         data-phone-top
@@ -207,6 +218,12 @@ function SpaceFrame(props: {
       </header>
       <ConnectionLine />
       <main className="flex min-h-0 flex-1 flex-col">{props.children}</main>
+    </>
+  );
+  if (props.embedded) return <div className="flex min-h-0 flex-1 flex-col bg-sidebar">{content}</div>;
+  return (
+    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-sidebar">
+      {content}
     </PushedScreen>
   );
 }

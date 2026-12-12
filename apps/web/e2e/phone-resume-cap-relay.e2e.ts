@@ -18,15 +18,15 @@ test.afterEach(async () => {
   host = undefined;
 });
 
-/** Past the host's 5 s grace, so the reason is up before the link comes back. */
+/** Long enough for the resume's dials to back off past their first steps. */
 const OUTAGE_MS = 5_500;
 
 /**
- * A phone whose relay link was gone for 5.5 s finds it within 3 s of its return (#2928): the session resume never waits
- * longer than 3 s between dials, so "Can't connect", up since the grace ended, clears with the resumed session. On the
- * old ladder the next dial was 9 s in, 3.5 s after the return.
+ * A phone whose relay link was gone for 5.5 s dials again within 3 s of its return (#2928): the session resume never waits
+ * longer than 3 s between dials, and the terminal is back with no note left on the screen. On the old ladder the next dial
+ * was 9 s in, 3.5 s after the return. The page says nothing during an outage this short (#2033).
  */
-test("at 390 the reason shown during an outage clears within 3 s of the link's return", async ({ page }) => {
+test("at 390 a relay link back after an outage is dialled within 3 s, and the terminal answers", async ({ page }) => {
   const link = new RelayLink();
   const relayed = host;
   if (relayed === undefined) throw new Error("no relayed host");
@@ -35,13 +35,12 @@ test("at 390 the reason shown during an outage clears within 3 s of the link's r
   link.refuse(true);
   const droppedAt = Date.now();
   await link.drop();
-  const reason = page.locator("header [data-host-down]");
-  await expect(reason).toBeVisible({ timeout: 15_000 });
   // The outage's length is the behavior under test.
   await page.waitForTimeout(Math.max(0, droppedAt + OUTAGE_MS - Date.now()));
+  const dialsBeforeReturn = link.opened();
   link.refuse(false);
 
-  await expect(reason).toHaveCount(0, { timeout: 3_000 });
+  await expect.poll(() => link.opened(), { timeout: 3_000 }).toBeGreaterThan(dialsBeforeReturn);
   await expect(page.locator("header [data-terminal-line]:not([data-terminal-line=history-gap])")).toHaveCount(0);
   await terminal.getByRole("textbox").focus();
   await page.keyboard.type("echo back-in-time-$((1+1))");

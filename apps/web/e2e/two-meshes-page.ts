@@ -2,11 +2,13 @@ import type { Page } from "@playwright/test";
 import type { browserMeshFixture } from "./browser-mesh-fixture.ts";
 
 export type Fixture = ReturnType<typeof browserMeshFixture>;
+/** What seeding a membership reads of a fixture: its keys and its membership record. */
+export type Seeded = Pick<Fixture, "cardSecret" | "deviceSecret" | "membership">;
 
 /** Memberships as a join leaves them: each one's keys under its slot (the default slot under plain names). */
 export async function seedMeshes(
   page: Page,
-  held: readonly { readonly fixture: Fixture; readonly slot: string }[],
+  held: readonly { readonly fixture: Seeded; readonly slot: string }[],
 ): Promise<void> {
   await page.evaluate(async (seed) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {

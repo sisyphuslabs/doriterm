@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactElement, type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactElement, type ReactNode, useLayoutEffect, useRef } from "react";
 import { cn } from "../lib/cn.ts";
 import { ContextMenu, skipMenuHandler, skipTouchMenu } from "./menu.tsx";
 
@@ -62,6 +62,23 @@ export function RowWithActions({
   className,
 }: RowWithActionsProps) {
   const box = useRef<HTMLDivElement | null>(null);
+  const lead = useRef<HTMLSpanElement | null>(null);
+  const hasLeading = leading !== undefined && leading !== null && leading !== false;
+  // A card's foot control tells the row how much of the bottom line it covers, plus 12 px for its hit area's inset, so
+  // the card keeps its space, machine and age clear of it without reserving a guessed width (#3363).
+  useLayoutEffect(() => {
+    const holder = box.current;
+    const control = lead.current;
+    if (leadingAt !== "foot" || holder === null || control === null) return;
+    const sync = () => holder.style.setProperty("--foot-room", `${control.offsetWidth + 12}px`);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(control);
+    return () => {
+      observer.disconnect();
+      holder.style.removeProperty("--foot-room");
+    };
+  }, [leadingAt, hasLeading]);
   const element = (
     <div
       ref={box}
@@ -71,20 +88,19 @@ export function RowWithActions({
         : { onTouchStart: skipMenuHandler, onContextMenu: skipTouchMenu, onKeyDown: openFromKeys })}
     >
       {row}
-      {leading === undefined || leading === null || leading === false ? null : (
+      {hasLeading ? (
         <span
+          ref={lead}
           data-row-leading
           className={cn(
             "pointer-events-none absolute flex items-center",
-            // The card's trailing meta column (its age) and its where line's baseline: the card body's padding plus its 1px edge.
-            leadingAt === "foot"
-              ? "right-[calc(--spacing(10)+1px)] bottom-[calc(--spacing(3.5)+1px)]"
-              : "inset-y-0 left-0",
+            // The card's trailing meta column (its age) and its bottom where-line baseline (#3359).
+            leadingAt === "foot" ? "right-4 bottom-[13px] coarse:right-10" : "inset-y-0 left-0",
           )}
         >
           {leading}
         </span>
-      )}
+      ) : null}
       <span
         className={cn(
           "invisible absolute inset-y-0 right-1 flex items-center gap-0.5",

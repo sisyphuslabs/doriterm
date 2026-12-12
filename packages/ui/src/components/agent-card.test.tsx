@@ -57,8 +57,14 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
       expect(name(card(status))).toContain("text-foreground");
   });
 
-  test("two lines: name with space and machine and the age, then what it said, up to two lines", () => {
-    const markup = card("working", { machine: "build-box" });
+  test("separate lines: the name alone on line 1, what it said on line 2, space, machine, marks and age on the bottom row", () => {
+    const markup = card("working", { machine: "build-box", pinned: true });
+    const lines = /data-card-lines[^>]*>([\s\S]*)$/.exec(markup)?.[1] ?? "";
+    const first = lines.slice(0, lines.indexOf("data-card-said"));
+    expect(first).toContain('title="deploy"');
+    expect(first).not.toContain("Pinned");
+    expect(first).not.toContain("<time");
+    expect(lines.slice(lines.indexOf("data-card-location"))).toMatch(/data-card-where[\s\S]*Pinned[\s\S]*<time/);
     // Space and machine are each their own part with its own tooltip, so each keeps a share of the line (#3078).
     expect(markup).toMatch(/data-card-where="true" data-floor="detail" title="website"/);
     expect(markup).toMatch(/data-card-where="true" data-floor="machine" title="build-box"/);
@@ -67,7 +73,15 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
     expect(classOf(markup, "data-card-said")).toContain("line-clamp-2");
   });
 
-  test("with nothing said the space is drawn once, on the first line, and an age under a minute reads now", () => {
+  test("a blocked card outside Needs you keeps its chip beside the name, above what it said and the where row", () => {
+    const markup = renderToStaticMarkup(<AgentCard agent={agent("blocked")} compactBlocked={false} />);
+    const chip = markup.indexOf("Needs you");
+    expect(chip).toBeGreaterThan(markup.indexOf('title="deploy"'));
+    expect(chip).toBeLessThan(markup.indexOf("data-card-said"));
+    expect(chip).toBeLessThan(markup.indexOf("data-card-location"));
+  });
+
+  test("with nothing said the space is drawn once on the bottom where row, and an age under a minute reads now", () => {
     const markup = card("idle", { detail: "website", age: "<1m" });
     expect(textOf(markup, "data-card-said")).toBeNull();
     expect(textOf(markup, "data-card-where")).toBe("website");
@@ -79,8 +93,26 @@ describe("AgentCard: a row of its state's card on the phone (phone redesign P1)"
     expect(card("working")).toContain("&gt;_");
   });
 
-  test("a sub-agent keeps the tree gutter left of its row, capped at the phone's two levels", () => {
-    const markup = card("working", { depth: 3, guides: ["│", "│", "└"] });
-    expect(markup).toContain('data-tree-guides="true" data-depth="2"');
+  test("footRoom reserves trailing clearance on the bottom where row for the sub-agent fold", () => {
+    const markup = renderToStaticMarkup(
+      <AgentCard agent={agent("idle", { detail: "website", machine: "box" })} footRoom />,
+    );
+    expect(markup).toContain("data-card-location");
+    expect(classOf(markup, "data-card-location")).toContain("pr-[var(--foot-room,7.5rem)]");
+  });
+
+  test("a sub-agent keeps the curved tree gutter left of its row, capped at the phone's two levels", () => {
+    const rootMarkup = card("working");
+    expect(rootMarkup).not.toContain('data-agent-child="true"');
+    expect(classOf(rootMarkup, "data-card-tile")).toContain("size-9");
+    expect(name(rootMarkup)).toContain("text-base");
+
+    const childMarkup = card("working", { depth: 3, guides: ["│", "│", "└"] });
+    expect(childMarkup).toContain('data-agent-child="true"');
+    expect(childMarkup).toContain('data-tree-guides="true" data-depth="2"');
+    expect(childMarkup).toContain("data-tree-stem");
+    expect(childMarkup).toContain("<svg");
+    expect(classOf(childMarkup, "data-card-tile")).toContain("size-7");
+    expect(name(childMarkup)).toContain("text-sm");
   });
 });

@@ -2,6 +2,8 @@ import type { TerminalRunParams } from "@doriface/protocol";
 import type { HcConnection } from "@doriface/client";
 import { useToastManager } from "@doriface/ui";
 import { inspectorOf, readUiDoc, withInspector } from "@doriface/protocol/panels";
+import { phoneInspectorView } from "../inspector/phone-inspector.tsx";
+import { spaceIdOfKey } from "../layout/view.ts";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { connectionStore } from "../connection/store.ts";
 import { useActionHandler } from "../keys/dispatcher.ts";
@@ -11,16 +13,13 @@ import { closesTab, type TerminalEnd } from "../terminal/terminal-end.ts";
 import { CloseTabDialog } from "./close-tab-dialog.tsx";
 import { stillClosing } from "./close-set.ts";
 import { ConnectDeviceDialog, type ConnectDeviceTab } from "./connect-device-dialog.tsx";
-import { DEVICES_MOD } from "@doriface/protocol/layout";
-import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
+import { useShareFocusedPanel } from "./focused-panel.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
-import { BROWSER_MOD } from "../browser/browser-kind.ts";
-import { viaOf } from "../browser/browser-route.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { usePhoneRoute } from "./use-phone-route.ts";
 import { AgentFocusNotice } from "./agent-focus-notice.tsx";
 import { DesktopShell } from "./desktop-shell.tsx";
-import { Palette } from "./palette.tsx";
+import { Palette, type PaletteMode } from "./palette.tsx";
 import { fileRootOf } from "./palette-files.ts";
 import { SessionContext, type SessionAsk } from "./session-context.ts";
 import { SessionDialogs } from "./session-dialogs.tsx";
@@ -29,6 +28,7 @@ import { SpaceRename } from "./space-rename-dialog.tsx";
 import { availableActions } from "./shell-actions.ts";
 import { someoneElseNeedsYou } from "./attention.ts";
 import { PhoneShell } from "./phone-shell.tsx";
+import { usePanelActions } from "./use-pane-actions.ts";
 import { phoneSpaces } from "./phone-space-rows.ts";
 import type { SessionVerb } from "./use-app-actions.ts";
 import { useMachineRuns } from "./use-machine-runs.ts";
@@ -47,6 +47,7 @@ import { useDropOnce } from "./use-drop-once.ts";
 import { useLayoutDocs } from "./use-layout-docs.ts";
 import { GitFactsContext, useGitFacts } from "./git-facts.ts";
 import { HostInfoContext, useHostInfos } from "./host-facts.ts";
+import { useSkillUpdateNotice } from "./skill-update-toast.ts";
 import { TodoProgressContext, useTodoProgress } from "./todo-progress.ts";
 import { layoutSpaces, liveTabs, phoneTabTitle, spaceOfAddress, tabName } from "./model.ts";
 import { nextAfterClosing } from "./phone-space-rows.ts";
@@ -69,6 +70,7 @@ const TERMINAL_NOTES = [historyGaps, unsentInput];
 import { useResumeEnds } from "./resume-ends.ts";
 import { useSteady } from "./steady.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
+import { useOpenPanes } from "./use-open-panes.ts";
 import { useNoticeOpen } from "../push/notice-open.ts";
 import { usePushPresence } from "../push/use-push-presence.ts";
 import { PromptAnswerBanner } from "../push/prompt-answer-banner.tsx";
@@ -111,6 +113,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const { layouts } = useLayoutDocs(connection, heardMachines, views);
   const gitOf = useGitFacts(connection, views);
   const hostOf = useHostInfos(connection, views);
+  useSkillUpdateNotice(connection.hello.core.id, hostOf, views);
   const todoOf = useTodoProgress(connection, fed.terminals);
   const order = useMachineOrder(connection, listed);
   const entries = order.entries;
@@ -180,14 +183,15 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // (#2455).
   const newDisabled = (layout.active?.readOnly ?? null) !== null;
   const phone = usePhoneRoute(narrow, ids);
+  const panelActions = usePanelActions(layout);
   const { open: phoneOpen, show: showOnPhone } = phone;
   const phoneTab = phoneOpen === null ? null : findTerminal(layout.tabs, phoneOpen);
   const phonePanes = phoneTab?.tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])) ?? [];
   // As a view's end does: an End of the session drops its pane only once it has removed the terminal (see afterEnd).
   const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);
   // A pane is asked about only on what hc said: a machine held connected through a redial may have no terminals listed.
-  useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, machineReads, dropDead);
-  const [palette, setPalette] = useState(false);
+  useDeadPanes(connection, layout.tabs, fed.loaded ? terminals : null, heardMachines, dropDead);
+  const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [ask, setAsk] = useState<SessionAsk | null>(null);
   const [spaceAsk, setSpaceAsk] = useState<string | null>(null);
   const [spaceClosing, setSpaceClosing] = useState<string | null>(null);
@@ -195,7 +199,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [connectTab, setConnectTab] = useState<ConnectDeviceTab>("phone");
   useActionHandler("app", (action) => {
     if (action !== "app.palette") return false;
-    setPalette((shown) => !shown);
+    setPalette((shown) => (shown === null ? "all" : null));
     return true;
   });
   const { openTerminal: openInLayout } = layout;
@@ -224,6 +228,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const [splits] = useState(() => new SplitChain());
   // A split key reads focus from the last render; the chain hands a landed split's pane on until this render shows it.
   const shownTab = layout.active?.key;
+  useShareFocusedPanel(layout.focused?.mod ?? null);
   const shownPane = layout.focused?.id;
   useEffect(() => {
     if (shownTab !== undefined && shownPane !== undefined) splits.shown(shownTab, shownPane);
@@ -294,6 +299,12 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       (address, pane, made) => layout.split(axis, address, { tab: tab.key, pane }, made),
     );
   };
+  // The phone header's split: a new terminal under the open one, in the pane's own tab.
+  const splitBelow = (address: string): void => {
+    const tab = layout.tabs.find((each) => each.panes.some((pane) => pane.address === address));
+    const pane = tab?.panes.find((each) => each.address === address);
+    if (tab !== undefined && pane !== undefined) split("column", { tab: tab.key, pane: pane.id });
+  };
   const {
     closingTab,
     setClosingTab,
@@ -337,7 +348,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // What this screen reads for attention: a finish it has looked at reads idle here, and only here (#611).
   const sessions = useAttention(terminals, layout, narrow ? phoneOpen : null);
   const spaces = useSteady(useMemo(() => layoutSpaces(layouts, sessions, gitOf), [layouts, sessions, gitOf]));
-  const onPalette = (): void => setPalette(true);
+  const onPalette = (): void => setPalette("all");
   const onSession: SessionVerb = (verb) => {
     const space = inView === null ? undefined : spaceOfAddress(spaces, inView);
     if (inView === null || (verb === "rename-space" && space === undefined)) return false;
@@ -365,24 +376,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     setConnectTab(tab);
     setAdding(true);
   }, []);
-  const openDevices = useStableCallback(() => void layout.openPanel(DEVICES_MOD, "Devices"));
-  const openUrl = useStableCallback((url: string, on: string | null) => {
-    const via = viaOf(url, on);
-    void layout.openPanel(BROWSER_MOD, new URL(url).host, via === null ? { url } : { url, via });
-  });
-  const openFile = useStableCallback(
-    (path: string, on: string | null, line?: number) =>
-      void layout.openPanel(
-        VIEWER_MODS[viewerKind(path)],
-        fileName(path),
-        {
-          path,
-          ...(on === null ? {} : { on }),
-          ...(line === undefined ? {} : { scroll: { line } }),
-        },
-        { beside: true },
-      ),
-  );
+  const { openDevices, openUrl, openFile, openFileTab, openDiffTab } = useOpenPanes(layout);
   const terminalsLoaded = fed.loaded;
   const terminalsError = fed.loaded ? null : fed.error;
   const retryTerminals = fed.retry;
@@ -416,6 +410,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       views,
       retry,
       remove,
+      refresh,
       moveMachine,
       start: (params: TerminalRunParams) => runs.start(params, inNewSpaceNow.current),
       newTerminalOn: (machine: string) => runs.start({ on: machine }, inNewSpaceNow.current),
@@ -434,6 +429,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
       views,
       retry,
       remove,
+      refresh,
       moveMachine,
       runs,
     ],
@@ -474,7 +470,9 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   // a file opened here is the one the list's card shows next, there and here (mockup 09).
   const phoneUi = listedSpace === undefined ? undefined : layout.layoutOf(listedSpace.machine ?? null);
   const phoneFiles =
-    listedSpace === undefined || phoneUi?.ui === undefined ? undefined : inspectorOf(phoneUi.ui, listedSpace.id).files;
+    listedSpace === undefined || phoneUi?.ui === undefined
+      ? undefined
+      : inspectorOf(phoneUi.ui, spaceIdOfKey(listedSpace.id)).files;
   const phoneRecent =
     listedSpace !== undefined && phoneFiles?.folder === listedSpace.dir ? (phoneFiles.selected?.[0] ?? null) : null;
   const { showFile } = phone;
@@ -483,7 +481,9 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     (path: string) => {
       showFile(path);
       if (listedSpace === undefined || editPhoneUi === undefined) return;
-      const { id, dir } = listedSpace;
+      // Filed under the space's own id, as the desktop column files it, so the two share the file last opened.
+      const id = spaceIdOfKey(listedSpace.id);
+      const { dir } = listedSpace;
       void editPhoneUi((doc) => {
         const read = readUiDoc(doc);
         const files = inspectorOf(read, id).files;
@@ -586,6 +586,22 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             onFolder={phone.showFolder}
                             onFile={openOnPhone}
                             recent={phoneRecent}
+                            changes={phone.changes}
+                            devices={phone.devices}
+                            panel={phone.panel}
+                            onOpenPanel={phone.showPanel}
+                            layout={layout}
+                            panelActions={panelActions}
+                            onSpaceTab={phone.showSpaceTab}
+                            onSplit={splitBelow}
+                            changesView={phoneInspectorView({
+                              tab: "changes",
+                              space: listedSpace,
+                              machine: phoneUi,
+                              connection,
+                              openPanel: layout.openPanel,
+                              onBack: phone.back,
+                            })}
                             onPalette={onPalette}
                             onSession={onSession}
                           />
@@ -609,6 +625,8 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             closeWaiting={holding}
                             onEnd={onEnd}
                             onPalette={onPalette}
+                            // Asked from the palette's own Open file row, the palette closes as that row runs: files mode follows it.
+                            onQuickOpen={(mode) => queueMicrotask(() => setPalette(mode))}
                             onSession={onSession}
                           />
                         )}
@@ -690,14 +708,17 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                     onKept={kept}
                   />
                 )}
-                {palette ? (
+                {palette !== null ? (
                   <Palette
+                    key={palette}
+                    mode={palette}
                     terminals={sessions}
                     spaces={spaces}
                     host={connection.hello.core.name}
                     connection={connection}
                     fileRoot={fileRootOf(spaces, layout.active?.spaceKey)}
-                    onOpenFile={openFile}
+                    onOpenFile={openFileTab}
+                    onOpenDiff={openDiffTab}
                     route={connectionStore.settings.mode === "relay" ? "relay" : "loopback"}
                     actions={availableActions(
                       narrow ? "phone" : "desktop",
@@ -711,7 +732,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                       desktopBrowser() !== null,
                     )}
                     onOpenTerminal={opened}
-                    onClose={() => setPalette(false)}
+                    onClose={() => setPalette(null)}
                   />
                 ) : null}
                 <ShortcutsHelp />

@@ -1,17 +1,23 @@
 import { bridgeMethod } from "../desktop/bridge.ts";
 import type { LocalAvailability, Recognizer, RecognizerClass, RecognizerOptions } from "./recognizer.ts";
 
+/** Where the system can recognize a language: on this computer, only on Apple's servers (macOS), or nowhere. */
+export type DictationReach = "device" | "server" | "none";
+
 /**
- * The desktop app's recognizer: the system's own, on this computer only (macOS Speech, #726; Windows SAPI, #749), run
- * by the app's main process. The page never captures audio; it starts and stops a session and hears its events.
+ * The desktop app's recognizer: the system's own (macOS Speech, #726; Windows SAPI, #749), run by the app's main
+ * process, on this computer unless the person allowed Apple's servers for a language macOS has no on-device recognizer
+ * for. The page never captures audio; it starts and stops a session and hears its events.
  */
 export interface DesktopDictation {
-  /** What a language without an on-device recognizer is told, by the system this shell runs on. */
+  /** What a language the system cannot recognize at all is told, by the system this shell runs on. */
   readonly unavailableReason: "device-mac" | "device-windows";
-  /** Whether this computer can recognize `lang` on the device. */
-  available(lang: string): Promise<boolean>;
-  /** A session id, or why none started (`mic-system`, `speech-system`, `device-mac`, `mic-windows`, `device-windows`, `busy`, `service`). */
-  start(lang: string): Promise<{ readonly session: number } | { readonly refused: string }>;
+  reach(lang: string): Promise<DictationReach>;
+  /**
+   * A session id, or why none started (`mic-system`, `speech-system`, `device-mac`, `mic-windows`, `device-windows`,
+   * `busy`, `service`). `server`: the person's yes to Apple's servers for `lang`.
+   */
+  start(lang: string, server: boolean): Promise<{ readonly session: number } | { readonly refused: string }>;
   stop(session: number): void;
   abort(session: number): void;
   /** Calls `listener` with every session event the shell sends this page. */
@@ -21,7 +27,7 @@ export interface DesktopDictation {
 export type DesktopDictationEvent =
   | { readonly session: number; readonly kind: "speechstart" | "speechend" | "end" }
   | { readonly session: number; readonly kind: "result"; readonly text: string; readonly final: boolean }
-  | { readonly session: number; readonly kind: "error"; readonly code: string };
+  | { readonly session: number; readonly kind: "error"; readonly code: string; readonly detail?: string };
 
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
@@ -39,9 +45,17 @@ export function parseDictationEvent(value: unknown): DesktopDictationEvent | nul
   }
   if (kind === "error") {
     const code = field(value, "code");
-    return typeof code === "string" ? { session, kind, code } : null;
+    const detail = field(value, "detail");
+    if (typeof code !== "string") return null;
+    return typeof detail === "string" ? { session, kind, code, detail } : { session, kind, code };
   }
   return null;
+}
+
+/** The shell's answer; a shell from before Apple's servers answered true or false for the device alone. */
+function parseReach(value: unknown): DictationReach {
+  if (value === "device" || value === "server") return value;
+  return value === true ? "device" : "none";
 }
 
 const report = (what: string) => (error: unknown) => console.error(`dictation ${what}: ${String(error)}`);
@@ -59,9 +73,9 @@ export function desktopDictation(scope: object = globalThis): DesktopDictation |
   if (available === null || start === null || stop === null || abort === null || onEvent === null) return null;
   return {
     unavailableReason: field(field(scope, "doriface"), "platform") === "win32" ? "device-windows" : "device-mac",
-    available: async (lang) => (await available(lang)) === true,
-    start: async (lang) => {
-      const answer: unknown = await start(lang);
+    reach: async (lang) => parseReach(await available(lang)),
+    start: async (lang, server) => {
+      const answer: unknown = await start(lang, server);
       const session = field(answer, "session");
       if (typeof session === "number" && Number.isSafeInteger(session)) return { session };
       const refused = field(answer, "refused");
@@ -83,7 +97,8 @@ const emit = (target: EventTarget, type: string, fields: Record<string, unknown>
 
 /**
  * The shell's sessions as the page's `Recognizer`: the same events a browser recognizer fires, so `Dictation` drives it
- * unchanged. Always on the device; there is nothing to install.
+ * unchanged. On the device unless `processLocally` is turned off for a language with the person's yes to Apple's
+ * servers; there is nothing to install.
  */
 export function desktopRecognizer(shell: DesktopDictation): RecognizerClass {
   const live = new Map<number, DesktopRecognizer>();
@@ -119,13 +134,13 @@ export function desktopRecognizer(shell: DesktopDictation): RecognizerClass {
       if (event.kind === "result") {
         const result = Object.assign([{ transcript: event.text, confidence: 1 }], { isFinal: event.final });
         emit(this, "result", { resultIndex: 0, results: [result] });
-      } else if (event.kind === "error") emit(this, "error", { error: event.code });
+      } else if (event.kind === "error") emit(this, "error", { error: event.code, detail: event.detail });
       else if (event.kind === "end") this.#finish(null);
       else emit(this, event.kind);
     }
 
     async #open(): Promise<void> {
-      const answer = await shell.start(this.lang).catch(() => ({ refused: "service" }));
+      const answer = await shell.start(this.lang, !this.processLocally).catch(() => ({ refused: "service" }));
       if (this.#done) {
         if ("session" in answer) shell.abort(answer.session);
         return;
@@ -145,10 +160,13 @@ export function desktopRecognizer(shell: DesktopDictation): RecognizerClass {
     }
   }
 
-  const available = async (options: RecognizerOptions): Promise<LocalAvailability> => {
+  const reach = async (options: RecognizerOptions): Promise<DictationReach> => {
     const lang = options.langs[0];
-    if (lang === undefined) return "unavailable";
-    return (await shell.available(lang).catch(() => false)) ? "available" : "unavailable";
+    if (lang === undefined) return "none";
+    return shell.reach(lang).catch((): DictationReach => "none");
   };
-  return Object.assign(DesktopRecognizer, { available });
+  const available = async (options: RecognizerOptions): Promise<LocalAvailability> =>
+    (await reach(options)) === "device" ? "available" : "unavailable";
+  const server = async (options: RecognizerOptions): Promise<boolean> => (await reach(options)) === "server";
+  return Object.assign(DesktopRecognizer, { available, server });
 }

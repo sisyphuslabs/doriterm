@@ -52,7 +52,7 @@ for (const size of [
     const lineBox = await line.boundingBox();
     const termBox = await terminal.boundingBox();
     expect((lineBox?.y ?? 0) + (lineBox?.height ?? 0)).toBeLessThanOrEqual((termBox?.y ?? 0) + 0.5);
-    expect(await header.evaluate((el) => el.getBoundingClientRect().height)).toBe(45);
+    expect(await header.evaluate((el) => el.getBoundingClientRect().height)).toBe(60);
 
     link.restore();
     // Back: nothing says the link is down any more (a full reconnect may leave its note that output may be missing).
@@ -77,6 +77,58 @@ for (const size of [
  */
 /** How long a redialed session may take to attach and echo on a loaded runner: the bound this test gave its echo. */
 const REATTACH_BOUND_MS = 20_000;
+/** The page clock moves in steps this long, finer than any wait of the redial ladder. */
+const CLOCK_STEP_MS = 50;
+/** Page time from the link's return to the dial that finds it: the ladder's longest wait inside the first second. */
+const REDIAL_WITHIN_MS = 500;
+
+/**
+ * Counts the page's hc sockets that are not over yet, as the page itself handles them: a socket is over a task after its
+ * close event, by which time the page's own handlers and the retry they arm ran. A refused dial opens before the route
+ * closes it, so an open socket is no sign that the host took it: only the route knows that (`link.opened()`).
+ */
+async function countSockets(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const sockets = { live: 0 };
+    Reflect.set(window, "__hcSockets", sockets);
+    window.WebSocket = new Proxy(window.WebSocket, {
+      construct(target, args: ConstructorParameters<typeof WebSocket>) {
+        const socket = Reflect.construct(target, args) as WebSocket;
+        if (!String(args[0]).includes("/v1/hc")) return socket;
+        sockets.live += 1;
+        socket.addEventListener("close", () => {
+          const after = new MessageChannel();
+          after.port1.addEventListener("message", () => void (sockets.live -= 1), { once: true });
+          after.port1.start();
+          after.port2.postMessage(null);
+        });
+        return socket;
+      },
+    });
+  });
+}
+
+/** Whether every hc socket the page opened has closed and been handled, so its next retry is armed. */
+const socketsOver = (page: Page): Promise<boolean> =>
+  page.evaluate(() => (Reflect.get(window, "__hcSockets") as { readonly live: number }).live === 0);
+
+/**
+ * Runs the paused page clock `ms`, a step at a time, each step only once the page has handled every dial it made, as
+ * an idle machine would have by then. `runFor` alone moves page time at once while a refusal still crosses the real
+ * socket, so on a loaded runner the page arms its next retry after the clock already stopped, and never redials.
+ */
+async function runSettled(page: Page, ms: number, until: () => boolean = () => false): Promise<number> {
+  let ran = 0;
+  while (ran < ms && !until()) {
+    // oxlint-disable-next-line no-await-in-loop -- each step waits on the dials the step before it fired
+    await expect.poll(async () => until() || (await socketsOver(page)), { timeout: REATTACH_BOUND_MS }).toBe(true);
+    if (until()) break;
+    // oxlint-disable-next-line no-await-in-loop -- page time moves only after the page caught up
+    await page.clock.runFor(CLOCK_STEP_MS);
+    ran += CLOCK_STEP_MS;
+  }
+  return ran;
+}
 
 test("a 0.8 s blip on a phone terminal shows no notice at any frame, during or after", async ({ page }) => {
   test.slow();
@@ -88,6 +140,7 @@ test("a 0.8 s blip on a phone terminal shows no notice at any frame, during or a
       if (dropped && frame.includes('"method":"terminal.attach"')) reattached.resolve();
     },
   });
+  await countSockets(page);
   const terminal = await openPhoneTerminal(page);
   await page.evaluate(() => {
     const seen: string[] = [];
@@ -106,11 +159,17 @@ test("a 0.8 s blip on a phone terminal shows no notice at any frame, during or a
   dropped = true;
   await link.drop(true);
   // The blip's length is the behavior under test.
-  await page.clock.runFor(800);
+  await runSettled(page, 800);
   link.restore();
   // The route now accepts redials; that alone does not mean the page has a session.
-  // Drive the 1 s redial, then keep runner latency off the UI clock until the new session sends its attach.
-  await page.clock.runFor(300);
+  // Drive the ladder to the dial that finds the link, then keep runner latency off the UI clock until the new session
+  // sends its attach.
+  const openedBeforeReturn = link.opened();
+  const redialedAfter = await runSettled(page, REDIAL_WITHIN_MS, () => link.opened() > openedBeforeReturn);
+  expect(
+    link.opened(),
+    `no dial reached the host within ${redialedAfter} ms of page time after the link came back`,
+  ).toBeGreaterThan(openedBeforeReturn);
   // The runner's clock, not the paused page's: a page that never re-attaches fails here by name, not at the test timeout.
   let late: ReturnType<typeof setTimeout> | undefined;
   try {

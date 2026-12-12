@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { JSHandle, Page } from "@playwright/test";
 import { expect } from "./fixtures.ts";
 
 export interface Sample {
@@ -27,9 +27,14 @@ export interface Sample {
  * animation-frame callback, before a layout change has been fitted. The terminal is found by its address on each frame,
  * as a layout change can mount it anew; a frame without it records nothing.
  */
-export async function sampleWhile(page: Page, address: string, change: () => Promise<void>): Promise<Sample[]> {
+export async function sampleWhile(
+  page: Page,
+  address: string,
+  change: () => Promise<void>,
+  onFrame?: JSHandle<(sample: Sample) => void>,
+): Promise<Sample[]> {
   const samples = page.evaluate(
-    (selector) =>
+    ({ selector, observe }) =>
       new Promise<Sample[]>((resolve) => {
         const seen: Sample[] = [];
         const record = (): void => {
@@ -75,6 +80,8 @@ export async function sampleWhile(page: Page, address: string, change: () => Pro
               t: performance.now(),
             });
           }
+          const sample = seen.at(-1);
+          if (element !== null && sample !== undefined) observe?.(sample);
           if (document.documentElement.hasAttribute("data-e2e-stop-sampling")) {
             document.documentElement.removeAttribute("data-e2e-stop-sampling");
             resolve(seen);
@@ -87,7 +94,7 @@ export async function sampleWhile(page: Page, address: string, change: () => Pro
         const afterPaint = (): void => void requestAnimationFrame(() => channel.port2.postMessage(null));
         record();
       }),
-    `[data-terminal="${address}"]`,
+    { selector: `[data-terminal="${address}"]`, observe: onFrame },
   );
   try {
     await change();

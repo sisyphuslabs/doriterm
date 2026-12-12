@@ -1,6 +1,6 @@
 import { type DirEntry, markAt } from "@doriface/protocol";
 import type { ChangeStatus } from "@doriface/protocol/panels";
-import { Button, cn, IconButton, Spinner } from "@doriface/ui";
+import { Button, cn, IconButton, Spinner, TechnicalDetails } from "@doriface/ui";
 import { ChevronLeft, File, FileText, Folder, Image, Search } from "lucide-react";
 import type { FileTree } from "./use-file-tree.ts";
 
@@ -73,7 +73,10 @@ export function PhoneFiles({ tree, title, where, recent, onBack, onSearch, onEnt
           </p>
         ) : read.phase === "failed" ? (
           <div className="flex flex-col items-start gap-3 p-2 text-base text-muted-foreground">
-            <p>Can't list this folder: {read.reason}</p>
+            <div className="w-full">
+              <p>Can't list this folder.</p>
+              <TechnicalDetails details={read.reason} label={`listing ${title}`} />
+            </div>
             <Button onClick={() => tree.retry("")}>Retry</Button>
           </div>
         ) : read.entries.length === 0 ? (

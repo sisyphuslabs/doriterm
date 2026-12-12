@@ -1,5 +1,5 @@
 import { devices, type Page } from "@playwright/test";
-import { AGENT_SHELL, agentRow, endAgent } from "./agents.ts";
+import { agentRow, endAgent, IDLE_SHELL } from "./agents.ts";
 import { expect, laidOutBox, opened, test } from "./fixtures.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -11,9 +11,9 @@ test.use({ ...phone, serviceWorkers: "block" });
 
 const header = (page: Page) => page.getByRole("banner");
 
-/** The stand-in agent (`AGENT_SHELL`) in a space of its own, started straight on the e2e core; it reports a state only when told to. */
+/** The stand-in agent (`IDLE_SHELL`) in a space of its own, started straight on the e2e core: idle, then what it is told to report. */
 function startShellIn(space: string, name: string): string {
-  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", ...AGENT_SHELL]);
+  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", ...IDLE_SHELL]);
   const started: unknown = JSON.parse(out);
   if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
   return String(started.address);
@@ -53,7 +53,7 @@ test("on a phone the terminal header names the session and where it is, follows 
     await expect(header(page).locator("[data-agent-counts]")).toHaveCount(0);
 
     // Where: the space, and this tab's place among the space's tabs.
-    await expect(header(page).getByText(new RegExp(` · ${space}$`))).toBeVisible();
+    await expect(header(page).getByText(new RegExp(`^${space} · `))).toBeVisible();
     // The tab's place is the tabs switch's: on a portrait phone the session sheet's Tabs row (#2879).
     await expectTabSwitch(page, async (tabs) => {
       await expect(tabs).toContainText("1/2");

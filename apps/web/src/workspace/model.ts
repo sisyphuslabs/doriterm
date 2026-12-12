@@ -9,7 +9,7 @@ import {
 } from "@doriface/protocol";
 import { docSpaces, panesOf, tabsOf } from "@doriface/protocol/layout";
 import { hasAgentMark, STATUS_ORDER, type Agent, type AgentStatus, type Space } from "@doriface/ui";
-import { spaceKey } from "../layout/view.ts";
+import { spaceKey, tabKey } from "../layout/view.ts";
 import { agentKind, commandWords } from "./agent-kind.ts";
 import { agentStatus } from "./attention.ts";
 import type { Session } from "./attention.ts";
@@ -41,6 +41,9 @@ const SHELLS: ReadonlySet<string> = new Set([
   "ksh",
   "ion",
 ]);
+
+/** Whether this program (a path or a bare name) is one of the shells herdr-app reads as a prompt. */
+export const isShell = (program: string): boolean => SHELLS.has(programName(program));
 
 /**
  * What runs in a terminal, as herdr-app's tab strip draws its icon: an agent (one that reports its state over OSC 7501),
@@ -202,6 +205,8 @@ export type ListedSpace = Space & {
   readonly tabPins: readonly boolean[];
   /** Each tab's panes as laid out, in the order of `tabPanes`; absent where a space was built without its layout. */
   readonly tabShapes?: readonly (TabShape | null)[];
+  /** Each tab's key in the layout (`tabKey`), in the order of `tabPanes`: what opens a pane of it that shows no terminal. */
+  readonly tabKeys?: readonly string[];
   readonly dir: string;
 };
 
@@ -244,6 +249,7 @@ export function layoutSpaces(
       const tabShapes = own.map((tab) =>
         tabShape(tab.root, (terminal) => (source.machine === null ? terminal : `${source.machine}/${terminal}`)),
       );
+      const tabKeys = own.map((tab) => tabKey(source.machineId, tab.id));
       const addresses = tabPanes.flat();
       const live = addresses.flatMap((address) => {
         const terminal = byAddress.get(address);
@@ -264,6 +270,7 @@ export function layoutSpaces(
         tabNames,
         tabPins,
         tabShapes,
+        tabKeys,
         statuses: new Set(live.map(agentStatus)),
       };
     });
@@ -282,6 +289,7 @@ export function layoutSpaces(
       tabNames: entry.tabNames,
       tabPins: entry.tabPins,
       tabShapes: entry.tabShapes,
+      tabKeys: entry.tabKeys,
       dir: entry.dir,
     };
     if (entry.machine !== undefined) Object.assign(space, { machine: entry.machine });

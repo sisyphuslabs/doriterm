@@ -3,6 +3,7 @@ import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
+import { scrollUpAsReader } from "./reader-scroll.ts";
 
 endOwnTerminals();
 test.use({ serviceWorkers: "block" });
@@ -30,11 +31,7 @@ async function trackedHistory(page: Page): Promise<{ terminal: Locator; address:
       "*request-output*) for j in 1 2 3 4 5; do printf 'new-output-%s\\n' $j; done;; esac; done",
   ]);
   await expect(terminal).toContainText("history-300-copy", { timeout: 15_000 });
-  await terminal.evaluate((element) => {
-    const row = element.querySelector(".term-row");
-    if (row === null) throw new Error("terminal has no row");
-    element.scrollTop -= row.getBoundingClientRect().height * 50;
-  });
+  await scrollUpAsReader(terminal, 50, { shift: true });
   await expect(page.getByRole("button", { name: "Jump to bottom" })).toBeVisible();
   return { terminal, address };
 }

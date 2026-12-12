@@ -29,6 +29,21 @@ async function attach(hello: string, reply = ATTACH_REPLY) {
 }
 
 describe("resume positions", () => {
+  test("DATA beyond the last exact offset disables resume until a new POSITION", async () => {
+    const { stream } = await attach(COUNTING_HELLO);
+    const seen: string[] = [];
+    stream.onData((bytes) => seen.push(new TextDecoder().decode(bytes)));
+    const send = (kind: number, payload: Uint8Array) => stream.frame({ channel: CHANNEL, kind, payload });
+    send(FrameKind.Position, positionPayload(7, Number.MAX_SAFE_INTEGER - 1));
+    send(FrameKind.Data, new TextEncoder().encode("a"));
+    expect(stream.position).toEqual({ epoch: 7, offset: Number.MAX_SAFE_INTEGER });
+    send(FrameKind.Data, new TextEncoder().encode("b"));
+    expect(stream.position).toBeNull();
+    expect(seen).toEqual(["a", "b"]);
+    send(FrameKind.Position, positionPayload(8, 0));
+    expect(stream.position).toEqual({ epoch: 8, offset: 0 });
+  });
+
   test("a core that does not count positions is sent neither field", async () => {
     const { request } = await attach(HELLO_REPLY_LINE);
     expect(request.params).not.toHaveProperty("positions");

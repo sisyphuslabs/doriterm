@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, test, terminalCount } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { fractionOf, paneOf, renameTab, savedTab, seedLayout, type Fraction, type SeedTab } from "./layout-doc.ts";
@@ -520,6 +521,10 @@ test("in a left/right split made with Cmd+D, a dialog's button over the pane div
   await page.getByRole("menuitem", { name: "End session…" }).click();
   const ask = page.getByRole("dialog", { name: /^End / });
   const end = ask.getByRole("button", { name: "End session" });
+  await expect(end).toBeVisible();
+  // The split's move (200 ms) holds the left pane at its old full width until it lands (pane-motion.ts), and the dialog
+  // arrives in motion too: on a fast runner the boxes were read mid-move and the divider fell outside the button (#2390).
+  await atRest(page);
   // The case of #321: the part of the button that lies over the divider between the two panes takes the click.
   const button = await end.boundingBox();
   const leftBox = await paneOf(page, first).boundingBox();

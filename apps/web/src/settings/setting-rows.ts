@@ -35,6 +35,12 @@ const ROWS: readonly SettingHit[] = [
   row("device", "Install Doriterm", "As an app on this device", ["install", "app"]),
   row("device", "Add to Home Screen", "As an app on this phone", ["install", "home screen", "app"]),
   row("device", "Getting started", "The first-run guide", ["guide", "tour"]),
+  row("device", "Timings on this device", "How long taps, terminals and loads took here", [
+    "timings",
+    "performance",
+    "speed",
+    "perf",
+  ]),
   row("device", "Relay", "The relay this app connects through", ["relay", "self-hosted"]),
   row("device", "Connect through", "Relay or loopback", ["loopback", "route"]),
   row("machines", "Open an invite on your host", "One command on the host", ["invite", "pair", "join"]),
@@ -88,6 +94,33 @@ const ROWS: readonly SettingHit[] = [
   row("keybindings", "Import keybinds…", "From a Ghostty config", ["keybinds", "keybindings", "import", "ghostty"]),
   row("voice", "Languages", "The languages dictation listens for", ["dictation", "speech", "language"]),
   row("voice", "Speech engine", "Where dictation runs", ["dictation", "dictate", "microphone", "soniox"]),
+  row("privacy", "Usage analytics", "Anonymous app and connection events over OTLP", [
+    "telemetry",
+    "analytics",
+    "otlp",
+    "diagnostics",
+    "privacy",
+  ]),
+  row("privacy", "Crash reports", "Error and crash diagnostics only", [
+    "crash",
+    "errors",
+    "sentry",
+    "diagnostics",
+    "privacy",
+  ]),
+  row("privacy", "Turn off all telemetry", "Disable usage analytics and crash reports at once", [
+    "opt out",
+    "disable",
+    "telemetry",
+    "privacy",
+  ]),
+  row("privacy", "Delete my telemetry data", "Clear local queue and request collector erasure", [
+    "forget",
+    "erase",
+    "delete",
+    "telemetry",
+    "privacy",
+  ]),
 ];
 
 const TERMINAL_ROWS: readonly SettingHit[] = KEYS.map((def) => ({

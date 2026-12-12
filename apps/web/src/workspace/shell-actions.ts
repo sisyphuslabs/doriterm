@@ -16,6 +16,7 @@ const SHELL_ACTIONS: Readonly<Record<Shell, readonly string[]>> = {
     "tab.new",
     "app.open_file",
     "app.open_browser",
+    "app.open_files",
     "pane.split:right",
     "pane.split:down",
     "pane.close",
@@ -46,6 +47,7 @@ const SHELL_ACTIONS: Readonly<Record<Shell, readonly string[]>> = {
     "app.zoom_out",
     "app.help",
     "app.devices",
+    "app.sessions",
     "app.settings",
   ],
   phone: [

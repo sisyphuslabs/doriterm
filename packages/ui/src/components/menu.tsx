@@ -17,7 +17,7 @@ import {
 } from "react";
 import { cn } from "../lib/cn.ts";
 import { Kbd } from "./kbd.tsx";
-import { fitsViewportWidth, overlaySurface } from "./overlay.ts";
+import { fitsViewportWidth, modalLayer, overlaySurface } from "./overlay.ts";
 
 export interface MenuProps {
   readonly trigger: ReactElement;
@@ -83,6 +83,7 @@ export function Menu(props: MenuProps) {
           align={align}
           sideOffset={6}
           positionMethod="fixed"
+          className={modalLayer}
         >
           <BaseMenu.Popup
             ref={(element) => {
@@ -139,7 +140,7 @@ export function ContextMenu({ trigger, children, open, onOpenChange, finalFocus,
     >
       <BaseContextMenu.Trigger render={trigger} />
       <BaseContextMenu.Portal>
-        <BaseContextMenu.Positioner positionMethod="fixed">
+        <BaseContextMenu.Positioner positionMethod="fixed" className={modalLayer}>
           <BaseContextMenu.Popup
             {...(popupRef === undefined ? {} : { ref: popupRef })}
             {...(finalFocus === undefined ? {} : { finalFocus })}
@@ -191,7 +192,7 @@ export function PointMenu({ at, onClose, children, label }: PointMenuProps) {
       onOpenChangeComplete={(next) => !next && !open && setShown(false)}
     >
       <BaseMenu.Portal>
-        <BaseMenu.Positioner anchor={anchor} sideOffset={6} positionMethod="fixed">
+        <BaseMenu.Positioner anchor={anchor} sideOffset={6} positionMethod="fixed" className={modalLayer}>
           <BaseMenu.Popup aria-label={label} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
             {children}
           </BaseMenu.Popup>
@@ -206,10 +207,14 @@ export function MenuCaption({ children }: { readonly children: ReactNode }) {
   return <div className="max-w-80 px-2 pt-1 pb-1.5 font-mono text-xs break-all text-muted-foreground">{children}</div>;
 }
 
+/** A menu item lights at once and fades over --duration-micro when the pointer or the keys move on (DESIGN.md 6). */
+const HIGHLIGHT_FEEL = "transition-[background-color] duration-(--duration-micro) ease-out data-highlighted:duration-0";
+
 const ITEM = cn(
   // A label too long for the menu's width wraps, so the row grows from its usual height instead of running out.
   "flex min-h-(--row) cursor-default items-center gap-2.5 rounded-md px-2 py-1 text-sm outline-none select-none",
   "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
+  HIGHLIGHT_FEEL,
 );
 
 const DISABLED = "data-disabled:text-muted-foreground data-disabled:[&_svg]:text-muted-foreground";
@@ -328,6 +333,7 @@ export function MenuRadioItem({
       className={cn(
         "flex h-(--row) cursor-default items-center gap-2.5 rounded-md px-2 text-sm outline-none select-none",
         "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
+        HIGHLIGHT_FEEL,
       )}
     >
       {icon}

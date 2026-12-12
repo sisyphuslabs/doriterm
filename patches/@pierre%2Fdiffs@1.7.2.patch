@@ -1,3 +1,16 @@
+diff --git a/dist/utils/renderTokenLines.js b/dist/utils/renderTokenLines.js
+--- a/dist/utils/renderTokenLines.js
++++ b/dist/utils/renderTokenLines.js
+@@ -135,4 +135,8 @@
+ function createTokenSpan(token, style, text, start, useTokenTransformer) {
+ 	const properties = token.htmlAttrs != null ? { ...token.htmlAttrs } : {};
+-	if (style !== "") properties.style = style;
++	// Doriterm's shipped stylesheet colours these parts under its hosted style-src.
++	// Match the theme's token declaration, never the file's text.
++	const part = /^color:var\(--(dt-code-(?:foreground|token-[a-z-]+))\)$/.exec(style);
++	if (part != null) properties.part = part[1];
++	else if (style !== "") properties.style = style;
+ 	if (useTokenTransformer) properties["data-char"] = start;
 diff --git a/dist/constants.js b/dist/constants.js
 index 61320a1c9b59e09a57d9cd85fddb33da69c87ce5..5d4bad5e3d7e717f111466fb166600702b387e50 100644
 --- a/dist/constants.js

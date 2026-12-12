@@ -7,6 +7,7 @@ import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
 import { pinFonts } from "./pinned-fonts.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { beginTest, endTest } from "./terminal-guard.ts";
+import { decideTelemetryOnEveryOrigin, UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
 import { startWorkerHost } from "./worker-host.ts";
 
 /**
@@ -66,7 +67,8 @@ export const test = base.extend<
   // A spec that sets the platform itself still can. A spec that imports `test` straight from @playwright/test is not
   // switched.
   macPage: [process.env["E2E_PAGE_PLATFORM"] === "mac", { option: true }],
-  context: async ({ context, macPage }, use) => {
+  context: async ({ context, macPage, storageState }, use) => {
+    if (storageState !== UNDECIDED_TELEMETRY) await decideTelemetryOnEveryOrigin(context);
     // Every terminal's screen as its last WebGL frame drew it, for specs that read what a frame showed (#2810): WebGL
     // keeps the rows' text out of the DOM until output goes quiet. See use-terminal-attach.ts.
     await context.addInitScript(() => Object.assign(window, { __dorifaceTerminalScreens: {} }));
@@ -117,19 +119,19 @@ function liveOnCore(): number {
   return terminals.length;
 }
 
-/** "4 terminals", optionally followed by " · 1 needs you". */
-const TERMINAL_COUNT = /^\d+ terminals?\b/;
-
 /** The status bar's terminal count. It shows only once the core has listed its terminals, so `before` is never a placeholder 0. */
 export async function terminalCount(
   page: Page,
 ): Promise<{ readonly before: number; readonly grown: () => Promise<void> }> {
-  const count = page.getByRole("contentinfo").getByText(TERMINAL_COUNT);
+  // The live count as the bar carries it (data-terminal-count): its words read panes on a touch tablet (#3319).
+  const count = page.getByRole("contentinfo").locator("[data-terminal-count]");
   // The bar reads 0 before the first terminal.list answers (#81), so the baseline is the core's own count.
   const before = liveOnCore();
-  await expect(count).toHaveText(new RegExp(`^${before} terminals?\\b`), { timeout: 20_000 });
-  const next = new RegExp(`^${before + 1} terminals?\\b`);
-  return { before, grown: () => expect(count).toHaveText(next, { timeout: 15_000 }) };
+  await expect(count).toHaveAttribute("data-terminal-count", String(before), { timeout: 20_000 });
+  return {
+    before,
+    grown: () => expect(count).toHaveAttribute("data-terminal-count", String(before + 1), { timeout: 15_000 }),
+  };
 }
 
 /** Opens one more terminal and returns it, pinned by address, once it is the focused pane and its prompt is up. */

@@ -1,8 +1,12 @@
 import type { UpdateChannel, UpdateStatus } from "./update.ts";
 import type { BrowserBridge } from "./browser.ts";
 import type { NoticeContext } from "@doriface/protocol";
-import type { PasteInviteAnswer } from "./paste-invite.ts";
+import type { PasteInviteAnswer, PasteTextAnswer } from "./paste-invite.ts";
 import type { LocalFilesBridge } from "./local-files.ts";
+import type { MeshJoinBridge } from "./mesh-join.ts";
+import type { MeshRevokeBridge } from "./mesh-revoke.ts";
+import type { OpenPathBridge } from "./open-path.ts";
+import type { TelemetryBridge } from "./telemetry.ts";
 
 /** IPC channels between the preload and the main process. */
 export const Channel = {
@@ -69,9 +73,12 @@ export const Channel = {
   directForward: "doriface:direct-forward",
   /** Renderer to main: the page gave up on a capability, so its late upgrade is refused. */
   cancelDirectForward: "doriface:cancel-direct-forward",
-  /** Renderer to main: whether this Mac recognizes a language on the device (#726). */
+  /** Renderer to main: where this Mac recognizes a language: on the device, only on Apple's servers, or nowhere. */
   dictationAvailable: "doriface:dictation-available",
-  /** Renderer to main: start one dictation session in the system recognizer, after the system's own prompts. */
+  /**
+   * Renderer to main: start one dictation session in the system recognizer, after the system's own prompts; on Apple's
+   * servers only when the page passes the person's yes and the language has no on-device recognizer.
+   */
   dictationStart: "doriface:dictation-start",
   /** Renderer to main: end the session's audio; its last words still arrive. */
   dictationStop: "doriface:dictation-stop",
@@ -81,6 +88,8 @@ export const Channel = {
   dictationEvent: "doriface:dictation-event",
   /** Renderer to main: Paste invite, the clipboard's invite link read by the shell on the person's click (#2656). */
   pasteInvite: "doriface:paste-invite",
+  /** Renderer to main: the terminal menu's Paste, the clipboard's text read by the shell on the person's click. */
+  pasteText: "doriface:paste-text",
 } as const;
 
 /** The main process hands the app version to the sandboxed preload through this argv entry. */
@@ -88,6 +97,9 @@ export const VERSION_ARG = "--doriface-app-version=";
 
 /** Present only when this build's system recognizer loaded (macOS), so the preload offers dictation (#726). */
 export const DICTATION_ARG = "--doriface-dictation";
+
+/** Present only when DORIFACE_RELAY_TRAFFIC=test|internal is set in the main process (#3463). */
+export const RELAY_TRAFFIC_ARG = "--doriface-relay-traffic=";
 
 /** Why a dictation did not start: a system setting, no on-device model, another session or prompt, or anything else. */
 export const DICTATION_REFUSALS = [
@@ -103,11 +115,24 @@ export type DictationRefusal = (typeof DICTATION_REFUSALS)[number];
 
 export type DictationStartAnswer = { readonly session: number } | { readonly refused: DictationRefusal };
 
-/** One event of a dictation session, as the system recognizer reports it. Never carries audio. */
+/** Where macOS can recognize a language: on this Mac, only on Apple's servers (no on-device download), or nowhere. */
+export const DICTATION_REACHES = ["device", "server", "none"] as const;
+export type DictationReach = (typeof DICTATION_REACHES)[number];
+export const isDictationReach = (value: unknown): value is DictationReach =>
+  DICTATION_REACHES.some((known) => known === value);
+
+/**
+ * One event of a dictation session, as the system recognizer reports it. Never carries audio. An error's `detail` is
+ * the system's own error domain and code (`kAFAssistantErrorDomain 1101`), shown when the code names no reason.
+ */
 export type DictationEvent =
   | { readonly session: number; readonly kind: "speechstart" | "speechend" | "end" }
   | { readonly session: number; readonly kind: "result"; readonly text: string; readonly final: boolean }
-  | { readonly session: number; readonly kind: "error"; readonly code: string };
+  | { readonly session: number; readonly kind: "error"; readonly code: string; readonly detail?: string };
+
+/** An error domain and code: letters, digits, dots, dashes and underscores, a space, then a number. */
+export const isDictationDetail = (value: unknown): value is string =>
+  typeof value === "string" && value.length < 96 && /^[A-Za-z0-9._-]+ -?\d{1,20}$/.test(value);
 
 /** A BCP 47 tag of the shape the recognizer takes (`en-US`, `ko-KR`, `zh-Hant-TW`); nothing else reaches native code. */
 export const isDictationLanguage = (value: unknown): value is string =>
@@ -131,7 +156,10 @@ export function isDictationEvent(value: unknown): value is DictationEvent {
   }
   if (kind === "error") {
     const code: unknown = Reflect.get(value, "code");
-    return typeof code === "string" && /^[a-z-]{1,32}$/.test(code);
+    const detail: unknown = Reflect.get(value, "detail");
+    return (
+      typeof code === "string" && /^[a-z-]{1,32}$/.test(code) && (detail === undefined || isDictationDetail(detail))
+    );
   }
   return false;
 }
@@ -401,13 +429,16 @@ export interface LocalHostStartFailed {
 }
 
 /** What the desktop shell exposes to the renderer as `window.doriface`. */
-export interface DorifaceBridge extends LocalFilesBridge {
+export interface DorifaceBridge
+  extends LocalFilesBridge, OpenPathBridge, MeshJoinBridge, MeshRevokeBridge, TelemetryBridge {
   readonly version: string;
   /** The mesh vault keyholder in the main process; its answers carry handles, never a key. */
   readonly vaultKeyholder: { call(request: unknown): Promise<unknown> };
   /** Browser panes; absent in a shell built before them. */
   readonly browser?: BrowserBridge;
   readonly platform: DesktopPlatform;
+  /** Optional relay traffic bucket from DORIFACE_RELAY_TRAFFIC (`test` or `internal`); absent for normal users. */
+  readonly relayTraffic?: "test" | "internal";
   /** Opens an allowlisted https link in the system browser; resolves false when the link is refused. */
   openExternal(url: string): Promise<boolean>;
   /** Opens a link a terminal printed in the system browser; resolves false when its scheme may not open. */
@@ -478,8 +509,9 @@ export interface DorifaceBridge extends LocalFilesBridge {
   /** Tells the shell the page gave up on a capability, so no socket is opened for it later. */
   cancelDirectForward(url: string): Promise<boolean>;
   /** Dictation through the system recognizer: present only on a Mac build where it loaded (#726). */
-  dictationAvailable?(lang: string): Promise<boolean>;
-  dictationStart?(lang: string): Promise<DictationStartAnswer>;
+  dictationAvailable?(lang: string): Promise<DictationReach>;
+  /** `server`: the person said yes to Apple's servers for this language. */
+  dictationStart?(lang: string, server: boolean): Promise<DictationStartAnswer>;
   dictationStop?(session: number): Promise<boolean>;
   dictationAbort?(session: number): Promise<boolean>;
   /** Calls `listener` with every event of the sessions this page started. */
@@ -489,6 +521,8 @@ export interface DorifaceBridge extends LocalFilesBridge {
    * and answers only an invite link; the page holds no clipboard read permission (#2656).
    */
   pasteInvite(): Promise<PasteInviteAnswer>;
+  /** The terminal menu's Paste: the shell reads the clipboard's text only right after the person's own click. */
+  pasteText(): Promise<PasteTextAnswer>;
 }
 
 export function parsePlatform(value: string): DesktopPlatform {

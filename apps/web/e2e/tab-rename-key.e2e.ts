@@ -44,6 +44,9 @@ test("a rename another client makes on a one-pane tab's terminal names that tab 
   const terminal = oneTab("named-here");
   await page.goto("/");
   await expect(tabBar(page)).toHaveText([/named-here/], { timeout: 20_000 });
+  // A fresh device first copies the tab's saved name onto its unrenamed terminal (rename-migration.ts); the rename below
+  // is one another client makes after that, not one racing it (#3208).
+  await expect.poll(() => renamedInHc(terminal), { timeout: 20_000 }).toBe("named-here");
   // herdr-app, hc or a phone writes a rename as the terminal's herdr.name label; the layout keeps the old tab name.
   hcOn("host", ["label", terminal, "herdr.name=named-elsewhere"]);
   await expect(tabBar(page)).toHaveText([/named-elsewhere/], { timeout: 20_000 });
@@ -61,6 +64,8 @@ for (const { platform, chord } of PLATFORMS) {
     const terminal = oneTab(name);
     await page.goto("/");
     await expect(tabBar(page)).toHaveText([new RegExp(name)], { timeout: 20_000 });
+    // The fresh device's first-load copy of the saved name is done before this rename, so the two do not race (#3208).
+    await expect.poll(() => renamedInHc(terminal), { timeout: 20_000 }).toBe(name);
     await paneOf(page, terminal).getByRole("textbox").focus();
     await page.evaluate(() => Reflect.set(window, "sameDocument", true));
 

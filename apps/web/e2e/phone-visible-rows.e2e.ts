@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startAgent } from "./agents.ts";
+import type { Locator, Page } from "@playwright/test";
+import { agentRow, endAgent, IDLE_SHELL, startAgent } from "./agents.ts";
 import { expect, laidOutBox, opened, test } from "./fixtures.ts";
 import { gridSize } from "./core-size.ts";
 import { seedSpaces } from "./layout-doc.ts";
@@ -23,13 +23,34 @@ async function homeInset(page: Page, px: number): Promise<void> {
   }, px);
 }
 
+/** Arms a read of the terminal's width on the second frame after the window's next resize; the result awaits it. */
+async function widthTwoFramesAfterResize(page: Page, terminal: Locator): Promise<() => Promise<number>> {
+  // Kept on the window, not returned: Playwright would wait for a returned promise, and so for a resize not sent yet.
+  await terminal.evaluate((element) => {
+    Object.assign(window, {
+      turnedWidth: new Promise<number>((done) =>
+        addEventListener(
+          "resize",
+          () => requestAnimationFrame(() => requestAnimationFrame(() => done(element.getBoundingClientRect().width))),
+          { once: true },
+        ),
+      ),
+    });
+  });
+  return () => page.evaluate(() => (window as unknown as { turnedWidth: Promise<number> }).turnedWidth);
+}
+
+/** DESIGN.md's pane gutter, between the phone terminal and its header and the screen's edges. */
+const GUTTER = 8;
+
 const rows = async (page: Page): Promise<number> =>
   Number((await gridSize(page.locator("[data-terminal]"))).split(" ")[0]);
 
 /**
  * With the keyboard down, a phone terminal's bottom is its keys row on the home inset, as in the Herdr app: no tabs strip
  * under it and no row of its own for a round button (#2879). The terminal takes everything from the header down to the
- * keys, and its grid fills it; how many rows that is follows the platform's font (on a Mac 390x844 went from 37 to 41
+ * keys, inside the 8 px pane gutter under the header and at its edges (Q's photo: text sat on the header and the
+ * screen's edge), and its grid fills it; how many rows that is follows the platform's font (on a Mac 390x844 went from 37 to 41
  * rows and 844x390 from 11 to 15).
  */
 for (const { name, width, height, inset } of [
@@ -45,7 +66,12 @@ for (const { name, width, height, inset } of [
       await homeInset(page, inset);
       // Opened upright, then turned, as a phone is: a touch screen whose short side is a phone's keeps the phone shell.
       const terminal = await openPhoneTerminal(page, Math.min(width, height), "resize");
+      // The system turns the page in one step, so the terminal has its new width two frames after the turn, not held at
+      // its upright box until a resize gesture's quiet period and its frames have run out (#3588). Counted from the
+      // page's own resize event, so a slow host cannot let the hold end before the read.
+      const turned = width > height ? await widthTwoFramesAfterResize(page, terminal) : null;
       await page.setViewportSize({ width, height });
+      if (turned !== null) expect(Math.abs((await turned()) - (width - 2 * GUTTER))).toBeLessThanOrEqual(1);
       await expect(key(page, "Show keyboard")).toBeVisible();
       await settledGrid(page, terminal);
       const [header, screen, bar] = await Promise.all([
@@ -54,12 +80,15 @@ for (const { name, width, height, inset } of [
         laidOutBox(keysBar(page)),
       ]);
       expect(Math.abs(bar.y + bar.height - (height - inset))).toBeLessThanOrEqual(1);
-      expect(Math.abs(screen.y - (header.y + header.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs(screen.y - (header.y + header.height) - GUTTER)).toBeLessThanOrEqual(1);
+      expect(Math.abs(screen.x - GUTTER)).toBeLessThanOrEqual(1);
+      expect(Math.abs(screen.x + screen.width - (width - GUTTER))).toBeLessThanOrEqual(1);
       expect(Math.abs(screen.y + screen.height - bar.y)).toBeLessThanOrEqual(1);
       const row = await laidOutBox(terminal.locator(".term-row:not(.term-scrollback-row)").first());
       expect(screen.height - (await rows(page)) * row.height).toBeLessThan(row.height + 8);
-      // The header keeps one 45 px row (44 and its rule); the tabs chip is in it only on a phone on its side (#2879).
-      expect(header.height).toBe(45);
+      // The header keeps its one height, the photo's two lines (#3197); the tabs chip is in it only on a phone on its side
+      // (#2879).
+      expect(header.height).toBe(60);
       const chip = page
         .getByRole("banner")
         .locator("[data-phone-tabs]")
@@ -95,28 +124,17 @@ for (const width of [429, 430]) {
 const LONG_TAB = "a-tab-whose-name-runs-32-chars-x";
 
 /**
- * On a portrait phone the header is as it was before the tabs chip: one 45 px row, the title ending in an ellipsis
- * beside the needs-you pill (#2865) and the mic, which keeps its place at every width. The chip is not drawn; the
+ * On a portrait phone the header keeps its one height (the photo's, #3197), the title ending in an ellipsis beside the
+ * split and the mic, which keeps its place at every width; below 430 px the needs-you pill gives way (#3197). The chip is not drawn; the
  * session sheet's Tabs row opens the same switch sheet (#2879).
  */
 for (const width of [390, 320]) {
-  test(`at ${width}, a long tab name beside the needs-you pill keeps the header one 45 px row, and the tabs switch is a tap away`, async ({
+  test(`at ${width}, a long tab name keeps the header at its one height, and the tabs switch is a tap away`, async ({
     page,
   }) => {
     const folder = mkdtempSync(join(tmpdir(), "rows-header-"));
     const shells = [1, 2, 3].map((n) => {
-      const out = hcOn("host", [
-        "run",
-        "--bg",
-        "--name",
-        `rows-${width}-${n}`,
-        "--cwd",
-        folder,
-        "--",
-        "env",
-        "PS1=$ ",
-        "sh",
-      ]);
+      const out = hcOn("host", ["run", "--bg", "--name", `rows-${width}-${n}`, "--cwd", folder, "--", ...IDLE_SHELL]);
       return String((JSON.parse(out) as { address: string }).address);
     });
     const blocked = startAgent("host", `rows-wait-${width}`, "blocked");
@@ -140,10 +158,10 @@ for (const width of [390, 320]) {
       await expect(bar.getByRole("heading", { level: 1, name: LONG_TAB, exact: true })).toBeVisible({
         timeout: 15_000,
       });
-      await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toBeVisible({ timeout: 15_000 });
+      await expect(bar.getByRole("button", { name: /needs you, open the next$/ })).toBeHidden();
       await expect(page.getByRole("button", { name: /^Dictate into / })).toBeVisible();
       await expect(bar.locator("[data-title-lines]")).toHaveText(/\u2026$/);
-      await expect.poll(async () => (await laidOutBox(bar)).height).toBe(45);
+      await expect.poll(async () => (await laidOutBox(bar)).height).toBe(60);
       expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
       await expect(bar.locator("[data-phone-tabs]").getByRole("button", { name: /^Switch tab, / })).toHaveCount(0);

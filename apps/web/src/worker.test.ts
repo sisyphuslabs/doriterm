@@ -42,29 +42,61 @@ test.each(["/", "/pair", "/healthz/", "/healthz/x", "/HEALTHZ", "/healthzz"])(
   },
 );
 
-const mark = (method: string, headers: Record<string, string> = {}): Request =>
-  new Request(`${ORIGIN}/storage-mark`, { method, headers });
-
-test("POST /storage-mark sets an HttpOnly first-party marker that script cannot write or read", async () => {
-  const a = assets();
-  const response = await worker.fetch(mark("POST", { Origin: ORIGIN }), a.env);
-  expect(response.status).toBe(204);
-  expect(response.headers.get("set-cookie")).toBe(
-    `${STORAGE_MARK_COOKIE}=1; Max-Age=34560000; Path=/storage-mark; Secure; HttpOnly; SameSite=Strict`,
-  );
-  expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(a.seen).toEqual([]);
-});
+const mark = (method: string, headers: Record<string, string> = {}, body?: unknown): Request =>
+  new Request(`${ORIGIN}/storage-mark`, {
+    method,
+    headers,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
 
 test.each([
-  { cookie: undefined, paired: false },
-  { cookie: `theme=dark; ${STORAGE_MARK_COOKIE}=1`, paired: true },
-  { cookie: `${STORAGE_MARK_COOKIE}=0`, paired: false },
-  { cookie: `x${STORAGE_MARK_COOKIE}=1`, paired: false },
-])("GET /storage-mark with cookie $cookie says paired=$paired", async ({ cookie, paired }) => {
+  { body: { container: "app", kept: "kept" }, value: "app.kept" },
+  { body: { container: "tab", kept: "best-effort" }, value: "tab.best-effort" },
+  { body: { container: "app", kept: "unsupported" }, value: "app.unsupported" },
+  { body: { container: "tab", kept: "unknown" }, value: "tab.unknown" },
+  // A page still on the bundle from before the mark named its container posts with no body: it stays marked.
+  { body: undefined, value: "1" },
+])(
+  "POST /storage-mark $body sets an HttpOnly marker naming only the container kind and the keep answer",
+  async ({ body, value }) => {
+    const a = assets();
+    const response = await worker.fetch(mark("POST", { Origin: ORIGIN }, body), a.env);
+    expect(response.status).toBe(204);
+    expect(response.headers.get("set-cookie")).toBe(
+      `${STORAGE_MARK_COOKIE}=${value}; Max-Age=34560000; Path=/storage-mark; Secure; HttpOnly; SameSite=Strict`,
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(a.seen).toEqual([]);
+  },
+);
+
+test("POST /storage-mark with a body that is not JSON is refused and sets nothing", async () => {
+  const request = new Request(`${ORIGIN}/storage-mark`, { method: "POST", headers: { Origin: ORIGIN }, body: "x" });
+  const response = await worker.fetch(request, assets().env);
+  expect([response.status, response.headers.get("set-cookie")]).toEqual([400, null]);
+});
+
+test.each([null, {}, { container: "app" }, { container: "x", kept: "kept" }, { container: "app", kept: "a;b" }])(
+  "POST /storage-mark with %p is refused and sets nothing",
+  async (body) => {
+    const response = await worker.fetch(mark("POST", { Origin: ORIGIN }, body), assets().env);
+    expect([response.status, response.headers.get("set-cookie")]).toEqual([400, null]);
+  },
+);
+
+test.each([
+  { cookie: undefined, answer: { paired: false, container: null, kept: null } },
+  { cookie: `theme=dark; ${STORAGE_MARK_COOKIE}=1`, answer: { paired: true, container: null, kept: null } },
+  { cookie: `${STORAGE_MARK_COOKIE}=app.kept`, answer: { paired: true, container: "app", kept: "kept" } },
+  { cookie: `${STORAGE_MARK_COOKIE}=tab.best-effort`, answer: { paired: true, container: "tab", kept: "best-effort" } },
+  { cookie: `${STORAGE_MARK_COOKIE}=app.unknown`, answer: { paired: true, container: "app", kept: "unknown" } },
+  { cookie: `${STORAGE_MARK_COOKIE}=0`, answer: { paired: false, container: null, kept: null } },
+  { cookie: `${STORAGE_MARK_COOKIE}=app.nope`, answer: { paired: false, container: null, kept: null } },
+  { cookie: `x${STORAGE_MARK_COOKIE}=1`, answer: { paired: false, container: null, kept: null } },
+])("GET /storage-mark with cookie $cookie answers $answer", async ({ cookie, answer }) => {
   const response = await worker.fetch(mark("GET", cookie === undefined ? {} : { Cookie: cookie }), assets().env);
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(await response.json()).toEqual({ paired });
+  expect(await response.json()).toEqual(answer);
 });
 
 test("DELETE /storage-mark expires the marker", async () => {

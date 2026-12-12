@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { PHONE_LIST, phoneHref, phoneOpenKey, phoneParent, phoneRoute, rememberOpenKey } from "./phone-route.ts";
+import {
+  PHONE_LIST,
+  phoneHref,
+  phoneOpenKey,
+  phoneParent,
+  phoneRoute,
+  rememberOpenKey,
+  spaceBackDepth,
+} from "./phone-route.ts";
 
 describe("the phone's place, read from and written to the list's address", () => {
   test("a space screen and a terminal opened from it round-trip through the address", () => {
@@ -90,13 +98,50 @@ describe("the space's Files and the file over it, in the address", () => {
     expect(phoneHref({ ...PHONE_LIST, folder: "/", file: "a.ts" })).toBe("/");
   });
 
-  test("Back closes a file to its folder, a folder to the one it is in, and the space's folder to the space", () => {
+  test("Back closes a file to its folder, a folder to the one it is in, and the space's folder (a tab) leaves the space", () => {
     expect(phoneParent({ ...space, folder: "/src/lib", file: "src/lib/a.ts" })).toEqual({
       ...space,
       folder: "/src/lib",
     });
     expect(phoneParent({ ...space, folder: "/src/lib" })).toEqual({ ...space, folder: "/src" });
     expect(phoneParent({ ...space, folder: "/src" })).toEqual({ ...space, folder: "/" });
-    expect(phoneParent({ ...space, folder: "/" })).toEqual(space);
+    expect(phoneParent({ ...space, folder: "/" })).toEqual({ ...space, space: null });
   });
+});
+
+test("a space's Changes round-trips as ch=1 over the space; Back from the tab leaves the space (#3197, #3704)", () => {
+  const changes = phoneRoute({ v: "spaces", s: "m:spc", ch: "1" });
+  expect(changes).toEqual({ section: "spaces", space: "m:spc", terminal: null, sheet: false, changes: true });
+  // The router reads a search value as JSON, so `ch=1` arrives as a number.
+  expect(phoneRoute({ s: "m:spc", ch: 1 }).changes).toBe(true);
+  expect(phoneRoute({ s: "m:spc", ch: "1", t: "m:tb" }).changes).toBeUndefined();
+  expect(phoneRoute({ ch: "1" }).changes).toBeUndefined();
+  expect(phoneHref(changes)).toBe("/?v=spaces&s=m%3Aspc&ch=1");
+  expect(phoneParent(changes)).toEqual({ section: "spaces", space: null, terminal: null, sheet: false });
+});
+
+test("a space's Devices tab round-trips as dv=1 over the space; Back from the tab leaves the space (#3704)", () => {
+  const devices = phoneRoute({ v: "spaces", s: "m:spc", dv: "1" });
+  expect(devices).toEqual({ section: "spaces", space: "m:spc", terminal: null, sheet: false, devices: true });
+  expect(phoneRoute({ s: "m:spc", dv: 1 }).devices).toBe(true);
+  expect(phoneRoute({ s: "m:spc", dv: "1", t: "m:tb" }).devices).toBeUndefined();
+  expect(phoneRoute({ dv: "1" }).devices).toBeUndefined();
+  expect(phoneHref(devices)).toBe("/?v=spaces&s=m%3Aspc&dv=1");
+  expect(phoneParent(devices)).toEqual({ section: "spaces", space: null, terminal: null, sheet: false });
+});
+
+test("spaceBackDepth counts how many parent steps leave a space for its section list", () => {
+  const spaces = { section: "spaces", space: null, terminal: null, sheet: false } as const;
+  const inSpace = { ...spaces, space: "s1" } as const;
+  expect(spaceBackDepth(PHONE_LIST)).toBe(0);
+  expect(spaceBackDepth(spaces)).toBe(0);
+  expect(spaceBackDepth(inSpace)).toBe(1);
+  expect(spaceBackDepth({ ...inSpace, folder: "/" })).toBe(1);
+  expect(spaceBackDepth({ ...inSpace, changes: true })).toBe(1);
+  expect(spaceBackDepth({ ...inSpace, devices: true })).toBe(1);
+  expect(spaceBackDepth({ ...inSpace, panel: { tab: "t1", pane: "p1" } })).toBe(2);
+  expect(spaceBackDepth({ ...inSpace, terminal: "local/tb-1" })).toBe(2);
+  expect(spaceBackDepth({ ...inSpace, terminal: "local/tb-1", sheet: true })).toBe(3);
+  expect(spaceBackDepth({ ...inSpace, folder: "/src" })).toBe(2);
+  expect(spaceBackDepth({ ...inSpace, folder: "/src", file: "src/a.ts" })).toBe(3);
 });

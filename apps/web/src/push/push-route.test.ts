@@ -16,6 +16,7 @@ import { SlotNotEnrolled, slotKeys } from "../mesh/identity-slots.ts";
 import { joinedStore, meshFixture, withDevice } from "../mesh/mesh-fixture.test-support.ts";
 import type { KeyValueStore } from "../storage/idb.ts";
 import { loadPushRoute, openPushLink, type PushRoute, routeOf, savePushRoute } from "./push-route.ts";
+import { SuitePins } from "../connection/suite-pins.ts";
 
 // #2070: the direct path is off, so the push stream is the relay's everywhere. #1381 §8: a browser's was already;
 // only the desktop shell could dial a saved direct address for it, and a service worker has no shell bridge at all. A
@@ -26,7 +27,7 @@ const DIRECT = "ws://192.0.2.10:7767/v1/e2ee";
 const stateDir = mkdtempSync(join(tmpdir(), "dw-push-route-"));
 const devicePair = generateX25519();
 const device = rawStaticKey(devicePair);
-const deps = { loadDeviceKey: () => Promise.resolve(device) };
+const deps = { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) };
 let relay: FakeRelay;
 let bridge: RelayClientBridge;
 let hc: HcSession;
@@ -206,6 +207,7 @@ describe("a browser's push stream is the relay's (#1381 §8)", () => {
           asked.push(keySlot);
           return deps.loadDeviceKey();
         },
+        pins: deps.pins,
       },
     });
     expect(asked).toEqual(["second"]);
@@ -217,10 +219,10 @@ describe("a browser's push stream is the relay's (#1381 §8)", () => {
     await joinedStore(storage, withDevice(meshFixture(), devicePair), "second");
     const held = await loadDeviceKey(slotKeys(storage, "second"), null);
     const route = { ...relayRoute(DIRECT), keySlot: "second" };
-    const open = await openPushLink(route, { deps: { loadDeviceKey: async () => held } });
+    const open = await openPushLink(route, { deps: { loadDeviceKey: async () => held, pins: deps.pins } });
     open.close();
     await beginRetire(storage, "second");
-    const refused = openPushLink(route, { deps: { loadDeviceKey: async () => held } });
+    const refused = openPushLink(route, { deps: { loadDeviceKey: async () => held, pins: deps.pins } });
     // The handshake reports why it stopped as its cause: here, the retired identity's key refused its DH.
     await expect(refused).rejects.toMatchObject({ cause: expect.any(SlotNotEnrolled) });
   });
@@ -232,7 +234,8 @@ describe("a browser's push stream is the relay's (#1381 §8)", () => {
       put: (key, value) => backing.put(key, value),
     });
     const page = viewOf();
-    const worker = relayDepsFor(viewOf());
+    // The worker's own key cache over the page's store, and the pins the two share.
+    const worker = { ...relayDepsFor(viewOf()), pins: deps.pins };
     await joinedStore(page, meshFixture(), "");
     const stale = await worker.loadDeviceKey();
     const left = await beginRetire(page, "");

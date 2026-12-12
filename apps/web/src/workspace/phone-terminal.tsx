@@ -16,6 +16,7 @@ import { machineOf, type Session, terminalTitle } from "./model.ts";
 import { useShown } from "./use-shown.ts";
 import { PackSheet } from "./pack-sheet.tsx";
 import { PhoneHeader } from "./phone-header.tsx";
+import { SplitButton } from "./phone-split-button.tsx";
 import { PaneSwitcher } from "./phone-pane-switcher.tsx";
 import { focusPair } from "./split-focus.ts";
 import { SplitFocusView } from "./split-focus-view.tsx";
@@ -28,6 +29,7 @@ import { afterGrace } from "./use-dead-panes.ts";
 import { useQuietKeyboard } from "./use-quiet-keyboard.ts";
 import { useStickyKeys } from "./use-sticky-keys.ts";
 import { useEdgeSwipeBack } from "./edge-swipe-back.ts";
+import { takeTyping } from "./pending-typing.ts";
 
 export interface PhoneTerminalProps {
   readonly connection: HcConnection;
@@ -56,6 +58,8 @@ export interface PhoneTerminalProps {
   readonly dictate: RefObject<(() => void) | null>;
   /** Reached by a push: slides in from the trailing edge; false on a cold open or switch. */
   readonly arrive: boolean;
+  /** Starts a new terminal in a pane under this one, in its tab. */
+  readonly onSplit: (address: string) => void;
 }
 
 /** One session full screen on a phone, its terminal kept clear of the soft keyboard and the keys bar riding on it. */
@@ -94,6 +98,7 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
   const onPort = useCallback((next: TerminalPort | null) => {
     port.current = next;
   }, []);
+
   const [scope, setScope] = useState<HTMLDivElement | null>(null);
   useEdgeSwipeBack(scope, back);
   const keyboard = useSoftKeyboard(scope);
@@ -201,7 +206,12 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
                       transformInput: sticky.transform,
                       typesComposition: sticky.latched.size > 0,
                       browsing,
-                      onPort,
+                      onPort: (next: TerminalPort | null) => {
+                        onPort(next);
+                        // A restored command waits for this terminal's view: typed once, without Return.
+                        const restored = next === null ? undefined : takeTyping(session.address);
+                        if (restored !== undefined) next?.send(restored);
+                      },
                       onEnded: () => setEndedView(sessionKey),
                       ...(keysControls === null ? {} : { jumpClearance: keysControls }),
                     }
@@ -245,6 +255,14 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
             onBack={back}
             onOpen={onOpen}
             connection={offline ? undefined : connection}
+            panes={panes.length}
+            split={
+              <SplitButton
+                split={panes.length > 1}
+                full={full}
+                onClick={() => (panes.length > 1 ? setFull((was) => !was) : props.onSplit(terminal.address))}
+              />
+            }
             action={
               <>
                 {place === null ? null : (
@@ -278,21 +296,25 @@ export function PhoneTerminal(props: PhoneTerminalProps) {
               : undefined
           }
         >
-          {pair === null ? (
-            view(terminal, true)
-          ) : (
-            <SplitFocusView
-              pair={pair}
-              focused={terminal.address}
-              ratioKey={panes.join(" ")}
-              terminal={view}
-              onFocus={onOpen}
-              onExpand={(address) => {
-                setFull(true);
-                if (address !== terminal.address) onOpen(address);
-              }}
-            />
-          )}
+          {/* The pane gutter (DESIGN.md: 8 px) between the header and the first row and at both edges, in the terminal's
+              own colour, so the text never sits on the header or the screen's edge (Q's photo, IMG_2292). */}
+          <div data-terminal-gutter className="flex min-h-0 flex-1 flex-col bg-term-bg px-2 pt-2">
+            {pair === null ? (
+              view(terminal, true)
+            ) : (
+              <SplitFocusView
+                pair={pair}
+                focused={terminal.address}
+                ratioKey={panes.join(" ")}
+                terminal={view}
+                onFocus={onOpen}
+                onExpand={(address) => {
+                  setFull(true);
+                  if (address !== terminal.address) onOpen(address);
+                }}
+              />
+            )}
+          </div>
           {browsing ? (
             <p
               role="status"

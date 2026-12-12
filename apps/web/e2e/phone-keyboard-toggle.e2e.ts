@@ -1,20 +1,9 @@
 import { devices, type Page } from "@playwright/test";
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
-import {
-  CARD_ROW,
-  fakeSoftKeyboard,
-  key,
-  keysBar,
-  openShortcutPacks,
-  seedKeyBar,
-  showKeyboard,
-} from "./phone-key-bar.ts";
-
-// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
-test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
+import { fakeSoftKeyboard, key, keysBar, openShortcutPacks, showKeyboard } from "./phone-key-bar.ts";
 
 // A touch phone: the keyboard toggle has to follow the keyboard itself, not the terminal's focus (#274), and opening a
 // terminal raises no keyboard of its own — only the keyboard button does (#1375). A mouse-only window of this width
@@ -70,8 +59,8 @@ test("opening a terminal raises no keyboard on its own: it stays down until the 
 test("a session picked from Switch session raises no keyboard: only the keyboard button does, then and after the system Back", async ({
   page,
 }) => {
-  const first = startShell("host", "pickone");
-  const second = startShell("host", "picktwo");
+  const first = startIdleShell("host", "pickone");
+  const second = startIdleShell("host", "picktwo");
   try {
     await fakeSoftKeyboard(page);
     await page.goto("/");
@@ -115,8 +104,9 @@ test("Show keyboard on a field focused for typing outside a tap still asks for t
   // A program that asks for focus reports (mode 1004) and shows what it is sent: `cat -v` writes a focus-out as ^[[O.
   // The terminal's own echo is off, so the grid holds only what the program heard: with it on, the line discipline draws
   // each typed line (focus reports included, as ^[[O) before cat writes it, and a count taken between the two reads the
-  // echo's copy alone and the later one twice (#2891).
-  const report = "stty -echo; printf 'reporting\\n\\033[?1004h'; exec cat -v";
+  // echo's copy alone and the later one twice (#2891). It reports idle over OSC 7501 first, so the phone's Agents list
+  // lists it (#3408), and keeps its -c argv in front with no exec, as startAgent does (#2710).
+  const report = "stty -echo; printf '\\033]7501;state=idle\\033\\\\reporting\\n\\033[?1004h'; cat -v";
   const out = hcOn("host", ["run", "--bg", "--name", "keysfocus", "--label", "space=api", "--", "sh", "-c", report]);
   const address = String((JSON.parse(out) as { address: string }).address);
   try {

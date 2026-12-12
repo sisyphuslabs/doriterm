@@ -1,25 +1,27 @@
 #!/usr/bin/env bun
 /**
- * Decides what one Deploy web run deploys (deploy-web.yml's gate job): staging, production, or nothing.
+ * What one Deploy web run (deploy-web.yml) deploys.
  *
- * Production deploys only a dev commit whose whole CI run is green. A CI run on dev that completed with success starts
- * deploy-web.yml through workflow_run (the job's `if` admits nothing else: a failed or cancelled run is not green), and a
- * manual production run deploys nothing unless CI has a successful push run for the commit it would deploy. Production
- * never moves backwards: what it serves names its commit (/build.json's sha, emitted by apps/web/vite.config.ts), and a
- * commit that does not descend from it is never deployed there. Dev CI runs can finish out of order (a slow macOS job on an older
- * commit), so an older green run that arrives after a newer one went live is skipped, not deployed over it.
+ * `bun deploy-web-gate.ts` (the gate job, and again in the production job under the production lock) decides what the
+ * run deploys: staging, production, or nothing. Every dev push deploys staging (a labelled pull request's staging is deploy-web-pr.yml). A CI
+ * run on a dev push (workflow_run, when it starts and when it completes) and a manual production run are production
+ * candidates; a CI run deploys no staging, so production never waits behind other commits' staging deploys (#3296). Production never moves backwards: /build.json names the commit production serves (its sha, emitted by
+ * apps/web/vite.config.ts), and a commit that does not descend from it is skipped, so CI runs that start or finish out
+ * of order never roll production back. A candidate deploys only when a web input changed since the commit production
+ * serves, so a web change ships with the next commit that passes.
  *
- * A green CI run deploys only when a web input changed between the commit production serves and the one CI passed, so a
- * web change whose own CI was red still ships with the next green commit after it. A production that names no commit
- * (the build before /build.json existed, or a host that does not answer) gets the green commit.
+ * `bun deploy-web-gate.ts fresh` (the staging job, under its lock) skips a dev commit older than what staging serves.
  *
- * "Not green yet" and "would move production back" are skips, not failures: the gate job succeeds with the reason in
- * its summary and the deploy jobs are skipped, so a commit still waiting for CI never shows as a red run (a red run
- * pages as CI_RED). Only a misuse (a manual run started on another branch) fails here; a failed deploy, probe or
- * readback still fails its own job.
+ * The check job's wait for CI's Check lives in deploy-web-check.ts.
  *
- * Env: EVENT (workflow_run, workflow_dispatch or pull_request), REF, HEAD_SHA, PRODUCTION (the manual input),
- * GITHUB_REPOSITORY and GITHUB_TOKEN (to read CI runs), GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
+ * The smoke check's rollback lives in deploy-web-rollback.ts.
+ *
+ * "Not yet" and "would move back" are skips, not failures: the job succeeds with the reason in its summary and the
+ * deploy jobs are skipped, so a commit that is not ready never shows as a red run. A failed deploy, probe or readback
+ * stays red, and so does a manual run started on another branch.
+ *
+ * Env: EVENT (push, workflow_run or workflow_dispatch), REF, HEAD_SHA, PRODUCTION and SMOKE_FAIL (the
+ * manual inputs), GITHUB_OUTPUT and GITHUB_STEP_SUMMARY.
  */
 import { appendFileSync } from "node:fs";
 
@@ -34,105 +36,157 @@ export const WEB_INPUTS = [
   ".github/workflows/deploy-web.yml",
 ] as const;
 
-const LIVE = "https://app.doriterm.com/build.json";
+const PRODUCTION_ORIGIN = "https://app.doriterm.com";
 
-export type Event = "workflow_run" | "workflow_dispatch" | "pull_request";
+export type Event = "push" | "workflow_run" | "workflow_dispatch";
 
 export interface Facts {
   readonly event: Event;
   readonly ref: string;
   /** The manual run's production input. */
   readonly production: boolean;
+  /** The manual run's smoke_fail input: staging's smoke check fails on purpose, so production is never touched. */
+  readonly smokeFail: boolean;
   readonly head: string;
   /** The commit production serves, or null when it names none. */
   readonly live: string | null;
-  /** CI has a successful push run for head. */
-  readonly ciGreen: boolean;
   /** live is head or one of its ancestors. */
   readonly liveIsAncestor: boolean;
   /** A web input differs between live and head. */
   readonly webChanged: boolean;
 }
 
+/**
+ * staging: this run deploys staging (a dev push, a manual run). production: a production
+ * candidate, which deploys once CI's Check job passed on head (the check job), never waiting for staging (#3296).
+ */
 export type Decision =
-  | { readonly kind: "deploy"; readonly production: boolean; readonly reason: string }
+  | { readonly kind: "deploy"; readonly staging: boolean; readonly production: boolean; readonly reason: string }
   | { readonly kind: "skip"; readonly reason: string }
   | { readonly kind: "refuse"; readonly reason: string };
 
+/** Whether head may replace what production serves: forward only, and only with a web change. */
+function forward(facts: Facts): Decision {
+  const { head, live } = facts;
+  if (live === null)
+    return { kind: "deploy", staging: false, production: true, reason: `production names no commit; ${head} is next` };
+  if (live === head) return { kind: "skip", reason: `production already serves ${head}` };
+  if (!facts.liveIsAncestor)
+    return {
+      kind: "skip",
+      reason: `production serves ${live}, which ${head} does not descend from: production never moves backwards`,
+    };
+  if (!facts.webChanged) return { kind: "skip", reason: `no web input changed between ${live} and ${head}` };
+  return {
+    kind: "deploy",
+    staging: false,
+    production: true,
+    reason: `${head} changes the web build and descends from ${live}`,
+  };
+}
+
+/** A manual production run also deploys staging, beside production. */
+const withStaging = (decision: Decision): Decision =>
+  decision.kind === "deploy" ? { ...decision, staging: true } : decision;
+
 export function decide(facts: Facts): Decision {
-  const { event, head, live } = facts;
-  switch (event) {
-    case "pull_request":
-      return { kind: "deploy", production: false, reason: "a labelled pull request deploys staging only" };
+  switch (facts.event) {
+    case "push":
+      return { kind: "deploy", staging: true, production: false, reason: "every dev push deploys staging" };
     case "workflow_dispatch":
       if (facts.ref !== "refs/heads/dev")
         return {
           kind: "refuse",
           reason: `a manual run deploys dev; this one was started on ${facts.ref}. A pull request labelled deploy-staging puts a branch on staging.`,
         };
-      if (!facts.production) return { kind: "deploy", production: false, reason: "a manual run for staging only" };
-      if (!facts.ciGreen)
+      if (facts.smokeFail)
         return {
-          kind: "skip",
-          reason: `dev CI not green for ${head}: production deploys only a commit whose whole CI run is green`,
+          kind: "deploy",
+          staging: true,
+          production: false,
+          reason: "a manual run whose staging smoke check fails on purpose",
         };
-      if (live !== null && !facts.liveIsAncestor)
-        return {
-          kind: "skip",
-          reason: `production serves ${live}, which ${head} does not descend from: production never moves backwards`,
-        };
-      return { kind: "deploy", production: true, reason: `a manual production run for ${head}, green in CI` };
+      if (!facts.production)
+        return { kind: "deploy", staging: true, production: false, reason: "a manual run for staging only" };
+      return withStaging(forward(facts));
     case "workflow_run":
-      if (live === null)
-        return { kind: "deploy", production: true, reason: `production names no commit; ${head} is green in CI` };
-      if (live === head) return { kind: "skip", reason: `production already serves ${head}` };
-      if (!facts.liveIsAncestor)
-        return {
-          kind: "skip",
-          reason: `production serves ${live}, which ${head} does not descend from: a newer commit is already live`,
-        };
-      if (!facts.webChanged) return { kind: "skip", reason: `no web input changed between ${live} and ${head}` };
-      return { kind: "deploy", production: true, reason: `${head} is green in CI and changes the web build` };
+      return forward(facts);
   }
+}
+
+/**
+ * Whether a staging deploy of head goes ahead under the staging lock: a dev run never puts a commit on staging that is
+ * older than what staging serves (runs reach the lock out of order).
+ */
+export function stagingFresh(head: string, live: string | null, headIsOlder: boolean): boolean {
+  return live === null || live === head || !headIsOlder;
 }
 
 const parseEvent = (value: string): Event => {
   switch (value) {
+    case "push":
     case "workflow_run":
     case "workflow_dispatch":
-    case "pull_request":
       return value;
     default:
       throw new Error(`deploy-web-gate.ts: unexpected EVENT ${JSON.stringify(value)}`);
   }
 };
 
-/** The commit /build.json names, or null when production answers with none (a build from before it, or an error). */
-async function liveCommit(): Promise<string | null> {
-  const response = await fetch(LIVE, { cache: "no-store", headers: { "cache-control": "no-cache" } }).catch(
-    (error: unknown) => {
-      console.log(`::warning title=Deploy web gate::${LIVE} did not answer: ${String(error)}`);
+/** The outside world the checks touch, so tests drive them with a virtual clock and canned responses. */
+export interface Io {
+  readonly now: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
+  readonly fetch: (url: string, init?: RequestInit) => Promise<Response>;
+}
+
+export const realIo: Io = {
+  now: () => Date.now(),
+  sleep: (ms) => Bun.sleep(ms),
+  fetch: (url, init) => fetch(url, init),
+};
+
+export const field = (value: unknown, key: string): unknown => Reflect.get(Object(value), key);
+export interface Timing {
+  readonly deadlineMs: number;
+  readonly intervalMs: number;
+}
+
+/** Reads until a value settles or the next read would pass the deadline; the last value either way. */
+export async function poll<T>(
+  io: Io,
+  read: () => Promise<T>,
+  settled: (value: T) => boolean,
+  { deadlineMs, intervalMs }: Timing,
+): Promise<{ readonly value: T; readonly settled: boolean }> {
+  const end = io.now() + deadlineMs;
+  const next = async (): Promise<{ value: T; settled: boolean }> => {
+    const value = await read();
+    if (settled(value)) return { value, settled: true };
+    if (io.now() + intervalMs > end) return { value, settled: false };
+    await io.sleep(intervalMs);
+    return next();
+  };
+  return next();
+}
+
+/** The commit an origin's /build.json names, or null when it names none (a build from before it, or an error). */
+export async function liveCommit(io: Io, origin: string): Promise<string | null> {
+  const url = `${origin}/build.json`;
+  const response = await io
+    .fetch(url, { cache: "no-store", headers: { "cache-control": "no-cache" } })
+    .catch((error: unknown) => {
+      console.log(`::warning title=Deploy web gate::${url} did not answer: ${String(error)}`);
       return undefined;
-    },
-  );
+    });
   if (response === undefined) return null;
   const body = await response.text();
   if (response.status !== 200 || !(response.headers.get("content-type") ?? "").includes("json")) {
-    console.log(`::warning title=Deploy web gate::${LIVE} -> ${response.status}: production names no commit`);
+    console.log(`::warning title=Deploy web gate::${url} -> ${response.status}: it names no commit`);
     return null;
   }
-  const sha: unknown = Reflect.get(Object(JSON.parse(body)), "sha");
+  const sha = field(JSON.parse(body), "sha");
   return typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
-}
-
-/** Whether CI (ci.yml) has a successful run of a push for this commit; a re-run that passed counts. */
-async function ciGreen(repository: string, sha: string, token: string): Promise<boolean> {
-  const url = `https://api.github.com/repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&status=success&per_page=1`;
-  const response = await fetch(url, {
-    headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" },
-  });
-  if (!response.ok) throw new Error(`deploy-web-gate.ts: ${url} -> ${response.status} ${await response.text()}`);
-  return Number(Reflect.get(Object(await response.json()), "total_count")) > 0;
 }
 
 async function isAncestor(ancestor: string, head: string): Promise<boolean> {
@@ -145,57 +199,74 @@ async function webChanged(from: string, to: string): Promise<boolean> {
   return (await Bun.$`git diff --name-only ${from} ${to} -- ${WEB_INPUTS}`.text()).trim() !== "";
 }
 
-const env = (name: string): string => process.env[name] ?? "";
-
-if (import.meta.main) {
-  const event = parseEvent(env("EVENT"));
-  const head = env("HEAD_SHA");
-  const production = env("PRODUCTION") === "true";
-  const live = event === "pull_request" ? null : await liveCommit();
-  const known = live !== null && live !== head;
-  const facts: Facts = {
-    event,
-    ref: env("REF"),
-    production,
-    head,
-    live,
-    // workflow_run: the job's `if` admits only a CI run of a dev push that completed with success.
-    ciGreen:
-      event === "workflow_run" ||
-      (event === "workflow_dispatch" &&
-        production &&
-        (await ciGreen(env("GITHUB_REPOSITORY"), head, env("GITHUB_TOKEN")))),
-    liveIsAncestor: known ? await isAncestor(live, head) : true,
-    webChanged: known ? await webChanged(live, head) : true,
-  };
-  const decision = decide(facts);
-  const staging = decision.kind === "deploy";
-  const toProduction = decision.kind === "deploy" && decision.production;
-  appendFileSync(env("GITHUB_OUTPUT") || "/dev/null", `staging=${staging}\nproduction=${toProduction}\nsha=${head}\n`);
+export const env = (name: string): string => process.env[name] ?? "";
+export const output = (values: Record<string, string | boolean>): void =>
+  appendFileSync(
+    env("GITHUB_OUTPUT") || "/dev/null",
+    Object.entries(values)
+      .map(([key, value]) => `${key}=${value}\n`)
+      .join(""),
+  );
+export const summary = (rows: readonly (readonly [string, string])[], title: string): void =>
   appendFileSync(
     env("GITHUB_STEP_SUMMARY") || "/dev/null",
-    [
-      "## Deploy web gate",
-      "",
-      "| Field | Value |",
-      "| --- | --- |",
-      `| Event | ${event} |`,
-      `| Commit | ${head} |`,
-      `| Production serves | ${live ?? "no commit named"} |`,
-      `| Decision | ${decision.kind}${decision.kind === "deploy" ? (toProduction ? " (staging, production)" : " (staging)") : ""} |`,
-      `| Reason | ${decision.reason} |`,
-      "",
-    ].join("\n"),
+    [`## ${title}`, "", "| Field | Value |", "| --- | --- |", ...rows.map(([k, v]) => `| ${k} | ${v} |`), "", ""].join(
+      "\n",
+    ),
   );
-  switch (decision.kind) {
-    case "deploy":
-      console.log(`deploy ${toProduction ? "staging and production" : "staging"}: ${decision.reason}`);
-      break;
-    case "skip":
-      console.log(`::notice title=Deploy web gate::nothing to deploy: ${decision.reason}`);
-      break;
-    case "refuse":
-      console.log(`::error title=Deploy web gate::${decision.reason}`);
-      process.exit(1);
+
+async function fresh(): Promise<void> {
+  const head = env("HEAD_SHA");
+  const live = await liveCommit(realIo, env("ORIGIN"));
+  // Staging may serve a labelled pull request's merge commit, which dev's history does not hold: a dev commit replaces it.
+  const known = live !== null && (await Bun.$`git cat-file -e ${live}^{commit}`.nothrow().quiet()).exitCode === 0;
+  const older = known && live !== head && (await isAncestor(head, live));
+  const deploy = stagingFresh(head, live, older);
+  output({ deploy });
+  if (!deploy) console.log(`::notice title=Deploy web staging::staging already serves ${live}, newer than ${head}`);
+}
+
+async function gate(): Promise<void> {
+  const event = parseEvent(env("EVENT"));
+  const head = env("HEAD_SHA");
+  const candidate = event === "workflow_run" || (event === "workflow_dispatch" && env("PRODUCTION") === "true");
+  const live = candidate ? await liveCommit(realIo, PRODUCTION_ORIGIN) : null;
+  const known = live !== null && live !== head;
+  const decision = decide({
+    event,
+    ref: env("REF"),
+    production: env("PRODUCTION") === "true",
+    smokeFail: env("SMOKE_FAIL") === "true",
+    head,
+    live,
+    liveIsAncestor: known ? await isAncestor(live, head) : true,
+    webChanged: known ? await webChanged(live, head) : true,
+  });
+  const toStaging = decision.kind === "deploy" && decision.staging;
+  const toProduction = decision.kind === "deploy" && decision.production;
+  output({ staging: toStaging, production: toProduction, sha: head, live: live ?? "" });
+  const targets = [toStaging ? "staging" : "", toProduction ? "production once Check passes" : ""].filter(Boolean);
+  const shown = decision.kind === "deploy" ? ` (${targets.join(", ")})` : "";
+  summary(
+    [
+      ["Event", event],
+      ["Commit", head],
+      ["Production serves", live ?? (candidate ? "no commit named" : "not read")],
+      ["Decision", `${decision.kind}${shown}`],
+      ["Reason", decision.reason],
+    ],
+    "Deploy web gate",
+  );
+  if (decision.kind === "refuse") {
+    console.log(`::error title=Deploy web gate::${decision.reason}`);
+    process.exit(1);
   }
+  console.log(
+    decision.kind === "deploy" ? `deploy: ${decision.reason}` : `::notice title=Deploy web gate::${decision.reason}`,
+  );
+}
+
+if (import.meta.main) {
+  if (Bun.argv[2] === "fresh") await fresh();
+  else await gate();
 }

@@ -73,7 +73,7 @@ export function serveMeshOffers(
   onAdmitted: (
     listener: (join: { readonly name: string; readonly hostId: string; readonly expiresAt: number }) => void,
   ) => () => void,
-  open: (client: boolean) => Promise<MeshOffer>,
+  open: (request: { readonly client: boolean; readonly own: boolean }) => Promise<MeshOffer>,
   openLink: (core: HcTarget) => OfferLink = spawnHcLink,
   time: MeshOfferTime = systemTime,
   decide?: MeshDecision,
@@ -164,7 +164,7 @@ export function serveMeshOffers(
     const { request } = current;
     answering = request;
     try {
-      const offer = await open(current.client === true);
+      const offer = await open({ client: current.client === true, own: current.own === true });
       // Followed before the link is out: a machine can join the moment a client reads it.
       const unfollow = follow(request, offer.expiresAt);
       if (await write(connection, { request, link: offer.link, expiresAt: offer.expiresAt }, doc.version)) {

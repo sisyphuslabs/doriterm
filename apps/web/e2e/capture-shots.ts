@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { fitAgents } from "./capture-fit-agents.ts";
 import { BAD_LINK, fakeRelay, MESH_LINK, PAIR_CODE, PAIR_LINK } from "./capture-relay.ts";
 import { expect } from "./fixtures.ts";
-import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startAgent, startIdleShell, startShell } from "./agents.ts";
 import { PHONE_MOCKUP_SHOTS } from "./capture-phone-mockup-shots.ts";
 import { SPACE_CLOSE_SHOTS } from "./capture-space-close-shots.ts";
 import { SPACE_RENAME_SHOTS } from "./capture-space-rename-shots.ts";
@@ -220,8 +220,8 @@ export const SHOTS: readonly Shot[] = [
       await expect(page.locator("[data-terminal]:visible")).toHaveCount(2);
       const shown = page.locator("section[data-split='true']:visible");
       await expect(shown.and(page.getByLabel("deploy terminal"))).toHaveCount(1);
-      // Split right starts a new shell beside the tab in view, as herdr-app's new_split does.
-      await expect(shown.and(page.getByLabel("sh terminal"))).toHaveCount(1);
+      // Split right starts a new shell beside the tab in view, as herdr-app's new_split does; its label names the space.
+      await expect(shown.and(page.getByLabel(/^sh · .+ terminal$/))).toHaveCount(1);
       await expect(
         page.locator("[data-terminal]:visible").filter({ has: page.locator(".term-row", { hasText: /\S/ }) }),
       ).toHaveCount(2);
@@ -474,7 +474,7 @@ export const SHOTS: readonly Shot[] = [
         return;
       }
       endedOn = "machine";
-      ended = startShell("machine", "nightly-build");
+      ended = startIdleShell("machine", "nightly-build");
       // The phone opens on its agent list, with no machine list to wait on.
       await page.goto("/");
       await agentRow(page, "nightly-build", true).click();

@@ -1,5 +1,5 @@
 import type { Browser, Page } from "@playwright/test";
-import { startShell } from "./agents.ts";
+import { startIdleShell } from "./agents.ts";
 import { E2E_TOKEN } from "./config.ts";
 import { coreSize, gridSize } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
@@ -41,7 +41,7 @@ async function desktopWindow(browser: Browser, loopbackUrl: string): Promise<Pag
 
 /** The phone and a desktop window on one shell, the desktop active last. */
 async function sharedShell(phonePage: Page, browser: Browser, loopbackUrl: string, name: string, startsInput: boolean) {
-  const address = startShell("host", name);
+  const address = startIdleShell("host", name);
   shells.push(address);
   seedLayout([{ id: `tb-${name}`, root: [{ pane: "p1", terminal: address }] }]);
   await phonePage.goto("/");

@@ -1,46 +1,31 @@
 import type { HcConnection } from "@doriface/client";
-import { DEVICES_MOD, type Axis } from "@doriface/protocol/layout";
-import { readViewerState } from "@doriface/protocol/panels";
-import { Button } from "@doriface/ui";
-import { DevicesHub } from "../devices/devices-hub.tsx";
-import { ViewerPane } from "../viewer/viewer-pane.tsx";
-import { BROWSER_MOD } from "../browser/browser-kind.ts";
-import { BrowserPane } from "../browser/browser-pane.tsx";
+import type { Axis } from "@doriface/protocol/layout";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
-import { readBrowserZoom, type BrowserEndpoint } from "@doriface/protocol/panels";
-import { viewerKindOfMod } from "../viewer/viewer-kind.ts";
-import { CHANGES_MOD } from "../changes/changes-kind.ts";
-import { DiffPane } from "../changes/diff-pane.tsx";
 import type { JsonObject } from "@doriface/protocol";
-import type { Panels } from "./use-panels.ts";
 import { memo, useCallback, useRef, type ReactNode } from "react";
 import type { TerminalEnd } from "../terminal/terminal-end.ts";
 import type { Session } from "./model.ts";
 import { Pane } from "./pane.tsx";
+import { PaneFrame } from "./pane-frame.tsx";
+import { paneKindOf, type PanelActions } from "./pane-kinds.tsx";
 import type { PaneSends } from "./pane-sends.ts";
 import { usePaneMotion } from "./pane-motion.ts";
 import type { Bump } from "./use-pane-moves.ts";
 
-/** What a pane asks of its tab, by tab key and pane id: one object for every pane, the same on every render. */
-export interface PaneActions {
+/** What a pane asks of its tab beyond what its kind's body asks: its frame's verbs and its terminal's ends. */
+export interface PaneActions extends PanelActions {
   readonly focus: (tab: string, pane: string) => void;
   readonly split: (axis: Axis, tab: string, pane: string) => void;
   readonly zoom: (tab: string, pane: string) => void;
   readonly close: (address: string) => void;
-  readonly closePanel: (tab: string, pane: string) => void;
-  readonly setPanelProps: (tab: string, pane: string, props: JsonObject) => void;
-  /** Opens a panel (a viewer, say) beside the focused pane, as the Files tab does. */
-  readonly openPanel: Panels["openPanel"];
-  /** Answers an agent's grant on a browser pane with where this app listens for it (#3207). */
-  readonly answerGrant: (tab: string, pane: string, key: string, endpoint: BrowserEndpoint) => void;
-  /** The person takes a browser pane back from the agent driving it. */
-  readonly takeBack: (tab: string, pane: string) => void;
   readonly end: (address: string, end: TerminalEnd) => void;
   readonly ended: (address: string, pid: number | null) => void;
 }
 
 export interface PaneSlotProps {
   readonly connection: HcConnection;
+  /** The machine whose layout document holds this pane, as this core names it; null for this core's own. */
+  readonly machine: string | null;
   readonly tab: string;
   readonly pane: string;
   /** herdr-app's panel this pane shows instead of a terminal, or null. */
@@ -61,11 +46,14 @@ export interface PaneSlotProps {
   readonly onGrab: Parameters<typeof Pane>[0]["onGrab"];
   /** An agent's request to drive this browser pane, from the machine's `doriterm.ui` (#3207). */
   readonly grant?: PaneGrant | null;
+  /** The agent driving this pane, by the name its hold gives, whatever the pane shows; null when the person drives it. */
+  readonly driver?: string | null;
 }
 
 function PaneSlot(props: PaneSlotProps) {
   const {
     connection,
+    machine,
     tab,
     pane,
     mod,
@@ -81,7 +69,10 @@ function PaneSlot(props: PaneSlotProps) {
     dock,
     onGrab,
     grant = null,
+    driver: driverName = null,
   } = props;
+  const onTakeBack = useCallback(() => actions.takeBack(tab, pane), [actions, tab, pane]);
+  const driver = driverName === null ? null : { name: driverName, onTakeBack };
   const onFocus = useCallback(() => actions.focus(tab, pane), [actions, tab, pane]);
   const onSplit = useCallback((axis: Axis) => actions.split(axis, tab, pane), [actions, tab, pane]);
   const onZoom = useCallback(() => actions.zoom(tab, pane), [actions, tab, pane]);
@@ -106,91 +97,59 @@ function PaneSlot(props: PaneSlotProps) {
         onPort={sends.onPort(terminal.address)}
         dock={dock}
         onGrab={onGrab}
+        driver={driver}
       />
     );
   }
-  if (mod === DEVICES_MOD) return <DevicesHub />;
-  const page = panel?.["url"];
-  if (mod === BROWSER_MOD && typeof page === "string") {
-    return (
-      <BrowserPane
-        id={`${tab}/${pane}`}
-        url={page}
-        via={typeof panel?.["via"] === "string" ? panel["via"] : null}
-        zoom={readBrowserZoom(panel?.["zoom"])}
-        shown={shown}
-        onNavigated={(url) => actions.setPanelProps(tab, pane, { url })}
-        onClose={() => actions.closePanel(tab, pane)}
-        grant={grant}
-        onGranted={(key, endpoint) => actions.answerGrant(tab, pane, key, endpoint)}
-        onTakeBack={() => actions.takeBack(tab, pane)}
-      />
-    );
-  }
-  const folder = panel?.["folder"];
-  const changed = panel?.["path"];
-  if (mod === CHANGES_MOD && typeof folder === "string" && typeof changed === "string") {
-    const on = panel?.["on"];
-    return (
-      <DiffPane
-        connection={connection}
-        folder={folder}
-        path={changed}
-        on={typeof on === "string" ? on : null}
-        mode={panel?.["mode"] === "split" ? "split" : "inline"}
-        onMode={(mode) => actions.setPanelProps(tab, pane, { mode })}
-        wrap={panel?.["wrap"] !== false}
-        onWrap={(wrap) => actions.setPanelProps(tab, pane, { wrap })}
-        openPanel={actions.openPanel}
-      />
-    );
-  }
-  if (mod === CHANGES_MOD && typeof folder === "string") {
+  if (mod === null)
     return (
       <section
-        aria-label="Changes panel"
-        className="flex min-h-0 min-w-0 flex-1 items-center justify-center rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground"
+        aria-label="Starting terminal"
+        data-focused={focused}
+        tabIndex={-1}
+        onFocus={onFocus}
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
       >
-        <p>Pick a file in Changes to see its diff.</p>
+        <p className="max-w-measure">Waiting for this terminal to start…</p>
       </section>
     );
-  }
-  const viewer = mod === null ? null : viewerKindOfMod(mod);
-  const path = panel?.["path"];
-  if (viewer !== null && typeof path === "string") {
-    const on = panel?.["on"];
-    return (
-      <ViewerPane
-        connection={connection}
-        kind={viewer}
-        path={path}
-        on={typeof on === "string" ? on : null}
-        control={{ state: readViewerState(panel), onChange: (patch) => void actions.setPanelProps(tab, pane, patch) }}
-      />
-    );
-  }
-  // A panel this build cannot draw is kept in the document (another client wrote it); it says whose it is (#3091).
-  const text =
-    mod === null
-      ? "Waiting for this terminal to start…"
-      : mod.startsWith("doriterm.")
-        ? `This version of Doriterm can't show the ${mod.slice("doriterm.".length)} panel. Update Doriterm, or open it on another device.`
-        : `herdr-app's ${mod} panel opens in herdr-app.`;
+  const take = (): void => {
+    if (!focused) onFocus();
+  };
+  const ctx = {
+    connection,
+    machine,
+    tab,
+    pane,
+    mod,
+    props: panel,
+    shown,
+    titled: split,
+    actions,
+    sends,
+    grant,
+    focus: take,
+  };
+  const kind = paneKindOf(mod, panel);
+  const Icon = kind.icon;
   return (
-    <section
-      aria-label={mod === null ? "Starting terminal" : `${mod} panel`}
-      data-focused={focused}
-      tabIndex={-1}
-      onFocus={onFocus}
-      className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card p-4 text-center text-sm text-muted-foreground"
+    <PaneFrame
+      kind={kind.id}
+      title={kind.title(mod, panel)}
+      icon={<Icon aria-hidden className="size-3.5 shrink-0" />}
+      focused={focused}
+      split={split}
+      zoomed={zoomed}
+      onSplit={onSplit}
+      onZoom={onZoom}
+      onClose={() => actions.closePanel(tab, pane)}
+      onGrab={onGrab}
+      driver={driver}
+      onFocusCapture={take}
+      onPointerDownCapture={take}
     >
-      <p className="max-w-measure">{text}</p>
-      {mod === null ? null : (
-        <Button size="sm" onClick={() => actions.closePanel(tab, pane)}>
-          Close panel
-        </Button>
-      )}
-    </section>
+      {kind.body(ctx)}
+    </PaneFrame>
   );
 }
 
@@ -216,9 +175,18 @@ export interface PlacedPaneProps extends PaneSlotProps {
 export const PlacedPane = memo(function PlacedPane(props: PlacedPaneProps) {
   const { x, y, width, height, frame, grow, bump, hidden, ...slot } = props;
   const ref = useRef<HTMLDivElement>(null);
-  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump });
+  // Its tab is in view: a tab not in view is laid out unzoomed (split-panes.tsx), so only a zoom in the tab in view hides
+  // a pane.
+  const tabShown = slot.shown || hidden;
+  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump, tabShown });
   return (
-    <div ref={ref} hidden={hidden} className="absolute flex" style={{ left: x, top: y, width, height }}>
+    <div
+      ref={ref}
+      hidden={hidden}
+      data-pane={slot.pane}
+      className="absolute flex"
+      style={{ left: x, top: y, width, height }}
+    >
       <PaneSlot {...slot} />
     </div>
   );

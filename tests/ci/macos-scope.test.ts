@@ -30,3 +30,10 @@ test("an app change runs only the macOS targets built from it", () => {
   expect(scope("push", ["apps/host/src/main.ts"])).toEqual({ ...none, desktop: true, install: true });
   expect(scope("push", [".github/scripts/install-smoke.sh"])).toEqual({ ...none, install: true });
 });
+
+test("a pull request is scoped by what it changes, as a push is (#3330)", () => {
+  expect(scope("pull_request", ["apps/desktop/src/main/main.ts"])).toEqual({ ...none, desktop: true, install: true });
+  expect(scope("pull_request", ["apps/web/src/main.ts"])).toEqual({ ...none, desktop: true, ios: true });
+  expect(scope("pull_request", ["docs/notes.md"])).toEqual(none);
+  expect(scope("pull_request", null)).toEqual(every);
+});

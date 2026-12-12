@@ -84,7 +84,15 @@ export function PhoneAgentSection(props: { readonly group: AgentGroup; readonly 
       <section
         data-agent-group-card
         // No clip: a row's More keeps its 44 px touch area past the card's edge; the end rows round their own wash.
-        className="mx-2 flex flex-col divide-y divide-border rounded-xl border border-border bg-surface [&>:first-child_[data-card-body]]:rounded-t-xl [&>:last-child_[data-card-body]]:rounded-b-xl"
+        // Full-width dividers separate top-level peers only; consecutive sub-agents use an inset divider on the body
+        // so nothing slices across the vertical tree stem (#3371).
+        className={cn(
+          "mx-2 flex flex-col rounded-xl border border-border bg-surface",
+          "[&>*]:rounded-none",
+          "[&>*+*:not(:has([data-agent-child]))]:border-t [&>*+*:not(:has([data-agent-child]))]:border-border",
+          "[&>*:has([data-agent-child])+*:has([data-agent-child])_[data-card-body]]:border-t [&>*:has([data-agent-child])+*:has([data-agent-child])_[data-card-body]]:border-border/50",
+          "[&>:first-child_[data-agent-card]]:rounded-t-xl [&>:last-child_[data-agent-card]]:rounded-b-xl",
+        )}
       >
         {props.children}
       </section>

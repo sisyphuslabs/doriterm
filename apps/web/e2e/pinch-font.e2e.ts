@@ -1,5 +1,5 @@
 import type { CDPSession, Locator, Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { E2E_TOKEN } from "./config.ts";
 import { coreSize, gridSize } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
@@ -97,7 +97,7 @@ test("a phone only watching leaves the size of the device typing; asking for the
   loopbackUrl,
 }) => {
   const name = `d1-watch-${Date.now().toString(36)}`;
-  const address = startShell("host", name);
+  const address = startIdleShell("host", name);
   const deskContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   const settings = { mode: "loopback", relayUrl: "", directUrl: "", hostId: "", loopbackUrl, token: E2E_TOKEN };
   await deskContext.addInitScript(

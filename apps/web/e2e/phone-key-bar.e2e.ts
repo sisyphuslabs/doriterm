@@ -27,10 +27,11 @@ const BAR_KEYS = [
   "Return",
   "Switch session",
   "Hide keyboard",
+  "Type in a field",
 ];
 const PAD_KEYS = ["Delete", "Up arrow", "Clear screen", "Left arrow", "Enter", "Right arrow", "Down arrow"];
-/** The keyboard toggle is pinned at the bar's right end, after the mic; every other key scrolls (#3292). */
-const FIXED_KEYS = ["Hide keyboard"];
+/** The input-card toggle and the keyboard toggle are pinned at the bar's right end; every other key scrolls. */
+const FIXED_KEYS = ["Type in a field", "Hide keyboard"];
 const SCROLL_KEYS = BAR_KEYS.length - FIXED_KEYS.length;
 const names = (scope: Locator) =>
   scope.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label") ?? ""));
@@ -59,7 +60,7 @@ for (const width of [390, 320]) {
     expect(Math.abs(keysBox.y - actionsBox.y)).toBeLessThanOrEqual(1);
     expect(keysBox.x + keysBox.width).toBeLessThan(actionsBox.x);
     // The mic sits between them, before the keyboard's button (mockup P8).
-    expect(await names(actionsPill)).toEqual([expect.stringMatching(/^Dictate into /), ...FIXED_KEYS]);
+    expect(await names(actionsPill)).toEqual([FIXED_KEYS[0], expect.stringMatching(/^Dictate into /), FIXED_KEYS[1]]);
     const shown = await page.locator('[data-slot="terminal-keys-scroll"]').evaluate((el) => {
       const edge = el.getBoundingClientRect();
       return [...el.querySelectorAll("button")]

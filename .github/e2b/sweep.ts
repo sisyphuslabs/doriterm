@@ -2,8 +2,9 @@
 // What a CI run on E2B leaves behind is removed twice: by the dispatcher when its run completes (sweepRun), and hourly
 // for anything a dispatcher that died could not remove (sweepStale). A sandbox also carries E2B's own hard timeout, so
 // even a missed sweep never runs past it. Each sweep reads the prefix back and prints what is left.
-// Env: GH_TOKEN (the doriterm-ci-e2b App), RUNNER_GROUP_ID, E2B_API_KEY.
+// Env: APP_ID and APP_PRIVATE_KEY (the doriterm-ci-e2b App), RUNNER_GROUP_ID, E2B_API_KEY.
 import { Sandbox, type SandboxInfo } from "e2b";
+import { appTokens } from "./app-token.ts";
 import { github, type GitHub, type Runner } from "./github.ts";
 import { REPO, runIdOfRunner, runnerPrefix } from "./naming.ts";
 
@@ -78,10 +79,14 @@ export function sweepStale(gh: GitHub, groupId: number, now = Date.now()): Promi
 }
 
 if (import.meta.main) {
-  const token = process.env["GH_TOKEN"];
+  const appId = process.env["APP_ID"];
+  const key = process.env["APP_PRIVATE_KEY"];
   const groupId = Number(process.env["RUNNER_GROUP_ID"]);
-  if (token === undefined || !Number.isInteger(groupId)) throw new Error("GH_TOKEN and RUNNER_GROUP_ID are required");
-  const swept = await sweepStale(github(token), groupId);
+  // An unset repository variable or secret arrives as an empty string, and Number("") is 0.
+  if (!appId || !key || !Number.isInteger(groupId) || groupId < 1) {
+    throw new Error("APP_ID, APP_PRIVATE_KEY and RUNNER_GROUP_ID are required");
+  }
+  const swept = await sweepStale(github(appTokens(appId, key)), groupId);
   console.log(`sweep: killed ${swept.sandboxes} sandboxes, deleted ${swept.runners} runners`);
   console.log(`left under the prefix: ${swept.leftSandboxes} sandboxes, ${swept.leftRunners} stale runners`);
 }

@@ -2,7 +2,7 @@ import { TabBar, type TabBarProps, type TabDragOut } from "@doriface/ui";
 import { useMemo, useRef } from "react";
 import { spaceAt, type SpaceDragState, useSpaceDrag } from "./space-drop.tsx";
 import { useSpaceSelection } from "./space-selection.ts";
-import { useStripDropSlot, useTabStripDropTarget, useTerminalDragSession } from "./terminal-drag.tsx";
+import { tabDragItem, useStripDropSlot, useTabStripDropTarget, useTerminalDragSession } from "./terminal-drag.tsx";
 import type { Layout } from "./use-layout.ts";
 
 export interface WorkspaceTabBarProps extends Omit<TabBarProps, "barRef" | "onDragOut" | "dropSlot"> {
@@ -28,9 +28,10 @@ export function WorkspaceTabBar({ layout, tabs, ...props }: WorkspaceTabBarProps
   const dragOut = useMemo<TabDragOut | undefined>(() => {
     if (session === null) return undefined;
     const itemOf = (id: string): { readonly address: string; readonly name: string } | null => {
-      const address = latest.current.layout.focusedTerminalOf?.(id) ?? null;
-      if (address === null) return null;
-      const name = latest.current.tabs.find((each) => each.id === id)?.title ?? address;
+      const tab = latest.current.layout.tabs.find((each) => each.key === id);
+      if (tab === undefined) return null;
+      const address = latest.current.layout.focusedTerminalOf?.(id) ?? tabDragItem(id);
+      const name = latest.current.tabs.find((each) => each.id === id)?.title ?? tab.name;
       return { address, name };
     };
     // Over the sidebar the tab moves to the space under it: every space it cannot move to dims while it is dragged.

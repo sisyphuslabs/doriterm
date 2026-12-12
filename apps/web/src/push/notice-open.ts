@@ -4,7 +4,12 @@ import { nativePush } from "../native/shell.ts";
 import { noticeBridge } from "./notice-bridge.ts";
 import type { PageAnswer } from "./notice-click.ts";
 import { pushChannel } from "./push-channel.ts";
-import { answerFromPage, whenVisible } from "./prompt-answer.ts";
+import { type AnswerPhase, answerFromPage, whenVisible } from "./prompt-answer.ts";
+import { trackAttentionAnswered, trackNotificationStep } from "../telemetry/track.ts";
+
+/** Whether a notice's answer reached the agent, as `omo.outcome` of `omo.doriterm_attention_answered` says it. */
+const answerOutcome = (phase: AnswerPhase | undefined): "delivered" | "stale" | "failed" =>
+  phase === "answered" ? "delivered" : phase === "stale" ? "stale" : "failed";
 
 export interface PendingNotice {
   readonly id: string;
@@ -90,6 +95,7 @@ function openTapped(url: string, toWorkspace: () => void): boolean {
   if (!URL.canParse(url, location.origin)) return false;
   const notice = noticeOf(new URL(url, location.origin));
   if (notice === null) return false;
+  trackNotificationStep("tapped");
   set(notice);
   toWorkspace();
   return true;
@@ -123,6 +129,7 @@ export function captureNotice(): void {
   url.searchParams.delete("host");
   url.searchParams.delete("answer");
   history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  trackNotificationStep("tapped");
   set(notice);
 }
 
@@ -142,6 +149,7 @@ export function listenForNotices(toWorkspace: () => void): void {
 /** A click on a desktop notification opens its pane in the workspace, reached through `toWorkspace`. */
 export function listenForDesktopNotices(toWorkspace: () => void, scope: object = globalThis): void {
   noticeBridge(scope)?.onClick((terminal) => {
+    trackNotificationStep("tapped");
     if (terminal !== null) set({ terminal });
     toWorkspace();
   });
@@ -183,12 +191,13 @@ async function openNotice(notice: PendingNotice, open: (address: string) => void
   open(terminal);
   if (notice.deny) {
     await whenVisible(document);
-    await pushChannel.requestOnce({ t: "answer", id: notice.id, answer: "deny" }).catch(() => undefined);
-    return;
+    const reply = await pushChannel.requestOnce({ t: "answer", id: notice.id, answer: "deny" }).catch(() => undefined);
+    const phase = reply?.t === "answered" || reply?.t === "stale" ? reply.t : undefined;
+    return trackAttentionAnswered({ kind: "deny", entry: "notification", outcome: answerOutcome(phase) });
   }
   const answer = notice.answer;
   if (answer === undefined) return;
-  await answerFromPage(
+  const phase = await answerFromPage(
     terminal,
     () =>
       pushChannel.requestOnce(
@@ -198,4 +207,6 @@ async function openNotice(notice: PendingNotice, open: (address: string) => void
       ),
     () => whenVisible(document),
   );
+  const kind = answer.kind === "allow" ? "approve" : "choice";
+  trackAttentionAnswered({ kind, entry: "notification", outcome: answerOutcome(phase) });
 }

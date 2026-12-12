@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures.ts";
 import { fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
 
 // A touch phone's keys are one panel whether the soft keyboard is up or down (#2499, #2778): two pills in one row —
-// the scrolling Keys pill on the left and the fixed Actions pill (the mic and the keyboard toggle) on the right.
+// the paged Keys pill on the left and the fixed Actions pill (Return, keyboard toggle, Type in a field) on the right.
 // Putting the keyboard down only puts the keyboard down; the panel keeps its structure, its keys' order and their look.
 test.use({ serviceWorkers: "block", ...PHONE });
 
@@ -114,15 +114,15 @@ test("at 390 the keys are one panel with the keyboard down and up: the same stru
   expect(up.styles).toEqual(down.styles);
   expect(up.size).toEqual(down.size);
   // One bar: the scrolling strip (Paste in the person's row, Return and Switch session at its end), then the pinned
-  // group, the mic and the keyboard's button, as the photo draws it (#3292); a fresh bar has no input card toggle.
-  expect(up.actions).toEqual([expect.stringMatching(/^Dictate into /), "keyboard toggle"]);
-  expect(up.order.slice(-4)).toEqual([
+  // group with the mic before the keyboard's button (mockup P8); the input card stays closed until toggled.
+  expect(up.actions).toEqual(["Type in a field", expect.stringMatching(/^Dictate into /), "keyboard toggle"]);
+  expect(up.order.slice(-5)).toEqual([
     "Return",
     "Switch session",
+    "Type in a field",
     expect.stringMatching(/^Dictate into /),
     "keyboard toggle",
   ]);
-  expect(up.order).not.toContain("Type in a field");
   expect(up.order.filter((name) => name === "Paste")).toHaveLength(1);
   await expect(keysBar(page).getByRole("textbox")).toHaveCount(0);
 

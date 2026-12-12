@@ -1,4 +1,4 @@
-import { type HcConnection, resumeOf, type TerminalStream } from "@doriface/client";
+import type { HcConnection, TerminalStream } from "@doriface/client";
 import type { OutputPosition } from "@doriface/protocol";
 import { useToastManager } from "@doriface/ui";
 import type { WTerm } from "@wterm/react";
@@ -12,6 +12,7 @@ import { reattachClear, useRepaintingCore } from "./reattach-clear.ts";
 import { countReattach } from "../perf/reattach-counts.ts";
 import { type Backfill, backfillBytes, catchUp, viewHistoryLines } from "./history-backfill.ts";
 import { clearHistoryGap, noteHistoryGap } from "./history-gap-notice.ts";
+import { RepaintLines } from "./repaint-lines.ts";
 import { unsentInput } from "./unsent-notice.ts";
 import { type EndHolder, fromEndOf, holdFromEnd, readerInputOn } from "./hold-view-from-end.ts";
 import { type HeldEntry, streamSink } from "./held-input.ts";
@@ -20,6 +21,7 @@ import { openFailure } from "./open-failure.ts";
 import { screenText } from "./screen-text.ts";
 import { afterLeaving, leaveUnopened, noteLeaving } from "./leaving-attach.ts";
 import { HISTORY_LINES, noteViewSize, viewAttach } from "./opening-attach.ts";
+import { CreditCoalescer } from "./credit-coalescer.ts";
 import type { OutputPacer, ReplayOptions } from "./output-pacer.ts";
 import { type TerminalEnd, terminalEnd } from "./terminal-end.ts";
 import {
@@ -93,6 +95,11 @@ export function writeQueued(pending: HeldEntry[], stream: Pick<TerminalStream, "
 export interface Attachment {
   /** The first attach is unanswered: the pane says it is opening, not a ready shell with nothing in it (#483). */
   readonly opening: boolean;
+  /**
+   * The renderer whose grid holds the core's screen: set once its first attach is answered and its replay begun, so a
+   * reader that waits for the output already received (mirrored-screens.ts) never reads the blank grid before it (#3269).
+   */
+  readonly painted: WTerm | null;
   readonly restarting: boolean;
   readonly ended: boolean;
   /** Why attaching failed, in plain words; null once Try again clears it. */
@@ -122,6 +129,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     setUnopened(null);
   });
   const [opening, setOpening] = useState(false);
+  const [painted, setPainted] = useState<WTerm | null>(null);
 
   const unmounted = useRef(false);
   const unsent = useRef<() => void>(() => undefined);
@@ -260,26 +268,25 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     const leftOff = keepsHistory && ready.bridge?.usingAltScreen() !== true ? viewHistoryLines(ready) : null;
     // A reattach after a reconnect keeps its screen and has the connection's own status; only a first attach says so.
     if (!attachedBefore.current) setOpening(true);
-    // A core that counts positions (herdrdev/herdr-core#233) is told where this view left off, and sends exactly the
-    // output since when it still holds it; an older core never sees these fields (attachParamsFor).
-    const since = keepsHistory && leftAt.current !== null ? { since: leftAt.current } : {};
-    const attachOwn = () =>
-      connection.attach(
-        { terminal: address, cols, rows, history, display, ...resumed, positions: true, ...since },
-        { autoCredit: false },
-      );
     // A view gone while it waited sends no attach of its own, which would only resize the pty to its size (#2496
     // review). An attach sent ahead with the terminal's run is still taken and closed: left open, it holds the core's
     // viewer at the gone view's size, the very bug above.
     const asked = afterLeaving(connection, address).then(() => {
       if (!unmounted.current)
-        return viewAttach(connection, address, !attachedBefore.current, { cols, rows, display }, attachOwn);
+        return viewAttach(connection, address, !attachedBefore.current, {
+          cols,
+          rows,
+          display,
+          history,
+          ...resumed,
+          since: keepsHistory ? leftAt.current : null,
+        });
       return leaveUnopened(connection, address, !attachedBefore.current);
     });
     const answered = asked.then<unknown, void>(
       (opened) => {
         if (opened === null) return;
-        const { stream: attached, cols: askedCols, rows: askedRows, fresh } = opened;
+        const { stream: attached, cols: askedCols, rows: askedRows, fresh, exact } = opened;
         if (unmounted.current) return attached.close();
         setOpening(false);
         // The program restarted while the line was down: what was typed for it must not reach the new one.
@@ -299,7 +306,8 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         // A reattach reading back what scrolled off (#2033) asks for the core's history before the view's size goes out
         // below: the core answers in order, so it reads at the size its repaint was made at. Read after a resize to the
         // view's grid, a screen shorter than the repaint's leaves its top rows in the history read back as well as in the
-        // repaint, and they show twice.
+        // repaint, and they show twice. The read is still answered after the repaint was taken: output in between moves
+        // the repaint's top rows into the core's history too, so what is read back stops where the repaint begins (#3655).
         const writeBack = (found: Backfill): void => {
           if (unmounted.current) return;
           const lines = "lines" in found ? found.lines : [];
@@ -307,11 +315,12 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
           if (found.kind === "gap") noteHistoryGap(address, sameConnection ? "stream" : "reconnect");
           countReattach(found);
         };
-        // An exact resume (a core that counts positions, herdrdev/herdr-core#233) continues the old stream byte for byte:
-        // nothing is read back, cleared or dropped.
-        const exact = attachedBefore.current && keepsHistory && resumeOf(attached.attachResult) === "exact";
-        if (attachedBefore.current && keepsHistory && leftOff !== null && !exact)
-          catchingUp = catchUp(connection, address, leftOff).then(writeBack);
+        // Exact resumes continue the stream without clearing the screen or backfilling its history.
+        let repaint: RepaintLines | null = null;
+        if (attachedBefore.current && keepsHistory && leftOff !== null && !exact) {
+          repaint = new RepaintLines(attached.size);
+          catchingUp = catchUp(connection, address, leftOff, repaint.lines).then(writeBack);
+        }
         // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the core's size
         // events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach
         // causes ahead of its answer, and one heard since, as another viewer leaving, is newer than the answer (#2390).
@@ -356,6 +365,7 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         if (!keepsHistory) clearHistoryGap(address);
         attachedBefore.current = true;
         paintedView.current = ready;
+        setPainted(ready);
         // Every attach's first paint is its replay: written as it arrives with the paint held, then drawn once it has
         // settled, so a view mounted anew, or a tab first attached when switched to, does not walk its history past the
         // person (D5, #812, #1588). A terminal this page just started (`fresh`) is the exception: see replayOnAttach.
@@ -377,17 +387,24 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         pacer.holdSynchronized((held) => ready.setRenderingPaused(holdPaint("update", held)));
         onStream?.current?.();
         const resets = new CursorResets();
-        const credit = (count: number): void => {
+        const creditReturn = new CreditCoalescer((count) => {
           if (stream.current === attached) attached.consumed(count);
+        });
+        const stopCreditFlush = pacer.onWrite(() => {
+          if (!pacer.busy) creditReturn.flush();
+        });
+        const credit = (count: number): void => {
+          creditReturn.add(count);
         };
-        const waiting: Uint8Array[] = [];
-        const deliver = (bytes: Uint8Array): void => {
+        const waiting: { readonly bytes: Uint8Array; readonly credited: boolean }[] = [];
+        /** `credited`: the stream already had its credit back for these bytes (read while the repaint was collected). */
+        const deliver = (bytes: Uint8Array, credited = false): void => {
           // A cursor reset (the attach replay starts with one) means the default shape: the configured cursor-style,
           // put in right after the reset, never where the chunk ends, which may be inside an image still arriving.
           const shape = encoder.encode(rendererOptions(terminalConfigStore.config).cursorSequence);
           const shaped = resets.insert(bytes, shape);
           // The stream is owed credit for what it sent, not for the shape put in: each chunk hands back its own length.
-          let owed = bytes.byteLength;
+          let owed = credited ? 0 : bytes.byteLength;
           pacer.push(shaped, (count) => {
             const due = Math.min(count, owed);
             owed -= due;
@@ -396,16 +413,30 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         };
         attached.onData((bytes) => {
           if (catchingUp === null) deliver(bytes);
-          else waiting.push(bytes);
+          else {
+            // The catch-up waits for the repaint's end (#3655), and a repaint larger than the stream's credit window only
+            // comes whole when the bytes before it are credited: those are credited as they arrive, not when written.
+            // Live output after the repaint waits uncredited, as before.
+            const collecting = repaint?.reading === true;
+            repaint?.read(bytes);
+            if (collecting) {
+              creditReturn.add(bytes.byteLength);
+              creditReturn.flush();
+            }
+            waiting.push({ bytes, credited: collecting });
+          }
         });
         void catchingUp?.finally(() => {
           catchingUp = null;
           replay();
-          for (const bytes of waiting.splice(0)) deliver(bytes);
+          for (const { bytes, credited } of waiting.splice(0)) deliver(bytes, credited);
         });
         attached.onClose((close) => {
-          leftAt.current = attached.position;
+          repaint?.close();
+          stopCreditFlush();
+          creditReturn.discard();
           if (stream.current === attached) {
+            leftAt.current = attached.position;
             stream.current = null;
             // A core paint this stream was bringing will not close now: it is drawn as it stands (#2794).
             pacer.streamClosed();
@@ -437,5 +468,14 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
     attach(wt);
   }, [wt, connection, shown, lostStreams]);
 
-  return { opening, restarting, ended, unopened, clearUnopened: () => setUnopened(null), onEndNow };
+  // A renderer replaced since (Try again) holds no screen until its own attach is answered.
+  return {
+    opening,
+    painted: painted === wt ? wt : null,
+    restarting,
+    ended,
+    unopened,
+    clearUnopened: () => setUnopened(null),
+    onEndNow,
+  };
 }

@@ -17,10 +17,13 @@ import {
   type CreateSocket,
   lookupPairSlot,
   pairSlotOf,
+  systemWakeClock,
+  type TrafficClass,
   type WebSocketLink,
 } from "@doriface/relay-client";
 import { HeldLink } from "./pipe.ts";
 import { type KnownHost, KnownHosts } from "../state/known-hosts.ts";
+import { SuitePins } from "../state/suite-pins.ts";
 import type { ConnectTarget } from "./target.ts";
 
 export interface DialOptions {
@@ -39,6 +42,7 @@ export interface DialOptions {
   readonly createSocket?: CreateSocket | undefined;
   /** `"mcp"` opens the host's MCP stream instead of its hc stream (contract v1.12); pairing is the same either way. */
   readonly stream?: "mcp" | undefined;
+  readonly traffic?: TrafficClass | undefined;
 }
 
 export interface Dialed {
@@ -67,18 +71,30 @@ export async function dial(target: ConnectTarget, options: DialOptions): Promise
   const host = await resolveHost(target, options);
   const relayUrl = options.relayUrl ?? host.relayUrl;
   try {
-    const link = await connectRelayClient({ relayUrl, hostId: host.hostId, ...socketOf(options) });
-    try {
-      const held = new HeldLink(link);
-      const session = initiator(host, options.device);
-      const secure = await secureLink(
-        held,
-        options.stream === undefined ? session : { ...session, stream: options.stream },
-      );
-      return { secure, link, held };
-    } catch (error) {
-      throw refusal(host.hostId, error, options.stream);
-    }
+    return await new SuitePins(options.stateDir).dial(
+      host.hostId,
+      async (suite) => {
+        const link = await connectRelayClient({
+          relayUrl,
+          hostId: host.hostId,
+          ...socketOf(options),
+          wakeClock: systemWakeClock,
+          ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
+        });
+        try {
+          const held = new HeldLink(link);
+          const session = { ...initiator(host, options.device), suite };
+          const secure = await secureLink(
+            held,
+            options.stream === undefined ? session : { ...session, stream: options.stream },
+          );
+          return { secure, link, held };
+        } catch (error) {
+          throw refusal(host.hostId, error, options.stream);
+        }
+      },
+      (dialed) => dialed.secure,
+    );
   } catch (error) {
     throw new HostUnreachableError(error instanceof Error ? error : new Error(String(error)));
   }
@@ -121,6 +137,7 @@ const initiator = (host: KnownHost, device: KeyPair, pairing?: PairingSecret) =>
     staticKey: rawStaticKey(device),
     remoteStatic: host.hostKey,
     pairing,
+    recordBatching: true,
   }) as const;
 
 async function resolveHost(target: ConnectTarget, options: DialOptions): Promise<KnownHost> {
@@ -255,17 +272,24 @@ async function pair(
 ): Promise<KnownHost> {
   const checked = known.get(host.hostId);
   confirmReplacement(checked, host, options);
-  const link = await connectRelayClient({
-    relayUrl: host.relayUrl,
-    hostId: host.hostId,
-    ...socketOf(options),
-    ...(pairSlot === undefined ? {} : { pairSlot }),
-    // One socket: the pairing session closes once the host stored this machine (#1418).
-    bestOf: 1,
-  });
-  const secure = await secureLink(link, initiator(host, options.device, pairing)).catch((error: unknown) => {
-    throw refusal(host.hostId, error);
-  });
+  const secure = await new SuitePins(options.stateDir).dial(
+    host.hostId,
+    async (suite) => {
+      const link = await connectRelayClient({
+        relayUrl: host.relayUrl,
+        hostId: host.hostId,
+        ...socketOf(options),
+        ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
+        ...(pairSlot === undefined ? {} : { pairSlot }),
+        // One socket: the pairing session closes once the host stored this machine (#1418).
+        bestOf: 1,
+      });
+      return secureLink(link, { ...initiator(host, options.device, pairing), suite }).catch((error: unknown) => {
+        throw refusal(host.hostId, error);
+      });
+    },
+    (paired) => paired,
+  );
   await awaitPairingAnswer(secure, agent, options.log);
   known.replace(host, checked, (saved) => confirmReplacement(saved, host, options));
   options.log(`paired with host ${host.hostId}, fingerprint ${fingerprintOf(host.hostKey)}`);

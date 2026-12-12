@@ -1,7 +1,8 @@
-// The Devices hub's map (#3273): a node and a link for this device, every machine hc lists and every paired device; a
-// machine's state change restyles its link in place and plays its one-shot arrival; a phone opens a node's sheet with
-// its one action; Map | List is kept; reduced motion runs no animation; 30 machines hold the frame rate.
-import type { Page } from "@playwright/test";
+// The Devices hub's map (#3273, #3329): one orbit, this device inside the Encrypted Relay and a node and a link for every
+// machine hc lists and every paired device; a machine's state change restyles its link in place and plays its one-shot
+// arrival; a phone opens a node's sheet with its one action; Map | List is kept; reduced motion runs no animation; with 30
+// machines a frame's work, 4x slower, still fits the runner's frame interval.
+import type { CDPSession, Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { expect, test } from "./fixtures.ts";
 import { addExtraCore, type ExtraCore } from "./extra-core.ts";
@@ -12,10 +13,8 @@ test.use({ serviceWorkers: "block" });
 
 const hubOf = (page: Page) => page.locator('[data-slot="devices-hub"]');
 const mapOf = (page: Page) => page.getByRole("group", { name: "Devices map" });
-const nodeOf = (page: Page, name: string) =>
-  mapOf(page)
-    .locator('[data-slot="dmap-node"]')
-    .filter({ has: page.getByText(name, { exact: true }) });
+/** A node by its name: its button's accessible name starts with it ("build-box, Connected · 2 terminals"). */
+const nodeOf = (page: Page, name: string) => mapOf(page).locator(`[data-slot="dmap-node"][aria-label^="${name},"]`);
 
 async function openHub(page: Page): Promise<void> {
   await page.goto("/");
@@ -38,8 +37,8 @@ test("the map draws this device, every machine hc lists, and a link to each (#32
   await page.setViewportSize({ width: 1440, height: 900 });
   await openHub(page);
   await expect(nodeOf(page, "This device")).toBeVisible();
-  await expect(nodeOf(page, "studio")).toContainText("Connected");
-  await expect(nodeOf(page, MACHINE_NAME)).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(nodeOf(page, "studio")).toHaveAttribute("aria-label", /Connected/);
+  await expect(nodeOf(page, MACHINE_NAME)).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   const nodes = mapOf(page).locator('[data-slot="dmap-node"]:not(.dmap-self)');
   await expect(mapOf(page).locator("path.dmap-link")).toHaveCount(await nodes.count());
   await expect(await linkOf(page, MACHINE_NAME)).toHaveAttribute("data-tone", /^(in-use|standby)$/);
@@ -59,7 +58,7 @@ test("a machine asking for a login restyles its link and node in place, plays th
   await page.setViewportSize({ width: 1440, height: 900 });
   await openHub(page);
   const node = nodeOf(page, MACHINE_NAME);
-  await expect(node).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(node).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   const box = await node.boundingBox();
   try {
     switchTo("login");
@@ -79,16 +78,19 @@ test("a machine asking for a login restyles its link and node in place, plays th
   await expect(node).toHaveAttribute("data-tone", /^(in-use|standby)$/, { timeout: STATE_BOUND_MS });
 });
 
-test("at 390 px the map stands up and a tapped node opens its sheet with its one action", async ({ page }) => {
+test("at 390 px the orbit fits the phone's width and a tapped node opens its sheet with its one action", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Devices" }).click();
-  await expect(mapOf(page)).toHaveAttribute("data-mode", "tall");
+  await expect(mapOf(page)).toHaveAttribute("data-mode", "compact");
   const node = nodeOf(page, MACHINE_NAME);
-  await expect(node).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(node).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   const map = await mapOf(page).boundingBox();
-  const card = await node.boundingBox();
-  expect(card && map && card.x + card.width).toBeLessThanOrEqual((map?.x ?? 0) + (map?.width ?? 0));
+  const disc = await node.boundingBox();
+  expect(disc && map && disc.x).toBeGreaterThanOrEqual(map?.x ?? 0);
+  expect(disc && map && disc.x + disc.width).toBeLessThanOrEqual((map?.x ?? 0) + (map?.width ?? 0));
   expect(await hubOf(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   await node.click();
   const sheet = page.getByRole("dialog", { name: MACHINE_NAME });
@@ -113,7 +115,7 @@ test("under reduced motion the map runs no animation and no link moves", async (
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openHub(page);
-  await expect(nodeOf(page, MACHINE_NAME)).toContainText("Connected", { timeout: STATE_BOUND_MS });
+  await expect(nodeOf(page, MACHINE_NAME)).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   await expect(mapOf(page).locator("[data-moving]")).toHaveCount(0);
   const running = await mapOf(page).evaluate(
     (map) => map.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running").length,
@@ -123,7 +125,39 @@ test("under reduced motion the map runs no animation and no link moves", async (
 
 const EXTRA = Array.from({ length: 28 }, (_, index) => `fleet-${String(index + 1).padStart(2, "0")}`);
 
-test("with 30 machines the map draws every node and holds 60 fps on a 4x slower CPU", async ({ page }, info) => {
+/** The gaps between `count` animation frames of the page, in ms. */
+const frameGaps = (page: Page, count: number): Promise<number[]> =>
+  page.evaluate(
+    (wanted) =>
+      new Promise<number[]>((resolve) => {
+        const gaps: number[] = [];
+        let last = 0;
+        const tick = (now: number) => {
+          if (last !== 0) gaps.push(now - last);
+          last = now;
+          if (gaps.length < wanted) requestAnimationFrame(tick);
+          else resolve(gaps);
+        };
+        requestAnimationFrame(tick);
+      }),
+    count,
+  );
+
+const percentile = (values: readonly number[], at: number): number =>
+  values.toSorted((a, b) => a - b)[Math.floor(values.length * at)] ?? Infinity;
+
+/** The main thread's busy time so far in ms, counted in its own CPU time (threadTicks), not the wall clock's. */
+const busyMs = async (cdp: CDPSession): Promise<number> =>
+  ((await cdp.send("Performance.getMetrics")).metrics.find((metric) => metric.name === "TaskDuration")?.value ?? NaN) *
+  1000;
+
+const ROUNDS = 3;
+const FRAMES = 90;
+const SLOWDOWN = 4;
+
+test("with 30 machines the map draws every node and holds the runner's frame rate on a 4x slower CPU", async ({
+  page,
+}, info) => {
   test.setTimeout(240_000);
   // Real machines, each its own core, then switched off and stopped: hc redials each and lists it connecting, then
   // unreachable, so the map draws its busiest case (moving links) from the core's own state.
@@ -136,36 +170,54 @@ test("with 30 machines the map draws every node and holds 60 fps on a 4x slower 
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await openHub(page);
-    await expect(mapOf(page).locator('[data-slot="dmap-node"]:not(.dmap-self)')).toHaveCount(30, {
-      timeout: STATE_BOUND_MS,
-    });
+    const nodes = mapOf(page).locator('[data-slot="dmap-node"]:not(.dmap-self)');
+    await expect(nodes).toHaveCount(30, { timeout: STATE_BOUND_MS });
+    // What the map costs a frame is read as the main thread's own CPU time, not as wall-clock gaps between frames: other
+    // workers on a loaded runner delay every frame that has work in bursts, which no list baseline (a frame with no
+    // work) cancels, and a spec timed that way failed on runner load alone (#3326, #3354). CPU time is what the page
+    // spent, however long the runner kept it waiting. Emulated throttling is left off because Chromium counts its
+    // pauses as main-thread time; the 4x slower CPU is applied to the measured work instead.
     const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
-    const frames = await page.evaluate(
-      () =>
-        new Promise<number[]>((resolve) => {
-          const gaps: number[] = [];
-          let last = 0;
-          const tick = (now: number) => {
-            if (last !== 0) gaps.push(now - last);
-            last = now;
-            if (gaps.length < 180) requestAnimationFrame(tick);
-            else resolve(gaps);
-          };
-          requestAnimationFrame(tick);
-        }),
+    await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+    const busyOver = async (frames: number) => {
+      const before = await busyMs(cdp);
+      const gaps = await frameGaps(page, frames);
+      return { gaps, busy: (await busyMs(cdp)) - before };
+    };
+    // The same hub as a list (no map) and then as the map, in alternating rounds: the list's share is what the page
+    // spends per frame without the map (the frame loop, the hub, the cores' updates), so the difference is the map's.
+    const choice = hubOf(page).getByRole("group", { name: "Show devices as" });
+    const measure = async () => {
+      await choice.getByRole("button", { name: "List", exact: true }).click();
+      await expect(mapOf(page)).toHaveCount(0);
+      const list = await busyOver(FRAMES);
+      await choice.getByRole("button", { name: "Map", exact: true }).click();
+      await expect(nodes).toHaveCount(30);
+      const map = await busyOver(FRAMES);
+      return {
+        interval: percentile(list.gaps, 0.5),
+        listBusy: list.busy / FRAMES,
+        mapBusy: map.busy / FRAMES,
+        p95: percentile(map.gaps, 0.95),
+      };
+    };
+    const rounds: Awaited<ReturnType<typeof measure>>[] = [];
+    for (let round = 0; round < ROUNDS; round += 1)
+      // oxlint-disable-next-line no-await-in-loop -- sequential on purpose: each round measures the page alone
+      rounds.push(await measure());
+    const added = rounds.map((round) => round.mapBusy - round.listBusy).toSorted((a, b) => a - b);
+    const median = added[Math.floor(added.length / 2)] ?? Infinity;
+    const interval = percentile(
+      rounds.map((round) => round.interval),
+      0.5,
     );
-    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-    const sorted = frames.toSorted((a, b) => a - b);
-    const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? Infinity;
-    const p50 = sorted[Math.floor(sorted.length / 2)] ?? Infinity;
     const moving = await mapOf(page).locator("[data-moving]").count();
     writeFileSync(
       info.outputPath("frame-times.json"),
-      JSON.stringify({ nodes: 30, moving, cpuThrottle: 4, p50, p95, max: sorted.at(-1) }),
+      JSON.stringify({ nodes: 30, moving, slowdown: SLOWDOWN, frames: FRAMES, rounds, added, median, interval }),
     );
-    // One frame at 60 Hz is 16.7 ms; a frame scheduled late by the timer's own jitter still lands under 20 ms.
-    expect(p95).toBeLessThan(20);
+    // On a CPU 4x slower, the map's work in a frame still fits in the runner's frame interval.
+    expect(median * SLOWDOWN).toBeLessThanOrEqual(interval);
   } finally {
     for (const machine of fleet) machine.remove();
   }

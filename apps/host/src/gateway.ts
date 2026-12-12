@@ -1,4 +1,11 @@
-import { base64urlEncode, CloseCode, isResumeRequest, type SecureLink, SessionKind } from "@doriface/crypto";
+import {
+  base64urlEncode,
+  CloseCode,
+  isResumeRequest,
+  MAX_BATCH_PLAINTEXT,
+  type SecureLink,
+  SessionKind,
+} from "@doriface/crypto";
 import { requireWithin } from "@doriface/policy";
 import type { WebSocketHandler } from "bun";
 import { type Context, Hono, type Next } from "hono";
@@ -14,6 +21,7 @@ import { type E2eeWire, plaintextLink, WsByteLink } from "./e2ee/links.ts";
 import { helloOnly } from "./e2ee/pairing-session.ts";
 import { PeekedWire } from "./e2ee/peeked-wire.ts";
 import { ResumableSessions } from "./e2ee/resumes.ts";
+import { classOfSession } from "./e2ee/session-class.ts";
 import { withoutFirstLine } from "./e2ee/speculative-hello.ts";
 import type { Link } from "./link.ts";
 import type { AuthorizeIndex } from "./mesh/authorize-index.ts";
@@ -38,6 +46,17 @@ export function createGateway(options: GatewayOptions): Gateway {
   for (const target of [app, lanApp]) {
     target.get("/healthz", (c) => c.json({ ok: true, hostVersion: options.hostVersion, hcVersion: options.hcVersion }));
     if (e2ee === undefined) continue;
+    const suite = e2ee.suite;
+    // The host's suite record (contract v1.14): public and self-verifying, so it needs no token on either listener.
+    if (suite !== undefined) {
+      // A key file the host refuses publishes no record: the route answers as if there were none.
+      target.get("/v1/suite", (c) => {
+        const record = suite.hostSuite()?.record;
+        return record === undefined
+          ? c.notFound()
+          : new Response(record, { headers: { "content-type": "application/octet-stream" } });
+      });
+    }
     target.get(
       "/v1/e2ee",
       async (c, next) => {
@@ -77,10 +96,10 @@ export function createGateway(options: GatewayOptions): Gateway {
   );
   mountOwnerRoutes(app, options);
 
-  const pipeTo = (link: Link, closeClient: (code: number, reason: string) => void): void => {
+  const pipeTo = (link: Link, closeClient: (code: number, reason: string) => void, maxOutputBytes?: number): void => {
     let pipe: ChildLink;
     try {
-      pipe = options.openPipe();
+      pipe = options.openPipe(maxOutputBytes === undefined ? undefined : { maxOutputBytes });
     } catch (error) {
       log(`cannot start hc connect: ${String(error)}`);
       closeClient(1011, "hc connect failed to start");
@@ -105,13 +124,23 @@ export function createGateway(options: GatewayOptions): Gateway {
       return;
     }
     if (isResumeRequest(first)) {
-      const allows = (session: SecureLink): boolean => e2ee.sessions.allows(session);
+      let resumed: SecureLink | undefined;
+      // A resume answers before any handshake, so its relay session is admitted as the session it names was (#3488).
+      const allows = (session: SecureLink): boolean => {
+        resumed = session;
+        const sessionClass = classOfSession(session);
+        if (transport.kind === "relay" && sessionClass !== undefined) transport.classify?.(sessionClass);
+        return e2ee.sessions.allows(session);
+      };
       if (!resumes.accept(wire, first, wire.drain(), allows))
         wire.close(CloseCode.ResumeRefused, "cannot resume this session");
+      else if (resumed !== undefined) raw.peerKnown?.(resumed);
       return;
     }
     const secure = await acceptE2ee(wire, { ...e2ee, speculative: options.speculative }, transport);
     if (secure === undefined) return;
+    raw.peerKnown?.(secure);
+    e2ee.restoreTouch?.(secure);
     e2ee.meshPresence?.(secure);
     if (secure.stream === "mesh") return serveMesh(secure);
     if (secure.stream === "roster") {
@@ -120,6 +149,13 @@ export function createGateway(options: GatewayOptions): Gateway {
       return;
     }
     if (secure.stream === "push") return servePush(secure);
+    if (secure.stream === "restore-owner") {
+      // Counted against the session limit and closed on revocation, as the attached and MCP streams are.
+      if (!e2ee.sessions.admitLimited(secure, e2ee.policy)) return;
+      if (e2ee.restoreOwner === undefined) secure.close(1000, "this host serves no restore owner stream");
+      else e2ee.restoreOwner(secure);
+      return;
+    }
     if (secure.stream === "mcp") return serveMcp(secure);
     if (secure.stream === "attached") return serveAttached(secure);
     // A pairing session is not gated by authorize's session limit, yet the new device keeps it as its workspace.
@@ -135,11 +171,13 @@ export function createGateway(options: GatewayOptions): Gateway {
     const answered = options.speculative?.settle(secure) === "answered";
     const hc = e2ee.sessions.guardHc(secure, answered ? withoutFirstLine(link) : link);
     const close = (code: number, reason: string): void => secure.close(code, reason);
-    if (room === undefined || room.allowed) return pipeTo(hc, close);
+    const maxOutputBytes = secure.recordBatching ? MAX_BATCH_PLAINTEXT : undefined;
+    if (room === undefined || room.allowed) return pipeTo(hc, close, maxOutputBytes);
     log(`plan: a pairing session ends after its hello: ${room.message}`);
     pipeTo(
       helloOnly(hc, () => close(CloseCode.RateLimited, room.message)),
       close,
+      maxOutputBytes,
     );
   };
 

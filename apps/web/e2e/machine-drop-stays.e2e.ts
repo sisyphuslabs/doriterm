@@ -4,7 +4,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { isJsonObject } from "@doriface/protocol";
 import { LAYOUT_DOC, panesOf, tabsOf } from "@doriface/protocol/layout";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
@@ -169,7 +169,7 @@ test.describe("the terminal in view when its machine drops (#2464)", () => {
     // Its own named shell on the machine, opened from the phone's list by that name: no state from an earlier spec (a
     // desktop page, a title hc gave a shell after a redial) decides which row it opens.
     await expect.poll(machineState, { timeout: REDIAL_BOUND_MS }).toBe("connected");
-    remote = `${MACHINE_NAME}/${startShell("machine", "stays")}`;
+    remote = `${MACHINE_NAME}/${startIdleShell("machine", "stays")}`;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await agentRow(page, "stays", true).click();

@@ -42,8 +42,15 @@ export interface VoiceDockProps {
   readonly style?: CSSProperties;
 }
 
-/** The voice strip for a dictation that is under way; nothing while it is idle. */
-export function VoiceDock({ voice, target, onType, onClose, className, style }: VoiceDockProps) {
+/**
+ * The voice strip for a dictation that is under way; nothing while it is idle. Its clock ticks only while a dictation
+ * is under way: an idle dock mounted beside every terminal re-rendered once a second for nothing (#3459 S4).
+ */
+export function VoiceDock(props: VoiceDockProps) {
+  return props.voice.state.kind === "idle" ? null : <ActiveVoiceDock {...props} />;
+}
+
+function ActiveVoiceDock({ voice, target, onType, onClose, className, style }: VoiceDockProps) {
   const settings = useVoiceSettings();
   const now = useNow(1_000);
   const { dictation, state } = voice;
@@ -62,6 +69,8 @@ export function VoiceDock({ voice, target, onType, onClose, className, style }: 
       onRetry={() => void dictation.start()}
       onAllow={() => void dictation.allowService()}
       onDevice={() => void dictation.keepOnDevice()}
+      onServer={() => dictation.useServer()}
+      onSoniox={() => void dictation.chooseSoniox()}
       onEdit={(transcript) => dictation.edit(transcript)}
       onType={() => {
         const text = dictation.take();

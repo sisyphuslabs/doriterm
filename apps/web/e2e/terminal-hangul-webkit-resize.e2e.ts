@@ -70,9 +70,13 @@ async function settledCols(page: Page, terminal: Locator, width: number): Promis
   const address = (await terminal.getAttribute("data-terminal")) ?? "";
   if (page.viewportSize()?.width !== width) await resizeSeen(page, { width, height: 844 });
   const columns = (): number => Number(coreSize(address).split(" ")[1]);
+  // The columns the pane's box fits once the terminal has taken that box: a live width change holds the terminal's box
+  // until it settles (window-resize.ts), and the grid follows it then.
   const fits = (): Promise<number> =>
     terminal.evaluate((element) =>
-      Math.floor(element.clientWidth / Number.parseFloat(element.style.getPropertyValue("--term-cell-width"))),
+      element.getBoundingClientRect().width === element.parentElement?.getBoundingClientRect().width
+        ? Math.floor(element.clientWidth / Number.parseFloat(element.style.getPropertyValue("--term-cell-width")))
+        : Number.NaN,
     );
   await expect.poll(async () => (await fits()) - columns(), { timeout: 10_000 }).toBeLessThanOrEqual(1);
   return columns();

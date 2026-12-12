@@ -1,10 +1,26 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block" });
+
+// Vite preview does not serve Workers' _headers. Exercise the shipped style policy without
+// replacing the document response (Chromium would then refuse the fixture's loopback socket).
+const hostedStyle = readFileSync(new URL("../public/_headers", import.meta.url), "utf8").match(
+  /;\s*(style-src [^;\n]+)/,
+)?.[1];
+
+async function applyHostedStyles(page: Page): Promise<void> {
+  if (hostedStyle === undefined) throw new Error("No hosted style-src policy");
+  await page.evaluate((content) => {
+    const policy = document.createElement("meta");
+    policy.httpEquiv = "Content-Security-Policy";
+    policy.content = content;
+    document.head.append(policy);
+  }, hostedStyle);
+}
 
 // Mockup 01's file, so the capture can be laid beside it.
 const DEPLOY = `import { connect } from "./sdk"
@@ -158,6 +174,7 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
     localStorage.setItem("doriface.appearance", JSON.stringify({ theme: "night", custom: [] })),
   );
   await page.goto("/");
+  await applyHostedStyles(page);
   await openFromFiles(page, dir, "src", "deploy.ts");
 
   const viewer = page.getByRole("region", { name: "deploy.ts viewer" });
@@ -182,8 +199,7 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
   expect(syntax.words["// run the release on the build box"]).toEqual(syntax.tokens.comment);
   expectReadableSyntax(syntax);
 
-  await page.addStyleTag({ content: "*{caret-color:transparent!important}" });
-  await page.screenshot({ path: info.outputPath("viewer-code-1440-night.png") });
+  await page.screenshot({ path: info.outputPath("viewer-code-1440-night.png"), caret: "hide" });
 });
 
 test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's highlighted fences and a Source view", async ({

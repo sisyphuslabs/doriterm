@@ -16,6 +16,7 @@ const PLANS: readonly Readonly<Record<FloorPart, number>>[] = [
 
 const ELLIPSIS = "\u2026";
 const segmenter = new Intl.Segmenter();
+const charactersOf = (text: string): string[] => [...segmenter.segment(text)].map(({ segment }) => segment);
 let pen: CanvasRenderingContext2D | null | undefined;
 
 /**
@@ -23,22 +24,53 @@ let pen: CanvasRenderingContext2D | null | undefined;
  * wider than many a character, so a name one character past the floor would otherwise get a floor wider than itself
  * and push a gap in after it.
  */
-export function floorFor(text: string, count: number, width: (text: string) => number): number {
-  const characters = [...segmenter.segment(text)].map(({ segment }) => segment);
+export function floorFor(
+  text: string,
+  count: number,
+  width: (text: string) => number,
+  characters: readonly string[] = charactersOf(text),
+): number {
   const whole = width(text);
   if (characters.length <= count) return Math.ceil(whole);
   return Math.ceil(Math.min(whole, width(characters.slice(0, count).join("") + ELLIPSIS)));
 }
 
-/** The floor of a part in the font it is drawn in. */
-function floorWidth(part: HTMLElement, count: number): number {
-  pen ??= document.createElement("canvas").getContext("2d");
-  if (pen === null) return 0;
+/** A part's text and the font it is drawn in, read once per fit. */
+interface PartText {
+  readonly role: string | undefined;
+  readonly text: string;
+  readonly characters: readonly string[];
+  readonly font: string;
+  readonly spacing: string;
+}
+
+function partText(part: HTMLElement): PartText {
   const style = getComputedStyle(part);
-  pen.font = style.font;
-  pen.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
-  const font = pen;
-  return floorFor(part.textContent ?? "", count, (text) => font.measureText(text).width);
+  const spacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+  const text = part.textContent ?? "";
+  return { role: part.dataset["floor"], text, characters: charactersOf(text), font: style.font, spacing };
+}
+
+/**
+ * Text widths for one fit. The plans ask for the same texts again (a short name is whole in all four), rows share fonts,
+ * and setting the pen's font parses it, so the font is set only when it changes and each text is measured once.
+ */
+function textWidths(): (part: PartText, text: string) => number {
+  const known = new Map<string, number>();
+  let font = "";
+  let spacing = "";
+  return (part, text) => {
+    const key = `${part.font}\u0000${part.spacing}\u0000${text}`;
+    const seen = known.get(key);
+    if (seen !== undefined) return seen;
+    pen ??= document.createElement("canvas").getContext("2d");
+    if (pen === null) return 0;
+    if (font !== part.font) pen.font = font = part.font;
+    if (spacing !== part.spacing) pen.letterSpacing = spacing = part.spacing;
+    const width = pen.measureText(text).width;
+    known.set(key, width);
+    return width;
+  };
 }
 
 const px = (value: string): number => Number.parseFloat(value) || 0;
@@ -54,7 +86,10 @@ function contentWidth(row: HTMLElement, style: CSSStyleDeclaration): number {
 
 /** The width the row has for its parts: its content box minus everything else in it and the gaps between. */
 function room(row: HTMLElement, style: CSSStyleDeclaration, content: number, parts: ReadonlySet<Element>): number {
-  const children = [...row.children];
+  const children = [...row.children].filter((child) => {
+    const position = getComputedStyle(child).position;
+    return position !== "absolute" && position !== "fixed";
+  });
   const others = children
     .filter((child) => !parts.has(child))
     .reduce((sum, child) => {
@@ -73,21 +108,45 @@ interface Fit {
 }
 
 /** The richest plan the row can hold, from reads only, so many rows can be measured before any of them is written. */
-function measure(row: HTMLElement): Fit {
+function measure(row: HTMLElement, widthOf: (part: PartText, text: string) => number): Fit {
   const style = getComputedStyle(row);
   const content = contentWidth(row, style);
   const parts = [...row.querySelectorAll<HTMLElement>(":scope > [data-floor]")];
   const available = room(row, style, content, new Set(parts));
-  const sized = PLANS.map((plan) =>
-    parts.map((part) => {
-      const role = part.dataset["floor"];
-      return floorWidth(part, isPart(role) ? plan[role] : 3);
-    }),
-  );
+  const texts = parts.map(partText);
+  const size = (plans: readonly Readonly<Record<FloorPart, number>>[]) =>
+    plans.map((plan) =>
+      texts.map((part) =>
+        floorFor(part.text, isPart(part.role) ? plan[part.role] : 3, (text) => widthOf(part, text), part.characters),
+      ),
+    );
+  const sized = size(PLANS);
+  if (nameFirst.has(row)) {
+    const whole = size([NAME_FIRST])[0] ?? [];
+    const named = total(whole) <= available ? whole : nameShare(texts, whole, sized[0] ?? [], available);
+    if (named !== undefined) return { row, content, parts, widths: named };
+  }
   return { row, content, parts, widths: choose(sized, available) };
 }
 
 const total = (widths: readonly number[]): number => widths.reduce((sum, width) => sum + width, 0);
+
+/**
+ * The name's share when it cannot be whole: every other part at its floor in `whole` and the name all the room they
+ * leave, but no less than its own floor in `floors` (the first PLANS plan); undefined when the row cannot give it that.
+ */
+function nameShare(
+  texts: readonly PartText[],
+  whole: readonly number[],
+  floors: readonly number[],
+  available: number,
+): readonly number[] | undefined {
+  const at = texts.findIndex((part) => part.role === "name");
+  if (at === -1) return undefined;
+  const share = Math.floor(available - (total(whole) - (whole[at] ?? 0)));
+  if (share < (floors[at] ?? 0)) return undefined;
+  return whole.map((width, index) => (index === at ? share : width));
+}
 
 /**
  * The richest plan the room holds. When even the narrowest does not fit, its widths shrink in proportion to the room:
@@ -101,8 +160,18 @@ function choose(sized: readonly (readonly number[])[], available: number): reado
   return narrowest.map((width) => Math.floor(width * scale));
 }
 
+/**
+ * For a row whose name is what a person reads it by (an agent): the whole name beside the others at the first plan's
+ * floors, or, when that does not fit, the name in all the room those floors leave (nameShare below). The others never go
+ * below what PLANS would give them first, so every cut text keeps its share (#2864); a row too narrow even for that
+ * falls back to PLANS.
+ */
+const NAME_FIRST: Readonly<Record<FloorPart, number>> = { name: Number.POSITIVE_INFINITY, detail: 5, machine: 5 };
+
 /** Every row on the page that keeps floors, and the content width it was last fitted at. */
 const fitted = new Map<HTMLElement, number>();
+/** The rows fitted by NAME_FIRST. */
+const nameFirst = new WeakSet<HTMLElement>();
 const pending = new Set<HTMLElement>();
 let observer: ResizeObserver | undefined;
 
@@ -111,7 +180,8 @@ let observer: ResizeObserver | undefined;
  * per row: a write between two rows' reads would make the second read lay the page out again.
  */
 function fitAll(rows: Iterable<HTMLElement>): void {
-  const fits = [...rows].filter((row) => fitted.has(row) && row.isConnected).map(measure);
+  const widthOf = textWidths();
+  const fits = [...rows].filter((row) => fitted.has(row) && row.isConnected).map((row) => measure(row, widthOf));
   for (const { row, content, parts, widths } of fits) {
     fitted.set(row, content);
     parts.forEach((part, index) => {
@@ -165,12 +235,19 @@ function untrack(row: HTMLElement): void {
  * refits when the row resizes, its texts change or a font finishes loading. Every row shares one observer and one
  * batched fit.
  */
-export function useRowFloors(row: RefObject<HTMLElement | null>, texts: string): void {
+export function useRowFloors(
+  row: RefObject<HTMLElement | null>,
+  texts: string,
+  options: { readonly nameFirst?: boolean } = {},
+): void {
+  const first = options.nameFirst === true;
   useLayoutEffect(() => {
     const element = row.current;
     if (element === null) return;
+    if (first) nameFirst.add(element);
+    else nameFirst.delete(element);
     track(element);
     schedule(element);
     return () => untrack(element);
-  }, [row, texts]);
+  }, [row, texts, first]);
 }

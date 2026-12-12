@@ -12,7 +12,8 @@ import {
   OFFLINE_TEST_TIMEOUT_MS,
 } from "./machine-switch.ts";
 
-const OFFLINE = `${MACHINE_NAME} is offline`;
+/** The offline pane's own title (mockup 08, #3195). */
+const UNREACHABLE = `${MACHINE_NAME} is unreachable`;
 
 test.describe("opening a session on a machine that went offline", () => {
   let address = "";
@@ -35,7 +36,7 @@ test.describe("opening a session on a machine that went offline", () => {
 
     await agentRow(page, "crunch", true).click();
     const pane = page.locator('[data-focused="true"]');
-    await expect(pane.getByRole("heading", { name: OFFLINE })).toBeVisible({ timeout: 15_000 });
+    await expect(pane.getByRole("heading", { name: UNREACHABLE })).toBeVisible({ timeout: 15_000 });
     await expect(pane).not.toContainText(/HcRpcError|cannot reach|sh -c|Working/);
 
     switchOn();
@@ -52,7 +53,7 @@ test.describe("opening a session on a machine that went offline", () => {
     switchTo("drop");
     await expect(page.getByRole("region", { name: "Offline" })).toBeVisible({ timeout: OFFLINE_BOUND_MS });
     await agentRow(page, "crunch", true).click();
-    await expect(page.getByRole("heading", { name: OFFLINE })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: UNREACHABLE })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Show keyboard" })).toHaveCount(0);
   });

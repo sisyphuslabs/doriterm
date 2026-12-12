@@ -9,18 +9,23 @@ import type { LiveSessions } from "./e2ee/sessions.ts";
 import type { SpeculativeHello } from "./e2ee/speculative-hello.ts";
 import type { Link } from "./link.ts";
 import type { McpSurface } from "./mcp-surface.ts";
-import type { PairRoute } from "./owner-routes.ts";
+import type { MeshJoinRoute, MeshRevokeRoute, PairRoute } from "./owner-routes.ts";
 import type { PushLink } from "./push/push-stream.ts";
 import type { RunTokens } from "./resume/run-tokens.ts";
+import type { HostTelemetrySurface } from "./telemetry/host-telemetry.ts";
 
 /** A link backed by a child process; `exited` settles once the child is gone. */
 export type ChildLink = Link & { readonly exited: Promise<unknown> };
+
+export interface OpenPipeOptions {
+  readonly maxOutputBytes?: number | undefined;
+}
 
 export interface GatewayOptions {
   readonly token: string;
   readonly hostVersion: string;
   readonly hcVersion: string;
-  readonly openPipe: () => ChildLink;
+  readonly openPipe: (options?: OpenPipeOptions) => ChildLink;
   /** The OSC 7577 token hook each client connection's runs go through; unset while program resume is off. */
   readonly runTokens?: (() => RunTokens) | undefined;
   /** Where a new terminal that names no folder starts (#3040): the user's home on this machine. */
@@ -32,6 +37,8 @@ export interface GatewayOptions {
         readonly sessions: LiveSessions;
         readonly meshStream?: MeshStreamHandler;
         readonly rosterStream?: MeshStreamHandler;
+        readonly restoreOwner?: MeshStreamHandler;
+        readonly restoreTouch?: (secure: SecureLink) => void;
         /** A member's line to a machine attached to this host's core (#2997); without it the stream is refused. */
         readonly attachedStream?: MeshStreamHandler;
         /** Every authenticated session, so a member's hc line counts as its presence (section 8.2). */
@@ -54,6 +61,16 @@ export interface GatewayOptions {
    */
   readonly pair?: PairRoute | undefined;
   /**
+   * This computer's host joining another host's mesh as a machine: `POST /v1/mesh/join` with `{"link": <m=1 invite>}`,
+   * behind the same token as `/v1/hc` and never on the LAN listener (#3416). Without it the route is absent.
+   */
+  readonly meshJoin?: MeshJoinRoute | undefined;
+  /**
+   * A mesh member's revoke for the app that runs the host: `POST /v1/mesh/revoke` with `{"member"}` answers the preview,
+   * and with `{"member", "expect"}` writes it, behind the same token and never on the LAN listener (#3439).
+   */
+  readonly meshRevoke?: MeshRevokeRoute | undefined;
+  /**
    * This computer's paired devices for the app that runs the host: `GET /v1/devices` lists them and
    * `DELETE /v1/devices/<id>` revokes one, behind the same token as `/v1/hc` and never on the LAN listener. Without it
    * both routes are absent.
@@ -64,6 +81,12 @@ export interface GatewayOptions {
    * `PUT /v1/mcp` with `{"enabled": true|false}` sets it, behind the same token and never on the LAN listener.
    */
   readonly mcpSurface?: McpSurface | undefined;
+  /**
+   * This computer's telemetry settings and `/v1/forget` deletion route for the app that runs the host:
+   * `GET /v1/telemetry`, `PUT /v1/telemetry`, and `POST /v1/telemetry/forget`, behind the same token as `/v1/hc`
+   * and never on the LAN listener.
+   */
+  readonly telemetrySurface?: HostTelemetrySurface | undefined;
 }
 
 /** Serves a session whose plaintext is the mesh stream (a member's sync session, or a machine join). */
@@ -72,7 +95,7 @@ export type MeshStreamHandler = (secure: SecureLink) => void;
 export interface Gateway {
   /** Every route: healthz, the loopback-only plaintext `/v1/hc`, and `/v1/e2ee` when enabled. */
   readonly app: Hono;
-  /** For a non-loopback listener: healthz and `/v1/e2ee` only, since every byte there is authenticated. */
+  /** For a non-loopback listener: healthz, `/v1/e2ee` and the public `/v1/suite` only, since nothing there needs a token. */
   readonly lanApp: Hono;
   readonly websocket: WebSocketHandler<BunWebSocketData>;
   /**

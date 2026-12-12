@@ -7,6 +7,7 @@ import {
   Network,
   Palette,
   PanelBottom,
+  Shield,
   SquareTerminal,
 } from "lucide-react";
 
@@ -31,6 +32,7 @@ export const SECTIONS = [
   { id: "voice", label: "Voice input", group: "Input", tile: "coarse:bg-(--avatar-pink)", icon: <Mic /> },
   { id: "links", label: "Links", group: "More", tile: "coarse:bg-(--avatar-blue)", icon: <Link /> },
   { id: "notifications", label: "Notifications", group: "More", tile: "coarse:bg-(--avatar-teal)", icon: <Bell /> },
+  { id: "privacy", label: "Privacy", group: "More", tile: "coarse:bg-(--avatar-violet)", icon: <Shield /> },
 ] as const;
 
 /** The sections as the navigation groups them, groups in order, each with its sections in order. */

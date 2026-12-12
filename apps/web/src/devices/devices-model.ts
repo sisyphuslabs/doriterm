@@ -1,5 +1,7 @@
 import { type HostInfo, type MachineView, systemName } from "@doriface/protocol";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
+import { meshLineHostId } from "../mesh/groups.ts";
+import { describeProblem, type Problem } from "../problems/problem.ts";
 import type { MachineEntry } from "../workspace/machines.ts";
 import { formatAge } from "../workspace/model.ts";
 import { COUNTING, type ShownCount } from "./machine-counts.ts";
@@ -39,6 +41,14 @@ export const STATE_LABEL: Readonly<Record<MachineStateName, string>> = {
   unreachable: "Unreachable",
 };
 
+/** The badge tone for each state: connected reads done, connecting working, a login blocked, unreachable quiet. */
+export const STATE_TONE: Readonly<Record<MachineStateName, "done" | "working" | "blocked" | "neutral">> = {
+  connected: "done",
+  connecting: "working",
+  needs_login: "blocked",
+  unreachable: "neutral",
+};
+
 /** The one action a machine row offers, by its state. */
 export type MachineAction = "open" | "wait" | "sign-in" | "retry";
 
@@ -69,6 +79,10 @@ export interface MachineRow {
   readonly terminals: number | undefined;
   /** Its 1-minute load, when its core reports one. */
   readonly load: number | undefined;
+  /** Why it is not connected, in the shared standard (#3439): hc's raw `why` lives only in its details. */
+  readonly problem: Problem | undefined;
+  /** The mesh member its line dials (a hostId), which Disconnect revokes; undefined for a machine added by hand. */
+  readonly member: string | undefined;
 }
 
 /** This machine; a relay line; ssh; or a provider's own command, which the hub does not name. */
@@ -151,7 +165,25 @@ export function machineRows(
     const state = machineStateOf(entry.state);
     const count = counts.get(machine);
     const load = loadOf(view);
-    const detail = state !== "connected" ? DETAIL_BY_STATE[state] : countedDetail(count, load);
+    const why = view?.why ?? null;
+    const problem =
+      state === "connected" || why === null || why === ""
+        ? undefined
+        : describeProblem({
+            why,
+            now,
+            since: typeof view?.since_ms === "number" ? view.since_ms : undefined,
+            facts: [
+              ["Machine", entry.name],
+              ["Version", view?.version ?? null],
+            ],
+          });
+    const detail =
+      state === "connected"
+        ? countedDetail(count, load)
+        : state === "unreachable" && problem !== undefined
+          ? problem.summary
+          : DETAIL_BY_STATE[state];
     return {
       id: entry.id,
       machine,
@@ -165,6 +197,8 @@ export function machineRows(
       route: routeOf(entry, view),
       terminals: count?.terminals,
       load,
+      problem,
+      member: view === undefined ? undefined : meshLineHostId(view),
     };
   });
 }
@@ -185,6 +219,13 @@ export const DEVICE_STATE_LABEL: Readonly<Record<DeviceStateName, string>> = {
   online: "Online",
   idle: "Idle",
   paired: "Paired",
+};
+
+/** A device on now reads done; idle and paired stay quiet. */
+export const DEVICE_STATE_TONE: Readonly<Record<DeviceStateName, "done" | "neutral">> = {
+  online: "done",
+  idle: "neutral",
+  paired: "neutral",
 };
 
 const ACCESS_LABEL = { control: "Can type into lanes", read: "Read only" } as const;

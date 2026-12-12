@@ -14,3 +14,19 @@ protocol name, JSON re-indented) from the official vector files:
 decoded verbatim from its base64 JSON blocks: A.1.2.1 (`prepend_len`), A.1.4.1 (`lv_cat`), B.3.1.1 (the generator),
 B.3.9 (Ya, Yb, K and ISK) and B.3.11.1 (`scalar_mult_vfy`, valid and invalid). Source:
 https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/21/
+
+## ML-KEM-768
+
+`mlkem768-acvp.json` is a subset of NIST's ACVP vectors for FIPS 203, ML-KEM-768 only, copied verbatim (field names
+kept, entries filtered, JSON re-indented) from usnistgov/ACVP-Server at commit c719d09ba78c58c8a2083f0967c23fafb2e088bc:
+two `keyGen` cases, two `encapsulation` cases, one `decapsulation` case per reason (valid, modified ciphertext) and
+one `encapsulationKeyCheck` case per outcome. Sources:
+https://github.com/usnistgov/ACVP-Server/tree/c719d09ba78c58c8a2083f0967c23fafb2e088bc/gen-val/json-files/ML-KEM-keyGen-FIPS203
+and .../ML-KEM-encapDecap-FIPS203 (`internalProjection.json` in each).
+
+## Hybrid handshakes
+
+`hybrid-handshake.json` is ours, not an external vector set: the bytes the v1.14 hybrid handshakes and the suite record
+produce from the fixed inputs in `src/testing/hybrid-handshake-fixture.ts`, written by `scripts/hybrid-vectors.ts`. It pins
+the bytes across changes; `src/noise/hybrid-reference.test.ts` checks the same runs against the contract's token order
+independently of this file. Regenerate it only when the contract changes the bytes on purpose.

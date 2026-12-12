@@ -5,6 +5,7 @@
 @import "./viewer/pdf-text-layer.css";
 @import "./viewer/markdown.css";
 @import "./code/code-theme.css";
+@import "./devices/devices-map.css";
 @source "../../../packages/ui/src";
 
 :root {
@@ -52,9 +53,12 @@
 }
 
 /* The terminal draws its own scrollbar as an overlay (terminal-scroll.tsx): a native one would take its width from the
-   grid when scrollback appears, and wterm would refit the grid to fewer columns. */
+   grid when scrollback appears, and wterm would refit the grid to fewer columns. PaneFrame already owns the card's
+   rounded border and elevation; removing wterm's standalone radius/shadow avoids clipping bottom-corner glyphs (#3594). */
 .wterm.wterm {
   scrollbar-width: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* One finger pans the scrollback; two change the terminal's font size (pinch-zoom.ts), never the page's zoom; a double
@@ -113,6 +117,7 @@
   --term-color-15: inherit;
   --term-font-family: var(--font-term);
   --term-selection-bg: var(--term-selection);
+  --term-selection-fg: var(--term-selection-foreground);
   /* IME preedit: dark text on the lighter terminal colour in every theme (Ghostty's inverse in dark), so it also
      reads on the light highlight Chromium paints behind a composition that carries no IME spans. */
   --term-preedit-fg: light-dark(var(--term-fg), var(--term-bg));
@@ -153,58 +158,72 @@
   animation: none !important;
 }
 
-/* The cursor blinks by data-cursor-on and data-cursor-off, flipped twice a second while it blinks and absent otherwise
-   (cursor-blink.ts), never by a CSS animation: a running animation makes Chromium recalculate style and paint every
-   frame, so an idle terminal cost its renderer 60 frames a second. Each phase draws what the animation for the
-   cursor's kind drew, and only what it drew: wterm's cursor-blink for a block, its cursor-line-blink for a bar or
-   underline, the config's doriface-hollow-blink for a block_hollow (render-css.ts). Keyframes sat above every normal
-   declaration, the config's cursor-text and hollow rules included, and !important stands in for that. :where() keeps
-   these at the specificity of .term-cursor, so where a composition or a prediction hides the cursor (above, also
-   !important, at 0,3,0 and 0,4,0) those win on every property they share, whatever the order. */
+/* The cursor blinks on the compositor (cursor-overlay.ts, #3459 S4): while it blinks (data-cursor-blinking) the grid
+   draws the cell under it as it is, and .term-cursor-blink draws the cursor over that cell, faded in and out by an
+   opacity Web Animation (cursor-overlay.ts), which the compositor runs without a main-thread frame, a style
+   recalculation or a paint. wterm's own keyframes (which repainted every frame) never run. The cell under a blinking cursor is drawn as each kind's off
+   phase was: a block's cell as it is; a bar's or an underline's text keeping its colour (cursor-text too) with no line;
+   a block_hollow's cell with a transparent outline. Keyframes sat above every normal declaration, the config's
+   cursor-text and hollow rules included, and !important stands in for that. :where() keeps these at the specificity of
+   .term-cursor, so where a composition or a prediction hides the cursor (above, also !important, at 0,3,0 and 0,4,0)
+   those win on every property they share, whatever the order. */
 .wterm .term-cursor {
   animation: none !important;
 }
-/* A block, on: the cursor colour, its text in the app's background, so a blinking block never showed cursor-text. */
 :where(
-    .wterm[data-cursor-on]:not(.cursor-hollow):is(.focused, :active)
-      .term-grid:not([data-cursor-shape="bar"], [data-cursor-shape="underline"])
-  )
-  .term-cursor {
-  background: var(--term-app-cursor, var(--term-cursor)) !important;
-  color: var(--term-app-bg, var(--term-bg)) !important;
-}
-/* A block, off: the cell as it is. */
-:where(
-    .wterm[data-cursor-off]:not(.cursor-hollow):is(.focused, :active)
+    .wterm[data-cursor-blinking]:not(.cursor-hollow):is(.focused, :active)
       .term-grid:not([data-cursor-shape="bar"], [data-cursor-shape="underline"])
   )
   .term-cursor {
   background: var(--term-cell-bg, transparent) !important;
   color: var(--term-cell-fg, inherit) !important;
 }
-/* A bar or underline: its line on, then none; the text keeps its colour (cursor-text too) in both phases. */
 :where(
-    .wterm[data-cursor-on]:is(.focused, :active)
-      .term-grid:is([data-cursor-shape="bar"], [data-cursor-shape="underline"])
-  )
-  .term-cursor {
-  box-shadow: var(--term-cursor-shadow) !important;
-}
-:where(
-    .wterm[data-cursor-off]:is(.focused, :active)
+    .wterm[data-cursor-blinking]:is(.focused, :active)
       .term-grid:is([data-cursor-shape="bar"], [data-cursor-shape="underline"])
   )
   .term-cursor {
   /* What the keyframe's none computed to: Chromium animates it as a transparent shadow matching the line's. */
   box-shadow: inset 0 0 0 transparent !important;
 }
-/* A configured block_hollow: its keyframes set nothing on, and only a transparent outline off. */
 :where(
-    .wterm.cursor-hollow[data-cursor-off]:is(.focused, :active)
+    .wterm.cursor-hollow[data-cursor-blinking]:is(.focused, :active)
       .term-grid:not([data-cursor-shape="bar"], [data-cursor-shape="underline"])
   )
   .term-cursor {
   outline-color: transparent !important;
+}
+/* The blinking cursor's layer, on the cursor's cell (placed by left and top), above a WebGL frame like the prediction
+   layer. Each kind draws what its on phase drew: a block the cursor colour with its glyph in the app's background (a
+   blinking block never showed cursor-text), a bar or underline its line, a block_hollow its outline. */
+.wterm .term-cursor-blink {
+  /* Never the view's scroll anchor: a moved cursor would drag a following view off its bottom. */
+  overflow-anchor: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  white-space: pre;
+  overflow: hidden;
+  text-align: center;
+}
+.wterm .term-cursor-blink[data-kind="block"] {
+  background: var(--term-app-cursor, var(--term-cursor));
+  color: var(--term-app-bg, var(--term-bg));
+}
+.wterm .term-cursor-blink:not([data-kind="block"]) {
+  color: transparent;
+}
+.wterm .term-cursor-blink[data-kind="line"][data-shape="bar"] {
+  box-shadow: inset 2px 0 0 var(--term-app-cursor, var(--term-cursor));
+}
+.wterm .term-cursor-blink[data-kind="line"][data-shape="underline"] {
+  box-shadow: inset 0 -2px 0 var(--term-app-cursor, var(--term-cursor));
+}
+.wterm .term-cursor-blink[data-kind="hollow"] {
+  outline: 1px solid var(--term-app-cursor, var(--term-cursor));
+  outline-offset: -1px;
 }
 
 /* Predicted cells (use-prediction-overlay.ts) sit over the grid in their own layer, in the terminal's colours, opaque
@@ -263,239 +282,4 @@
 .wterm .term-wide {
   text-align: center;
   letter-spacing: 0;
-}
-
-/* Devices map (#3273). Nodes are HTML cards placed by transform; links are SVG paths drawn by tone. The only endless
-   motion is a moving link's dash offset, stepped so it restyles 20 times a second rather than every frame; it is held
-   while the map is scrolled away or its tab is hidden ([data-paused], map-motion.ts) and dropped under reduced motion. */
-.dmap {
-  position: relative;
-  overflow: auto;
-  overscroll-behavior: contain;
-  contain: layout paint;
-  background-image: radial-gradient(color-mix(in oklab, var(--foreground) 9%, transparent) 1px, transparent 1px);
-  background-size: 20px 20px;
-}
-.dmap[data-mode="wide"] {
-  max-height: max(320px, min(56vh, 640px));
-}
-.dmap-layer {
-  position: relative;
-  transform-origin: 0 0;
-}
-.dmap-links {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-  pointer-events: none;
-}
-.dmap-rail {
-  fill: none;
-  stroke: var(--border);
-  stroke-width: 1.5;
-}
-.dmap-link {
-  fill: none;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  transition: opacity var(--duration-standard) var(--ease-out);
-}
-.dmap-link[data-tone="in-use"] {
-  stroke: var(--status-done);
-  stroke-width: 2;
-}
-.dmap-link[data-tone="standby"] {
-  stroke: var(--muted-foreground);
-  stroke-opacity: 0.55;
-}
-.dmap-link[data-tone="connecting"] {
-  stroke: var(--status-working);
-  stroke-dasharray: 4 4;
-}
-.dmap-link[data-tone="login"] {
-  stroke: var(--status-blocked);
-  stroke-dasharray: 6 4;
-}
-.dmap-link[data-tone="unreachable"] {
-  stroke: var(--muted-foreground);
-  stroke-opacity: 0.45;
-  stroke-dasharray: 1 5;
-}
-.dmap-legend-line {
-  overflow: visible;
-}
-.dmap-flow {
-  fill: none;
-  stroke: var(--status-done);
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 0.1 15.9;
-  pointer-events: none;
-}
-.dmap-link[data-moving],
-.dmap-flow {
-  animation: dmap-flow 0.8s steps(16) infinite;
-}
-.dmap-link[data-changed] {
-  animation: dmap-arrive 600ms var(--ease-out);
-}
-.dmap-link[data-changed][data-moving] {
-  animation:
-    dmap-arrive 600ms var(--ease-out),
-    dmap-flow 0.8s steps(16) infinite;
-}
-.dmap-link-group[data-dim],
-.dmap-dim {
-  opacity: 0.3;
-}
-.dmap-heading {
-  position: absolute;
-  top: 0;
-  left: 0;
-  font-size: var(--text-xs, 0.75rem);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-}
-.dmap-pill {
-  position: absolute;
-  top: 0;
-  left: 0;
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: 9999px;
-  background: var(--card);
-  font-size: 0.6875rem;
-  line-height: 1rem;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  transition: opacity var(--duration-standard) var(--ease-out);
-}
-.dmap-node {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--card);
-  text-align: left;
-  outline: none;
-  transition:
-    border-color var(--duration-color),
-    box-shadow var(--duration-color),
-    opacity var(--duration-standard) var(--ease-out);
-}
-.dmap-node:hover {
-  border-color: color-mix(in oklab, var(--foreground) 30%, var(--border));
-}
-.dmap-node:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-.dmap-node[aria-pressed="true"] {
-  border-color: var(--ring);
-  box-shadow: 0 0 0 1px var(--ring);
-}
-.dmap-node[data-tone="unreachable"] .dmap-icon > svg:first-child {
-  opacity: 0.55;
-}
-.dmap-self {
-  border-radius: 9999px;
-  padding: 0 18px;
-  background: var(--raised);
-}
-.dmap-icon {
-  position: relative;
-  display: flex;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-}
-.dmap-icon > svg:first-child {
-  width: 18px;
-  height: 18px;
-}
-.dmap-glyph {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  width: 11px;
-  height: 11px;
-  border-radius: 9999px;
-  background: var(--card);
-  overflow: visible;
-}
-.dmap-glyph[data-tone="in-use"],
-.dmap-glyph[data-tone="standby"] {
-  fill: var(--status-done);
-  stroke: var(--status-done);
-}
-.dmap-glyph[data-tone="connecting"] {
-  fill: var(--status-working);
-  stroke: var(--status-working);
-}
-.dmap-glyph[data-tone="login"] {
-  fill: var(--status-blocked);
-  stroke: var(--status-blocked);
-}
-.dmap-glyph[data-tone="unreachable"] {
-  fill: var(--status-idle);
-  stroke: var(--status-idle);
-}
-.dmap-load {
-  flex-shrink: 0;
-  width: 28px;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: var(--selected);
-}
-.dmap-load > span {
-  display: block;
-  height: 100%;
-  background: var(--status-working);
-  transform-origin: 0 50%;
-}
-.dmap-pulse {
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  border: 2px solid var(--ring);
-  pointer-events: none;
-  opacity: 0;
-  animation: dmap-pulse 700ms var(--ease-out);
-}
-.dmap[data-paused] * {
-  animation-play-state: paused !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dmap *,
-  .dmap-links * {
-    animation: none !important;
-    transition: none !important;
-  }
-}
-@keyframes dmap-flow {
-  to {
-    stroke-dashoffset: -16;
-  }
-}
-@keyframes dmap-arrive {
-  from {
-    opacity: 0.15;
-  }
-}
-@keyframes dmap-pulse {
-  from {
-    opacity: 0.9;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(1.06, 1.25);
-  }
 }

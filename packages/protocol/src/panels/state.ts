@@ -26,6 +26,8 @@ export type FilesState = Target & {
   readonly expanded?: readonly string[];
   readonly selected?: readonly string[];
   readonly filter?: string;
+  /** Last visited folder per machine (`""` for this connection's local machine). */
+  readonly places?: Readonly<Record<string, string>>;
 };
 
 export type FilesEntry = {
@@ -135,6 +137,17 @@ const one = <T extends string>(props: JsonObject, key: string, allowed: readonly
   return allowed.find((each) => each === value);
 };
 
+const placesOf = (props: JsonObject, key: string): Readonly<Record<string, string>> | undefined => {
+  const value = props[key];
+  if (!isJsonObject(value)) return undefined;
+  const entries: [string, string][] = [];
+  for (const [machine, folder] of Object.entries(value)) {
+    if (typeof folder !== "string" || folder === "") return undefined;
+    entries.push([machine, folder]);
+  }
+  return Object.fromEntries(entries);
+};
+
 /** Keeps only the fields that are present: the result never carries an explicit `undefined`. */
 function present<T extends object>(fields: { readonly [K in keyof T]: T[K] | undefined }): T {
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as T;
@@ -158,6 +171,7 @@ export function readFilesState(props: JsonValue | null | undefined): FilesState 
       expanded: texts(props, "expanded"),
       selected: texts(props, "selected"),
       filter: text(props, "filter"),
+      places: placesOf(props, "places"),
     }),
   };
 }

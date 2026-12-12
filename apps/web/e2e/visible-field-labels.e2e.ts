@@ -1,5 +1,5 @@
 import { devices, type Locator, type Page } from "@playwright/test";
-import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startAgent, startIdleShell } from "./agents.ts";
 import { startAskingAgent } from "./approval-agent.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { openPhoneTerminal } from "./phone-key-bar.ts";
@@ -135,7 +135,7 @@ for (const width of [390, 1440] as const) {
 
     test("the voice transcript shows its label", async ({ page }) => {
       const name = `label-voice-${width}`;
-      const address = startShell("host", name);
+      const address = startIdleShell("host", name);
       try {
         const speech = await stubSpeech(page);
         await page.goto("/");

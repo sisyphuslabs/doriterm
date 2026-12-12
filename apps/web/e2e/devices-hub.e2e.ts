@@ -43,6 +43,34 @@ test("Devices in the sidebar footer opens the hub as a tab that stays after a re
   await expect(page.getByRole("tab", { name: /Devices/ })).toHaveCount(1);
 });
 
+// Edges measured from mockups 04 (1440x900 night) and 11 (1024x768 day): the Machines list's border runs 308..1400 and
+// 308..984 (40 px in from the pane on either side), and the title's box starts at 76 (its cap ink at 83). #3195
+for (const shot of [
+  { width: 1440, height: 900, scheme: "dark", right: 1400 },
+  { width: 1024, height: 768, scheme: "light", right: 984 },
+] as const) {
+  test(`at ${shot.width} the hub's column and title sit where the mockup puts them, and the bar counts machines (#3195)`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: shot.scheme });
+    await page.setViewportSize({ width: shot.width, height: shot.height });
+    await page.goto("/");
+    await footerOf(page)
+      .getByRole("button", { name: /^Devices/ })
+      .click();
+    const hub = page.locator('[data-slot="devices-hub"]');
+    const list = hub.getByRole("region", { name: /^Machines/ }).getByRole("list");
+    await expect(list).toBeVisible();
+    const column = await list.boundingBox();
+    const title = await hub.getByRole("heading", { name: "Devices", level: 1 }).boundingBox();
+    expect(Math.abs((column?.x ?? 0) - 308)).toBeLessThanOrEqual(8);
+    expect(Math.abs((column?.x ?? 0) + (column?.width ?? 0) - shot.right)).toBeLessThanOrEqual(8);
+    expect(Math.abs((title?.y ?? 0) - 76)).toBeLessThanOrEqual(8);
+    // With the Devices panel focused the bar's place item counts the machines that answer, as the mockup's does.
+    await expect(page.locator("[data-status-machine]")).toContainText(/^Machine: \d+ of \d+ machines reachable$/);
+  });
+}
+
 test("the hub's header opens Connect a device on the kind it names (#3091)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");

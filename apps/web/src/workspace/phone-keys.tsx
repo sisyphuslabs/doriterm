@@ -4,7 +4,9 @@ import { type CSSProperties, type ReactNode, type RefObject, useCallback, useRef
 import { flushSync } from "react-dom";
 import { activeEntries, specialEntries } from "../keybar/entries.ts";
 import { toExtra } from "../keybar/render.tsx";
+import { rowOf } from "../keybar/settings.ts";
 import { useKeyBarSettings } from "../keybar/store.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import type { HostPlatform } from "../terminal/keys.ts";
 import type { TerminalPort } from "../terminal/terminal-port.ts";
 import { InputBox } from "./input-box.tsx";
@@ -82,6 +84,10 @@ export interface PhoneKeysProps {
   readonly mic?: ReactNode;
   /** The mic at the bar's end, before the keyboard's button (mockup P8), while the card is closed. */
   readonly barMic?: ReactNode;
+  /** The row this device's design draws while the person's is still the default (a tablet's, #3319). */
+  readonly deviceKeys?: readonly string[];
+  /** Return and the sessions switch after the keys (default); a tablet's bar leaves them out (#3319). */
+  readonly fixedSlots?: boolean;
 }
 
 /** Reports an element's border-box height as it changes, and 0 once it is gone. */
@@ -169,12 +175,13 @@ export function PhoneKeys(props: PhoneKeysProps) {
     cardField.current?.focus();
   };
   const settings = useKeyBarSettings();
-  const own = specialEntries(settings, host);
+  const own = specialEntries({ ...settings, keys: rowOf(settings, props.deviceKeys) }, host);
   const packed = activeEntries(settings);
   const entries = new Map([...own, ...packed].map((entry) => [entry.id, entry]));
   const press = (id: string): void => {
     const entry = entries.get(id);
     if (entry === undefined) return;
+    trackFeatureUsed("keys_bar", "key_bar");
     if (entry.bytes === null) sticky.press(id);
     else sticky.send(entry.bytes);
   };
@@ -203,6 +210,7 @@ export function PhoneKeys(props: PhoneKeysProps) {
       inputBox={card}
       onInputBox={toggleCard}
       mic={card ? undefined : barMic}
+      {...(props.fixedSlots === false ? { fixedSlots: false } : {})}
       {...(onKeys === undefined
         ? { onHideKeyboard: hideKeyboard }
         : { hideLabel: "Hide keys", onHideKeyboard: () => onKeys(false) })}

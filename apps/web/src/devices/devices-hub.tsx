@@ -1,7 +1,6 @@
-import { Badge, Button, SegmentedControl } from "@doriface/ui";
-import { Plus } from "lucide-react";
+import { SegmentedControl } from "@doriface/ui";
 import { use, useMemo, useState } from "react";
-import { CHIP, Row, Section } from "./hub-rows.tsx";
+import { HubHeader, Row, Section } from "./hub-rows.tsx";
 import { PairedSection } from "./paired-section.tsx";
 import { RevokeDeviceDialog, usePairedDevices } from "../settings/use-paired-devices.tsx";
 import { guardedLocalStorage } from "../storage/guarded.ts";
@@ -14,7 +13,10 @@ import { machineCounts } from "./machine-counts.ts";
 import { useMachineCounts } from "./use-machine-counts.ts";
 import { deviceRows, machineRows, STATE_LABEL } from "./devices-model.ts";
 import { DevicesMap } from "./devices-map.tsx";
-import { MachineActionButton } from "./machine-action.tsx";
+import { MachineRowActions } from "./machine-row-actions.tsx";
+import { DisconnectMachineDialog } from "../mesh/disconnect-machine.tsx";
+import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
+import type { MachineRow } from "./devices-model.ts";
 import { MACHINE_TONE } from "./machine-tone.ts";
 import { machineIcon } from "./map-detail.tsx";
 
@@ -22,7 +24,8 @@ type HubView = "map" | "list";
 
 const VIEW_KEY = "doriterm.devices.view";
 
-const VIEWS = [
+/** The hub's two ways to list devices. */
+export const HUB_VIEWS = [
   { value: "map", label: "Map" },
   { value: "list", label: "List" },
 ] as const;
@@ -53,6 +56,8 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
   const now = useNow(60_000);
   const paired = usePairedDevices();
   const [view, setView] = useHubView();
+  const revoke = useMeshRevoke();
+  const [leaving, setLeaving] = useState<MachineRow | null>(null);
   const counted = useMemo(
     () => machineCounts(spaces, (address) => live?.get(address)?.state === "live"),
     [spaces, live],
@@ -74,25 +79,15 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
       className="@container/hub flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-card"
       data-slot="devices-hub"
     >
-      <div className="flex w-full flex-col gap-6 px-4 py-8 @xl/hub:px-8 @4xl/hub:px-10">
-        <header className="flex flex-col gap-4 @xl/hub:flex-row @xl/hub:items-end @xl/hub:justify-between">
-          <div className="flex min-w-0 flex-col gap-1">
-            {heading ? <h1 className="text-2xl font-semibold text-foreground">Devices</h1> : null}
-            <p className="text-prose text-muted-foreground [text-wrap:pretty]">
-              Machines whose terminals this window can show, and phones paired to it.
-            </p>
-          </div>
-          <div className="flex shrink-0 gap-2">
-            <Button onClick={() => machines.openConnect("phone")}>Pair a phone</Button>
-            <Button variant="primary" onClick={() => machines.openConnect("computer")}>
-              <Plus aria-hidden />
-              Add machine
-            </Button>
-          </div>
-        </header>
+      <div className="flex w-full flex-col gap-6 px-4 pt-6 pb-8 @xl/hub:px-8">
+        <HubHeader
+          heading={heading}
+          onPair={() => machines.openConnect("phone")}
+          onAdd={() => machines.openConnect("computer")}
+        />
         <SegmentedControl
           label="Show devices as"
-          options={VIEWS}
+          options={HUB_VIEWS}
           value={view}
           onValueChange={setView}
           className="self-start"
@@ -102,7 +97,11 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
             machines={rows}
             devices={devices}
             stored={(id) => listed.find((device) => device.id === id) ?? null}
-            actions={{ addMachine: () => machines.openConnect("computer"), revoke: (device) => paired.ask(device) }}
+            actions={{
+              addMachine: () => machines.openConnect("computer"),
+              revoke: (device) => paired.ask(device),
+              disconnect: revoke === null ? null : setLeaving,
+            }}
           />
         ) : (
           <>
@@ -114,12 +113,9 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
                   name={row.name}
                   subline={row.subline}
                   detail={row.detail}
-                  chip={
-                    <Badge tone={MACHINE_TONE[row.state]} className={CHIP}>
-                      {STATE_LABEL[row.state]}
-                    </Badge>
-                  }
-                  action={<MachineActionButton row={row} />}
+                  status={{ label: STATE_LABEL[row.state], tone: MACHINE_TONE[row.state] }}
+                  details={row.problem?.details ?? null}
+                  action={<MachineRowActions row={row} revoke={revoke} onDisconnect={setLeaving} />}
                 />
               ))}
             </Section>
@@ -128,6 +124,15 @@ export function DevicesHub({ heading = true }: { readonly heading?: boolean }) {
         )}
       </div>
       <RevokeDeviceDialog paired={paired} />
+      {revoke === null ? null : (
+        <DisconnectMachineDialog
+          name={leaving?.name ?? null}
+          member={leaving?.member}
+          revoke={revoke}
+          onClose={() => setLeaving(null)}
+          onDone={() => machines.refresh()}
+        />
+      )}
     </section>
   );
 }

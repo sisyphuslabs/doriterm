@@ -3,11 +3,12 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { encodeRequest, isJsonObject, MESH_STATUS_DOC, parseJsonRpc } from "@doriface/protocol";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { scratchHcSession } from "./hc-session.ts";
-import { launchOptions, pressNewTab } from "./launch.ts";
+import { dropUplinkThroughRestart, launchOptions, pressNewTab } from "./launch.ts";
 
 /** A scratch hc session and a scratch profile, made only when the tests run (not on --list). */
 interface Scratch {
@@ -105,15 +106,12 @@ function coreCall(method: string, params: object): unknown {
   throw new Error(`${method}: no reply: ${output}`);
 }
 
-/** Writes this core's mesh status document as a host in a mesh publishes it, with `uplink` as given. */
-function meshDocWithUplink(uplink: unknown): void {
-  const fixture = join(import.meta.dirname, "..", "..", "web", "e2e", "mesh-doc.ts");
-  const status: unknown = JSON.parse(execFileSync("bun", [fixture], { encoding: "utf8" }));
-  if (!isJsonObject(status)) throw new Error("the mesh fixture printed no status");
+/** The running host's published id, once the app has joined its mesh and the uplink is up. */
+function connectedHostId(): string | undefined {
   const current = coreCall("doc.get", { name: MESH_STATUS_DOC });
-  const version = isJsonObject(current) && typeof current["version"] === "number" ? current["version"] : 0;
-  const value = uplink === null ? null : { ...status, uplink };
-  coreCall("doc.set", { name: MESH_STATUS_DOC, value, version });
+  const value = isJsonObject(current) ? current["value"] : undefined;
+  if (!isJsonObject(value) || !isJsonObject(value["uplink"]) || value["uplink"]["state"] !== "up") return undefined;
+  return typeof value["self"] === "string" ? value["self"] : undefined;
 }
 
 test("when the app's own host dies, a new one starts and the terminal answers again", async () => {
@@ -180,31 +178,42 @@ test("while the app's host is out of the mesh, the bar says so, the app restarts
   await expect(connected(page)).toBeVisible({ timeout: 30_000 });
   const [first] = localHostPids(main);
   if (first === undefined) throw new Error("the app runs no doriface-host");
-  try {
-    const since = new Date(Date.now() - 20 * 60_000).toISOString();
-    meshDocWithUplink({
-      state: "stopped",
-      since,
-      reason: "4409: another doriface-host with this identity took over the uplink",
+  let hostId: string | undefined;
+  await expect.poll(() => (hostId = connectedHostId()), { timeout: 30_000 }).toBeDefined();
+  if (hostId === undefined) throw new Error("the host never published its live uplink");
+  const offline = bar(page).locator("[data-mesh-offline]");
+  // A PID can exist before it listens. Subscribe before each action to the renderer opening the new loopback link.
+  const reattached = () =>
+    page.waitForEvent("websocket", {
+      predicate: (socket) => new URL(socket.url()).pathname === "/v1/hc",
+      timeout: 30_000,
     });
-    const offline = bar(page).locator("[data-mesh-offline]");
+  if (scratch === undefined) throw new Error("no scratch session");
+  writeFileSync(scratch.hold, "");
+  try {
+    await dropUplinkThroughRestart(hostId);
     await expect(offline).toBeVisible({ timeout: 15_000 });
     await expect(connected(page)).toHaveCount(0);
-
-    // First the app restarts its own host, by itself: a new host process, and no Try again before it.
-    await expect.poll(() => localHostPids(main).filter((pid) => pid !== first).length, { timeout: 30_000 }).toBe(1);
-    const [second] = localHostPids(main);
-    // Still out of the mesh after that: now, and only now, the bar offers Try again, which restarts it again.
-    await expect(offline).toHaveAttribute("data-mesh-recovery", "retry", { timeout: 30_000 });
-    await offline.getByRole("button", { name: "Try again" }).click();
-    await expect
-      .poll(() => localHostPids(main).filter((pid) => pid !== first && pid !== second).length, { timeout: 30_000 })
-      .toBe(1);
-
-    meshDocWithUplink({ state: "up", since: new Date().toISOString(), reason: null });
-    await expect(connected(page)).toBeVisible({ timeout: 30_000 });
-    await expect(offline).toHaveCount(0);
+    // The old host is gone and the new one cannot listen yet. Offering Try again here stops a start in flight.
+    await expect.poll(() => localHostPids(main), { timeout: 30_000 }).not.toContain(first);
+    await expect(offline).toHaveAttribute("data-mesh-recovery", "restarting");
+    await expect(offline.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    await Promise.all([reattached(), rm(scratch.hold)]);
   } finally {
-    meshDocWithUplink(null);
+    rmSync(scratch.hold, { force: true });
   }
+  await expect(offline).toHaveAttribute("data-mesh-recovery", "retry", { timeout: 30_000 });
+  const automatic = localHostPids(main);
+  expect(automatic).toHaveLength(1);
+  const [second] = automatic;
+  expect(second).not.toBe(first);
+  await Promise.all([reattached(), offline.getByRole("button", { name: "Try again" }).click()]);
+  const manual = localHostPids(main);
+  expect(manual).toHaveLength(1);
+  const [third] = manual;
+  expect(third).not.toBe(first);
+  expect(third).not.toBe(second);
+  await expect(connected(page)).toBeVisible({ timeout: 30_000 });
+  await expect(offline).toHaveCount(0);
+  await expect.poll(connectedHostId, { timeout: 30_000 }).toBe(hostId);
 });

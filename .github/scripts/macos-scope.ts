@@ -6,7 +6,11 @@
  * success with "skipped: no desktop/iOS change". Shared inputs (the workspaces, patches, the lockfile, root configs and
  * CI itself) run every target, and so does any commit whose changes cannot be read; the nightly run checks everything.
  *
- * Env: EVENT (push or schedule), BEFORE (the push's base commit), GITHUB_OUTPUT, GITHUB_STEP_SUMMARY.
+ * A pull request is decided the same way from what it changes against its base, so a pull request that reaches the
+ * desktop app runs Desktop and Desktop (macOS) before it can merge (#3330: a desktop change once merged with neither).
+ *
+ * Env: EVENT (push, pull_request or schedule), BEFORE (a push's base commit, a pull request's base), GITHUB_OUTPUT,
+ * GITHUB_STEP_SUMMARY.
  */
 import { appendFileSync } from "node:fs";
 
@@ -36,7 +40,7 @@ const all = (value: boolean): Scope => ({ desktop: value, ios: value, install: v
 
 /** `changed` is null when the commit's changes could not be read. */
 export function scope(event: string, changed: string[] | null): Scope {
-  if (event !== "push" || changed === null) return all(true);
+  if ((event !== "push" && event !== "pull_request") || changed === null) return all(true);
   const hits = (patterns: RegExp[]): boolean => changed.some((path) => patterns.some((pattern) => pattern.test(path)));
   if (hits(SHARED_INPUTS)) return all(true);
   return { desktop: hits(TARGET_INPUTS.desktop), ios: hits(TARGET_INPUTS.ios), install: hits(TARGET_INPUTS.install) };
@@ -52,7 +56,8 @@ function changedPaths(before: string | undefined): string[] | null {
 }
 
 if (import.meta.main) {
-  const changed = process.env["EVENT"] === "push" ? changedPaths(process.env["BEFORE"]) : null;
+  const event = process.env["EVENT"];
+  const changed = event === "push" || event === "pull_request" ? changedPaths(process.env["BEFORE"]) : null;
   const decided = scope(process.env["EVENT"] ?? "", changed);
   const lines = TARGETS.map((target) => `${target}=${decided[target]}`);
   console.log(changed === null ? "every macOS target runs (nightly run or unreadable changes)" : changed.join("\n"));

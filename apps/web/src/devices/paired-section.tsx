@@ -1,22 +1,16 @@
-import { Badge, Button, Dialog } from "@doriface/ui";
+import { Button, Dialog } from "@doriface/ui";
 import { Globe, Smartphone } from "lucide-react";
 import { useState } from "react";
 import type { DesktopPairedDevice } from "../desktop/pair-bridge.ts";
 import type { usePairedDevices } from "../settings/use-paired-devices.tsx";
-import { DEVICE_STATE_LABEL, type deviceRows, type DeviceRow, type DeviceStateName } from "./devices-model.ts";
-import { CHIP, Row, Section } from "./hub-rows.tsx";
+import { DEVICE_STATE_LABEL, DEVICE_STATE_TONE, type deviceRows, type DeviceRow } from "./devices-model.ts";
+import { EmptyRow, Row, Section } from "./hub-rows.tsx";
 
 /** The device a dialog shows; kept after it closes so the closing frames still name it. */
 interface Shown {
   readonly row: DeviceRow;
   readonly device: DesktopPairedDevice | null;
 }
-
-const DEVICE_TONE: Readonly<Record<DeviceStateName, "done" | "neutral">> = {
-  online: "done",
-  idle: "neutral",
-  paired: "neutral",
-};
 
 export function PairedSection({
   paired,
@@ -43,7 +37,7 @@ export function PairedSection({
     <div className="flex flex-col gap-2">
       <Section title="Paired devices" count={devices.length}>
         {why !== null ? (
-          <li className="px-4 py-3 text-sm text-muted-foreground">{why}</li>
+          <EmptyRow>{why}</EmptyRow>
         ) : (
           devices.map((device) => {
             const stored = listed.find((each) => each.id === device.id) ?? null;
@@ -54,11 +48,7 @@ export function PairedSection({
                 name={device.name}
                 subline={device.subline}
                 detail={device.detail}
-                chip={
-                  <Badge tone={DEVICE_TONE[device.state]} className={CHIP}>
-                    {DEVICE_STATE_LABEL[device.state]}
-                  </Badge>
-                }
+                status={{ label: DEVICE_STATE_LABEL[device.state], tone: DEVICE_STATE_TONE[device.state] }}
                 action={
                   <Button
                     size="sm"

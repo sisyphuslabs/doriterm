@@ -1,11 +1,12 @@
 import { base64urlEncode, type HostIdentity } from "@doriface/crypto";
-import { checkName, type RecordBody, type Signed, type Subject, type View } from "@doriface/mesh";
+import { checkName, MAX_OPEN_RECORDS, type RecordBody, type Signed, type Subject, type View } from "@doriface/mesh";
 import { meshRevokeCommand } from "@doriface/protocol";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { withStateLock } from "../state/lock.ts";
 import { MESH_FILE } from "../state/mesh-file.ts";
 import type { MeshStore, MeshTx } from "../state/mesh.ts";
+import { type HostEvents, meshMemberCount } from "../telemetry/host-events.ts";
 import type { LeaveReply, MemberRef, RenameReply, RevokeReply } from "./command-replies.ts";
 import { machineKeysOf, meshViewOf } from "./mesh-view.ts";
 import { findMember, memberRef, planRevoke } from "./revoke-plan.ts";
@@ -23,6 +24,8 @@ export interface MeshCommandDeps {
   /** `LiveSessions.closeRevoked()`: closes every session the stores no longer authorize, with 4401. */
   readonly closeRevoked: () => void;
   readonly hooks: MeshHooks;
+  /** Records each revoke this host signs and each leave it completes. */
+  readonly events?: HostEvents | undefined;
   readonly log: (line: string) => void;
 }
 
@@ -88,7 +91,9 @@ export class MeshCommands {
       const signed = this.#sign(tx, meshId, "revoke", { signPubs: plan.keys, reason });
       return { reply: { written: true, ...preview }, record: signed };
     });
-    if (record !== undefined) this.#wrote(record);
+    if (record === undefined) return reply;
+    this.#wrote(record);
+    this.deps.events?.meshAction("revoke", "success", meshMemberCount(this.deps.store));
     return reply;
   }
 
@@ -147,7 +152,10 @@ export class MeshCommands {
         throw new Error("the clients leaving with this machine changed since the preview; run it again");
       }
       const current = tx.view();
-      if (!current.members.has(this.#self)) return { view: current, record: undefined };
+      // From the open cap on, the log takes only removals of other members: a leave there is left unsigned, and the
+      // revoke this host prints for another member to run still fits.
+      if (!current.members.has(this.#self) || tx.records.length >= MAX_OPEN_RECORDS)
+        return { view: current, record: undefined };
       const signed = this.#sign(tx, meshId, "revoke", { signPubs: [this.#self], reason: "leave" });
       return { view: current, record: signed };
     });
@@ -163,6 +171,7 @@ export class MeshCommands {
       },
     );
     const name = view.name.get(this.#self) ?? this.deps.identity.hostId;
+    this.deps.events?.meshAction("leave", "success", others.length);
     return {
       signed: record !== undefined,
       members: others.map((key) => memberRef(view, key)),
@@ -184,7 +193,7 @@ export class MeshCommands {
     return view;
   }
 
-  #sign(tx: MeshTx, meshId: string, type: RecordBody["type"], subject: Subject): Signed {
+  #sign(tx: MeshTx, meshId: string, type: Extract<RecordBody, { v: 2 }>["type"], subject: Subject): Signed {
     checkFloor(tx.records, this.#self, this.deps.hooks.floor());
     const at = new Date().toISOString();
     return tx.sign(this.deps.identity, (n, prev) => ({

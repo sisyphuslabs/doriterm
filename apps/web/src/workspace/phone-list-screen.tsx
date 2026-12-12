@@ -1,8 +1,7 @@
 import type { HcConnection } from "@doriface/client";
-import { IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
-import { Monitor, Plus } from "lucide-react";
+import { Button, IconButton, ScrollArea, StatusBar, StatusBarItem } from "@doriface/ui";
+import { History, Monitor, Plus } from "lucide-react";
 import { connectionStore } from "../connection/store.ts";
-import { DevicesHub } from "../devices/devices-hub.tsx";
 import { NEW_TAB } from "../keys/actions.ts";
 import { FirstRunGuideCard } from "../pair/first-run-guide-card.tsx";
 import { AgentLists, PhoneSpaceLists } from "./agent-lists.tsx";
@@ -18,9 +17,11 @@ import { ConnectionLine } from "./reconnect-status.tsx";
 import { RovingLists } from "./roving-lists.tsx";
 import type { MachineIds } from "./tab-keys.ts";
 import { TerminalsLoadError } from "./terminals-load-error.tsx";
+import { restorable } from "../sessions/restorable.ts";
 import { useMachinesContext } from "./use-machines.ts";
 
-const PHONE_TITLE: Readonly<Record<PhoneSection, string>> = { agents: "Agents", spaces: "Spaces", devices: "Devices" };
+/** The lists this screen draws; Devices and Sessions are panes, drawn in the phone's pane frame (phone-pane-screen.tsx). */
+const PHONE_TITLE: Readonly<Partial<Record<PhoneSection, string>>> = { agents: "Agents", spaces: "Spaces" };
 
 export interface PhoneListScreenProps {
   readonly connection: HcConnection;
@@ -35,11 +36,25 @@ export interface PhoneListScreenProps {
   /** The list's search: it narrows the list in place and survives opening a terminal and coming Back. */
   readonly query: string;
   readonly onQuery: (query: string) => void;
+  /** Rendered inside a shared Home tab frame that owns the viewport height and persistent PhoneTabBar (#3550). */
+  readonly embedded?: boolean;
 }
 
-/** The phone's first screen: the list its bottom tab bar picks (Agents, Spaces or Devices), under its header. */
+/** The phone's first screen: the list its bottom tab bar picks (Agents or Spaces), under its header. */
 export function PhoneListScreen(props: PhoneListScreenProps) {
-  const { connection, terminals, ids, section, onSection, onOpen, onNew, onPalette, query, onQuery } = props;
+  const {
+    connection,
+    terminals,
+    ids,
+    section,
+    onSection,
+    onOpen,
+    onNew,
+    onPalette,
+    query,
+    onQuery,
+    embedded = false,
+  } = props;
   const machines = useMachinesContext();
   // An unanswered list is not an empty one: the empty state waits for the core's first answer (#797).
   const live = machines.terminalsLoaded
@@ -49,14 +64,28 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
   // Back brings the list back where it was, not at the top (#1553). Agents and Spaces scroll in the same frame: each
   // keeps its own place, by its section (#1553).
   const listViewport = useKeptScroll(section, machines.terminalsLoaded);
+  // The restart badge in the header leads to Sessions; it shows only when a restart left something to restore.
+  const restorableCount = restorable(terminals).length;
   return (
-    <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
+    <div
+      className={
+        embedded
+          ? "flex min-h-0 flex-1 flex-col bg-sidebar"
+          : "flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)"
+      }
+    >
       <header
         data-titlebar
         data-phone-top
         className="flex h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-2 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
       >
         <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">{PHONE_TITLE[section]}</h1>
+        {section === "agents" && restorableCount > 0 ? (
+          <Button variant="secondary" className="h-11 rounded-full" onClick={() => onSection("sessions")}>
+            <History aria-hidden className="size-4" />
+            {`${restorableCount} to restore`}
+          </Button>
+        ) : null}
         <IconButton
           label={NEW_TAB.label}
           icon={<Plus />}
@@ -70,39 +99,31 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
       <ConnectionLine />
       {/* The page's one main landmark: the list, under the header (#1378). */}
       <main className="flex min-h-0 flex-1 flex-col">
-        {section === "devices" ? (
-          <DevicesHub heading={false} />
-        ) : (
-          <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
-            <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
-            {section === "spaces" ? (
-              <RovingLists>
-                <PhoneSpaceLists onOpen={onOpen} />
-              </RovingLists>
-            ) : machines.terminalsLoaded ? (
-              <>
-                {/* The jump field is always at the top (P1) and searches the list in place; the palette is at its end. */}
-                <PhoneJumpField query={query} onQuery={onQuery} onPalette={onPalette} />
-                {empty ? (
-                  <PhoneEmpty
-                    host={connection.hello.core.name}
-                    onNew={onNew}
-                    onConnect={() => machines.openConnect()}
-                  />
-                ) : null}
-                {empty && onlyThisMachine(machines.entries) ? null : (
-                  <RovingLists>
-                    <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} query={query} />
-                  </RovingLists>
-                )}
-              </>
-            ) : machines.terminalsError !== null ? (
-              <TerminalsLoadError cause={machines.terminalsError} onRetry={machines.retryTerminals} />
-            ) : (
-              <PhoneListLoading />
-            )}
-          </ScrollArea>
-        )}
+        <ScrollArea slot="agents-list" className="flex-1" viewportRef={listViewport}>
+          <FirstRunGuideCard listVisible live={live} ids={ids} onNew={onNew} />
+          {section === "spaces" ? (
+            <RovingLists>
+              <PhoneSpaceLists onOpen={onOpen} />
+            </RovingLists>
+          ) : machines.terminalsLoaded ? (
+            <>
+              {/* The jump field is always at the top (P1) and searches the list in place; the palette is at its end. */}
+              <PhoneJumpField query={query} onQuery={onQuery} onPalette={onPalette} />
+              {empty ? (
+                <PhoneEmpty host={connection.hello.core.name} onNew={onNew} onConnect={() => machines.openConnect()} />
+              ) : null}
+              {empty && onlyThisMachine(machines.entries) ? null : (
+                <RovingLists>
+                  <AgentLists terminals={terminals} active={null} onOpen={onOpen} heading={false} query={query} />
+                </RovingLists>
+              )}
+            </>
+          ) : machines.terminalsError !== null ? (
+            <TerminalsLoadError cause={machines.terminalsError} onRetry={machines.retryTerminals} />
+          ) : (
+            <PhoneListLoading />
+          )}
+        </ScrollArea>
       </main>
       {/*
         The machines' list carries how this device reaches them: the core, the path (Relay or Direct) and a reconnect in
@@ -119,7 +140,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
           }
         />
       ) : null}
-      <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />
+      {embedded ? null : <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />}
     </div>
   );
 }

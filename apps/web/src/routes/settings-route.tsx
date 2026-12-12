@@ -18,6 +18,7 @@ import { SECTIONS, sectionFromLink, type SectionId } from "../settings/settings-
 import { UpdateRow } from "../settings/update-row.tsx";
 import { useSettingsClose } from "../settings/use-close-settings.ts";
 import { usePendingUpdate } from "../update/update-store.ts";
+import { RestoreMemberNotices } from "../restore/member-notices.tsx";
 
 /** The width from which Settings draws its navigation beside the form (Tailwind's `md`). */
 const WIDE = "(min-width: 48rem)";
@@ -158,6 +159,15 @@ export function SettingsRoute() {
               </Group>
             </RegionBoundary>
           )}
+          {/* Restore requests are answered from every page, not only Machines: while Settings is open the workspace under it
+              shows none, so this is the one instance that polls the holders (#2898). */}
+          <RegionBoundary
+            region="settings-restore-notices"
+            title="Restore requests could not be drawn"
+            detail="The sections below still work."
+          >
+            <RestoreMemberNotices />
+          </RegionBoundary>
           {paged ? null : (
             <div className={cn(sectionStackClass, "md:hidden")}>
               {nothing}

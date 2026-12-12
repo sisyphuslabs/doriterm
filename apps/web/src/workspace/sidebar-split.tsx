@@ -70,40 +70,59 @@ export function SidebarSplit({ spaces, agents, rail = false }: SidebarSplitProps
     event.preventDefault();
   };
 
+  const spacesPane = (
+    <div data-sidebar-pane="spaces" className="flex min-h-0 flex-1 flex-col">
+      <ScrollArea
+        slot="spaces-list"
+        fadeEdges={!rail}
+        className={cn("flex-1", rail && RAIL_LIST)}
+        {...(rail ? RAIL_VIEW : {})}
+      >
+        {spaces}
+      </ScrollArea>
+    </div>
+  );
+  const agentsPane = (
+    <div data-sidebar-pane="agents" className="flex min-h-0 flex-col pt-2" style={{ flex: `0 0 ${shown * 100}%` }}>
+      <ScrollArea
+        slot="agents-list"
+        fadeEdges={!rail}
+        className={cn("flex-1", rail && RAIL_LIST)}
+        {...(rail ? RAIL_VIEW : {})}
+      >
+        {agents}
+      </ScrollArea>
+    </div>
+  );
+  const separator = (
+    <div
+      role="separator"
+      aria-label="Resize Spaces and Agents"
+      aria-orientation="horizontal"
+      aria-valuemin={Math.round(bounds.min * 100)}
+      aria-valuemax={Math.round(bounds.max * 100)}
+      aria-valuenow={Math.round(shown * 100)}
+      aria-valuetext={`Agents ${Math.round(shown * 100)} percent`}
+      tabIndex={0}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onDoubleClick={() => setShare(DEFAULT_AGENTS_SHARE)}
+      onKeyDown={onKeyDown}
+      className={cn(
+        "relative z-10 h-px shrink-0 cursor-row-resize touch-none bg-sidebar-border outline-none",
+        "before:absolute before:inset-x-0 before:-inset-y-1 transition-colors duration-(--duration-micro)",
+        "hover:bg-ring focus-visible:bg-ring",
+        active && "bg-ring",
+      )}
+    />
+  );
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
-      <div data-sidebar-pane="spaces" className="flex min-h-0 flex-1 flex-col">
-        <ScrollArea slot="spaces-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
-          {spaces}
-        </ScrollArea>
-      </div>
-      <div
-        role="separator"
-        aria-label="Resize Spaces and Agents"
-        aria-orientation="horizontal"
-        aria-valuemin={Math.round(bounds.min * 100)}
-        aria-valuemax={Math.round(bounds.max * 100)}
-        aria-valuenow={Math.round(shown * 100)}
-        aria-valuetext={`Agents ${Math.round(shown * 100)} percent`}
-        tabIndex={0}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={end}
-        onPointerCancel={end}
-        onDoubleClick={() => setShare(DEFAULT_AGENTS_SHARE)}
-        onKeyDown={onKeyDown}
-        className={cn(
-          "relative z-10 h-px shrink-0 cursor-row-resize touch-none bg-sidebar-border outline-none",
-          "before:absolute before:inset-x-0 before:-inset-y-1 transition-colors duration-(--duration-micro)",
-          "hover:bg-ring focus-visible:bg-ring",
-          active && "bg-ring",
-        )}
-      />
-      <div data-sidebar-pane="agents" className="flex min-h-0 flex-col pt-2" style={{ flex: `0 0 ${shown * 100}%` }}>
-        <ScrollArea slot="agents-list" className={cn("flex-1", rail && RAIL_LIST)} {...(rail ? RAIL_VIEW : {})}>
-          {agents}
-        </ScrollArea>
-      </div>
+      {spacesPane}
+      {separator}
+      {agentsPane}
     </div>
   );
 }

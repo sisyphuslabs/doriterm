@@ -1,11 +1,9 @@
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { seedSpaces } from "./layout-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
-import { CARD_ROW, fakeSoftKeyboard, key, keysBar, openPhoneTerminal, PHONE, seedKeyBar } from "./phone-key-bar.ts";
-
-// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
-test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
+import { fakeSoftKeyboard, key, keysBar, openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 // The keys under a touch phone's terminal with its keyboard down (#1546, #2499), as the review of #1546 asked (#1555).
 test.use({ serviceWorkers: "block", ...PHONE });
@@ -37,7 +35,7 @@ test("in no tab, the jump button sits at the terminal's corner: nothing round fl
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
   // A shell started after the page loaded is in no tab, and an empty layout keeps it out of one.
-  const shell = startShell("host", name);
+  const shell = startIdleShell("host", name);
   try {
     await agentRow(page, name, false).click({ timeout: 20_000 });
     const keys = keysBar(page);
@@ -50,6 +48,8 @@ test("in no tab, the jump button sits at the terminal's corner: nothing round fl
     // happens once the 200 lines are there and the view has something to scroll back through (#2477).
     await expect(terminal.locator(".term-row").filter({ hasText: /^\s*200\s*$/ })).toHaveCount(1, { timeout: 15_000 });
     const viewport = page.locator("[data-slot=terminal-viewport]");
+    // A following view goes back to its end after a scroll a script makes (#3618): the reader leaves it first.
+    await leaveEndAsReader(viewport);
     await viewport.evaluate((el) => {
       el.scrollTop = 0;
       el.dispatchEvent(new Event("scroll"));

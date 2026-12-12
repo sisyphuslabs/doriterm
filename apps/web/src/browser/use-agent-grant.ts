@@ -25,20 +25,31 @@ export function useAgentGrant(
   answer: (key: string, endpoint: BrowserEndpoint) => void,
 ): void {
   const granted = useRef<string | null>(null);
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
   const key = grant?.key ?? null;
-  const unanswered = grant !== null && grant.answeredBy === null;
+  const wantedKey = useRef<string | null>(key);
+  wantedKey.current = key;
+  // Re-grant when nobody answered yet, or when this page load answered before an unmount revoked its own grant (#3381).
+  const needsGrant =
+    grant !== null &&
+    (grant.answeredBy === null || (grant.answeredBy === APP_INSTANCE && granted.current !== grant.key));
   useEffect(() => {
     if (granted.current !== null && granted.current !== key) {
       granted.current = null;
       void browser?.revoke?.(id);
     }
-    if (key === null || !unanswered || !placed || browser?.grant === undefined) return;
+    if (key === null || !needsGrant || !placed || browser?.grant === undefined) return;
     let live = true;
     const open = async (opener: NonNullable<DesktopBrowser["grant"]>): Promise<void> => {
       try {
         const { port } = await opener(id, key);
+        if (!live) {
+          if (wantedKey.current === null) void browser.revoke?.(id);
+          return;
+        }
         granted.current = key;
-        if (live) answer(key, { port, app: APP_INSTANCE });
+        answerRef.current(key, { port, app: APP_INSTANCE });
       } catch (error) {
         console.error(`browser pane ${id}: the agent's grant was not opened: ${String(error)}`);
       }
@@ -47,9 +58,10 @@ export function useAgentGrant(
     return () => {
       live = false;
     };
-  }, [answer, browser, id, key, placed, unanswered]);
+  }, [browser, id, key, needsGrant, placed]);
   useEffect(
     () => () => {
+      wantedKey.current = null;
       if (granted.current !== null) void browser?.revoke?.(id);
       granted.current = null;
     },

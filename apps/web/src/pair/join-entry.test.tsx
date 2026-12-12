@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FirstRun } from "./first-run.tsx";
-import { storageClearedStore } from "../storage/storage-mark.ts";
+import { JoinLanding } from "./join-landing.tsx";
+import { type StorageMark, storageMarkStore } from "../storage/storage-mark.ts";
 import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router";
 
 test("a stranger with empty storage is offered Join a mesh and Paste invite", () => {
@@ -11,7 +11,7 @@ test("a stranger with empty storage is offered Join a mesh and Paste invite", ()
   });
   const html = renderToStaticMarkup(
     <RouterContextProvider router={router}>
-      <FirstRun />
+      <JoinLanding />
     </RouterContextProvider>,
   );
   expect(html).toContain("Join a mesh");
@@ -26,17 +26,26 @@ function render(): string {
   });
   return renderToStaticMarkup(
     <RouterContextProvider router={router}>
-      <FirstRun />
+      <JoinLanding />
     </RouterContextProvider>,
   );
 }
 
-test("a launch whose storage was cleared says so on Join a mesh, and a new device does not", () => {
-  storageClearedStore.set(false);
-  expect(render()).not.toContain("storage was cleared");
-  storageClearedStore.set(true);
-  const html = render();
-  storageClearedStore.set(false);
-  expect(html).toContain("This device&#x27;s storage was cleared");
-  expect(html).toContain("Join a mesh");
-});
+test.each([
+  { mark: { kind: "new" }, shown: null },
+  { mark: { kind: "cleared", container: "app", kept: "kept" }, shown: "cleared-app" },
+  { mark: { kind: "cleared", container: null, kept: null }, shown: "cleared" },
+  { mark: { kind: "cleared", container: "tab", kept: "best-effort" }, shown: "cleared-tab" },
+  { mark: { kind: "sibling", from: "tab" }, shown: "sibling-tab" },
+  { mark: { kind: "sibling", from: "app" }, shown: "sibling-app" },
+] satisfies { mark: StorageMark; shown: string | null }[])(
+  "Join a mesh for an empty launch with mark $mark shows $shown",
+  ({ mark, shown }) => {
+    storageMarkStore.set(mark);
+    const html = render();
+    storageMarkStore.set({ kind: "new" });
+    expect(html).toContain("Join a mesh");
+    const found = /data-storage-mark="([a-z-]+)"/.exec(html)?.[1] ?? null;
+    expect(found).toBe(shown);
+  },
+);

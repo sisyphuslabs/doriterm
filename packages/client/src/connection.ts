@@ -232,7 +232,7 @@ export class HcConnection {
     this.#wire.calls.forget(id);
     if (this.#wire.isClosed) return;
     try {
-      this.#wire.sendRpc(encodeNotification("$/cancelRequest", { id }));
+      this.#wire.sendRpcNow(encodeNotification("$/cancelRequest", { id }));
     } catch (error) {
       if (!(error instanceof HcConnectionClosedError)) throw error;
     }

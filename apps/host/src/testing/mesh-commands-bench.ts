@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MeshCommands } from "../mesh/commands.ts";
 import { IDLE_MESH_HOOKS, type MeshHooks } from "../mesh/host-hooks.ts";
+import type { HostEvents } from "../telemetry/host-events.ts";
 import { type Machine, MeshFixture } from "./mesh-history.ts";
 
 /** `MeshCommands` for `host` on a fresh mesh it founded, with hooks that record every push. */
@@ -35,6 +36,7 @@ export function removeBenches(): void {
 export function commandBench(
   host: Machine,
   confirm: (records: readonly Signed[]) => readonly string[] = () => [],
+  events?: HostEvents,
 ): CommandBench {
   const dir = mkdtempSync(join(tmpdir(), "dh-mesh-cmd-"));
   dirs.push(dir);
@@ -56,6 +58,7 @@ export function commandBench(
     identity: host.identity,
     closeRevoked: () => void closes.count++,
     hooks,
+    events,
     log: () => {},
   });
   return { mesh, commands, pushed, storedAtPush, closes, dir, ready: () => mesh.store.catchUp(host.identity) };

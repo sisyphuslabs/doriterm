@@ -1,4 +1,4 @@
-import { Button, VOICE_ERROR_COPY } from "@doriface/ui";
+import { Button, VOICE_ERROR_COPY, VoiceServerConsent } from "@doriface/ui";
 import { Mic, Square } from "lucide-react";
 import type { DictationState } from "../voice/dictation.ts";
 import { useDictation } from "../voice/use-dictation.ts";
@@ -12,6 +12,7 @@ function Outcome({ state, language }: { readonly state: DictationState; readonly
   switch (state.kind) {
     case "idle":
     case "consent":
+    case "server-consent":
       return null;
     case "unavailable":
       return <p className={lineClass}>Dictation isn't available here.</p>;
@@ -51,7 +52,14 @@ export function TestDictation() {
   const busy = state.kind === "preparing" || state.kind === "transcribing";
   return (
     <section aria-label="Test dictation" className="flex flex-col gap-3">
-      {state.kind === "consent" ? (
+      {state.kind === "server-consent" ? (
+        <VoiceServerConsent
+          language={language}
+          onServer={() => dictation.useServer()}
+          onSoniox={() => void dictation.chooseSoniox()}
+          onCancel={() => dictation.close()}
+        />
+      ) : state.kind === "consent" ? (
         <div className="flex flex-col gap-3">
           <p className={lineClass}>
             Use your browser's speech service? It may run outside this device. Settings above can change this later.

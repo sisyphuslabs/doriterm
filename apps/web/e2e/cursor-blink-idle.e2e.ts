@@ -1,18 +1,20 @@
 import type { Locator, Page } from "@playwright/test";
-import { BLINK_PHASE_MS } from "../src/terminal/cursor-blink.ts";
-import { pickFile } from "./file-input.ts";
+import { BLINK_ANIMATION, BLINK_PHASE_MS } from "../src/terminal/cursor-overlay.ts";
+import { atRest } from "./at-rest.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { importConfig } from "./ghostty-config.ts";
+import { drawWithWebgl } from "./preedit-ink.ts";
 
 test.use({ serviceWorkers: "block" });
 
-// An idle terminal must cost its renderer nothing per frame: a CSS animation on the cursor makes Chromium recalculate
-// style and paint on every frame (60 a second) even though a blink changes only twice a second. The focused cursor
-// still blinks, by data-cursor-on and data-cursor-off flipped every half second (cursor-blink.ts), and it must look
-// exactly as the keyframes drew it, per shape: a block (cursor-blink) in the cursor colour with the app background as
-// its text, then the cell; a bar or underline (cursor-line-blink) its line, then none, its text untouched; a configured
-// block_hollow (doriface-hollow-blink, render-css.ts) its outline, then a transparent one.
+// An idle terminal must cost its renderer nothing per frame (#3459 S4): the focused cursor blinks as one layer of its
+// own (.term-cursor-blink) faded in and out by an opacity Web Animation the compositor runs, while the grid draws the cell
+// under it as it is. It must look exactly as wterm's keyframes drew it, per shape: a block (cursor-blink) in the cursor
+// colour with the app background as its text, then the cell; a bar or underline (cursor-line-blink) its line, then
+// none, its text untouched; a configured block_hollow (doriface-hollow-blink, render-css.ts) its outline, then a
+// transparent one.
 
-/** How the cursor's span is drawn, as the browser computed it. */
+/** How an element is drawn, as the browser computed it. */
 interface Drawing {
   readonly background: string;
   readonly color: string;
@@ -22,108 +24,114 @@ interface Drawing {
 }
 
 interface Blink {
+  /** The blinking layer: the on phase. */
   readonly on: Drawing;
+  /** The grid's cursor cell under it: the off phase. */
   readonly off: Drawing;
   /** The cell under the cursor drawn as wterm's 50% keyframe drew it: its own background and colour. */
   readonly cell: Drawing;
   /** The block's 0% keyframe: the cursor colour, with the app background as the text's colour. */
   readonly block: Drawing;
-  readonly animations: readonly string[];
-}
-
-/** A flip that does not come within this is a failure: two phases take a second. */
-const FLIP_WITHIN_MS = 5_000;
-
-/**
- * Waits for the cursor to be drawn both on and off, reading its computed style the moment each flip lands, and the
- * cell's own drawing while it is off; fails if the two phases are not seen within {@link FLIP_WITHIN_MS}.
- */
-function observeBlink(terminal: Locator): Promise<Blink> {
-  return terminal.evaluate(
-    (element, within) =>
-      new Promise<Blink>((resolve, reject) => {
-        // oxlint-disable-next-line unicorn/consistent-function-scoping -- the page sees only this function's own body
-        const draw = (span: Element): Drawing => {
-          const style = getComputedStyle(span);
-          return {
-            background: style.backgroundColor,
-            color: style.color,
-            boxShadow: style.boxShadow,
-            outlineStyle: style.outlineStyle,
-            outlineColor: style.outlineColor,
-          };
-        };
-        const cursor = (): Element => {
-          const span = element.querySelector(".term-cursor");
-          if (span === null) throw new Error("the terminal draws no cursor");
-          return span;
-        };
-        // A copy of the cursor's cell, not a cursor, drawn in the given colours as the page resolves them there.
-        const probe = (span: Element, background: string, color: string): Drawing => {
-          const copy = span.cloneNode(true);
-          if (!(copy instanceof HTMLElement)) throw new Error("the cursor is not an element");
-          copy.classList.remove("term-cursor");
-          copy.style.background = background;
-          copy.style.color = color;
-          span.after(copy);
-          const drawn = draw(copy);
-          copy.remove();
-          return drawn;
-        };
-        const seen: { on?: Drawing; off?: Drawing; cell?: Drawing; block?: Drawing } = {};
-        const give = setTimeout(() => {
-          watch.disconnect();
-          reject(new Error(`the cursor did not blink within ${within} ms: ${JSON.stringify(seen)}`));
-        }, within);
-        const watch = new MutationObserver(() => {
-          const span = cursor();
-          if (element.hasAttribute("data-cursor-off")) {
-            seen.off = draw(span);
-            seen.cell = probe(span, "var(--term-cell-bg, transparent)", "var(--term-cell-fg, inherit)");
-            seen.block = probe(
-              span,
-              "var(--term-app-cursor, var(--term-cursor))",
-              "var(--term-app-bg, var(--term-bg))",
-            );
-          } else seen.on = draw(span);
-          if (seen.on === undefined || seen.off === undefined || seen.cell === undefined) return;
-          if (seen.block === undefined) return;
-          watch.disconnect();
-          clearTimeout(give);
-          const running = document.getAnimations().filter((animation) => animation.playState === "running");
-          resolve({
-            on: seen.on,
-            off: seen.off,
-            cell: seen.cell,
-            block: seen.block,
-            animations: running.map((animation) => (animation instanceof CSSAnimation ? animation.animationName : "")),
-          });
-        });
-        watch.observe(element, { attributes: true, attributeFilter: ["data-cursor-off"] });
-      }),
-    FLIP_WITHIN_MS,
-  );
+  /** Every running animation on the page: its name and the properties its keyframes animate. */
+  readonly animations: readonly { readonly name: string; readonly properties: readonly string[] }[];
 }
 
 const TRANSPARENT = "rgba(0, 0, 0, 0)";
 /** A bar or underline's off phase: cursor-line-blink's none, as Chromium computed it, matched to the line's inset. */
 const NO_LINE = "rgba(0, 0, 0, 0) 0px 0px 0px 0px inset";
 
-/** The off phase draws the cell as it is, in every shape: no block, no bar or underline, no outline. */
-function expectOffIsTheCell(blink: Blink): void {
-  expect(blink.animations).toEqual([]);
+/** The terminal's blink as drawn once the page is at rest (no other motion running); fails if no layer is drawn. */
+async function readBlink(terminal: Locator): Promise<Blink> {
+  await atRest(terminal.page());
+  return terminal.evaluate((element) => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- the page sees only this function's own body
+    const draw = (node: Element): Drawing => {
+      const style = getComputedStyle(node);
+      return {
+        background: style.backgroundColor,
+        color: style.color,
+        boxShadow: style.boxShadow,
+        outlineStyle: style.outlineStyle,
+        outlineColor: style.outlineColor,
+      };
+    };
+    const layer = element.querySelector(".term-cursor-blink");
+    const span = element.querySelector(".term-cursor");
+    if (layer === null || span === null) throw new Error("the terminal draws no blinking cursor");
+    // A copy of the cursor's cell, not a cursor, drawn in the given colours as the page resolves them there.
+    const probe = (background: string, color: string): Drawing => {
+      const copy = span.cloneNode(true);
+      if (!(copy instanceof HTMLElement)) throw new Error("the cursor is not an element");
+      copy.classList.remove("term-cursor");
+      copy.style.background = background;
+      copy.style.color = color;
+      span.after(copy);
+      const drawn = draw(copy);
+      copy.remove();
+      return drawn;
+    };
+    const running = document.getAnimations().filter((animation) => animation.playState === "running");
+    return {
+      on: draw(layer),
+      off: draw(span),
+      cell: probe("var(--term-cell-bg, transparent)", "var(--term-cell-fg, inherit)"),
+      block: probe("var(--term-app-cursor, var(--term-cursor))", "var(--term-app-bg, var(--term-bg))"),
+      animations: running.map((animation) => ({
+        name: animation instanceof CSSAnimation ? animation.animationName : animation.id,
+        properties:
+          animation.effect instanceof KeyframeEffect
+            ? [
+                ...new Set(
+                  animation.effect
+                    .getKeyframes()
+                    .flatMap((frame) =>
+                      Object.keys(frame).filter(
+                        (key) => !["offset", "easing", "composite", "computedOffset"].includes(key),
+                      ),
+                    ),
+                ),
+              ]
+            : [],
+      })),
+    };
+  });
+}
+
+/**
+ * The off phase is the grid's cell as it is, in every shape (no block, no bar or underline, no outline), and the only
+ * running animation is the layer's, which animates opacity alone: what the compositor runs without the main thread.
+ * A bar's or an underline's text keeps its own colour (cursor-text too) in both phases, so only a block's is the cell's.
+ */
+function expectCompositorBlink(blink: Blink, text: "cell" | "kept" = "cell"): void {
+  expect(blink.animations).toEqual([{ name: BLINK_ANIMATION, properties: ["opacity"] }]);
   expect(blink.off.background).toBe(blink.cell.background);
-  expect(blink.off.color).toBe(blink.cell.color);
+  if (text === "cell") expect(blink.off.color).toBe(blink.cell.color);
   expect(["none", NO_LINE]).toContain(blink.off.boxShadow);
   expect(blink.off.outlineStyle === "none" || blink.off.outlineColor === TRANSPARENT).toBe(true);
+}
+
+/** The blinking layer's place in its current blink, in ms from its on phase's start (a whole blink is two phases). */
+const phaseMs = (terminal: Locator): Promise<number> =>
+  terminal.evaluate((element, blink) => {
+    const animation = element.querySelector(".term-cursor-blink")?.getAnimations()[0];
+    return Number(animation?.currentTime ?? Number.NaN) % blink;
+  }, 2 * BLINK_PHASE_MS);
+
+/**
+ * Waits for the blinking layer's off phase, polling faster than a phase lasts: Playwright's default poll schedule backs
+ * off to 1 s, the exact length of one blink (`2 * BLINK_PHASE_MS`), so once the first hops step past the off phase every
+ * later poll lands back in the on phase and times out.
+ */
+async function waitOffPhase(terminal: Locator): Promise<void> {
+  await expect.poll(() => phaseMs(terminal), { intervals: [50] }).toBeGreaterThan(BLINK_PHASE_MS);
 }
 
 /** The cursor as drawn while it does not blink: the steady `shape` (DECSCUSR 2, 4 or 6), in the config's colours. */
 async function steadyCursor(terminal: Locator, shape: "2" | "4" | "6"): Promise<Drawing> {
   await run(terminal, `printf '\\033[${shape} q'`);
   await expect(terminal.locator(".term-grid")).toHaveAttribute("data-cursor-blink", "false");
-  await expect(terminal).not.toHaveAttribute("data-cursor-off");
-  await expect(terminal).not.toHaveAttribute("data-cursor-on");
+  await expect(terminal.locator(".term-cursor-blink")).toHaveCount(0);
+  await expect(terminal).not.toHaveAttribute("data-cursor-blinking");
   return terminal.locator(".term-cursor").evaluate((span) => {
     const style = getComputedStyle(span);
     return {
@@ -136,11 +144,12 @@ async function steadyCursor(terminal: Locator, shape: "2" | "4" | "6"): Promise<
   });
 }
 
-/** Opens a terminal in the workspace on screen and focuses it. */
+/** Opens a terminal in the workspace on screen and focuses it; its cursor blinks. */
 async function focusedTerminal(page: Page): Promise<Locator> {
   const terminal = await openNewTerminal(page);
   await terminal.getByRole("textbox").focus();
   await expect(terminal).toHaveClass(/\bfocused\b/);
+  await expect(terminal.locator(".term-cursor-blink")).toHaveCount(1);
   return terminal;
 }
 
@@ -150,22 +159,47 @@ async function run(terminal: Locator, command: string): Promise<void> {
   await terminal.getByRole("textbox").press("Enter");
 }
 
-/** Imports a Ghostty config through Settings, as a person does, and closes Settings back to the workspace. */
-async function importConfig(page: Page, text: string): Promise<void> {
-  await page.goto("/settings");
-  await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Terminal" }).click();
-  await pickFile(page, "Import Ghostty config…", "config", text);
-  const preview = page.getByRole("dialog", { name: "Import this Ghostty config?" });
-  await preview.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(preview).toHaveCount(0);
-  await page.getByRole("button", { name: "Close settings" }).first().click();
+/**
+ * Arms a watch on the blinking layer: once `changed` sees what the test waits for, it records the layer's place in its
+ * blink at that moment (before any frame passes) on the element as `key`, for {@link readMark}.
+ */
+type Watch = "kind" | "moved" | "back";
+function markWhen(terminal: Locator, watch: Watch, key: string): Promise<void> {
+  return terminal.evaluate(
+    (element, { watch: what, key: name }) => {
+      const layer = (): Element | null => element.querySelector(".term-cursor-blink");
+      const start = layer()?.getAttribute("style") ?? null;
+      let gone = false;
+      const at = (): number => Number(layer()?.getAnimations()[0]?.currentTime ?? Number.NaN);
+      const result = new Promise<number>((settle) => {
+        const observer = new MutationObserver(() => {
+          const now = layer();
+          if (what === "back" && now === null) gone = true;
+          const seen =
+            (what === "kind" && now?.getAttribute("data-kind") === "line") ||
+            (what === "moved" && now !== null && now.getAttribute("style") !== start) ||
+            (what === "back" && now !== null && gone);
+          if (!seen) return;
+          observer.disconnect();
+          settle(at());
+        });
+        observer.observe(element, { attributes: true, childList: true, subtree: true });
+      });
+      Reflect.set(element, name, result);
+    },
+    { watch, key },
+  );
 }
 
-test("an idle focused block cursor runs no CSS animation, and blinks off to the cell as it is", async ({ page }) => {
+const readMark = (terminal: Locator, key: string): Promise<number> =>
+  terminal.evaluate((element, name) => Reflect.get(element, name) as Promise<number>, key);
+
+test("an idle focused block cursor blinks on the compositor, off to the cell as it is", async ({ page }) => {
   await page.goto("/");
   const terminal = await focusedTerminal(page);
-  const blink = await observeBlink(terminal);
-  expectOffIsTheCell(blink);
+  const blink = await readBlink(terminal);
+  expectCompositorBlink(blink);
+  expect(blink.on.background).toBe(blink.block.background);
   expect(blink.on.background).not.toBe(blink.cell.background);
 });
 
@@ -175,23 +209,25 @@ test("a bar and an underline asked for by the program blink their line off", asy
   const grid = terminal.locator(".term-grid");
   await run(terminal, String.raw`printf '\033[5 q'`);
   await expect(grid).toHaveAttribute("data-cursor-shape", "bar");
-  const bar = await observeBlink(terminal);
-  expectOffIsTheCell(bar);
+  const bar = await readBlink(terminal);
+  expectCompositorBlink(bar);
   expect(bar.on.boxShadow).not.toBe("none");
 
   await run(terminal, String.raw`printf '\033[3 q'`);
   await expect(grid).toHaveAttribute("data-cursor-shape", "underline");
-  const underline = await observeBlink(terminal);
-  expectOffIsTheCell(underline);
+  await expect(terminal.locator(".term-cursor-blink")).toHaveAttribute("data-shape", "underline");
+  const underline = await readBlink(terminal);
+  expectCompositorBlink(underline);
   expect(underline.on.boxShadow).not.toBe("none");
+  expect(underline.on.boxShadow).not.toBe(bar.on.boxShadow);
 });
 
 test("a configured block_hollow cursor blinks its outline off", async ({ page }) => {
   await importConfig(page, "cursor-style = block_hollow\n");
   const terminal = await focusedTerminal(page);
   await expect(terminal).toHaveClass(/\bcursor-hollow\b/);
-  const blink = await observeBlink(terminal);
-  expectOffIsTheCell(blink);
+  const blink = await readBlink(terminal);
+  expectCompositorBlink(blink);
   expect(blink.on.outlineStyle).toBe("solid");
   expect(blink.on.outlineColor).not.toBe(TRANSPARENT);
 });
@@ -203,8 +239,8 @@ test("a blinking block draws the app background over the cursor colour, never cu
 }) => {
   await importConfig(page, "cursor-text = #ff00ff\n");
   const terminal = await focusedTerminal(page);
-  const blink = await observeBlink(terminal);
-  expectOffIsTheCell(blink);
+  const blink = await readBlink(terminal);
+  expectCompositorBlink(blink);
   expect(blink.on.background).toBe(blink.block.background);
   expect(blink.on.color).toBe(blink.block.color);
   const steady = await steadyCursor(terminal, "2");
@@ -213,235 +249,74 @@ test("a blinking block draws the app background over the cursor colour, never cu
 });
 
 // The line's keyframes set only the box-shadow: the text keeps the config's cursor-text in both phases.
-async function expectLineKeepsCursorText(
-  terminal: Locator,
-  blinking: "3" | "5",
-  steady: "4" | "6",
-  shape: "bar" | "underline",
-): Promise<void> {
-  const still = await steadyCursor(terminal, steady);
-  expect(still.color, `the config's cursor-text reaches a steady ${shape}`).toBe("rgb(255, 0, 255)");
-  await run(terminal, `printf '\\033[${blinking} q'`);
-  await expect(terminal.locator(".term-grid")).toHaveAttribute("data-cursor-shape", shape);
-  const blink = await observeBlink(terminal);
-  expect(blink.animations).toEqual([]);
-  expect(blink.on.color, shape).toBe(still.color);
-  expect(blink.off.color, shape).toBe(still.color);
-  expect(blink.on.boxShadow, shape).toBe(still.boxShadow);
-  expect(blink.off.boxShadow, shape).toBe(NO_LINE);
-  expect(blink.off.background, shape).toBe(blink.cell.background);
-}
-
 test("a blinking bar and underline keep the configured cursor-text colour in both phases", async ({ page }) => {
   await importConfig(page, "cursor-text = #ff00ff\n");
   const terminal = await focusedTerminal(page);
-  await expectLineKeepsCursorText(terminal, "5", "6", "bar");
-  await expectLineKeepsCursorText(terminal, "3", "4", "underline");
+  for (const [blinking, steadyShape, shape] of [
+    ["5", "6", "bar"],
+    ["3", "4", "underline"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one shape after the other, in one shell
+    const still = await steadyCursor(terminal, steadyShape);
+    expect(still.color, `the config's cursor-text reaches a steady ${shape}`).toBe("rgb(255, 0, 255)");
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await run(terminal, `printf '\\033[${blinking} q'`);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    await expect(terminal.locator(".term-cursor-blink")).toHaveAttribute("data-shape", shape);
+    // oxlint-disable-next-line no-await-in-loop -- as above
+    const blink = await readBlink(terminal);
+    expectCompositorBlink(blink, "kept");
+    expect(blink.off.color, shape).toBe(still.color);
+    expect(blink.on.boxShadow, shape).toBe(still.boxShadow);
+    expect(blink.off.boxShadow, shape).toBe(NO_LINE);
+  }
 });
-
-/**
- * Lets the real blink turn off, then cancels just that phase's expiry. CursorBlink marks the cursor off and books its
- * next timer in the same stack. The pending mutation record identifies that timer before any observer or I/O can run.
- * Leave animation frames (including the output pacer) and all other timers live.
- */
-function holdCursorOff(terminal: Locator): Promise<void> {
-  return terminal.evaluate(
-    (element, { phase, within }) =>
-      new Promise<void>((resolve, reject) => {
-        const browser: Window = window;
-        const schedule = browser.setTimeout;
-        const off = new MutationObserver(() => undefined);
-        off.observe(element, { attributes: true, attributeFilter: ["data-cursor-off"], attributeOldValue: true });
-        const give = schedule(() => {
-          restore();
-          reject(new Error(`no off phase with an expiry timer within ${within} ms`));
-        }, within);
-        const restore = (): void => {
-          browser.setTimeout = schedule;
-          off.disconnect();
-          browser.clearTimeout(give);
-        };
-        browser.setTimeout = (handler, ms, ...args) => {
-          const timer = schedule(handler, ms, ...args);
-          if (
-            ms === phase &&
-            element.hasAttribute("data-cursor-off") &&
-            off.takeRecords().some((record) => record.oldValue === null)
-          ) {
-            browser.clearTimeout(timer);
-            restore();
-            resolve();
-          }
-          return timer;
-        };
-      }),
-    { phase: BLINK_PHASE_MS, within: FLIP_WITHIN_MS },
-  );
-}
 
 // A DECSCUSR from a block to a bar renamed wterm's animation (cursor-blink to cursor-line-blink), which started it over:
 // vim entering insert mode showed its bar at once, never hidden for what was left of the block's off phase.
 test("a block switched to a bar while it is off shows the bar on at once", async ({ page }) => {
   await page.goto("/");
   const terminal = await focusedTerminal(page);
-  // With echo off the shell's read takes Enter without moving the cursor, so its span is kept (wterm changes only the
-  // grid's data-cursor-shape for a new shape): what starts the phase over can only be the change of shape.
-  // The marker is the shell's last output before it waits, so nothing else moves the cursor until Enter.
+  // With echo off the shell's read takes Enter without moving the cursor: what starts the blink over is the new shape.
   await run(terminal, String.raw`stty -echo; echo waiting-$((6*7)); read line; printf '\033[5 q'; sleep 30`);
   await expect(terminal).toContainText("waiting-42", { timeout: 15_000 });
-  await holdCursorOff(terminal);
-  await terminal.evaluate((element, within) => {
-    const grid = element.querySelector(".term-grid");
-    if (grid === null) throw new Error("the terminal has no grid");
-    const span = grid.querySelector(".term-cursor");
-    let offBefore = element.hasAttribute("data-cursor-off");
-    const atSwitch = new Promise<object>((settle, fail) => {
-      const give = setTimeout(() => fail(new Error(`the shape did not change within ${within} ms`)), within);
-      // The app's observers were registered first, so read the phase after they reacted to the new shape.
-      const watch = new MutationObserver((records) => {
-        const off = element.hasAttribute("data-cursor-off");
-        if (!records.some((record) => record.attributeName === "data-cursor-shape")) {
-          offBefore = off;
-          return;
-        }
-        watch.disconnect();
-        clearTimeout(give);
-        settle({ offBefore, off, rebuilt: grid.querySelector(".term-cursor") !== span });
-      });
-      watch.observe(element, { attributes: true, attributeFilter: ["data-cursor-off"] });
-      watch.observe(grid, { attributes: true, attributeFilter: ["data-cursor-shape"] });
-    });
-    Reflect.set(element, "atSwitch", atSwitch);
-  }, FLIP_WITHIN_MS);
+  await waitOffPhase(terminal);
+  await markWhen(terminal, "kind", "atSwitch");
   await terminal.getByRole("textbox").press("Enter");
-  const atSwitch: unknown = await terminal.evaluate((element) => Reflect.get(element, "atSwitch"));
-  expect(atSwitch, "the bar came while the block was off, its span kept, and is drawn on").toEqual({
-    offBefore: true,
-    off: false,
-    rebuilt: false,
-  });
-  await expect(terminal.locator(".term-grid")).toHaveAttribute("data-cursor-shape", "bar");
+  expect(await readMark(terminal, "atSwitch"), "the bar starts its blink on").toBeLessThan(BLINK_PHASE_MS / 2);
 });
 
-// wterm rebuilds the cursor's span whenever its row is drawn again, and its CSS animation started over with the
-// element: a cursor that has just moved shows on at once, never hidden for what was left of an off phase.
+// A cursor that has just moved shows on at once, never hidden for what was left of an off phase, as wterm's animation
+// started over with the cursor's rebuilt span.
 test("typing while the cursor is off draws it on as soon as it moves", async ({ page }) => {
   await page.goto("/");
   const terminal = await focusedTerminal(page);
-  await holdCursorOff(terminal);
-  await terminal.evaluate((element, within) => {
-    const grid = element.querySelector(".term-grid");
-    if (grid === null) throw new Error("the terminal has no grid");
-    const span = grid.querySelector(".term-cursor");
-    let offBefore = element.hasAttribute("data-cursor-off");
-    const atRebuild = new Promise<object>((settle, fail) => {
-      const give = setTimeout(() => fail(new Error(`the cursor did not move within ${within} ms`)), within);
-      // Read the phase after the app's earlier observer reacted to the rebuilt span.
-      const watch = new MutationObserver(() => {
-        const off = element.hasAttribute("data-cursor-off");
-        if (grid.querySelector(".term-cursor") === span) {
-          offBefore = off;
-          return;
-        }
-        watch.disconnect();
-        clearTimeout(give);
-        settle({ offBefore, off });
-      });
-      watch.observe(element, { attributes: true, attributeFilter: ["data-cursor-off"] });
-      watch.observe(grid, { childList: true, subtree: true });
-    });
-    Reflect.set(element, "atRebuild", atRebuild);
-  }, FLIP_WITHIN_MS);
+  await waitOffPhase(terminal);
+  await markWhen(terminal, "moved", "atMove");
   await terminal.getByRole("textbox").press("x");
-  const rebuilt: unknown = await terminal.evaluate((element) => Reflect.get(element, "atRebuild"));
-  expect(rebuilt, "the key came while the cursor was off, and it is drawn on the moment its span is rebuilt").toEqual({
-    offBefore: true,
-    off: false,
-  });
+  expect(await readMark(terminal, "atMove"), "the moved cursor starts its blink on").toBeLessThan(BLINK_PHASE_MS / 2);
 });
 
 // The hide rule (styles.css) stopped wterm's animation while a composition hid the cursor, and its removal started a
-// fresh one: a composition cancelled with nothing typed showed the cursor on at once, for a whole on phase, never off for
-// what was left of a phase. Nothing blinks meanwhile, as no animation ran.
+// fresh one: a composition cancelled with nothing typed shows the cursor on at once, never off for what was left of a
+// phase, and nothing blinks meanwhile.
 test("a composition cancelled while the cursor is off shows it on at once, for a whole on phase", async ({ page }) => {
   await page.goto("/");
   const terminal = await focusedTerminal(page);
   const cdp = await page.context().newCDPSession(page);
-  // Armed at the start of an off phase, so the composition starts and is cancelled within it. The app's own observers
-  // were made first, so within each batch they have already run: what is read is what they did about it.
-  await terminal.evaluate(
-    (element, within) =>
-      new Promise<void>((resolve, reject) => {
-        const watchComposition = (): void => {
-          let hidden = false;
-          let marked = false;
-          let shown: { at: number; on: boolean } | null = null;
-          const result = new Promise<object>((settle, fail) => {
-            const give = setTimeout(() => fail(new Error(`no off phase after the composition`)), 3 * within);
-            const watch = new MutationObserver(() => {
-              const on = element.hasAttribute("data-cursor-on");
-              const off = element.hasAttribute("data-cursor-off");
-              if (element.hasAttribute("data-preedit")) {
-                hidden = true;
-                marked ||= on || off;
-              } else if (hidden && shown === null) shown = { at: performance.now(), on: on && !off };
-              else if (shown !== null && off) {
-                watch.disconnect();
-                clearTimeout(give);
-                const nextOffMs = Math.round(performance.now() - shown.at);
-                settle({ markedWhileHidden: marked, onWhenShown: shown.on, wholeOnPhase: nextOffMs >= 480 });
-              }
-            });
-            watch.observe(element, {
-              attributes: true,
-              attributeFilter: ["data-preedit", "data-cursor-on", "data-cursor-off"],
-            });
-          });
-          Reflect.set(element, "afterComposition", result);
-          resolve();
-        };
-        const give = setTimeout(() => reject(new Error(`no off phase within ${within} ms`)), within);
-        const off = new MutationObserver(() => {
-          if (!element.hasAttribute("data-cursor-off")) return;
-          off.disconnect();
-          clearTimeout(give);
-          watchComposition();
-        });
-        off.observe(element, { attributes: true, attributeFilter: ["data-cursor-off"] });
-      }),
-    FLIP_WITHIN_MS,
-  );
+  await waitOffPhase(terminal);
+  await markWhen(terminal, "back", "afterComposition");
   await cdp.send("Input.imeSetComposition", { text: "\u{AC01}", selectionStart: 1, selectionEnd: 1 });
   await expect(terminal).toHaveAttribute("data-preedit", "");
+  await expect(terminal.locator(".term-cursor-blink")).toHaveCount(0);
   await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
   await expect(terminal).not.toHaveAttribute("data-preedit");
-  const after: unknown = await terminal.evaluate((element) => Reflect.get(element, "afterComposition"));
-  expect(after, "no blink while hidden, then on at once for a whole phase").toEqual({
-    markedWhileHidden: false,
-    onWhenShown: true,
-    wholeOnPhase: true,
-  });
+  expect(await readMark(terminal, "afterComposition"), "shown again from its on phase").toBeLessThan(
+    BLINK_PHASE_MS / 2,
+  );
 });
 
-/** Counts each time the terminal is drawn off from now on, for {@link offFlips} to read. */
-function watchOff(terminal: Locator): Promise<void> {
-  return terminal.evaluate((element) => {
-    const flips = { count: 0 };
-    new MutationObserver(() => {
-      if (element.hasAttribute("data-cursor-off")) flips.count++;
-    }).observe(element, { attributes: true, attributeFilter: ["data-cursor-off"] });
-    Reflect.set(element, "offFlips", flips);
-  });
-}
-
-function offFlips(terminal: Locator): Promise<number> {
-  return terminal.evaluate((element) => {
-    const flips: unknown = Reflect.get(element, "offFlips");
-    return typeof flips === "object" && flips !== null ? Number(Reflect.get(flips, "count")) : -1;
-  });
-}
-
-test("an unfocused pane and a steady cursor are never drawn off", async ({ page }) => {
+test("an unfocused pane and a steady cursor do not blink", async ({ page }) => {
   await page.goto("/");
   const first = await focusedTerminal(page);
   await page.getByRole("button", { name: "Split right" }).first().click();
@@ -450,19 +325,57 @@ test("an unfocused pane and a steady cursor are never drawn off", async ({ page 
   await expect(second).toContainText("$", { timeout: 15_000 });
   await second.getByRole("textbox").focus();
   await expect(second).toHaveClass(/\bfocused\b/);
+  expectCompositorBlink(await readBlink(second));
+  await expect(first.locator(".term-cursor-blink")).toHaveCount(0);
+  await expect(first).not.toHaveAttribute("data-cursor-blinking");
 
-  // The focused pane's own blink is the clock: while it is drawn on and off, the other pane is never drawn off.
-  await watchOff(first);
-  expectOffIsTheCell(await observeBlink(second));
-  expect(await offFlips(first)).toBe(0);
-  await expect(first).not.toHaveAttribute("data-cursor-off");
-
-  // A steady cursor asked for by the program is drawn on for as long as the shell takes to sleep through three phases.
+  // A steady cursor asked for by the program draws no blinking layer.
   await run(second, String.raw`printf '\033[2 q'`);
   await expect(second.locator(".term-grid")).toHaveAttribute("data-cursor-blink", "false");
-  await expect(second).not.toHaveAttribute("data-cursor-off");
-  await watchOff(second);
-  await run(second, "sleep 1.5; echo steady-$((40+2))");
-  await expect(second).toContainText("steady-42", { timeout: 15_000 });
-  expect(await offFlips(second)).toBe(0);
+  await expect(second.locator(".term-cursor-blink")).toHaveCount(0);
+  await expect(second).not.toHaveAttribute("data-cursor-blinking");
 });
+
+/** The blinking layer's place in its whole run, in ms (it only grows unless the blink starts over). */
+const runMs = (terminal: Locator): Promise<number> =>
+  terminal.evaluate((element) =>
+    Number(element.querySelector(".term-cursor-blink")?.getAnimations()[0]?.currentTime ?? Number.NaN),
+  );
+
+// A DECSCUSR changes only the grid's data-cursor-shape and data-cursor-blink: wterm rebuilds no row for it, and its WebGL
+// frame wrote neither until the text synced (150 ms to 1 s later). With nothing printed (echo off, so the shell's read
+// takes Enter without moving the cursor), the blinking layer still takes each new shape at once; a bar becoming an
+// underline keeps its blink's phase, as wterm's one line animation did; and a steady cursor ends the layer, giving the
+// cursor back to the grid (WebGL draws it again: no cursor-hidden).
+for (const renderer of ["dom", "webgl"] as const) {
+  test(`[${renderer}] a DECSCUSR with nothing printed redraws the blinking cursor in its new shape at once`, async ({
+    page,
+  }) => {
+    if (renderer === "webgl") await drawWithWebgl(page);
+    await page.goto("/");
+    const terminal = await focusedTerminal(page);
+    if (renderer === "webgl") await expect(terminal.locator(".term-grid")).toHaveClass(/\bterm-gpu-active\b/);
+    const layer = terminal.locator(".term-cursor-blink");
+    await run(
+      terminal,
+      String.raw`stty -echo; echo ready-$((6*7)); read a; printf '\033[5 q'; read b; printf '\033[3 q'; read c; printf '\033[2 q'; sleep 30`,
+    );
+    await expect(terminal).toContainText("ready-42", { timeout: 15_000 });
+    const input = terminal.getByRole("textbox");
+
+    await input.press("Enter");
+    await expect(layer).toHaveAttribute("data-shape", "bar");
+    await expect(layer).toHaveAttribute("data-kind", "line");
+    const beforeUnderline = await runMs(terminal);
+    await input.press("Enter");
+    await expect(layer).toHaveAttribute("data-shape", "underline");
+    expect(await runMs(terminal), "a bar becoming an underline keeps the blink's phase").toBeGreaterThanOrEqual(
+      beforeUnderline,
+    );
+
+    await input.press("Enter");
+    await expect(terminal.locator(".term-grid")).toHaveAttribute("data-cursor-blink", "false");
+    await expect(layer).toHaveCount(0);
+    await expect(terminal).not.toHaveClass(/\bcursor-hidden\b/);
+  });
+}

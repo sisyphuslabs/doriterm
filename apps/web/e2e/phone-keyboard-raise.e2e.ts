@@ -1,11 +1,8 @@
 import type { Page } from "@playwright/test";
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
-import { CARD_ROW, fakeSoftKeyboard, key, keysBar, PHONE, seedKeyBar } from "./phone-key-bar.ts";
-
-// The input card's toggle is a key a person places (#3292): these specs open the card, so their bar carries it.
-test.beforeEach(async ({ page }) => seedKeyBar(page, CARD_ROW));
+import { fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
 
 // A phone raises its soft keyboard only for a focus made inside the tap itself: a focus a frame later, or one that
 // lands after the tap's task has ended, leaves the keyboard down. So each check reads the focus in the same task as the
@@ -68,7 +65,7 @@ for (const buttonsTakeFocus of [true, false]) {
   test(`${engine}: a tap on the terminal, then the keyboard button, raises the keyboard in that tap`, async ({
     page,
   }) => {
-    const shell = startShell("host", "kbdtap");
+    const shell = startIdleShell("host", "kbdtap");
     try {
       await fakeSoftKeyboard(page);
       await recordFocusAfterTaps(page, { buttonsTakeFocus });
@@ -99,7 +96,7 @@ for (const buttonsTakeFocus of [true, false]) {
 test("closing Switch session gives the terminal the focus inside the closing tap, so the keyboard stays up", async ({
   page,
 }) => {
-  const shell = startShell("host", "kbdmenu");
+  const shell = startIdleShell("host", "kbdmenu");
   try {
     await fakeSoftKeyboard(page);
     await recordFocusAfterTaps(page, { buttonsTakeFocus: true });
@@ -122,7 +119,7 @@ test("closing Switch session gives the terminal the focus inside the closing tap
 test("the keyboard stays down under the keys row until the keyboard button is tapped, which raises it focused", async ({
   page,
 }) => {
-  const shell = startShell("host", "kbdfresh");
+  const shell = startIdleShell("host", "kbdfresh");
   try {
     await fakeSoftKeyboard(page);
     await recordFocusAfterTaps(page, { buttonsTakeFocus: true });
@@ -148,8 +145,8 @@ test("the keyboard stays down under the keys row until the keyboard button is ta
 test("a session picked from Switch session opens with the keyboard down: only the keyboard button raises it", async ({
   page,
 }) => {
-  const first = startShell("host", "kbdone");
-  const second = startShell("host", "kbdtwo");
+  const first = startIdleShell("host", "kbdone");
+  const second = startIdleShell("host", "kbdtwo");
   try {
     await fakeSoftKeyboard(page);
     await openTerminal(page, /kbdone/);

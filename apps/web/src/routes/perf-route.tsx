@@ -1,7 +1,9 @@
 import { Button } from "@doriface/ui";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { startOffscreenProbe } from "../perf/offscreen-probe.ts";
 import { RateCounter, type RateSnapshot } from "../perf/rate-counter.ts";
+import { InteractionTimingsPanel } from "../perf/interaction-timings-panel.tsx";
 import { ReattachCountsPanel } from "../perf/reattach-counts-panel.tsx";
 import { readScrollController } from "../perf/scroll-controller.ts";
 
@@ -208,9 +210,17 @@ export function PerfRoute() {
   const surfaceStyle = { width: `${SURFACE_PX * dpr}px`, height: `${SURFACE_PX * dpr}px` };
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-4 bg-background px-4 py-6 text-foreground">
+    <main
+      data-untimed
+      className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-4 bg-background px-4 py-6 text-foreground"
+    >
       <header className="flex flex-col gap-2">
-        <h1 className="text-lg font-semibold">Refresh-rate probe</h1>
+        <div className="flex items-baseline justify-between gap-2">
+          <h1 className="text-lg font-semibold">Refresh-rate probe</h1>
+          <Button variant="ghost" size="sm" render={<Link to="/" />}>
+            Back to the app
+          </Button>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="secondary" size="sm" onClick={() => setRunId((id) => id + 1)}>
             Run frame test
@@ -220,6 +230,8 @@ export function PerfRoute() {
           </div>
         </div>
       </header>
+
+      <InteractionTimingsPanel className={PANEL} />
 
       <section role="group" aria-label="Scroll controller" className={PANEL}>
         <div className={ROW}>

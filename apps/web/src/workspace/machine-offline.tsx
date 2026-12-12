@@ -5,8 +5,7 @@ import { runAction } from "../keys/dispatcher.ts";
 import { NO_TERMINALS } from "../roster/terminals-state.ts";
 import { machineCause } from "./machine-cause.ts";
 import { lastContact, stillRunning, stillRunningDetail } from "./machine-offline-copy.ts";
-import { offlineReason } from "./machine-state.ts";
-import { RemoveMachineButton, removable } from "./remove-machine.tsx";
+import { unreachableTitle } from "./machine-state.ts";
 import { RetryButton } from "./retry-button.tsx";
 import { LiveTerminalsContext } from "./use-shown.ts";
 import { useMachinesContext } from "./use-machines.ts";
@@ -55,10 +54,11 @@ export function KeepScreenOffline({
 /**
  * Shown instead of a terminal whose machine cannot be reached. A machine simply out of reach says its terminals still
  * run there and offers Reconnect and Devices; a refusal with a known cause says that cause in plain words instead.
- * A machine added by hand can be removed from here (#2456).
+ * Its pane title says unreachable (mockup 08); Remove… lives in the machine's header menu and on its Settings > Machines
+ * row, not here, so the pane keeps to the two ways back (#2456, #3195).
  */
 export function MachineOffline({ machine, className }: MachineOfflineProps) {
-  const { views, retry, remove } = useMachinesContext();
+  const { views, retry } = useMachinesContext();
   const live = use(LiveTerminalsContext);
   const read = (): number | undefined => stillRunning(live?.state ?? NO_TERMINALS, machine);
   const running = useSyncExternalStore(live?.subscribe ?? nothing, read, read);
@@ -70,7 +70,7 @@ export function MachineOffline({ machine, className }: MachineOfflineProps) {
     <div className={cn("flex min-h-0 flex-1 flex-col justify-center bg-card", className)}>
       <EmptyState
         icon={unexplained ? <WifiOff aria-hidden /> : <Unplug aria-hidden />}
-        title={cause?.title ?? offlineReason(machine)}
+        title={cause === undefined || view?.state === "unreachable" ? unreachableTitle(machine) : cause.title}
         description={unexplained ? stillRunningDetail(running) : cause.detail}
         note={typeof since === "number" ? lastContact(since, Date.now()) : undefined}
         actions={
@@ -81,7 +81,6 @@ export function MachineOffline({ machine, className }: MachineOfflineProps) {
             <Button variant="ghost" onClick={() => void runAction("app.devices")}>
               Open Devices
             </Button>
-            {removable(view) ? <RemoveMachineButton name={machine} onRemove={remove} /> : null}
           </>
         }
       />

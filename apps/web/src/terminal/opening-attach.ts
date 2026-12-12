@@ -1,5 +1,18 @@
-import type { AttachOptions, HcConnection, TerminalStream } from "@doriface/client";
-import { type Display, HcRpcError, type TerminalAttachParams, type TerminalRunParams } from "@doriface/protocol";
+import {
+  type AttachOptions,
+  type HcConnection,
+  type TerminalStream,
+  type ResumeParams,
+  POSITIONS_FEATURE,
+  resumeOf,
+} from "@doriface/client";
+import {
+  type Display,
+  HcRpcError,
+  type OutputPosition,
+  type TerminalAttachParams,
+  type TerminalRunParams,
+} from "@doriface/protocol";
 
 export interface OpeningAttach {
   readonly cols: number;
@@ -52,12 +65,13 @@ export function openingAttachesAnswered(connection: object, machine: string | nu
 /** The two calls a run with its attach makes, on one connection. */
 export interface OpeningCalls {
   readonly run: (params: TerminalRunParams) => Promise<{ readonly address: string }>;
-  readonly attach: (params: TerminalAttachParams, options: AttachOptions) => Promise<TerminalStream>;
+  readonly attach: (params: TerminalAttachParams & ResumeParams, options: AttachOptions) => Promise<TerminalStream>;
 }
 
 export const openingCallsOf = (connection: HcConnection): OpeningCalls => ({
   run: (params) => connection.call("terminal.run", params),
-  attach: (params, options) => connection.attach(params, options),
+  // Both early attaches and the view itself need a position before the first disconnect.
+  attach: (params, options) => connection.attach({ ...params, positions: true }, options),
 });
 
 /** The grid a view last fitted to: a new terminal opens where the last one was shown, so it most likely gets the same. */
@@ -172,6 +186,9 @@ interface Asked {
   readonly cols: number;
   readonly rows: number;
   readonly display: Display;
+  readonly history?: number;
+  readonly resumed?: boolean;
+  readonly since?: OutputPosition | null;
 }
 
 /**
@@ -181,14 +198,33 @@ interface Asked {
  * attach's own, and is the view's to show. `fresh`: the stream is the one sent with the run that started the terminal.
  */
 export async function viewAttach(
-  connection: object,
+  connection: HcConnection,
   address: string,
   first: boolean,
   asked: Asked,
-  attach: () => Promise<TerminalStream>,
-): Promise<{ readonly stream: TerminalStream; readonly cols: number; readonly rows: number; readonly fresh: boolean }> {
+): Promise<{
+  readonly stream: TerminalStream;
+  readonly cols: number;
+  readonly rows: number;
+  readonly fresh: boolean;
+  readonly exact: boolean;
+}> {
   const early = first ? takeOpeningAttach(connection, address) : undefined;
-  const own = async () => ({ stream: await attach(), cols: asked.cols, rows: asked.rows, fresh: false });
+  const own = async () => {
+    const { since, ...view } = asked;
+    const resume = since != null && connection.features.has(POSITIONS_FEATURE);
+    const stream = await openingCallsOf(connection).attach(
+      { terminal: address, ...view, ...(resume ? { since } : {}) },
+      { autoCredit: false },
+    );
+    return {
+      stream,
+      cols: asked.cols,
+      rows: asked.rows,
+      fresh: false,
+      exact: resume && resumeOf(stream.attachResult) === "exact",
+    };
+  };
   if (early === undefined) return own();
   let stream: TerminalStream;
   try {
@@ -199,5 +235,5 @@ export async function viewAttach(
     throw error;
   }
   if (JSON.stringify(early.display) !== JSON.stringify(asked.display)) stream.facts(asked.display);
-  return { stream, cols: early.cols, rows: early.rows, fresh: early.fresh };
+  return { stream, cols: early.cols, rows: early.rows, fresh: early.fresh, exact: false };
 }

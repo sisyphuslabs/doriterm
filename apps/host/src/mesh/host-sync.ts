@@ -1,17 +1,9 @@
-import {
-  base64urlDecode,
-  base64urlEncode,
-  type HostIdentity,
-  rawStaticKey,
-  type SecureLink,
-  secureLink,
-  SessionKind,
-  type Stream,
-} from "@doriface/crypto";
+import { base64urlEncode, type HostIdentity, type SecureLink, SessionKind, type Stream } from "@doriface/crypto";
 import { hashOf, type Signed, type View, viewOf } from "@doriface/mesh";
-import { connectRelayClient, type CreateSocket, type RelayProofs } from "@doriface/relay-client";
-import { withPassRetry } from "../relay/pass-retry.ts";
+import { type CreateSocket, type RelayProofs, type TrafficClass, type WakeClock } from "@doriface/relay-client";
+import type { RelayUsage } from "../relay/relay-usage.ts";
 import type { MeshStore } from "../state/mesh.ts";
+import { SuitePins } from "../state/suite-pins.ts";
 import type { MemberEntry } from "./authorize-index.ts";
 import { type Clock, monotonicClock, type Random } from "./clock.ts";
 import { join } from "node:path";
@@ -27,13 +19,11 @@ import type { Gossip } from "./gossip.ts";
 import type { HcTarget } from "./hc-machines.ts";
 import { type HostRuntime, startHostRuntime } from "./host-runtime.ts";
 import { machinesOf, meshViewOf } from "./mesh-view.ts";
+import { dialMember } from "./member-dial.ts";
 import { NoUplinkError } from "./no-uplink.ts";
 import type { MeshRuntime } from "./runtime.ts";
 import { StoredMesh } from "./stored-mesh.ts";
 import { liveFactsOf, NOT_RUNNING, type SyncFacts } from "./live-facts.ts";
-
-/** The relay must open a member dial's socket within 10 s, as the Noise handshake after it must finish (L-E1). */
-export const CONNECT_MS = 10_000;
 
 export interface HostSyncOptions {
   readonly identity: HostIdentity;
@@ -44,6 +34,10 @@ export interface HostSyncOptions {
     readonly createSocket?: CreateSocket | undefined;
     /** This host's relay passes (contract v1.6): member dials carry a proof and skip the relay's address limit. */
     readonly proofs?: RelayProofs | undefined;
+    /** The clocks a member dial's wake watch reads (#3485); tests pass fake time. */
+    readonly wakeClock?: WakeClock | undefined;
+    readonly traffic?: TrafficClass | undefined;
+    readonly usage?: Pick<RelayUsage, "metered"> | undefined;
   };
   /** This host's own herdr core, and the pinned `via` (section 7.2): its program and state dir. */
   readonly hc: HcTarget;
@@ -70,6 +64,7 @@ export class HostSync {
   readonly #options: HostSyncOptions;
   readonly #seen = new Set<string>();
   readonly #formats: FormatAnswers;
+  readonly #pins: SuitePins;
   #droppedAt: number | undefined;
   #running: HostRuntime | undefined;
   #stopped = false;
@@ -78,6 +73,7 @@ export class HostSync {
   constructor(options: HostSyncOptions) {
     this.#options = options;
     this.#formats = new FormatAnswers({ path: join(options.stateDir, FORMATS_FILE), log: options.log });
+    this.#pins = new SuitePins(options.stateDir);
     this.#stopPasses = options.relay.proofs?.onPass(() => this.#running?.runtime.policy.passRenewed()) ?? (() => {});
   }
 
@@ -107,7 +103,7 @@ export class HostSync {
    * evaluated again inside the lock (#2263). A machine is known to read it when its last answer, kept across restarts,
    * says so, or when it admitted a client itself and has not answered otherwise since (#3069).
    */
-  formatReady(records?: readonly Signed[], view?: View): Readiness {
+  formatReady(records?: readonly Signed[], view?: View, format = CLIENT_ADMISSION_FORMAT): Readiness {
     const roster =
       records !== undefined
         ? meshViewOf(records, view ?? viewOf(records))
@@ -119,7 +115,7 @@ export class HostSync {
     const readiness = formatReadiness(
       machines.map((member) => member.signPub),
       known,
-      CLIENT_ADMISSION_FORMAT,
+      format,
     );
     if (readiness.kind === "ready") return READY;
     const missing = new Set(readiness.missing);
@@ -261,52 +257,8 @@ export class HostSync {
     return secure;
   }
 
-  async #dial(member: MemberEntry, stream: Stream): Promise<SecureLink> {
-    const { proofs, url } = this.#options.relay;
-    if (url === undefined) return this.#dialOnce(member, stream);
-    return withPassRetry(() => this.#dialOnce(member, stream), proofs, url);
-  }
-
-  /** Through this host's own relay only: a host that keeps no uplink dials no member rather than a default relay. */
-  async #dialOnce(member: MemberEntry, stream: Stream): Promise<SecureLink> {
-    const { relay, identity } = this.#options;
-    if (relay.url === undefined) throw new NoUplinkError();
-    const link = await this.#opened(
-      connectRelayClient({
-        relayUrl: relay.url,
-        hostId: member.hostId,
-        ...(relay.createSocket === undefined ? {} : { createSocket: relay.createSocket }),
-        ...(relay.proofs === undefined ? {} : { proofs: relay.proofs }),
-      }),
-    );
-    return secureLink(link, {
-      role: "initiator",
-      hostId: member.hostId,
-      staticKey: rawStaticKey(identity.noise),
-      remoteStatic: base64urlDecode(member.noisePub),
-      stream,
-    });
-  }
-
-  /** A socket that has not opened by CONNECT_MS fails the dial; if it opens later, it is closed at once. */
-  #opened<T extends { close(code?: number, reason?: string): void }>(pending: Promise<T>): Promise<T> {
-    const { promise, resolve, reject } = Promise.withResolvers<T>();
-    let late = false;
-    const cancel = this.#clock().after(CONNECT_MS, () => {
-      late = true;
-      reject(new Error(`the relay did not open the socket within ${CONNECT_MS / 1000} s`));
-    });
-    pending.then(
-      (link) => {
-        cancel();
-        if (late) return link.close(1000, "opened too late");
-        return resolve(link);
-      },
-      (error: unknown) => {
-        cancel();
-        reject(error);
-      },
-    );
-    return promise;
+  #dial(member: MemberEntry, stream: Stream): Promise<SecureLink> {
+    const { identity, relay } = this.#options;
+    return dialMember({ identity, relay, clock: this.#clock(), pins: this.#pins }, member, stream);
   }
 }
