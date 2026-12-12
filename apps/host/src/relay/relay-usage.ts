@@ -1,5 +1,5 @@
 import { relayOriginOf } from "@doriface/crypto";
-import type { MeshRelayUsage, RelayUsageDoc } from "@doriface/protocol";
+import type { MeshRelayUsage, MeshUplink, RelayUsageDoc } from "@doriface/protocol";
 import type { AuthorizeIndex } from "../mesh/authorize-index.ts";
 import type { DeviceStore } from "../state/devices.ts";
 import { MeteredLink, type RelayLink } from "./usage-link.ts";
@@ -42,10 +42,16 @@ function namesOf(sources: PeerNameSources | undefined): (peer: string) => string
 }
 
 /** The `doriface-relay-usage` document this host writes on its own core: its count, or null when it keeps no uplink. */
-export const relayUsageDoc = (self: string, usage: RelayUsage | undefined, names?: PeerNameSources): RelayUsageDoc => ({
+export const relayUsageDoc = (
+  self: string,
+  usage: RelayUsage | undefined,
+  names?: PeerNameSources,
+  uplink?: MeshUplink,
+): RelayUsageDoc => ({
   v: 1,
   self,
   usage: usage?.status(names) ?? null,
+  ...(uplink === undefined ? {} : { uplink }),
 });
 
 /** The relay usage of a host that keeps an uplink to `relayUrl`, counted on this host and kept in `stateDir`. */

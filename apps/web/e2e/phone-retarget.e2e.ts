@@ -15,13 +15,12 @@ endOwnTerminals();
 
 interface Frame {
   readonly terminal: number;
-  readonly list: number;
   /** Which peek layer is mounted under the screen (each element its own number), 0 for none. */
   readonly peek: number;
   readonly finger: number;
 }
 
-/** Records, on every animation frame, the terminal screen's and the agents list's left edge and the finger's x. */
+/** Records the terminal screen's left edge, its peek layer and the finger's x on every animation frame of a swipe. */
 async function recordFrames(page: Page): Promise<void> {
   await page.evaluate(() => {
     const frames: Frame[] = [];
@@ -41,7 +40,6 @@ async function recordFrames(page: Page): Promise<void> {
             ?.closest("[data-push-layer]")
             ?.querySelector(".motion-push")
             ?.getBoundingClientRect().left ?? Number.NaN,
-        list: document.querySelector("h1")?.closest("[data-push-layer]")?.getBoundingClientRect().left ?? Number.NaN,
         peek: ((layer) => {
           if (layer === null) return 0;
           if (!peeks.has(layer)) peeks.set(layer, peeks.size + 1);
@@ -107,46 +105,47 @@ const regrab = (): Promise<number> =>
 
 const framesOf = (page: Page): Promise<Frame[]> => page.evaluate(() => Reflect.get(window, "__frames") as Frame[]);
 
-/** The steps of `lefts` (measured frames only) bigger than `most` CSS px, as `from -> to`. */
-const jumps = (lefts: readonly number[], most: number): string[] => {
-  const measured = lefts.filter((left) => !Number.isNaN(left));
-  return measured.flatMap((left, at) => {
-    const before = measured[at - 1];
-    return before !== undefined && Math.abs(left - before) > most ? [`${before} -> ${left}`] : [];
-  });
+const left = (element: Element): number => element.getBoundingClientRect().left;
+
+/** On the frozen animation clock, draw the screen a quarter of the way through its slide's duration. */
+const advanceSlide = (element: Element): void => {
+  for (const motion of element.getAnimations()) {
+    motion.currentTime = Number(motion.effect?.getComputedTiming().duration) / 4;
+  }
 };
 
 test("Back pressed while the terminal screen still slides in turns it around where it is drawn", async ({ page }) => {
   await openPhoneTerminal(page);
   await page.getByRole("button", { name: "Back to agents" }).click();
   await atRest(page);
-  // Slowed to a quarter, so a frame moves a screen a few px and a jump of tens stands out.
+  // Hold the animation clock across Back: any difference between the two drawings is a jump, even on a busy runner.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Animation.enable");
-  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.25 });
-  await recordFrames(page);
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0 });
   await page.getByRole("banner").getByRole("button", { name: "New tab" }).click();
-  await page.waitForFunction(() => {
-    const frames = Reflect.get(window, "__frames") as Frame[];
-    const last = frames.at(-1);
-    return last !== undefined && last.terminal > 60 && last.terminal < 240;
-  });
+  const terminal = page.locator(".motion-push:has([data-terminal])");
+  const under = page.locator('[data-push-layer="under"]');
+  await terminal.evaluate(advanceSlide);
+  await under.evaluate(advanceSlide);
+  const terminalAtBack = await terminal.evaluate(left);
+  const listAtBack = await under.evaluate(left);
+  expect(terminalAtBack).toBeGreaterThan(60);
+  expect(terminalAtBack).toBeLessThan(240);
+  expect(listAtBack).toBeLessThan(0);
+
   await page.getByRole("button", { name: "Back to agents" }).dispatchEvent("click");
-  await expect(page.locator(AWAY)).toHaveCount(0, { timeout: 20_000 });
+  const leaving = page.locator('[data-push-layer="leaving"]');
+  await expect(leaving).toHaveCount(1);
+  const list = page.locator('[data-push-layer="current"]');
+  expect(Math.abs((await terminal.evaluate(left)) - terminalAtBack), "terminal jumped at Back").toBeLessThanOrEqual(1);
+  expect(Math.abs((await list.evaluate(left)) - listAtBack), "list jumped at Back").toBeLessThanOrEqual(1);
+
+  await leaving.evaluate(advanceSlide);
+  await list.evaluate(advanceSlide);
+  expect(await terminal.evaluate(left)).toBeGreaterThan(terminalAtBack);
+  expect(await list.evaluate(left)).toBeGreaterThan(listAtBack);
   await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
-  const frames = await framesOf(page);
-  expect(
-    jumps(
-      frames.map((frame) => frame.terminal),
-      24,
-    ),
-  ).toEqual([]);
-  expect(
-    jumps(
-      frames.map((frame) => frame.list),
-      24,
-    ),
-  ).toEqual([]);
+  await expect(page.locator(AWAY)).toHaveCount(0, { timeout: 20_000 });
 });
 
 test("a swipe that starts while the last one still springs back follows the finger from where the screen is", async ({

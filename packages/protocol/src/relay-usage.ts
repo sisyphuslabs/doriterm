@@ -1,3 +1,6 @@
+import { isJsonObject } from "./json.ts";
+import { readUplink } from "./mesh-status-extras.ts";
+import type { MeshUplink } from "./mesh-status.ts";
 import {
   listOf,
   nullable,
@@ -72,16 +75,23 @@ export type RelayUsageDoc = {
   /** The hostId of the host that wrote it. */
   readonly self: string;
   readonly usage: MeshRelayUsage | null;
+  /** The relay's state even before a first mesh join commits. Older hosts omit it. */
+  readonly uplink?: MeshUplink;
 };
 
-const readRelayUsageDoc = objectOf<RelayUsageDoc>({
+const readRelayUsageDoc = objectOf<Omit<RelayUsageDoc, "uplink">>({
   v: when((value): value is 1 => value === 1),
   self: readString,
   usage: nullable(readRelayUsage),
 });
 
 /** The document in its form, or undefined for none, another version, or another form. */
-export const parseRelayUsageDoc = (value: unknown): RelayUsageDoc | undefined => readRelayUsageDoc(value);
+export function parseRelayUsageDoc(value: unknown): RelayUsageDoc | undefined {
+  const doc = readRelayUsageDoc(value);
+  if (doc === undefined || !isJsonObject(value) || value["uplink"] === undefined) return doc;
+  const uplink = readUplink(value["uplink"]);
+  return uplink === undefined ? undefined : { ...doc, uplink };
+}
 
 const KIND_WORDS: Readonly<Record<string, string>> = {
   hc: "Terminal",
