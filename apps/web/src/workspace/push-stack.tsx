@@ -101,10 +101,13 @@ function useLayers(screen: PhoneScreen, retained = false) {
     readonly was: PhoneScreen;
     readonly layers: readonly Layer[];
     readonly move: Move;
+    // Back during a push reuses the covered mount. Each visit still needs its own return motion.
+    readonly sequence: number;
   }>(() => ({
     was: screen,
     layers: [{ id: mountOf(screen.key), key: screen.key, node: screen.node, role: "current" }],
     move: "replace",
+    sequence: 0,
   }));
   const [peeking, setPeeking] = useState<string | null>(null);
   let { layers } = state;
@@ -113,13 +116,13 @@ function useLayers(screen: PhoneScreen, retained = false) {
     layers = moved(layers, screen, move, peeking);
     // A route outlet disappears on navigation. Its own inert leave picture carries the outgoing motion.
     if (retained) layers = layers.filter((layer) => layer.role !== "leaving");
-    setState({ was: screen, layers, move });
+    setState({ was: screen, layers, move, sequence: state.sequence + 1 });
     if (peeking !== null) setPeeking(null);
   } else if (state.was !== screen) {
     layers = layers.map((layer): Layer =>
       layer.role === "current" ? { id: layer.id, key: layer.key, node: screen.node, role: "current" } : layer,
     );
-    setState({ was: screen, layers, move: state.move });
+    setState({ ...state, was: screen, layers });
   }
   const back = screen.back;
   const shown: readonly Layer[] =
@@ -127,7 +130,7 @@ function useLayers(screen: PhoneScreen, retained = false) {
       ? [{ id: peeking, key: back.key, node: back.node, role: "peek" }, ...layers]
       : layers;
   const elements = useRef(new Map<string, HTMLElement>());
-  const lastPop = useRef<string | null>(null);
+  const lastPop = useRef(0);
   const base = useRef<HTMLDivElement>(null);
   const drop = (id: string): void =>
     setState((now) => ({ ...now, layers: now.layers.filter((layer) => layer.id !== id || layer.role === "current") }));
@@ -191,8 +194,8 @@ function useLayers(screen: PhoneScreen, retained = false) {
       // A later move that takes this screen back (Back while it is still covered) ends this one: it drops nothing.
       motionsOf(element).whenDone(generation, finite(waitFor), () => drop(layer.id));
     }
-    if (move === "pop" && current !== undefined && returning && lastPop.current !== returning.id) {
-      lastPop.current = returning.id;
+    if (move === "pop" && current !== undefined && lastPop.current !== state.sequence) {
+      lastPop.current = state.sequence;
       runMotion(current, [{ transform: from?.transform ?? PARALLAX_X }, { transform: "none" }], MOTION.back);
       shade(current, [from?.shade ?? COVERED_SHADE, 0], MOTION.back);
     }
