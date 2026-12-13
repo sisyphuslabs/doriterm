@@ -63,29 +63,36 @@ function selectorOf(args: readonly string[]) {
   return { name, args: [...args.slice(0, at), ...args.slice(at + size)] };
 }
 
-const TERMINAL_VERBS = new Set([
-  "get",
-  "read",
-  "send",
-  "wait",
-  "keys",
-  "interrupt",
-  "put",
-  "kill",
-  "rm",
-  "label",
-  "keep",
-]);
-const VALUE_OPTIONS = new Set(["--lines", "--if", "--timeout", "--until", "--since", "--key", "--expect"]);
+/**
+ * The hc verbs whose first operand is a terminal, each with the options it defines that take a separate value (the
+ * `--name <VALUE>` lines of `hc <verb> --help`, the same from hc 0.1.17 through 0.1.23). A value is skipped, so it can
+ * neither pick the machine nor be rewritten. mcp-route-grammar.hc.test.ts holds this table to the hc under test.
+ */
+export const TERMINAL_VERBS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
+  Object.entries({
+    get: [],
+    read: ["--lines"],
+    send: ["--if", "--timeout"],
+    wait: ["--children", "--output", "--timeout"],
+    keys: [],
+    interrupt: ["--timeout"],
+    put: [],
+    kill: [],
+    rm: [],
+    label: [],
+    keep: [],
+  }).map(([verb, options]) => [verb, new Set(options)]),
+);
 
 /** Only the first terminal operand is an address. In particular, never inspect pasted text or a file path. */
 function terminalAt(args: readonly string[]) {
-  if (!TERMINAL_VERBS.has(args[0] ?? "")) return undefined;
+  const valueOptions = TERMINAL_VERBS.get(args[0] ?? "");
+  if (!valueOptions) return undefined;
   for (let i = 1; i < args.length; i++) {
     const word = args[i] ?? "";
     if (word === "--") return i + 1;
     if (!word.startsWith("-")) return i;
-    if (VALUE_OPTIONS.has(word)) i++;
+    if (valueOptions.has(word)) i++;
   }
   return undefined;
 }
