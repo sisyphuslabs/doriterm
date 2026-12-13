@@ -221,6 +221,8 @@ const PAINTED = `\\033[44m${" ".repeat(24)}\\033[0m`;
 /**
  * A row the agent paints with a background and no glyph (a coloured bar under its prompt) stays above the answer as a
  * row of text does, and the blank row in the terminal's own colours under it is not kept in view: the answer covers it.
+ * The row under FOOTER-1 is judged by the bar it shows, palette blue, as well as by where it lies: a blank row there has
+ * the same box.
  */
 export async function expectPaintedFooterShown(page: Page): Promise<void> {
   const { scrolled, view } = await openScrolled(page, ["FOOTER-1", PAINTED, ""]);
@@ -234,12 +236,35 @@ export async function expectPaintedFooterShown(page: Page): Promise<void> {
   const at = await view.evaluate((element) => {
     const rows = [...element.querySelectorAll(".term-row:not(.term-scrollback-row)")];
     const index = rows.findIndex((row) => row.textContent?.trim() === "FOOTER-1");
-    const painted = rows[index + 1];
+    const row = rows[index + 1];
     const clip = element.parentElement?.getBoundingClientRect();
-    if (index < 0 || painted === undefined || clip === undefined) throw new Error("no painted row under FOOTER-1");
-    const box = painted.getBoundingClientRect();
-    return { top: box.top, bottom: box.bottom, height: box.height, clipTop: clip.top, clipBottom: clip.bottom };
+    if (index < 0 || row === undefined || clip === undefined) throw new Error("no row under FOOTER-1");
+    // Palette blue (SGR 44) as this view resolves it, read off a probe the renderer never draws.
+    const probe = document.createElement("span");
+    probe.style.background = "var(--term-color-4)";
+    element.append(probe);
+    const blue = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const { left, top, bottom, height } = row.getBoundingClientRect();
+    // The renderer paints a cell's background in the row's style or, when the core reports it as RGB, on its cell canvas.
+    const sheet = element.querySelector("canvas.term-cell-canvas");
+    const cells = sheet instanceof HTMLCanvasElement ? sheet.getContext("2d") : null;
+    const origin = sheet?.getBoundingClientRect();
+    const pixel =
+      cells === null || origin === undefined
+        ? []
+        : [
+            ...cells.getImageData(Math.floor(left - origin.left + 2), Math.floor(top + height / 2 - origin.top), 1, 1)
+              .data,
+          ];
+    const shown = [
+      ...[row, ...row.querySelectorAll("*")].map((part) => getComputedStyle(part).backgroundColor),
+      ...(pixel[3] === 255 ? [`rgb(${pixel[0]}, ${pixel[1]}, ${pixel[2]})`] : []),
+    ];
+    return { blue, shown, top, bottom, height, clipTop: clip.top, clipBottom: clip.bottom };
   });
+  expect(at.blue, "palette blue resolves to a colour").not.toBe("rgba(0, 0, 0, 0)");
+  expect(at.shown, "the row under FOOTER-1 shows its bar in palette blue").toContain(at.blue);
   expect(at.top, "the painted row's top against the pane's").toBeGreaterThanOrEqual(at.clipTop - 1);
   expect(at.bottom, "the painted row above the answer").toBeLessThanOrEqual(at.clipBottom + 1);
   expect(at.clipBottom - at.bottom, "the blank row under it is left under the answer").toBeLessThan(at.height / 2);
