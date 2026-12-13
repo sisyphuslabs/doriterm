@@ -1227,10 +1227,10 @@ index 3bc52a7d1baf0c827e0effa4ad2388e63876f0ed..b27462731291b37ad8479560339ab4e6
      private resetInputValue;
      private sendTouchDelete;
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de89106336c98d13 100644
+index 78a86ffd96eec03222777f40e9db6a0561684c3f..e6e5bc55024355b02f2fbeeba2e735eac38378ff 100644
 --- a/dist/input.js
 +++ b/dist/input.js
-@@ -67,9 +67,56 @@ const FIXED_KEYS = {
+@@ -67,9 +67,58 @@ const FIXED_KEYS = {
      F12: "\x1b[24~",
  };
  const COMPOSITION_INPUT_DEDUP_MS = 250;
@@ -1277,6 +1277,8 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
 +// A Hangul letter or syllable: WebKit's Korean keyboards compose these in the field as plain text edits, with no
 +// composition events, so the field has to keep them until the syllable is finished.
 +const HANGUL = /[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7a3\ud7b0-\ud7ff]$/u;
++// A Korean ending key can join the commit (Chromium) or arrive as its own edit (WebKit).
++const PUNCTUATED_SYLLABLE = /^([\uac00-\ud7a3])\p{P}$/u;
 +// A Hangul letter alone: the first jamo of a syllable such a keyboard starts in the field.
 +const HANGUL_LETTER = /[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\ud7b0-\ud7ff]$/u;
 +// The vowel strokes a 천지인 (Cheonjiin) keyboard shows on their own until they join a vowel: ㆍ, and ㆍㆍ as ᆢ.
@@ -1287,7 +1289,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
  function isAltGraphTextInput(event, pressedModifiers) {
      if (event.metaKey ||
          !(event.getModifierState("AltGraph") ||
-@@ -84,8 +131,33 @@ export class InputHandler {
+@@ -84,8 +133,33 @@ export class InputHandler {
      constructor(element, onData, getBridge, getCellSize = () => null, prepareComposition = () => { }, onBinary, selectionActions) {
          this.selectionActions = selectionActions;
          this.composing = false;
@@ -1322,7 +1324,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          // The first native deletion mirrors the Backspace already sent on keydown.
          this.suppressNextTouchDeleteInput = false;
          this.mouseButtons = 0;
-@@ -104,6 +176,10 @@ export class InputHandler {
+@@ -104,6 +178,10 @@ export class InputHandler {
          this.touchPrimary =
              element.ownerDocument.defaultView?.matchMedia?.("(pointer: coarse)")
                  .matches ?? false;
@@ -1333,7 +1335,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          this.textarea = document.createElement("textarea");
          this.textarea.setAttribute("autocapitalize", "off");
          this.textarea.setAttribute("autocomplete", "off");
-@@ -153,10 +229,14 @@ export class InputHandler {
+@@ -153,10 +231,14 @@ export class InputHandler {
              this.positionTextarea();
              this.element.classList.add("focused");
              if (this.getBridge()?.focusEvents?.())
@@ -1349,7 +1351,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
              this.focused = false;
              this.composing = false;
              this.recentCompositionCommit = null;
-@@ -169,7 +249,7 @@ export class InputHandler {
+@@ -169,7 +251,7 @@ export class InputHandler {
              this.pressedModifiers.clear();
              this.deliveredKeys.clear();
              if (this.getBridge()?.focusEvents?.())
@@ -1358,7 +1360,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          };
          this._onMouseDown = (event) => {
              this.tabExitArmed = false;
-@@ -224,11 +304,51 @@ export class InputHandler {
+@@ -224,11 +306,51 @@ export class InputHandler {
          this.textarea.focus({ preventScroll: true });
      }
      syncInputPosition() {
@@ -1411,7 +1413,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          this.textarea.removeEventListener("keydown", this._onKeyDown);
          this.textarea.removeEventListener("keyup", this._onKeyUp);
          this.textarea.removeEventListener("paste", this._onPaste);
-@@ -253,13 +373,46 @@ export class InputHandler {
+@@ -253,13 +375,48 @@ export class InputHandler {
          if (physicalModifier) {
              this.pressedModifiers.add(e.code);
          }
@@ -1421,6 +1423,8 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
 +        // nothing, so the jamo keeps its wait; clearing on one held it for the next key again, as before #1718 (#1913).
 +        if (!physicalModifier && !SILENT_KEYS.has(e.key) && !/^Lang\d$/.test(e.code))
 +            this.clearUnkeyedLetter();
++        // A late commit belongs to the key that opened the composition, never a later key in it.
++        this.punctuatedSyllable = undefined;
 +        const composingKey = this.composing || e.isComposing || e.keyCode === 229;
 +        if (composingKey && !(isComposingCtrlChord(e) && this.chordEndsComposition())) {
              this.tabExitArmed = false;
@@ -1460,7 +1464,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          const bridge = this.getBridge();
          const kittyFlags = bridge?.kittyKeyboardFlags?.() ?? 0;
          const kittyOwnsModifier = physicalModifier && Boolean(kittyFlags & KITTY_REPORT_ALL);
-@@ -320,8 +473,12 @@ export class InputHandler {
+@@ -320,8 +477,12 @@ export class InputHandler {
              this.selectionActions.clearSelection();
              return;
          }
@@ -1474,7 +1478,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
              !e.altKey &&
              e.key.toLowerCase() === "c") {
              const sel = window.getSelection();
-@@ -338,13 +495,16 @@ export class InputHandler {
+@@ -338,13 +499,16 @@ export class InputHandler {
          }
          if (!delivered && (e.metaKey || e.ctrlKey) && e.key === "v") {
              this.suppressedKeyUps.add(keyId);
@@ -1492,7 +1496,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
                  this.selectionActions?.clearSelection();
                  this.onData("\x15");
              }
-@@ -371,6 +531,8 @@ export class InputHandler {
+@@ -371,6 +535,8 @@ export class InputHandler {
          if (kittyFlags !== 0) {
              const seq = encodeKittyKey(e, kittyFlags, e.repeat ? "repeat" : "press", this.pressedModifiers, bridge?.cursorKeysApp?.() ?? false);
              if (seq) {
@@ -1501,7 +1505,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
                  if (!physicalModifier)
                      this.selectionActions?.clearSelection();
                  if (nativeTouchDelete)
-@@ -385,6 +547,7 @@ export class InputHandler {
+@@ -385,6 +551,7 @@ export class InputHandler {
          }
          const seq = this.keyToSequence(e);
          if (seq) {
@@ -1509,7 +1513,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
              this.selectionActions?.clearSelection();
              if (nativeTouchDelete)
                  this.suppressNextTouchDeleteInput = true;
-@@ -395,6 +558,9 @@ export class InputHandler {
+@@ -395,6 +562,9 @@ export class InputHandler {
          }
      }
      handleKeyUp(e) {
@@ -1519,7 +1523,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          const keyId = e.code || e.key;
          this.pressedModifiers.delete(e.code);
          const delivered = this.deliveredKeys.delete(keyId);
-@@ -421,6 +587,9 @@ export class InputHandler {
+@@ -421,6 +591,9 @@ export class InputHandler {
          this.recentCompositionCommit = null;
          this.suppressNextTouchDeleteInput = false;
          const text = e.clipboardData?.getData("text");
@@ -1529,7 +1533,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          // Some mobile browsers leave clipboardData empty but insert the paste
          // into the textarea. Let that input event carry the text instead.
          if (!text)
-@@ -462,6 +631,8 @@ export class InputHandler {
+@@ -462,8 +635,13 @@ export class InputHandler {
      }
      handleCompositionStart() {
          this.tabExitArmed = false;
@@ -1537,8 +1541,13 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
 +        this.takenComposition = null;
          this.prepareComposition();
          this.composing = true;
++        // Only the first late insertText in this composition can echo the syllable before the punctuation (#3788).
++        // A new compositionend, even with the very same syllable, is always a new commit.
++        this.punctuatedSyllable = this.recentCompositionCommit?.text.match(PUNCTUATED_SYLLABLE)?.[1];
          this.recentCompositionCommit = null;
-@@ -472,11 +643,22 @@ export class InputHandler {
+         this.suppressNextTouchDeleteInput = false;
+         if (this.touchPrimary && this.textarea.value === TOUCH_INPUT_PLACEHOLDER) {
+@@ -472,11 +650,22 @@ export class InputHandler {
          this.positionTextarea();
          const s = this.textarea.style;
          s.opacity = "1";
@@ -1564,7 +1573,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          this.composing = false;
          this.hideComposition();
          this.resetInputValue();
-@@ -485,9 +667,58 @@ export class InputHandler {
+@@ -485,9 +674,58 @@ export class InputHandler {
              this.onData(e.data);
          }
      }
@@ -1624,7 +1633,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          s.opacity = this.touchPrimary ? "1" : "0";
          s.width = this.touchPrimary ? "var(--term-cell-width, 1ch)" : "1px";
          s.height = this.touchPrimary ? "var(--term-row-height)" : "1px";
-@@ -502,8 +733,8 @@ export class InputHandler {
+@@ -502,8 +740,8 @@ export class InputHandler {
          if (!bridge || !cellSize || !firstRow || !bridge.getCursor) {
              this.textarea.style.left = "0px";
              this.textarea.style.top = "0px";
@@ -1635,7 +1644,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
                  this.textarea.style.height = `${cellSize?.rowHeight ?? 17}px`;
              }
              return;
-@@ -514,27 +745,175 @@ export class InputHandler {
+@@ -514,28 +752,176 @@ export class InputHandler {
          const cursor = bridge.getCursor();
          const col = Math.max(0, Math.min(cursor.col, bridge.getCols() - 1));
          const row = Math.max(0, Math.min(cursor.row, bridge.getRows() - 1));
@@ -1729,8 +1738,8 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
 -            ? Math.max(charWidth, this.textarea.scrollWidth + charWidth)
 -            : charWidth;
 +        this.compositionCols = this.compositionCells();
-+        this.positionTextarea();
-+    }
+         this.positionTextarea();
+     }
 +    compositionCells() {
 +        const value = this.textarea.value;
 +        if (!value)
@@ -1817,15 +1826,16 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
 +        s.caretColor = "transparent";
 +        // A syllable takes two cells; one more is left for the caret.
 +        this.compositionCols = 3;
-         this.positionTextarea();
++        this.positionTextarea();
 +        this.notifyPreedit();
 +    }
 +    notifyPreedit() {
 +        this.preeditListener?.(this.localPreedit);
-     }
++    }
      resetInputValue() {
          this.textarea.value = this.touchPrimary ? TOUCH_INPUT_PLACEHOLDER : "";
-@@ -556,6 +935,18 @@ export class InputHandler {
+         if (this.touchPrimary)
+@@ -556,6 +942,22 @@ export class InputHandler {
      }
      handleInput(event) {
          this.tabExitArmed = false;
@@ -1833,6 +1843,10 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
 +        // A commit of the previous syllable that arrives while the next composition is already live is ordinary
 +        // inserted text, not a preedit change (#2640): it goes to the program, and the live composition keeps the field.
 +        if (this.composing && event.inputType === "insertText" && event.data) {
++            const echo = this.punctuatedSyllable;
++            this.punctuatedSyllable = undefined;
++            if (event.data === echo)
++                return;
 +            const repeats = this.recentCompositionCommit;
 +            if (repeats === null || event.data !== repeats.text || performance.now() - repeats.at >= COMPOSITION_INPUT_DEDUP_MS) {
 +                this.selectionActions?.clearSelection();
@@ -1844,7 +1858,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          if (this.composing) {
              this.sizeComposition();
              return;
-@@ -565,6 +956,36 @@ export class InputHandler {
+@@ -565,9 +967,41 @@ export class InputHandler {
          const value = this.touchPrimary && rawValue.startsWith(TOUCH_INPUT_PLACEHOLDER)
              ? rawValue.slice(TOUCH_INPUT_PLACEHOLDER.length)
              : rawValue;
@@ -1881,7 +1895,21 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
          this.resetInputValue();
          const recent = this.recentCompositionCommit;
          this.recentCompositionCommit = null;
-@@ -821,7 +1242,7 @@ export class InputHandler {
++        if (inputType === "insertText" && recent && value && PUNCTUATED_SYLLABLE.test(recent.text + value))
++            this.recentCompositionCommit = { text: recent.text + value, at: recent.at };
+         if (this.touchPrimary && inputType === "deleteContentBackward") {
+             if (this.suppressNextTouchDeleteInput) {
+                 this.suppressNextTouchDeleteInput = false;
+@@ -582,7 +1016,7 @@ export class InputHandler {
+             return;
+         // Some browsers emit the committed text again as an ordinary input
+         // event immediately after compositionend, with varying inputType values.
+-        if (recent &&
++        if (inputType !== "insertFromPaste" && recent &&
+             value === recent.text &&
+             performance.now() - recent.at < COMPOSITION_INPUT_DEDUP_MS)
+             return;
+@@ -821,7 +1255,7 @@ export class InputHandler {
                  return other;
          }
          if (e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -1890,7 +1918,7 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..81df0fc15e4be0ebde2a4d16de891063
              if (control !== null)
                  return control;
              if (e.key === "Backspace")
-@@ -855,6 +1276,24 @@ export class InputHandler {
+@@ -855,6 +1289,24 @@ export class InputHandler {
          return null;
      }
  }
