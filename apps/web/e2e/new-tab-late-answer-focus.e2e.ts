@@ -29,16 +29,18 @@ const twoFrames = (page: Page) =>
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))),
   );
 
-/** Moves the second of two tabs left through its menu, with exits slowed or held; returns that menu's item, closing. */
+/**
+ * Moves the second of two tabs left through its menu, with exits slowed or held; returns that menu while it closes. Its
+ * popup, not its item: once the move lands the tab is first, and its menu no longer offers Move tab left.
+ */
 async function moveTabLeftAndKeepClosing(page: Page, exits = SLOW_EXITS) {
   await page.goto("/");
   await openNewTerminal(page);
   await openNewTerminal(page);
   await page.addStyleTag({ content: exits });
   await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").nth(1).click({ button: "right" });
-  const closing = page.getByRole("menuitem", { name: "Move tab left" });
-  await closing.click();
-  return closing;
+  await page.getByRole("menuitem", { name: "Move tab left" }).click();
+  return page.locator('[role="menu"][data-ending-style]');
 }
 
 // A run's answer can reach the page after the person has moved on: the terminal is listed and shown, then a menu is
