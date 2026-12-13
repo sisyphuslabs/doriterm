@@ -24,7 +24,6 @@ import { contextMenuTemplate } from "../config/context-menu.ts";
 import { contentSecurityPolicy } from "../config/csp.ts";
 import { DEEP_LINK_SCHEME, deepLinkArg } from "../config/deep-link.ts";
 import { APP_ORIGIN, loopbackDevUrl } from "../config/origin.ts";
-import { idleCanvasFeature } from "../config/canvas-reclaim.ts";
 import { storageDirToPin } from "../config/storage.ts";
 import { restorePlacement } from "../config/window-state.ts";
 import { launchBackground, secureWebPreferences, windowOptions } from "../config/window.ts";
@@ -63,6 +62,7 @@ import {
 } from "./telemetry.ts";
 import { loadSpeech, speechAddonPath } from "./speech.ts";
 import { registerAppScheme, serveApp } from "./protocol.ts";
+import { launchUntilReady } from "./startup.ts";
 import { applyMacTitlebar } from "./titlebar.ts";
 import { readSaved, rememberPlacement, placedWindow, savedPlacement, writeSaved } from "./window-state.ts";
 import { revealWhenReady } from "./window-reveal.ts";
@@ -76,11 +76,6 @@ import { browserPanes } from "./browser-panes.ts";
 import { isUpdateChannel, type UpdateChannel } from "../shared/update.ts";
 
 const platform = parsePlatform(process.platform);
-const canvasFeature = idleCanvasFeature(
-  platform,
-  app.commandLine.hasSwitch("enable-features") || app.commandLine.hasSwitch("disable-features"),
-);
-if (canvasFeature !== undefined) app.commandLine.appendSwitch("enable-features", canvasFeature);
 const pinnedStorage = storageDirToPin(app.getPath("appData"), app.commandLine.hasSwitch("user-data-dir"));
 if (pinnedStorage !== undefined) app.setPath("userData", pinnedStorage);
 const devSetting = app.isPackaged ? undefined : process.env["DORIFACE_DESKTOP_DEV_URL"];
@@ -465,10 +460,7 @@ function ready(): void {
 }
 
 registerAppScheme();
-app.enableSandbox();
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
+launchUntilReady(app, platform, () => {
   app.on("web-contents-created", (_event, contents) => {
     if (!isPanePage(contents)) hardenContents(contents, origin, navigate);
     const id = contents.id;
@@ -490,11 +482,9 @@ if (!app.requestSingleInstanceLock()) {
     if (next === "quit") app.quit();
     else if (next === "hide") app.dock?.hide();
   });
-  app
-    .whenReady()
-    .then(ready)
-    .catch((error: unknown) => {
-      console.error(`Doriterm failed to start: ${String(error)}`);
-      app.exit(1);
-    });
-}
+})
+  ?.then(ready)
+  .catch((error: unknown) => {
+    console.error(`Doriterm failed to start: ${String(error)}`);
+    app.exit(1);
+  });
