@@ -1,7 +1,8 @@
 import { type DirEntry, markAt } from "@doriface/protocol";
 import type { ChangeStatus } from "@doriface/protocol/panels";
 import { Button, cn, IconButton, Spinner, TechnicalDetails } from "@doriface/ui";
-import { ChevronLeft, File, FileText, Folder, Image, Search } from "lucide-react";
+import { File, FileText, Folder, Image, Search } from "lucide-react";
+import { PhoneNavBar } from "../workspace/phone-nav-bar.tsx";
 import type { FileTree } from "./use-file-tree.ts";
 
 /** The last file opened on any device, shown under the list (design, screen 9). */
@@ -23,6 +24,8 @@ export interface PhoneFilesProps {
   readonly onRecent: (path: string) => void;
   /** False inside a space's screen, whose nav bar names it: the folder's own header (Back, name, search) is left out. */
   readonly header?: boolean;
+  /** The folder or space Back returns to, by name. */
+  readonly backTo?: string;
 }
 
 const WORDS: Readonly<Record<ChangeStatus, string>> = {
@@ -51,7 +54,7 @@ const ROW = cn(
 
 /** The phone's Files destination: one folder per screen, its git letters, and the last file opened anywhere. */
 export function PhoneFiles(props: PhoneFilesProps) {
-  const { tree, title, where, recent, onBack, onSearch, onEntry, onRecent, header = true } = props;
+  const { tree, title, where, recent, onBack, onSearch, onEntry, onRecent, header = true, backTo = "" } = props;
   const read = tree.state.folders.get("") ?? { phase: "reading" as const };
   const mark = (entry: DirEntry): ChangeStatus | undefined =>
     tree.marks === null || entry.kind === "dir"
@@ -64,11 +67,12 @@ export function PhoneFiles(props: PhoneFilesProps) {
       className="flex min-h-0 flex-1 flex-col bg-canvas"
     >
       {header ? (
-        <header className="grid shrink-0 grid-cols-[auto_1fr_auto] items-center px-2 pt-[max(0.5rem,var(--safe-top))]">
-          <IconButton label="Back" size="md" icon={<ChevronLeft />} onClick={onBack} />
-          <h1 className="truncate text-center text-base font-medium text-foreground">{title}</h1>
-          <IconButton label="Search files" size="md" icon={<Search />} onClick={onSearch} />
-        </header>
+        <PhoneNavBar
+          backTo={backTo}
+          onBack={onBack}
+          title={title}
+          actions={<IconButton label="Search files" size="md" icon={<Search />} onClick={onSearch} />}
+        />
       ) : null}
       <p className={cn("shrink-0 truncate pb-2 text-xs text-muted-foreground", header ? "px-6" : "px-4 pt-3")}>
         {where}

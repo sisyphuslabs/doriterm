@@ -25,6 +25,8 @@ export interface PhoneFilesScreenProps {
   readonly onFolder: (folder: string) => void;
   readonly onFile: (path: string) => void;
   readonly onSearch: () => void;
+  /** The folder or space Back returns to, by name. */
+  readonly backTo?: string;
   /** The file last opened in this space's Files on any device (its inspector state), from the space's folder. */
   readonly recent: string | null;
   /** Inside the space's screen, under its nav bar: no PushedScreen of its own and no header (#3550). */
@@ -104,6 +106,7 @@ function FilesOfFolder(props: PhoneFilesScreenProps) {
       }}
       onRecent={props.onFile}
       header={props.embedded !== true}
+      backTo={props.backTo ?? ""}
     />
   );
 }

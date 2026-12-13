@@ -1,95 +1,21 @@
-import type { HcConnection } from "@doriface/client";
-import { IconButton } from "@doriface/ui";
-import { Search } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-import type { ListedSpace, Session } from "./model.ts";
 import { folderPath } from "../files/phone-files-place.ts";
 import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
 import { PhoneViewerScreen } from "../viewer/phone-viewer-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
-import type { PanelActions } from "./pane-kinds.tsx";
 import { TabPanel } from "./phone-bottom-bar.tsx";
 import { PhoneListScreen } from "./phone-list-screen.tsx";
 import { usePhonePaneViews } from "./phone-pane-screen.tsx";
-import { needsYouCount, PhoneTabBar } from "./phone-tab-bar.tsx";
-import { PushedScreen } from "./pushed-screen.tsx";
-import { type SpaceTab, SpaceNav } from "./space-nav.tsx";
-import { SpaceMore } from "./space-more.tsx";
-import type { PanelPlace, PhoneSection } from "./phone-route.ts";
-import { PhoneSpace, PhoneSpaceLoading, useSpaceLine } from "./phone-space.tsx";
+import { PhoneTabBar } from "./phone-tab-bar.tsx";
+import type { SpaceTab } from "./space-nav.tsx";
+import { folderUp, PhoneSpaceScreen } from "./phone-space-screen.tsx";
+import { PhoneSpaceLoading } from "./phone-space.tsx";
 import { PhoneTerminal } from "./phone-terminal.tsx";
+import type { PhoneShellProps } from "./phone-shell-props.ts";
 import { type PhoneScreen, PushStack } from "./push-stack.tsx";
-import type { MachineIds } from "./tab-keys.ts";
-import { usePhoneActions, type SessionVerb } from "./use-app-actions.ts";
+import { usePhoneActions } from "./use-app-actions.ts";
 import { useArrivalReady } from "./use-arrival-ready.ts";
-import type { Layout } from "./use-layout.ts";
 import { useMachinesContext } from "./use-machines.ts";
-
-export interface PhoneShellProps {
-  readonly connection: HcConnection;
-  readonly terminals: readonly Session[];
-  /** The machines as now named, so the first-run guide finds its terminal after a rename (#1198). */
-  readonly ids: MachineIds;
-  readonly open: string | null;
-  /**
-   * The space whose screen shows under the open terminal, or on its own when none is open; "loading" while the space the
-   * address names is not read yet; null for the list.
-   */
-  readonly space: ListedSpace | "loading" | null;
-  /** Whether the space screen in view was reached by a push, the only arrival a pushed screen slides in for. */
-  readonly pushed: boolean;
-  /** Whether the open terminal was reached by a push: its screen slides in as the space screen's does. */
-  readonly terminalPushed: boolean;
-  /** The list the phone shows, its bottom tab bar's current tab; a space screen's Back goes to it. */
-  readonly section: PhoneSection;
-  readonly onSection: (section: PhoneSection) => void;
-  /** The terminals of the tab that shows the open one, in its panes' order; one when that tab is not split. */
-  readonly panes: readonly string[];
-  /** The open terminal's tab as the strip reads it (its name, else its number); null when it is in no tab. */
-  readonly tabTitle: string | null;
-  readonly onOpen: (address: string) => void;
-  readonly onBack: () => void;
-  /** Leaves the open terminal for the screen it came from, past the switch sheet when it is open (#1478). */
-  readonly onLeave: () => void;
-  /** Where the open terminal's Back goes when that is a space (its name); null when it goes to the agents list. */
-  readonly backTo: string | null;
-  /** The space screen's Back, to the list. */
-  readonly onSpaceBack: () => void;
-  readonly onNew: () => void;
-  /** The new tab's machine is not reachable now: its + stays in place, disabled. */
-  readonly newDisabled: boolean;
-  /** Starts a new tab in the space with this key and opens it. */
-  readonly onNewInSpace: (key: string) => void;
-  /** Closes the tab that shows this terminal, as the desktop strip's close does. */
-  readonly onCloseTab: (address: string) => void;
-  /** Whether the switch sheet is open over the open terminal, and its opening and closing (the route holds it). */
-  readonly sheet: boolean;
-  readonly onSheet: (open: boolean) => void;
-  readonly onPalette: () => void;
-  readonly onSession: SessionVerb;
-  /** The space's Files folder in view (`/` for its own folder), and the file pushed over it; null when not open. */
-  readonly folder: string | null;
-  readonly file: string | null;
-  readonly onFolder: (folder: string) => void;
-  readonly onFile: (path: string) => void;
-  /** Whether the space's Changes screen is open over it (design screen 10). */
-  readonly changes: boolean;
-  /** The space's Changes view (the inspector tab's phone screen); null while the space or its state is not known. */
-  readonly changesView: ReactNode | null;
-  /** The space's views (Terminals, Files, Changes), switched under its nav bar. */
-  readonly onSpaceTab: (tab: SpaceTab) => void;
-  /** Starts a new terminal in a pane under the open one. */
-  readonly onSplit: (address: string) => void;
-  /** The pane that shows no terminal open over the space; null when none is open. */
-  readonly panel: PanelPlace | null;
-  /** The layout the phone's panes (one opened from a tab map, Devices, Sessions) are drawn from, and their actions. */
-  readonly layout: Layout;
-  readonly panelActions: PanelActions;
-  /** Opens a pane that shows no terminal from the space's tab map, by its tab's key and its id. */
-  readonly onOpenPanel: (tab: string, pane: string) => void;
-  /** The file last opened in the space's Files on any device; null when none is recorded. */
-  readonly recent: string | null;
-}
 
 /**
  * Phones: the agents list first; a space opens its own screen, and a terminal shows full screen with extra keys. Each
@@ -118,7 +44,7 @@ export function PhoneShell(props: PhoneShellProps) {
   useArrivalReady(machines.terminalsLoaded);
   const { sectionView, panelView } = usePhonePaneViews(props);
 
-  const listBg = sectionView === null ? "bg-sidebar" : "bg-card";
+  const listBg = sectionView === null || section === "devices" ? "bg-sidebar" : "bg-card";
   const list: PhoneScreen = {
     key: "list",
     pushed: false,
@@ -169,59 +95,31 @@ export function PhoneShell(props: PhoneShellProps) {
           />
         ),
       };
-    const activeTab: SpaceTab = tab === "changes" && props.changesView === null ? "terminals" : tab;
-    const on = space.machine ?? null;
-    const body =
-      activeTab === "changes" ? (
-        props.changesView
-      ) : activeTab === "files" ? (
-        <PhoneFilesScreen
-          embedded
-          connection={connection}
-          root={space.dir}
-          on={on}
-          machine={space.machine ?? connection.hello.core.name}
-          folder="/"
-          arrive={false}
-          onBack={onBack}
-          onFolder={props.onFolder}
-          onFile={props.onFile}
-          onSearch={onPalette}
-          recent={props.recent}
-        />
-      ) : (
-        <PhoneSpace
-          connection={connection}
-          space={space}
-          terminals={terminals}
-          host={connection.hello.core.name}
-          onOpen={onOpen}
-          onOpenPanel={props.onOpenPanel}
-          onNew={() => onNewInSpace(space.id)}
-        />
-      );
     return {
       key: `space:${space.id}`,
       pushed: arrive,
       back: list,
       node: (
-        <PushedScreen arrive={arrive} onBack={onSpaceBack} className="bg-sidebar">
-          <SpaceScreenNav
-            space={space}
-            tab={activeTab}
-            terminals={terminals}
-            host={connection.hello.core.name}
-            from={section}
-            onBack={onSpaceBack}
-            onTab={props.onSpaceTab}
-            changes={props.changesView !== null}
-            onSearch={onPalette}
-          />
-          <main className="flex min-h-0 flex-1 flex-col">
-            <TabPanel activeKey={activeTab}>{body}</TabPanel>
-          </main>
-          {rootBar}
-        </PushedScreen>
+        <PhoneSpaceScreen
+          connection={connection}
+          space={space}
+          tab={tab === "changes" && props.changesView === null ? "terminals" : tab}
+          arrive={arrive}
+          section={section}
+          terminals={terminals}
+          changesView={props.changesView}
+          recent={props.recent}
+          rootBar={rootBar}
+          onBack={onBack}
+          onSpaceBack={onSpaceBack}
+          onSpaceTab={props.onSpaceTab}
+          onFolder={props.onFolder}
+          onFile={props.onFile}
+          onPalette={onPalette}
+          onOpen={onOpen}
+          onOpenPanel={props.onOpenPanel}
+          onNew={() => onNewInSpace(space.id)}
+        />
       ),
     };
   };
@@ -268,6 +166,7 @@ export function PhoneShell(props: PhoneShellProps) {
           onFile={props.onFile}
           onSearch={onPalette}
           recent={props.recent}
+          backTo={folderUp(folder, space.name)}
         />
       ),
     };
@@ -341,44 +240,4 @@ export function PhoneShell(props: PhoneShellProps) {
       />
     );
   }
-}
-
-/**
- * The space screen's nav bar, fed from the space in view: its line, its ⋯ and how many of its agents need the person.
- * On Files it also carries Search files: the embedded root folder has no header of its own to hold it.
- */
-function SpaceScreenNav(props: {
-  readonly space: ListedSpace;
-  readonly tab: SpaceTab;
-  readonly terminals: readonly Session[];
-  readonly host: string;
-  readonly from: PhoneSection;
-  readonly onBack: () => void;
-  readonly onTab: (tab: SpaceTab) => void;
-  readonly changes: boolean;
-  readonly onSearch: () => void;
-}) {
-  const { space, terminals } = props;
-  const line = useSpaceLine(space, terminals, props.host);
-  const inSpace = new Set(space.tabPanes.flat());
-  return (
-    <SpaceNav
-      from={props.from}
-      onBack={props.onBack}
-      title={space.name}
-      subtitle={line}
-      actions={
-        <>
-          {props.tab === "files" ? (
-            <IconButton label="Search files" size="md" icon={<Search />} onClick={props.onSearch} />
-          ) : null}
-          <SpaceMore space={space} />
-        </>
-      }
-      tab={props.tab}
-      onTab={props.onTab}
-      changes={props.changes}
-      needsYou={needsYouCount(terminals.filter((each) => inSpace.has(each.address)))}
-    />
-  );
 }

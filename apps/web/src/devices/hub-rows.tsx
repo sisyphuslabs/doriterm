@@ -18,7 +18,7 @@ const DOT: Readonly<Record<RowStatus["tone"], string>> = {
 
 export function StatusText({ status }: { readonly status: RowStatus }) {
   return (
-    <span data-slot="row-status" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+    <span data-slot="row-status" className="inline-flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground">
       <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[status.tone])} />
       {status.label}
     </span>
@@ -27,10 +27,11 @@ export function StatusText({ status }: { readonly status: RowStatus }) {
 
 /**
  * One row of a grouped inset list, as Settings draws its rows (one height, a divider from the text to the card's edge):
- * icon, name over platform, then state and last seen; past 36rem of width those two take columns of their own.
+ * the icon on its tile, the name, then its state before its platform, and when it was last seen; past 36rem of width
+ * the platform, state and last seen take columns of their own.
  */
 const ROW = cn(
-  "grid min-h-(--settings-row-min) grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border py-2.5 pr-[var(--settings-row-reach,0px)] last:border-b-0",
+  "grid min-h-(--settings-row-min) grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border py-3 pr-[var(--settings-row-reach,0px)] last:border-b-0",
   "@xl/hub:grid-cols-[auto_minmax(0,1fr)_10.5rem_7.5rem_8rem] @xl/hub:gap-x-4",
 );
 
@@ -91,17 +92,23 @@ export function Row({
     <li data-list-row className={ROW}>
       <span
         aria-hidden
-        className="flex size-8 items-center justify-center text-muted-foreground [&_svg:not([data-slot=spinner])]:size-5"
+        className="flex size-9 items-center justify-center rounded-lg bg-selected text-muted-foreground [&_svg:not([data-slot=spinner])]:size-4.5"
       >
         {icon}
       </span>
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate text-base font-medium text-foreground">{name}</span>
-        <span className="truncate text-sm text-muted-foreground">{subline}</span>
-        <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @xl/hub:hidden">
+      <span className="flex min-w-0 flex-col gap-1">
+        <span className="truncate text-base leading-tight font-semibold text-foreground">{name}</span>
+        <span className="flex min-w-0 items-center gap-x-2 @xl/hub:hidden">
           <StatusText status={status} />
-          {detail === "" ? null : <span className="truncate text-sm text-muted-foreground">{detail}</span>}
+          <span aria-hidden className="text-sm text-muted-foreground">
+            ·
+          </span>
+          <span className="min-w-0 truncate text-sm text-muted-foreground">{subline}</span>
         </span>
+        <span className="hidden truncate text-sm text-muted-foreground @xl/hub:block">{subline}</span>
+        {detail === "" ? null : (
+          <span className="truncate text-sm leading-tight text-muted-foreground @xl/hub:hidden">{detail}</span>
+        )}
         <TechnicalDetails details={details} label={name} />
       </span>
       <span className="hidden truncate text-sm text-muted-foreground @xl/hub:block">{detail}</span>

@@ -31,6 +31,33 @@ export function animateTabPanel(
   panelMoves.set(panel, anim);
 }
 
+/** How far a segment's view travels as it comes in: enough to say which side it came from, not a page slide. */
+const SEGMENT_SHIFT_PX = 12;
+
+/**
+ * A segmented control's view coming in (Devices' List and Map, a space's Terminals, Files and Changes): it fades in from
+ * the side of the segment picked (`direction` 1 from the trailing side, -1 from the leading one) on the layout motion,
+ * following the thumb that slides on the same curve. Compositor-only (opacity and transform); skipped before `data-ready`
+ * and under Reduce Motion / Animation style Off.
+ */
+export function animateSegmentPanel(
+  panel: PanelElement,
+  direction: 1 | -1,
+  ready: boolean = globalThis.document?.documentElement.hasAttribute("data-ready") ?? false,
+): void {
+  panelMoves.get(panel)?.cancel();
+  panelMoves.delete(panel);
+  if (!ready || reducedMotion()) return;
+  const anim = panel.animate(
+    [
+      { opacity: 0, transform: `translateX(${direction * SEGMENT_SHIFT_PX}px)` },
+      { opacity: 1, transform: "translateX(0)" },
+    ],
+    MOTION.layout,
+  );
+  panelMoves.set(panel, anim);
+}
+
 /**
  * Every move of the pill has a target and a generation (the Rex rule): a press while it travels retargets from where it
  * is drawn now, never from where it was going, and a late end of an older move settles nothing. The state outlives the

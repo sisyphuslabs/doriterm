@@ -100,19 +100,22 @@ test("Open Devices in the command palette shows the hub (#3091)", async ({ page 
   await expect(page.locator('[data-slot="devices-hub"]')).toBeVisible();
 });
 
-test("at 390 px the phone's Devices tab shows the hub under its own title (#3091)", async ({ page }, info) => {
+test("at 390 px the phone's Devices tab lists machines by state first, under its own title (#3091, audit F3)", async ({
+  page,
+}, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Devices" }).click();
   await expect(page.getByRole("heading", { name: "Devices", level: 1 })).toHaveCount(1);
   const hub = page.locator('[data-slot="devices-hub"]');
+  // List is the first segment; the connected machines are a group of their own.
+  await expect(hub.getByRole("group", { name: "Show devices as" }).getByRole("button")).toHaveText(["List", "Map"]);
   await expect(
     hub
-      .getByRole("region", { name: /^Machines/ })
+      .getByRole("region", { name: /^Connected/ })
       .getByRole("listitem")
       .filter({ hasText: "studio" }),
   ).toContainText("Connected");
-  await expect(hub.getByRole("button", { name: "Add machine" })).toBeVisible();
   const overflow = await hub.evaluate((element) => element.scrollWidth - element.clientWidth);
   expect(overflow).toBe(0);
   await page.screenshot({ path: info.outputPath("devices-390.png") });

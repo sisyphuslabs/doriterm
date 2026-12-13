@@ -577,16 +577,17 @@ test("edge-swipe back and in-header Back from a space's Files and Changes both l
     await homeNav.getByRole("button", { name: "Devices", exact: true }).click();
     await expect(homeNav.getByRole("button", { name: "Devices", exact: true })).toHaveAttribute("aria-current", "page");
     await atRest(page);
+    // Devices is a root like Agents and Spaces and drawn like them (audit F3): the same ground under the same header.
     const devicesColors = await page.evaluate(() => {
       const wrapper = document.querySelector<HTMLElement>('[data-push-layer="current"] > div');
-      const pane = document.querySelector<HTMLElement>("[data-phone-pane]");
+      const header = document.querySelector<HTMLElement>('[data-push-layer="current"] header[data-titlebar]');
       return {
         wrapperBg: wrapper ? getComputedStyle(wrapper).backgroundColor : null,
-        sectionBg: pane ? getComputedStyle(pane).backgroundColor : null,
+        sectionBg: header ? getComputedStyle(header).backgroundColor : null,
       };
     });
     expect(devicesColors.wrapperBg).toBe(devicesColors.sectionBg);
-    expect(devicesColors.wrapperBg).not.toBe(spacesColors.wrapperBg);
+    expect(devicesColors.wrapperBg).toBe(spacesColors.wrapperBg);
   } finally {
     clearLayout();
     endAgent("host", agent);
