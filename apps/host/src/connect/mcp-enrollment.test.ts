@@ -3,14 +3,14 @@ import { base64urlEncode, generateEd25519 } from "@doriface/crypto";
 import { memoryLinkPair } from "@doriface/crypto/testing";
 import { MAX_RECORDS } from "@doriface/mesh";
 import { JOINER_EXPECTS, type MeshLine, MeshLines, parseLine, recordLines, ROSTER_EXPECTS } from "@doriface/mesh/join";
-import { chmodSync, existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { serveRoster } from "../mesh/roster.ts";
 import { KnownHosts, loadDeviceKey } from "../state/known-hosts.ts";
 import { PrivateStateRefused } from "../state/private-state-refused.ts";
 import { failure, removeSides, side } from "../testing/join-harness.ts";
 import { setup } from "../testing/roster-harness.ts";
-import { joinMcp } from "./mcp-roster.ts";
+import { joinMcp, mcpMachines } from "./mcp-roster.ts";
 
 afterEach(removeSides);
 
@@ -115,4 +115,23 @@ test("the roster record limit counts signed duplicates across frames before merg
   await expect(batch(MAX_RECORDS).enroll()).rejects.toThrow("the roster is current");
   await expect(batch(MAX_RECORDS + 1).enroll()).rejects.toThrow("MCP roster exceeds record limit");
   expect(existsSync(peer.path)).toBe(false);
+});
+
+test("a saved roster refresh cannot switch a running client to another valid mesh", async () => {
+  const first = paired();
+  await first.session().enroll();
+  const reader = mcpMachines(first.dir);
+  if (!reader) throw new Error("missing initial roster");
+
+  // Simulate a fresh enrollment on disk with the same device and signing keys.
+  unlinkSync(first.path);
+  const other = paired(first.dir);
+  await other.session().enroll();
+  expect(mcpMachines(first.dir)?.machines.map((m) => m.hostId)).toEqual([other.hostId]);
+  const updates: string[] = [];
+  const refresh = () => reader.refresh((machines) => updates.push(...machines.map((m) => m.hostId)));
+  expect(refresh).toThrow("MCP membership was cleared or replaced");
+  expect(refresh).toThrow("MCP membership was cleared or replaced");
+  expect(updates).toEqual([]);
+  expect(reader.machines.map((m) => m.hostId)).toEqual([first.hostId]);
 });
