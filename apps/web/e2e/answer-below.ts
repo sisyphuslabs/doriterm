@@ -143,7 +143,7 @@ async function openScrolled(
   page: Page,
   footer: readonly string[],
 ): Promise<{ scrolled: ScrolledAgent; view: Locator }> {
-  const scrolled = startScrolledAgent(footer);
+  const scrolled = await startScrolledAgent(footer);
   agent = scrolled;
   await page.goto("/");
   await agentRow(page, scrolled.name, false).click({ timeout: 20_000 });
