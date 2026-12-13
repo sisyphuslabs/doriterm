@@ -112,29 +112,33 @@ async function receive(lines: MeshLines, source: KnownHost, keys: Identity, mesh
   const records: Signed[] = [];
   const next = async (): Promise<{ records: Signed[]; mesh: string }> => {
     const line = await lines.next();
-    if (line.t === "done" && line.mesh === offer.mesh) return { records, mesh: offer.mesh };
-    if (line.t !== "records" || records.length + line.records.length > MAX_RECORDS)
-      throw new Error("MCP roster refused or incomplete");
+    if (line.t === "done") return line.mesh === offer.mesh ? { records, mesh: offer.mesh } : next();
+    if (line.t !== "records") throw new Error("MCP roster refused or incomplete");
+    if (records.length + line.records.length > MAX_RECORDS) throw new Error("MCP roster exceeds record limit");
     records.push(...line.records);
     return next();
   };
   return next();
 }
 
+async function openRoster(dir: string, source: KnownHost, device: KeyPair): Promise<MeshLines> {
+  const traffic = resolveRelayTraffic({ cli: undefined, env: process.env, stateDir: dir });
+  const { secure } = await dialKnown(
+    source,
+    { stateDir: dir, device, relayUrl: undefined, traffic },
+    "roster",
+    AbortSignal.timeout(15000),
+  );
+  return new MeshLines(secure, JOINER_EXPECTS);
+}
+
 /** Initial admission uses a paired key. Later refreshes can come from any authenticated machine. */
-export async function joinMcp(dir: string, hostId: string): Promise<readonly Destination[]> {
+export async function joinMcp(dir: string, hostId: string, open = openRoster): Promise<readonly Destination[]> {
   const held = savedRoster(dir);
   const source = held === undefined ? new KnownHosts(dir).get(hostId) : held.machines.find((m) => m.hostId === hostId);
   if (!source) throw new Error("this device has not paired with that host or it is outside the enrolled mesh");
   const keys = identity(dir, true);
-  const traffic = resolveRelayTraffic({ cli: undefined, env: process.env, stateDir: dir });
-  const { secure } = await dialKnown(
-    source,
-    { stateDir: dir, device: keys.device, relayUrl: undefined, traffic },
-    "roster",
-    AbortSignal.timeout(15000),
-  );
-  const lines = new MeshLines(secure, JOINER_EXPECTS);
+  const lines = await open(dir, source, keys.device);
   try {
     const bundle = await byDeadline(
       receive(lines, source, keys, held?.mesh),
