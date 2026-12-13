@@ -8,7 +8,8 @@ test.use({ serviceWorkers: "block" });
 const RUN_ANSWER = '"result":{"address"';
 
 /** Slows every closing animation, so whatever a spec does next reliably happens inside the close. */
-const SLOW_EXITS = "[data-ending-style] { transition-duration: 1500ms !important; animation-duration: 1500ms !important; }";
+const SLOW_EXITS =
+  "[data-ending-style] { transition-duration: 1500ms !important; animation-duration: 1500ms !important; }";
 
 /** Two frames: Base UI hands the keyboard back as an exit ends, and the focus it gives lands by then. */
 const twoFrames = (page: Page) =>
