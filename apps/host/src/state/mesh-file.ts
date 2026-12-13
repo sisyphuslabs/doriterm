@@ -42,7 +42,7 @@ export interface MeshFile {
 const isSigned = (value: unknown): value is Signed =>
   isRecord(value) && typeof value["body"] === "string" && typeof value["sig"] === "string";
 
-function signedList(value: unknown, key: string): readonly Signed[] {
+export function signedList(value: unknown, key: string): readonly Signed[] {
   if (!Array.isArray(value) || !value.every(isSigned)) throw new Error(`${MESH_FILE}: ${key} must be signed records`);
   return value;
 }

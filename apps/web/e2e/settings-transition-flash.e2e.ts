@@ -135,12 +135,14 @@ for (const place of places) {
       await clean(() => page.getByRole("button", { name: "Done, close settings" }).click());
       await expect(page).toHaveURL(url);
       await open();
-      await page.setViewportSize({ width: 900, height: 844 });
-      await expect(page.locator("[data-settings-dialog]")).toBeVisible();
-      await atRest(page);
-      await page.setViewportSize(PHONE.viewport);
-      await expect(sheet).toBeVisible();
-      await atRest(page);
+      await clean(async () => {
+        await page.setViewportSize({ width: 900, height: 844 });
+        await expect(page.locator("[data-settings-dialog]")).toBeVisible();
+      });
+      await clean(async () => {
+        await page.setViewportSize(PHONE.viewport);
+        await expect(sheet).toBeVisible();
+      });
       await clean(() => swipe(page, 4, 300, 600));
       await expect(page).toHaveURL(url);
       await expect(source).toBeVisible();

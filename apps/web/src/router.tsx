@@ -13,7 +13,7 @@ import { useSettingsKeys } from "./settings/use-close-settings.ts";
 import { WorkspaceRoute } from "./routes/workspace-route.tsx";
 import { RouteStack } from "./workspace/push-stack.tsx";
 import { Background, usePresentation } from "./transitions/presentation.ts";
-import { useRouteSource } from "./transitions/source.ts";
+import { SourceView, useTransitionSources } from "./transitions/source.ts";
 
 // Off the initial graph (budget B10): the gate pulls in the telemetry runtime, SDK, and schema.
 const ConsentGate = lazy(() =>
@@ -87,7 +87,7 @@ function SettingsKeys() {
  */
 function Root() {
   const { path, workspace } = usePresentation();
-  const source = useRouteSource(workspace.route);
+  const { active, source } = useTransitionSources();
   const settings = path === "/settings";
   const asSheet = useSettingsSheet();
   const sheet = settings && asSheet;
@@ -145,7 +145,9 @@ function Root() {
         <Background value={workspace}>
           <ActionsPaused.Provider value={settings}>
             <TerminalsOnScreen.Provider value={!sheet}>
-              <WorkspaceRoute />
+              <SourceView value={active}>
+                <WorkspaceRoute />
+              </SourceView>
             </TerminalsOnScreen.Provider>
           </ActionsPaused.Provider>
         </Background>

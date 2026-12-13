@@ -36,6 +36,7 @@ import { PIN_LABEL, spacesInOrder } from "./sidebar-model.ts";
 import { PinContext, type PinTerminal } from "./use-pin.ts";
 import { MachinesContext, useMachines } from "./use-machines.ts";
 import { runParamsFor, type StartSpace } from "./new-terminal.ts";
+import { phoneView, useSourceView } from "../transitions/source.ts";
 import { useWorkspaceCompact } from "../transitions/presentation.ts";
 import { machineIds } from "./tab-keys.ts";
 import { endedWith, findTerminal } from "./layout-model.ts";
@@ -186,6 +187,22 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const panelActions = usePanelActions(layout);
   const { open: phoneOpen, show: showOnPhone } = phone;
   const phoneTab = phoneOpen === null ? null : findTerminal(layout.tabs, phoneOpen);
+  const view = narrow ? phoneView(phone) : "desktop";
+  useSourceView(
+    narrow
+      ? {
+          view,
+          tab: phoneTab?.tab.key ?? phone.panel?.tab ?? view,
+          pane: phoneTab?.pane.id ?? phone.panel?.pane ?? null,
+          space: phone.space ?? phoneTab?.tab.spaceKey ?? null,
+        }
+      : {
+          view,
+          tab: layout.active?.key ?? null,
+          pane: layout.focused?.id ?? null,
+          space: layout.active?.spaceKey ?? null,
+        },
+  );
   const phonePanes = phoneTab?.tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])) ?? [];
   // As a view's end does: an End of the session drops its pane only once it has removed the terminal (see afterEnd).
   const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);

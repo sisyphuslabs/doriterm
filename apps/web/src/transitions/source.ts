@@ -1,46 +1,92 @@
-import type { TransitionSource } from "@doriface/ui";
+import { enclosingSource, type TransitionOrigins, type TransitionSource } from "@doriface/ui";
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { useLayoutEffect, useRef } from "react";
-import type { PhoneRoute } from "../workspace/phone-route.ts";
+import { createContext, type RefObject, use, useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import type { PhoneNavigation } from "../workspace/use-phone-route.ts";
+
 const ENTRY_KEY = "__TSR_key";
 
-function capture(place: PhoneRoute, trigger: Element | null): TransitionSource {
-  const desktop = document.querySelector<HTMLElement>("[data-keyboard-mode]");
-  const element = trigger ?? document.querySelector('[data-focused="true"], [data-push-layer="current"]') ?? desktop;
+type Place = Pick<TransitionSource, "view" | "tab" | "space" | "pane">;
+export const SourceView = createContext<RefObject<Place | null> | null>(null);
+
+/** Layout owns the real tab and pane ids. The URL alone can only tell us a terminal address. */
+export function useSourceView(place: Place) {
+  const active = use(SourceView);
+  useLayoutEffect(() => {
+    if (!active) return;
+    active.current = place;
+    return () => {
+      active.current = null;
+    };
+  }, [active, place]);
+}
+
+export function phoneView(phone: PhoneNavigation): string {
+  if (phone.open !== null) return "terminal";
+  if (phone.panel !== null) return "panel";
+  if (phone.file !== null) return "file";
+  if (phone.folder !== null) return "files";
+  if (phone.changes) return "changes";
+  if ("devices" in phone && phone.devices) return "devices";
+  return phone.space === null ? phone.section : "terminals";
+}
+
+function snapshot(place: Place | null, trigger: Element | null): TransitionSource {
+  const element =
+    trigger ??
+    document.activeElement?.closest('[role="dialog"],[data-focused="true"]') ??
+    document.querySelector('[data-push-layer="current"],[data-keyboard-mode]');
+  const parent = enclosingSource(element) ?? place;
   return {
     element: element ? new WeakRef(element) : null,
     rect: element?.getBoundingClientRect() ?? null,
-    view: desktop ? "desktop" : place.section,
-    tab: desktop?.dataset["activeTab"] ?? place.panel?.tab ?? place.terminal ?? place.section,
-    space: desktop?.dataset["activeSpace"] ?? place.space,
-    pane: desktop?.dataset["activePane"] ?? place.panel?.pane ?? place.terminal,
+    view: parent?.view ?? location.pathname,
+    tab: parent?.tab ?? null,
+    space: parent?.space ?? null,
+    pane: parent?.pane ?? null,
   };
 }
 
-/** Snapshot before lazy route loading or focus transfer. Never serialize DOM handles into history. */
-export function useRouteSource(place: PhoneRoute): TransitionSource | null {
+/** A route can outlive its opening event. A local popup gets only the current action, never a past route's gear. */
+export function useTransitionSources() {
   const router = useRouter();
-  const location = useRouterState({ select: (state) => state.location });
+  const key = useRouterState({ select: (state) => state.location.state[ENTRY_KEY] });
+  const active = useRef<Place | null>(null);
   const pending = useRef<{ readonly key: string | undefined; readonly source: TransitionSource } | null>(null);
+  const action = useRef<TransitionSource | null>(null);
+  const capture = useCallback(
+    (anchor?: Element | null) =>
+      anchor ? snapshot(active.current, anchor) : (action.current ?? snapshot(active.current, null)),
+    [],
+  );
   useLayoutEffect(() => {
-    let trigger: Element | null = null;
-    const clicked = (event: MouseEvent) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const opening = (event: Event) => {
       const target =
-        event.target instanceof Element ? event.target.closest('a,button,[role="option"],[role="menuitem"]') : null;
-      trigger = target;
-      setTimeout(() => {
-        if (trigger === target) trigger = null;
+        event.target instanceof Element
+          ? event.target.closest('a,button,[role="option"],[role="menuitem"],[aria-haspopup]')
+          : null;
+      // Snapshot before the action can remove the row or move focus into its destination.
+      action.current = target ? snapshot(active.current, target) : null;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        action.current = null;
       }, 0);
     };
-    document.addEventListener("click", clicked, true);
+    document.addEventListener("click", opening, true);
+    document.addEventListener("contextmenu", opening, true);
     const unsubscribe = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
-      pending.current = { key: toLocation.state[ENTRY_KEY], source: capture(place, trigger) };
+      pending.current = { key: toLocation.state[ENTRY_KEY], source: capture() };
     });
     return () => {
+      clearTimeout(timer);
+      action.current = null;
       unsubscribe();
-      document.removeEventListener("click", clicked, true);
+      document.removeEventListener("click", opening, true);
+      document.removeEventListener("contextmenu", opening, true);
     };
-  }, [router, place]);
+  }, [router, capture]);
   const entry = pending.current;
-  return entry && entry.key === location.state[ENTRY_KEY] ? entry.source : null;
+  const route = entry && entry.key === key ? entry.source : null;
+  const source = useMemo<TransitionOrigins>(() => ({ route, capture }), [route, capture]);
+  return { active, source };
 }
