@@ -30,10 +30,16 @@ const banner = (page: Page) => page.locator(`[data-approval="${agent.address}"]`
 const yes = (page: Page) => banner(page).locator('[data-option="1"]');
 const cancel = (page: Page) => banner(page).locator("[data-cancel]");
 
+/** The tab's "Close <name>" button can appear before the agent reports its status and gets a row (#3769). */
+async function selectAskingAgent(page: Page): Promise<void> {
+  const row = agentRow(page.getByRole("region", { name: "Agents", exact: true }), name, false);
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.click();
+}
+
 /** Opens the asking agent's pane and waits for its card to offer the dialog's rows. */
 async function openAsking(page: Page): Promise<void> {
-  await expect(agentRow(page, name, false)).toBeVisible({ timeout: 20_000 });
-  await agentRow(page, name, false).click();
+  await selectAskingAgent(page);
   await expect(banner(page).getByRole("region", { name: /^Claude Code / })).toBeVisible({ timeout: 15_000 });
   await expect(banner(page)).toContainText("touch probe-a.txt");
   await expect(yes(page)).toBeEnabled();
@@ -193,14 +199,17 @@ test("a pane whose attach is still unanswered shows the card from the core's scr
   await page.goto("/");
   await expect(page.getByRole("contentinfo")).toContainText(/\d+ terminals?/, { timeout: 20_000 });
   const history = await announcements(page);
-  ask();
-  await expect(agentRow(page, name, false)).toBeVisible({ timeout: 20_000 });
-  // The grid is up but holds nothing of the core's screen until the attach is answered: read, it shows no dialog.
+  // The first terminal can open on its own, before its row appears.
   const release = link.hold("terminal.attach");
-  await agentRow(page, name, false).click();
+  ask();
+  await selectAskingAgent(page);
+  const attaches = () => link.sent().filter((frame) => frame.includes('"method":"terminal.attach"'));
+  await expect.poll(attaches).toContainEqual(expect.stringContaining(`"terminal":"${agent.address}"`));
+  const grid = page.locator(`[data-terminal="${agent.address}"]`);
   await expect(banner(page)).toContainText("touch probe-a.txt", { timeout: 15_000 });
+  await expect(grid).not.toContainText("touch probe-a.txt");
   expect(await history()).not.toContainEqual(WAITING_ANNOUNCEMENT);
   release();
-  await expect(page.locator(`[data-terminal="${agent.address}"]`)).toContainText("touch probe-a.txt");
+  await expect(grid).toContainText("touch probe-a.txt");
   expect(await history()).not.toContainEqual(WAITING_ANNOUNCEMENT);
 });
