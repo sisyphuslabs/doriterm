@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.1.54 - 2026-12-13
+
+### Workspace
+
+- With git set to detect copies (`diff.renames=copies`), the Files tree no longer marks an unchanged file as changed
+  because its name ends a copied file's source name (`api.ts` from `v1_api.ts`). (#3738)
+
 ## v0.1.53 - 2026-12-13
 
 ### Workspace
