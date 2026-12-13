@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SpaceMore } from "./space-more.tsx";
 import { SpaceNewTab } from "./space-new-tab.tsx";
 
 describe("a space's New tab, the + in its nav bar (audit F6)", () => {
@@ -13,4 +14,19 @@ describe("a space's New tab, the + in its nav bar (audit F6)", () => {
     const markup = renderToStaticMarkup(<SpaceNewTab space="website" disabled onNew={() => undefined} />);
     expect(markup).toMatch(/\sdisabled=""/);
   });
+});
+
+const classOf = (markup: string): string => /class="([^"]*)"/.exec(markup)?.[1] ?? "";
+
+test("the nav bar's + and ⋯ are one style: both round on the selected tone", () => {
+  const plus = classOf(renderToStaticMarkup(<SpaceNewTab space="website" disabled={false} onNew={() => undefined} />));
+  const more = classOf(
+    renderToStaticMarkup(
+      <SpaceMore space={{ id: "m:web", name: "website" } as Parameters<typeof SpaceMore>[0]["space"]} />,
+    ),
+  );
+  for (const token of ["rounded-full", "bg-selected"]) {
+    expect(plus).toContain(token);
+    expect(more).toContain(token);
+  }
 });
