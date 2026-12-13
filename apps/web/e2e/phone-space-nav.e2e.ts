@@ -73,3 +73,13 @@ test("a terminal opens full screen over the tab bar, and Back returns to its spa
   await expect(page.getByRole("heading", { name: "website", exact: true })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
 });
+
+test("a space's New tab is the + in its nav bar, and nothing floats over its tabs (audit F6)", async ({ page }) => {
+  await openWebsite(page);
+  const plus = page.locator("[data-slot=space-nav]").getByRole("button", { name: "New tab in website" });
+  await expect(plus).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "New tab in website" })).toHaveCount(0);
+  await plus.tap();
+  await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back to website" })).toBeVisible();
+});

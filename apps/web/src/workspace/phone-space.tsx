@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { Button, EmptyState, ScrollArea } from "@doriface/ui";
-import { ChevronLeft, Plus, SquareTerminal } from "lucide-react";
+import { ChevronLeft, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ListedSpace, Session } from "./model.ts";
 import { useShown } from "./use-shown.ts";
@@ -60,8 +60,8 @@ export function useSpaceLine(space: ListedSpace, terminals: readonly Session[], 
 }
 
 /**
- * A space's Terminals view on a phone: its running tabs, one map each, and New tab in it at the bottom, within thumb reach
- * (#1387). Its nav bar and the switch to Files and Changes are the space screen's (space-nav.tsx).
+ * A space's Terminals view on a phone: its running tabs, one map each (#1387). Its nav bar, with New tab as its + (audit
+ * F6), and the switch to Files and Changes are the space screen's (phone-space-screen.tsx).
  */
 export function PhoneSpace(props: PhoneSpaceProps) {
   const { connection, space, terminals, onOpen, onOpenPanel, onNew } = props;
@@ -123,19 +123,11 @@ export function PhoneSpace(props: PhoneSpaceProps) {
               ))}
             </section>
           </ScrollArea>
-          <div className="flex shrink-0 flex-col gap-2 px-4 pt-2 pb-3">
-            {waiting === null ? null : <NotNowLine action="New tab" why={waiting} />}
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full rounded-full [&>span]:min-w-0"
-              disabled={waiting !== null}
-              onClick={onNew}
-            >
-              <Plus aria-hidden />
-              <span className="min-w-0 truncate">{`New tab in ${space.name}`}</span>
-            </Button>
-          </div>
+          {waiting === null ? null : (
+            <div className="shrink-0 px-4 pt-2 pb-3">
+              <NotNowLine action="New tab" why={waiting} />
+            </div>
+          )}
         </>
       )}
     </div>

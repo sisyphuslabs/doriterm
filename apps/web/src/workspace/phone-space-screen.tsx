@@ -10,7 +10,9 @@ import type { PhoneSection } from "./phone-route.ts";
 import { PhoneSpace, useSpaceLine } from "./phone-space.tsx";
 import { needsYouCount } from "./phone-tab-bar.tsx";
 import { PushedScreen } from "./pushed-screen.tsx";
+import { useSpaceClosing } from "./space-close-context.ts";
 import { SpaceMore } from "./space-more.tsx";
+import { SpaceNewTab } from "./space-new-tab.tsx";
 import { SPACE_TABS, type SpaceTab, SpaceNav } from "./space-nav.tsx";
 
 export interface PhoneSpaceScreenProps {
@@ -87,6 +89,7 @@ export function PhoneSpaceScreen(props: PhoneSpaceScreenProps) {
         onTab={props.onSpaceTab}
         changes={props.changesView !== null}
         onSearch={props.onPalette}
+        onNew={props.onNew}
       />
       <main className="flex min-h-0 flex-1 flex-col">
         <TabPanel activeKey={tab} order={SPACE_TABS}>
@@ -118,8 +121,11 @@ function SpaceScreenNav(props: {
   readonly onTab: (tab: SpaceTab) => void;
   readonly changes: boolean;
   readonly onSearch: () => void;
+  readonly onNew: () => void;
 }) {
   const { space, terminals } = props;
+  // A space whose layout takes no edits (its machine is offline) takes no new tab: + waits, disabled (#2455).
+  const waiting = useSpaceClosing().refusal(space.id) !== null;
   const line = useSpaceLine(space, terminals, props.host);
   const inSpace = new Set(space.tabPanes.flat());
   return (
@@ -133,6 +139,7 @@ function SpaceScreenNav(props: {
           {props.tab === "files" ? (
             <IconButton label="Search files" size="md" icon={<Search />} onClick={props.onSearch} />
           ) : null}
+          <SpaceNewTab space={space.name} disabled={waiting} onNew={props.onNew} />
           <SpaceMore space={space} />
         </>
       }
