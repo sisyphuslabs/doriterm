@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { startIdleShell } from "./agents.ts";
 import { getCoreDoc, machineCore } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
-import { fractionOf, LAYOUT_DOC, paneOf, savedTab, seedLayout } from "./layout-doc.ts";
+import { fractionOf, LAYOUT_DOC, paneOf, savedTab, seedLayout, shownPaneOf } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { hcOn } from "./machine-switch.ts";
 import { pressShortcut } from "./platform-keys.ts";
@@ -186,7 +186,7 @@ test("another machine's agent dragged onto a pane's edge becomes a pane beside t
   await page.mouse.up();
   await expect(overlay(page)).toHaveCount(0);
 
-  await expect(paneOf(page, far)).toHaveAttribute("data-focused", "true", { timeout: 15_000 });
+  await expect(shownPaneOf(page, far)).toHaveAttribute("data-focused", "true", { timeout: 15_000 });
   // The block names the machine by the id its own core has, the same for every core that reads this document: a name
   // (or none, for the reading core) would be another machine, or the reader's own terminal, on another core (#3695).
   expect(machineCore(MACHINE_NAME)).toBe(ownCoreId());
@@ -199,21 +199,21 @@ test("another machine's agent dragged onto a pane's edge becomes a pane beside t
 
   await page.keyboard.type("echo borrowed-$((40+2))");
   await page.keyboard.press("Enter");
-  await expect(paneOf(page, far)).toContainText("borrowed-42", { timeout: 15_000 });
+  await expect(shownPaneOf(page, far)).toContainText("borrowed-42", { timeout: 15_000 });
   await expect
     .poll(() => hcOn("machine", ["read", away, "--lines", "20"]), { timeout: 15_000 })
     .toContain("borrowed-42");
 
   // A fresh page adopts every terminal no tab shows at once: the borrowed one has its pane here and stays in it.
   await page.reload();
-  await expect(paneOf(page, far)).toBeVisible({ timeout: 30_000 });
+  await expect(shownPaneOf(page, far)).toBeVisible({ timeout: 30_000 });
   await expect(paneOf(page, here ?? "")).toBeVisible();
-  await expect(paneOf(page, far)).toContainText("borrowed-42", { timeout: 15_000 });
+  await expect(shownPaneOf(page, far)).toContainText("borrowed-42", { timeout: 15_000 });
   expect(namedAtHome(away, MACHINE_NAME)).toBe(false);
 
   // Close takes the pane out of this tab only: the terminal runs on, and its machine's layout shows it again.
-  await paneOf(page, far).getByRole("button", { name: "Close pane" }).click();
-  await expect(paneOf(page, far)).toHaveCount(0, { timeout: 15_000 });
+  await shownPaneOf(page, far).getByRole("button", { name: "Close pane" }).click();
+  await expect(shownPaneOf(page, far)).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByText("Its terminal keeps running on its own machine")).toBeVisible();
   await expect.poll(() => savedTab("tb-ma"), { timeout: 15_000 }).toBe("tb-ma(p-tb-ma-1,p-tb-ma-2@1)");
   const state: unknown = JSON.parse(hcOn("machine", ["get", away, "--json"]));
@@ -250,14 +250,14 @@ test("closing a tab of one terminal of its own beside a borrowed pane takes the 
   await dragRowTo(page, rowOf(page, "away-9"), paneOf(page, home ?? ""), 0.92, 0.5);
   await expect(overlay(page)).toHaveAttribute("data-pane-drop", "right");
   await page.mouse.up();
-  await expect(paneOf(page, far)).toHaveAttribute("data-focused", "true", { timeout: 15_000 });
+  await expect(shownPaneOf(page, far)).toHaveAttribute("data-focused", "true", { timeout: 15_000 });
   await expect.poll(() => borrowedBy("tb-mx"), { timeout: 15_000 }).toHaveLength(1);
   await expect.poll(() => namedAtHome(away, MACHINE_NAME), { timeout: 15_000 }).toBe(false);
 
   // Two idle shells ask nothing (confirm-close-surface): the close goes ahead as the whole tab's.
   await pressShortcut(page, "tab.close");
   await expect.poll(() => savedTab("tb-mx"), { timeout: 15_000 }).toBeNull();
-  await expect(paneOf(page, far)).toHaveCount(0);
+  await expect(shownPaneOf(page, far)).toHaveCount(0);
   await expect(paneOf(page, home ?? "")).toHaveCount(0);
   expect(savedTab("tb-keep")).not.toBeNull();
   // Only the tab's own terminal ended; the borrowed one runs on and its own machine's layout shows it again.
