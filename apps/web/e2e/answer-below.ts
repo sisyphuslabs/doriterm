@@ -1,19 +1,15 @@
 // What the answer-below specs share (#3165, #3184): an agent opened while it works and asking once the view settled,
 // the RESIZE frames the page sends from then on, and where the answer sits against the output and the key bar.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, type Browser, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { FrameKind } from "../../../packages/protocol/src/frame.ts";
-import { agentRow, endAgent } from "./agents.ts";
+import { agentRow } from "./agents.ts";
 import { type AskingAgent, startAskingAgent } from "./approval-agent.ts";
 import { atRest } from "./at-rest.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { keysBar } from "./phone-key-bar.ts";
-import { hcOn } from "./machine-switch.ts";
+import { type ScrolledAgent, startScrolledAgent } from "./scrolled-agent.ts";
 
 export type Scenario = "permission" | "question" | "codex" | "keys";
 
@@ -134,60 +130,6 @@ export async function expectP4Card(shown: Locator, question: RegExp, options: re
     expect(at.y).toBeGreaterThanOrEqual(box.y - 1);
     expect(at.y + at.height).toBeLessThanOrEqual(box.y + box.height + 1);
   }
-}
-
-/** An OSC 7501 status report, as an agent writes it. */
-const osc = (fields: string): string => `printf '\\033]7501;${fields}\\033\\\\'`;
-
-/**
- * What a scrolled agent does next: `ask` blocks on `Continue? [Y/n] ` with the cursor after it, and the n-th `work`
- * reports working again and prints 30 lines, `out-<n>-01`..`out-<n>-30`. It prints nothing while it asks: output after
- * a blocked report leaves the agent shown as working, with no answer up.
- */
-type Step = "ask" | "work";
-
-interface ScrolledAgent {
-  readonly name: string;
-  readonly address: string;
-  readonly step: (next: Step) => void;
-  readonly end: () => void;
-}
-
-/**
- * An omo agent with 120 lines of history, more than a screen holds, taking its steps from a fifo. Asking, it draws
- * `footer` rows (`FOOTER-1`...) under its prompt and moves the cursor back up to the prompt, as Claude Code's input box
- * and status line do. The agent holds the fifo open for reading and writing from its start, so a step written while it
- * still prints the last one waits in the fifo instead of blocking the test's synchronous write until the agent reads
- * again, and the agent never reads an end of file between steps.
- */
-function startScrolledAgent(footer: readonly string[]): ScrolledAgent {
-  const dir = mkdtempSync(join(tmpdir(), "df-scrolled-"));
-  const fifo = join(dir, "steps");
-  execFileSync("mkfifo", [fifo]);
-  const below = footer.length === 0 ? "" : `\\r\\n${footer.join("\\r\\n")}\\033[${footer.length}A\\033[17G`;
-  const script = [
-    osc("state=working:app=demo-agent"),
-    `i=1; while [ $i -le 120 ]; do printf 'line-%03d\\n' $i; i=$((i+1)); done; n=0`,
-    `exec 3<> ${fifo}`,
-    "while read -r step <&3; do case $step in" +
-      ` ask) ${osc("state=blocked:kind=permission:app=demo-agent")}; printf 'Continue? [Y/n] ${below}';;` +
-      ` work) ${osc("state=working:app=demo-agent")}; n=$((n+1));` +
-      ` i=1; while [ $i -le 30 ]; do printf '\\r\\nout-%d-%02d' $n $i; i=$((i+1)); done;;` +
-      " esac; done",
-  ].join("; ");
-  const name = `scrolled-${footer.length}-${crypto.randomUUID().slice(0, 6)}`;
-  const started: unknown = JSON.parse(hcOn("host", ["run", "--bg", "--name", name, "--", "sh", "-c", script]));
-  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error("no address");
-  const address = String(started.address);
-  return {
-    name,
-    address,
-    step: (next) => writeFileSync(fifo, `${next}\n`),
-    end: () => {
-      endAgent("host", address);
-      rmSync(dir, { recursive: true, force: true });
-    },
-  };
 }
 
 const strip = (page: Page): Locator => page.getByRole("group", { name: "Answer the waiting agent" });
