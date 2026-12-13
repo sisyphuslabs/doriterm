@@ -23,7 +23,7 @@ const places = [
   "Files",
   "File",
   "Changes",
-  "Space Devices",
+  "Devices from a space",
   "Panel",
   "Terminal",
 ] as const;
@@ -66,12 +66,14 @@ async function show(page: Page, place: Place, folder: string) {
     if (place === "Panel") {
       await page.locator("[data-tab-map]").getByRole("button", { name: /Panel/ }).first().click();
       await expect(page.locator("[data-phone-pane]")).toBeVisible();
-    } else if (place !== "Terminals") {
-      const name = place === "File" ? "Files" : place === "Space Devices" ? "Devices" : place;
+    } else if (place === "Devices from a space") {
       await page
-        .getByRole("navigation", { name: "This space" })
-        .getByRole("button", { name: new RegExp("^" + name) })
+        .getByRole("navigation", { name: "Sections" })
+        .getByRole("button", { name: "Devices", exact: true })
         .click();
+    } else if (place !== "Terminals") {
+      const name = place === "File" ? "Files" : place;
+      await page.getByRole("group", { name: "Sample views" }).getByRole("button", { name, exact: true }).click();
       if (place === "File") {
         await page.getByRole("button", { name: "notes.txt" }).click();
         await expect(page.locator('[data-slot="viewer-text"]')).toContainText("a note");
@@ -82,7 +84,7 @@ async function show(page: Page, place: Place, folder: string) {
   const layer = page.locator('[data-push-layer="current"]');
   const tab = layer.locator('[data-slot="tab-panel"]:not([aria-hidden])');
   if (place === "File" || place === "Terminal" || place === "Panel") return layer;
-  await expect(tab).toHaveAttribute("data-tab", place === "Space Devices" ? "devices" : place.toLowerCase());
+  await expect(tab).toHaveAttribute("data-tab", place === "Devices from a space" ? "devices" : place.toLowerCase());
   return tab;
 }
 
