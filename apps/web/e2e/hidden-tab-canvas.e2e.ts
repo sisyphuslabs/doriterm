@@ -332,7 +332,8 @@ test("a WebGL terminal scrolled into its history and back keeps its canvas, and 
   await terminal.getByRole("textbox").focus();
   await page.keyboard.insertText(`clear; seq 1 300; printf '\\e[?25lthe live row\\n'; sleep 600`);
   await page.keyboard.press("Enter");
-  await expect(liveRow).toHaveCount(1, { timeout: 15_000 });
+  // The echoed command contains the marker before clear and seq have even created the history (#3787).
+  await expect(liveRow).toHaveText("the live row");
   await expect(grid).toHaveClass(/\bterm-gpu-active\b/);
   await expect(liveCell).toHaveCSS("clip-path", "inset(50%)");
   await canvas.evaluate((element: HTMLCanvasElement) => {

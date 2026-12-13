@@ -12,6 +12,7 @@ const SELECTED = "copy-42-selected ";
 const TRIMMED = "copy-42-selected";
 
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+// The shell echoes ROW inside the command before clear replaces its spans. Wait for the whole printed line.
 const liveRow = (terminal: Locator) =>
   terminal.locator(".term-grid > .term-row:not(.term-scrollback-row)").filter({ hasText: ROW });
 
@@ -52,7 +53,7 @@ test("the live rows paint nothing under a WebGL frame, and still select, copy, l
   await terminal.getByRole("textbox").focus();
   await page.keyboard.insertText(`clear; seq 1 300; printf '\\e[38;2;255;220;0m${ROW}\\e[0m\\n'; sleep 600`);
   await page.keyboard.press("Enter");
-  await expect(liveRow(terminal)).toHaveCount(1, { timeout: 15_000 });
+  await expect(liveRow(terminal)).toHaveText(ROW);
   await expect(grid).toHaveClass(/\bterm-gpu-active\b/);
 
   // Its cells clipped and its own box bare, so it paints nothing; its text is still the row's, for assistive technology too.
@@ -134,7 +135,7 @@ test("a WebGL context lost while the terminal idles gives the rows back in the n
   await terminal.getByRole("textbox").focus();
   await page.keyboard.insertText(`clear; printf '${ROW}\\n'; sleep 600`);
   await page.keyboard.press("Enter");
-  await expect(liveRow(terminal)).toHaveCount(1, { timeout: 15_000 });
+  await expect(liveRow(terminal)).toHaveText(ROW);
   await expect(liveRow(terminal).locator("> span").first()).toHaveCSS("clip-path", "inset(50%)");
 
   // No key and no output from here: the loss alone must hand the frame to the rows, sampled in the first frame after it
