@@ -38,6 +38,7 @@ import { useExternalKeyboard } from "../terminal/external-keyboard.ts";
 import { SessionMenu } from "./session-menu.tsx";
 import { renameTerminalAndTab, sessionCalls, TITLE_LABEL } from "./session-actions.ts";
 import { Sidebar } from "./sidebar.tsx";
+import { BRAND_BUTTON } from "./titlebar-brand.tsx";
 import { useSidebarSlide } from "./use-sidebar-slide.ts";
 import { SidebarDrawer } from "./sidebar-drawer.tsx";
 import { sidebarFilter } from "./sidebar-filter-field.tsx";
@@ -376,6 +377,7 @@ export function DesktopShell(props: DesktopShellProps) {
       {...(sidebarKeys === undefined ? {} : { keys: sidebarKeys })}
       icon={<PanelLeft />}
       onClick={toggleSidebar}
+      className={BRAND_BUTTON}
     />
   );
   const sessionControls =
