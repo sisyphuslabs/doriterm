@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## v0.1.53 - 2026-12-13
+
+### Workspace
+
+- From a terminal in a folder inside a repository, the Changes view shows each changed file's diff instead of an empty one
+  or "no such file in this repository", and a new file's line count is no longer 0. (#3737)
+
+### Settings
+
+- Relay usage shows a count just under a million of a unit as 1.0 of the next (999,950 bytes reads 1.0 MB, not
+  1000 kB), in Settings and in `doriface-host relay usage`. (#3739)
+
+### Website
+
+- You can open Doriterm from the homepage header on a phone, pause the demos, and read the command examples without scrolling sideways. (#3751)
+
 ## v0.1.52 - 2026-12-12
 
 ### Terminal
