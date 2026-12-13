@@ -15,6 +15,7 @@ import {
   spaceBackDepth,
 } from "./phone-route.ts";
 import type { SpaceTab } from "./space-nav.tsx";
+import { lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
 import { type MachineIds, tabAddress, tabKey } from "./tab-keys.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
@@ -210,8 +211,16 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     if (next !== null) show(next);
     else if (up) back();
   }, [back, sheetOn, show]);
+  // A space reopens on the view it was left on: the segment keeps its choice, as a platform segmented control does.
   const showSpace = useCallback(
-    (spaceKey: string) => go({ section: listed.section, space: spaceKey, terminal: null, sheet: false }, false),
+    (spaceKey: string) =>
+      go(
+        spaceTabRoute(
+          { section: listed.section, space: spaceKey, terminal: null, sheet: false },
+          lastSpaceTab(spaceKey),
+        ),
+        false,
+      ),
     [go, listed.section],
   );
   const showFolder = useCallback(
@@ -227,9 +236,8 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   const showSpaceTab = useCallback(
     (tab: SpaceTab) => {
       if (listed.space === null || listed.terminal !== null) return;
-      const inSpace = { section: listed.section, space: listed.space, terminal: null, sheet: false };
-      const next: PhoneRoute =
-        tab === "files" ? { ...inSpace, folder: "/" } : tab === "changes" ? { ...inSpace, changes: true } : inSpace;
+      rememberSpaceTab(listed.space, tab);
+      const next = spaceTabRoute({ section: listed.section, space: listed.space, terminal: null, sheet: false }, tab);
       if (phoneHref(next) !== phoneHref(listed)) go(next, true);
     },
     [go, listed],
