@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## v0.1.57 - 2026-12-13
+
+### Terminal
+
+- The "Waiting for input" card no longer jumps the terminal to the top of its history, and the rows an agent draws under
+  its cursor (an input box's border, a status line) stay visible above the card. (#3696)
+
+### Workspace
+
+- An agent on another machine can be dragged from the sidebar onto a pane, so one tab shows terminals of several
+  machines side by side. Closing such a pane leaves its terminal running on its own machine. (#3695)
+
 ## v0.1.56 - 2026-12-13
 
 ### CI
