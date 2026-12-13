@@ -246,21 +246,24 @@ test("a view that goes away with keys queued says they were not sent, even if th
   const reconnecting = page.getByRole("status").filter({ hasText: "Reconnecting" });
 
   await socket.drop(true);
-  await expect(reconnecting).toBeVisible({ timeout: 20_000 });
+  // The first refused dial proves the link is down. Waiting for the delayed indicator puts the next
+  // dial on the 10 s backoff, long enough for the input to expire before the view unmounts.
+  await expect.poll(socket.refused, { timeout: 20_000 }).toBeGreaterThan(0);
   const queued = test.info().outputPath("queued.txt");
-  await page.keyboard.type(`echo queued > '${queued}'`);
+  // Commit the path in one input event so its length does not eat into the hold time.
+  await page.keyboard.insertText(`echo queued > '${queued}'`);
   await page.keyboard.press("Enter");
   // The reattach, and the question the view asks the core on its way out, both stay unanswered.
   socket.hold("terminal.attach", "terminal.get");
   const from = socket.sent().length;
   socket.restore();
-  await expect(reconnecting).toBeHidden({ timeout: 15_000 });
   const asked = (method: string) =>
     socket
       .sent()
       .slice(from)
       .some((frame) => frame.includes(`"method":"${method}"`));
   await expect.poll(() => asked("terminal.attach"), { timeout: 10_000 }).toBe(true);
+  await expect(reconnecting).toBeHidden({ timeout: 15_000 });
   // Crossing the phone breakpoint unmounts the desktop view while its reattach is in flight.
   await page.setViewportSize({ width: 390, height: 800 });
   await expect.poll(() => asked("terminal.get"), { timeout: 10_000 }).toBe(true);
