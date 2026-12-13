@@ -64,7 +64,7 @@ export function SpaceNav(props: SpaceNavProps) {
       data-slot="space-nav"
       className="flex shrink-0 flex-col gap-1 border-b border-border bg-sidebar pt-(--safe-top) pb-3"
     >
-      <div className="flex min-h-11 items-center gap-1 pr-2 pl-[var(--titlebar-inset-start,0.25rem)]">
+      <div className="flex min-h-13 items-center gap-1 pt-2 pr-4 pl-[var(--titlebar-inset-start,0.25rem)]">
         <Button
           variant="ghost"
           aria-label={`Back to ${back}`}
@@ -78,7 +78,7 @@ export function SpaceNav(props: SpaceNavProps) {
         {props.actions}
       </div>
       <div className="flex min-w-0 flex-col gap-0.5 px-4">
-        <h1 title={props.title} className="truncate text-xl leading-tight font-semibold text-foreground">
+        <h1 title={props.title} className="truncate text-2xl leading-tight font-bold tracking-tight text-foreground">
           {props.title}
         </h1>
         <p className="truncate text-xs leading-tight text-muted-foreground tabular-nums">{props.subtitle}</p>

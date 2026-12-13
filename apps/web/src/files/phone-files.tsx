@@ -70,7 +70,9 @@ export function PhoneFiles(props: PhoneFilesProps) {
           <IconButton label="Search files" size="md" icon={<Search />} onClick={onSearch} />
         </header>
       ) : null}
-      <p className={cn("shrink-0 truncate px-6 pb-2 text-xs text-muted-foreground", !header && "pt-3")}>{where}</p>
+      <p className={cn("shrink-0 truncate pb-2 text-xs text-muted-foreground", header ? "px-6" : "px-4 pt-3")}>
+        {where}
+      </p>
       <div data-slot="phone-files-list" className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4">
         {read.phase === "reading" ? (
           <p role="status" className="flex items-center gap-2 p-2 text-base text-muted-foreground">

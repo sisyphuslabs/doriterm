@@ -108,7 +108,7 @@ export function PhoneSpace(props: PhoneSpaceProps) {
       ) : (
         <>
           <ScrollArea slot="space-tabs" className="flex-1" viewportRef={tabsViewport}>
-            <section aria-label="Tabs" className="flex flex-col gap-3 px-3 pt-3 pb-3">
+            <section aria-label="Tabs" className="flex flex-col gap-3 px-4 pt-3 pb-3">
               {maps.map(({ at, shape }) => (
                 <TabMap
                   key={at}
