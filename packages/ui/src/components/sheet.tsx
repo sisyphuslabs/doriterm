@@ -70,6 +70,7 @@ export function Sheet({ title, side = "right", children, trigger, open, onOpenCh
         <BaseDialog.Backdrop className={sheetBackdropClass} />
         <BaseDialog.Popup
           ref={surface}
+          data-sheet-side={side}
           {...(finalFocus === undefined ? {} : { finalFocus })}
           className={cn(
             modalLayer,

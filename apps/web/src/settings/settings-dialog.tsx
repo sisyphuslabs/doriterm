@@ -2,7 +2,8 @@ import { cn, MOTION, useSurfaceRef } from "@doriface/ui";
 import { useRouter } from "@tanstack/react-router";
 import { createContext, use, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useEdgeSwipeBack } from "../workspace/edge-swipe-back.ts";
-import { cancelLeave, useLeaveMotion } from "../workspace/leave-motion.ts";
+import { useLeaveMotion } from "../workspace/leave-motion.ts";
+import { useOverlayTransition } from "../transitions/overlay.ts";
 import { useSettingsClose } from "./use-close-settings.ts";
 
 /** Settings is drawn in the dialog over the workspace (the desktop layout), not as the full-screen sheet of a phone. */
@@ -34,10 +35,6 @@ export function useSettingsSheet(): boolean {
  */
 function useSettingsLeft(): () => boolean {
   const router = useRouter();
-  useLayoutEffect(() => {
-    cancelLeave("settings");
-    cancelLeave("settings-backdrop");
-  }, []);
   return () => router.state.location.pathname !== "/settings";
 }
 
@@ -47,6 +44,7 @@ function useSettingsLeft(): () => boolean {
  */
 export function SettingsSheet({ children, arrived }: { readonly children: ReactNode; readonly arrived?: boolean }) {
   const sheet = useRef<HTMLDivElement>(null);
+  const surface = useSurfaceRef("route-edge", sheet);
   useEdgeSwipeBack(sheet, useSettingsClose());
   useLeaveMotion(
     sheet,
@@ -63,7 +61,7 @@ export function SettingsSheet({ children, arrived }: { readonly children: ReactN
     // dialog named Settings, as the wide screen's is: the workspace under it is hidden from assistive tech, so the
     // sheet is the page's one landmark (#1378).
     <div
-      ref={sheet}
+      ref={surface}
       data-arrived={arrived || undefined}
       role="dialog"
       aria-modal="true"
@@ -83,28 +81,7 @@ export function SettingsSheet({ children, arrived }: { readonly children: ReactN
  */
 export function SettingsDialog({ children, arrived }: { readonly children: ReactNode; readonly arrived?: boolean }) {
   const close = useSettingsClose();
-  const backdrop = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const origin = useSurfaceRef("route", panel);
-  const left = useSettingsLeft();
-  // The backdrop's picture first, so the panel's paints over it.
-  useLeaveMotion(
-    backdrop,
-    { tag: "settings-backdrop", keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: () => MOTION.sheetOut },
-    left,
-  );
-  useLeaveMotion(
-    panel,
-    {
-      tag: "settings",
-      keyframes: [
-        { opacity: 1, transform: "none" },
-        { opacity: 0, transform: "scale(0.97)" },
-      ],
-      timing: () => MOTION.sheetOut,
-    },
-    left,
-  );
+  const { panel, surface, scrim } = useOverlayTransition("settings", useSettingsLeft());
   useLayoutEffect(() => {
     if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true });
   }, []);
@@ -112,7 +89,7 @@ export function SettingsDialog({ children, arrived }: { readonly children: React
     <SettingsInDialog value>
       {/* The modal level of the ui kit's own dialogs (z-50), so nothing in the workspace paints over it. */}
       <div
-        ref={backdrop}
+        ref={scrim}
         data-arrived={arrived || undefined}
         aria-hidden
         className="motion-arrive fixed inset-0 z-50 bg-black/40 [--arrive-from:none]"
@@ -128,7 +105,7 @@ export function SettingsDialog({ children, arrived }: { readonly children: React
         onClick={close}
       />
       <div
-        ref={origin}
+        ref={surface}
         data-arrived={arrived || undefined}
         role="dialog"
         aria-modal="true"

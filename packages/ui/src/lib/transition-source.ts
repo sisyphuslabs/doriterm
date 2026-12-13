@@ -29,7 +29,7 @@ export function enclosingSource(element: Element | null): TransitionSource | nul
   return null;
 }
 
-type Placement = "route" | "dialog" | "floating" | "edge" | "panel";
+type Placement = "route-edge" | "route" | "dialog" | "floating" | "edge" | "panel";
 
 /**
  * Bind one source per mounted surface, before focus moves. Edge travel uses the source view and its own edge.
@@ -46,11 +46,12 @@ export function useSurfaceRef(
     (node: HTMLDivElement | null) => {
       if (ref) ref.current = node;
       if (!node || !origins || sources.has(node)) return;
-      const source = placement === "route" ? origins.route : origins.capture(trigger?.current);
+      const source =
+        placement === "route" || placement === "route-edge" ? origins.route : origins.capture(trigger?.current);
       if (!source) return;
       sources.set(node, source);
       const box = source.rect;
-      if (!box || placement === "edge") return;
+      if (!box || placement === "edge" || placement === "route-edge") return;
       const x = box.left + box.width / 2;
       const y = box.top + box.height / 2;
       if (placement === "floating") {
