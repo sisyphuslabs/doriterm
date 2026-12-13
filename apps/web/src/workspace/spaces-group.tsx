@@ -73,7 +73,7 @@ export function SpacesGroup({ onOpen, rail = false, query = "", filterable = fal
 /** Holds the spaces' place, labeled, until the first machine.list answer: one row, where the first machine row goes. */
 function SpacesLoading({ rail }: { readonly rail: boolean }) {
   return (
-    <SidebarSection title="Spaces" className={rail ? "[&>header]:sr-only" : "pt-2"}>
+    <SidebarSection title="Spaces" className={rail ? "[&>header]:sr-only" : "[&>header]:items-center"}>
       <div
         role="status"
         aria-label="Loading machines and spaces"
@@ -213,7 +213,8 @@ function SpacesLists({
             ),
           }
         : {})}
-      className={rail || phone ? "[&>header]:sr-only" : "pt-2"}
+      // A pane's title, unlike a group heading inside a list, sits centred on its buttons' line, under no section above.
+      className={rail || phone ? "[&>header]:sr-only" : "[&>header]:items-center"}
     >
       {/* While the link is down the connection notice says it once; the failed list would only repeat it (#545). */}
       {machines.listError === undefined || linkDown !== null ? null : (

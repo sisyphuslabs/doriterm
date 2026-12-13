@@ -228,7 +228,10 @@ export function AgentsGroup({
     </div>
   );
   return (
-    <SidebarSection title="Agents" {...(rail ? { className: "[&>header]:sr-only" } : { action: sortMenu })}>
+    <SidebarSection
+      title="Agents"
+      {...(rail ? { className: "[&>header]:sr-only" } : { action: sortMenu, className: "[&>header]:items-center" })}
+    >
       {list}
     </SidebarSection>
   );
