@@ -147,6 +147,27 @@ test("hc terminal addresses and resource reads follow the named machine without 
   });
 });
 
+const routed = (args: string[]) => route(call(1, args), machines, "id-a");
+test("an option value before the terminal never selects the machine or gets rewritten (wait --output/--children)", () => {
+  expect(routed(["wait", "--output", "ready", "b/t7"])).toMatchObject({
+    target: { hostId: "id-b" },
+    message: { params: { arguments: { args: ["wait", "--output", "ready", "t7"] } } },
+  });
+  expect(routed(["wait", "--output", "b/t9", "a/t7"])).toMatchObject({
+    target: { hostId: "id-a" },
+    message: { params: { arguments: { args: ["wait", "--output", "b/t9", "t7"] } } },
+  });
+  expect(address(["wait", "--children", "any", "b/t7"])).toEqual({
+    name: "b",
+    args: ["wait", "--children", "any", "t7"],
+  });
+  expect(address(["wait", "--output=b/t9", "a/t7"])).toEqual({ name: "a", args: ["wait", "--output=b/t9", "t7"] });
+  expect(address(["send", "--if", "idle", "--timeout", "5", "b/t7", "x"])).toEqual({
+    name: "b",
+    args: ["send", "--if", "idle", "--timeout", "5", "t7", "x"],
+  });
+});
+
 test("a direct resource reply preserves the URI that the assistant requested", async () => {
   const b = pair();
   const done = Promise.withResolvers<JsonObject>();
