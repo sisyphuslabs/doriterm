@@ -57,10 +57,10 @@ async function recordFrames(page: Page): Promise<void> {
 const gap = (frame: Frame): number => frame.finger - frame.terminal;
 
 /**
- * Runs in the page: two frames into the spring of a swipe just let go, a finger lands on the terminal screen 4 px in
- * from where it is drawn, moves 2.5 px a frame for 24 frames and lifts, each touch on its own animation frame (a touch
- * driven from the runner arrives frames late, by when the spring has carried the screen away from it). Returns where
- * the screen's edge was when the finger landed.
+ * Runs in the page: two frames on, a finger lands on the terminal screen 4 px in from where the spring of a swipe just
+ * let go has it drawn, moves 2.5 px a frame for 24 frames and lifts, each touch on its own animation frame, so every
+ * recorded frame pairs the finger with the screen it moved (a touch driven from the runner arrives frames late).
+ * Returns where the screen's edge was when the finger landed.
  */
 const regrab = (): Promise<number> =>
   new Promise((resolve) => {
@@ -107,11 +107,14 @@ const framesOf = (page: Page): Promise<Frame[]> => page.evaluate(() => Reflect.g
 
 const left = (element: Element): number => element.getBoundingClientRect().left;
 
-/** On the frozen animation clock, draw the screen a quarter of the way through its slide's duration. */
-const advanceSlide = (element: Element): void => {
-  for (const motion of element.getAnimations()) {
-    motion.currentTime = Number(motion.effect?.getComputedTiming().duration) / 4;
-  }
+/**
+ * On the frozen animation clock, draws `element` `fraction` of the way (a quarter unless given) through each motion that
+ * plays on it now, and returns how many it moved. A motion that has ended, which a forwards fill keeps listed, is left.
+ */
+const advanceSlide = (element: Element, fraction = 1 / 4): number => {
+  const playing = element.getAnimations().filter((motion) => motion.playState === "running");
+  for (const motion of playing) motion.currentTime = Number(motion.effect?.getComputedTiming().duration) * fraction;
+  return playing.length;
 };
 
 test("Back pressed while the terminal screen still slides in turns it around where it is drawn", async ({ page }) => {
@@ -153,10 +156,23 @@ test("a swipe that starts while the last one still springs back follows the fing
 }) => {
   await openPhoneTerminal(page);
   await recordFrames(page);
+  // Hold the animation clock from before the release, so the spring back waits where the test draws it however long the
+  // runner takes to land the next finger: on the clock it has the screen under 40 px from rest about 160 ms after the
+  // release (#3807). The clock runs again before atRest, which waits for every motion to end.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Animation.enable");
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 0 });
   // Short and slow: it springs back, and the second swipe grabs the screen on its way.
   await swipe(page, 4, 150, 400);
+  // An eighth of the way through, the springs have the screen about 100 px from rest: between where the finger let it
+  // go and where the springs end.
+  const screen = page.locator(".motion-push:has([data-terminal])");
+  expect(await screen.evaluate(advanceSlide, 1 / 8), "the release springs the screen back").toBe(1);
+  const list = page.locator('[data-push-layer="peek"]');
+  expect(await list.evaluate(advanceSlide, 1 / 8), "and the list under it").toBe(1);
   const from = await page.evaluate(() => (Reflect.get(window, "__frames") as Frame[]).length);
   const edge = await page.evaluate(regrab);
+  await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
   await atRest(page);
   expect(edge, "the screen was still springing back when the finger landed").toBeGreaterThan(40);
   const frames = (await framesOf(page)).slice(from);
