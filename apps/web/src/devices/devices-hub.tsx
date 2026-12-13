@@ -99,7 +99,9 @@ export function DevicesHub({
     >
       <div
         className={
-          phone ? "flex w-full flex-col gap-5 px-4 pt-2 pb-6" : "flex w-full flex-col gap-6 px-4 pt-6 pb-8 @xl/hub:px-8"
+          phone
+            ? "flex w-full flex-1 flex-col gap-5 px-4 pt-2 pb-4"
+            : "flex w-full flex-col gap-6 px-4 pt-6 pb-8 @xl/hub:px-8"
         }
       >
         {phone ? null : (
@@ -117,11 +119,12 @@ export function DevicesHub({
           sliding={phone}
           {...(phone ? {} : { className: "self-start" })}
         />
-        <SegmentView activeKey={view} order={phone ? PHONE_ORDER : HUB_ORDER}>
+        <SegmentView activeKey={view} order={phone ? PHONE_ORDER : HUB_ORDER} grow={phone}>
           {view === "map" ? (
             <DevicesMap
               machines={rows}
               devices={devices}
+              fill={phone}
               stored={(id) => listed.find((device) => device.id === id) ?? null}
               actions={{
                 addMachine: () => machines.openConnect("computer"),

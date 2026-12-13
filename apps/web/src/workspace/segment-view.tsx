@@ -9,11 +9,14 @@ import { animateSegmentPanel } from "./tab-motion.ts";
 export function SegmentView({
   activeKey,
   order,
+  grow = false,
   children,
 }: {
   readonly activeKey: string;
   /** The keys in their segmented control's order. */
   readonly order: readonly string[];
+  /** Takes the room left under the control, for a view that fills it (the phone's Devices map). */
+  readonly grow?: boolean;
   readonly children: ReactNode;
 }) {
   const view = useRef<HTMLDivElement>(null);
@@ -25,7 +28,12 @@ export function SegmentView({
     if (view.current !== null) animateSegmentPanel(view.current, direction);
   }, [activeKey, order]);
   return (
-    <div ref={view} data-slot="segment-view" data-view={activeKey} className="flex min-w-0 flex-col">
+    <div
+      ref={view}
+      data-slot="segment-view"
+      data-view={activeKey}
+      className={grow ? "flex min-h-0 min-w-0 flex-1 flex-col" : "flex min-w-0 flex-col"}
+    >
       {children}
     </div>
   );

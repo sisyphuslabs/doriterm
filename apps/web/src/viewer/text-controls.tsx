@@ -1,7 +1,6 @@
 import { Button, IconButton, Menu, MenuRadioGroup, MenuRadioItem } from "@doriface/ui";
 import { Check, Copy, Ellipsis, WrapText } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useState } from "react";
-import { ViewerNamesFile } from "./viewer-header.tsx";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 
 const COPIED_MS = 1500;
 const PRESSED = "aria-pressed:bg-selected aria-pressed:text-foreground";
@@ -71,9 +70,14 @@ const MODES: readonly { readonly mode: MarkdownMode; readonly label: string }[] 
 const isMode = (value: string): value is MarkdownMode => MODES.some((option) => option.mode === value);
 
 /**
- * Markdown's three views, as AutoRAG-app's Quick Look offers them: its source, both side by side, or the page. The phone's
- * file screen (where the frame names the file) has no room for three buttons beside the file's place, so there they are
- * one ⋯ menu that names the view in use (audit F4).
+ * Whether the viewer is the phone's own file screen: its header has no room for three buttons beside the file's place.
+ * Only PhoneViewerScreen provides it; a pane beside others (the desktop inspector, a tab) keeps the buttons.
+ */
+export const ViewerModesInMenu = createContext(false);
+
+/**
+ * Markdown's three views, as AutoRAG-app's Quick Look offers them: its source, both side by side, or the page. On the
+ * phone's file screen they are one ⋯ menu that names the view in use, never three cut-off tabs (audit F4).
  */
 export function MarkdownModes({
   mode,
@@ -82,8 +86,7 @@ export function MarkdownModes({
   readonly mode: MarkdownMode;
   readonly onMode: (mode: MarkdownMode) => void;
 }) {
-  const named = useContext(ViewerNamesFile);
-  if (!named) {
+  if (useContext(ViewerModesInMenu)) {
     const current = MODES.find((option) => option.mode === mode)?.label ?? "";
     return (
       <Menu

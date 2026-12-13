@@ -79,10 +79,15 @@ test("phone Devices shows only overflow menus inside their own machine rows", as
     await expect(page.getByRole("button", { name: "More for project-0" })).toBeVisible();
     await tabs.getByRole("button", { name: "Devices" }).tap();
     const hub = page.locator('[data-slot="devices-hub"]');
+    // A phone opens Devices on its List (audit F3): Map is picked first here, then List again.
+    await hub.getByRole("button", { name: "Map", exact: true }).tap();
     await expect(hub.locator('[data-slot="dmap-node"]:not(.dmap-self)')).toHaveCount(14);
     await checkMenus(page, "map");
     await hub.getByRole("button", { name: "List", exact: true }).tap();
-    await expect(hub.getByRole("region", { name: /^Machines/ }).getByRole("listitem")).toHaveCount(14);
+    // The list groups machines by what they ask of the person (audit F3): every machine is in one group.
+    await expect(
+      hub.getByRole("region", { name: /^(Needs attention|Connecting|Connected)/ }).getByRole("listitem"),
+    ).toHaveCount(14);
     await checkMenus(page, "list");
     await hub.getByRole("button", { name: "More for peer-1", exact: true }).tap();
     await expect(page.getByRole("menuitem", { name: /Disconnect/ })).toBeVisible();
