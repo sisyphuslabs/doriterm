@@ -104,7 +104,8 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
           .getByRole("button", { name: new RegExp(`^${SPACE}\\b`) })
           .first()
           .click();
-        await expect(tab(page, "Terminals")).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+        // The space reopens on the view it was left on (Changes), not on Terminals.
+        await expect(tab(page, "Changes")).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
         for (const name of ["Files", "Changes", "Terminals", "Files"])
           // oxlint-disable-next-line no-await-in-loop -- the switches happen in this order, as a person taps them
           await tab(page, name).click();

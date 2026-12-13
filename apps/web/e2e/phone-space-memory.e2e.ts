@@ -3,6 +3,7 @@
 import { endStarted, seedWebsite, startMockupAgents } from "./capture-phone-mockup-shots.ts";
 import { expect, test } from "./fixtures.ts";
 import { clearLayouts } from "./layout-doc.ts";
+import { atRest } from "./at-rest.ts";
 import { swipe } from "./touch-swipe.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -29,7 +30,8 @@ test("the space reopens on Files after Back and after an edge swipe, and both le
   await expect(spaces).toBeVisible();
   await row.tap();
   await expect(views.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-pressed", "true");
-
+  // The edge swipe starts once the space has arrived, as a finger would.
+  await atRest(page);
   await swipe(page, 4, 300, 450);
   await expect(spaces).toBeVisible({ timeout: 10_000 });
   await row.tap();
