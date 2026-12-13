@@ -4,6 +4,7 @@
 import type { Page } from "@playwright/test";
 import { join } from "node:path";
 import { agentRow } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { endStarted, openWebsite, seedWebsite, startMockupAgents } from "./capture-phone-mockup-shots.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { expect, test } from "./fixtures.ts";
@@ -26,19 +27,30 @@ const PHONES = [
   { width: 430, height: 932 },
 ] as const;
 
-const tap = async (page: Page, name: string): Promise<boolean> => {
+/**
+ * Presses the control named `name` and waits until the UI says it took: a toggle reads pressed, a tab reads current. False
+ * when this build has no such control (the shot is skipped, not failed).
+ */
+const pick = async (page: Page, name: string): Promise<boolean> => {
   const target = page.getByRole("button", { name, exact: true }).first();
-  if (!(await target.isVisible())) return false;
+  if ((await target.count()) === 0) return false;
   await target.click();
+  await expect(target).toHaveAttribute(
+    (await target.getAttribute("aria-pressed")) === null ? "aria-current" : "aria-pressed",
+    /^(true|page)$/,
+  );
   return true;
 };
 
-/** Lets a switch's motion and the next read settle before the frame is taken. */
-const settle = (page: Page): Promise<void> => page.waitForTimeout(900);
+/** The Devices hub is on screen with its view switch, before a view is picked. */
+const openDevices = async (page: Page): Promise<void> => {
+  await page.goto("/?v=devices");
+  await expect(page.getByRole("group", { name: "Show devices as" })).toBeVisible({ timeout: 20_000 });
+};
 
 interface MobileShot {
   readonly name: string;
-  /** Goes to the screen; false when this build has no such screen (the shot is skipped, not failed). */
+  /** Goes to the screen and waits for its state; false when this build has no such screen (skipped, not failed). */
   readonly run: (page: Page) => Promise<boolean>;
 }
 
@@ -51,15 +63,27 @@ const SHOTS: readonly MobileShot[] = [
       return true;
     },
   },
-  { name: "spaces", run: async (page) => (await page.goto("/"), tap(page, "Spaces")) },
-  { name: "space-terminals", run: async (page) => (await openWebsite(page), true) },
-  { name: "space-files", run: async (page) => (await openWebsite(page), tap(page, "Files")) },
-  { name: "space-changes", run: async (page) => (await openWebsite(page), tap(page, "Changes")) },
   {
-    name: "devices-list",
-    run: async (page) => (await page.goto("/?v=devices"), await settle(page), tap(page, "List")),
+    name: "spaces",
+    run: async (page) => {
+      await page.goto("/");
+      await expect(agentRow(page, "migrate-db", true)).toBeVisible({ timeout: 20_000 });
+      return pick(page, "Spaces");
+    },
   },
-  { name: "devices-map", run: async (page) => (await page.goto("/?v=devices"), await settle(page), tap(page, "Map")) },
+  { name: "space-terminals", run: async (page) => (await openWebsite(page), true) },
+  { name: "space-files", run: async (page) => (await openWebsite(page), pick(page, "Files")) },
+  { name: "space-changes", run: async (page) => (await openWebsite(page), pick(page, "Changes")) },
+  { name: "devices-list", run: async (page) => (await openDevices(page), pick(page, "List")) },
+  {
+    name: "devices-map",
+    run: async (page) => {
+      await openDevices(page);
+      if (!(await pick(page, "Map"))) return false;
+      await expect(page.locator('[data-slot="dmap-node"]').first()).toBeVisible({ timeout: 20_000 });
+      return true;
+    },
+  },
   {
     name: "terminal",
     run: async (page) => {
@@ -68,7 +92,7 @@ const SHOTS: readonly MobileShot[] = [
         .getByRole("button", { name: /\bdocs\b/ })
         .first()
         .click();
-      await expect(page.locator("[data-phone-top]").first()).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByRole("toolbar", { name: "Terminal keys" })).toBeVisible({ timeout: 20_000 });
       return true;
     },
   },
@@ -101,7 +125,8 @@ for (const phone of PHONES) {
         try {
           const reached = await shot.run(page);
           test.skip(!reached, `${shot.name} is not a screen of this build`);
-          await settle(page);
+          // Every switch, push and slide has landed before the frame is taken.
+          await atRest(page);
           await page.evaluate(() => document.fonts.ready);
           await page.screenshot({
             path: join(OUT, `${shot.name}-${phone.width}-${theme === "day" ? "light" : "dark"}.png`),
