@@ -27,8 +27,8 @@ export function StatusText({ status }: { readonly status: RowStatus }) {
 
 /**
  * One row of a grouped inset list, as Settings draws its rows (one height, a divider from the text to the card's edge):
- * the icon on its tile, the name, then its state before its platform, and when it was last seen; past 36rem of width
- * the platform, state and last seen take columns of their own.
+ * the icon on its tile, the name, its platform (wrapping, never cut), then its state and when it was last seen; past
+ * 36rem of width the state and last seen take columns of their own.
  */
 const ROW = cn(
   "grid min-h-(--settings-row-min) grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border py-3 pr-[var(--settings-row-reach,0px)] last:border-b-0",
@@ -96,19 +96,13 @@ export function Row({
       >
         {icon}
       </span>
-      <span className="flex min-w-0 flex-col gap-1">
+      <span className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate text-base leading-tight font-semibold text-foreground">{name}</span>
-        <span className="flex min-w-0 items-center gap-x-2 @xl/hub:hidden">
+        <span className="text-sm leading-snug [overflow-wrap:anywhere] text-muted-foreground">{subline}</span>
+        <span className="mt-0.5 flex min-w-0 flex-col gap-0.5 text-sm text-muted-foreground @xl/hub:hidden">
           <StatusText status={status} />
-          <span aria-hidden className="text-sm text-muted-foreground">
-            ·
-          </span>
-          <span className="min-w-0 truncate text-sm text-muted-foreground">{subline}</span>
+          {detail === "" ? null : <span className="min-w-0 truncate">{detail}</span>}
         </span>
-        <span className="hidden truncate text-sm text-muted-foreground @xl/hub:block">{subline}</span>
-        {detail === "" ? null : (
-          <span className="truncate text-sm leading-tight text-muted-foreground @xl/hub:hidden">{detail}</span>
-        )}
         <TechnicalDetails details={details} label={name} />
       </span>
       <span className="hidden truncate text-sm text-muted-foreground @xl/hub:block">{detail}</span>
