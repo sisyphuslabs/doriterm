@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.1.56 - 2026-12-13
+
+### CI
+
+- The web approval tests now select the agent from the Agents list so they no longer click the terminal tab’s
+  Close button by mistake. (#3770)
+
 ## v0.1.55 - 2026-12-13
 
 ### Terminal
