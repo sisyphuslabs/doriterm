@@ -31,7 +31,8 @@ const twoFrames = (page: Page) =>
 
 /**
  * Moves the second of two tabs left through its menu, with exits slowed or held; returns that menu while it closes. Its
- * popup, not its item: once the move lands the tab is first, and its menu no longer offers Move tab left.
+ * closing popup, found by its text: another menu may close beside it, and the accessibility tree can drop a closing
+ * popup's item before the popup is gone.
  */
 async function moveTabLeftAndKeepClosing(page: Page, exits = SLOW_EXITS) {
   await page.goto("/");
@@ -40,7 +41,7 @@ async function moveTabLeftAndKeepClosing(page: Page, exits = SLOW_EXITS) {
   await page.addStyleTag({ content: exits });
   await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").nth(1).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Move tab left" }).click();
-  return page.locator('[role="menu"][data-ending-style]');
+  return page.locator('[role="menu"][data-ending-style]').filter({ hasText: "Move tab left" });
 }
 
 // A run's answer can reach the page after the person has moved on: the terminal is listed and shown, then a menu is
