@@ -17,9 +17,17 @@ type Renderer = (typeof RENDERERS)[number];
  * history, then a numbered line about 30 times a second, each its own synchronized update (DECSET 2026) of Korean and
  * ASCII. The lines are short enough that no pane here wraps them.
  */
-const STREAM =
+const streamEvery = (seconds: number): string =>
   "printf 'needle-%s\\n' 3618; seq -f 'row %05g' 1 400; i=400; while [ $i -lt 99999 ]; do i=$((i+1)); " +
-  "printf '\\033[?2026hrow %05d 한국어 abc\\n\\033[?2026l' $i; sleep 0.03; done";
+  `printf '\\033[?2026hrow %05d 한국어 abc\\n\\033[?2026l' $i; sleep ${seconds}; done`;
+const STREAM = streamEvery(0.03);
+/**
+ * The same output about 10 times a second. With WebGL in software (a headless browser) every line is one present, a
+ * drawImage of the shared GPU target into the pane's canvas, which took about 47 ms each on a 2-CPU Linux box: at 30
+ * lines a second the page spent more than its main thread on presents alone, and a hundred changes outran the test's
+ * budget on a 4-vCPU runner (#3797). Output still arrives through every change.
+ */
+const SOFTWARE_GPU_STREAM = streamEvery(0.1);
 
 interface Streaming {
   readonly terminal: Locator;
@@ -134,7 +142,7 @@ function splitAndClose(page: Page, terminal: Locator, side: "right" | "down"): r
   ];
 }
 
-async function streamingPane(page: Page, renderer: Renderer): Promise<Streaming> {
+async function streamingPane(page: Page, renderer: Renderer, stream = STREAM): Promise<Streaming> {
   if (renderer === "webgl") await drawWithWebgl(page);
   await page.goto("/");
   const terminal = await openNewTerminal(page);
@@ -142,7 +150,7 @@ async function streamingPane(page: Page, renderer: Renderer): Promise<Streaming>
   await focusPane(page, terminal);
   await split(page, page.getByRole("button", { name: "Split right" }).and(page.locator(":not(section *)")));
   await focusPane(page, terminal);
-  hcOn("host", ["send", address, STREAM]);
+  hcOn("host", ["send", address, stream]);
   await expect.poll(async () => (await shownView(terminal)).newest, { timeout: 30_000 }).toBeGreaterThan(430);
   await expect.poll(() => fromEnd(terminal)).toBeLessThan(5);
   if (renderer === "webgl") await expect(terminal.locator("canvas.term-gpu-canvas:not([hidden])")).toHaveCount(1);
@@ -330,7 +338,11 @@ for (const renderer of RENDERERS) {
     page,
   }) => {
     test.setTimeout(300_000);
-    const { terminal, address, rowHeight } = await streamingPane(page, renderer);
+    const { terminal, address, rowHeight } = await streamingPane(
+      page,
+      renderer,
+      renderer === "webgl" ? SOFTWARE_GPU_STREAM : STREAM,
+    );
     const toggles = await geometryChanges(page, terminal, address);
     const changes = [
       ...Array.from({ length: 16 }, () => toggles).flat(),
