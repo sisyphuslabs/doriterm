@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v0.1.58 - 2026-12-13
+
+### Terminal
+
+- Continuing to type after a period no longer repeats the last Korean syllable, as in `반가워요.요가` for `반가워요.가`. (#3789)
+
+### CI
+
+- The terminal search test waits for the last line of output before searching scrollback. (#3782)
+- The phone keyboard tests wait for the Switch session menu to stop moving before tapping a session. (#3784)
+
 ## v0.1.57 - 2026-12-13
 
 ### Terminal
