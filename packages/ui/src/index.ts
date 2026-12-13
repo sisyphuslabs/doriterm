@@ -93,6 +93,7 @@ export {
   rowShiftOf,
 } from "./components/list-drop-geometry.ts";
 export { skipMenuHandler, skipTouchMenu } from "./components/menu.tsx";
+export { menuReturnsFocus } from "./components/menu-focus.ts";
 export {
   ContextMenu,
   Menu,
