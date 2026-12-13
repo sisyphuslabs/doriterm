@@ -401,6 +401,9 @@ export function DesktopShell(props: DesktopShellProps) {
     // herdr-app's 12 px gap.
     <div
       ref={shell}
+      data-active-tab={layout.active?.key}
+      data-active-space={layout.active?.spaceKey}
+      data-active-pane={layout.focused?.id}
       data-keyboard-mode={coarse ? (extKeyboard.detected ? "external" : "touch") : "desktop"}
       className={cn(
         "relative flex h-dvh overflow-hidden bg-background pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left) [--titlebar-leading:calc(var(--titlebar-inset-start,0.5rem)+var(--control-sm)+0.75rem)]",

@@ -1,5 +1,5 @@
 import { type MotionTiming, reducedMotion } from "@doriface/ui";
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { createContext, type RefObject, use, useLayoutEffect, useRef } from "react";
 
 /** How a region leaves: its picture plays these keyframes once, then goes (DESIGN.md 6). */
 export interface LeaveMotion {
@@ -198,6 +198,18 @@ export function pictureToLeave(region: HTMLElement, motion: LeaveMotion): () => 
   };
 }
 
+/** A stack can commit its departing pictures in the same layout pass that reveals their background.
+ * Waiting for a microtask in that case exposes the uncovered layer to observers in between. */
+export const LeaveCommit = createContext<Set<() => void> | null>(null);
+
+export function useLeaveCommit(): Set<() => void> {
+  const pending = useRef(new Set<() => void>());
+  useLayoutEffect(() => {
+    for (const leave of pending.current) leave();
+  });
+  return pending.current;
+}
+
 /**
  * When the element in `ref` is unmounted and `plays()` still says so, its picture leaves with `motion`. The picture is
  * taken as React unmounts the component, before the element leaves the page, and played only once the element is really
@@ -209,6 +221,7 @@ export function useLeaveMotion(
   motion: LeaveMotion,
   plays: () => boolean = () => true,
 ): void {
+  const pending = use(LeaveCommit);
   const latest = useRef({ motion, plays });
   latest.current = { motion, plays };
   useLayoutEffect(() => {
@@ -219,11 +232,15 @@ export function useLeaveMotion(
       if (element.hasAttribute(SWIPED) && swiped === null) return;
       const picture = pictureOf(element, swiped === null ? element.getBoundingClientRect() : laidOutBox(element));
       if (picture === null) return;
-      queueMicrotask(() => {
+      const leave = () => {
+        if (pending && !pending.delete(leave)) return;
         if (element.isConnected || !latest.current.plays()) return;
         if (swiped === null) play(picture, latest.current.motion);
-        else play(picture, swiped.motion, swiped.at);
-      });
+        else play(picture, { ...latest.current.motion, ...swiped.motion }, swiped.at);
+      };
+      pending?.add(leave);
+      // Also covers a stack that itself unmounted and the StrictMode setup/cleanup probe.
+      queueMicrotask(leave);
     };
-  }, [ref]);
+  }, [ref, pending]);
 }
