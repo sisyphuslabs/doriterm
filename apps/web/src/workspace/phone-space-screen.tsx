@@ -137,7 +137,13 @@ function SpaceScreenNav(props: {
       actions={
         <>
           {props.tab === "files" ? (
-            <IconButton label="Search files" size="md" icon={<Search />} onClick={props.onSearch} />
+            <IconButton
+              label="Search files"
+              size="md"
+              icon={<Search />}
+              className="rounded-full bg-selected"
+              onClick={props.onSearch}
+            />
           ) : null}
           <SpaceNewTab space={space.name} disabled={waiting} onNew={props.onNew} />
           <SpaceMore space={space} />
