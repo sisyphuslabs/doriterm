@@ -74,7 +74,8 @@ export interface TabItemProps {
 }
 
 /**
- * A tab's title, cut at 170 px with an ellipsis; only a title cut short carries a tooltip with the whole of it (an agent's
+ * A tab's title, cut at 149 px with an ellipsis, so a tab with its close button is no wider than a tab was before every
+ * tab had one (170 px of title, 21 px less than the close button and its gap); only a title cut short carries a tooltip with the whole of it (an agent's
  * long name, #1541), so a title that fits has none (#478).
  */
 function TabLabel({ text }: { readonly text: string }) {
@@ -92,7 +93,7 @@ function TabLabel({ text }: { readonly text: string }) {
   }, [text]);
   return (
     // Positioned above the tab button's hit layer (its ::after), so a pointer over the label reaches this title (#1530).
-    <span ref={label} title={clipped ? text : undefined} className="relative z-[1] max-w-[170px] truncate">
+    <span ref={label} title={clipped ? text : undefined} className="relative z-[1] max-w-[149px] truncate">
       {text}
     </span>
   );
@@ -165,7 +166,8 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
         !props.placeClass && "hover:duration-0 active:duration-0",
         // As Chrome's strip, every unpinned tab keeps its close button and a pinned one never has it, so each keeps one
         // padding selected or not: selecting a tab never resizes it or moves the tabs after it.
-        pinned ? "pr-2.5" : "pr-1",
+        // An unpinned tab is never narrower than a tab titled "1" (icon, one digit, close button).
+        pinned ? "pr-2.5" : "min-w-[70px] pr-1",
         active ? "border-border bg-raised text-foreground" : "border-transparent text-muted-foreground hover:bg-hover",
         props.lifted && "border-border bg-raised shadow-overlay hover:bg-raised",
         props.placeClass,
@@ -181,7 +183,7 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
         onDoubleClick={() => actions.rename(tab.id)}
         {...(pinned ? { title: tab.title, "data-pinned": "" } : {})}
         // The hit area spans the whole tab and half the 3 px gap to the next, past the wrapper's 1 px border:
-        // no dead column beside its Close button or between two tabs. Close comes later, so it stays on top.
+        // no dead column beside its Close button or between two tabs. Close is drawn above it and the title (z-[2]).
         className="flex min-w-0 items-center gap-[7px] rounded-xs outline-none after:absolute after:inset-y-0 after:-inset-x-[2.5px] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       >
         {pinned && tab.icon === undefined ? <Pin aria-hidden className="size-3.5 shrink-0" /> : tab.icon}
@@ -197,15 +199,13 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
           icon={<X />}
           data-tab-close
           loading={tab.closing === true}
-          onClick={(event) => {
-            // The second click of a double-click is a rename of the tab, never a second close: closing shifts the
-            // tabs after it, and that click would otherwise close the next tab under the pointer.
-            if (event.detail > 1) actions.rename(tab.id);
-            else actions.close(tab.id);
-          }}
+          onClick={() => actions.close(tab.id)}
           className={cn(
-            "size-5 [&_svg:not([data-slot=spinner])]:size-3",
-            !active && "text-muted-foreground hover:text-foreground",
+            // Its place is kept while hidden, so showing it never resizes the tab. A mouse shows it over the tab, the
+            // keyboard on focus; a touch screen has no hover, so there only the selected tab shows and takes it.
+            "relative z-[2] ml-auto size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-has-[[role=tab]:focus-visible]:opacity-100 [&_svg:not([data-slot=spinner])]:size-3",
+            active ? "coarse:opacity-100" : "text-muted-foreground hover:text-foreground coarse:pointer-events-none",
+            tab.closing === true && "opacity-100",
           )}
         />
       )}
