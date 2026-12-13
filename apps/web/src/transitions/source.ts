@@ -1,46 +1,62 @@
-import type { TransitionSource } from "@doriface/ui";
+import { enclosingSource, type TransitionOrigins, type TransitionSource } from "@doriface/ui";
 import { useRouter, useRouterState } from "@tanstack/react-router";
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import type { PhoneRoute } from "../workspace/phone-route.ts";
+
 const ENTRY_KEY = "__TSR_key";
 
-function capture(place: PhoneRoute, trigger: Element | null): TransitionSource {
+function snapshot(place: PhoneRoute, trigger: Element | null): TransitionSource {
   const desktop = document.querySelector<HTMLElement>("[data-keyboard-mode]");
   const element = trigger ?? document.querySelector('[data-focused="true"], [data-push-layer="current"]') ?? desktop;
+  const parent = enclosingSource(trigger);
   return {
     element: element ? new WeakRef(element) : null,
     rect: element?.getBoundingClientRect() ?? null,
-    view: desktop ? "desktop" : place.section,
-    tab: desktop?.dataset["activeTab"] ?? place.panel?.tab ?? place.terminal ?? place.section,
-    space: desktop?.dataset["activeSpace"] ?? place.space,
-    pane: desktop?.dataset["activePane"] ?? place.panel?.pane ?? place.terminal,
+    view: parent?.view ?? (desktop ? "desktop" : place.section),
+    tab: parent?.tab ?? desktop?.dataset["activeTab"] ?? place.panel?.tab ?? place.terminal ?? place.section,
+    space: parent?.space ?? desktop?.dataset["activeSpace"] ?? place.space,
+    pane: parent?.pane ?? desktop?.dataset["activePane"] ?? place.panel?.pane ?? place.terminal,
   };
 }
 
-/** Snapshot before lazy route loading or focus transfer. Never serialize DOM handles into history. */
-export function useRouteSource(place: PhoneRoute): TransitionSource | null {
+/** A route can outlive its opening event. A local popup gets only the current action, never a past route's gear. */
+export function useRouteSource(place: PhoneRoute): TransitionOrigins {
   const router = useRouter();
-  const location = useRouterState({ select: (state) => state.location });
+  const key = useRouterState({ select: (state) => state.location.state[ENTRY_KEY] });
   const pending = useRef<{ readonly key: string | undefined; readonly source: TransitionSource } | null>(null);
+  const action = useRef<TransitionSource | null>(null);
+  const capture = useCallback(
+    (anchor?: Element | null) => (anchor ? snapshot(place, anchor) : (action.current ?? snapshot(place, null))),
+    [place],
+  );
   useLayoutEffect(() => {
-    let trigger: Element | null = null;
-    const clicked = (event: MouseEvent) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const opening = (event: Event) => {
       const target =
-        event.target instanceof Element ? event.target.closest('a,button,[role="option"],[role="menuitem"]') : null;
-      trigger = target;
-      setTimeout(() => {
-        if (trigger === target) trigger = null;
+        event.target instanceof Element
+          ? event.target.closest('a,button,[role="option"],[role="menuitem"],[aria-haspopup]')
+          : null;
+      // Snapshot before the action can remove the row or move focus into its destination.
+      action.current = target ? snapshot(place, target) : null;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        action.current = null;
       }, 0);
     };
-    document.addEventListener("click", clicked, true);
+    document.addEventListener("click", opening, true);
+    document.addEventListener("contextmenu", opening, true);
     const unsubscribe = router.subscribe("onBeforeNavigate", ({ toLocation }) => {
-      pending.current = { key: toLocation.state[ENTRY_KEY], source: capture(place, trigger) };
+      pending.current = { key: toLocation.state[ENTRY_KEY], source: capture() };
     });
     return () => {
+      clearTimeout(timer);
+      action.current = null;
       unsubscribe();
-      document.removeEventListener("click", clicked, true);
+      document.removeEventListener("click", opening, true);
+      document.removeEventListener("contextmenu", opening, true);
     };
-  }, [router, place]);
+  }, [router, place, capture]);
   const entry = pending.current;
-  return entry && entry.key === location.state[ENTRY_KEY] ? entry.source : null;
+  const route = entry && entry.key === key ? entry.source : null;
+  return useMemo(() => ({ route, capture }), [route, capture]);
 }

@@ -1,4 +1,4 @@
-import { cn, MOTION, usePanelOrigin } from "@doriface/ui";
+import { cn, MOTION, useSurfaceRef } from "@doriface/ui";
 import { useRouter } from "@tanstack/react-router";
 import { createContext, use, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useEdgeSwipeBack } from "../workspace/edge-swipe-back.ts";
@@ -85,7 +85,7 @@ export function SettingsDialog({ children, arrived }: { readonly children: React
   const close = useSettingsClose();
   const backdrop = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  usePanelOrigin(panel);
+  const origin = useSurfaceRef("route", panel);
   const left = useSettingsLeft();
   // The backdrop's picture first, so the panel's paints over it.
   useLeaveMotion(
@@ -128,7 +128,7 @@ export function SettingsDialog({ children, arrived }: { readonly children: React
         onClick={close}
       />
       <div
-        ref={panel}
+        ref={origin}
         data-arrived={arrived || undefined}
         role="dialog"
         aria-modal="true"

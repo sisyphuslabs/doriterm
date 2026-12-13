@@ -178,4 +178,10 @@ export { VoiceServerConsent, type VoiceServerConsentProps } from "./components/v
 export { VoiceStrip, type VoiceState, type VoiceStripProps } from "./components/voice-strip.tsx";
 export * from "./theme/index.ts";
 export { scrollsByPixels } from "./lib/wheel-device.ts";
-export { TransitionOrigin, type TransitionSource, usePanelOrigin } from "./lib/transition-source.ts";
+export {
+  enclosingSource,
+  TransitionOrigin,
+  type TransitionOrigins,
+  type TransitionSource,
+  useSurfaceRef,
+} from "./lib/transition-source.ts";
