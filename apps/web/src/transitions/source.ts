@@ -26,7 +26,7 @@ export function phoneView(phone: PhoneNavigation): string {
   if (phone.file !== null) return "file";
   if (phone.folder !== null) return "files";
   if (phone.changes) return "changes";
-  if (phone.devices) return "devices";
+  if ("devices" in phone && phone.devices) return "devices";
   return phone.space === null ? phone.section : "terminals";
 }
 
