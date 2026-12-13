@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+## v0.1.61 - 2026-12-13
+
+### Workspace
+
+- New tab's menu stays open when it is opened right after choosing an item in a tab's menu, instead of closing as that
+  menu hands the keyboard back to its tab. (#3801)
+- New tab's menu stays open, and New tab keeps the keyboard, when a tab's menu finishes closing just after New tab was
+  focused or opened, instead of that menu taking the keyboard back to its tab. (#3805)
+
+### Machine mesh
+
+- MCP connects to each machine through the relay. If one machine goes offline, calls to the others keep working. (#3774)
+- Address a terminal as `machine/t7` in MCP. Running `mcp join` again refreshes the machine list without restarting the client. (#3775)
+
+### Phone
+
+- The bottom tab bar (Agents, Spaces, Devices) stays on screen inside a space, so the count of agents that need you is
+  one tap away from anywhere. A space switches between Terminals, Files and Changes with a segmented control under its
+  title, and Devices is no longer a tab of the space.
+- Devices looks like the other tabs: a large title with + (Pair a phone, Add machine) and Settings, the list first with
+  machines grouped by what they need from you, and the map one tap away. Switching between List and Map slides with the
+  selection, and the machine rows have more room and clearer type.
+- Every screen inside a space uses one header: Back names where it goes, the title names the folder or file, and a
+  Markdown file's Source, Split and Preview views sit in a menu instead of cut-off tabs.
+
+### Reliability
+
+- When usage analytics is enabled in multiple browser tabs, sending a batch in one tab no longer drops a usage record another tab just queued. (#3731)
+
 ## v0.1.60 - 2026-12-13
 
 ### Workspace
