@@ -42,6 +42,75 @@ test.describe("Settings from Spaces", () => {
     });
     expect(result).toEqual({ moving: true, visible: true, selected: "Spaces" });
   });
+
+  test("Back reverses parallax and shade on two consecutive interrupted Settings pushes", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Spaces", exact: true }).click();
+    await expect(page.locator("html[data-ready]")).toHaveCount(1);
+    await atRest(page);
+    const workspace = page.locator("[data-workspace] > *").first();
+    const interrupt = async () => {
+      const frames = await workspace.evaluate(async (base) => {
+        const gear = base.querySelector<HTMLAnchorElement>('[data-tab="spaces"] a[href="/settings"]');
+        if (!gear) throw new Error("Spaces has no Settings gear");
+        const doc = base.ownerDocument;
+        const untilSheet = (open: boolean) =>
+          new Promise<void>((resolve) => {
+            const observer = new MutationObserver(() => {
+              if (Boolean(doc.querySelector("[data-settings-sheet]")) !== open) return;
+              observer.disconnect();
+              resolve();
+            });
+            observer.observe(doc.body, { subtree: true, childList: true });
+          });
+        // Seek the real animations before they can finish, even when the test runner is busy.
+        const frame = (progress: number, resume = false) => {
+          const shade = base.querySelector(":scope > [data-shade]");
+          const motions = [...base.getAnimations(), ...(shade?.getAnimations() ?? [])];
+          for (const motion of motions) {
+            motion.pause();
+            motion.currentTime = progress * Number(motion.effect?.getTiming().duration);
+          }
+          const pose = {
+            x: base.getBoundingClientRect().left,
+            dim: shade ? Number(getComputedStyle(shade).opacity) : 0,
+          };
+          if (resume) for (const motion of motions) motion.play();
+          return pose;
+        };
+        const opening = untilSheet(true);
+        gear.click();
+        await opening;
+        const sheet = doc.querySelector("[data-settings-sheet]");
+        if (!sheet) throw new Error("Settings did not open");
+        for (const motion of sheet.getAnimations()) {
+          motion.pause();
+          motion.currentTime = 0.2 * Number(motion.effect?.getTiming().duration);
+        }
+        const edge = sheet.getBoundingClientRect().left;
+        const covered = frame(0.2);
+        const closing = untilSheet(false);
+        history.back();
+        await closing;
+        const start = frame(0);
+        const midway = frame(0.2, true);
+        return { covered, start, midway, sliding: edge > 0 && edge < innerWidth };
+      });
+      const { covered, start, midway } = frames;
+      expect(frames.sliding).toBe(true);
+      expect(covered.x).toBeLessThan(0);
+      expect(covered.dim).toBeGreaterThan(0);
+      expect(start.x).toBeCloseTo(covered.x, 1);
+      expect(start.dim).toBeCloseTo(covered.dim, 3);
+      expect(midway.x).toBeGreaterThan(start.x);
+      expect(midway.x).toBeLessThan(0);
+      expect(midway.dim).toBeLessThan(start.dim);
+      expect(midway.dim).toBeGreaterThan(0);
+      await atRest(page);
+    };
+    await test.step("first interruption", interrupt);
+    await test.step("second interruption on the same screen", interrupt);
+  });
 });
 
 test("the desktop Settings dialog scales around the control that opened it", async ({ page }) => {
