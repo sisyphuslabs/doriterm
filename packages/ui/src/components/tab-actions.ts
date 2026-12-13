@@ -59,10 +59,14 @@ export function useTabActions(
     },
     // An item that opened a dialog (Rename tab…) has given it the keyboard, and the menu closes a moment later: taking
     // focus back to the tab would lose the name typed meanwhile. What the item chose decides, not who holds the keyboard.
-    finalFocus: (id) => {
+    // Base UI asks once the closing animation has ended: a menu opened meanwhile (New tab's, which is not modal and
+    // closes when it loses the keyboard) keeps it, as a session menu's does (#1014, #2547).
+    finalFocus: (id, popup) => {
       if (handedOn.current) return false;
       const holder = document.activeElement;
       if (holder instanceof HTMLElement && holder.closest('[role="dialog"]') !== null) return false;
+      const holderMenu = holder instanceof HTMLElement ? holder.closest('[role="menu"]') : null;
+      if (holderMenu !== null && holderMenu !== popup) return false;
       return buttons.current.get(id) ?? true;
     },
     menuOpenChange: (id, open) => {

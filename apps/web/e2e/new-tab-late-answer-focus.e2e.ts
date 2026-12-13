@@ -74,3 +74,30 @@ test("a menu opened while New tab's menu is still closing keeps the keyboard onc
   );
   releaseAnswer();
 });
+
+// The mirror of #1014: New tab's menu opened while a tab's menu is still closing. The tab's menu hands the keyboard back
+// to its tab once its closing animation ends; New tab's menu owns it by then, and losing it closes that menu (it is not
+// modal), so the Terminal it offers was never there to choose. The animation is slowed so New tab's menu reliably opens
+// inside the close.
+test("New tab's menu opened while a tab's menu is still closing stays open once that menu is gone", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openNewTerminal(page);
+  await openNewTerminal(page);
+  await page.addStyleTag({
+    content: "[data-ending-style] { transition-duration: 1500ms !important; animation-duration: 1500ms !important; }",
+  });
+  await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").nth(1).click({ button: "right" });
+  const closing = page.getByRole("menuitem", { name: "Move tab left" });
+  await closing.click();
+  const newTab = page.getByRole("button", { name: "New tab", exact: true });
+  await newTab.click();
+  const terminal = page.getByRole("menuitem", { name: /^Terminal/ });
+  await expect(terminal).toBeVisible();
+  await expect(closing).toHaveCount(0, { timeout: 5_000 });
+  await expect(newTab).toHaveAttribute("aria-expanded", "true");
+  expect(await page.evaluate(() => document.activeElement?.closest('[role="menu"]')?.textContent ?? "")).toMatch(
+    /Terminal/,
+  );
+});
