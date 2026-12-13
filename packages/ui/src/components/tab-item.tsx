@@ -163,10 +163,10 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
         // A placed tab (dragged, shifting, or settling into its slot) keeps its 120 ms move even under the pointer that
         // dropped it: the hover rule's 0 ms would make it snap (#3536 review).
         !props.placeClass && "hover:duration-0 active:duration-0",
-        // A pinned tab has no close button, so it keeps one padding selected or not: selecting it never resizes it.
-        active
-          ? cn("border-border bg-raised text-foreground", pinned ? "pr-2.5" : "pr-1")
-          : "border-transparent pr-2.5 text-muted-foreground hover:bg-hover",
+        // As Chrome's strip, every unpinned tab keeps its close button and a pinned one never has it, so each keeps one
+        // padding selected or not: selecting a tab never resizes it or moves the tabs after it.
+        pinned ? "pr-2.5" : "pr-1",
+        active ? "border-border bg-raised text-foreground" : "border-transparent text-muted-foreground hover:bg-hover",
         props.lifted && "border-border bg-raised shadow-overlay hover:bg-raised",
         props.placeClass,
       )}
@@ -191,21 +191,24 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
           <StatusIndicator status={tab.status} className="size-3" />
         )}
       </button>
-      {active && !pinned ? (
+      {pinned ? null : (
         <IconButton
           label={`Close ${tab.title}`}
           icon={<X />}
           data-tab-close
           loading={tab.closing === true}
           onClick={(event) => {
-            // Selecting a tab moves the strip (only the selected tab has this button), so the second click of a
-            // double-click on the tab can land here: that is a rename of the tab, never its close.
+            // The second click of a double-click is a rename of the tab, never a second close: closing shifts the
+            // tabs after it, and that click would otherwise close the next tab under the pointer.
             if (event.detail > 1) actions.rename(tab.id);
             else actions.close(tab.id);
           }}
-          className="size-5 [&_svg:not([data-slot=spinner])]:size-3"
+          className={cn(
+            "size-5 [&_svg:not([data-slot=spinner])]:size-3",
+            !active && "text-muted-foreground hover:text-foreground",
+          )}
         />
-      ) : null}
+      )}
     </div>
   );
   if (!offers.move) return item;
