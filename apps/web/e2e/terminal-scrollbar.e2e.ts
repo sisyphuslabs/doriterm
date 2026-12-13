@@ -282,7 +282,9 @@ test("at 1440 the scrollbar overlays the padding without reflow, matches the vie
   await page.keyboard.type(String.raw`printf '\033[?1049h'`);
   await page.keyboard.press("Enter");
   await expect(bar(terminal)).toHaveCount(0);
-  await scrollTo(terminal, 0);
+  // The bar disappears before the renderer clears the history spacers. Once the scroll range is gone,
+  // there is no history for a reader's wheel to enter (#3787).
+  await expect.poll(async () => (await measure(terminal)).max).toBe(0);
   await expect(jump(terminal)).toHaveCount(0);
   await page.keyboard.type(String.raw`printf '\033[?1049l'`);
   await page.keyboard.press("Enter");
