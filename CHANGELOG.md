@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.1.59 - 2026-12-13
+
+### Settings
+
+- Settings keeps the screen you were viewing behind it as it opens and closes. On desktop the dialog opens from the control you used. (#3791)
+
 ## v0.1.58 - 2026-12-13
 
 ### Terminal
