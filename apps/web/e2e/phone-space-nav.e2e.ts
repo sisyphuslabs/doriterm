@@ -26,3 +26,22 @@ test("a space keeps the root tab bar under its views, and Devices is the bar's, 
   await expect(page.locator("[data-slot=devices-hub]:visible")).toBeVisible();
   await expect(page.getByRole("heading", { name: "website", exact: true })).toHaveCount(0);
 });
+
+test("root Files keeps Search files in the space's nav bar, and a tap opens search in place (#3777 review)", async ({
+  page,
+}) => {
+  await openWebsite(page);
+  const nav = page.locator("[data-slot=space-nav]");
+  await expect(nav.getByRole("button", { name: "Search files" })).toHaveCount(0);
+  await page.getByRole("group", { name: "website views" }).getByRole("button", { name: "Files", exact: true }).tap();
+  await expect(page.locator("[data-slot=phone-files]:visible")).toBeVisible();
+  const at = new URL(page.url()).searchParams;
+  expect(at.get("fd")).toBe("/");
+  await nav.getByRole("button", { name: "Search files" }).tap();
+  await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
+  // Search opened over the space's root Files: the same space, the same folder, its nav bar still under the palette.
+  const after = new URL(page.url()).searchParams;
+  expect(after.get("s")).toBe(at.get("s"));
+  expect(after.get("fd")).toBe("/");
+  await expect(nav).toBeVisible();
+});

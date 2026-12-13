@@ -1,4 +1,6 @@
 import type { HcConnection } from "@doriface/client";
+import { IconButton } from "@doriface/ui";
+import { Search } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type { ListedSpace, Session } from "./model.ts";
 import { folderPath } from "../files/phone-files-place.ts";
@@ -213,6 +215,7 @@ export function PhoneShell(props: PhoneShellProps) {
             onBack={onSpaceBack}
             onTab={props.onSpaceTab}
             changes={props.changesView !== null}
+            onSearch={onPalette}
           />
           <main className="flex min-h-0 flex-1 flex-col">
             <TabPanel activeKey={activeTab}>{body}</TabPanel>
@@ -340,7 +343,10 @@ export function PhoneShell(props: PhoneShellProps) {
   }
 }
 
-/** The space screen's nav bar, fed from the space in view: its line, its ⋯ and how many of its agents need the person. */
+/**
+ * The space screen's nav bar, fed from the space in view: its line, its ⋯ and how many of its agents need the person.
+ * On Files it also carries Search files: the embedded root folder has no header of its own to hold it.
+ */
 function SpaceScreenNav(props: {
   readonly space: ListedSpace;
   readonly tab: SpaceTab;
@@ -350,6 +356,7 @@ function SpaceScreenNav(props: {
   readonly onBack: () => void;
   readonly onTab: (tab: SpaceTab) => void;
   readonly changes: boolean;
+  readonly onSearch: () => void;
 }) {
   const { space, terminals } = props;
   const line = useSpaceLine(space, terminals, props.host);
@@ -360,7 +367,14 @@ function SpaceScreenNav(props: {
       onBack={props.onBack}
       title={space.name}
       subtitle={line}
-      actions={<SpaceMore space={space} />}
+      actions={
+        <>
+          {props.tab === "files" ? (
+            <IconButton label="Search files" size="md" icon={<Search />} onClick={props.onSearch} />
+          ) : null}
+          <SpaceMore space={space} />
+        </>
+      }
       tab={props.tab}
       onTab={props.onTab}
       changes={props.changes}
