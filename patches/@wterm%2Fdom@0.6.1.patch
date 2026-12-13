@@ -82,7 +82,7 @@ index 67c54bff1d5dac142e242fe8b673f20f24fe0042..9b90df2be0a663d02da2882e326c8eb1
  //# sourceMappingURL=gpu-renderer.d.ts.map
 \ No newline at end of file
 diff --git a/dist/gpu-renderer.js b/dist/gpu-renderer.js
-index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace07985e3a7959 100644
+index b754b373bfbe44d76ab13c4e9a7e53000e9537da..5385d0a28b69396e73ee8bb25a3f94c96a2359af 100644
 --- a/dist/gpu-renderer.js
 +++ b/dist/gpu-renderer.js
 @@ -17,8 +17,34 @@ const DECO_CURSOR_HOLLOW = 32;
@@ -509,7 +509,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
              "atlas",
              "cursorColor",
          ])
-@@ -304,65 +491,204 @@ class GpuContext {
+@@ -304,65 +491,205 @@ class GpuContext {
      tile(w, h) {
          if (w > TILE_SIZE || h > TILE_SIZE)
              return null;
@@ -628,11 +628,12 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
 +    /**
 +     * Takes the target back to its least size once no terminal has drawn into it for TILE_TRIM_MS (every terminal
 +     * idle or hidden, the page in the background): its drawing buffers are of the last size a frame needed, and no
-+     * canvas shows them. The next draw grows it again.
++     * canvas shows them. The next draw grows it again. The grace after the last hold is let go (heldUntil) counts as a
++     * draw: a trim armed before that waits it out too.
 +     */
 +    trim() {
 +        this.trimTimer = null;
-+        const wait = this.presentedAt + TILE_TRIM_MS - performance.now();
++        const wait = Math.max(this.presentedAt + TILE_TRIM_MS, heldUntil) - performance.now();
 +        if (wait > 0) {
 +            this.trimTimer = setTimeout(() => this.trim(), wait);
 +            return;
@@ -739,7 +740,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
  }
  function link(gl, vs, fs) {
      const compile = (type, src) => {
-@@ -386,6 +712,33 @@ function link(gl, vs, fs) {
+@@ -386,6 +713,33 @@ function link(gl, vs, fs) {
   * draw, handed to this terminal's canvas as an ImageBitmap without a copy.
   */
  export class GpuGrid {
@@ -773,7 +774,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
      static create() {
          const ctx = GpuContext.get();
          if (!ctx)
-@@ -411,11 +764,31 @@ export class GpuGrid {
+@@ -411,11 +765,31 @@ export class GpuGrid {
          this.metrics = null;
          this.palette = null;
          this.cursor = null;
@@ -805,7 +806,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
          const gl = ctx.gl;
          this.vao = gl.createVertexArray();
          gl.bindVertexArray(this.vao);
-@@ -442,6 +815,8 @@ export class GpuGrid {
+@@ -442,6 +816,8 @@ export class GpuGrid {
              this.palette.fg !== palette.fg ||
              this.palette.bg !== palette.bg ||
              this.palette.cursor !== palette.cursor ||
@@ -814,7 +815,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
              this.palette.ansi.some((c, i) => c !== palette.ansi[i]);
          const atlasChanged = atlas !== this.atlas || atlas.generation !== this.atlasGeneration;
          const sizeChanged = cols !== this.cols ||
-@@ -452,6 +827,11 @@ export class GpuGrid {
+@@ -452,6 +828,11 @@ export class GpuGrid {
                      metrics.rowHeight !== this.metrics?.rowHeight));
          this.palette = palette;
          this.metrics = metrics;
@@ -826,7 +827,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
          this.atlas = atlas;
          this.atlasGeneration = atlas.generation;
          if (sizeChanged) {
-@@ -461,13 +841,18 @@ export class GpuGrid {
+@@ -461,13 +842,18 @@ export class GpuGrid {
              this.data = new Uint32Array(cols * rows * STRIDE);
              const w = cols * metrics.charWidth;
              const h = rows * metrics.rowHeight;
@@ -848,7 +849,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
      }
      rgb(index, rgb, fallback) {
          if (rgb !== undefined)
-@@ -480,6 +865,7 @@ export class GpuGrid {
+@@ -480,6 +866,7 @@ export class GpuGrid {
      }
      /** Rewrites one row's instances from the core. */
      updateRow(core, row) {
@@ -856,7 +857,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
          const p = this.palette;
          const atlas = this.atlas;
          const data = this.data;
-@@ -488,6 +874,11 @@ export class GpuGrid {
+@@ -488,6 +875,11 @@ export class GpuGrid {
              const cell = core.getCell(row, col);
              data[o] = col | (row << 16);
              if (cell.width === 0) {
@@ -868,7 +869,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
                  data[o + 5] = 0;
                  continue;
              }
-@@ -515,7 +906,8 @@ export class GpuGrid {
+@@ -515,7 +907,8 @@ export class GpuGrid {
                  deco |= DECO_STRIKE;
              let slot = 0;
              if (!mask && text) {
@@ -878,7 +879,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
                  slot = packed & 0x7fffffff;
                  if (packed & 0x80000000)
                      deco |= DECO_COLOR_GLYPH;
-@@ -543,28 +935,82 @@ export class GpuGrid {
+@@ -543,28 +936,82 @@ export class GpuGrid {
              Math.round(rows * rowHeight * dpr) <= TILE_SIZE);
      }
      setCursor(cursor) {
@@ -967,7 +968,7 @@ index b754b373bfbe44d76ab13c4e9a7e53000e9537da..2bcf33f1bcc53eea0085b7511ace0798
          const cur = this.palette.cursor;
          gl.uniform4f(ctx.uniforms.cursorColor, ((cur >> 16) & 255) / 255, ((cur >> 8) & 255) / 255, (cur & 255) / 255, 1);
          gl.bindVertexArray(this.vao);
-@@ -573,39 +1019,89 @@ export class GpuGrid {
+@@ -573,39 +1020,89 @@ export class GpuGrid {
          const o = c?.visible && c.row < this.rows && c.col < this.cols
              ? (c.row * this.cols + c.col) * STRIDE
              : -1;

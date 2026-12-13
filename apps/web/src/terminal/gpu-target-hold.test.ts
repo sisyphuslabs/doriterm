@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { join } from "node:path";
 import { fakeOffscreenCanvas, makeEl, swapGlobals, wtermDist } from "./wterm-gpu-fakes.ts";
 
@@ -69,7 +69,13 @@ async function twoGrids(instance: string) {
 }
 
 test("a held target keeps its size through an idle trim and a run of small flushes, and the last release trims it", async () => {
+  jest.useFakeTimers();
   const { hold, target, size } = await twoGrids("trim");
+  const clean = cleanUp;
+  cleanUp = () => {
+    clean();
+    jest.useRealTimers();
+  };
   const releases = [hold(), hold()];
   const held = size();
   target.presentedAt = performance.now() - 2000;
@@ -81,8 +87,61 @@ test("a held target keeps its size through an idle trim and a run of small flush
   expect(size()).toEqual(held);
   releases[1]?.();
   expect(target.trimTimer).not.toBeNull();
-  target.trim();
+  // The trim the release arms waits out the grace after it (TILE_TRIM_MS, 1000 ms).
+  jest.advanceTimersByTime(999);
+  expect(size()).toEqual(held);
+  jest.advanceTimersByTime(1);
   expect(size()).toEqual([256, 256]);
+});
+
+test("a trim armed before the last hold is let go waits out the grace after it: a redraw then neither shrinks nor grows the target", async () => {
+  jest.useFakeTimers();
+  // The grids draw first at this clock's start: the idle trim is armed for TILE_TRIM_MS (1000 ms) after it.
+  const { hold, grids, target } = await twoGrids("grace");
+  const clean = cleanUp;
+  cleanUp = () => {
+    clean();
+    jest.useRealTimers();
+  };
+  const resizes: (readonly number[])[] = [];
+  const resize = target.resize.bind(target);
+  target.resize = (width, height) => {
+    resizes.push([width, height]);
+    resize(width, height);
+  };
+  const draw = async () => {
+    for (const grid of grids) grid.draw();
+    await Promise.resolve();
+  };
+  // Two overlapping moves: the first grows the target to the page; the second starts before the first is let go.
+  const releaseFirst = hold();
+  for (const grid of grids) grid.configure(160, 30, METRICS, PALETTE);
+  await draw();
+  expect(resizes).toEqual([[1280, 768]]);
+  jest.advanceTimersByTime(200);
+  const releaseSecond = hold();
+  jest.advanceTimersByTime(100);
+  releaseFirst();
+  // The last hold is let go at 900 ms: the grace runs to 1900 ms.
+  jest.advanceTimersByTime(600);
+  releaseSecond();
+  // Past the trim armed at the start (1000 ms), and past where a grace from the first release would end (1300 ms).
+  jest.advanceTimersByTime(500);
+  expect(resizes).toEqual([[1280, 768]]);
+  // The programs answer their new size inside the grace: the target keeps its size.
+  for (const grid of grids) grid.configure(159, 30, METRICS, PALETTE);
+  await draw();
+  expect(resizes).toEqual([[1280, 768]]);
+  // That redraw (1400 ms) is now the later deadline (2400 ms): past the grace's end alone, nothing is trimmed.
+  jest.advanceTimersByTime(950);
+  expect(resizes).toEqual([[1280, 768]]);
+  jest.advanceTimersByTime(100);
+  expect(resizes).toEqual([
+    [1280, 768],
+    [256, 256],
+  ]);
+  jest.advanceTimersByTime(5000);
+  expect(resizes).toHaveLength(2);
 });
 
 test("a hold grows the target for no tiles that fit it one at a time: a redraw at new sizes copies them out in turns", async () => {
