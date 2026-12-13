@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
 import { AWAY } from "./push-layers.ts";
-import { swipe } from "./touch-swipe.ts";
+import { swipeWith } from "./touch-swipe.ts";
 
 // A new command while a screen still moves takes it from where it is drawn (DESIGN.md 6, Retarget; #3459 U3): nothing
 // jumps to the end of the old move or back to its start, and nothing the old move would have done at its end happens.
@@ -158,12 +158,13 @@ test("a swipe that starts while the last one still springs back follows the fing
   await recordFrames(page);
   // Hold the animation clock from before the release, so the spring back waits where the test draws it however long the
   // runner takes to land the next finger: on the clock it has the screen under 40 px from rest about 160 ms after the
-  // release (#3807). The clock runs again before atRest, which waits for every motion to end.
+  // release (#3807). The swipe goes through this session, as closing another one would set the clock running. The clock
+  // runs again before atRest, which waits for every motion to end.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Animation.enable");
   await cdp.send("Animation.setPlaybackRate", { playbackRate: 0 });
   // Short and slow: it springs back, and the second swipe grabs the screen on its way.
-  await swipe(page, 4, 150, 400);
+  await swipeWith(cdp, 4, 150, 400);
   // An eighth of the way through, the springs have the screen about 100 px from rest: between where the finger let it
   // go and where the springs end.
   const screen = page.locator(".motion-push:has([data-terminal])");
