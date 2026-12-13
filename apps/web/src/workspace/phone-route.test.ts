@@ -113,14 +113,14 @@ test("a space's Changes round-trips as ch=1 over the space; Back from the tab le
   expect(phoneParent(changes)).toEqual({ section: "spaces", space: null, terminal: null, sheet: false });
 });
 
-test("a space's Devices tab round-trips as dv=1 over the space; Back from the tab leaves the space (#3704)", () => {
-  const devices = phoneRoute({ v: "spaces", s: "m:spc", dv: "1" });
-  expect(devices).toEqual({ section: "spaces", space: "m:spc", terminal: null, sheet: false, devices: true });
-  expect(phoneRoute({ s: "m:spc", dv: 1 }).devices).toBe(true);
-  expect(phoneRoute({ s: "m:spc", dv: "1", t: "m:tb" }).devices).toBeUndefined();
-  expect(phoneRoute({ dv: "1" }).devices).toBeUndefined();
-  expect(phoneHref(devices)).toBe("/?v=spaces&s=m%3Aspc&dv=1");
-  expect(phoneParent(devices)).toEqual({ section: "spaces", space: null, terminal: null, sheet: false });
+test("Devices is no view of a space: an old dv=1 address opens the space's Terminals (audit F2)", () => {
+  const space = { section: "spaces", space: "m:spc", terminal: null, sheet: false } as const;
+  // An address saved before #3704's Devices tab left the space: the router hands it over as it was written.
+  const saved: Record<string, unknown> = { v: "spaces", s: "m:spc", dv: "1" };
+  expect(phoneRoute(saved)).toEqual(space);
+  const asNumber: Record<string, unknown> = { ...saved, dv: 1 };
+  expect(phoneRoute(asNumber)).toEqual(space);
+  expect(phoneHref(phoneRoute(saved))).toBe("/?v=spaces&s=m%3Aspc");
 });
 
 test("spaceBackDepth counts how many parent steps leave a space for its section list", () => {
@@ -131,7 +131,6 @@ test("spaceBackDepth counts how many parent steps leave a space for its section 
   expect(spaceBackDepth(inSpace)).toBe(1);
   expect(spaceBackDepth({ ...inSpace, folder: "/" })).toBe(1);
   expect(spaceBackDepth({ ...inSpace, changes: true })).toBe(1);
-  expect(spaceBackDepth({ ...inSpace, devices: true })).toBe(1);
   expect(spaceBackDepth({ ...inSpace, panel: { tab: "t1", pane: "p1" } })).toBe(2);
   expect(spaceBackDepth({ ...inSpace, terminal: "local/tb-1" })).toBe(2);
   expect(spaceBackDepth({ ...inSpace, terminal: "local/tb-1", sheet: true })).toBe(3);

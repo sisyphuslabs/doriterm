@@ -1,6 +1,7 @@
-// #3704: a space's bottom bar is a platform tab bar. Its four tabs are siblings of one screen: a switch never leaves the
-// space, never moves the bar, never adds a history entry and never unmounts the tab it leaves, so Back from any tab goes
-// where the person came from and coming back to a tab finds it where it was.
+// #3704, mobile UX audit 2026-12-13: a space's views (Terminals, Files, Changes) are siblings of one screen on a segment
+// under its title, over the lists' own bar, which stays. A switch never leaves the space, never moves the bar, never adds
+// a history entry and never unmounts the view it leaves, so Back from any view goes where the person came from and coming
+// back to a view finds it where it was.
 import { devices, type Locator, type Page } from "@playwright/test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,8 +29,9 @@ function seed(): string[] {
   return addresses;
 }
 
-const bar = (page: Page) => page.getByRole("navigation", { name: "This space" });
-const tab = (page: Page, name: string) => bar(page).getByRole("button", { name: new RegExp(`^${name}`) });
+const bar = (page: Page) => page.getByRole("navigation", { name: "Sections" });
+const views = (page: Page) => page.getByRole("group", { name: `${SPACE} views` });
+const tab = (page: Page, name: string) => views(page).getByRole("button", { name: new RegExp(`^${name}`) });
 const spaceTabs = (page: Page) => page.locator('[data-slot="space-tabs"]');
 const spacesHeading = (page: Page) => page.getByRole("heading", { level: 1, name: "Spaces", exact: true });
 
@@ -47,7 +49,7 @@ async function openSpace(page: Page): Promise<void> {
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
   await expect(spaceTabs(page).getByRole("button", { name: /row24/ }).first()).toBeVisible({ timeout: 20_000 });
-  await expect(tab(page, "Terminals")).toHaveAttribute("aria-current", "page");
+  await expect(tab(page, "Terminals")).toHaveAttribute("aria-pressed", "true");
   // The space's own arrival slide has landed before anything is measured.
   await page.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished.catch(() => undefined))));
 }
@@ -59,9 +61,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
     const { defaultBrowserType: _engine, ...metrics } = device;
     test.use({ ...metrics, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
-    test("Devices is a tab of the space: the bar, the screen and the Terminals scroll all stay put", async ({
-      page,
-    }) => {
+    test("a view switch keeps the lists' bar, the screen and the Terminals scroll where they are", async ({ page }) => {
       const addresses = seed();
       try {
         await openSpace(page);
@@ -76,30 +76,27 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
 
         const switchInPlace = async (name: string): Promise<void> => {
           await tab(page, name).click();
-          await expect(tab(page, name)).toHaveAttribute("aria-current", "page");
+          await expect(tab(page, name)).toHaveAttribute("aria-pressed", "true");
           expect(await box(bar(page)), `the bar does not move on ${name}`).toEqual(barAt);
           expect(await page.locator("[data-push-layer]").count(), `no screen is pushed for ${name}`).toBe(layers);
-          await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
         };
-        for (const name of ["Devices", "Files", "Changes", "Devices", "Terminals"])
+        for (const name of ["Files", "Changes", "Files", "Terminals"])
           // oxlint-disable-next-line no-await-in-loop -- one tap after the other, each measured before the next
           await switchInPlace(name);
-        expect(await historyLength(page), "a tab switch is never a history entry").toBe(entries);
-        expect(page.url()).not.toContain("dv=1");
+        expect(await historyLength(page), "a view switch is never a history entry").toBe(entries);
         await expect.poll(() => list.evaluate((el) => el.scrollTop), "Terminals is where it was left").toBe(top);
       } finally {
         addresses.forEach((address) => endAgent("host", address));
       }
     });
 
-    test("Back from Devices goes where the person came from (Spaces), never Agents; after many switches too", async ({
+    test("Back from any view goes where the person came from (Spaces), never Agents; after many switches too", async ({
       page,
     }) => {
       const addresses = seed();
       try {
         await openSpace(page);
-        await tab(page, "Devices").click();
-        await expect(page).toHaveURL(/dv=1/);
+        await tab(page, "Changes").click();
         await page.goBack();
         await expect(spacesHeading(page)).toBeVisible({ timeout: 20_000 });
 
@@ -107,11 +104,11 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
           .getByRole("button", { name: new RegExp(`^${SPACE}\\b`) })
           .first()
           .click();
-        await expect(tab(page, "Terminals")).toHaveAttribute("aria-current", "page", { timeout: 20_000 });
-        for (const name of ["Files", "Devices", "Changes", "Terminals", "Devices"])
+        await expect(tab(page, "Terminals")).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+        for (const name of ["Files", "Changes", "Terminals", "Files"])
           // oxlint-disable-next-line no-await-in-loop -- the switches happen in this order, as a person taps them
           await tab(page, name).click();
-        await expect(tab(page, "Devices")).toHaveAttribute("aria-current", "page");
+        await expect(tab(page, "Files")).toHaveAttribute("aria-pressed", "true");
         await page.goBack();
         await expect(spacesHeading(page)).toBeVisible({ timeout: 20_000 });
       } finally {
@@ -119,26 +116,25 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       }
     });
 
-    test("a deep link opens the space on its Devices tab, under the space's own bar", async ({ page }) => {
+    test("an address saved with the old Devices view (dv=1) opens the space on Terminals", async ({ page }) => {
       const addresses = seed();
       try {
         await openSpace(page);
         const space = new URL(page.url()).searchParams.get("s");
         expect(space).not.toBeNull();
         await page.goto(`/?v=spaces&s=${encodeURIComponent(space ?? "")}&dv=1`);
-        await expect(tab(page, "Devices")).toHaveAttribute("aria-current", "page", { timeout: 20_000 });
-        await expect(page.getByRole("region", { name: "Devices" })).toBeVisible();
-        await expect(page.getByRole("button", { name: /^Back to / })).toHaveCount(0);
+        await expect(tab(page, "Terminals")).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+        await expect(page.locator("[data-slot=devices-hub]:visible")).toHaveCount(0);
       } finally {
         addresses.forEach((address) => endAgent("host", address));
       }
     });
 
-    test("the bar stays on the bottom edge through rotation", async ({ page }) => {
+    test("the lists' bar stays on the bottom edge inside a space through rotation", async ({ page }) => {
       const addresses = seed();
       try {
         await openSpace(page);
-        await tab(page, "Devices").click();
+        await tab(page, "Files").click();
         const rotate = async (size: { readonly width: number; readonly height: number }): Promise<void> => {
           await page.setViewportSize(size);
           await expect
@@ -147,7 +143,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
               return Math.round((at?.y ?? 0) + (at?.height ?? 0));
             })
             .toBe(size.height);
-          await expect(tab(page, "Devices")).toHaveAttribute("aria-current", "page");
+          await expect(tab(page, "Files")).toHaveAttribute("aria-pressed", "true");
         };
         await rotate({ width: 844, height: 390 });
         await rotate({ width: 390, height: 844 });

@@ -451,41 +451,8 @@ function repo(): string {
   return dir;
 }
 
-/** The icon centre of the tab named `name` in the space bar on the screen in view. */
-const spaceIcon = (page: Page, name: string): Promise<number> =>
-  page.evaluate((label) => {
-    const nav = [...document.querySelectorAll('nav[aria-label="This space"]')].find(
-      (each) => each.closest("[aria-hidden=true]") === null,
-    );
-    const tab = [...(nav?.querySelectorAll("button") ?? [])].find((each) =>
-      (each.getAttribute("aria-label") ?? "").startsWith(label),
-    );
-    const box = tab?.querySelector("[data-slot=tab-icon]")?.getBoundingClientRect();
-    return box === undefined || nav === undefined
-      ? Number.NaN
-      : box.left + box.width / 2 - nav.getBoundingClientRect().left;
-  }, name);
-
-/** Presses the tab named `name` in the space bar on the screen in view, from inside the page, at once. */
-const pressInView = (page: Page, name: string): Promise<void> =>
-  page.evaluate((label) => {
-    const nav = [...document.querySelectorAll('nav[aria-label="This space"]')].find(
-      (each) => each.closest("[aria-hidden=true]") === null,
-    );
-    const tab = [...(nav?.querySelectorAll("button") ?? [])].find((each) =>
-      (each.getAttribute("aria-label") ?? "").startsWith(label),
-    );
-    if (tab === undefined) throw new Error(`no ${label} tab in view`);
-    tab.click();
-  }, name);
-
-const currentInView = (page: Page): Promise<string | null> =>
-  page.evaluate(() => {
-    const nav = [...document.querySelectorAll('nav[aria-label="This space"]')].find(
-      (each) => each.closest("[aria-hidden=true]") === null,
-    );
-    return nav?.querySelector("[aria-current=page]")?.getAttribute("aria-label") ?? null;
-  });
+/** The space's views on the screen in view, the segment under its title. */
+const views = (page: Page) => page.getByRole("group", { name: "website views" });
 
 test.describe("iPhone 14 at 393x852, routes and stacked screens", () => {
   const { defaultBrowserType: _engine, ...metrics } = devices["iPhone 14"];
@@ -508,7 +475,7 @@ test.describe("iPhone 14 at 393x852, routes and stacked screens", () => {
     near(await drawnOnce(page), agents);
   });
 
-  test("Changes pressed, then Terminals mid-travel: the space's bar is on Terminals again, not stuck on Changes", async ({
+  test("Changes pressed, then Terminals mid-slide: the space's segment is on Terminals again, its thumb under it", async ({
     page,
   }) => {
     const agent = startAgent("host", "pillagent", "idle", "website");
@@ -522,14 +489,17 @@ test.describe("iPhone 14 at 393x852, routes and stacked screens", () => {
         .getByRole("button", { name: /^website\b/ })
         .first()
         .click({ timeout: 20_000 });
-      await expect.poll(() => currentInView(page), { timeout: 20_000 }).toBe("Terminals");
+      const terminals = views(page).getByRole("button", { name: /^Terminals/ });
+      await expect(terminals).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
       await page.locator("body").evaluateAll(settled);
-      await pressInView(page, "Changes");
-      await pressInView(page, "Terminals");
-      await expect.poll(() => currentInView(page), { timeout: 5_000 }).toBe("Terminals");
+      await views(page).getByRole("button", { name: "Changes" }).tap();
+      await terminals.tap();
+      await expect(terminals).toHaveAttribute("aria-pressed", "true");
+      const thumb = views(page).locator("[data-slot=segment-thumb]");
+      await expect(thumb).toHaveAttribute("data-at", "0");
       await page.locator("body").evaluateAll(settled);
-      const [drawn] = await (await samplePill(page, 1, "This space"))();
-      near(drawn?.x ?? Number.NaN, await spaceIcon(page, "Terminals"));
+      const [drawn, under] = [await thumb.boundingBox(), await terminals.boundingBox()];
+      near(drawn?.x ?? Number.NaN, under?.x ?? Number.NaN);
     } finally {
       endAgent("host", agent);
     }

@@ -139,7 +139,7 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       }
     });
 
-    test("a space row opens its screen keeping v=spaces, under the space's own bar, and its Back returns to Spaces", async ({
+    test("a space row opens its screen keeping v=spaces, over the lists' bar, and its Back returns to Spaces", async ({
       page,
     }) => {
       const seeded = seed();
@@ -151,11 +151,12 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await expect(title(page, "website")).toBeVisible({ timeout: 10_000 });
         expect(param(page, "v")).toBe("spaces");
         expect(param(page, "s")).not.toBeNull();
-        // Inside the space its own bar takes the foot (#3197): the lists' bar is not shown with it.
-        await expect(bar(page)).toHaveCount(0);
-        await expect(page.getByRole("navigation", { name: "This space" })).toBeVisible();
+        // Inside the space the lists' bar stays (audit F1), with the space's views as a segment under its title.
+        await expect(bar(page)).toBeVisible();
+        await expect(page.getByRole("navigation", { name: "This space" })).toHaveCount(0);
+        await expect(page.getByRole("group", { name: "website views" })).toBeVisible();
 
-        await page.getByRole("button", { name: "Back to spaces" }).click();
+        await page.getByRole("button", { name: "Back to Spaces" }).click();
         await expect(title(page, "Spaces")).toBeVisible();
         await expect.poll(() => param(page, "s")).toBeNull();
         expect(param(page, "v")).toBe("spaces");
