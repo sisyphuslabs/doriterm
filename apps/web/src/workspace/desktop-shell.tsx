@@ -532,7 +532,9 @@ export function DesktopShell(props: DesktopShellProps) {
               className={cn(
                 "relative z-1",
                 shown && !railed
-                  ? undefined
+                  ? // Beside the open sidebar the first tab's edge lines up with the pane's edge below it (SplitPanes'
+                    // p-2): this 4 px and the tab group's own px-1 make the panes' 8 px.
+                    "pl-1"
                   : // The strip starts past the toggle rather than under it: Electron lists the strip's drag box after the
                     // toggle's no-drag one and the later box wins, so a click on the toggle would drag the window (#643).
                     shown
