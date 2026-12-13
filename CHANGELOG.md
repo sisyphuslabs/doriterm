@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v0.1.60 - 2026-12-13
+
+### Workspace
+
+- Dialogs and the command palette open from the control you used. Drawers slide back to their own edge. (#3792)
+
+### Joining a mesh
+
+- Run `doriface-host mcp join <paired-hostId>` to enroll an MCP client in the paired machine's mesh. (#3773)
+
 ## v0.1.59 - 2026-12-13
 
 ### Settings
