@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { AuthorizeIndex, indexOf } from "../mesh/authorize-index.ts";
 import { resolveRelayTraffic } from "../relay/traffic.ts";
-import { createPrivateJson, isRecord, readJson, stringField, writePrivateJson } from "../state/files.ts";
+import { createPrivateJson, fileStamp, isRecord, readJson, stringField, writePrivateJson } from "../state/files.ts";
 import { type KnownHost, KnownHosts, loadDeviceKey } from "../state/known-hosts.ts";
 import { withStateLock } from "../state/lock.ts";
 import { signedList } from "../state/mesh-file.ts";
@@ -88,8 +88,23 @@ function savedRoster(dir: string) {
   return { mesh, records, machines };
 }
 
-export function mcpMachines(dir: string): readonly Destination[] | undefined {
-  return savedRoster(dir)?.machines;
+/** A successful mcp join atomically replaces the file. Recheck signatures only when it changes. */
+export function mcpMachines(dir: string) {
+  const path = join(dir, FILE);
+  let stamp = fileStamp(path);
+  const held = savedRoster(dir);
+  if (!held) return undefined;
+  return {
+    machines: held.machines,
+    refresh(update: (machines: readonly Destination[]) => void) {
+      const next = fileStamp(path);
+      if (next === stamp) return;
+      const roster = savedRoster(dir);
+      if (!roster || roster.mesh !== held.mesh) throw new Error("MCP membership was cleared or replaced");
+      stamp = next;
+      update(roster.machines);
+    },
+  };
 }
 
 async function receive(lines: MeshLines, source: KnownHost, keys: Identity, mesh: string | undefined) {

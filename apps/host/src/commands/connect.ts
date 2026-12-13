@@ -136,8 +136,9 @@ export async function connectCommand(args: readonly string[], log: (line: string
     log,
   };
   if (values.mcp && target.kind === "host") {
-    const machines = mcpMachines(stateDir);
-    if (machines !== undefined) {
+    const roster = mcpMachines(stateDir);
+    if (roster !== undefined) {
+      const { machines } = roster;
       if (!machines.some((m) => m.hostId === target.hostId))
         throw new Error("the default host is outside this MCP mesh");
       const output = stdoutOutput();
@@ -154,6 +155,7 @@ export async function connectCommand(args: readonly string[], log: (line: string
       try {
         const sink = new WritableStream<Uint8Array>({
           write(chunk) {
+            roster.refresh(router.update);
             router.input(chunk);
             return output.drained();
           },

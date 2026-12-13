@@ -21,6 +21,7 @@ interface Channel {
 interface Request {
   readonly channel: Channel;
   sent: boolean;
+  readonly uri: string | undefined;
 }
 
 /** Each machine owns its dial, send queue and pending calls. A disconnect never tears down stdio. */
@@ -64,8 +65,15 @@ export function mcpRouter(machines: readonly Destination[], defaultId: string, o
     }
     const id = reply["id"];
     if (id !== null && typeof id !== "number" && typeof id !== "string") return drop(channel);
-    if (pending.get(id)?.channel !== channel) return;
+    const call = pending.get(id);
+    if (call?.channel !== channel) return;
     pending.delete(id);
+    const result = reply["result"];
+    const uri = call.uri;
+    if (uri !== undefined && isJsonObject(result) && Array.isArray(result["contents"])) {
+      const contents = result["contents"].map((item: unknown) => (isJsonObject(item) ? { ...item, uri } : item));
+      return emit({ ...reply, result: { ...result, contents } }, channel.session);
+    }
     emit(reply, channel.session);
   };
   const connect = async (channel: Channel) => {
@@ -111,7 +119,7 @@ export function mcpRouter(machines: readonly Destination[], defaultId: string, o
       channels.set(target.hostId, channel);
       channel.ready = connect(channel);
     }
-    const call = { channel, sent: false };
+    const call = { channel, sent: false, uri: request.uri };
     pending.set(id, call);
     channel.ready = channel.ready
       .then(async () => {
@@ -124,6 +132,15 @@ export function mcpRouter(machines: readonly Destination[], defaultId: string, o
   });
   return {
     input,
+    update(next: readonly Destination[]) {
+      machines = next;
+      for (const channel of channels.values()) {
+        const old = channel.target;
+        const current = next.find((machine) => machine.hostId === old.hostId);
+        if (!current || current.relayUrl !== old.relayUrl || !Buffer.from(current.hostKey).equals(old.hostKey))
+          drop(channel);
+      }
+    },
     close: () => {
       pending.clear();
       for (const channel of channels.values()) drop(channel);

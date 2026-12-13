@@ -130,3 +130,70 @@ test("fragmented UTF-8 and coalesced lines preserve message boundaries and enfor
   expect(seen).toEqual([{ text: "하나" }, { text: "둘" }]);
   expect(() => read(new Uint8Array(MAX_MCP_LINE))).toThrow("too long");
 });
+test("hc terminal addresses and resource reads follow the named machine without rewriting pasted text", () => {
+  expect(address(["send", "b/t7", "a/t9"])).toEqual({ name: "b", args: ["send", "t7", "a/t9"] });
+  expect(address(["--on", "a", "read", "b/t7"])).toBeUndefined();
+  expect(address(["read", "--lines", "5", "b/t7"])).toEqual({ name: "b", args: ["read", "--lines", "5", "t7"] });
+  expect(
+    route(
+      { jsonrpc: "2.0", id: 1, method: "resources/read", params: { _meta: meta, uri: "doriterm://terminal/b%2Ft7" } },
+      machines,
+      "id-a",
+    ),
+  ).toMatchObject({
+    kind: "remote",
+    target: { hostId: "id-b" },
+    message: { params: { uri: "doriterm://terminal/t7" } },
+  });
+});
+
+test("a direct resource reply preserves the URI that the assistant requested", async () => {
+  const b = pair();
+  const done = Promise.withResolvers<JsonObject>();
+  const write = frames((message) => done.resolve(message));
+  const router = mcpRouter(
+    machines,
+    "id-a",
+    async (target) => {
+      expect(target.hostId).toBe("id-b");
+      return b.session;
+    },
+    {
+      write(bytes) {
+        write(bytes);
+        return true;
+      },
+      drained: async () => {},
+    },
+  );
+  const uri = "doriterm://terminal/b%2Ft7";
+  router.input(encodeLine({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { _meta: meta, uri } }));
+  await b.first;
+  b.host.send(
+    encodeLine({ jsonrpc: "2.0", id: 1, result: { contents: [{ uri: "doriterm://terminal/t7", text: "content" }] } }),
+  );
+  expect(await done.promise).toMatchObject({ result: { contents: [{ uri, text: "content" }] } });
+  router.close();
+});
+
+test("a refreshed roster disconnects removed machines without disturbing surviving sessions", async () => {
+  const a = pair(),
+    b = pair();
+  const output: JsonObject[] = [];
+  const write = frames((message) => output.push(message));
+  const router = mcpRouter(machines, "id-a", async (target) => (target.name === "a" ? a.session : b.session), {
+    write(bytes) {
+      write(bytes);
+      return true;
+    },
+    drained: async () => {},
+  });
+  router.input(encodeLine(call(1, ["ls"])));
+  router.input(encodeLine(call(2, ["ls", "--on", "b"])));
+  await Promise.all([a.first, b.first]);
+  router.update(machines.filter((m) => m.name === "b"));
+  b.host.send(encodeLine(reply(2)));
+  router.input(encodeLine(call(3, ["ls"])));
+  expect(output).toMatchObject([{ id: 1, error: { code: -32001 } }, reply(2), { id: 3, error: { code: -32602 } }]);
+  router.close();
+});

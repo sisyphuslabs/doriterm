@@ -1,6 +1,7 @@
 import { isJsonObject, type JsonObject } from "@doriface/protocol";
 import { HOST_VERSION } from "../host-types.ts";
 import { type Id, MAX_MCP_LINE, readMcpLine, rpcError } from "../mcp/lines.ts";
+import { readResourceUri, terminalUri } from "../mcp/subscriptions.ts";
 import type { Destination } from "./mcp-roster.ts";
 
 export const encodeLine = (message: object): Uint8Array => new TextEncoder().encode(JSON.stringify(message) + "\n");
@@ -36,13 +37,13 @@ type Route =
   | { kind: "local"; reply: object }
   | { kind: "cancel"; id: Id }
   | { kind: "ignore" }
-  | { kind: "remote"; target: Destination; id: Id; message: JsonObject };
+  | { kind: "remote"; target: Destination; id: Id; message: JsonObject; uri?: string | undefined };
 
 const validId = (id: unknown): id is Id =>
   id === null || typeof id === "string" || (typeof id === "number" && Number.isFinite(id));
 
 /** A selector belongs to the command, never to text, argv or a program following --. */
-export function address(args: readonly string[]) {
+function selectorOf(args: readonly string[]) {
   const end = args.indexOf("--");
   const positions = args
     .slice(0, end < 0 ? args.length : end)
@@ -62,6 +63,49 @@ export function address(args: readonly string[]) {
   return { name, args: [...args.slice(0, at), ...args.slice(at + size)] };
 }
 
+const TERMINAL_VERBS = new Set([
+  "get",
+  "read",
+  "send",
+  "wait",
+  "keys",
+  "interrupt",
+  "put",
+  "kill",
+  "rm",
+  "label",
+  "keep",
+]);
+const VALUE_OPTIONS = new Set(["--lines", "--if", "--timeout", "--until", "--since", "--key", "--expect"]);
+
+/** Only the first terminal operand is an address. In particular, never inspect pasted text or a file path. */
+function terminalAt(args: readonly string[]) {
+  if (!TERMINAL_VERBS.has(args[0] ?? "")) return undefined;
+  for (let i = 1; i < args.length; i++) {
+    const word = args[i] ?? "";
+    if (word === "--") return i + 1;
+    if (!word.startsWith("-")) return i;
+    if (VALUE_OPTIONS.has(word)) i++;
+  }
+  return undefined;
+}
+
+function qualified(word: string | undefined) {
+  const match = /^([^/]+)\/([^/]+)$/.exec(word ?? "");
+  return match?.[1] && match[2] ? { name: match[1], local: match[2] } : undefined;
+}
+
+export function address(args: readonly string[]) {
+  const selected = selectorOf(args);
+  if (!selected) return undefined;
+  const at = terminalAt(selected.args);
+  if (at === undefined) return selected;
+  const terminal = qualified(selected.args[at]);
+  if (!terminal) return selected;
+  if (selected.name !== undefined) return undefined;
+  return { name: terminal.name, args: selected.args.map((word, i) => (i === at ? terminal.local : word)) };
+}
+
 export function route(message: JsonObject, machines: readonly Destination[], defaultId: string): Route {
   const { id, params, method } = message;
   const invalid = (reason: string): Route => ({
@@ -76,6 +120,15 @@ export function route(message: JsonObject, machines: readonly Destination[], def
   if (!validId(id)) return invalid("Invalid request id");
   let selector: string | undefined;
   let outgoing = message;
+  let uri: string | undefined;
+  if (method === "resources/read" && isJsonObject(params) && typeof params["uri"] === "string") {
+    const terminal = qualified(readResourceUri(params["uri"]));
+    if (terminal) {
+      selector = terminal.name;
+      uri = params["uri"];
+      outgoing = { ...message, params: { ...params, uri: terminalUri(terminal.local) } };
+    }
+  }
   if (method === "server/discover" || method === "tools/list" || method === "tools/call") {
     const line = readMcpLine(encodeLine(message), HOST_VERSION, [], true);
     if (line.kind === "reply") return { kind: "local", reply: line.reply };
@@ -91,5 +144,5 @@ export function route(message: JsonObject, machines: readonly Destination[], def
   );
   const target = targets[0];
   if (!target || targets.length !== 1) return invalid("Unknown or ambiguous MCP machine. Use a current mesh host ID.");
-  return { kind: "remote", target, id, message: outgoing };
+  return { kind: "remote", target, id, message: outgoing, uri };
 }
