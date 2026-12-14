@@ -44,8 +44,11 @@ export function scope(event: string, changed: string[] | null): Scope {
   if (changed === null) return all(true);
   const hits = (patterns: RegExp[]): boolean => changed.some((path) => patterns.some((pattern) => pattern.test(path)));
   if (hits(SHARED_INPUTS)) return all(true);
-  if (event === "schedule" || event === "workflow_dispatch")
-    return { ...all(true), desktop: hits(TARGET_INPUTS.desktop) };
+  if (event === "schedule" || event === "workflow_dispatch") {
+    // The nightly is also the safety net for new build inputs not listed above (#3166).
+    const unrelated = /^(?:docs\/|apps\/(?:mobile|landing|relay)\/|[^/]+\.md$)/;
+    return { ...all(true), desktop: changed.some((path) => !unrelated.test(path)) };
+  }
   return { desktop: hits(TARGET_INPUTS.desktop), ios: hits(TARGET_INPUTS.ios), install: hits(TARGET_INPUTS.install) };
 }
 

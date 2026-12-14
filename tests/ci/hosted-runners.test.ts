@@ -16,6 +16,8 @@ allow(
 );
 // Native installer, iOS SDK and both Windows architectures are separate targets from Desktop (macOS).
 allow("ci", "macos-latest", "install-macos");
+// Fork PRs and non-team authors must run desktop tests on a GitHub-hosted Mac.
+allow("ci", "macos-latest", "desktop-macos");
 allow("ci", "macos-15", "ios");
 allow("ci", "windows-latest", "windows-private-state");
 allow("ci", "windows-11-arm", "windows-private-state");

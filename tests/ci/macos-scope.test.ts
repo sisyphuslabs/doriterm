@@ -23,6 +23,8 @@ test("a change under a shared input, or one that cannot be read, runs every macO
   expect(scope("push", null)).toEqual(every);
   for (const event of ["schedule", "workflow_dispatch"]) {
     expect(scope(event, [])).toEqual({ ...every, desktop: false });
+    expect(scope(event, ["docs/new.md", "apps/landing/page.ts"])).toEqual({ ...every, desktop: false });
+    expect(scope(event, ["build/new-native-input.ts"])).toEqual(every);
     expect(scope(event, ["apps/desktop/src/main.ts"])).toEqual(every);
   }
 });

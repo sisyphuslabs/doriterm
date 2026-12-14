@@ -915,7 +915,14 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-desktop-macos' || format('ci-{0}-desktop-macos', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ needs.macos-scope.outputs.desktop == 'true' && 'instabox-macos' || 'ubuntu-latest' }}
+    # External contributors keep hosted Mac coverage. Both repository and membership must be known for a PR.
+    runs-on: >-
+      ${{ needs.macos-scope.outputs.desktop == 'true' &&
+          ((contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
+            (github.event_name == 'pull_request' && github.repository &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
+           && 'instabox-macos' || 'macos-latest') || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
