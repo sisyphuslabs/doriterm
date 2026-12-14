@@ -190,7 +190,20 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
         {pinned ? <span className="sr-only">{tab.title}</span> : <TabLabel text={tab.title} />}
         {/* herdr-app draws nothing for an idle tab: a spinner while working, a dot when blocked or done. */}
         {tab.status === undefined || tab.status === "idle" || tab.status === "unknown" ? null : (
-          <StatusIndicator status={tab.status} className="size-3" />
+          <StatusIndicator
+            status={tab.status}
+            className={cn(
+              "size-3",
+              // An unpinned tab draws it in its Close's kept place, centred on it (pr-1 and half of size-5), and Close
+              // takes the place wherever Close shows: under a hovering pointer, on focus, while closing, and on the
+              // selected tab while a finger is the pointer (HIG, Pointing devices: a tabbed window's close button).
+              // It stays inside the tab button, so the tab's status is still read with the tab.
+              !pinned &&
+                "pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 transition-opacity duration-(--duration-micro) ease-out group-hover:opacity-0 group-has-[[data-tab-close]:focus-visible]:opacity-0 group-has-[[role=tab]:focus-visible]:opacity-0",
+              !pinned && active && "coarse:opacity-0 [:root[data-pointer=touch]_&]:opacity-0",
+              !pinned && tab.closing === true && "opacity-0",
+            )}
+          />
         )}
       </button>
       {pinned ? null : (
