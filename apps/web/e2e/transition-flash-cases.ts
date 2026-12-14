@@ -64,7 +64,10 @@ const space = async (page: Page): Promise<void> => {
 };
 
 const inSpace = (name: string) => (page: Page) =>
-  page.getByRole("navigation", { name: "This space" }).getByRole("button", { name, exact: true }).click();
+  page
+    .getByRole("group", { name: /views$/ })
+    .getByRole("button", { name, exact: true })
+    .click();
 
 export const PHONE_CASES: readonly FlashCase[] = [
   {
@@ -115,7 +118,6 @@ export const PHONE_CASES: readonly FlashCase[] = [
   },
   { name: "the space's Files tab", setup: space, act: inSpace("Files") },
   { name: "the space's Changes tab", setup: space, act: inSpace("Changes") },
-  { name: "the space's Devices tab", setup: space, act: inSpace("Devices") },
   {
     name: "the space's Terminals tab",
     setup: async (page) => {

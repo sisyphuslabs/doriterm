@@ -96,7 +96,10 @@ describe("a reattach's history read and its repaint (#3655)", () => {
 describe("RepaintLines", () => {
   test("gives the paint's rows, not the live output after its end mark in the same chunk", async () => {
     const repaint = new RepaintLines({ cols: COLS, rows: ROWS }, load);
-    repaint.read(Uint8Array.from([...paintOf(["a", "b", "$"], 3), ...encoder.encode("\r\nlive\r\n")]));
+    const paint = paintOf(["a", "b", "$"], 3);
+    expect(repaint.read(paint.subarray(0, -2))).toBeNull();
+    const last = Uint8Array.from([...paint.slice(-2), ...encoder.encode("\r\nlive\r\n")]);
+    expect(repaint.read(last)).toBe(2);
     expect(await repaint.lines).toEqual(["a", "b", "$"]);
   });
 

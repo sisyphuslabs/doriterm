@@ -1,7 +1,9 @@
 import { DEFAULT_RELAY_URL, PAIRING_TTL_MS } from "@doriface/crypto";
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
-import { dial, type Dialed, HostUnreachableError } from "../connect/dial.ts";
+import { mcpRouter } from "../connect/mcp-router.ts";
+import { mcpMachines } from "../connect/mcp-roster.ts";
+import { dial, dialKnown, type Dialed, HostUnreachableError } from "../connect/dial.ts";
 import { initialFailureExitCode, sessionExitCode } from "../connect/exit-code.ts";
 import { meshBridge } from "../connect/mesh-bridge.ts";
 import { type Output, pipe } from "../connect/pipe.ts";
@@ -31,7 +33,8 @@ export const CONNECT_USAGE = `usage: doriface-host connect <hostId | pairing lin
   --mcp              speak the Model Context Protocol to the host instead of hc's own: stdin and stdout carry MCP's
                      stdio transport, so an assistant's MCP config is {"command":"doriface-host","args":["connect","--mcp","<hostId>"]}.
                      MCP is off until the host's owner runs \`doriface-host mcp on\` there (or switches it on in Settings).
-                     A 4401 refusal (MCP is off or the device is unknown) exits 1 on this stream
+                     After mcp join, use ["--on","<machine>","ls"] for a direct mesh call. A failed machine
+                     fails its calls only. A 4401 refusal on a single-host connection exits 1.
   --mesh             reach a mesh member through the running host here, which dials with its own key; the mesh
                      adds these lines itself, with --state-dir and the member's hostId
   --attached         with a member's hostId and a machine name: reach the machine attached to that member's core
@@ -132,6 +135,39 @@ export async function connectCommand(args: readonly string[], log: (line: string
     traffic: resolveRelayTraffic({ cli: values["relay-traffic"], env: process.env, stateDir }),
     log,
   };
+  if (values.mcp && target.kind === "host") {
+    const roster = mcpMachines(stateDir);
+    if (roster !== undefined) {
+      const { machines } = roster;
+      if (!machines.some((m) => m.hostId === target.hostId))
+        throw new Error("the default host is outside this MCP mesh");
+      const output = stdoutOutput();
+      const router = mcpRouter(
+        machines,
+        target.hostId,
+        (machine, signal) =>
+          dialKnown(machine, options, "mcp", AbortSignal.any([signal, AbortSignal.timeout(DIAL_TIMEOUT_MS)])),
+        output,
+      );
+      const controller = new AbortController();
+      const stop = () => controller.abort();
+      process.stdout.once("error", stop);
+      try {
+        const sink = new WritableStream<Uint8Array>({
+          write(chunk) {
+            roster.refresh(router.update);
+            router.input(chunk);
+            return output.drained();
+          },
+        });
+        await Bun.stdin.stream().pipeTo(sink, { signal: controller.signal });
+        return 0;
+      } finally {
+        process.stdout.off("error", stop);
+        router.close();
+      }
+    }
+  }
   let dialed: Dialed;
   try {
     dialed = await within(dial(target, options), dialBoundOf(target), "reaching the host through the relay");

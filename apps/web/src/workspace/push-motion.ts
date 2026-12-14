@@ -20,6 +20,7 @@ export function runMotion(layer: HTMLElement, keyframes: Keyframe[], timing: Mot
 export function shade(layer: HTMLElement, [from, to]: readonly [number, number], timing: MotionTiming): Animation {
   const over = layer.ownerDocument.createElement("div");
   over.dataset["shade"] = "";
+  over.inert = true;
   over.style.cssText = "position:absolute;inset:0;background:#000;pointer-events:none;z-index:2147483647;";
   layer.append(over);
   const motion = over.animate([{ opacity: from }, { opacity: to }], { ...timing, fill: "forwards" });
@@ -47,7 +48,7 @@ export const finite = (animations: readonly Animation[]): Animation[] =>
 
 /** Where a covered screen is drawn by the push still covering it, or null when idle. */
 export function coveredAt(layer: HTMLElement): { readonly transform: string; readonly shade: number } | null {
-  if (layer.dataset["moving"] === undefined) return null;
+  if (layer.dataset["moving"] === undefined && !motionsOf(layer).moving) return null;
   const over = layer.querySelector(":scope > [data-shade]");
   return {
     transform: getComputedStyle(layer).transform,

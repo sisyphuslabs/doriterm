@@ -1,13 +1,6 @@
+import { backgroundRoute } from "../transitions/presentation.ts";
 import { describe, expect, test } from "bun:test";
-import {
-  PHONE_LIST,
-  phoneHref,
-  phoneOpenKey,
-  phoneParent,
-  phoneRoute,
-  rememberOpenKey,
-  spaceBackDepth,
-} from "./phone-route.ts";
+import { PHONE_LIST, phoneHref, phoneParent, phoneRoute, spaceBackDepth } from "./phone-route.ts";
 
 describe("the phone's place, read from and written to the list's address", () => {
   test("a space screen and a terminal opened from it round-trip through the address", () => {
@@ -46,32 +39,32 @@ describe("the phone's place, read from and written to the list's address", () =>
   });
 });
 
-describe("the phone's open terminal, read from the route", () => {
-  test("the list shows what ?t= names, and nothing when it names nothing", () => {
-    expect(phoneOpenKey("/", "machine-a", null)).toBe("machine-a");
-    expect(phoneOpenKey("/", null, "machine-a")).toBeNull();
-  });
-
-  // #976: Settings is mounted over the same workspace, so reading it as "nothing is open" unmounted the terminal there
-  // and reattached it on the way back.
-  test("a route that is not the list keeps the last terminal open", () => {
-    expect(phoneOpenKey("/settings", null, "machine-a")).toBe("machine-a");
-    expect(phoneOpenKey("/pair", null, "machine-b")).toBe("machine-b");
-    expect(phoneOpenKey("/settings", null, null)).toBeNull();
-  });
-
-  // A link that names the terminal keeps it open on any route, which is what a deep link to Settings carries.
-  test("a route that names a terminal keeps that terminal", () => {
-    expect(phoneOpenKey("/settings", "machine-d", null)).toBe("machine-d");
-    expect(phoneOpenKey("/settings", "machine-d", "machine-c")).toBe("machine-d");
-  });
-
-  test("what is remembered follows the route, and survives one that says nothing", () => {
-    expect(rememberOpenKey("/", "machine-c", null)).toBe("machine-c");
-    // The list with no ?t= closed the terminal (Back): nothing is remembered, so a later Settings opens none (review of #1078).
-    expect(rememberOpenKey("/", null, "machine-c")).toBeNull();
-    expect(rememberOpenKey("/settings", null, "machine-c")).toBe("machine-c");
-    expect(rememberOpenKey("/settings", "machine-e", "machine-c")).toBe("machine-e");
+describe("a route covering the workspace", () => {
+  const terminal = { ...PHONE_LIST, terminal: "machine-a" };
+  for (const path of ["/settings", "/pair"]) {
+    test(`${path} keeps the entire place, including the detail and switch sheet`, () => {
+      for (const search of [
+        { v: "spaces" },
+        { v: "devices" },
+        { s: "a", ch: "1" },
+        { s: "a", dv: "1" },
+        { s: "a", fd: "/src", f: "src/a.ts" },
+        { s: "a", pt: "t", pp: "p" },
+        { t: "t", sheet: "switch" },
+      ]) {
+        const place = phoneRoute(search);
+        expect(backgroundRoute(path, PHONE_LIST, place)).toBe(place);
+      }
+      expect(backgroundRoute(path, PHONE_LIST, terminal)).toBe(terminal);
+      expect(backgroundRoute(path, PHONE_LIST, null)).toBe(PHONE_LIST);
+      expect(backgroundRoute(path, terminal, PHONE_LIST)).toBe(terminal);
+      expect(backgroundRoute(path, terminal, null)).toBe(terminal);
+    });
+  }
+  test("returning to the bare list forgets a closed terminal", () => {
+    const closed = backgroundRoute("/", PHONE_LIST, terminal);
+    expect(backgroundRoute("/settings", PHONE_LIST, closed)).toBe(PHONE_LIST);
+    expect(backgroundRoute("/", terminal, null)).toBe(terminal);
   });
 });
 
@@ -120,14 +113,14 @@ test("a space's Changes round-trips as ch=1 over the space; Back from the tab le
   expect(phoneParent(changes)).toEqual({ section: "spaces", space: null, terminal: null, sheet: false });
 });
 
-test("a space's Devices tab round-trips as dv=1 over the space; Back from the tab leaves the space (#3704)", () => {
-  const devices = phoneRoute({ v: "spaces", s: "m:spc", dv: "1" });
-  expect(devices).toEqual({ section: "spaces", space: "m:spc", terminal: null, sheet: false, devices: true });
-  expect(phoneRoute({ s: "m:spc", dv: 1 }).devices).toBe(true);
-  expect(phoneRoute({ s: "m:spc", dv: "1", t: "m:tb" }).devices).toBeUndefined();
-  expect(phoneRoute({ dv: "1" }).devices).toBeUndefined();
-  expect(phoneHref(devices)).toBe("/?v=spaces&s=m%3Aspc&dv=1");
-  expect(phoneParent(devices)).toEqual({ section: "spaces", space: null, terminal: null, sheet: false });
+test("Devices is no view of a space: an old dv=1 address opens the space's Terminals (audit F2)", () => {
+  const space = { section: "spaces", space: "m:spc", terminal: null, sheet: false } as const;
+  // An address saved before #3704's Devices tab left the space: the router hands it over as it was written.
+  const saved: Record<string, unknown> = { v: "spaces", s: "m:spc", dv: "1" };
+  expect(phoneRoute(saved)).toEqual(space);
+  const asNumber: Record<string, unknown> = { ...saved, dv: 1 };
+  expect(phoneRoute(asNumber)).toEqual(space);
+  expect(phoneHref(phoneRoute(saved))).toBe("/?v=spaces&s=m%3Aspc");
 });
 
 test("spaceBackDepth counts how many parent steps leave a space for its section list", () => {
@@ -138,7 +131,6 @@ test("spaceBackDepth counts how many parent steps leave a space for its section 
   expect(spaceBackDepth(inSpace)).toBe(1);
   expect(spaceBackDepth({ ...inSpace, folder: "/" })).toBe(1);
   expect(spaceBackDepth({ ...inSpace, changes: true })).toBe(1);
-  expect(spaceBackDepth({ ...inSpace, devices: true })).toBe(1);
   expect(spaceBackDepth({ ...inSpace, panel: { tab: "t1", pane: "p1" } })).toBe(2);
   expect(spaceBackDepth({ ...inSpace, terminal: "local/tb-1" })).toBe(2);
   expect(spaceBackDepth({ ...inSpace, terminal: "local/tb-1", sheet: true })).toBe(3);

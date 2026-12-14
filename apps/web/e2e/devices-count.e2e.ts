@@ -2,7 +2,7 @@
 // read it shows no number, and after one it keeps the last count through a reconnect and a reload (#3226).
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
-import { frameText, hcFrames } from "./hc-socket.ts";
+import { frameText, hcFrames, routeHcSocket } from "./hc-socket.ts";
 import { LAYOUT_DOC, seedSpaces } from "./layout-doc.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { machineState, OFFLINE_TEST_TIMEOUT_MS, reconnect, STATE_BOUND_MS, switchTo } from "./machine-switch.ts";
@@ -89,12 +89,15 @@ async function holdMachineLayouts(page: Page): Promise<{ readonly hold: () => vo
   };
 }
 
-async function openHub(page: Page) {
-  await page
+function devicesButton(page: Page) {
+  return page
     .getByRole("complementary", { name: "Workspace" })
     .locator('[data-slot="sidebar-footer"]')
-    .getByRole("button", { name: /^Devices/ })
-    .click();
+    .getByRole("button", { name: /^Devices/ });
+}
+
+async function openHub(page: Page) {
+  await devicesButton(page).click();
   return page
     .locator('[data-slot="devices-hub"]')
     .getByRole("region", { name: /^Machines/ })
@@ -105,6 +108,23 @@ async function openHub(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   seedSpaces([{ id: "spc-counted", name: "counted", folder: "/tmp", tabs: [] }], MACHINE_NAME);
+});
+
+test("Devices can open a new tab only after the local layout is ready", async ({ page }) => {
+  const localSpace = "spc-hub-cold-start";
+  seedSpaces([{ id: localSpace, name: "local space", folder: "/tmp", tabs: [] }]);
+  const wire = await routeHcSocket(page);
+  const held = Promise.withResolvers<void>();
+  const release = wire.holdFromHost((frame) => {
+    if (!frame.includes(`"id":"${localSpace}"`)) return false;
+    held.resolve();
+    return true;
+  });
+  await page.goto("/");
+  await held.promise;
+  await expect(devicesButton(page)).toBeDisabled();
+  release();
+  await expect(await openHub(page)).toContainText(ONE);
 });
 
 test("a connected machine whose layout is not read yet shows no number, then its own count", async ({ page }) => {

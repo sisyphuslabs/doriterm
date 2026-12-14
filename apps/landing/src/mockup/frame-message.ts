@@ -11,6 +11,10 @@ export function applyTheme(root: Pick<HTMLElement, "dataset">, choice: string | 
 /** Applies what the landing page posts a live mockup (main.js postTheme) to the mockup's root element. */
 export function applyFrameMessage(root: Pick<HTMLElement, "dataset">, data: unknown): void {
   if (typeof data !== "object" || data === null) return;
+  if ("paused" in data && typeof data.paused === "boolean") {
+    if (data.paused) root.dataset["paused"] = "";
+    else delete root.dataset["paused"];
+  }
   if ("theme" in data) {
     const { theme } = data as { readonly theme: unknown };
     applyTheme(root, typeof theme === "string" ? theme : null);

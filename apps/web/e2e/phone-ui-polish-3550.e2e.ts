@@ -74,7 +74,7 @@ function contrastRatio(
 }
 
 for (const theme of ["day", "night"] as const) {
-  test(`fix 1: bottom tab bar pill has top clearance and centers on icon on Home 3-tab and Space 4-tab (${theme})`, async ({
+  test(`fix 1: bottom tab bar pill has top clearance and centers on icon, and the same bar stays inside a space (${theme})`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: theme === "day" ? "light" : "dark" });
@@ -120,18 +120,21 @@ for (const theme of ["day", "night"] as const) {
         return { navRect, pillRect, iconSvg, labelSpan };
       });
 
-      // Open Space 4-tab bar and capture before asserting so before-shots include both bars.
+      // Inside a space the same bar stays at the foot (audit F1), on Spaces, with no second bar beside it.
       await homeNav.getByRole("button", { name: "Spaces", exact: true }).click();
       await page
         .getByRole("main")
         .getByRole("button", { name: /^website\b/ })
         .first()
         .click({ timeout: 20_000 });
-      const spaceNav = page.getByRole("navigation", { name: "This space" });
-      const spacePill = spaceNav.locator("[data-slot=tab-pill]");
-      await expect(spacePill).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("group", { name: "website views" })).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("navigation", { name: "This space" })).toHaveCount(0);
+      const spaceNav = page.getByRole("navigation", { name: "Sections" });
+      await expect(spaceNav.getByRole("button", { name: "Spaces", exact: true })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
       await atRest(page);
-
       const spaceNavBox = await laidOutBox(spaceNav);
       await maybeShot(page, `4-space-tabbar-390-${theme}`, {
         x: 0,
@@ -139,15 +142,7 @@ for (const theme of ["day", "night"] as const) {
         width: 390,
         height: Math.min(844 - Math.max(0, Math.floor(spaceNavBox.y) - 24), Math.ceil(spaceNavBox.height) + 24),
       });
-
-      const spaceMetrics = await spaceNav.evaluate((nav) => {
-        const navRect = nav.getBoundingClientRect();
-        const pillRect = nav.querySelector("[data-slot=tab-pill]")?.getBoundingClientRect();
-        const current = nav.querySelector('button[aria-current="page"]');
-        const iconSvg = current?.querySelector("[data-slot=tab-icon] svg")?.getBoundingClientRect();
-        const labelSpan = current?.querySelector("[data-slot=tab-face] > span:last-child")?.getBoundingClientRect();
-        return { navRect, pillRect, iconSvg, labelSpan };
-      });
+      expect(Math.round(spaceNavBox.y + spaceNavBox.height), "the bar sits on the bottom edge in a space").toBe(844);
 
       expect(homeMetrics.pillRect, "home pill exists").toBeDefined();
       expect(homeMetrics.iconSvg, "home active icon exists").toBeDefined();
@@ -160,18 +155,6 @@ for (const theme of ["day", "night"] as const) {
         expect(
           homeMetrics.labelSpan.top - homeMetrics.pillRect.bottom,
           "home pill clears label below",
-        ).toBeGreaterThanOrEqual(2);
-      }
-      if (spaceMetrics.pillRect && spaceMetrics.iconSvg && spaceMetrics.labelSpan) {
-        expect(spaceMetrics.pillRect.top - spaceMetrics.navRect.top, "space pill top clearance").toBeGreaterThanOrEqual(
-          7,
-        );
-        const pillMidY = spaceMetrics.pillRect.top + spaceMetrics.pillRect.height / 2;
-        const iconMidY = spaceMetrics.iconSvg.top + spaceMetrics.iconSvg.height / 2;
-        expect(Math.abs(pillMidY - iconMidY), "space icon centered vertically inside pill").toBeLessThanOrEqual(1.5);
-        expect(
-          spaceMetrics.labelSpan.top - spaceMetrics.pillRect.bottom,
-          "space pill clears label below",
         ).toBeGreaterThanOrEqual(2);
       }
     } finally {
@@ -392,64 +375,45 @@ test("fix 4: Home 3-tab and Space 4-tab share one unified persistent bar, MOTION
       .getByRole("button", { name: /^website\b/ })
       .first()
       .click({ timeout: 20_000 });
-    await expect(page.getByRole("navigation", { name: "This space" })).toBeVisible({ timeout: 15_000 });
+    const views = page.getByRole("group", { name: "website views" });
+    await expect(views).toBeVisible({ timeout: 15_000 });
     await atRest(page);
 
-    // Mark the Space <nav> DOM element to prove Terminals -> Files -> Changes -> Terminals never pushes/unmounts it!
+    // Mark the space's segment to prove Terminals -> Files -> Changes -> Terminals never pushes or remounts it; its thumb
+    // slides on the layout motion (transform only), as the bar's pill travels.
     await page.evaluate(() => {
-      const nav = document.querySelector('nav[aria-label="This space"]');
-      if (nav) Reflect.set(window, "__spaceNav", nav);
+      const group = document.querySelector('[role="group"][aria-label="website views"]');
+      if (group) Reflect.set(window, "__spaceViews", group);
     });
-
-    const spaceTiming = await capturePillTiming('nav[aria-label="This space"]');
-    await page.getByRole("navigation", { name: "This space" }).getByRole("button", { name: "Files" }).click();
-    await expect(
-      page.getByRole("navigation", { name: "This space" }).getByRole("button", { name: "Files" }),
-    ).toHaveAttribute("aria-current", "page");
-    // Must stay a single PushStack layer (no 618ms push slide duplicating the bottom bar!).
-    expect(
-      await page.locator("[data-push-layer]").count(),
-      "Terminals -> Files does not push a second PushStack layer",
-    ).toBe(1);
-    expect(
-      await page.evaluate(
-        () => document.querySelector('nav[aria-label="This space"]') === Reflect.get(window, "__spaceNav"),
-      ),
-      "Space bottom bar stays mounted across Terminals -> Files",
-    ).toBe(true);
-    expect(await spaceTiming.evaluate((w) => w.seen)).toEqual({
-      duration: 200,
-      easing: "cubic-bezier(0.22, 0.61, 0.12, 1)",
-      properties: ["transform"],
-    });
-    await atRest(page);
-
-    await page.getByRole("navigation", { name: "This space" }).getByRole("button", { name: "Changes" }).click();
-    await expect(
-      page.getByRole("navigation", { name: "This space" }).getByRole("button", { name: "Changes" }),
-    ).toHaveAttribute("aria-current", "page");
-    expect(await page.locator("[data-push-layer]").count()).toBe(1);
-    expect(
-      await page.evaluate(
-        () => document.querySelector('nav[aria-label="This space"]') === Reflect.get(window, "__spaceNav"),
-      ),
-      "Space bottom bar stays mounted across Files -> Changes",
-    ).toBe(true);
-    await atRest(page);
-
-    await page.getByRole("navigation", { name: "This space" }).getByRole("button", { name: "Terminals" }).click();
-    await expect(
-      page.getByRole("navigation", { name: "This space" }).getByRole("button", { name: "Terminals" }),
-    ).toHaveAttribute("aria-current", "page");
-    expect(await page.locator("[data-push-layer]").count(), "Changes -> Terminals does not pop a PushStack layer").toBe(
-      1,
-    );
-    expect(
-      await page.evaluate(
-        () => document.querySelector('nav[aria-label="This space"]') === Reflect.get(window, "__spaceNav"),
-      ),
-      "Space bottom bar stays mounted across Changes -> Terminals",
-    ).toBe(true);
+    const thumb = views.locator("[data-slot=segment-thumb]");
+    await expect(thumb).toHaveCSS("transition-property", /^transform\b/);
+    await expect(thumb).toHaveCSS("transition-duration", "0.2s");
+    await expect(thumb).toHaveCSS("transition-timing-function", "cubic-bezier(0.22, 0.61, 0.12, 1)");
+    for (const [name, at] of [
+      ["Files", "1"],
+      ["Changes", "2"],
+      ["Terminals", "0"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one switch after the other, each checked before the next
+      await views.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await expect(views.getByRole("button", { name: new RegExp(`^${name}`) })).toHaveAttribute("aria-pressed", "true");
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await expect(thumb).toHaveAttribute("data-at", at);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      expect(await page.locator("[data-push-layer]").count(), `${name} does not push a PushStack layer`).toBe(1);
+      expect(
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await page.evaluate(
+          () =>
+            document.querySelector('[role="group"][aria-label="website views"]') ===
+            Reflect.get(window, "__spaceViews"),
+        ),
+        `the segment stays mounted across ${name}`,
+      ).toBe(true);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      await atRest(page);
+    }
 
     // --- 2. Snappy mode: pill uses MOTION.layout = 150ms ---
     await page.addInitScript(() => {
@@ -511,7 +475,7 @@ test("fix 4: Home 3-tab and Space 4-tab share one unified persistent bar, MOTION
   }
 });
 
-test("edge-swipe back and in-header Back from Space Files (/) and Changes both leave the space for the list (#3704)", async ({
+test("edge-swipe back and in-header Back from a space's Files and Changes both leave the space for the list (#3704)", async ({
   page,
 }) => {
   const dir = makeRepo();
@@ -530,7 +494,7 @@ test("edge-swipe back and in-header Back from Space Files (/) and Changes both l
       .getByRole("button", { name: /^website\b/ })
       .first()
       .click({ timeout: 20_000 });
-    await expect(page.getByRole("navigation", { name: "This space" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("group", { name: "website views" })).toBeVisible({ timeout: 15_000 });
     await atRest(page);
   };
 
@@ -543,19 +507,19 @@ test("edge-swipe back and in-header Back from Space Files (/) and Changes both l
     await enterSpace();
 
     // --- 1. Space Files (/): a tab of the space, so in-header Back and the edge swipe both leave for the Spaces list ---
-    const spaceNav = page.getByRole("navigation", { name: "This space" });
+    const spaceNav = page.getByRole("group", { name: "website views" });
     const spacesTitle = page.getByRole("heading", { level: 1, name: "Spaces", exact: true });
     await spaceNav.getByRole("button", { name: "Files", exact: true }).click();
-    await expect(spaceNav.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(spaceNav.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-pressed", "true");
     await atRest(page);
 
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("button", { name: "Back to Spaces", exact: true }).click();
     await expect(spacesTitle).toBeVisible({ timeout: 10_000 });
     await atRest(page);
     await enterSpace();
 
     await spaceNav.getByRole("button", { name: "Files", exact: true }).click();
-    await expect(spaceNav.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(spaceNav.getByRole("button", { name: "Files", exact: true })).toHaveAttribute("aria-pressed", "true");
     await atRest(page);
 
     await swipe(page, 4, 300, 450);
@@ -575,20 +539,20 @@ test("edge-swipe back and in-header Back from Space Files (/) and Changes both l
     await enterSpace();
     await spaceNav.getByRole("button", { name: "Changes", exact: true }).click();
     await expect(spaceNav.getByRole("button", { name: "Changes", exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
+      "aria-pressed",
+      "true",
     );
     await atRest(page);
 
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("button", { name: "Back to Spaces", exact: true }).click();
     await expect(spacesTitle).toBeVisible({ timeout: 10_000 });
     await atRest(page);
     await enterSpace();
 
     await spaceNav.getByRole("button", { name: "Changes", exact: true }).click();
     await expect(spaceNav.getByRole("button", { name: "Changes", exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
+      "aria-pressed",
+      "true",
     );
     await atRest(page);
 
@@ -613,16 +577,17 @@ test("edge-swipe back and in-header Back from Space Files (/) and Changes both l
     await homeNav.getByRole("button", { name: "Devices", exact: true }).click();
     await expect(homeNav.getByRole("button", { name: "Devices", exact: true })).toHaveAttribute("aria-current", "page");
     await atRest(page);
+    // Devices is a root like Agents and Spaces and drawn like them (audit F3): the same ground under the same header.
     const devicesColors = await page.evaluate(() => {
       const wrapper = document.querySelector<HTMLElement>('[data-push-layer="current"] > div');
-      const pane = document.querySelector<HTMLElement>("[data-phone-pane]");
+      const header = document.querySelector<HTMLElement>('[data-push-layer="current"] header[data-titlebar]');
       return {
         wrapperBg: wrapper ? getComputedStyle(wrapper).backgroundColor : null,
-        sectionBg: pane ? getComputedStyle(pane).backgroundColor : null,
+        sectionBg: header ? getComputedStyle(header).backgroundColor : null,
       };
     });
     expect(devicesColors.wrapperBg).toBe(devicesColors.sectionBg);
-    expect(devicesColors.wrapperBg).not.toBe(spacesColors.wrapperBg);
+    expect(devicesColors.wrapperBg).toBe(spacesColors.wrapperBg);
   } finally {
     clearLayout();
     endAgent("host", agent);

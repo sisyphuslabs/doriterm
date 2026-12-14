@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, openNewTerminal, terminalCount, test, pressNewTab } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 
@@ -5,6 +6,43 @@ test.use({ serviceWorkers: "block" });
 
 /** The answer to terminal.run: the started terminal, address first. */
 const RUN_ANSWER = '"result":{"address"';
+
+/** Slows every closing animation, so whatever a spec does next reliably happens inside the close. */
+const SLOW_EXITS =
+  "[data-ending-style] { transition-duration: 1500ms !important; animation-duration: 1500ms !important; }";
+
+/** Holds every closing animation until endExits: on a loaded runner a spec's next step can outlast any slowed exit. */
+const HELD_EXITS = "[data-ending-style] { transition-duration: 600s !important; animation-duration: 600s !important; }";
+
+/** Ends the held closing animations at once; Base UI then hands the keyboard back as it would at their natural end. */
+const endExits = (page: Page) =>
+  page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+      if (target?.closest("[data-ending-style]")) animation.finish();
+    }
+  });
+
+/** Two frames: Base UI hands the keyboard back as an exit ends, and the focus it gives lands by then. */
+const twoFrames = (page: Page) =>
+  page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))),
+  );
+
+/**
+ * Moves the second of two tabs left through its menu, with exits slowed or held; returns that menu while it closes. Its
+ * closing popup, found by its text: another menu may close beside it, and the accessibility tree can drop a closing
+ * popup's item before the popup is gone.
+ */
+async function moveTabLeftAndKeepClosing(page: Page, exits = SLOW_EXITS) {
+  await page.goto("/");
+  await openNewTerminal(page);
+  await openNewTerminal(page);
+  await page.addStyleTag({ content: exits });
+  await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").nth(1).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Move tab left" }).click();
+  return page.locator('[role="menu"][data-ending-style]').filter({ hasText: "Move tab left" });
+}
 
 // A run's answer can reach the page after the person has moved on: the terminal is listed and shown, then a menu is
 // opened, then the answer lands (#360). Placing the terminal and handing it the held keys must not take the keyboard
@@ -57,9 +95,7 @@ test("a menu opened while New tab's menu is still closing keeps the keyboard onc
   const link = await routeHcSocket(page);
   await page.goto("/");
   await openNewTerminal(page);
-  await page.addStyleTag({
-    content: "[data-ending-style] { transition-duration: 1500ms !important; animation-duration: 1500ms !important; }",
-  });
+  await page.addStyleTag({ content: SLOW_EXITS });
   // The run's answer is held, so the keyboard stays in the box that holds what is typed for the new terminal.
   const releaseAnswer = link.holdFromHost(RUN_ANSWER);
   await pressNewTab(page.getByRole("button", { name: "New tab" }).first());
@@ -73,4 +109,55 @@ test("a menu opened while New tab's menu is still closing keeps the keyboard onc
     "Rename…",
   );
   releaseAnswer();
+});
+
+// The mirror of #1014: New tab's menu opened while a tab's menu is still closing. The tab's menu hands the keyboard back
+// to its tab once its closing animation ends; New tab's menu owns it by then, and losing it closes that menu (it is not
+// modal), so the Terminal it offers was never there to choose. The animation is slowed so New tab's menu reliably opens
+// inside the close.
+test("New tab's menu opened while a tab's menu is still closing stays open once that menu is gone", async ({
+  page,
+}) => {
+  const closing = await moveTabLeftAndKeepClosing(page);
+  const newTab = page.getByRole("button", { name: "New tab", exact: true });
+  await newTab.click();
+  const terminal = page.getByRole("menuitem", { name: /^Terminal/ });
+  await expect(terminal).toBeVisible();
+  await expect(closing).toHaveCount(0, { timeout: 5_000 });
+  await expect(newTab).toHaveAttribute("aria-expanded", "true");
+  expect(await page.evaluate(() => document.activeElement?.closest('[role="menu"]')?.textContent ?? "")).toMatch(
+    /Terminal/,
+  );
+});
+
+// The keyboard can also sit on New tab's trigger while a tab's menu closes: focused there, or with New tab's menu just
+// opened and the keyboard not yet moved into it. Neither is inside another menu, and the tab's menu must still leave it
+// there, as a session menu does (#2521, #3805): taking it back to the tab closes New tab's menu, which is not modal.
+test("a tab's menu still closing leaves the keyboard on New tab once that menu is gone (#3805)", async ({ page }) => {
+  const closing = await moveTabLeftAndKeepClosing(page, HELD_EXITS);
+  const newTab = page.getByRole("button", { name: "New tab", exact: true });
+  await newTab.focus();
+  await expect(closing).toHaveCount(1);
+  await endExits(page);
+  await expect(closing).toHaveCount(0, { timeout: 5_000 });
+  await twoFrames(page);
+  await expect(newTab).toBeFocused();
+});
+
+test("New tab's menu open with the keyboard on its trigger stays open once a tab's menu is gone (#3805)", async ({
+  page,
+}) => {
+  const closing = await moveTabLeftAndKeepClosing(page, HELD_EXITS);
+  const newTab = page.getByRole("button", { name: "New tab", exact: true });
+  await newTab.click();
+  const terminal = page.getByRole("menuitem", { name: /^Terminal/ });
+  await expect(terminal).toBeVisible();
+  await newTab.focus();
+  await expect(newTab).toHaveAttribute("aria-expanded", "true");
+  await expect(closing).toHaveCount(1);
+  await endExits(page);
+  await expect(closing).toHaveCount(0, { timeout: 5_000 });
+  await twoFrames(page);
+  await expect(newTab).toHaveAttribute("aria-expanded", "true");
+  await expect(terminal).toBeVisible();
 });

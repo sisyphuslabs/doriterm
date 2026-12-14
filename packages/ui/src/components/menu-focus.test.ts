@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { menuReturnsFocus } from "./session-menu.tsx";
+import { menuReturnsFocus } from "./menu-focus.ts";
 
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 afterEach(() => {
@@ -30,7 +30,7 @@ test.each([
   ["another menu opened meanwhile has focus", otherOpenMenu, closing, false, false],
   ["a modal is open while focus is between layers", body, closing, true, false],
   ["a modal is open while the menu still has focus", closing, closing, true, false],
-] as const)("session menu focus return: %s", (_name, activeElement, own, modal, expected) => {
+] as const)("menu focus return: %s", (_name, activeElement, own, modal, expected) => {
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: { body, activeElement, querySelector: () => (modal ? {} : null) },

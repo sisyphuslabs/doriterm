@@ -62,9 +62,9 @@ Every headline is two-tone: a plain statement in `--ink`, then the consequence i
 
 ## 3. Spacing, layout, radius
 
-4 px base: `--space-1..10` = 4, 8, 12, 16, 24, 32, 48, 64, 96, 144 px. Content width 1200 px plus a fluid gutter (`clamp(20px, 4vw, 40px)`). Sections are separated by 144 px (96 px under 760 px).
+4 px base: `--space-1..10` = 4, 8, 12, 16, 24, 32, 48, 64, 96, 144 px. Content width 1200 px plus a fluid gutter (`clamp(20px, 4vw, 40px)`). Sections are separated by 144 px (64 px up to 760 px).
 
-Breakpoints: 480 (below it the hero's two actions stack, full width up to 320 px), 640 (two-column lists and the section index's descriptions from here; below it the mesh canvas and its scene buttons take their phone layout and the app's desktop window is hidden), 760 (below it the facts, the makers, the section index and the pairing output go to one column, sections and cards tighten, and the nav hides Open the app), 860 (the nav hides its section links below this width), 900 (three-column cards and mesh facts, the relay pipe in one row, pairing side by side, and the phone frame overlapping the app window's corner), 1080 (the hero's top padding grows).
+Breakpoints: 480 (below it the hero's two actions stack, full width up to 320 px), 640 (two-column lists and the section index's descriptions from here; below it the mesh canvas and its scene buttons take their phone layout and the app's desktop window is hidden), 760 (below it the facts, the makers and the pairing output go to one column and sections and cards tighten), 900 (three-column cards and mesh facts, the relay pipe in one row, pairing side by side, and the phone frame overlapping the app window's corner), 1080 (the hero's top padding grows). The section index uses two columns when both can hold 28rem each plus a 48 px gap.
 
 | Radius          | Value  | Use                              |
 | --------------- | ------ | -------------------------------- |
@@ -78,6 +78,10 @@ Breakpoints: 480 (below it the hero's two actions stack, full width up to 320 px
 Depth: tonal steps and 1 px hairlines as in the app. Window frames are the one place with a shadow (`--shadow-frame`), because they stand for real windows.
 
 ## 4. Motion
+
+The home header keeps **Open the app** visible. [Split navigation](https://github.com/changeroa/StyleGallery/blob/main/patterns/in-line-grouping/split-nav.md) puts secondary actions in a disclosure up to 70rem. The document owns scrolling. Only the open menu may scroll when the screen is too short. Escape returns focus to the toggle. Selecting a link or leaving the menu closes it.
+
+The pause control settles the fleet, relay, pairing and live app frames until the visitor resumes. It stays out of the way when the system already requests reduced motion. Focusing a fleet button stops automatic scene changes so a visitor can read the selected caption. The longest caption reserves its height for all four scenes.
 
 Motion on this page explains a mechanism; nothing moves for decoration alone.
 
@@ -107,14 +111,14 @@ Every loop runs only while its scene is on screen and the tab is visible (Inters
 
 | Component        | Class                                      | Anatomy                                                                              | States                                                                                         |
 | ---------------- | ------------------------------------------ | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Nav              | `.nav`                                     | wordmark (mascot mark swaps per theme), section links, theme switch, Open the app    | sticky, translucent `--bg` with blur; section links hide under 860 px, the button under 760 px |
+| Nav              | `.nav`                                     | wordmark (mascot mark swaps per theme), section links, theme switch, Open the app    | sticky, opaque `--bg-raised` with a compact menu and persistent primary action on the homepage |
 | Theme switch     | `.theme-switch`                            | three icon buttons (System, Light, Dark) with visually hidden labels                 | `aria-pressed`; hover ink; 2 px focus ring                                                     |
-| Button           | `.btn--primary`, `.btn--ghost`, `.btn--sm` | squared (4 px), 44 px tall (34 px small)                                             | hover tone, 0.97 press, arrow nudges 3 px on hover                                             |
+| Button           | `.btn--primary`, `.btn--ghost`, `.btn--sm` | squared (4 px), 44 px tall (34 px small on docs)                                     | hover tone, 0.97 press, arrow nudges 3 px on hover                                             |
 | Eyebrow          | `.eyebrow`                                 | mono number in accent, 28 px rule, uppercase label                                   | none                                                                                           |
 | Section headline | `.h2` with `.soft`                         | two-tone, balanced                                                                   | none                                                                                           |
 | Window frame     | `.frame`                                   | 38 px bar: dots, centred mono title, mono meta; body                                 | none                                                                                           |
 | Terminal text    | `.term`                                    | mono 13 px; `.prompt` accent, `.dim`, `.ok`, `.hl` (amber)                           | blinking block caret (stopped under reduced motion)                                            |
-| Feature card     | `.card`                                    | 36 px accent icon tile, h3, body, optional mono `.meta`                              | hover edge                                                                                     |
+| Feature card     | `.card`                                    | 24 px accent icon, h3, body, optional mono `.meta`                                   | hover edge                                                                                     |
 | Code block       | `.code`                                    | bar with label and Copy, mono body with dim comments                                 | Copy -> Copied (1.6 s)                                                                         |
 | Chip             | `.chip`                                    | pill, Timeless Sans 12 px, leading dot                                               | none                                                                                           |
 | Section index    | `.index`                                   | numbered rows, title, description (from 640 px)                                      | hover ink                                                                                      |

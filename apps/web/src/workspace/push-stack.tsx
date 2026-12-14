@@ -1,6 +1,7 @@
 import { MOTION, reducedMotion } from "@doriface/ui";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { LeaveCommit, useLeaveCommit } from "./leave-motion.ts";
 import { motionsOf } from "./motion-target.ts";
 import {
   COVERED_SHADE,
@@ -95,28 +96,33 @@ function moved(layers: readonly Layer[], screen: PhoneScreen, move: Move, peek: 
  * which moves a third of the way off and dims under it, and Back slides the screen off over the real screen it returns
  * to. Every screen is mounted once per visit (#3090) and animates on the compositor.
  */
-export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
+function useLayers(screen: PhoneScreen, retained = false) {
   const [state, setState] = useState<{
     readonly was: PhoneScreen;
     readonly layers: readonly Layer[];
     readonly move: Move;
+    // Back during a push reuses the covered mount. Each visit still needs its own return motion.
+    readonly sequence: number;
   }>(() => ({
     was: screen,
     layers: [{ id: mountOf(screen.key), key: screen.key, node: screen.node, role: "current" }],
     move: "replace",
+    sequence: 0,
   }));
   const [peeking, setPeeking] = useState<string | null>(null);
   let { layers } = state;
   if (state.was.key !== screen.key) {
-    const move = moveOf(screen, state.was, peeking !== null);
+    const move = screen === DIALOG || state.was === DIALOG ? "replace" : moveOf(screen, state.was, peeking !== null);
     layers = moved(layers, screen, move, peeking);
-    setState({ was: screen, layers, move });
+    // A route outlet disappears on navigation. Its own inert leave picture carries the outgoing motion.
+    if (retained) layers = layers.filter((layer) => layer.role !== "leaving");
+    setState({ was: screen, layers, move, sequence: state.sequence + 1 });
     if (peeking !== null) setPeeking(null);
   } else if (state.was !== screen) {
     layers = layers.map((layer): Layer =>
       layer.role === "current" ? { id: layer.id, key: layer.key, node: screen.node, role: "current" } : layer,
     );
-    setState({ was: screen, layers, move: state.move });
+    setState({ ...state, was: screen, layers });
   }
   const back = screen.back;
   const shown: readonly Layer[] =
@@ -124,12 +130,16 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       ? [{ id: peeking, key: back.key, node: back.node, role: "peek" }, ...layers]
       : layers;
   const elements = useRef(new Map<string, HTMLElement>());
+  const lastPop = useRef(0);
+  const base = useRef<HTMLDivElement>(null);
   const drop = (id: string): void =>
     setState((now) => ({ ...now, layers: now.layers.filter((layer) => layer.id !== id || layer.role === "current") }));
   useLayoutEffect(() => {
     const { move } = state;
     const returning = state.layers.find((each) => each.role === "current");
     const current = returning === undefined ? undefined : elements.current.get(returning.id);
+    const parked = retained && current === undefined && !state.layers.some((layer) => layer.role === "under");
+    if (parked && base.current && !peeking) clearCover(base.current);
     // Read phase: gather computed styles and direct animations BEFORE any DOM mutations.
     const from = move === "pop" && current !== undefined ? coveredAt(current) : null;
     const currentAnims =
@@ -145,7 +155,8 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
         layer.role === "leaving" && move === "swipe"
           ? [...element.getAnimations(), ...pushScreensOf(element).flatMap((s) => s.getAnimations())]
           : [];
-      return [{ layer, element, arrival, swipeAnims }];
+      const cover = layer.role === "under" && motionsOf(element).moving ? coveredAt(element) : null;
+      return [{ layer, element, arrival, swipeAnims, cover }];
     });
     // A screen that comes back while it still moves turns around where it is drawn (`from` read it above).
     const turning = current !== undefined && currentAnims !== null ? motionsOf(current) : null;
@@ -155,15 +166,20 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
       for (const over of current.querySelectorAll(":scope > [data-shade]")) over.remove();
       delete current.dataset["moving"];
     }
-    for (const { layer, element, arrival, swipeAnims } of plans) {
+    for (const { layer, element, arrival, swipeAnims, cover } of plans) {
       const generation = motionsOf(element).retarget();
       element.dataset["moving"] = "";
       for (const motion of arrival?.finish ?? []) motion.finish();
       const waitFor = arrival ? [...arrival.extra] : [...swipeAnims];
       if (layer.role === "under" && move === "push") {
         waitFor.push(
-          runMotion(element, [{ transform: "none" }, { transform: PARALLAX_X }], MOTION.push, "forwards"),
-          shade(element, [0, COVERED_SHADE], MOTION.push),
+          runMotion(
+            element,
+            [{ transform: cover?.transform ?? "none" }, { transform: PARALLAX_X }],
+            MOTION.push,
+            "forwards",
+          ),
+          shade(element, [cover?.shade ?? 0, COVERED_SHADE], MOTION.push),
         );
       } else if (layer.role === "leaving" && move === "pop") {
         waitFor.push(
@@ -174,16 +190,17 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
             "forwards",
           ),
         );
-        if (current !== undefined) {
-          runMotion(current, [{ transform: from?.transform ?? PARALLAX_X }, { transform: "none" }], MOTION.back);
-          shade(current, [from?.shade ?? COVERED_SHADE, 0], MOTION.back);
-        }
       }
       // A later move that takes this screen back (Back while it is still covered) ends this one: it drops nothing.
       motionsOf(element).whenDone(generation, finite(waitFor), () => drop(layer.id));
     }
+    if (move === "pop" && current !== undefined && lastPop.current !== state.sequence) {
+      lastPop.current = state.sequence;
+      runMotion(current, [{ transform: from?.transform ?? PARALLAX_X }, { transform: "none" }], MOTION.back);
+      shade(current, [from?.shade ?? COVERED_SHADE, 0], MOTION.back);
+    }
     turning?.rest();
-  }, [state]);
+  }, [state, retained, peeking]);
   // The peek in the page now, read by a swipe that starts while the last one's spring still holds it under the screen.
   const peekingNow = useRef(peeking);
   peekingNow.current = peeking;
@@ -194,14 +211,76 @@ export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
         // A swipe that grabs the screen again takes the screen under it as it is: no new mount of it mid-touch.
         const mounted = peekingNow.current === null ? undefined : elements.current.get(peekingNow.current);
         if (mounted !== undefined) return mounted;
+        if (base.current) clearCover(base.current);
         const id = mountOf(back.key);
         flushSync(() => setPeeking(id));
         return elements.current.get(id) ?? null;
       },
-      hide: () => setPeeking(null),
+      hide: () => {
+        if (base.current) clearCover(base.current);
+        setPeeking(null);
+      },
     }),
     [back],
   );
+  return { shown, elements, peek, base };
+}
+
+function clearCover(layer: HTMLElement): void {
+  motionsOf(layer).stop();
+  for (const over of layer.querySelectorAll(":scope > [data-shade]")) over.remove();
+  delete layer.dataset["moving"];
+}
+
+const BASE: PhoneScreen = { key: "base", node: null, back: null, pushed: false };
+const SHEET: PhoneScreen = { key: "sheet", node: null, back: BASE, pushed: true };
+const DIALOG: PhoneScreen = { key: "dialog", node: null, back: null, pushed: false };
+
+/** A route retains the base after the push. The same layer controller owns cover, pop and interactive Back. */
+export function RouteStack({
+  sheet,
+  dialog,
+  children,
+}: {
+  readonly sheet: ReactNode;
+  readonly dialog: boolean;
+  readonly children: ReactNode;
+}) {
+  const pending = useLeaveCommit();
+  const { shown, elements, peek, base } = useLayers(sheet ? SHEET : dialog ? DIALOG : BASE, true);
+  const layer = shown.find((item) => item.key === BASE.key);
+  const sunk = sheet && layer !== undefined;
+  return (
+    <>
+      {sheet ? (
+        <LeaveCommit value={pending}>
+          <PeekContext value={peek}>{sheet}</PeekContext>
+        </LeaveCommit>
+      ) : null}
+      <div
+        data-workspace
+        className="contents"
+        inert={Boolean(sheet) || dialog}
+        aria-hidden={Boolean(sheet) || dialog || undefined}
+      >
+        <div
+          ref={(element) => {
+            base.current = element;
+            if (!layer) return;
+            if (element) elements.current.set(layer.id, element);
+            else elements.current.delete(layer.id);
+          }}
+          className={sunk ? "relative -z-1" : sheet ? "invisible [&_*]:invisible!" : undefined}
+        >
+          {children}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function PushStack({ screen }: { readonly screen: PhoneScreen }) {
+  const { shown, elements, peek } = useLayers(screen);
   // Every layer has one box in one grid cell in stack order (#3180): no copy, no inert restyle; a cover blocks input.
   return (
     <PeekContext value={peek}>

@@ -3,7 +3,7 @@ import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { hcOn } from "./machine-switch.ts";
 import { pressShortcut, shortcut } from "./platform-keys.ts";
 import { drawWithWebgl } from "./preedit-ink.ts";
-import { fromEnd, scrolledRowsDrawn } from "./reader-scroll.ts";
+import { fromEnd, scrolledRowsDrawn, scrollUpAsReader } from "./reader-scroll.ts";
 import { type Sample, sampleWhile } from "./transcript-follow.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
@@ -17,9 +17,17 @@ type Renderer = (typeof RENDERERS)[number];
  * history, then a numbered line about 30 times a second, each its own synchronized update (DECSET 2026) of Korean and
  * ASCII. The lines are short enough that no pane here wraps them.
  */
-const STREAM =
+const streamEvery = (seconds: number): string =>
   "printf 'needle-%s\\n' 3618; seq -f 'row %05g' 1 400; i=400; while [ $i -lt 99999 ]; do i=$((i+1)); " +
-  "printf '\\033[?2026hrow %05d 한국어 abc\\n\\033[?2026l' $i; sleep 0.03; done";
+  `printf '\\033[?2026hrow %05d 한국어 abc\\n\\033[?2026l' $i; sleep ${seconds}; done`;
+const STREAM = streamEvery(0.03);
+/**
+ * The same output about 10 times a second. With WebGL in software (a headless browser) every line is one present, a
+ * drawImage of the shared GPU target into the pane's canvas, which took about 47 ms each on a 2-CPU Linux box: at 30
+ * lines a second the page spent more than its main thread on presents alone, and a hundred changes outran the test's
+ * budget on a 4-vCPU runner (#3797). Output still arrives through every change.
+ */
+const SOFTWARE_GPU_STREAM = streamEvery(0.1);
 
 interface Streaming {
   readonly terminal: Locator;
@@ -134,7 +142,7 @@ function splitAndClose(page: Page, terminal: Locator, side: "right" | "down"): r
   ];
 }
 
-async function streamingPane(page: Page, renderer: Renderer): Promise<Streaming> {
+async function streamingPane(page: Page, renderer: Renderer, stream = STREAM): Promise<Streaming> {
   if (renderer === "webgl") await drawWithWebgl(page);
   await page.goto("/");
   const terminal = await openNewTerminal(page);
@@ -142,7 +150,7 @@ async function streamingPane(page: Page, renderer: Renderer): Promise<Streaming>
   await focusPane(page, terminal);
   await split(page, page.getByRole("button", { name: "Split right" }).and(page.locator(":not(section *)")));
   await focusPane(page, terminal);
-  hcOn("host", ["send", address, STREAM]);
+  hcOn("host", ["send", address, stream]);
   await expect.poll(async () => (await shownView(terminal)).newest, { timeout: 30_000 }).toBeGreaterThan(430);
   await expect.poll(() => fromEnd(terminal)).toBeLessThan(5);
   if (renderer === "webgl") await expect(terminal.locator("canvas.term-gpu-canvas:not([hidden])")).toHaveCount(1);
@@ -330,7 +338,11 @@ for (const renderer of RENDERERS) {
     page,
   }) => {
     test.setTimeout(300_000);
-    const { terminal, address, rowHeight } = await streamingPane(page, renderer);
+    const { terminal, address, rowHeight } = await streamingPane(
+      page,
+      renderer,
+      renderer === "webgl" ? SOFTWARE_GPU_STREAM : STREAM,
+    );
     const toggles = await geometryChanges(page, terminal, address);
     const changes = [
       ...Array.from({ length: 16 }, () => toggles).flat(),
@@ -476,5 +488,36 @@ for (const renderer of RENDERERS) {
     await atEndWithNewOutput(terminal, "Jump to bottom");
     await waitForNewLines(terminal);
     await atEndWithNewOutput(terminal, "more output");
+  });
+
+  test(`${renderer}: a scroll clamped in a hidden tab keeps the reader on the same line (#3758)`, async ({ page }) => {
+    if (renderer === "webgl") await drawWithWebgl(page);
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    const address = (await terminal.getAttribute("data-terminal")) ?? "";
+    hcOn("host", ["send", address, "seq -f 'row %05g' 1 400"]);
+    if (renderer === "webgl") await expect(terminal.locator("canvas.term-gpu-canvas:not([hidden])")).toHaveCount(1);
+    // The GPU can show the last row before the native scroll range catches up.
+    await expect(terminal).toContainText("row 00400");
+    await scrollUpAsReader(terminal, 40);
+    expect(await fromEnd(terminal)).toBeGreaterThan(5);
+    const line = await topRow(terminal);
+    expect(line).toBeGreaterThan(0);
+
+    await openNewTerminal(page);
+    await expect(terminal).toBeHidden();
+    // Deliver the tail of a wheel gesture and the browser's clamp in the same turn, while the tab has no box.
+    const hidden = await terminal.evaluate((element) => {
+      element.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));
+      element.dispatchEvent(new Event("scroll"));
+      return [element.clientHeight, element.scrollHeight, element.scrollTop];
+    });
+    expect(hidden).toEqual([0, 0, 0]);
+    hcOn("host", ["send", address, "seq -f 'row %05g' 401 420"]);
+    await page.getByRole("tab").first().click();
+    await expect(terminal).toBeVisible();
+    await expect.poll(async () => (await shownView(terminal)).newest).toBe(420);
+    await scrolledRowsDrawn(terminal);
+    expect(await topRow(terminal)).toBe(line);
   });
 }

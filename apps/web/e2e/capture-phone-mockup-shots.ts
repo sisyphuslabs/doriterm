@@ -38,13 +38,13 @@ function startReporting(
   return address;
 }
 
-const endStarted = (): void => {
+export const endStarted = (): void => {
   for (const { core, address } of started.toReversed()) endAgent(core, address);
   started = [];
 };
 
 /** The agents of the mockup's P1, on this machine and on build-box. */
-function startMockupAgents(): Record<string, string> {
+export function startMockupAgents(): Record<string, string> {
   return {
     migrate: startReporting("machine", "migrate-db", "api", ["Comparing the two indexes"], {
       state: "blocked",
@@ -94,8 +94,11 @@ const deployAddress = (): string => {
 };
 
 /** The mockup's website space: release split in two, docs alone, preview in three. */
-function seedWebsite(agents: Record<string, string>): void {
+export function seedWebsite(agents: Record<string, string>): void {
   const at = (key: string): string => agents[key] ?? "";
+  // Outside CAPTURE's demo there is no "deploy" terminal: start one, ended with the rest.
+  if (!hcOn("host", ["ls", "--json"]).includes('"name":"deploy"'))
+    startReporting("host", "deploy", "website", ["$ ./deploy.sh"]);
   seedSpaces([
     {
       folder: "",
@@ -110,7 +113,7 @@ function seedWebsite(agents: Record<string, string>): void {
   ]);
 }
 
-const openWebsite = async (page: Page): Promise<void> => {
+export const openWebsite = async (page: Page): Promise<void> => {
   await page.goto("/");
   await page.getByRole("button", { name: "Spaces", exact: true }).click();
   await page

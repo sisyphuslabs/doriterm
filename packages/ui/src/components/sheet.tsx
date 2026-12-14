@@ -1,3 +1,4 @@
+import { useSurfaceRef } from "../lib/transition-source.ts";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { type ComponentProps, type ReactElement, type ReactNode, useRef } from "react";
 import { cn } from "../lib/cn.ts";
@@ -55,6 +56,8 @@ export function SheetPanel({ title, side = "bottom", children }: Pick<SheetProps
 
 export function Sheet({ title, side = "right", children, trigger, open, onOpenChange, finalFocus }: SheetProps) {
   const popup = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const surface = useSurfaceRef("edge", popup, anchor);
   const drag = useSheetDrag(popup);
   const draggable = side === "bottom";
   return (
@@ -62,11 +65,12 @@ export function Sheet({ title, side = "right", children, trigger, open, onOpenCh
       {...(open === undefined ? {} : { open })}
       {...(onOpenChange === undefined ? {} : { onOpenChange })}
     >
-      {trigger === undefined ? null : <BaseDialog.Trigger render={trigger} />}
+      {trigger === undefined ? null : <BaseDialog.Trigger ref={anchor} render={trigger} />}
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={sheetBackdropClass} />
         <BaseDialog.Popup
-          ref={popup}
+          ref={surface}
+          data-sheet-side={side}
           {...(finalFocus === undefined ? {} : { finalFocus })}
           className={cn(
             modalLayer,

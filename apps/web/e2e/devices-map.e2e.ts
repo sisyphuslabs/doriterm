@@ -84,7 +84,16 @@ test("at 390 px the orbit fits the phone's width and a tapped node opens its she
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.getByRole("navigation", { name: "Sections" }).getByRole("button", { name: "Devices" }).click();
+  // A phone opens Devices on its List (audit F3); the map is the segment's second view.
+  await hubOf(page)
+    .getByRole("group", { name: "Show devices as" })
+    .getByRole("button", { name: "Map", exact: true })
+    .click();
   await expect(mapOf(page)).toHaveAttribute("data-mode", "compact");
+  // The card runs down to the tab bar: no empty page under its legend (review of #3779).
+  const card = await page.locator('[data-slot="devices-map"]').boundingBox();
+  const bar = await page.getByRole("navigation", { name: "Sections" }).boundingBox();
+  expect((bar?.y ?? 0) - ((card?.y ?? 0) + (card?.height ?? 0))).toBeLessThanOrEqual(24);
   const node = nodeOf(page, MACHINE_NAME);
   await expect(node).toHaveAttribute("aria-label", /Connected/, { timeout: STATE_BOUND_MS });
   const map = await mapOf(page).boundingBox();

@@ -1,6 +1,6 @@
-// The phone's two bars (design screens 9 and 10, #3197): the lists keep theirs (Agents, Spaces, Devices); inside a space
-// its own bar (Terminals, Files, Changes, Devices) takes the foot, never both at once. Changes is review and commit with
-// one 48 px primary action.
+// The phone's one bar (Agents, Spaces, Devices) stays at the foot everywhere but a terminal; inside a space its views
+// (Terminals, Files, Changes) are a segment under its title (#3197, mobile UX audit 2026-12-13 F1/F2). Changes is review
+// and commit with one 48 px primary action.
 import { devices, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -16,8 +16,8 @@ const { defaultBrowserType: _engine, ...phone } = devices["iPhone 14"];
 test.use({ ...phone, viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
 
 const lists = (page: Page) => page.getByRole("navigation", { name: "Sections" });
-const bar = (page: Page) => page.getByRole("navigation", { name: "This space" });
-const bars = (page: Page) => page.getByRole("navigation", { name: /^(Sections|This space)$/ });
+const bar = (page: Page) => page.getByRole("group", { name: "website views" });
+const bars = (page: Page) => page.getByRole("navigation");
 
 /** The core's own home, where the space's repository lives. */
 const coreHome = (): string => {
@@ -63,7 +63,7 @@ async function openSpace(page: Page): Promise<void> {
     .click({ timeout: 20_000 });
 }
 
-test("inside a space its bar holds Terminals, Files, Changes and Devices; the lists keep theirs; never both (#3197)", async ({
+test("inside a space the lists' bar stays, its views are Terminals, Files and Changes, and Devices leaves the space (audit F1, F2)", async ({
   page,
 }) => {
   const dir = repo();
@@ -75,27 +75,27 @@ test("inside a space its bar holds Terminals, Files, Changes and Devices; the li
     await expect(bars(page)).toHaveCount(1);
 
     await openSpace(page);
-    await expect(bar(page).getByRole("button")).toHaveText(["Terminals", "Files", "Changes", "Devices"], {
-      timeout: 20_000,
-    });
+    await expect(bar(page).getByRole("button")).toHaveText(["Terminals", "Files", "Changes"], { timeout: 20_000 });
+    await expect(lists(page).getByRole("button")).toHaveText(["Agents", "Spaces", "Devices"]);
     await expect(bars(page)).toHaveCount(1);
     expect(Math.min(...(await sidesOf(bar(page))))).toBeGreaterThanOrEqual(44);
-    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
-    // An agent elsewhere needs the person: a dot on Terminals, and its name says so.
+    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-pressed", "true");
+    // An agent elsewhere needs the person: the lists' bar says so from inside this space, and this space's own
+    // Terminals carries no dot, since none of its agents waits.
     const waiting = startAgent("host", "bar-waits", "blocked", "elsewhere");
     try {
-      await expect(bar(page).getByRole("button", { name: "Terminals, 1 needs you" })).toBeVisible({ timeout: 20_000 });
-      await expect(bar(page).locator("[data-tab-needs-you]")).toBeVisible();
+      await expect(lists(page).getByRole("button", { name: "Agents, 1 needs you" })).toBeVisible({ timeout: 20_000 });
+      await expect(bar(page).locator("[data-segment-needs-you]")).toHaveCount(0);
     } finally {
       endAgent("host", waiting);
     }
 
-    // Devices is a tab of the space, under the space's own bar; Back leaves the space for where it was opened (#3704).
-    await bar(page).getByRole("button", { name: "Devices" }).click();
-    await expect(bar(page).getByRole("button", { name: "Devices" })).toHaveAttribute("aria-current", "page");
-    await expect(bars(page)).toHaveCount(1);
+    // Devices is the lists' tab: it leaves the space, and Back comes back to it.
+    await lists(page).getByRole("button", { name: "Devices" }).click();
+    await expect(lists(page).getByRole("button", { name: "Devices" })).toHaveAttribute("aria-current", "page");
+    await expect(bar(page)).toHaveCount(0);
     await page.goBack();
-    await expect(lists(page)).toBeVisible();
+    await expect(bar(page)).toBeVisible();
   } finally {
     endAgent("host", agent);
   }
@@ -110,7 +110,7 @@ test("Changes from the space bar: its files, a file's diff under its row, one 48
   try {
     await openSpace(page);
     await bar(page).getByRole("button", { name: "Changes" }).click({ timeout: 20_000 });
-    await expect(bar(page).getByRole("button", { name: "Changes" })).toHaveAttribute("aria-current", "page");
+    await expect(bar(page).getByRole("button", { name: "Changes" })).toHaveAttribute("aria-pressed", "true");
     await expect(bars(page)).toHaveCount(1);
 
     const changes = page.getByRole("region", { name: "Changes" });
@@ -136,7 +136,7 @@ test("Changes from the space bar: its files, a file's diff under its row, one 48
     // Files takes Changes' place; Back from it leaves the space, never stepping through Changes (#3704).
     await bar(page).getByRole("button", { name: "Files" }).click();
     await expect(page.getByRole("button", { name: "README.md" })).toBeVisible({ timeout: 15_000 });
-    await expect(bar(page).getByRole("button", { name: "Files" })).toHaveAttribute("aria-current", "page");
+    await expect(bar(page).getByRole("button", { name: "Files" })).toHaveAttribute("aria-pressed", "true");
     await page.goBack();
     await expect(lists(page)).toBeVisible();
     await openSpace(page);
@@ -146,7 +146,7 @@ test("Changes from the space bar: its files, a file's diff under its row, one 48
     await expect(files.getByRole("button", { name: /src\/deploy\.ts/ })).toBeVisible({ timeout: 15_000 });
     await bar(page).getByRole("button", { name: "Terminals" }).click();
     await expect(page.getByRole("button", { name: "New tab in website" })).toBeVisible();
-    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-current", "page");
+    await expect(bar(page).getByRole("button", { name: "Terminals" })).toHaveAttribute("aria-pressed", "true");
 
     // Back out of the space is the lists, under their own bar alone.
     await page.getByRole("button", { name: "Back to Spaces" }).click();
@@ -234,7 +234,10 @@ test("a file opened in a machine's space on the phone is that space's last file 
     .getByRole("button", { name: /^on-machine\b/ })
     .first()
     .click({ timeout: 20_000 });
-  await bar(page).getByRole("button", { name: "Files" }).click({ timeout: 20_000 });
+  await page
+    .getByRole("group", { name: "on-machine views" })
+    .getByRole("button", { name: "Files" })
+    .click({ timeout: 20_000 });
   await page.getByRole("button", { name: "README.md" }).click({ timeout: 20_000 });
   // Filed under the space's own id on its machine, where the desktop inspector column reads it.
   await expect.poll(() => lastOpened("spc-mach", MACHINE_NAME), { timeout: 15_000 }).toEqual(["README.md"]);

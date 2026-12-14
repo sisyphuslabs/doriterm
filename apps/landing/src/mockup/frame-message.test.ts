@@ -10,3 +10,14 @@ test("the landing's pinned theme maps to the app's preset, and system lets the m
   applyFrameMessage(html, { theme: null });
   expect(html.dataset["theme"]).toBeUndefined();
 });
+
+test("pausing a scene survives theme changes and ends only on an explicit resume", () => {
+  const html = root();
+  applyFrameMessage(html, { paused: true });
+  applyFrameMessage(html, { theme: "dark" });
+  applyFrameMessage(html, { paused: "false" });
+  expect(html.dataset["paused"]).toBeDefined();
+  applyFrameMessage(html, { paused: false });
+  expect(html.dataset["paused"]).toBeUndefined();
+  expect(html.dataset["theme"]).toBe("night");
+});

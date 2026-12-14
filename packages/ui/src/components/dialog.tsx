@@ -1,3 +1,4 @@
+import { useSurfaceRef } from "../lib/transition-source.ts";
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { useId, useRef, type ReactElement, type ReactNode } from "react";
@@ -56,6 +57,8 @@ export function Dialog({
 }: DialogProps) {
   const state = { ...(open === undefined ? {} : { open }), ...(onOpenChange === undefined ? {} : { onOpenChange }) };
   const panel = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const surface = useSurfaceRef("dialog", panel, anchor);
   // No answer is the default (#1495): a question opens on the dialog itself, named by its title, so Enter neither
   // confirms nor cancels and Tab reaches the buttons in order. A dialog that asks for text opens in its field. A
   // question taller than the screen opens at its title too, since focusing a field below the fold would scroll it away.
@@ -82,7 +85,7 @@ export function Dialog({
     <BaseDialog.Portal>
       <BaseDialog.Backdrop className={backdropClass} />
       <BaseDialog.Popup
-        ref={panel}
+        ref={surface}
         // Modal (the page behind takes no input), and says so: a toast is a dialog too, but not a modal one (#2380).
         aria-modal="true"
         initialFocus={initialFocus}
@@ -106,14 +109,14 @@ export function Dialog({
   if (alert) {
     return (
       <BaseAlertDialog.Root {...state}>
-        {trigger === undefined ? null : <BaseAlertDialog.Trigger render={trigger} />}
+        {trigger === undefined ? null : <BaseAlertDialog.Trigger ref={anchor} render={trigger} />}
         {popup}
       </BaseAlertDialog.Root>
     );
   }
   return (
     <BaseDialog.Root {...state}>
-      {trigger === undefined ? null : <BaseDialog.Trigger render={trigger} />}
+      {trigger === undefined ? null : <BaseDialog.Trigger ref={anchor} render={trigger} />}
       {popup}
     </BaseDialog.Root>
   );

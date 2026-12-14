@@ -137,7 +137,16 @@ async function serve(
         };
   // Both read herdr's machine list again first, bounded, so a line herdr connected since the last reconcile reads so (#754).
   const refreshMeshLines = (): Promise<void> => e2ee?.refreshMeshLines() ?? Promise.resolve();
-  const writers = coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines, usage, started });
+  const writers = coreWriters({
+    core,
+    options,
+    e2ee,
+    meshStatus,
+    refreshMeshLines,
+    usage,
+    uplinkStatus: () => uplink?.status,
+    started,
+  });
   // An early hello is answered only once a client has been admitted and the host's own services run (#1271): before
   // that, an `hc connect` could start the session's core, and nothing a replayed message 1 reaches may start anything.
   const speculative = new SpeculativeHello({

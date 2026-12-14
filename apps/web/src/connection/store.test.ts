@@ -2,6 +2,7 @@ import { afterEach, expect, jest, test } from "bun:test";
 import type { HcConnection } from "@doriface/client";
 import type { OpenConnection } from "./connect.ts";
 import { LoopbackAddressError } from "./loopback-address.ts";
+import { MeshConnections } from "./mesh-connections.ts";
 import { type ConnectionSettings, DEFAULT_RELAY_URL, DEFAULT_SETTINGS } from "./settings.ts";
 
 // store.ts builds the app's store from localStorage as it loads; bun has none, so an empty one stands in for that load only.
@@ -234,6 +235,84 @@ test("a loopback link that fails asks this computer's host first, and the retry 
   expect(saved.at(-1)).toContain("2222");
   store.stop();
   Reflect.deleteProperty(globalThis, "localStorage");
+});
+
+const where = (n: number) => ({ url: `ws://127.0.0.1:${1000 + n}/v1/hc`, token: `launch-${n}` });
+
+test("membership landing during a held restart keeps the stale workspace and finishes on the new endpoint", async () => {
+  const prior = standIn();
+  const rotated = standIn();
+  const replacement = standIn();
+  const held = Promise.withResolvers<ReturnType<typeof where>>();
+  const entered = Promise.withResolvers<void>();
+  const listening = Promise.withResolvers<void>();
+  const admit = Promise.withResolvers<void>();
+  const dials: string[] = [];
+  const mesh = new MeshConnections(
+    { ...SETTINGS, loopbackUrl: where(1).url, token: where(1).token },
+    (settings, save) =>
+      new ConnectionStore(
+        settings,
+        async (target) => {
+          if (target.mode !== "loopback") throw new Error("relay offline");
+          dials.push(target.loopbackUrl);
+          const link = [prior, rotated, replacement].find((_, index) => target.loopbackUrl === where(index + 1).url);
+          if (link === undefined) throw new Error("unexpected endpoint");
+          if (link === replacement) {
+            listening.resolve();
+            await admit.promise;
+          }
+          return { connection: link.connection, path: "loopback" };
+        },
+        save,
+      ),
+  );
+  let starts = 0;
+  mesh.restartsLocalHost({
+    start: () => {
+      if (++starts === 1) return Promise.resolve(where(2));
+      entered.resolve();
+      return held.promise;
+    },
+    failure: () => ({ code: "unknown", message: "", details: "" }),
+  });
+  const opened = (connection: HcConnection) =>
+    new Promise<void>((resolve) => {
+      const off = mesh.subscribe(() => {
+        if (mesh.state.phase === "open" && mesh.state.connection === connection) {
+          off();
+          resolve();
+        }
+      });
+    });
+  try {
+    const first = opened(prior.connection);
+    mesh.start();
+    await first;
+    const second = opened(rotated.connection);
+    prior.closes[0]?.(new Error("host exited"));
+    mesh.selected?.retryNow();
+    await second;
+    rotated.closes[0]?.(new Error("host restarting"));
+    mesh.selected?.retryNow();
+    await entered.promise;
+    mesh.setViewMembers([{ hostId: "self", hostName: "studio", directUrl: "", hostKey: "key" }]);
+    mesh.edit({ hostId: "self", hostKey: "", directUrl: "" });
+    expect(mesh.state).toMatchObject({ phase: "connecting", stale: rotated.connection });
+    expect(mesh.settings).toMatchObject({ hostId: "self", loopbackUrl: "", token: "" });
+    const third = opened(replacement.connection);
+    held.resolve(where(3));
+    await listening.promise;
+    expect(mesh.state).toMatchObject({ phase: "connecting", stale: rotated.connection });
+    admit.resolve();
+    await third;
+    expect(mesh.settings).toMatchObject({ hostId: "self", token: where(3).token, loopbackUrl: where(3).url });
+    expect(dials).toEqual([where(1).url, where(2).url, where(3).url]);
+  } finally {
+    mesh.stop();
+    held.resolve(where(3));
+    admit.resolve();
+  }
 });
 
 /** A stub storage that records every saved connection, as a browser's localStorage does across a reload. */

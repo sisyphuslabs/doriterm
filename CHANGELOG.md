@@ -2,6 +2,179 @@
 
 ## Unreleased
 
+## v0.1.62 - 2026-12-13
+
+### Phone
+
+- A space's New tab is the + in its header, where the lists keep theirs, instead of a large button over the tabs.
+
+## v0.1.61 - 2026-12-13
+
+### Workspace
+
+- New tab's menu stays open when it is opened right after choosing an item in a tab's menu, instead of closing as that
+  menu hands the keyboard back to its tab. (#3801)
+- New tab's menu stays open, and New tab keeps the keyboard, when a tab's menu finishes closing just after New tab was
+  focused or opened, instead of that menu taking the keyboard back to its tab. (#3805)
+
+### Machine mesh
+
+- MCP connects to each machine through the relay. If one machine goes offline, calls to the others keep working. (#3774)
+- Address a terminal as `machine/t7` in MCP. Running `mcp join` again refreshes the machine list without restarting the client. (#3775)
+
+### Phone
+
+- The bottom tab bar (Agents, Spaces, Devices) stays on screen inside a space, so the count of agents that need you is
+  one tap away from anywhere. A space switches between Terminals, Files and Changes with a segmented control under its
+  title, and Devices is no longer a tab of the space.
+- Devices looks like the other tabs: a large title with + (Pair a phone, Add machine) and Settings, the list first with
+  machines grouped by what they need from you, and the map one tap away. Switching between List and Map slides with the
+  selection, and the machine rows have more room and clearer type.
+- Every screen inside a space uses one header: Back names where it goes, the title names the folder or file, and a
+  Markdown file's Source, Split and Preview views sit in a menu instead of cut-off tabs.
+
+### Reliability
+
+- When usage analytics is enabled in multiple browser tabs, sending a batch in one tab no longer drops a usage record another tab just queued. (#3731)
+
+## v0.1.60 - 2026-12-13
+
+### Workspace
+
+- Dialogs and the command palette open from the control you used. Drawers slide back to their own edge. (#3792)
+
+### Joining a mesh
+
+- Run `doriface-host mcp join <paired-hostId>` to enroll an MCP client in the paired machine's mesh. (#3773)
+
+## v0.1.59 - 2026-12-13
+
+### Settings
+
+- Settings keeps the screen you were viewing behind it as it opens and closes. On desktop the dialog opens from the control you used. (#3791)
+
+## v0.1.58 - 2026-12-13
+
+### Terminal
+
+- Continuing to type after a period no longer repeats the last Korean syllable, as in `반가워요.요가` for `반가워요.가`. (#3789)
+
+### CI
+
+- The terminal search test waits for the last line of output before searching scrollback. (#3782)
+- The phone keyboard tests wait for the Switch session menu to stop moving before tapping a session. (#3784)
+
+## v0.1.57 - 2026-12-13
+
+### Terminal
+
+- The "Waiting for input" card no longer jumps the terminal to the top of its history, and the rows an agent draws under
+  its cursor (an input box's border, a status line) stay visible above the card. (#3696)
+
+### Workspace
+
+- An agent on another machine can be dragged from the sidebar onto a pane, so one tab shows terminals of several
+  machines side by side. Closing such a pane leaves its terminal running on its own machine. (#3695)
+
+## v0.1.56 - 2026-12-13
+
+### CI
+
+- The web approval tests now select the agent from the Agents list so they no longer click the terminal tab’s
+  Close button by mistake. (#3770)
+
+## v0.1.55 - 2026-12-13
+
+### Terminal
+
+- On macOS, idle terminals release spare canvas memory after output stops. (#3745)
+- When a terminal's box changes size, such as the window being resized or a divider let go, its text is drawn at the new
+  size in that same frame, instead of one frame later at the old one. (#3746)
+- A program's redraw after a pinch, or after another device resizes a terminal you are watching, appears at once instead
+  of over several frames. (#3746)
+
+## v0.1.54 - 2026-12-13
+
+### Workspace
+
+- With git set to detect copies (`diff.renames=copies`), the Files tree no longer marks an unchanged file as changed
+  because its name ends a copied file's source name (`api.ts` from `v1_api.ts`). (#3738)
+
+## v0.1.53 - 2026-12-13
+
+### Workspace
+
+- From a terminal in a folder inside a repository, the Changes view shows each changed file's diff instead of an empty one
+  or "no such file in this repository", and a new file's line count is no longer 0. (#3737)
+
+### Settings
+
+- Relay usage shows a count just under a million of a unit as 1.0 of the next (999,950 bytes reads 1.0 MB, not
+  1000 kB), in Settings and in `doriface-host relay usage`. (#3739)
+
+### Website
+
+- You can open Doriterm from the homepage header on a phone, pause the demos, and read the command examples without scrolling sideways. (#3751)
+
+## v0.1.52 - 2026-12-12
+
+### Terminal
+
+- Making a pane taller while it reconnects no longer leaves the bottom of the terminal blank or skips lines. (#3756)
+- When you scroll up in a terminal and switch tabs, you keep your place even if more output arrives. (#3759)
+
+### Machine mesh
+
+- In the desktop app, after another machine joins, the sidebar's + starts a new space on this computer again. A
+  joined machine that answered first while this computer's host was starting no longer stays in view in its place.
+  (#3633)
+
+## v0.1.51 - 2026-12-12
+
+### Terminal
+
+- A terminal drawn with WebGL uses less CPU while text it has not shown before appears, such as output streaming in or a
+  scroll through new lines. (#3736)
+- A terminal that is printing output no longer goes blank for a moment after its pane or the window is resized. (#3710)
+- A terminal printing a lot of output while another pane has the focus no longer goes blank for a moment when its
+  history reaches the scrollback limit. (#3710)
+- The line just under a pane's header no longer disappears for a moment after the pane or the window is resized. (#3710)
+
+### Workspace
+
+- While you drag the line between panes or the sidebar's edge, a terminal on another machine keeps its size until you let
+  go, as before, and now shows "Resizing…" over it when the wait lasts more than a moment. (#3744) (#3747)
+- Dragging a pane divider or the sidebar edge stays smooth with several terminals open, and the terminals take their
+  new size sooner once the drag ends. (#3710)
+- The panes no longer wobble back and forth while the sidebar is dragged or slides in and out. (#3710)
+
+### Phone
+
+- Three-dot buttons from Agents and Spaces no longer appear over the map or list in Devices. (#3754)
+
+### Devices
+
+- The Devices button opens its tab on the first click right after the app starts, instead of doing nothing until this
+  machine's layout has loaded. (Fixes #3354) (#3721)
+
+## v0.1.50 - 2026-12-12
+
+### Terminal
+
+- A pane following output no longer gains blank space below its last painted row when it grows during a redraw.
+  (Fixes #3618) (#3722)
+- After splitting a terminal whose tab is still being saved, pane shortcuts act on the pane that has the keyboard,
+  without waiting for the save to finish. (Fixes #2743) (#3727)
+- Page Up and line-up shortcuts scroll from the rows on screen even when new terminal output is waiting to be drawn.
+  (#3733)
+
+### Desktop
+
+- When this computer loses its mesh connection, Try again waits for the replacement host to report that it is still
+  offline. Clicking it can no longer interrupt a host that is still starting. (#3720)
+- Try again remains available if this computer's first mesh join is interrupted and its replacement host cannot
+  reconnect. (#3725)
+
 ## v0.1.49 - 2026-12-11
 
 ### Workspace

@@ -31,13 +31,16 @@ export class RepaintLines {
     return this.#settle !== null;
   }
 
-  /** Reads the stream's next chunk; once the paint has ended, the rest is live output and is not read. */
-  read(chunk: Uint8Array): void {
-    if (this.#settle === null) return;
+  /** When this chunk ends the paint, return the offset in it where live output begins. */
+  read(chunk: Uint8Array): number | null {
+    if (this.#settle === null) return null;
     this.#chunks.push(chunk);
     const state = this.#paint.read(chunk);
     if (state === "none") this.#done(null);
-    else if (state === "painted") this.#done(this.#parse(paintOf(this.#chunks)));
+    if (state !== "painted") return null;
+    const { paint, trailing } = paintOf(this.#chunks);
+    this.#done(this.#parse(paint));
+    return chunk.byteLength - trailing;
   }
 
   /** The stream closed: a paint not ended by now never will be. */
@@ -70,7 +73,7 @@ export class RepaintLines {
 }
 
 /** The stream's bytes up to the end of its first paint, out of the chunks it came in. */
-function paintOf(chunks: readonly Uint8Array[]): Uint8Array {
+function paintOf(chunks: readonly Uint8Array[]): { paint: Uint8Array; trailing: number } {
   const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.byteLength, 0));
   let offset = 0;
   for (const chunk of chunks) {
@@ -79,7 +82,7 @@ function paintOf(chunks: readonly Uint8Array[]): Uint8Array {
   }
   const ends = [FIRST_PAINT_END, FIRST_PAINT_END_SET].map((mark) => [indexOf(bytes, mark), mark.length] as const);
   const [at, length] = ends.filter(([index]) => index >= 0).toSorted(([a], [b]) => a - b)[0] ?? [bytes.length, 0];
-  return bytes.subarray(0, at + length);
+  return { paint: bytes.subarray(0, at + length), trailing: bytes.length - (at + length) };
 }
 
 function indexOf(bytes: Uint8Array, mark: Uint8Array): number {

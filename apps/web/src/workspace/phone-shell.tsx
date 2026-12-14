@@ -1,95 +1,21 @@
-import type { HcConnection } from "@doriface/client";
 import { type ReactNode, useRef, useState } from "react";
-import type { ListedSpace, Session } from "./model.ts";
 import { folderPath } from "../files/phone-files-place.ts";
-import { DevicesHub } from "../devices/devices-hub.tsx";
 import { PhoneFilesScreen } from "../files/phone-files-screen.tsx";
 import { PhoneViewerScreen } from "../viewer/phone-viewer-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
-import type { PanelActions } from "./pane-kinds.tsx";
 import { TabPanel } from "./phone-bottom-bar.tsx";
 import { PhoneListScreen } from "./phone-list-screen.tsx";
 import { usePhonePaneViews } from "./phone-pane-screen.tsx";
-import { needsYouCount, PhoneTabBar } from "./phone-tab-bar.tsx";
-import { PushedScreen } from "./pushed-screen.tsx";
-import { type SpaceTab, SpaceTabBar } from "./space-tab-bar.tsx";
-import type { PanelPlace, PhoneSection } from "./phone-route.ts";
-import { PhoneSpace, PhoneSpaceLoading } from "./phone-space.tsx";
+import { PhoneTabBar } from "./phone-tab-bar.tsx";
+import type { SpaceTab } from "./space-nav.tsx";
+import { folderUp, PhoneSpaceScreen } from "./phone-space-screen.tsx";
+import { PhoneSpaceLoading } from "./phone-space.tsx";
 import { PhoneTerminal } from "./phone-terminal.tsx";
+import type { PhoneShellProps } from "./phone-shell-props.ts";
 import { type PhoneScreen, PushStack } from "./push-stack.tsx";
-import type { MachineIds } from "./tab-keys.ts";
-import { usePhoneActions, type SessionVerb } from "./use-app-actions.ts";
+import { usePhoneActions } from "./use-app-actions.ts";
 import { useArrivalReady } from "./use-arrival-ready.ts";
-import type { Layout } from "./use-layout.ts";
 import { useMachinesContext } from "./use-machines.ts";
-
-export interface PhoneShellProps {
-  readonly connection: HcConnection;
-  readonly terminals: readonly Session[];
-  /** The machines as now named, so the first-run guide finds its terminal after a rename (#1198). */
-  readonly ids: MachineIds;
-  readonly open: string | null;
-  /**
-   * The space whose screen shows under the open terminal, or on its own when none is open; "loading" while the space the
-   * address names is not read yet; null for the list.
-   */
-  readonly space: ListedSpace | "loading" | null;
-  /** Whether the space screen in view was reached by a push, the only arrival a pushed screen slides in for. */
-  readonly pushed: boolean;
-  /** Whether the open terminal was reached by a push: its screen slides in as the space screen's does. */
-  readonly terminalPushed: boolean;
-  /** The list the phone shows, its bottom tab bar's current tab; a space screen's Back goes to it. */
-  readonly section: PhoneSection;
-  readonly onSection: (section: PhoneSection) => void;
-  /** The terminals of the tab that shows the open one, in its panes' order; one when that tab is not split. */
-  readonly panes: readonly string[];
-  /** The open terminal's tab as the strip reads it (its name, else its number); null when it is in no tab. */
-  readonly tabTitle: string | null;
-  readonly onOpen: (address: string) => void;
-  readonly onBack: () => void;
-  /** Leaves the open terminal for the screen it came from, past the switch sheet when it is open (#1478). */
-  readonly onLeave: () => void;
-  /** Where the open terminal's Back goes when that is a space (its name); null when it goes to the agents list. */
-  readonly backTo: string | null;
-  /** The space screen's Back, to the list. */
-  readonly onSpaceBack: () => void;
-  readonly onNew: () => void;
-  /** The new tab's machine is not reachable now: its + stays in place, disabled. */
-  readonly newDisabled: boolean;
-  /** Starts a new tab in the space with this key and opens it. */
-  readonly onNewInSpace: (key: string) => void;
-  /** Closes the tab that shows this terminal, as the desktop strip's close does. */
-  readonly onCloseTab: (address: string) => void;
-  /** Whether the switch sheet is open over the open terminal, and its opening and closing (the route holds it). */
-  readonly sheet: boolean;
-  readonly onSheet: (open: boolean) => void;
-  readonly onPalette: () => void;
-  readonly onSession: SessionVerb;
-  /** The space's Files folder in view (`/` for its own folder), and the file pushed over it; null when not open. */
-  readonly folder: string | null;
-  readonly file: string | null;
-  readonly onFolder: (folder: string) => void;
-  readonly onFile: (path: string) => void;
-  /** Whether the space's Changes screen is open over it (design screen 10). */
-  readonly changes: boolean;
-  /** The space's Changes view (the inspector tab's phone screen); null while the space or its state is not known. */
-  readonly changesView: ReactNode | null;
-  /** Whether the space's Devices tab is in view, under the space's own bar (#3704). */
-  readonly devices: boolean;
-  /** The space bar's tabs, at the foot of the space's own screens. */
-  readonly onSpaceTab: (tab: SpaceTab) => void;
-  /** Starts a new terminal in a pane under the open one. */
-  readonly onSplit: (address: string) => void;
-  /** The pane that shows no terminal open over the space; null when none is open. */
-  readonly panel: PanelPlace | null;
-  /** The layout the phone's panes (one opened from a tab map, Devices, Sessions) are drawn from, and their actions. */
-  readonly layout: Layout;
-  readonly panelActions: PanelActions;
-  /** Opens a pane that shows no terminal from the space's tab map, by its tab's key and its id. */
-  readonly onOpenPanel: (tab: string, pane: string) => void;
-  /** The file last opened in the space's Files on any device; null when none is recorded. */
-  readonly recent: string | null;
-}
 
 /**
  * Phones: the agents list first; a space opens its own screen, and a terminal shows full screen with extra keys. Each
@@ -118,7 +44,7 @@ export function PhoneShell(props: PhoneShellProps) {
   useArrivalReady(machines.terminalsLoaded);
   const { sectionView, panelView } = usePhonePaneViews(props);
 
-  const listBg = sectionView === null ? "bg-sidebar" : "bg-card";
+  const listBg = sectionView === null || section === "devices" ? "bg-sidebar" : "bg-card";
   const list: PhoneScreen = {
     key: "list",
     pushed: false,
@@ -147,13 +73,10 @@ export function PhoneShell(props: PhoneShellProps) {
       </div>
     ),
   };
-  // Inside a space the space bar is at the foot of each of its root tabs (design screens 9 and 10): Terminals, Files
-  // at `/`, Changes and Devices share one PushStack screen and one persistent SpaceTabBar (#3550, #3704), so switching
-  // between them glides the pill in place instead of playing push/pop slides; drilling into a subfolder, file or
-  // terminal still pushes.
-  const spaceBar = (current: SpaceTab): ReactNode => (
-    <SpaceTabBar current={current} onTab={props.onSpaceTab} needsYou={needsYouCount(terminals)} />
-  );
+  const rootBar = <PhoneTabBar section={section} terminals={terminals} onSection={props.onSection} />;
+  // A space's views share one PushStack screen under one nav bar and segment, and the root tab bar stays at its foot
+  // (audit F1): switching Terminals, Files `/` and Changes glides the thumb in place instead of playing push/pop
+  // slides; drilling into a subfolder, file or terminal still pushes.
   // A space's rows are its live terminals: until the terminals are listed (or when that failed) the screen says so,
   // never "Nothing is running". `arrive` is whether this screen slides in: only as the screen a push reaches.
   const spaceScreen = (arrive: boolean, tab: SpaceTab = "terminals"): PhoneScreen | null => {
@@ -172,56 +95,31 @@ export function PhoneShell(props: PhoneShellProps) {
           />
         ),
       };
-    const activeTab: SpaceTab = tab === "changes" && props.changesView === null ? "terminals" : tab;
-    const on = space.machine ?? null;
-    const body =
-      activeTab === "changes" ? (
-        props.changesView
-      ) : activeTab === "devices" ? (
-        <div className="flex min-h-0 flex-1 flex-col bg-background pt-(--safe-top)">
-          <DevicesHub />
-        </div>
-      ) : activeTab === "files" ? (
-        <PhoneFilesScreen
-          embedded
-          connection={connection}
-          root={space.dir}
-          on={on}
-          machine={space.machine ?? connection.hello.core.name}
-          folder="/"
-          arrive={false}
-          onBack={onBack}
-          onFolder={props.onFolder}
-          onFile={props.onFile}
-          onSearch={onPalette}
-          recent={props.recent}
-        />
-      ) : (
-        <PhoneSpace
-          embedded
-          connection={connection}
-          space={space}
-          terminals={terminals}
-          host={connection.hello.core.name}
-          arrive={false}
-          from={section}
-          onOpen={onOpen}
-          onOpenPanel={props.onOpenPanel}
-          onBack={onSpaceBack}
-          onNew={() => onNewInSpace(space.id)}
-          onFiles={() => props.onFolder("/")}
-        />
-      );
-    const bg = activeTab === "files" ? "bg-canvas" : activeTab === "terminals" ? "bg-sidebar" : "bg-background";
     return {
       key: `space:${space.id}`,
       pushed: arrive,
       back: list,
       node: (
-        <PushedScreen arrive={arrive} onBack={onSpaceBack} className={bg}>
-          <TabPanel activeKey={activeTab}>{body}</TabPanel>
-          {spaceBar(activeTab)}
-        </PushedScreen>
+        <PhoneSpaceScreen
+          connection={connection}
+          space={space}
+          tab={tab === "changes" && props.changesView === null ? "terminals" : tab}
+          arrive={arrive}
+          section={section}
+          terminals={terminals}
+          changesView={props.changesView}
+          recent={props.recent}
+          rootBar={rootBar}
+          onBack={onBack}
+          onSpaceBack={onSpaceBack}
+          onSpaceTab={props.onSpaceTab}
+          onFolder={props.onFolder}
+          onFile={props.onFile}
+          onPalette={onPalette}
+          onOpen={onOpen}
+          onOpenPanel={props.onOpenPanel}
+          onNew={() => onNewInSpace(space.id)}
+        />
       ),
     };
   };
@@ -268,7 +166,7 @@ export function PhoneShell(props: PhoneShellProps) {
           onFile={props.onFile}
           onSearch={onPalette}
           recent={props.recent}
-          footer={null}
+          backTo={folderUp(folder, space.name)}
         />
       ),
     };
@@ -301,11 +199,9 @@ export function PhoneShell(props: PhoneShellProps) {
         ? (panelScreen() ?? list)
         : props.changes
           ? (changesScreen() ?? list)
-          : props.devices
-            ? (spaceScreen(pushed, "devices") ?? list)
-            : props.folder === null
-              ? (spaceScreen(pushed) ?? list)
-              : (filesScreen() ?? list)
+          : props.folder === null
+            ? (spaceScreen(pushed) ?? list)
+            : (filesScreen() ?? list)
       : {
           // Keyed by session: a switch starts with no latched modifier, no open pad and no open menu. A split tab is
           // keyed by its panes instead, so moving the split focus between them keeps both terminals mounted.

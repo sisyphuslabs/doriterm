@@ -1,5 +1,6 @@
 import { base64urlDecode, fingerprintOf } from "@doriface/crypto";
 import { parseArgs } from "node:util";
+import { joinMcp } from "../connect/mcp-roster.ts";
 import { requestControl } from "../control.ts";
 import { deviceIdOf, DeviceStore } from "../state/devices.ts";
 import { defaultStateDir, isRecord } from "../state/files.ts";
@@ -7,7 +8,10 @@ import { McpSwitch } from "../state/mcp-switch.ts";
 import { commandEvents } from "../telemetry/command-events.ts";
 import { printable } from "./devices.ts";
 
-export const MCP_USAGE = "usage: doriface-host mcp on|off|status [--state-dir <dir>]";
+export const MCP_USAGE = `usage: doriface-host mcp on|off|status [--state-dir <dir>]
+       doriface-host mcp join <paired-hostId> [--state-dir <dir>]
+
+  join enrolls this paired device as a mesh client. Run it again with any member to refresh the roster.`;
 
 async function showSessions(stateDir: string, out: (text: string) => void): Promise<void> {
   const reply = await requestControl(stateDir, { op: "mcp-status" });
@@ -41,6 +45,11 @@ export async function mcpCommand(args: readonly string[], out: (text: string) =>
     return 0;
   }
   const [action, ...extra] = positionals;
+  if (action === "join" && extra.length === 1 && extra[0] !== undefined) {
+    const machines = await joinMcp(values["state-dir"] ?? defaultStateDir(), extra[0]);
+    for (const machine of machines) out(`${machine.name}  ${machine.hostId}\n`);
+    return 0;
+  }
   if (extra.length > 0 || (action !== "on" && action !== "off" && action !== "status")) {
     throw new Error(`unknown MCP command: ${positionals.join(" ")}`);
   }

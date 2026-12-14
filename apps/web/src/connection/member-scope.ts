@@ -14,8 +14,7 @@ export const sameTarget = (held: ConnectionSettings, want: ConnectionSettings): 
   held.keySlot === want.keySlot &&
   held.meshId === want.meshId &&
   held.directUrl === want.directUrl &&
-  held.loopbackUrl === want.loopbackUrl &&
-  held.token === want.token;
+  (held.mode !== "loopback" || (held.loopbackUrl === want.loopbackUrl && held.token === want.token));
 
 /**
  * The mesh and key slot a member is dialled as. Set explicitly either way, never inherited from the shared settings: a

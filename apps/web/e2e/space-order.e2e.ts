@@ -167,14 +167,17 @@ test("the row's menu moves a space up and down and offers no move past either en
   await expect(spaceRow(page, "Gamma")).toBeVisible({ timeout: 20_000 });
   await spaceRow(page, "Gamma").hover();
   await sidebar(page).getByRole("button", { name: "More for Gamma" }).click();
-  await expect(page.getByRole("menuitem", { name: "Move down" })).toHaveAttribute("aria-disabled", "true");
-  await page.getByRole("menuitem", { name: "Move up" }).click();
+  // Each menu is read by name: the one closed before still plays its close transition while the next one opens (#3802).
+  const gamma = page.getByRole("menu", { name: "More for Gamma" });
+  await expect(gamma.getByRole("menuitem", { name: "Move down" })).toHaveAttribute("aria-disabled", "true");
+  await gamma.getByRole("menuitem", { name: "Move up" }).click();
   await expect.poll(() => savedIds(), { timeout: 15_000 }).toEqual(["spc-alpha", "spc-gamma", "spc-beta"]);
 
   await spaceRow(page, "Alpha").hover();
   await sidebar(page).getByRole("button", { name: "More for Alpha" }).click();
-  await expect(page.getByRole("menuitem", { name: "Move up" })).toHaveAttribute("aria-disabled", "true");
-  await page.getByRole("menuitem", { name: "Move down" }).click();
+  const alpha = page.getByRole("menu", { name: "More for Alpha" });
+  await expect(alpha.getByRole("menuitem", { name: "Move up" })).toHaveAttribute("aria-disabled", "true");
+  await alpha.getByRole("menuitem", { name: "Move down" }).click();
   await expect.poll(() => savedIds(), { timeout: 15_000 }).toEqual(["spc-gamma", "spc-alpha", "spc-beta"]);
 });
 

@@ -36,9 +36,10 @@ import { PIN_LABEL, spacesInOrder } from "./sidebar-model.ts";
 import { PinContext, type PinTerminal } from "./use-pin.ts";
 import { MachinesContext, useMachines } from "./use-machines.ts";
 import { runParamsFor, type StartSpace } from "./new-terminal.ts";
-import { useWidthTier } from "../layout/width-tier.ts";
+import { phoneView, useSourceView } from "../transitions/source.ts";
+import { useWorkspaceCompact } from "../transitions/presentation.ts";
 import { machineIds } from "./tab-keys.ts";
-import { findTerminal } from "./layout-model.ts";
+import { endedWith, findTerminal } from "./layout-model.ts";
 import { useLayout, withoutClaim, type PaneTarget } from "./use-layout.ts";
 import { chainedSplit, SplitChain } from "./split-chain.ts";
 import { afterEnd, renameTerminalAndTab, sessionCalls } from "./session-actions.ts";
@@ -176,7 +177,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   });
   const { dropEnded, dropClosed, closing: closingSessions, kept } = useDropOnce(terminals, layout.dropPane, inDocument);
   useAdoptLoose(connection, layouts, fed.loaded ? terminals : null, failed);
-  const narrow = useWidthTier() === "compact";
+  const narrow = useWorkspaceCompact();
   const ids = useMemo(() => machineIds(views), [views]);
   // New tab starts its terminal on the machine of the tab in view: offered disabled while that tab's layout takes no
   // edits (use-layout-docs.ts, which also reads a machine past its reconnect grace), never offered and then refused
@@ -186,6 +187,22 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
   const panelActions = usePanelActions(layout);
   const { open: phoneOpen, show: showOnPhone } = phone;
   const phoneTab = phoneOpen === null ? null : findTerminal(layout.tabs, phoneOpen);
+  const view = narrow ? phoneView(phone) : "desktop";
+  useSourceView(
+    narrow
+      ? {
+          view,
+          tab: phoneTab?.tab.key ?? phone.panel?.tab ?? view,
+          pane: phoneTab?.pane.id ?? phone.panel?.pane ?? null,
+          space: phone.space ?? phoneTab?.tab.spaceKey ?? null,
+        }
+      : {
+          view,
+          tab: layout.active?.key ?? null,
+          pane: layout.focused?.id ?? null,
+          space: layout.active?.spaceKey ?? null,
+        },
+  );
   const phonePanes = phoneTab?.tab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])) ?? [];
   // As a view's end does: an End of the session drops its pane only once it has removed the terminal (see afterEnd).
   const dropDead = useCallback((address: string) => afterEnd(address, () => dropEnded(address)), [dropEnded]);
@@ -317,7 +334,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
     closeTabs,
     closePane,
     holding,
-  } = useTabClosing(layout, terminals, setAsk, runs.opening);
+  } = useTabClosing(layout, terminals, setAsk, runs.opening, told);
   const onEnd = (address: string, end: TerminalEnd): void => {
     // An End of this session drops its pane only once it has removed the terminal (see afterEnd), and a program that
     // ended in its first seconds keeps its pane for the just-born grace, so its failure shows (afterGrace).
@@ -587,7 +604,6 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                             onFile={openOnPhone}
                             recent={phoneRecent}
                             changes={phone.changes}
-                            devices={phone.devices}
                             panel={phone.panel}
                             onOpenPanel={phone.showPanel}
                             layout={layout}
@@ -680,7 +696,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                       : {})}
                     onClosed={() => {
                       closed(closing.key);
-                      closingSessions(closing.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])));
+                      closingSessions(endedWith(closing));
                       layout.closeTab(closing.key);
                     }}
                     onDone={() => {
@@ -699,9 +715,7 @@ function WorkspaceScreen({ connection }: WorkspaceProps) {
                     tab={closingSetTab}
                     tabs={closingTabs.length}
                     onClosed={() => {
-                      closingSessions(
-                        closingSetTab.panes.flatMap((pane) => (pane.address === null ? [] : [pane.address])),
-                      );
+                      closingSessions(endedWith(closingSetTab));
                       for (const tab of closingTabs) layout.closeTab(tab.key);
                     }}
                     onDone={() => setClosingSet([])}

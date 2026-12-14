@@ -32,6 +32,37 @@ export function modBlock(id: string, mod: string, props?: JsonObject): Node {
   return { content: props === undefined ? { mod } : { mod, props }, id, type: "block" };
 }
 
+/**
+ * The panel kind of a terminal another machine runs, shown as a pane of this document (dragged into a split here). A
+ * machine's document names only its own terminals as `content.terminal`, so one from elsewhere is a panel that says
+ * where it runs. herdr-app and a build that does not know the kind keep the block as any panel they cannot draw.
+ */
+export const REMOTE_TERMINAL_MOD = "doriterm.terminal";
+
+/** A terminal shown outside its own machine's document: its local address there, and the machine it runs on. */
+export interface RemoteTerminal {
+  /**
+   * The permanent id of the core that runs it: what that core's own hello says, and what `machine.list` gives it on
+   * every core that added it. Not a name: each reader calls the machine something else (nothing at all on the machine
+   * itself), and a name read by another core would point at that core's own terminal of the same local address.
+   */
+  readonly machine: string;
+  readonly terminal: string;
+}
+
+export function remoteTerminalBlock(id: string, remote: RemoteTerminal): Node {
+  return modBlock(id, REMOTE_TERMINAL_MOD, { machine: remote.machine, terminal: remote.terminal });
+}
+
+/** The terminal a pane borrows from another machine, or null for any other pane (also a block naming no machine or no terminal). */
+export function remoteTerminalOf(pane: Pick<PaneRef, "mod" | "props">): RemoteTerminal | null {
+  if (pane.mod !== REMOTE_TERMINAL_MOD) return null;
+  const machine = pane.props?.["machine"];
+  const terminal = pane.props?.["terminal"];
+  const named = typeof machine === "string" && machine !== "" && typeof terminal === "string" && terminal !== "";
+  return named ? { machine, terminal } : null;
+}
+
 function paneOf(node: Node): PaneRef | null {
   const content = node["content"];
   if (typeOf(node) !== "block" || !isJsonObject(content)) return null;

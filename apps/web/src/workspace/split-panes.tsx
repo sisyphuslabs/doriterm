@@ -1,5 +1,5 @@
 import type { HcConnection } from "@doriface/client";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { type Axis, type Node, nodeAt, pathTo, resizeAt } from "@doriface/protocol/layout";
 import { dropPreview } from "../layout/drop-zone.ts";
 import { arrangeOnHinge, hingeIn, useViewportSegments } from "../layout/hinge.ts";
@@ -13,6 +13,7 @@ import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import type { PaneGrant } from "../browser/use-agent-grant.ts";
 import type { Session } from "./model.ts";
 import type { PaneSends } from "./pane-sends.ts";
+import { usePaneBox } from "./pane-box.ts";
 import { PlacedPane } from "./pane-slot.tsx";
 import { usePaneActions } from "./use-pane-actions.ts";
 import { PaneDivider } from "./pane-divider.tsx";
@@ -27,35 +28,6 @@ import type { Layout, PaneTarget } from "./use-layout.ts";
 export const PANE_GAP = 8;
 
 export const panelId = (tab: string): string => `tab-panel-${tab}`;
-
-/** The panes' box: its size, for laying them out, and its place on the page, for finding the hinge in it. */
-function useBoxSize(): [React.RefObject<HTMLDivElement | null>, Rect, Rect] {
-  const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState<Rect>({ x: 0, y: 0, width: 0, height: 0 });
-  const [page, setPage] = useState<Rect>({ x: 0, y: 0, width: 0, height: 0 });
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (element === null) return undefined;
-    const measure = (): void => {
-      const { clientWidth: width, clientHeight: height } = element;
-      setSize((prev) => (prev.width === width && prev.height === height ? prev : { x: 0, y: 0, width, height }));
-      const { left: x, top: y } = element.getBoundingClientRect();
-      setPage((prev) =>
-        prev.x === x && prev.y === y && prev.width === width && prev.height === height ? prev : { x, y, width, height },
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    // A fold moves the box on the page without always resizing it (the sidebar rail widens past the hinge).
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, []);
-  return [ref, size, page];
-}
 
 export interface SplitPanesProps {
   readonly connection: HcConnection;
@@ -121,17 +93,28 @@ function driverIn(layout: Layout, tab: LayoutTab, pane: LayoutPane): string | nu
 export function SplitPanes(props: SplitPanesProps) {
   const { connection, terminals, layout, titles, sends, dock } = props;
   const actions = usePaneActions(props);
-  const [ref, box, page] = useBoxSize();
   // A medium screen in portrait stacks side-by-side panes; a two-pane split along a device's hinge puts its line there.
   const tier = useWidthTier();
   const portrait = usePortrait();
   const stacked = tier === "medium" && portrait;
-  const hinge = hingeIn(useViewportSegments(), page);
+  const segments = useViewportSegments();
   const [held, setPreview] = useState<Preview | null>(null);
   const preview = shownPreview(held, layout.tabs);
   useEffect(() => {
     if (held !== null && preview === null) setPreview(null);
   }, [held, preview]);
+  /** The tree a tab is laid out from: a divider drag in progress applied to it, and stacked in portrait. */
+  const rootOf = (tab: LayoutTab): Node => {
+    const dragged =
+      preview?.tab === tab.key ? resizeAt(tab.root, preview.container, preview.index, preview.delta) : null;
+    return stacked ? stackRows(dragged ?? tab.root) : (dragged ?? tab.root);
+  };
+  const [ref, box, page] = usePaneBox((size, at) =>
+    layout.active === null
+      ? null
+      : arrangeOnHinge(rootOf(layout.active), size, PANE_GAP, layout.zoomed, hingeIn(segments, at)),
+  );
+  const hinge = hingeIn(segments, page);
   const byAddress = new Map(terminals.map((terminal) => [terminal.address, terminal]));
   // Each tab's panes as last laid out, in the box's coordinates: what a pane drag measures its drop zones against.
   const laidOut = useRef(new Map<string, ReadonlyMap<string, Rect>>());
@@ -185,9 +168,7 @@ export function SplitPanes(props: SplitPanesProps) {
         {layout.tabs.map((tab) => {
           const selected = tab.key === layout.active?.key;
           const zoomed = selected ? layout.zoomed : null;
-          const dragged =
-            preview?.tab === tab.key ? resizeAt(tab.root, preview.container, preview.index, preview.delta) : null;
-          const root = stacked ? stackRows(dragged ?? tab.root) : (dragged ?? tab.root);
+          const root = rootOf(tab);
           const { panes, dividers, containers } = arrangeOnHinge(root, box, PANE_GAP, zoomed, hinge);
           laidOut.current.set(tab.key, panes);
           // herdr-app drags panes only in a split tab that is not zoomed, and only where the layout takes edits.

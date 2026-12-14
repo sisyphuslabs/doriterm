@@ -1,5 +1,5 @@
 import { DEFAULT_RELAY_URL } from "@doriface/crypto";
-import type { MeshStatus } from "@doriface/protocol";
+import type { MeshStatus, MeshUplink } from "@doriface/protocol";
 import type { e2eeDeps } from "./host-e2ee.ts";
 import type { HostOptions } from "./host-types.ts";
 import { type GitFactsPublisher, publishGitFacts } from "./git-facts.ts";
@@ -23,6 +23,7 @@ export interface WriterParts {
   readonly refreshMeshLines: () => Promise<void>;
   /** What this host passed through its relay, written beside its mesh status, in a mesh or not; none without an uplink. */
   readonly usage?: RelayUsage | undefined;
+  readonly uplinkStatus: () => MeshUplink | undefined;
   readonly started: (name: string, stop: () => unknown, kill?: () => readonly string[]) => void;
 }
 
@@ -64,7 +65,16 @@ const pids = (killed: readonly number[] | undefined): string[] => (killed ?? [])
  * core when none runs and a host that no one uses must not start one (#306), so they start only once the core is up:
  * with the first pipe a client opens, or with the mesh, whose reconciler keeps this core's machine list.
  */
-export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines, usage, started }: WriterParts) {
+export function coreWriters({
+  core,
+  options,
+  e2ee,
+  meshStatus,
+  refreshMeshLines,
+  usage,
+  uplinkStatus,
+  started,
+}: WriterParts) {
   let info: HostInfoPublisher | undefined;
   let git: GitFactsPublisher | undefined;
   let meshDoc: MeshStatusPublisher | undefined;
@@ -128,7 +138,7 @@ export function coreWriters({ core, options, e2ee, meshStatus, refreshMeshLines,
             undefined,
             refreshMeshLines,
             e2ee.soloJoins,
-            () => relayUsageDoc(e2ee.identity.hostId, usage, e2ee),
+            () => relayUsageDoc(e2ee.identity.hostId, usage, e2ee, uplinkStatus()),
           );
     if (e2ee === undefined) return;
     const pending = e2ee.hostMesh.pending;
