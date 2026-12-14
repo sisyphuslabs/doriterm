@@ -160,11 +160,13 @@ test("uploads and read-backs run at most MIRROR_CONCURRENCY at a time, every obj
   let running = 0;
   let peak = 0;
   const seen: number[] = [];
+  // Nothing finishes until the first wave is all in flight, so the peak is the bound itself, not a scheduling accident.
+  const gate = Promise.withResolvers<void>();
   await eachLimited(items, MIRROR_CONCURRENCY, async (item) => {
     running += 1;
     peak = Math.max(peak, running);
-    // Yield a turn so every worker is in flight together before any finishes.
-    await Bun.sleep(1);
+    if (running === MIRROR_CONCURRENCY) gate.resolve();
+    await gate.promise;
     seen.push(item);
     running -= 1;
   });
