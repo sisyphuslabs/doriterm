@@ -61,9 +61,8 @@ allow("release-mirror", "ubuntu-latest", "mirror");
 allow("release-channel", "ubuntu-latest", "channel");
 allow("core-mirror", "ubuntu-latest", "mirror");
 allow("release", "ubuntu-latest", "sentry sign");
-// A Linux signer cannot build the dmg, which is made from the stapled app on macOS; Intel so the signed x64 host runs.
-allow("release", "macos-15", "sign-mac-arm64");
-allow("release", "macos-15-intel", "sign-mac-x64");
+// A Linux signer cannot build the dmg, which is made from the stapled app on macOS; Apple silicon signs both faster.
+allow("release", "macos-15", "sign-mac-arm64 sign-mac-x64");
 
 test("only documented jobs request hosted runners, including fallback expressions and matrices", () => {
   const unexpected: string[] = [];

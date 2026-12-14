@@ -388,6 +388,10 @@ jobs:
           printf '%s\n' "$APPLE_API_KEY_CONTENTS" > "$RUNNER_TEMP/notary/AuthKey.p8"
       # The copy install.sh downloads, signed before electron-builder runs: both use a keychain of their own and change
       # the keychain search list, so they never sign at the same time. The app keeps the host exactly as built.
+      # The x64 host's --version check below needs Rosetta 2 on an Apple silicon runner.
+      - name: Rosetta 2 runs the x64 host
+        if: matrix.arch == 'x64'
+        run: /usr/bin/arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Sign the standalone host
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -502,8 +506,10 @@ jobs:
   sign-mac-x64:
     name: Sign macOS ${{ matrix.arch }}
     needs: [version, desktop-mac-x64]
-    # Intel, so the signed host's --version check runs it natively.
-    runs-on: macos-15-intel
+    # Apple silicon, like the arm64 job: the Intel runner took 10:05 to package, sign and notarize where Apple silicon
+    # took 6:22 (run 49257882284), and this job is the release's critical path. The x64 host's --version check runs it
+    # under Rosetta 2, with the same hardened runtime and entitlements.
+    runs-on: macos-15
     timeout-minutes: 120
     permissions:
       contents: read

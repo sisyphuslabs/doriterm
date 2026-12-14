@@ -41,7 +41,7 @@ const SIGNING = /secrets\.(CSC_|APPLE_API_)/;
 // #3832: each Mac builds with no key and hands its inputs to a sign-mac job of its own on a GitHub-hosted Mac.
 const pairs = [
   ["desktop-mac-arm64", "sign-mac-arm64", "arm64", "macos-15"],
-  ["desktop-mac-x64", "sign-mac-x64", "x64", "macos-15-intel"],
+  ["desktop-mac-x64", "sign-mac-x64", "x64", "macos-15"],
 ] as const;
 
 for (const [buildId, signId, arch, runner] of pairs) {
