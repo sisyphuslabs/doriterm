@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v0.1.64 - 2026-12-14
+
+### Workspace
+
+- Every tab keeps a place for its close button, which shows while the pointer is over the tab, so selecting or hovering a
+  tab never resizes it or moves the tabs after it; a tab is never narrower than one titled "1" and no wider than the
+  selected tab was before. A click on a tab's close button always closes it, never renames it. (#3812)
+- Beside the open sidebar the first tab starts where the panes below it start. (#3812)
+- The sidebar's Spaces and Agents titles sit on their buttons' line, and Spaces starts right under the titlebar. (#3812)
+- The sidebar toggle and Command palette icons draw one even line weight. (#3812)
+
 ## v0.1.63 - 2026-12-14
 
 ### Reliability
