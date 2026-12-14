@@ -79,14 +79,16 @@ test("the platform jobs run on a push to dev, never on a merge group; only the d
 // A macOS job whose inputs did not change must not wait for a macOS runner: it runs on Linux and reports success (#3166).
 test("each macOS job takes a Mac only when macos-scope says its inputs changed, and runs nightly", () => {
   for (const [id, flag, mac] of [
-    ["desktop-macos", "desktop", "macos-latest"],
+    ["desktop-macos", "desktop", "instabox-macos"],
     ["install-macos", "install", "macos-latest"],
     ["ios", "ios", "macos-15"],
   ] as const) {
     const job = ci.jobs[id];
     if (job === undefined) throw new Error(`missing ${id}`);
     const runner = (value: string): Value =>
-      evaluate(job["runs-on"] ?? "", { contexts: { needs: { "macos-scope": { outputs: { [flag]: value } } } } });
+      evaluate(job["runs-on"] ?? "", {
+        contexts: { ...event("push", "refs/heads/dev"), needs: { "macos-scope": { outputs: { [flag]: value } } } },
+      });
     expect({ id, needs: job.needs, changed: runner("true"), unchanged: runner("false") }).toEqual({
       id,
       needs: "macos-scope",
@@ -99,6 +101,31 @@ test("each macOS job takes a Mac only when macos-scope says its inputs changed, 
       manual: true,
     });
   }
+});
+
+test("only internal events and same-repository team PRs can select the InstaBox Mac", () => {
+  const expression = ci.jobs["desktop-macos"]?.["runs-on"] ?? "";
+  const repository = "org/project";
+  const select = (github: Value, desktop = "true") => evaluate(expression, { contexts: scoped({ github }, desktop) });
+  for (const event_name of ["push", "schedule", "workflow_dispatch"]) {
+    expect(select({ event_name })).toBe("instabox-macos");
+  }
+  const pr = (full_name: string | null, author_association: string | null) => ({
+    event_name: "pull_request",
+    repository,
+    event: { pull_request: { head: { repo: { full_name } }, author_association } },
+  });
+  for (const role of ["OWNER", "MEMBER"]) {
+    expect(select(pr(repository, role))).toBe("instabox-macos");
+    expect(select(pr("fork/project", role))).toBe("macos-latest");
+    expect(select(pr(null, role))).toBe("macos-latest");
+  }
+  for (const role of ["COLLABORATOR", "CONTRIBUTOR", "NONE", null]) {
+    expect(select(pr(repository, role))).toBe("macos-latest");
+  }
+  expect(select({ event_name: "pull_request" })).toBe("macos-latest");
+  expect(select({})).toBe("macos-latest");
+  expect(select(pr("fork/project", "NONE"), "false")).toBe("ubuntu-latest");
 });
 
 // electron-builder names the Linux binary executableName, and the macOS bundle and its binary executableName ?? productName.

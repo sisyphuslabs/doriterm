@@ -4,7 +4,8 @@
  * is scarce, and a job that never gets a runner fails the run that Deploy web needs green (#3103), so a macOS job runs
  * on a Mac only when the commit can reach what it builds. Otherwise it runs on Linux, skips its steps and reports
  * success with "skipped: no desktop/iOS change". Shared inputs (the workspaces, patches, the lockfile, root configs and
- * CI itself) run every target, and so does any commit whose changes cannot be read; the nightly run checks everything.
+ * CI itself) run every target, and so does any commit whose changes cannot be read. Nightly and manual runs compare
+ * the last day for Desktop and always run the other targets.
  *
  * A pull request is decided the same way from what it changes against its base, so a pull request that reaches the
  * desktop app runs Desktop and Desktop (macOS) before it can merge (#3330: a desktop change once merged with neither).
@@ -40,9 +41,14 @@ const all = (value: boolean): Scope => ({ desktop: value, ios: value, install: v
 
 /** `changed` is null when the commit's changes could not be read. */
 export function scope(event: string, changed: string[] | null): Scope {
-  if ((event !== "push" && event !== "pull_request") || changed === null) return all(true);
+  if (changed === null) return all(true);
   const hits = (patterns: RegExp[]): boolean => changed.some((path) => patterns.some((pattern) => pattern.test(path)));
   if (hits(SHARED_INPUTS)) return all(true);
+  if (event === "schedule" || event === "workflow_dispatch") {
+    // The nightly is also the safety net for new build inputs not listed above (#3166).
+    const unrelated = /^(?:docs\/|apps\/(?:mobile|landing|relay)\/|[^/]+\.md$)/;
+    return { ...all(true), desktop: changed.some((path) => !unrelated.test(path)) };
+  }
   return { desktop: hits(TARGET_INPUTS.desktop), ios: hits(TARGET_INPUTS.ios), install: hits(TARGET_INPUTS.install) };
 }
 
@@ -50,17 +56,16 @@ function changedPaths(before: string | undefined): string[] | null {
   if (!before || /^0+$/.test(before)) return null;
   const fetched = Bun.spawnSync(["git", "fetch", "--no-tags", "--depth=1", "origin", before]);
   if (fetched.exitCode !== 0) return null;
-  const diff = Bun.spawnSync(["git", "diff", "--name-only", before, "HEAD"]);
+  const diff = Bun.spawnSync(["git", "diff", "--no-renames", "--name-only", before, "HEAD"]);
   if (diff.exitCode !== 0) return null;
   return diff.stdout.toString().split("\n").filter(Boolean);
 }
 
 if (import.meta.main) {
-  const event = process.env["EVENT"];
-  const changed = event === "push" || event === "pull_request" ? changedPaths(process.env["BEFORE"]) : null;
+  const changed = changedPaths(process.env["BEFORE"]);
   const decided = scope(process.env["EVENT"] ?? "", changed);
   const lines = TARGETS.map((target) => `${target}=${decided[target]}`);
-  console.log(changed === null ? "every macOS target runs (nightly run or unreadable changes)" : changed.join("\n"));
+  console.log(changed === null ? "every macOS target runs (unreadable changes)" : changed.join("\n"));
   console.log(lines.join("\n"));
   if (process.env["GITHUB_OUTPUT"]) appendFileSync(process.env["GITHUB_OUTPUT"], `${lines.join("\n")}\n`);
   if (process.env["GITHUB_STEP_SUMMARY"]) {
