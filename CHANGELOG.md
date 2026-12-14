@@ -9,6 +9,13 @@
 - A tab's status sits where its close button shows, and the close button takes its place under the pointer, so a
   working or finished tab no longer draws its status beside an empty close slot. With a finger, the selected tab shows
   its close button there until the mouse is used again, and the other tabs keep their status. (#3848)
+- The host reads the git state behind a space row's branch with one git process per terminal folder every few seconds
+  instead of two, so a machine with many terminals open starts about half as many processes while it sits idle. (#3825)
+
+### Host
+
+- Stopping the host no longer waits out the core handshake deadline when the core never answers the hello: the
+  stop aborts the in-flight resume handshake at once and closes its link. (#3852)
 
 ## v0.1.66 - 2026-12-14
 
