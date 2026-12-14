@@ -4,11 +4,15 @@
  *
  *   bun bench/run.ts [--panes 1,15,50] [--rounds N] [--out DIR] [--build LABEL=WEB_DIST ...]
  *                    [--compare BASELINE_LABEL --thresholds FILE]
+ *   bun bench/run.ts --merge DIR [--merge DIR ...] [--rounds N] [--out DIR] [--compare BASELINE_LABEL --thresholds FILE]
  *
  * With no --build the web app is built from this checkout and labelled `candidate`. Each --build serves a prebuilt web
  * app; every round runs each build once, in an order that alternates round by round so drift on the runner falls on both.
  * --compare checks every other build against the named one with the thresholds file and exits 1 on a regression.
  * The runs, the table and the verdict are written to the out dir (render-bench.json, render-bench.md).
+ * --merge runs nothing: it reads the runs earlier benches left in each DIR's runs folder (their --out) and writes one
+ * table and one verdict over all of them, as a single bench would. CI benches each pane count on a runner of its own,
+ * every build of a pane count on the same runner, and merges them (#3846).
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -24,6 +28,7 @@ const { values } = parseArgs({
     build: { type: "string", multiple: true, default: [] },
     compare: { type: "string" },
     thresholds: { type: "string", default: join(import.meta.dir, "thresholds.json") },
+    merge: { type: "string", multiple: true, default: [] },
   },
 });
 
@@ -32,18 +37,49 @@ const out = resolve(values.out);
 const rounds = Number(values.rounds);
 if (!Number.isInteger(rounds) || rounds < 1)
   throw new Error(`--rounds must be a positive integer, got ${values.rounds}`);
+const merging = values.merge.length > 0;
+if (merging && values.build.length > 0) throw new Error("--merge reads earlier runs; it takes no --build");
 const builds = values.build.map((spec) => {
   const at = spec.indexOf("=");
   if (at <= 0) throw new Error(`--build takes LABEL=WEB_DIST, got ${spec}`);
   return { label: spec.slice(0, at), dist: resolve(spec.slice(at + 1)) };
 });
-if (builds.length === 0) builds.push({ label: "candidate", dist: "" });
+if (builds.length === 0 && !merging) builds.push({ label: "candidate", dist: "" });
 const runsDir = join(out, "runs");
 // The table and the medians are this invocation's runs only: an earlier bench into the same --out left its own (#844).
-rmSync(runsDir, { recursive: true, force: true });
-mkdirSync(runsDir, { recursive: true });
+if (!merging) {
+  rmSync(runsDir, { recursive: true, force: true });
+  mkdirSync(runsDir, { recursive: true });
+}
 
-for (let round = 0; round < rounds; round += 1) {
+const readRuns = (dir: string): BenchRun[] =>
+  readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .toSorted()
+    .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")) as BenchRun);
+
+/**
+ * Every run the benches in `dirs` left, refusing a build measured at one pane count in two of them: its rounds would be
+ * pooled across runners, and the comparison holds only between builds measured on one runner.
+ */
+function mergedRuns(dirs: readonly string[]): BenchRun[] {
+  const seen = new Map<string, string>();
+  const all = dirs.flatMap((dir) => {
+    const found = readRuns(join(resolve(dir), "runs"));
+    for (const key of new Set(found.map((run) => `${run.build} at ${run.panes} panes`))) {
+      const other = seen.get(key);
+      if (other !== undefined) throw new Error(`--merge: ${other} and ${dir} both measured ${key}`);
+      seen.set(key, dir);
+    }
+    return found;
+  });
+  if (all.length === 0) throw new Error(`--merge: no runs in ${dirs.join(", ")}`);
+  mkdirSync(out, { recursive: true });
+  // The order one bench's runs folder sorts into: by build, then by pane count.
+  return all.toSorted((a, b) => (a.build === b.build ? a.panes - b.panes : a.build < b.build ? -1 : 1));
+}
+
+for (let round = 0; round < (merging ? 0 : rounds); round += 1) {
   const order = round % 2 === 0 ? builds : builds.toReversed();
   for (const build of order) {
     console.log(`render bench: round ${round + 1}/${rounds}, ${build.label}`);
@@ -66,10 +102,7 @@ for (let round = 0; round < rounds; round += 1) {
   }
 }
 
-const runs = readdirSync(runsDir)
-  .filter((name) => name.endsWith(".json"))
-  .toSorted()
-  .map((name) => JSON.parse(readFileSync(join(runsDir, name), "utf8")) as BenchRun);
+const runs = merging ? mergedRuns(values.merge) : readRuns(runsDir);
 const sections = [`## Render bench\n\n${renderTable(runs)}`];
 let regressed = false;
 if (values.compare !== undefined) {

@@ -60,6 +60,8 @@ allow("soak", "windows-latest", "client");
 allow("soak", "ubuntu-latest", "report");
 allow("perf-windows", "ubuntu-24.04", "plan report");
 allow("render-bench", "ubuntu-24.04", "bench relay-latency");
+// Merges the pane counts' runs into one report (no browser, no build); a fork's pull request reaches it too (#3846).
+allow("render-bench", "ubuntu-latest", "report");
 // Keep runner orchestration independent of the pools it manages.
 allow("e2b-runners", "ubuntu-latest", "dispatch sweep");
 allow("macos-rerun", "ubuntu-latest", "rerun");

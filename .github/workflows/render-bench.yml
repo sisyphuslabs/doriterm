@@ -9,6 +9,10 @@ name: Render bench
 # A pull request into dev that changes what the web client draws with runs it at 50 panes against the last published
 # release, so a regression there fails the pull request, not the release made from it later (#3676: v0.1.48's 50-pane
 # regression reached the release gate through a merged pull request that no check had benched).
+# Each pane count is benched on a runner of its own, every build of that pane count on the same runner, so the
+# candidate is still compared with the baseline measured beside it; the report job merges the runs into the one table
+# and verdict a single bench would write (bench/run.ts --merge). In series the three pane counts took 9:30 of an
+# 11-minute job and the release's attach-bench waited for it (#3846).
 on:
   pull_request:
     branches: [dev]
@@ -59,21 +63,26 @@ defaults:
 
 jobs:
   bench:
-    name: "${{ github.event_name == 'pull_request' && 'Render bench (50 panes)' || 'Render bench (1, 15, 50 panes)' }}"
+    name: Render bench (${{ matrix.panes }} panes)
     # A draft pull request runs no bench; ready_for_review starts it.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # A pull request's newer push replaces its running bench; release, bench/** and manual runs each keep their own.
     concurrency:
-      group: render-bench-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+      group: render-bench-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ matrix.panes }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # One pane count: about 4 minutes of rounds at 50 panes and 5 rounds, about 17 at the 20-round maximum.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # A pull request benches the pane count the release gate has caught regressions at; the release benches all three.
+        panes: ${{ fromJSON(github.event_name == 'pull_request' && '[50]' || '[1, 15, 50]') }}
     env:
       GH_TOKEN: ${{ github.token }}
       ROUNDS: ${{ inputs.rounds || '5' }}
       LABEL: ${{ inputs.label || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || github.ref_name }}
-      # A pull request benches the pane count that the release gate has caught regressions at; the release benches all three.
-      PANES: ${{ github.event_name == 'pull_request' && '50' || '1,15,50' }}
+      PANES: ${{ matrix.panes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,11 +169,87 @@ jobs:
           echo "cores: $(nproc)"
           free -m
           if [ "$BASELINE" = self ]; then
-            builds=(--build "self-a=$RUNNER_TEMP/web-candidate" --build "self-b=$RUNNER_TEMP/web-candidate" --compare self-a)
+            compare=self-a
+            builds=(--build "self-a=$RUNNER_TEMP/web-candidate" --build "self-b=$RUNNER_TEMP/web-candidate")
           else
-            builds=(--build "$BASELINE=$RUNNER_TEMP/web-baseline" --build "candidate=$RUNNER_TEMP/web-candidate" --compare "$BASELINE")
+            compare=$BASELINE
+            builds=(--build "$BASELINE=$RUNNER_TEMP/web-baseline" --build "candidate=$RUNNER_TEMP/web-candidate")
           fi
-          bun run bench:render -- --panes "$PANES" --rounds "$ROUNDS" --out "$RUNNER_TEMP/bench" "${builds[@]}"
+          # What the report job compares with; every pane count's bench must name the same build.
+          echo "$compare" > "$RUNNER_TEMP/bench/compare.txt"
+          bun run bench:render -- --panes "$PANES" --rounds "$ROUNDS" --out "$RUNNER_TEMP/bench" "${builds[@]}" --compare "$compare"
+      - name: Workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Render bench ($PANES panes): $LABEL against ${BASELINE:-no baseline}, $ROUNDS rounds"
+            echo
+            echo "Runner: $(nproc) cores, $(free -m | awk '/Mem:/ {print $2}') MiB"
+            echo
+            cat "$RUNNER_TEMP/bench/render-bench.md" 2>/dev/null || echo "no results"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # This pane count's runs, for the report job; a regression still leaves them, so the report shows it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: render-bench-runs-${{ matrix.panes }}
+          path: |
+            ${{ runner.temp }}/bench/runs
+            ${{ runner.temp }}/bench/compare.txt
+          if-no-files-found: warn
+          retention-days: 1
+
+  # One table and one verdict over every pane count, from the runs each bench left (bench/run.ts --merge), uploaded as
+  # the render-bench artifact release.yml's attach-bench attaches. It fails when any pane count's bench failed or the
+  # merged verdict finds a regression, so a release waiting on this workflow never sees a partial bench as a pass.
+  report:
+    name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Render bench report (draft: not run)' || 'Render bench report' }}"
+    needs: bench
+    if: ${{ !cancelled() && needs.bench.result != 'skipped' && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ROUNDS: ${{ inputs.rounds || '5' }}
+      LABEL: ${{ inputs.label || (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || github.ref_name }}
+      PANES: ${{ github.event_name == 'pull_request' && '50' || '1,15,50' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/web/bench
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: render-bench-runs-*
+          path: ${{ runner.temp }}/shards
+      - name: One table and one verdict over every pane count
+        run: |
+          shopt -s nullglob
+          shards=("$RUNNER_TEMP"/shards/*/)
+          if [ "${#shards[@]}" -eq 0 ]; then
+            echo "::error::no pane count's bench left its runs"
+            exit 1
+          fi
+          compare=$(cat "$RUNNER_TEMP"/shards/*/compare.txt | sort -u)
+          if [ -z "$compare" ] || [ "$(printf '%s\n' "$compare" | wc -l)" -ne 1 ]; then
+            echo "::error::the pane counts' benches did not compare with one build: ${compare:-none}"
+            exit 1
+          fi
+          echo "BASELINE=$compare" >> "$GITHUB_ENV"
+          merge=()
+          for shard in "${shards[@]}"; do merge+=(--merge "$shard"); done
+          status=0
+          bun apps/web/bench/run.ts "${merge[@]}" --rounds "$ROUNDS" --compare "$compare" --out "$RUNNER_TEMP/bench" || status=$?
+          # Every pane count asked for, each from its own bench.
+          covered=$(jq -r '[.[].panes] | unique | sort | map(tostring) | join(",")' "$RUNNER_TEMP/bench/render-bench.json")
+          wanted=$(tr ',' '\n' <<< "$PANES" | sort -n | paste -sd, -)
+          if [ "$covered" != "$wanted" ]; then
+            echo "::error::the merged runs cover $covered panes, expected $wanted"
+            exit 1
+          fi
+          exit "$status"
       - name: Name the results for the release
         if: always()
         run: |
@@ -178,9 +263,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Render bench: $LABEL against ${BASELINE:-no baseline}, $ROUNDS rounds"
-            echo
-            echo "Runner: $(nproc) cores, $(free -m | awk '/Mem:/ {print $2}') MiB"
+            echo "## Render bench: $LABEL against ${BASELINE:-no baseline}, $ROUNDS rounds, $PANES panes"
             echo
             cat "$RUNNER_TEMP/bench/render-bench.md" 2>/dev/null || echo "no results"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -191,6 +274,14 @@ jobs:
           path: ${{ runner.temp }}/results/*
           if-no-files-found: warn
           retention-days: 90
+      - name: Every pane count's bench passed
+        env:
+          BENCH: ${{ needs.bench.result }}
+        run: |
+          if [ "$BENCH" != success ]; then
+            echo "::error::a pane count's bench ended '$BENCH'; its own job names the failure."
+            exit 1
+          fi
 
   # Keystroke latency through the private relay (apps/web/e2e/keystroke-latency-relay.e2e.ts): a measurement, not a gate.
   # The spec only asserts it collected enough samples, and it took about 10 of Relay e2e's 26 minutes on every pull
