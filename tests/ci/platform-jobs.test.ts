@@ -79,7 +79,7 @@ test("the platform jobs run on a push to dev, never on a merge group; only the d
 // A macOS job whose inputs did not change must not wait for a macOS runner: it runs on Linux and reports success (#3166).
 test("each macOS job takes a Mac only when macos-scope says its inputs changed, and runs nightly", () => {
   for (const [id, flag, mac] of [
-    ["desktop-macos", "desktop", "macos-latest"],
+    ["desktop-macos", "desktop", "instabox-macos"],
     ["install-macos", "install", "macos-latest"],
     ["ios", "ios", "macos-15"],
   ] as const) {

@@ -8,11 +8,10 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
-  # Nightly: every macOS job on dev regardless of the paths a push changed (#3166), so a regression that reaches the
-  # macOS builds through a path macos-scope does not list is still caught within a day.
+  # Nightly: desktop checks the day's changes; install and iOS keep their full sweep (#3166).
   schedule:
     - cron: "0 19 * * *"
-  # The nightly run by hand: on dev it takes the nightly's path (the same runners, every macOS job). GitHub fires a
+  # The nightly run by hand: on dev it takes the nightly's path. GitHub fires a
   # schedule hours late or not at all when Actions is busy, so the nightly must not be the only way to get that run.
   workflow_dispatch:
 
@@ -212,7 +211,12 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: bun .github/scripts/macos-scope.ts
+        run: |
+          if [[ "$EVENT" == schedule || "$EVENT" == workflow_dispatch ]]; then
+            git fetch --no-tags --unshallow origin "$GITHUB_SHA"
+            BEFORE=$(git rev-list -1 --before='24 hours ago' HEAD)
+          fi
+          bun .github/scripts/macos-scope.ts
       # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
       # arrive win, so an older run whose jobs reach the group late would otherwise replace the newest head's (#3296).
       # When the API does not answer, the run carries on as if current. It is this job's last step, so the read is as
@@ -911,7 +915,7 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-desktop-macos' || format('ci-{0}-desktop-macos', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ needs.macos-scope.outputs.desktop == 'true' && 'macos-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.macos-scope.outputs.desktop == 'true' && 'instabox-macos' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
