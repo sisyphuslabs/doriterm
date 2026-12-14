@@ -74,8 +74,8 @@ export interface TabItemProps {
 }
 
 /**
- * A tab's title, cut at 149 px with an ellipsis, so a tab with its close button is no wider than a tab was before every
- * tab had one (170 px of title, 21 px less than the close button and its gap); only a title cut short carries a tooltip with the whole of it (an agent's
+ * A tab's title, cut at 170 px with an ellipsis, so a tab with its close button is no wider than the selected tab was
+ * before every tab had one (herdr-app's cap, tab-strip-herdr.e2e.ts); only a title cut short carries a tooltip with the whole of it (an agent's
  * long name, #1541), so a title that fits has none (#478).
  */
 function TabLabel({ text }: { readonly text: string }) {
@@ -93,7 +93,7 @@ function TabLabel({ text }: { readonly text: string }) {
   }, [text]);
   return (
     // Positioned above the tab button's hit layer (its ::after), so a pointer over the label reaches this title (#1530).
-    <span ref={label} title={clipped ? text : undefined} className="relative z-[1] max-w-[149px] truncate">
+    <span ref={label} title={clipped ? text : undefined} className="relative z-[1] max-w-[170px] truncate">
       {text}
     </span>
   );
