@@ -1,6 +1,6 @@
 import type { ViewerZoom } from "@doriface/protocol/panels";
 import { FindBar, IconButton } from "@doriface/ui";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { Search } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ViewerHeader } from "./viewer-header.tsx";
@@ -15,17 +15,6 @@ import { effectiveFactor, MIN_ZOOM, stepZoom } from "./viewer-zoom.ts";
 
 const SCROLL_SETTLE_MS = 300;
 const NO_MATCHES: readonly PageMatch[] = [];
-
-async function openPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
-  const [pdfjs, { BundledFonts, STANDARD_FONTS }] = await Promise.all([import("pdfjs-dist"), import("./pdf-fonts.ts")]);
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
-  return pdfjs.getDocument({
-    data: new Uint8Array(data),
-    standardFontDataUrl: STANDARD_FONTS,
-    useWorkerFetch: false,
-    BinaryDataFactory: BundledFonts,
-  }).promise;
-}
 
 /** A PDF read in place: white pages in both themes, "Page N of M" in the header, keys and controls to page (screen 5). */
 export function PdfView({
@@ -66,8 +55,21 @@ export function PdfView({
   );
   useEffect(() => {
     let current = true;
+    let task: PDFDocumentLoadingTask | undefined;
     const open = async () => {
-      const opened = await openPdf(data);
+      const [pdfjs, { BundledFonts, STANDARD_FONTS }] = await Promise.all([
+        import("pdfjs-dist"),
+        import("./pdf-fonts.ts"),
+      ]);
+      if (!current) return;
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).href;
+      task = pdfjs.getDocument({
+        data: new Uint8Array(data),
+        standardFontDataUrl: STANDARD_FONTS,
+        useWorkerFetch: false,
+        BinaryDataFactory: BundledFonts,
+      });
+      const opened = await task.promise;
       if (!current) return;
       setDoc(opened);
       const first = await opened.getPage(1);
@@ -78,6 +80,7 @@ export function PdfView({
     });
     return () => {
       current = false;
+      void task?.destroy();
     };
   }, [data]);
   const pages = doc?.numPages ?? 0;
