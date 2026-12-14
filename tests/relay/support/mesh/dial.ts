@@ -1,4 +1,11 @@
-import { type HostIdentity, rawStaticKey, SecureLinkError, secureLink, type SecureLinkOptions } from "@doriface/crypto";
+import {
+  type ClientSuite,
+  type HostIdentity,
+  rawStaticKey,
+  SecureLinkError,
+  secureLink,
+  type SecureLinkOptions,
+} from "@doriface/crypto";
 import { connectRelayClient } from "@doriface/relay-client";
 import { socketFrom, testIp } from "../probe.ts";
 import { identityOf } from "./identity.ts";
@@ -6,6 +13,9 @@ import type { Mesh } from "./mesh.ts";
 import type { MeshHost } from "./mesh-host.ts";
 
 export type Stream = "hc" | "mesh";
+
+/** session-pq-eph: a hybrid kind that needs no pinned key, the one the harness offers every target. */
+export const HYBRID: ClientSuite = { kind: "hybrid" };
 
 export type Dialed =
   | {
@@ -21,6 +31,8 @@ export type Dialed =
 /**
  * A client session to `target` through the relay, as the holder of `who`'s Noise key, from the mesh's one source IP,
  * on the hc stream (an hc hello's session) or the mesh stream. A refusal at the handshake comes back as its close code.
+ * It offers session-pq-eph (contract v1.14), as an updated client does to a host it pinned: a member whose key has had a
+ * hybrid session is refused X25519 (4401), so an X25519 dial would measure that rule instead of the one a spec names.
  */
 export async function dialAs(mesh: Mesh, who: HostIdentity, target: MeshHost, stream: Stream = "hc"): Promise<Dialed> {
   const relay = mesh.relay;
@@ -37,6 +49,7 @@ export async function dialAs(mesh: Mesh, who: HostIdentity, target: MeshHost, st
     staticKey: rawStaticKey(who.noise),
     remoteStatic: identityOf(target).noise.publicKey,
     ...(stream === "mesh" ? { stream } : {}),
+    suite: HYBRID,
   };
   try {
     const secure = await secureLink(link, options);

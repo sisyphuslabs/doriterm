@@ -1,29 +1,25 @@
 import { bindCopy } from "./copy.js";
+import { setupNavigation } from "./navigation.js";
 import { setupTheme } from "./theme.js";
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const MOTION_KEY = "doriterm-motion";
 
-function readMotionPaused() {
-  // Blocked site storage throws: the page then starts in motion, and a pause lasts for this page only.
-  try {
-    return localStorage.getItem(MOTION_KEY) === "paused";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The loops move only while motion is allowed: the system does not ask for less, and the reader has not paused them with
- * the nav's control (WCAG 2.2.2, #928). A paused loop holds its still frame; `onMotionChange` re-syncs a loop on either.
- */
-const motion = new EventTarget();
-let motionPaused = readMotionPaused();
-const motionAllowed = () => !reducedMotion.matches && !motionPaused;
+/** The loops move unless the system asks for less motion; `onMotionChange` re-syncs a loop when that setting changes. */
+const motionButton = document.querySelector("[data-motion]");
+const motionAllowed = () => !reducedMotion.matches && !document.body.hasAttribute("data-paused");
 const onMotionChange = (sync) => {
   reducedMotion.addEventListener("change", sync);
-  motion.addEventListener("change", sync);
+  motionButton.addEventListener("click", sync);
 };
+
+motionButton.addEventListener("click", () => {
+  const paused = document.body.toggleAttribute("data-paused");
+  motionButton.title = paused ? "Play animations" : "Pause animations";
+  motionButton.setAttribute("aria-label", motionButton.title);
+  for (const frame of document.querySelectorAll(".live iframe[src]")) {
+    frame.contentWindow?.postMessage({ paused }, location.origin);
+  }
+});
 
 const randomHex = (bytes) =>
   Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -34,7 +30,6 @@ function whileVisible(element, start, stop) {
   let running = false;
   const sync = () => {
     const should = visible && motionAllowed() && document.visibilityState === "visible";
-    element.classList.toggle("is-running", should);
     if (should && !running) start();
     if (!should && running) stop();
     running = should;
@@ -86,16 +81,25 @@ function loopWhileVisible(element, scene, reset) {
 
 /** Tells a live mockup which theme the page pins; "system" lets it follow prefers-color-scheme like the page. */
 function postTheme(frame, choice) {
-  frame.contentWindow?.postMessage({ theme: choice === "system" ? null : choice }, location.origin);
-}
-
-/** Tells a live mockup whether the reader paused motion, so its spinners hold still too; the frame follows reduced motion itself. */
-function postMotion(frame) {
-  frame.contentWindow?.postMessage({ motionPaused }, location.origin);
+  frame.contentWindow?.postMessage(
+    { theme: choice === "system" ? null : choice, paused: document.body.hasAttribute("data-paused") },
+    location.origin,
+  );
 }
 
 function setupLive() {
   const phone = matchMedia("(max-width: 639px)");
+  const loadFrame = (box) => {
+    const frame = box.querySelector("iframe");
+    // Match the rendered layout even after rotating a phone with a scene already loaded.
+    const narrow = "narrow" in box.dataset && phone.matches;
+    frame.src = narrow ? `${frame.dataset.src}&narrow` : frame.dataset.src;
+  };
+  phone.addEventListener("change", () => {
+    for (const box of document.querySelectorAll(".live[data-narrow]")) {
+      if (box.querySelector("iframe[src]")) loadFrame(box);
+    }
+  });
   const resize = new ResizeObserver((entries) => {
     for (const entry of entries) {
       const box = entry.target;
@@ -109,10 +113,7 @@ function setupLive() {
     (entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting || entry.target.offsetParent === null) continue;
-        const frame = entry.target.querySelector("iframe");
-        // features.css gives a [data-narrow] box its phone size; the scene inside then stacks its panes to match.
-        const narrow = "narrow" in entry.target.dataset && phone.matches;
-        frame.src = narrow ? `${frame.dataset.src}&narrow` : frame.dataset.src;
+        loadFrame(entry.target);
         load.unobserve(entry.target);
       }
     },
@@ -129,24 +130,8 @@ function setupLive() {
     const frame = box.querySelector("iframe");
     frame.addEventListener("load", () => {
       postTheme(frame, document.documentElement.dataset.theme ?? "system");
-      postMotion(frame);
     });
-    motion.addEventListener("change", () => postMotion(frame));
   }
-}
-
-function setupMotion() {
-  const button = document.querySelector("[data-motion-toggle]");
-  button.setAttribute("aria-pressed", String(motionPaused));
-  button.addEventListener("click", () => {
-    motionPaused = !motionPaused;
-    button.setAttribute("aria-pressed", String(motionPaused));
-    try {
-      if (motionPaused) localStorage.setItem(MOTION_KEY, "paused");
-      else localStorage.removeItem(MOTION_KEY);
-    } catch {}
-    motion.dispatchEvent(new Event("change"));
-  });
 }
 
 function setupReveal() {
@@ -244,7 +229,7 @@ function setupPairing() {
   const show = (matched) => {
     fingerprint.classList.toggle("match", matched);
     label.textContent = matched ? "fingerprint matches" : "comparing fingerprint";
-    chip.style.opacity = matched ? "1" : "0.7";
+    chip.style.color = matched ? "var(--ok)" : "var(--ink-2)";
   };
   loopWhileVisible(
     root,
@@ -262,7 +247,10 @@ function setupPairing() {
       for (const group of groups) group.style.background = "";
       await sleep(3000, signal);
     },
-    () => show(true),
+    () => {
+      for (const group of groups) group.style.background = "";
+      show(true);
+    },
   );
 }
 
@@ -422,13 +410,35 @@ const FLEET_ROUTES = [
 /** The work scene, by name: a revoked machine works at its load here until the revoke record lands. */
 const WORK_SCENE = FLEET_SCENES.find((scene) => scene.name === "work");
 
+// The diagram is several screens below the hero. Warm it up as it approaches,
+// or synchronously on focus or click so the first interaction always works.
+function deferFleet() {
+  const root = document.querySelector("[data-fleet]");
+  const listeners = new AbortController();
+  const prepare = () => {
+    if (listeners.signal.aborted) return;
+    listeners.abort();
+    observer.disconnect();
+    setupFleet(root);
+  };
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) prepare();
+    },
+    { rootMargin: "600px 0px" },
+  );
+  observer.observe(root);
+  const options = { capture: true, signal: listeners.signal };
+  root.addEventListener("focusin", prepare, options);
+  root.addEventListener("click", prepare, options);
+}
+
 /**
  * The fleet: a dot-matrix view of the relay and the machines linked through it, in four scenes (link up, work,
  * join, revoke). Drawn on one canvas while on screen; under reduced motion each scene is drawn settled, with two
  * sealed records parked on their links instead of moving ones.
  */
-function setupFleet() {
-  const root = document.querySelector("[data-fleet]");
+function setupFleet(root) {
   const canvas = root.querySelector("canvas");
   const ctx = canvas.getContext("2d");
   const buttons = [...root.querySelectorAll("[data-fleet-step]")];
@@ -445,6 +455,7 @@ function setupFleet() {
   let geo;
   let raf = 0;
   let timer = 0;
+  let manual = false;
   let nextPacket = 0;
   let visible = false;
 
@@ -454,9 +465,8 @@ function setupFleet() {
     colors = {
       ink: v("--ink"),
       ink2: v("--ink-2"),
-      ink3: v("--ink-3"),
       dot: v("--dot"),
-      line: v("--line-strong"),
+      line: v("--ink-2"),
       accent: v("--accent"),
       cipher: v("--cipher"),
       ok: v("--ok"),
@@ -468,9 +478,8 @@ function setupFleet() {
   const layout = () => {
     const width = canvas.clientWidth;
     const narrow = width < 640;
-    const height = narrow ? 300 : 380;
+    const height = canvas.clientHeight;
     const dpr = Math.min(devicePixelRatio || 1, 2);
-    canvas.style.height = height + "px";
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -481,10 +490,14 @@ function setupFleet() {
     const boxH = (narrow ? 10 : 12) * pitch;
     const rowW = boxW * count + gap * (count - 1);
     const left = Math.round((width - rowW) / 2);
-    const boxTop = height - boxH - (narrow ? 44 : 52);
+    const stagger = width < 360;
+    const boxTop = height - boxH - (stagger ? 84 : 52);
     const hub = { x: Math.round(width / 2), y: narrow ? 44 : 56 };
     const boxes = new Map(
-      FLEET_MACHINES.map((m, i) => [m.id, { x: left + i * (boxW + gap), y: boxTop, w: boxW, h: boxH }]),
+      FLEET_MACHINES.map((m, i) => [
+        m.id,
+        { x: left + i * (boxW + gap), y: boxTop, w: boxW, h: boxH, labelOffset: stagger && i % 2 ? 36 : 0 },
+      ]),
     );
     const paths = new Map(
       FLEET_MACHINES.map((m) => {
@@ -542,10 +555,10 @@ function setupFleet() {
         );
     ctx.globalAlpha = 1;
     ctx.font = (narrow ? "500 11px" : "500 12px") + ' "Timeless Sans", ui-sans-serif, system-ui, sans-serif';
-    ctx.textAlign = "left";
+    ctx.textAlign = narrow ? "center" : "left";
     ctx.textBaseline = "middle";
     ctx.fillStyle = colors.ink2;
-    ctx.fillText("relay \u00b7 ciphertext only", hub.x + pitch * 3.5, hub.y);
+    ctx.fillText("relay \u00b7 ciphertext only", narrow ? hub.x : hub.x + pitch * 3.5, narrow ? hub.y - 28 : hub.y);
     // machines
     ctx.textAlign = "center";
     for (const m of FLEET_MACHINES) {
@@ -553,6 +566,9 @@ function setupFleet() {
       const shown = state.shown.value(now);
       const box = boxes.get(m.id);
       const lift = (1 - shown) * 10;
+      const labelY = box.y + box.h + box.labelOffset;
+      // The outside slots also need room for “asks to join” at the smallest width.
+      const labelX = Math.max(32, Math.min(width - 32, box.x + box.w / 2));
       const cols = Math.round(box.w / pitch);
       const rows = Math.round(box.h / pitch);
       const load = state.load.value(now);
@@ -566,10 +582,10 @@ function setupFleet() {
             if (edge && (r + c) % 2 === 0)
               square(box.x + c * pitch + pitch / 2, box.y + r * pitch + pitch / 2, dot, colors.line, (1 - shown) * 0.7);
           }
-        ctx.globalAlpha = (1 - shown) * 0.7;
-        ctx.fillStyle = colors.ink3;
-        ctx.fillText(m.label, box.x + box.w / 2, box.y + box.h + 16);
-        ctx.fillText(state.ghost ?? "not joined", box.x + box.w / 2, box.y + box.h + 32);
+        ctx.globalAlpha = 1 - shown;
+        ctx.fillStyle = colors.ink2;
+        ctx.fillText(m.label, labelX, labelY + 16);
+        ctx.fillText(state.ghost ?? "not joined", labelX, labelY + 32);
       }
       for (let r = 0; r < rows; r++)
         for (let c = 0; c < cols; c++) {
@@ -588,13 +604,9 @@ function setupFleet() {
         }
       ctx.globalAlpha = shown;
       ctx.fillStyle = colors.ink;
-      ctx.fillText(m.label, box.x + box.w / 2, box.y + box.h + 16 + lift);
-      ctx.fillStyle = cut > 0.5 ? colors.danger : colors.ink3;
-      ctx.fillText(
-        narrow ? state.status.replace("OmO working", "OmO") : state.status,
-        box.x + box.w / 2,
-        box.y + box.h + 32 + lift,
-      );
+      ctx.fillText(m.label, labelX, labelY + 16 + lift);
+      ctx.fillStyle = cut > 0.5 ? colors.danger : colors.ink2;
+      ctx.fillText(narrow ? state.status.replace("OmO working", "OmO") : state.status, labelX, labelY + 32 + lift);
     }
     // packets: sealed (cipher) on the way, opened (accent) for the last stretch into the machine they are for
     for (const p of packets) {
@@ -733,19 +745,23 @@ function setupFleet() {
     if (running()) {
       packets = packets.filter((p) => p.parked === undefined);
       raf = requestAnimationFrame(frame);
-      timer = setTimeout(advance, 5600);
+      if (!manual) timer = setTimeout(advance, 5600);
     } else {
       apply(scene, performance.now(), false);
       draw(performance.now());
     }
   };
 
+  const holdScene = () => {
+    manual = true;
+    clearTimeout(timer);
+  };
+  root.addEventListener("focusin", holdScene);
   for (const [i, button] of buttons.entries())
     button.addEventListener("click", () => {
-      clearTimeout(timer);
+      holdScene();
       apply(i, performance.now(), running());
-      if (running()) timer = setTimeout(advance, 8000);
-      else draw(performance.now());
+      if (!running()) draw(performance.now());
     });
 
   readColors();
@@ -794,33 +810,15 @@ function setupFleet() {
   document.addEventListener("visibilitychange", sync);
 }
 
-setupMotion();
+setupNavigation();
 setupReveal();
 // Pinning Light or Dark pins the mockups' palette too; "system" lets them follow prefers-color-scheme like the page.
 setupTheme((choice) => {
   for (const frame of document.querySelectorAll(".live iframe")) postTheme(frame, choice);
 });
-setupFleet();
+deferFleet();
 setupLive();
 setupWire();
 setupPipe();
 setupPairing();
 setupCopy();
-
-/** The download count under the hero's buttons, from get.doriterm.com's daily rollup (#1969); hidden until it answers. */
-async function showDownloads() {
-  const line = document.querySelector("[data-downloads]");
-  if (line === null) return;
-  try {
-    const response = await fetch("https://get.doriterm.com/stats/downloads");
-    if (!response.ok) return;
-    const stats = await response.json();
-    const count = typeof stats === "object" && stats !== null ? stats.downloads : undefined;
-    if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) return;
-    line.textContent = `${count.toLocaleString("en-US")} downloads`;
-    line.hidden = false;
-  } catch {
-    // Offline, or the stats host is down: the hero simply shows no count.
-  }
-}
-showDownloads();

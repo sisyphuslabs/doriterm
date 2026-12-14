@@ -2,6 +2,7 @@ import { Tabs as BaseTabs } from "@base-ui/react/tabs";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ComponentProps, useRef } from "react";
 import { cn } from "../lib/cn.ts";
+import { ROW_FEEL } from "../lib/row-feel.ts";
 import { useScrollEdges } from "../lib/scroll-edges.ts";
 
 type ClassNameless<T> = Omit<T, "className"> & { readonly className?: string };
@@ -73,6 +74,7 @@ export function Tab({ className, ...props }: ClassNameless<ComponentProps<typeof
         // Half the list's 4 px gap on each side, so a tap between two tabs reaches one of them.
         "after:absolute after:inset-y-0 after:-inset-x-0.5",
         // The ring is drawn inside the tab: the scrolling list clips anything outside it.
+        ROW_FEEL,
         "hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
         "data-active:bg-raised data-active:font-medium data-active:text-foreground",
         className,

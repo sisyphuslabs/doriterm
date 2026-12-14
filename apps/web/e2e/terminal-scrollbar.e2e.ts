@@ -1,9 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { coreSize, gridSize } from "./core-size.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { hcOn } from "./machine-switch.ts";
 import { key, keysBar, openPhoneTerminal, PHONE, settledGrid } from "./phone-key-bar.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ serviceWorkers: "block" });
@@ -117,8 +119,12 @@ async function fill(page: Page, terminal: Locator): Promise<void> {
   await expect(last).toHaveCount(1, { timeout: 20_000 });
 }
 
-/** Two controls that float over the same corner draw apart, so each takes its own taps. */
+/**
+ * Two controls that float over the same corner draw apart, so each takes its own taps. Read where they settle: the keys
+ * and the arrow pad move on the motion tokens, and the grid can settle while they still slide.
+ */
 async function expectApart(a: Locator, b: Locator): Promise<void> {
+  await atRest(a.page());
   const [one, two] = [await a.boundingBox(), await b.boundingBox()];
   if (one === null || two === null) throw new Error("a control has no box");
   const overlaps =
@@ -126,10 +132,12 @@ async function expectApart(a: Locator, b: Locator): Promise<void> {
   expect(overlaps).toBe(false);
 }
 
-const scrollTo = (terminal: Locator, top: number) =>
-  terminal.evaluate((element, to) => {
+async function scrollTo(terminal: Locator, top: number): Promise<void> {
+  await leaveEndAsReader(terminal);
+  await terminal.evaluate((element, to) => {
     element.scrollTop = to;
   }, top);
+}
 
 /**
  * herdr-app's `scrollbar_lane`: from where the grid's text ends to the pane's right edge, or the last 8 px when the text
@@ -274,7 +282,9 @@ test("at 1440 the scrollbar overlays the padding without reflow, matches the vie
   await page.keyboard.type(String.raw`printf '\033[?1049h'`);
   await page.keyboard.press("Enter");
   await expect(bar(terminal)).toHaveCount(0);
-  await scrollTo(terminal, 0);
+  // The bar disappears before the renderer clears the history spacers. Once the scroll range is gone,
+  // there is no history for a reader's wheel to enter (#3787).
+  await expect.poll(async () => (await measure(terminal)).max).toBe(0);
   await expect(jump(terminal)).toHaveCount(0);
   await page.keyboard.type(String.raw`printf '\033[?1049l'`);
   await page.keyboard.press("Enter");

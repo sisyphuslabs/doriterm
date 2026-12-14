@@ -1,6 +1,7 @@
 import { ChevronRight, Folder } from "lucide-react";
 import { useRef } from "react";
 import { cn } from "../lib/cn.ts";
+import { ROW_FEEL } from "../lib/row-feel.ts";
 import { useRowFloors } from "./row-floors.ts";
 import { SpaceAvatar, type AvatarColor } from "./space-avatar.tsx";
 import { StatusIndicator, type AgentStatus } from "./status.tsx";
@@ -104,9 +105,11 @@ export function SpaceRow({
       onClick={() => onSelect?.(space.id)}
       className={cn(
         "flex h-(--row) w-full min-w-0 items-center gap-2.5 rounded-md text-left text-sm text-foreground outline-none",
-        "hover:bg-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+        ROW_FEEL,
+        "focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
         rail ? "justify-center px-0" : "px-2",
-        selected && "bg-selected",
+        // Selected beats hover: the selected row keeps its wash under the pointer (DESIGN.md 6).
+        selected ? "bg-selected" : "hover:bg-hover",
         className,
       )}
     >

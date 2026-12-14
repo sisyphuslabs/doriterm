@@ -1,0 +1,38 @@
+import {
+  type CrashHookTarget,
+  type CrashReporter,
+  createCrashReporter,
+  type SentryBuild,
+  uncaughtExceptionHandlers,
+} from "@doriface/sentry";
+import type { TelemetryEnv, TelemetryStatus } from "@doriface/telemetry";
+
+/** Set by apps/desktop/scripts/build.ts (`define`) for a release build only, from SENTRY_DSN_APP. */
+declare const DORIFACE_SENTRY_DSN: string | undefined;
+
+export const desktopSentryBuild = (version: string): SentryBuild => ({
+  dsn: typeof DORIFACE_SENTRY_DSN === "string" ? DORIFACE_SENTRY_DSN : undefined,
+  production: typeof DORIFACE_SENTRY_DSN === "string",
+  release: `doriterm-app@${version}`,
+  environment: "production",
+  surface: "desktop-main",
+});
+
+/**
+ * Crash reports for the main process, following the consent the app saved: off until the user turns crash reports on,
+ * and off again the moment they turn them off (the IPC handler passes every new status to `apply`).
+ */
+export function startDesktopCrashReporting(input: {
+  readonly status: TelemetryStatus;
+  readonly env: TelemetryEnv;
+  readonly build: SentryBuild;
+  readonly process?: CrashHookTarget | undefined;
+}): CrashReporter {
+  const reporter = createCrashReporter({
+    build: input.build,
+    env: input.env,
+    handlers: uncaughtExceptionHandlers(input.process ?? process),
+  });
+  reporter.apply(input.status);
+  return reporter;
+}

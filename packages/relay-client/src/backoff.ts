@@ -1,5 +1,12 @@
 export const BACKOFF_MIN_MS = 250;
 export const BACKOFF_MAX_MS = 30_000;
+/** How far {@link jittered} moves a wait from its step, either way. */
+export const JITTER_FRACTION = 0.2;
+
+/** `ms` moved by up to {@link JITTER_FRACTION} either way, so clients that failed together do not redial together. */
+export function jittered(ms: number, random: () => number = Math.random): number {
+  return Math.round(ms * (1 - JITTER_FRACTION + 2 * JITTER_FRACTION * random()));
+}
 
 /** Jittered exponential delay before reconnect attempt `attempt` (0-based): uniform in [250 ms, min(30 s, 250 ms * 2^(attempt+1))]. */
 export function backoffDelay(attempt: number, random: () => number = Math.random): number {

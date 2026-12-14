@@ -2,7 +2,7 @@
 // CAPTURE=1 CAPTURE_DIR=<dir> bunx playwright test sessions-capture
 import { devices } from "@playwright/test";
 import { join } from "node:path";
-import { agentRow, startShell } from "./agents.ts";
+import { startShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { hcOn, machineRow, OFFLINE_TEST_TIMEOUT_MS, reconnect, REDIAL_BOUND_MS, switchTo } from "./machine-switch.ts";
 
@@ -30,7 +30,8 @@ for (const theme of ["night", "day"] as const) {
     await expect(machineRow(page)).toContainText("connected", { timeout: 30_000 });
     startShell("machine", `api-${theme}`);
     hcOn("machine", ["run", "--bg", "--name", `dev-${theme}`, "--label", "space=api", "--", "bun", "run", "dev"]);
-    await expect(agentRow(page, `dev-${theme}`, true)).toBeVisible({ timeout: 15_000 });
+    // Neither is an agent, so the Agents list shows neither (#3408): the machine's core says the command runs.
+    await expect.poll(() => hcOn("machine", ["ls", "--json"]), { timeout: 15_000 }).toContain(`dev-${theme}`);
     switchTo("off");
     reconnect();
     await expect(machineRow(page)).toContainText("connected", { timeout: REDIAL_BOUND_MS });
@@ -92,7 +93,7 @@ for (const theme of ["night", "day"] as const) {
       });
       startShell("machine", `pa-${theme}`);
       hcOn("machine", ["run", "--bg", "--name", `pd-${theme}`, "--label", "space=api", "--", "bun", "run", "dev"]);
-      await expect(agentRow(page, `pd-${theme}`, true)).toBeVisible({ timeout: 15_000 });
+      await expect.poll(() => hcOn("machine", ["ls", "--json"]), { timeout: 15_000 }).toContain(`pd-${theme}`);
       switchTo("off");
       reconnect();
       const badge = page.getByRole("button", { name: /to restore$/ });

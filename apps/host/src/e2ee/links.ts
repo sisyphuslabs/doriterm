@@ -1,9 +1,12 @@
-import type { ByteLink, SecureSession, Unsubscribe } from "@doriface/crypto";
+import type { ByteLink, SecureSession, SessionInfo, Unsubscribe } from "@doriface/crypto";
 import { ByteQueue, type DataHandler, type Link } from "../link.ts";
 import type { WsLink } from "../ws-link.ts";
 
 /** A transport a session's record layer runs on, with the backpressure `plaintextLink` needs: a socket or a relay session. */
-export interface E2eeWire extends ByteLink, Wire {}
+export interface E2eeWire extends ByteLink, Wire {
+  /** The handshake (or the session a resume named) told who the other end is: a relay session's bytes count for it. */
+  peerKnown?(info: SessionInfo): void;
+}
 
 /**
  * A server WebSocket as the crypto layer's ByteLink. `send` is fire-and-forget there, so the socket writes stay

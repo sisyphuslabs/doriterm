@@ -1,13 +1,20 @@
 export { cn } from "./lib/cn.ts";
+export { ROW_FEEL } from "./lib/row-feel.ts";
 export {
   DURATION,
   type DurationToken,
   EASE,
   type EaseToken,
+  applyMotionTokens,
   MOTION,
+  type MotionStyle,
   type MotionTiming,
+  type MotionTokens,
   motionTiming,
+  NATURAL,
   REDUCED_MOTION_QUERY,
+  SNAPPY,
+  STYLE_TOKENS,
   reducedMotion,
   SPRING,
 } from "./lib/motion.ts";
@@ -86,6 +93,7 @@ export {
   rowShiftOf,
 } from "./components/list-drop-geometry.ts";
 export { skipMenuHandler, skipTouchMenu } from "./components/menu.tsx";
+export { menuReturnsFocus } from "./components/menu-focus.ts";
 export {
   ContextMenu,
   Menu,
@@ -141,6 +149,7 @@ export {
 } from "./components/status.tsx";
 export { StatusBar, StatusBarItem, type StatusBarProps } from "./components/status-bar.tsx";
 export { Switch, type SwitchProps } from "./components/switch.tsx";
+export { TechnicalDetails, type TechnicalDetailsProps } from "./components/technical-details.tsx";
 export {
   TabBar,
   type TabBarProps,
@@ -150,6 +159,11 @@ export {
 } from "./components/tab-bar.tsx";
 export { cancelTap } from "./components/tab-drag-helpers.ts";
 export { Tab, TabList, TabPanel, Tabs } from "./components/tabs.tsx";
+export {
+  TelemetryConsentDialog,
+  type TelemetryConsentChoice,
+  type TelemetryConsentDialogProps,
+} from "./components/telemetry-consent-dialog.tsx";
 export {
   TerminalPreview,
   type TerminalLine,
@@ -164,3 +178,11 @@ export { VOICE_ERROR_COPY, type VoiceError } from "./components/voice-copy.ts";
 export { VoiceServerConsent, type VoiceServerConsentProps } from "./components/voice-server-consent.tsx";
 export { VoiceStrip, type VoiceState, type VoiceStripProps } from "./components/voice-strip.tsx";
 export * from "./theme/index.ts";
+export { scrollsByPixels } from "./lib/wheel-device.ts";
+export {
+  enclosingSource,
+  TransitionOrigin,
+  type TransitionOrigins,
+  type TransitionSource,
+  useSurfaceRef,
+} from "./lib/transition-source.ts";

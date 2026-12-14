@@ -5,6 +5,34 @@ Status: design, 2026-11-23. Tracked in #2735.
 An assistant that speaks the Model Context Protocol reaches a machine's terminals through Doriterm. It pairs like a
 phone does and then talks MCP instead of herdr-core's own protocol. The host translates. Nothing else is new.
 
+## Reaching a mesh from one stdio process (#3772)
+
+Pair the CLI device with A once. Run `doriface-host mcp join <A-hostId>` on the CLI device, in the same
+state directory as the pairing. This enrolls the device as a client of the mesh and prints the machines it can
+address. Enable MCP on each intended destination. Keep the assistant's existing
+`doriface-host connect --mcp <A-hostId>` configuration. A device that has never enrolled keeps its single-host
+connection and exit behavior.
+
+The CLI owns stdio. It answers discovery and tool listing locally. The one `doriterm` tool accepts
+`["exec", "--on", "b", "--", "pwd"]`, `["--on", "b", "ls"]` and `["read", "b/t7"]`. A host ID works in place
+of a name. The CLI resolves a single machine in its signed roster, removes the machine selector and dials that
+machine's MCP stream through the relay. A terminal resource such as `doriterm://terminal/b%2Ft7` follows the same
+route and keeps its original URI in the reply. Unaddressed calls, subscriptions and resource listings use A.
+Unknown, ambiguous or conflicting selectors fail locally.
+
+Enrollment uses the paired device key on the existing roster stream. The CLI signs a client card with a separate
+private signing key. It checks the authenticated machine, founding record, admission chain and current client
+keys before accepting the roster. Keys stay in private files. The assistant's configuration contains only a host
+ID. Each relay connection uses the destination's Noise key and suite pin. The destination enforces its MCP
+switch, device or client revocation and tool scopes. A refusal ends that route without trying an hc bridge.
+
+The CLI opens a connection on demand per machine with a 15-second dial deadline. If A dies, B's connection,
+pending requests and subsequent calls continue. A request lost after dispatch gets one JSON-RPC error
+(`-32001`) with its original ID and an unknown outcome. Check the machine before retrying a write.
+The next request for A opens a fresh connection. The CLI never replays calls or redirects them to a different
+machine. Run `doriface-host mcp join <B-hostId>` to refresh membership through B while A is away.
+The next input picks up the signed roster and drops removed or rekeyed connections.
+
 ## What it is
 
 - **An MCP client is a paired device.** It pairs with the existing offer (QR, link or typed code, with the same

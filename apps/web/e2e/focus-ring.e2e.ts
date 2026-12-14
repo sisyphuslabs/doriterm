@@ -1,8 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
+import { startIdleShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { endOwnTerminals } from "./own-terminals.ts";
 import { rows } from "./sidebar-measure.ts";
 
 test.use({ serviceWorkers: "block" });
+
+endOwnTerminals();
 
 /** Presses Tab until the target holds focus, the way a keyboard user reaches it. */
 async function tabTo(page: Page, target: Locator, limit = 160): Promise<void> {
@@ -57,6 +61,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     test.use({ colorScheme });
 
     test("the workspace controls Tab reaches draw a focus ring", async ({ page }) => {
+      // An idle agent, listed under Idle: the New tab shell is no Agents row (#3408).
+      startIdleShell("host", `ring-${colorScheme}`);
       await page.goto("/");
       await openNewTerminal(page);
       await page.locator("body").click({ position: { x: 1, y: 1 } });

@@ -7,6 +7,7 @@ import { TabItem, type WorkspaceTab } from "./tab-item.tsx";
 import { TabNewButton } from "./tab-new-button.tsx";
 import { TabOverflowMenu } from "./tab-overflow-menu.tsx";
 import { type TabOverflow, useTabOverflow } from "./tab-overflow.ts";
+import { tabWheelStep } from "./tab-wheel.ts";
 
 export type { TabDragOut } from "./tab-drag.ts";
 export type { TabDropSlot } from "./tab-drop.tsx";
@@ -76,7 +77,7 @@ export interface TabBarProps {
 
 /**
  * herdr-app's tab strip: raised pill for the active tab, which alone shows its close button; status glyph instead of
- * colour bars, and a tooltip only on a title cut short; tabs reorder by drag, the wheel steps through them, and a tab's
+ * colour bars, and a tooltip only on a title cut short; tabs reorder by drag, a wheel's notches step through them, and a tab's
  * menu renames, adds or closes.
  */
 export function TabBar({
@@ -123,6 +124,7 @@ export function TabBar({
   const pins = firstUnpinned === -1 ? tabs.length : firstUnpinned;
   const pinnedList = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const wheelCarry = useRef({ pixels: 0 });
   const dragOptions = (from: number) => ({
     onMove: onMove === undefined ? undefined : (id: string, to: number) => onMove(id, to + from),
     onStart: () => setMenuFor(null),
@@ -142,8 +144,17 @@ export function TabBar({
   // with the tabs to carry them along. Again when its title changes: a new tab's label settles after it arrives.
   const activeTitle = tabs.find((tab) => tab.id === activeId)?.title;
   useEffect(() => {
-    // The whole tab, with its close button, not only its label button.
-    buttons.current.get(activeId)?.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // The whole tab, with its close button, not only its label button. Only its own group scrolls: scrollIntoView would
+    // scroll every scrolled ancestor too, the page around a frame included, and the landing's live mockups pulled the
+    // reader back up to themselves as they loaded.
+    const tab = buttons.current.get(activeId)?.parentElement ?? null;
+    if (tab === null) return;
+    const group = [scroller.current, pinnedList.current].find((element) => element?.contains(tab) === true);
+    if (group === undefined || group === null) return;
+    const box = group.getBoundingClientRect();
+    const at = tab.getBoundingClientRect();
+    if (at.left < box.left) group.scrollLeft -= box.left - at.left;
+    else if (at.right > box.right) group.scrollLeft += Math.min(at.right - box.right, at.left - box.left);
   }, [activeId, key, activeTitle]);
 
   const overflowKey = `${key}\0${activeId}\0${tabs.map((tab) => tab.title).join("\n")}`;
@@ -233,13 +244,15 @@ export function TabBar({
         ref={list}
         role="tablist"
         aria-label="Tabs"
-        // As herdr-app's strip: a vertical wheel step selects the previous or next tab, wrapping at the ends as tab.next
-        // and tab.prev do (#466 item 8); sideways scrolls the strip.
+        // As herdr-app's strip: a notch of a vertical wheel selects the previous or next tab, wrapping at the ends as
+        // tab.next and tab.prev do (#466 item 8); a trackpad's gesture and sideways wheels scroll the strip (#3671).
         onWheel={(event) => {
-          if (Math.abs(event.deltaY) < 1 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+          const device = { mac: navigator.platform.startsWith("Mac"), ratio: devicePixelRatio };
+          const step = tabWheelStep(event.nativeEvent, wheelCarry.current, device);
+          if (step === 0) return;
           const at = tabs.findIndex((tab) => tab.id === activeId);
           if (at === -1) return;
-          const next = tabs[(at + (event.deltaY > 0 ? 1 : -1) + tabs.length) % tabs.length];
+          const next = tabs[(at + step + tabs.length) % tabs.length];
           if (next !== undefined && next.id !== activeId) onSelect?.(next.id);
         }}
         className="flex min-w-0 flex-initial items-center gap-[3px]"

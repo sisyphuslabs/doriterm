@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildPairingDeepLink, buildPairingUrl, hostIdOf } from "@doriface/crypto";
 import { inviteLink } from "../src/config/invite-link.ts";
-import { GESTURE_MS, InputGestures, pasteInvite } from "../src/main/paste-invite.ts";
+import { GESTURE_MS, InputGestures, pasteInvite, pasteText } from "../src/main/paste-invite.ts";
 
 const signPub = new Uint8Array(32).map((_, index) => (index * 37 + 11) % 256);
 const keys = {
@@ -74,6 +74,27 @@ describe("Paste invite (#2656)", () => {
     gestures.note(PAGE, "mouseDown");
     now += GESTURE_MS + 1;
     expect(await pasteInvite(PAGE, deps)).toEqual({ refused: "gesture" });
+    expect(reads()).toBe(1);
+  });
+});
+
+describe("the terminal menu's Paste", () => {
+  test("a click just before reads the clipboard's text as it is", async () => {
+    const { gestures, deps, reads } = page("echo hi\n");
+    gestures.note(PAGE, "mouseUp");
+    expect(await pasteText(PAGE, deps)).toEqual({ text: "echo hi\n" });
+    expect(reads()).toBe(1);
+  });
+
+  test("without a gesture, or a second time on one, the clipboard is not read", async () => {
+    const { gestures, deps, reads } = page("secret");
+    expect(await pasteText(PAGE, deps)).toEqual({ refused: "gesture" });
+    gestures.note(PAGE, "mouseMove");
+    expect(await pasteText(PAGE, deps)).toEqual({ refused: "gesture" });
+    expect(await pasteText(undefined, deps)).toEqual({ refused: "gesture" });
+    gestures.note(PAGE, "mouseDown");
+    expect(await pasteText(PAGE, deps)).toEqual({ text: "secret" });
+    expect(await pasteText(PAGE, deps)).toEqual({ refused: "gesture" });
     expect(reads()).toBe(1);
   });
 });

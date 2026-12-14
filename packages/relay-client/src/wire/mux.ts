@@ -8,9 +8,19 @@ import { PAIR_SLOT_LENGTH, PAIR_SLOT_PATTERN } from "./pair-code.ts";
  * CREDIT carries a u32 LE count of session bytes the peer consumed (credit.ts); only peers that opted in see it.
  * PASS (sessionId 0) carries the relay's clock and a pass relay to host, and is empty host to relay (a request); only
  * uplinks dialed with `?pass=1` see it (pass.ts).
+ * BATCH (sessionId 0) carries several frames in one message; only uplinks dialed with `?batch=1` see it (batch.ts).
  */
 
-export const MuxType = { Open: 1, Data: 2, Close: 3, PairSlot: 4, PairSlotAck: 5, Credit: 6, Pass: 7 } as const;
+export const MuxType = {
+  Open: 1,
+  Data: 2,
+  Close: 3,
+  PairSlot: 4,
+  PairSlotAck: 5,
+  Credit: 6,
+  Pass: 7,
+  Batch: 8,
+} as const;
 export type MuxType = (typeof MuxType)[keyof typeof MuxType];
 
 export const MUX_HEADER_BYTES = 5;
@@ -27,7 +37,8 @@ export type MuxFrame =
   | { readonly type: typeof MuxType.PairSlot; readonly sessionId: number; readonly payload: Uint8Array }
   | { readonly type: typeof MuxType.PairSlotAck; readonly sessionId: number; readonly payload: Uint8Array }
   | { readonly type: typeof MuxType.Credit; readonly sessionId: number; readonly bytes: number }
-  | { readonly type: typeof MuxType.Pass; readonly sessionId: number; readonly payload: Uint8Array };
+  | { readonly type: typeof MuxType.Pass; readonly sessionId: number; readonly payload: Uint8Array }
+  | { readonly type: typeof MuxType.Batch; readonly sessionId: number; readonly payload: Uint8Array };
 
 export class MuxError extends Error {
   override readonly name = "MuxError";
@@ -107,6 +118,7 @@ export function decodeMux(bytes: Uint8Array): MuxFrame {
     case MuxType.PairSlot:
     case MuxType.PairSlotAck:
     case MuxType.Pass:
+    case MuxType.Batch:
       if (sessionId !== 0) throw new MuxError(`type ${type} is a control frame on sessionId 0, got ${sessionId}`);
       return { type, sessionId, payload: bytes.subarray(MUX_HEADER_BYTES) };
     case MuxType.Close:

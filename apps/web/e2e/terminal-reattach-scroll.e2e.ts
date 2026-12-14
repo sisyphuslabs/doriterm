@@ -1,5 +1,6 @@
 import { expect, laidOutBox, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
+import { leaveEndAsReader } from "./reader-scroll.ts";
 
 test.use({ serviceWorkers: "block" });
 
@@ -66,6 +67,7 @@ test("a reader up in the history is not pulled to the bottom by a reattach (#139
   expect(row.height).toBeGreaterThan(0);
 
   // Mid-history, where the position has room to move both ways: at the top the hold's drift would clamp to 0.
+  await leaveEndAsReader(terminal);
   const awayBefore = await terminal.evaluate((element) => {
     element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) / 2);
     return element.scrollHeight - element.clientHeight - element.scrollTop;
@@ -130,6 +132,7 @@ test("a scroll the reader did not make during a reattach does not end the hold (
 
   const row = await laidOutBox(terminal.locator(".term-row:not(.term-scrollback-row)").first());
   expect(row.height).toBeGreaterThan(0);
+  await leaveEndAsReader(terminal);
   const awayBefore = await terminal.evaluate((element) => {
     element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) / 2);
     return element.scrollHeight - element.clientHeight - element.scrollTop;

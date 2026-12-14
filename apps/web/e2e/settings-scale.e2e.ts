@@ -13,6 +13,7 @@ const SECTIONS = [
   "Terminal",
   "Key bar",
   "Notifications",
+  "Privacy",
   "Appearance",
   "Keybindings",
   "Voice input",

@@ -3,6 +3,8 @@ import { SecureLinkError } from "../link.ts";
 import type { PairingSecret } from "../client-flight.ts";
 import { SessionKind } from "../kinds.ts";
 import { createPairingOffer } from "../pairing.ts";
+import type { ClientFlightTestOptions, ClientSuite } from "../client-flight.ts";
+import type { HostFlightTestOptions, HostSuite } from "../host-flight.ts";
 import { type Authorization, type ClientHello, secureLink } from "../secure-link.ts";
 import type { SecureLink } from "../secured-link.ts";
 import { rawStaticKey, type StaticKey } from "../static-key.ts";
@@ -42,6 +44,12 @@ export interface Setup {
   readonly answerEarly?: (early: Uint8Array, session: SecureLink) => void;
   /** Both ends' handshake deadline. */
   readonly timeoutMs?: number;
+  /** The host's suite record and static ML-KEM keys (contract v1.14); absent: a host that speaks no hybrid kind. */
+  readonly hostSuite?: HostSuite;
+  /** What the client offers: the `"pq":1` opt-in, or a hybrid kind. */
+  readonly clientSuite?: ClientSuite;
+  readonly clientRandomness?: ClientFlightTestOptions;
+  readonly hostRandomness?: HostFlightTestOptions;
 }
 
 const toStatic = (key: KeyPair | StaticKey): StaticKey => ("dh" in key ? key : rawStaticKey(key));
@@ -67,6 +75,8 @@ export function connect(setup: Setup = {}) {
     authorize: setup.authorize ?? acceptAll,
     answerEarly: setup.answerEarly,
     timeoutMs: setup.timeoutMs,
+    suite: setup.hostSuite,
+    testRandomness: setup.hostRandomness,
   });
   const initiator = secureLink(clientEnd, {
     role: "initiator",
@@ -77,6 +87,8 @@ export function connect(setup: Setup = {}) {
     early: setup.early,
     rekeyInterval: setup.rekey?.[0],
     timeoutMs: setup.timeoutMs,
+    suite: setup.clientSuite,
+    testRandomness: setup.clientRandomness,
   });
   return { clientEnd, hostEnd, initiator, responder };
 }

@@ -58,8 +58,16 @@ export function resolveTargets(
  * Compiles the host for `name` into `outfile`. A `version` (a release's, prerelease suffix included) is what the host
  * then reports; without one it reports apps/desktop/package.json's.
  */
-export async function compileHost(name: Target, outfile: string, version?: string): Promise<number> {
+export async function compileHost(
+  name: Target,
+  outfile: string,
+  version?: string,
+  sentryDsn?: string,
+): Promise<number> {
   const define = version === undefined ? [] : ["--define", `DORIFACE_BUILD_VERSION=${JSON.stringify(version)}`];
+  // Only a release build reports crashes, and only once its user turns crash reports on (#3469).
+  if (version !== undefined && sentryDsn !== undefined)
+    define.push("--define", `DORIFACE_SENTRY_DSN=${JSON.stringify(sentryDsn)}`);
   const proc = Bun.spawn(
     [process.execPath, "build", "--compile", `--target=${TARGETS[name]}`, ...define, cli, "--outfile", outfile],
     {
@@ -80,6 +88,7 @@ if (import.meta.main) {
   const version = process.env["DORIFACE_BUILD_VERSION"] || undefined;
   const outfile = (name: Target): string =>
     join(root, "dist", "host", name, name.startsWith("win-") ? "doriface-host.exe" : "doriface-host");
-  const codes = await Promise.all(requested.names.map((name) => compileHost(name, outfile(name), version)));
+  const sentryDsn = process.env["SENTRY_DSN_HOST"] || undefined;
+  const codes = await Promise.all(requested.names.map((name) => compileHost(name, outfile(name), version, sentryDsn)));
   if (codes.some((code) => code !== 0)) process.exit(1);
 }

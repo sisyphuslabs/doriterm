@@ -5,11 +5,9 @@ import { DagError } from "./dag-error.ts";
 
 export type Bits = Uint32Array;
 
-export const bitAt = (bits: Bits, i: number): boolean => ((bits[i >>> 5] ?? 0) & (1 << (i & 31))) !== 0;
+const EMPTY_BITS: Bits = new Uint32Array(0);
 
-const setBit = (bits: Bits, i: number): void => {
-  bits[i >>> 5] = (bits[i >>> 5] ?? 0) | (1 << (i & 31));
-};
+export const bitAt = (bits: Bits, i: number): boolean => ((bits[i >>> 5] ?? 0) & (1 << (i & 31))) !== 0;
 
 /**
  * A past-closed set of one Reach as its arrival bits: membership and size, n/32 words instead of a Set of ids. Records
@@ -24,21 +22,29 @@ export class PastBits {
     this.#reach = reach;
     this.#bits = bits;
     let size = 0;
-    for (const word of bits) for (let w = word; w !== 0; w &= w - 1) size++;
+    for (let k = 0; k < bits.length; k++) {
+      for (let w = bits[k] ?? 0; w !== 0; w &= w - 1) size++;
+    }
     this.size = size;
   }
 
   has(id: string): boolean {
     const i = this.#reach.arrival(id);
-    return i !== undefined && bitAt(this.#bits, i);
+    if (i === undefined) return false;
+    const wi = i >>> 5;
+    return wi < this.#bits.length && ((this.#bits[wi] ?? 0) & (1 << (i & 31))) !== 0;
   }
 }
 
 /** Append-only ancestry: `inPast(of, id)` is `id ∈ past(of)`, in constant time, for every record appended so far. */
 export class Reach {
   readonly #arrival = new Map<string, number>();
-  #rows: Bits[] = [];
+  readonly #rows: Bits[] = [];
   #words = 8;
+  readonly #emptyPast = new PastBits(this, EMPTY_BITS);
+  #lastOf: string | undefined;
+  #lastAt = -1;
+  #lastRow: Bits | undefined;
 
   get words(): number {
     return this.#words;
@@ -49,50 +55,85 @@ export class Reach {
   }
 
   /** Adds a record whose prev records were all appended before it; a prev that was not is a broken caller. */
-  append(id: string, prev: readonly string[]): void {
+  append(id: string, prev: readonly string[]): number {
+    this.#lastOf = undefined;
+    this.#lastAt = -1;
+    this.#lastRow = undefined;
     const i = this.#rows.length;
-    if (i >= this.#words * 32) this.#grow();
-    const row = new Uint32Array(this.#words);
-    for (const p of prev) {
+    if (i >= this.#words * 32) this.#words *= 2;
+    const rowWords = i === 0 ? 0 : ((i - 1) >>> 5) + 1;
+    const row = rowWords === 0 ? EMPTY_BITS : new Uint32Array(rowWords);
+    for (let pIdx = 0; pIdx < prev.length; pIdx++) {
+      const p = prev[pIdx];
+      if (p === undefined) continue;
       const at = this.#arrival.get(p);
       const parent = at === undefined ? undefined : this.#rows[at];
       if (at === undefined || parent === undefined) throw new DagError("dangling prev", `${id} -> ${p} before it`);
-      for (let w = 0; w < row.length; w++) row[w] = (row[w] ?? 0) | (parent[w] ?? 0);
-      setBit(row, at);
+      if (pIdx === 0) row.set(parent);
+      else for (let w = 0; w < parent.length; w++) row[w] = (row[w] ?? 0) | (parent[w] ?? 0);
+      const wi = at >>> 5;
+      row[wi] = (row[wi] ?? 0) | (1 << (at & 31));
     }
     this.#arrival.set(id, i);
     this.#rows.push(row);
+    return i;
   }
 
   /** past(id) ∪ {id} as a bitset (a fresh copy). */
   closed(id: string): Bits {
-    const at = this.#arrival.get(id) ?? -1;
-    const out = Uint32Array.from(this.#rows[at] ?? new Uint32Array(this.#words));
-    if (at >= 0) setBit(out, at);
+    const at = this.#arrival.get(id);
+    const out = new Uint32Array(this.#words);
+    if (at !== undefined) {
+      const row = this.#rows[at];
+      if (row !== undefined) out.set(row);
+      const wi = at >>> 5;
+      out[wi] = (out[wi] ?? 0) | (1 << (at & 31));
+    }
     return out;
   }
 
   /** past(a) ∩ past(b) as bits. */
   common(a: string, b: string): PastBits {
-    const ra = this.#rows[this.#arrival.get(a) ?? -1];
-    const rb = this.#rows[this.#arrival.get(b) ?? -1];
-    const out = new Uint32Array(Math.min(ra?.length ?? 0, rb?.length ?? 0));
-    for (let w = 0; w < out.length; w++) out[w] = (ra?.[w] ?? 0) & (rb?.[w] ?? 0);
+    const aAt = this.#arrival.get(a);
+    if (aAt === undefined) return this.#emptyPast;
+    const bAt = this.#arrival.get(b);
+    if (bAt === undefined) return this.#emptyPast;
+    const minAt = aAt < bAt ? aAt : bAt;
+    if (minAt === 0) return this.#emptyPast;
+    const ra = this.#rows[aAt];
+    const rb = this.#rows[bAt];
+    if (ra === undefined || rb === undefined) return this.#emptyPast;
+    const words = Math.min(ra.length, rb.length, ((minAt - 1) >>> 5) + 1);
+    const out = new Uint32Array(words);
+    for (let w = 0; w < words; w++) out[w] = (ra[w] ?? 0) & (rb[w] ?? 0);
     return new PastBits(this, out);
   }
 
   inPast(of: string, id: string): boolean {
-    const row = this.#rows[this.#arrival.get(of) ?? -1];
+    if (of === id) return false;
+    let ofAt: number;
+    let row: Bits | undefined;
+    if (of === this.#lastOf) {
+      ofAt = this.#lastAt;
+      row = this.#lastRow;
+    } else {
+      const found = this.#arrival.get(of);
+      if (found === undefined) return false;
+      ofAt = found;
+      row = this.#rows[ofAt];
+      this.#lastOf = of;
+      this.#lastAt = ofAt;
+      this.#lastRow = row;
+    }
+    if (ofAt === 0 || row === undefined) return false;
     const i = this.#arrival.get(id);
-    return row !== undefined && i !== undefined && bitAt(row, i);
+    return i !== undefined && i < ofAt && ((row[i >>> 5] ?? 0) & (1 << (i & 31))) !== 0;
   }
 
-  #grow(): void {
-    this.#words *= 2;
-    this.#rows = this.#rows.map((row) => {
-      const wider = new Uint32Array(this.#words);
-      wider.set(row);
-      return wider;
-    });
+  inPastAt(of: string, i: number): boolean {
+    const ofAt = this.#arrival.get(of);
+    if (ofAt === undefined || i >= ofAt) return false;
+    const row = this.#rows[ofAt];
+    return row !== undefined && ((row[i >>> 5] ?? 0) & (1 << (i & 31))) !== 0;
   }
 }

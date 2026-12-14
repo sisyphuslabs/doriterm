@@ -13,7 +13,9 @@ name: E2B runners
 # One dispatcher job per run does not hold under load: on 2026-12-01 about 17 of them, each reading its run every few
 # seconds, used up the App's hourly API limit. So the per-run job starts only while DORITERM_E2B_HOSTED_DISPATCH is
 # 'on' (unset by default); until a webhook-driven dispatcher replaces it, one process outside Actions serves every run
-# (dispatch.ts with several run ids). The hourly sweep and the manual run do not depend on that switch.
+# (dispatch.ts with several run ids). Neither serves a re-run (`requested` is not sent for one, and that process
+# drops a completed run), so ci.yml and deploy-web.yml send a re-run attempt to ubuntu-latest (#3687). The
+# hourly sweep and the manual run do not depend on that switch.
 on:
   workflow_run:
     workflows: [CI, Deploy web]
@@ -58,7 +60,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile --filter doriterm-ci-e2b
       - name: One runner per routed job, each in its own sandbox
         env:
@@ -81,7 +83,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile --filter doriterm-ci-e2b
       - name: Sweep
         env:

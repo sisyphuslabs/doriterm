@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -85,6 +86,7 @@ async function splitFrom(page: Page, side: "right" | "down", from: string): Prom
   await expect.poll(() => selectedTabHolds(page, created), { timeout: 5_000 }).toBe(true);
   await expect.poll(() => selectedTabHolds(page, from), { timeout: 5_000 }).toBe(true);
   await expect(strip).toHaveCount(tabCount);
+  await atRest(page);
   const [box, before] = await Promise.all([boxOf(page, created), boxOf(page, from)]);
   if (side === "right") expect(box.x).toBeGreaterThanOrEqual(before.x + before.width - 1);
   else expect(box.y).toBeGreaterThanOrEqual(before.y + before.height - 1);

@@ -104,6 +104,10 @@ export async function startMeshHost(options: MeshHostOptions): Promise<MeshHost>
     }
   };
   const stateWrites = watch(stateDir, wakeAll);
+  const relayTrafficEnv: Readonly<Record<string, string>> =
+    process.env["DORIFACE_RELAY_TRAFFIC"] === undefined || process.env["DORIFACE_RELAY_TRAFFIC"] === ""
+      ? {}
+      : { DORIFACE_RELAY_TRAFFIC: process.env["DORIFACE_RELAY_TRAFFIC"] };
   const start = async (env: Readonly<Record<string, string>> = {}): Promise<void> => {
     const from = lines.seen.length;
     const connected = lines.next(
@@ -117,7 +121,7 @@ export async function startMeshHost(options: MeshHostOptions): Promise<MeshHost>
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
-      env: { ...session.env, ...env },
+      env: { ...session.env, ...relayTrafficEnv, ...env },
     });
     proc = started;
     owned.push({ kind: "host", pid: started.pid });
@@ -153,7 +157,7 @@ export async function startMeshHost(options: MeshHostOptions): Promise<MeshHost>
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
-      env: session.env,
+      env: { ...session.env, ...relayTrafficEnv },
     });
     owned.push({ kind, pid: child.pid });
     children.push(child);

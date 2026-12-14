@@ -9,9 +9,9 @@ const SIDE_AB = ["a", "b", "e"] as const;
 const SIDE_CD = ["c", "d"] as const;
 /**
  * Uplinks stay up, so no return sweep runs: the sides find each other again by probing (section 5.4, at most every
- * 5 minutes), and a found change reaches `machine.list` within 60 s (section 8.2).
+ * 15 minutes), and a found change reaches `machine.list` within 60 s (section 8.2).
  */
-const HEAL_MS = 5 * 60_000 + 60_000;
+const HEAL_MS = 15 * 60_000 + 60_000;
 let mesh: Mesh | undefined;
 
 const running = (): Mesh => {
@@ -98,6 +98,6 @@ scenario(
             .toSorted(),
         ),
       );
-    }, 600_000);
+    }, 1_200_000);
   },
 );

@@ -96,7 +96,8 @@ const PROBE = "mesh-sign-key.probe";
 
 /**
  * Whether this store gives a stored CryptoKey back. WebKit can hand it back as null (bugs.webkit.org 312279, #1329) or
- * refuse to clone it at write time with a DataCloneError (#1634); both mean this store cannot keep CryptoKeys, so the
+ * refuse to clone it at write time with a DataCloneError (#1634), or on read once stored, as WebKit 27 does (#3368); all
+ * mean this store cannot keep CryptoKeys, so the
  * card key is kept as raw bytes. Any other failure is a storage error and is raised rather than downgraded.
  */
 async function keepsStoredKeys(storage: KeyValueStore, candidate: Stored): Promise<boolean> {
@@ -106,7 +107,13 @@ async function keepsStoredKeys(storage: KeyValueStore, candidate: Stored): Promi
     if (refusesToClone(cause)) return false;
     throw cause;
   }
-  const back = await storage.get(PROBE);
-  await storage.put(PROBE, null);
+  let back: unknown = null;
+  try {
+    back = await storage.get(PROBE);
+  } catch (cause) {
+    if (!refusesToClone(cause)) throw cause;
+  } finally {
+    await storage.put(PROBE, null);
+  }
   return storedKey(back) && back.kind === "webcrypto";
 }

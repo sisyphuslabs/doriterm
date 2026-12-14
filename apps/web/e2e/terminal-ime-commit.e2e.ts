@@ -24,14 +24,14 @@ async function openRawReader(page: Page, terminal: Locator): Promise<CDPSession>
 /**
  * The syllable's row (or the given bytes' row) shows before anything else is typed, so a character held until the next
  * key fails here. Then three plain bytes go after it: once their row shows, every byte sent before them has been read,
- * so a second copy would already be on screen and the count of its rows must still be one.
+ * so the count at that point includes a second copy even if the program printed the two rows separately.
  */
-async function expectRead(terminal: Locator, cdp: CDPSession, hex = "ed 95 9c"): Promise<void> {
+async function readCopies(terminal: Locator, cdp: CDPSession, hex = "ed 95 9c"): Promise<number> {
   const rows = terminal.locator(".term-row").filter({ hasText: new RegExp(`^\\s*${hex}\\s*$`) });
-  await expect(rows).toHaveCount(1);
-  await cdp.send("Input.insertText", { text: "zzz" });
-  await expect(terminal.locator(".term-row").filter({ hasText: /^\s*7a 7a 7a\s*$/ })).toHaveCount(1);
-  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toBeAttached();
+  const fence = terminal.locator(".term-row").filter({ hasText: /^\s*7a 7a 7a\s*$/ });
+  await Promise.all([expect(fence).toHaveCount(1), cdp.send("Input.insertText", { text: "zzz" })]);
+  return rows.count();
 }
 
 test("a syllable committed with no composition events reaches the program at once (#1104)", async ({ page }) => {
@@ -40,7 +40,7 @@ test("a syllable committed with no composition events reaches the program at onc
   const cdp = await openRawReader(page, terminal);
   // An input method that commits its text as an insertion, with no composition before it.
   await cdp.send("Input.insertText", { text: HAN });
-  await expectRead(terminal, cdp);
+  expect(await readCopies(terminal, cdp)).toBe(1);
   await expect(terminal.getByRole("textbox")).toHaveValue("");
 });
 
@@ -53,15 +53,15 @@ test("a syllable composed and then committed reaches the program at once (#1104)
     await cdp.send("Input.imeSetComposition", { text, selectionStart: 1, selectionEnd: 1 });
   }
   await cdp.send("Input.insertText", { text: HAN });
-  await expectRead(terminal, cdp);
+  expect(await readCopies(terminal, cdp)).toBe(1);
 });
 
-test.fail("a syllable that reaches the program twice fails the check (#1952 review)", async ({ page }) => {
+test("a syllable that reaches the program twice is counted twice (#1952 review)", async ({ page }) => {
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   const cdp = await openRawReader(page, terminal);
-  await cdp.send("Input.insertText", { text: HAN + HAN });
-  await expectRead(terminal, cdp);
+  const [copies] = await Promise.all([readCopies(terminal, cdp), cdp.send("Input.insertText", { text: HAN + HAN })]);
+  expect(copies).toBe(2);
 });
 
 test("a lone jamo committed with no composition and no Korean key reaches the program at once (#1244)", async ({
@@ -72,7 +72,7 @@ test("a lone jamo committed with no composition and no Korean key reaches the pr
   const cdp = await openRawReader(page, terminal);
   // An input method that inserts a jamo as plain text: no composition, and no key naming it before the edit.
   await cdp.send("Input.insertText", { text: "\u{314B}" });
-  await expectRead(terminal, cdp, "e3 85 8b");
+  expect(await readCopies(terminal, cdp, "e3 85 8b")).toBe(1);
 });
 
 test("each lone jamo an input method commits with no Korean key reaches the program, not only the first (#1244)", async ({
@@ -113,7 +113,7 @@ for (const silent of SILENT_KEYS)
       cdp.send("Input.insertText", { text: "\u{314B}" }),
       cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...silent }),
     ]);
-    await expectRead(terminal, cdp, "e3 85 8b");
+    expect(await readCopies(terminal, cdp, "e3 85 8b")).toBe(1);
   });
 
 test("a Korean key whose keyup a blur took does not hold the next committed syllable (#1246)", async ({ page }) => {
@@ -128,5 +128,5 @@ test("a Korean key whose keyup a blur took does not hold the next committed syll
   });
   await field.focus();
   await cdp.send("Input.insertText", { text: HAN });
-  await expectRead(terminal, cdp);
+  expect(await readCopies(terminal, cdp)).toBe(1);
 });

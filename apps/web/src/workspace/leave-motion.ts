@@ -1,14 +1,24 @@
 import { type MotionTiming, reducedMotion } from "@doriface/ui";
-import { type RefObject, useLayoutEffect, useRef } from "react";
+import { createContext, type RefObject, use, useLayoutEffect, useRef } from "react";
 
 /** How a region leaves: its picture plays these keyframes once, then goes (DESIGN.md 6). */
 export interface LeaveMotion {
   readonly keyframes: Keyframe[];
-  readonly timing: MotionTiming;
+  /**
+   * The timing, or the call that reads it as the picture starts to leave: `() => MOTION.back` follows an Animation style
+   * picked while the region was on screen, which a timing read at render or at module load would not (#3459 U8).
+   */
+  readonly timing: MotionTiming | (() => MotionTiming);
   /** Laid under the page instead of over it: the screen a push covers stays beneath the arriving screen. */
   readonly under?: boolean;
+  /** Explicit stacking layer for the leaving picture; defaults to 0 when `under`, else 40. */
+  readonly zIndex?: number;
+  /** Optional group tag so a reversal (e.g. reopening the sidebar mid-close) can cancel in-flight ghosts (#3586). */
+  readonly tag?: string;
   /** A shade over the picture whose opacity plays from the first to the second value (shadeOver). */
   readonly shade?: readonly [from: number, to: number];
+  /** Optional hook run once the picture is mounted, e.g. to fade header chrome before it reaches the traffic lights. */
+  readonly onPlay?: (ghost: HTMLElement, timing: MotionTiming) => void;
 }
 
 /** Attributes that name a live thing (a terminal, a landmark, an element to find): a picture of the screen keeps none. */
@@ -70,8 +80,8 @@ export function pictureOf(region: HTMLElement, box: DOMRect = region.getBounding
  * shows it at the top, and the page is laid out once, with the picture and the screen that replaced it, instead of once
  * here for the picture (a scroll needs a layout) and again for the screen the same task goes on to change.
  */
-export function layDown({ ghost, scrolled }: Picture, under: boolean): HTMLElement {
-  ghost.style.zIndex = under ? "0" : "40";
+export function layDown({ ghost, scrolled }: Picture, under: boolean, zIndex?: number): HTMLElement {
+  ghost.style.zIndex = String(zIndex ?? (under ? 0 : 40));
   if (under) document.body.prepend(ghost);
   else document.body.append(ghost);
   if (scrolled.length > 0) {
@@ -117,27 +127,78 @@ function restOfSwipe(element: HTMLElement): { readonly motion: LeaveMotion; read
   };
 }
 
-/** Where `element` is laid out, without the translate its swipe's leave has it drawn at now. */
-function laidOutBox(element: HTMLElement): DOMRect {
-  const box = element.getBoundingClientRect();
-  const { m41, m42 } = new DOMMatrixReadOnly(getComputedStyle(element).transform);
-  return new DOMRect(box.x - m41, box.y - m42, box.width, box.height);
+/** An interruption starts at the drawn pose. Undo the arrival's translation and scale in the layout box
+ * so the picture's first frame does not apply them twice. These surfaces never rotate or skew. */
+function departure(element: HTMLElement, motion: LeaveMotion): { box: DOMRect; motion: LeaveMotion } {
+  const drawn = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const first = motion.keyframes[0];
+  if (!first || !element.classList.contains("motion-arrive")) return { box: drawn, motion };
+  const { transform, opacity } = style;
+  const from = {
+    ...first,
+    ...(first["transform"] === undefined ? {} : { transform }),
+    ...(first["opacity"] === undefined ? {} : { opacity }),
+  };
+  const next = { ...motion, keyframes: [from, ...motion.keyframes.slice(1)] };
+  if (transform === "none") return { box: drawn, motion: next };
+  const { a, d, e, f } = new DOMMatrixReadOnly(transform);
+  const [x = 0, y = 0] = style.transformOrigin.split(" ").map(parseFloat);
+  const box = new DOMRect(drawn.x - e - x * (1 - a), drawn.y - f - y * (1 - d), drawn.width / a, drawn.height / d);
+  return { box, motion: next };
+}
+
+const taggedRemovals = new Map<string, Set<() => void>>();
+
+/** Immediately cancels and removes any in-flight leaving picture registered under `tag` (#3586). */
+export function cancelLeave(tag: string): void {
+  const active = taggedRemovals.get(tag);
+  if (active === undefined) return;
+  for (const remove of active) remove();
 }
 
 /**
  * Plays a picture already taken: inserted over the page, each scrolled element put back where it stood (before the motion
  * starts, so no frame shows it at the top), and removed when its motion ends or its time is up.
  */
-export function play(picture: Picture, { keyframes, timing, under = false, shade }: LeaveMotion, at = 0): void {
-  const ghost = layDown(picture, under);
+export function play(
+  picture: Picture,
+  { keyframes, timing: given, under = false, zIndex, tag, shade, onPlay }: LeaveMotion,
+  at = 0,
+): void {
+  if (tag !== undefined) cancelLeave(tag);
+  const timing = typeof given === "function" ? given() : given;
+  const ghost = layDown(picture, under, zIndex);
   if (shade !== undefined) shadeOver(ghost, shade, timing);
+  onPlay?.(ghost, timing);
   const motion = ghost.animate(keyframes, { ...timing, fill: "forwards" });
   motion.currentTime = at;
-  const remove = (): void => ghost.remove();
-  motion.finished.then(remove, remove);
   // A page whose frames are not drawn (a background tab, a starved renderer) may hold the motion's end back; the picture
-  // goes when the motion's own time is up either way.
-  setTimeout(remove, timing.duration - at + 100);
+  // goes when the motion's own time is up either way. Whichever comes first ends the other, once: a pending timer, or a
+  // motion still running on the document's timeline, would hold the picture, a whole copy of the region (B12).
+  let removed = false;
+  const remove = (): void => {
+    if (removed) return;
+    removed = true;
+    if (tag !== undefined) {
+      const group = taggedRemovals.get(tag);
+      group?.delete(remove);
+      if (group !== undefined && group.size === 0) taggedRemovals.delete(tag);
+    }
+    clearTimeout(timer);
+    motion.cancel();
+    ghost.remove();
+  };
+  if (tag !== undefined) {
+    let group = taggedRemovals.get(tag);
+    if (group === undefined) {
+      group = new Set();
+      taggedRemovals.set(tag, group);
+    }
+    group.add(remove);
+  }
+  const timer = setTimeout(remove, Math.max(0, timing.duration - at + 100));
+  motion.finished.then(remove, remove);
 }
 
 /**
@@ -151,6 +212,18 @@ export function pictureToLeave(region: HTMLElement, motion: LeaveMotion): () => 
   };
 }
 
+/** A stack can commit its departing pictures in the same layout pass that reveals their background.
+ * Waiting for a microtask in that case exposes the uncovered layer to observers in between. */
+export const LeaveCommit = createContext<Set<() => void> | null>(null);
+
+export function useLeaveCommit(): Set<() => void> {
+  const pending = useRef(new Set<() => void>());
+  useLayoutEffect(() => {
+    for (const leave of pending.current) leave();
+  });
+  return pending.current;
+}
+
 /**
  * When the element in `ref` is unmounted and `plays()` still says so, its picture leaves with `motion`. The picture is
  * taken as React unmounts the component, before the element leaves the page, and played only once the element is really
@@ -162,21 +235,29 @@ export function useLeaveMotion(
   motion: LeaveMotion,
   plays: () => boolean = () => true,
 ): void {
+  const pending = use(LeaveCommit);
   const latest = useRef({ motion, plays });
   latest.current = { motion, plays };
   useLayoutEffect(() => {
     const element = ref.current;
+    const tag = latest.current.motion.tag;
+    if (tag !== undefined && element) cancelLeave(tag);
     return () => {
       if (element === null || !element.isConnected || reducedMotion()) return;
       const swiped = element.hasAttribute(SWIPED) ? restOfSwipe(element) : null;
       if (element.hasAttribute(SWIPED) && swiped === null) return;
-      const picture = pictureOf(element, swiped === null ? element.getBoundingClientRect() : laidOutBox(element));
+      const { box, motion: exit } = departure(element, latest.current.motion);
+      const picture = pictureOf(element, box);
       if (picture === null) return;
-      queueMicrotask(() => {
+      const leave = () => {
+        if (pending && !pending.delete(leave)) return;
         if (element.isConnected || !latest.current.plays()) return;
-        if (swiped === null) play(picture, latest.current.motion);
-        else play(picture, swiped.motion, swiped.at);
-      });
+        if (swiped === null) play(picture, exit);
+        else play(picture, { ...latest.current.motion, ...swiped.motion }, swiped.at);
+      };
+      pending?.add(leave);
+      // Also covers a stack that itself unmounted and the StrictMode setup/cleanup probe.
+      queueMicrotask(leave);
     };
-  }, [ref]);
+  }, [ref, pending]);
 }

@@ -132,7 +132,7 @@ export function resumeHost(resumeGraceMs?: number) {
     return { clientEnd, hostEnd, served };
   };
   hosts.push({ closeAll: () => gateway.closeAll(), clients });
-  return { gateway, logs, children, connect, redial };
+  return { gateway, logs, children, connect, redial, devices, device };
 }
 
 export const dropped = (): CodedCloseError => new CodedCloseError(1006, "dropped");

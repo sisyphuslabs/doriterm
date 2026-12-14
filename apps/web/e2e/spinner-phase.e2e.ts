@@ -39,14 +39,18 @@ test("working spinners mounted at different moments turn in step and draw at one
     await expect(agentRow(agents(page), "spin-c", false)).toBeVisible({ timeout: 20_000 });
     await expect.poll(async () => (await spinners(page)).length).toBeGreaterThanOrEqual(4);
 
-    const read = await spinners(page);
-    const [first] = read;
-    if (first === undefined) throw new Error("no spinner");
-    for (const each of read) {
-      expect(apart(each.phase, first.phase)).toBeLessThan(20);
-      expect(apart(each.phase, each.clock)).toBeLessThan(20);
-      expect([each.width, each.height]).toEqual([first.width, first.height]);
-    }
+    // A spinner starts near the shared clock and is put exactly on it just after the next frame paints, where reading
+    // its animation costs no style pass (spinner.tsx): read them once that has happened.
+    await expect(async () => {
+      const read = await spinners(page);
+      const [first] = read;
+      if (first === undefined) throw new Error("no spinner");
+      for (const each of read) {
+        expect(apart(each.phase, first.phase)).toBeLessThan(20);
+        expect(apart(each.phase, each.clock)).toBeLessThan(20);
+        expect([each.width, each.height]).toEqual([first.width, first.height]);
+      }
+    }).toPass({ timeout: 5_000 });
   } finally {
     for (const address of started) endAgent("host", address);
   }
@@ -80,6 +84,26 @@ test("a spinner whose animation CSS recreates is put back in step", async ({ pag
     await expect.poll(startTimes).toContainEqual(expect.stringMatching(/^spin@/));
     await expect.poll(startTimes).toEqual(expect.arrayContaining(["spin@0"]));
     for (const each of await startTimes()) expect(each).toBe("spin@0");
+  } finally {
+    for (const address of started) endAgent("host", address);
+  }
+});
+
+// Animation style Off (#3459 U8, base.css) keeps a working spinner on screen and still: it pulses its opacity on the
+// shared clock instead of turning, and the mount's lead (spinner.tsx) does not bring the turn back.
+test("with Animation Off a working spinner stays visible and does not turn", async ({ page }) => {
+  const started: string[] = [];
+  try {
+    started.push(startAgent("host", "spin-off", "working", "sp-spin-off"));
+    await page.goto("/");
+    await page.evaluate(() => document.documentElement.setAttribute("data-motion", "off"));
+    await expect(agentRow(agents(page), "spin-off", false)).toBeVisible({ timeout: 20_000 });
+    const turn = page.locator('[data-slot="spinner-turn"]:visible').first();
+    await expect(turn).toBeVisible();
+    await expect
+      .poll(() => turn.evaluate((el) => el.getAnimations().map((a) => (a as CSSAnimation).animationName)))
+      .toEqual(["progress-opacity"]);
+    expect(await turn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
   } finally {
     for (const address of started) endAgent("host", address);
   }

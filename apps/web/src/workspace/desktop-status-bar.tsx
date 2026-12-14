@@ -2,7 +2,9 @@ import { terminalSpaceName } from "@doriface/protocol";
 import { DEVICES_MOD } from "@doriface/protocol/layout";
 import type { HcConnection } from "@doriface/client";
 import { Button, Kbd, StatusBar, StatusBarItem } from "@doriface/ui";
-import { Monitor } from "lucide-react";
+import { Keyboard, KeyboardOff, Monitor } from "lucide-react";
+import { staysOnThisComputer } from "../connection/settings.ts";
+import { useConnectionSettings } from "../connection/store.ts";
 import { useActionKeys } from "../keys/use-action-keys.ts";
 import { desktopBridge } from "../desktop/bridge.ts";
 import { useMeshUplink } from "../mesh/use-mesh-uplink.ts";
@@ -13,7 +15,7 @@ import { HistoryGapStatus, UnsentStatus } from "./history-gap-status.tsx";
 import { HostDownHelp } from "./host-down-help.tsx";
 import { useMachineDownWhy } from "./machine-down.tsx";
 import { MeshOfflineStatus, useMeshOffline } from "./mesh-offline-status.tsx";
-import { useMeshRecovery } from "./mesh-recovery.ts";
+import { awaitingReplacementStatus, useMeshRecovery } from "./mesh-recovery.ts";
 import { useFocusedPanel } from "./focused-panel.ts";
 import { useMachinesContext } from "./use-machines.ts";
 import { reachableMachines } from "../devices/devices-model.ts";
@@ -30,6 +32,15 @@ import {
   useConnectionNotice,
 } from "./reconnect-status.tsx";
 
+export interface TabletStatus {
+  readonly panes: number;
+  /** Compact spacing for narrow medium-tier Split View / portrait viewports (600-1023 px). */
+  readonly compact: boolean;
+  readonly keybarShown: boolean;
+  readonly externalKeyboard: boolean;
+  readonly onToggleKeybar: () => void;
+}
+
 export interface DesktopStatusBarProps {
   readonly connection: HcConnection;
   readonly terminals: readonly Session[];
@@ -44,8 +55,8 @@ export interface DesktopStatusBarProps {
   /** Opens a terminal as the sidebar's row does. */
   readonly onOpen: (address: string) => void;
   readonly onPalette: () => void;
-  /** A touch tablet's line, as the design photo draws it (#3319): the focused tab's pane count, and the key bar's note. */
-  readonly tablet?: { readonly panes: number };
+  /** Tablet status bar controls: pane count, compact spacing, and interactive touch keybar toggle. */
+  readonly tablet?: TabletStatus;
 }
 
 /** The desktop's footer: where the focused terminal is, how many there are and who needs you, and the palette. */
@@ -72,14 +83,16 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
   const offline = focusedTerminal?.offline === true && focusedAddress !== null ? machineOf(focusedAddress) : undefined;
   const away = useAwayShown(useMachineLine(connection, watched ?? "", watched !== null));
   const awayWhy = useMachineDownWhy(connection, away ?? "");
-  const uplink = useMeshUplink(connection);
+  const restart = staysOnThisComputer(useConnectionSettings()) ? restartThisHost : undefined;
+  const uplink = useMeshUplink(connection, restart !== undefined && awaitingReplacementStatus(connection));
   const meshOffline = useMeshOffline(uplink);
-  const recovery = useMeshRecovery(uplink, meshOffline !== null && !reconnecting, restartThisHost);
+  const recovery = useMeshRecovery(connection, uplink, meshOffline !== null && !reconnecting, restart);
   const { entries } = useMachinesContext();
   // With the Devices panel focused the place item says how many machines answer, as mockup 04's bar does (#3195).
   const reachable = useFocusedPanel() === DEVICES_MOD ? reachableMachines(entries).spoken : null;
   return (
     <StatusBar
+      {...(tablet?.compact === true ? { className: "gap-2 px-2.5 [&>div:first-child]:gap-2.5" } : {})}
       start={
         <>
           {/* A terminal on another machine shows its full hc address (build-box/t3): what hc commands take. */}
@@ -132,17 +145,17 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
               )}
             </span>
           ) : null}
-          <ReconnectStatus />
+          {recovery.outage === null ? <ReconnectStatus /> : null}
           <HostDownHelp />
           {/* Past its grace the pane says the machine is offline in place, so the bar no longer says it reconnects. */}
           {reconnecting || away === null ? null : <MachineLineStatus machine={away} why={awayWhy} />}
           {offline === undefined ? null : <MachineOfflineStatus machine={offline} />}
           {/* One connection item at a time: the focused terminal's machine, when it is down, takes Connected's place, */}
           {/* and so does this machine's own host while the mesh cannot reach it (#2378). */}
-          {away !== null || offline !== undefined ? null : meshOffline === null || reconnecting ? (
+          {away !== null || offline !== undefined ? null : recovery.outage === null ? (
             <ConnectedStatus />
           ) : (
-            <MeshOfflineStatus uplink={meshOffline} recovery={recovery} />
+            <MeshOfflineStatus uplink={recovery.outage} recovery={recovery} />
           )}
           {reconnecting ? null : <HistoryGapStatus address={focusedAddress} />}
           <UnsentStatus address={focusedAddress} />
@@ -151,7 +164,28 @@ export function DesktopStatusBar(props: DesktopStatusBarProps) {
       }
       end={
         tablet !== undefined ? (
-          <span className="text-xs text-muted-foreground">Key bar hides when a keyboard is attached</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={tablet.keybarShown}
+            aria-label={tablet.keybarShown ? "Hide key bar" : "Show key bar"}
+            title={
+              tablet.keybarShown
+                ? "Hide touch key bar"
+                : tablet.externalKeyboard
+                  ? "External keyboard detected — show touch key bar"
+                  : "Show touch key bar"
+            }
+            onClick={tablet.onToggleKeybar}
+            className="h-5 shrink-0 gap-1 px-1.5 text-xs whitespace-nowrap text-muted-foreground"
+          >
+            {tablet.keybarShown ? (
+              <KeyboardOff aria-hidden className="size-3.5" />
+            ) : (
+              <Keyboard aria-hidden className="size-3.5" />
+            )}
+            <span>Key bar</span>
+          </Button>
         ) : (
           <Button
             variant="ghost"

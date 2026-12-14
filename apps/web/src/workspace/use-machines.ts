@@ -31,7 +31,7 @@ export interface Machines {
   /** Opens Connect a device on that kind (default Phone or browser): a phone or browser invite, or a computer's one-line command. */
   readonly openConnect: (tab?: ConnectDeviceTab) => void;
   /** Shows the Devices hub: its tab in this machine's layout, added when there is none (#3091). */
-  readonly openDevices: () => void;
+  readonly openDevices: (() => void) | undefined;
   /**
    * Opens a file of a machine (null: this one) in a viewer pane, or shows the pane already open on it; with a line (from
    * 1), the viewer opens there (`scroll.line` of its state).
@@ -48,6 +48,8 @@ export interface Machines {
   readonly retry: (machine: string) => Promise<void>;
   /** Takes an added machine off the core's machine list (`machine.rm`), so it leaves every device's lists (#2456). */
   readonly remove: (machine: string) => Promise<void>;
+  /** Reads machine.list again now: after a Disconnect, so the machine's row leaves at once (#3439). */
+  readonly refresh: () => void;
   /**
    * Moves a machine (by its permanent core id) to index `to` of `entries` and saves the order for every device;
    * resolves true once saved, false when the move no longer applies or was not saved (the person was told why).
@@ -65,12 +67,13 @@ export const MachinesContext = createContext<Machines>({
   start: () => {},
   listError: undefined,
   openConnect: () => {},
-  openDevices: () => {},
+  openDevices: undefined,
   openFile: () => {},
   openUrl: () => {},
   views: [],
   retry: async () => {},
   remove: async () => {},
+  refresh: () => {},
   moveMachine: async () => false,
 });
 
@@ -90,7 +93,10 @@ export interface MachineState {
   readonly retry: (machine: string) => Promise<void>;
   /** Removes the machine, then reads machine.list again before it settles, so this page drops it at once; rejects as hc refused. */
   readonly remove: (machine: string) => Promise<void>;
-  /** How many machine.list reads have come back: a tab waits one read before taking a gone terminal as removed. */
+  /**
+   * How many machine.list reads had come back when what they show last changed (`shownSnapshot`): above 0 once one is
+   * in. A wait on every read, as a tab's before it takes a gone terminal as removed, counts them from the roster.
+   */
   readonly listed: number;
 }
 

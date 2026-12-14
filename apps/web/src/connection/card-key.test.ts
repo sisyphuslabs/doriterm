@@ -23,6 +23,24 @@ describe("readOrCreateCardKey", () => {
     expect(afterReload.publicKey).toEqual(first.publicKey);
   });
 
+  test("a store that keeps a CryptoKey but refuses to clone it back keeps raw bytes and clears the probe (#3368)", async () => {
+    const backing = memoryStore();
+    const refusing = (): KeyValueStore => ({
+      get: async (key) => {
+        const value = await backing.get(key);
+        if (Reflect.get(Object(value), "privateKey") instanceof CryptoKey)
+          throw new DOMException("The object can not be cloned.", "DataCloneError");
+        return value;
+      },
+      put: (key, value) => backing.put(key, value),
+    });
+    const first = await readOrCreateCardKey(refusing(), globalThis.crypto.subtle);
+    expect(first.kind).toBe("raw");
+    expect(await backing.get("mesh-sign-key.probe")).toBeNull();
+    const afterReload = await readOrCreateCardKey(refusing(), globalThis.crypto.subtle);
+    expect(afterReload.publicKey).toEqual(first.publicKey);
+  });
+
   test("a key WebKit refuses once with OperationError is generated again, not a failed join (#3163)", async () => {
     const generate = spyOn(crypto.subtle, "generateKey").mockRejectedValueOnce(
       new DOMException("The operation failed for an operation-specific reason", "OperationError"),

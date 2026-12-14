@@ -36,3 +36,40 @@
   --diffs-line-height: 1.25rem;
   --diffs-fg-number: var(--term-faint);
 }
+
+/* The hosted app does not allow inline theme rules in Pierre's shadow root. Its rows expose the
+   token role as a part; these shipped rules use the same palette on web, desktop and phone. */
+.dt-code diffs-container {
+  color: var(--dt-code-foreground);
+  background-color: var(--dt-code-background);
+  --diffs-fg: var(--dt-code-foreground);
+  --diffs-bg: var(--dt-code-background);
+}
+.dt-code ::part(dt-code-foreground),
+.dt-code ::part(dt-code-token-parameter) {
+  color: var(--dt-code-foreground);
+}
+.dt-code ::part(dt-code-token-comment),
+.dt-code ::part(dt-code-token-punctuation) {
+  color: var(--term-faint);
+}
+.dt-code ::part(dt-code-token-keyword),
+.dt-code ::part(dt-code-token-link) {
+  color: var(--dt-code-token-keyword);
+}
+.dt-code ::part(dt-code-token-string),
+.dt-code ::part(dt-code-token-string-expression) {
+  color: var(--dt-code-token-string);
+}
+.dt-code ::part(dt-code-token-constant) {
+  color: var(--dt-code-token-constant);
+}
+.dt-code ::part(dt-code-token-function) {
+  color: var(--dt-code-token-function);
+}
+.dt-code ::part(dt-code-token-inserted) {
+  color: var(--dt-code-token-inserted);
+}
+.dt-code ::part(dt-code-token-deleted) {
+  color: var(--dt-code-token-deleted);
+}

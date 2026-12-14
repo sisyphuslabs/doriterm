@@ -10,6 +10,7 @@ import {
 } from "./link.ts";
 import { MAX_SESSION_SEND_BYTES } from "./limits.ts";
 import { SendWindow } from "./send-window.ts";
+import { type WakeClock, watchWake } from "./wake-watch.ts";
 import { closeSocket, isOpen } from "./socket.ts";
 import { CloseCode, parseCreditText, PING_INTERVAL_MS, PONG } from "./wire/index.ts";
 
@@ -24,11 +25,17 @@ export class WebSocketLink implements ByteLink {
   readonly #closed = new CloseSignal();
   readonly #acks = new AckCounter();
   readonly #stopPings: () => void;
+  readonly #stopWake: () => void;
   readonly #window = new SendWindow();
   readonly #credit: boolean;
   #closeCode: number | undefined;
 
-  constructor(ws: WebSocket, pingIntervalMs = PING_INTERVAL_MS, options: { readonly credit?: boolean } = {}) {
+  /** With `wakeClock`, a link a device program holds open is dropped soon after a sleep it cannot have survived (#3485). */
+  constructor(
+    ws: WebSocket,
+    pingIntervalMs = PING_INTERVAL_MS,
+    options: { readonly credit?: boolean; readonly wakeClock?: WakeClock | undefined } = {},
+  ) {
     this.#ws = ws;
     this.#credit = options.credit === true;
     ws.binaryType = "arraybuffer";
@@ -37,6 +44,9 @@ export class WebSocketLink implements ByteLink {
       (chunk) => this.#consumed(chunk.byteLength),
     );
     this.#stopPings = keepAlive(ws, pingIntervalMs);
+    const { wakeClock } = options;
+    this.#stopWake =
+      wakeClock === undefined ? () => {} : watchWake(ws, (why) => this.#shut(CloseCode.IdleTimeout, why), wakeClock);
     ws.addEventListener("message", (event: MessageEvent<unknown>) => {
       if (event.data === PONG) return;
       if (this.#credit && typeof event.data === "string" && event.data.startsWith("c:")) {
@@ -103,6 +113,7 @@ export class WebSocketLink implements ByteLink {
   #finish(code: number, reason: string, cause?: unknown): void {
     if (this.#closed.fired) return;
     this.#stopPings();
+    this.#stopWake();
     this.#closeCode = code;
     this.#inbox.clear();
     this.#window.drop(new LinkClosedError("relay socket is closed"));

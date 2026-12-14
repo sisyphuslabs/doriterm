@@ -7,7 +7,7 @@ import { agentGroups, assignColors, foldAgentGroups, machineGroups, PIN_LABEL } 
 
 const terminal = (address: string, state: string | undefined, labels: Record<string, string> = {}): Terminal => ({
   address,
-  argv: ["sh"],
+  argv: ["omo"],
   cols: 80,
   rows: 24,
   created_ms: 0,

@@ -1,7 +1,7 @@
 # @doriface/ghostty-wasm
 
-`ghostty-vt.wasm` for `@wterm/ghostty` 0.5.9, rebuilt from Ghostty v1.4.0 instead of the v1.3.1 source that
-`@wterm/ghostty` 0.5.9 ships.
+`ghostty-vt.wasm` for `@wterm/ghostty` 0.6.1, rebuilt from Ghostty v1.4.0 instead of the v1.3.1 source that
+`@wterm/ghostty` 0.6.1 ships.
 
 ```ts
 import { loadGhosttyCore } from "@doriface/ghostty-wasm";
@@ -31,6 +31,7 @@ archive digest recorded rather than checked. Commit only a pinned build: to move
 | `ghostty/0003` | Counts scrollback rows pruned from the top, for `get_scrollback_discarded_count`.                                                                          |
 | `ghostty/0004` | Makes the stream's `print` and `csiDispatch` public for the export layer's fast paths.                                                                     |
 | `ghostty/0005` | Caps resident Kitty image and placement metadata at 4096 each on WebAssembly, whose memory never shrinks; see below for what happens at the cap.           |
+| `ghostty/0006` | Allocates WebAssembly pages from one exact-size heap that merges freed ranges; Zig's allocator gave a page grown past 512 KiB a 1 MiB slot.                |
 | `wterm/0001`   | Ports the export layer to Zig 0.17 and the Ghostty v1.4.0 API (`std.Io`, terminal stream effects, compressed pages, image data union, glyph protocol APC). |
 | `wterm/0002`   | Answers the OSC 7501 Program Status probe and keeps the root status record, readable through `get_program_status_*`.                                       |
 | `wterm/0003`   | Exports visible Kitty Unicode placeholder runs from the grid, including history, without painting their codepoints as text.                                |
@@ -41,14 +42,14 @@ CI does not rebuild Zig. `scripts/verify.ts` checks that the committed wasm, its
 ## Kitty metadata cap
 
 At 4096 resident images (or placements), a command that would add a new one is refused with `ENOMEM` instead of
-evicting the oldest. This is the behavior of the stock 0.5.9 binary, whose wterm build patches its Ghostty the same
+evicting the oldest. This is the behavior of the stock 0.6.1 binary, whose wterm build patches its Ghostty the same
 way: it keeps a full byte-eviction scan off the path of every metadata-only overflow, so the resident set stays
 bounded until a program deletes images or byte-budget eviction frees room.
 
-## Differences from the stock 0.5.9 binary
+## Differences from the stock 0.6.1 binary
 
 wterm's own `@wterm/ghostty` suite (187 tests at 0.5.8) passed on the 0.5.8 build of this binary except two cases
-that pin v1.3.1 behavior; the 0.5.9 suite has not been run against this build:
+that pin v1.3.1 behavior; the 0.6.1 suite has not been run against this build:
 
 - An ANSI-mode DECRQM (`CSI 4 $ p`) now gets a DECRPM reply; Ghostty v1.3.1 never dispatched it.
 - 4096 repeated Kitty placements settle at about 2.4 MiB of WebAssembly memory instead of about 1.3 MiB; the
@@ -57,7 +58,7 @@ that pin v1.3.1 behavior; the 0.5.9 suite has not been run against this build:
 `set_scrollback_lines` is also implemented differently, because its upstream shape needs Ghostty v1.3.1 internals:
 here it calls Ghostty v1.4.0's `PageList.setMaxLines`, which prunes whole historical pages and always keeps at least
 one standard page, so a limit of `0` does not clear the history and the retained count can sit slightly above the
-limit. Stock 0.5.9 converts lines to a page byte budget and erases rows hidden past the limit through Ghostty's
-private `eraseRows`; those rows do not exist on this build, so `get_scrollback_discarded_count` counts only the rows
+limit. Stock 0.6.1 converts lines to a page byte budget, frees whole pages past the limit after every write and
+resize, and erases rows hidden past the limit through Ghostty's private `eraseRows`; those rows do not exist on this build, so `get_scrollback_discarded_count` counts only the rows
 pruning discarded. The web app is unaffected today: `terminal-view.tsx` always passes `scrollbackLimit` in bytes, so
 `GhosttyCore` never calls the line limit at all.

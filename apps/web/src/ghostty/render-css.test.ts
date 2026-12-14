@@ -31,3 +31,21 @@ describe("terminalCss theme", () => {
     expect(css).toContain("--term-fg: #f8f8f2");
   });
 });
+
+describe("terminalCss right-edge clearance and cell-width probe (#3594)", () => {
+  test("default padding reserves at least 8px on the right so narrow panes clear the border and scrollbar", () => {
+    const css = terminalCss(new Map());
+    expect(css).toContain("padding: 2px 8px 2px 2px;");
+  });
+
+  test("explicit window-padding-x larger than 8px is preserved on the right", () => {
+    const css = terminalCss(new Map([["window-padding-x", ["4,12"]]]));
+    expect(css).toContain("padding: 2px 12px 2px 4px;");
+  });
+
+  test("adjust-cell-width applies letter-spacing to .term-size-probe alongside .term-row so wterm refits", () => {
+    const css = terminalCss(new Map([["adjust-cell-width", ["1"]]]));
+    expect(css).toContain(".term-size-probe");
+    expect(css).toContain("letter-spacing: calc(var(--term-native-spacing, 0px) + 1px);");
+  });
+});

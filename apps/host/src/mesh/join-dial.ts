@@ -1,6 +1,7 @@
 import {
   base64urlEncode,
   type HostIdentity,
+  type ClientSuite,
   type PairingSecret,
   rawStaticKey,
   type SecureLink,
@@ -13,8 +14,10 @@ import {
   lookupPairSlot,
   pairSlotOf,
   type RelayProofs,
+  type TrafficClass,
 } from "@doriface/relay-client";
 import { withPassRetry } from "../relay/pass-retry.ts";
+import type { RelayUsage } from "../relay/relay-usage.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { confirmFingerprint, fingerprintGiven } from "../connect/dial.ts";
@@ -22,6 +25,7 @@ import type { ConnectTarget } from "../connect/target.ts";
 import { loadDeviceKey } from "../state/known-hosts.ts";
 import { MeshStore } from "../state/mesh.ts";
 import { PairingStore } from "../state/pairing.ts";
+import { SuitePins } from "../state/suite-pins.ts";
 import { type JoinTarget, type MeshInvite, meshInviteOf } from "@doriface/mesh/join";
 import { JoinRefused } from "./invite.ts";
 import { JOINER_EXPECTS, MeshLines } from "./lines.ts";
@@ -46,6 +50,9 @@ export interface JoinOptions {
   readonly createSocket?: CreateSocket | undefined;
   /** This host's relay passes (contract v1.6): the pairing dial to the inviter carries a proof. */
   readonly proofs?: RelayProofs | undefined;
+  readonly traffic?: TrafficClass | undefined;
+  /** Counts the join's bytes through the inviter's relay with this host's own relay usage (#3489). */
+  readonly usage?: Pick<RelayUsage, "metered"> | undefined;
   /** The join withdrew this host's own mesh offer: the running host expires its pending joins and frees its slot. */
   readonly offerWithdrawn?: (() => void) | undefined;
   readonly log: (line: string) => void;
@@ -152,27 +159,34 @@ async function dialAndJoin(
   invite: MeshInvite,
   inviter: Inviter,
 ): Promise<Omit<Joined, "withdrewOffer">> {
-  const dialInviter = async () => {
+  const dialInviter = async (suite: ClientSuite) => {
     const link = await connectRelayClient({
       relayUrl: inviter.relayUrl,
       hostId: inviter.hostId,
       ...(options.createSocket === undefined ? {} : { createSocket: options.createSocket }),
       ...(options.proofs === undefined ? {} : { proofs: options.proofs }),
+      ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
       ...(inviter.pairSlot === undefined ? {} : { pairSlot: inviter.pairSlot }),
       // One socket: the join ceremony closes once the welcome is stored (#1418).
       bestOf: 1,
     });
-    return secureLink(link, {
+    const joinPeer = { peer: base64urlEncode(inviter.hostKey), kind: "mesh" };
+    return secureLink(options.usage?.metered(link, joinPeer, inviter.relayUrl) ?? link, {
       role: "initiator",
       hostId: inviter.hostId,
       staticKey: rawStaticKey(options.identity.noise),
       remoteStatic: inviter.hostKey,
       pairing: inviter.pairing,
       stream: "mesh",
+      suite,
     });
   };
   // A 4412 comes from the relay before the inviter sees anything, so the redial spends no pairing attempt.
-  const secure = await withPassRetry(dialInviter, options.proofs, inviter.relayUrl);
+  const secure = await new SuitePins(options.stateDir).dial(
+    inviter.hostId,
+    (suite) => withPassRetry(() => dialInviter(suite), options.proofs, inviter.relayUrl),
+    (dialed) => dialed,
+  );
   const deadline = Date.now() + JOIN_DEADLINE_MS;
   const lines = new MeshLines(secure, JOINER_EXPECTS);
   const hasDevice = existsSync(join(options.stateDir, "device-key.json"));

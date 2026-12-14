@@ -5,14 +5,12 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
 function subscribeReduced(onChange: () => void): () => void {
   const query = matchMedia(REDUCED);
   query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-/** The landing's Pause control sets data-motion="paused" on this frame's root (frame-message.ts). */
-function subscribePaused(onChange: () => void): () => void {
-  const watch = new MutationObserver(onChange);
-  watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-motion"] });
-  return () => watch.disconnect();
+  const pause = new MutationObserver(onChange);
+  pause.observe(document.documentElement, { attributeFilter: ["data-paused"] });
+  return () => {
+    pause.disconnect();
+    query.removeEventListener("change", onChange);
+  };
 }
 
 /** A frozen time from the URL (`?t=4200`): the scene at that moment, for stills and captures. */
@@ -31,13 +29,15 @@ export interface SceneClock {
 
 /**
  * One virtual clock per scene (the omo.dev DAG playback): it advances only while at least 40% of the frame is on the
- * landing's screen, the tab is shown and the page's motion is not paused. Reduced motion never starts it and shows the
+ * landing's screen and the tab is shown. Reduced motion never starts it and shows the
  * scene's still, the moment that says what the scene is about (its last moment unless `stillMs` names one); `?t=`
  * holds it at a given time.
  */
 export function useSceneClock(loopMs: number, stillMs = loopMs - 100): SceneClock {
-  const reduced = useSyncExternalStore(subscribeReduced, () => matchMedia(REDUCED).matches);
-  const paused = useSyncExternalStore(subscribePaused, () => document.documentElement.dataset["motion"] === "paused");
+  const reduced = useSyncExternalStore(
+    subscribeReduced,
+    () => matchMedia(REDUCED).matches || document.documentElement.hasAttribute("data-paused"),
+  );
   const [frozen] = useState(() => frozenAt(location.search));
   const [visible, setVisible] = useState(false);
   const [shown, setShown] = useState(() => document.visibilityState !== "hidden");
@@ -60,7 +60,7 @@ export function useSceneClock(loopMs: number, stillMs = loopMs - 100): SceneCloc
     };
   }, []);
 
-  const playing = frozen === null && !reduced && !paused && visible && shown;
+  const playing = frozen === null && !reduced && visible && shown;
   useEffect(() => {
     if (!playing) return undefined;
     let frame = 0;

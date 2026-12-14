@@ -1,4 +1,4 @@
-// The #404 parity list, one test per item that is testable on one machine: tabs belong to a space as in herdr-app. Items
+// The #404 parity list; #3424 supersedes insert-after with append for new tabs. Other items
 // an existing spec already proves are named there instead of repeated here:
 // - 3: split-tree.e2e.ts (an unlimited nested row/column tree, kept across a reload; focus moves between panes).
 // - 5: tab-reorder.e2e.ts (a drag persists across a reload). Dragging a pane onto a tab is not a herdr-app move (ruling
@@ -13,7 +13,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, devices, type Locator, type Page } from "@playwright/test";
-import { agentRow } from "./agents.ts";
+import { agentRow, IDLE_SHELL } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { getCoreDoc } from "./core-doc.ts";
 import { expect, laidOutBox, opened, test, pressNewTab } from "./fixtures.ts";
@@ -66,10 +66,13 @@ function live(address: string): boolean {
   return (listed.terminals ?? []).some((each) => each.address === address && each.state === "live");
 }
 
-/** A plain shell started straight on the core in `cwd`, in no tab; named, so its tab reads that name. */
-function shellIn(cwd: string, name?: string): string {
+/**
+ * A plain shell started straight on the core in `cwd`, in no tab; named, so its tab reads that name. A phone opens a
+ * terminal from its Agents list, which lists no bare shell (#3408): a shell a phone test opens that way is IDLE_SHELL.
+ */
+function shellIn(cwd: string, name?: string, argv: readonly string[] = ["env", "PS1=$ ", "sh"]): string {
   const named = name === undefined ? [] : ["--name", name];
-  const out = hcOn("host", ["run", "--bg", ...named, "--cwd", cwd, "--", "env", "PS1=$ ", "sh"]);
+  const out = hcOn("host", ["run", "--bg", ...named, "--cwd", cwd, "--", ...argv]);
   return String((JSON.parse(out) as { address: string }).address);
 }
 
@@ -106,7 +109,7 @@ function twoSpaces(): Spaces {
   const shells = {
     a1: shellIn(alpha, "parity-a1"),
     a2: shellIn(alpha, "parity-a2"),
-    b1: shellIn(beta, "parity-b1"),
+    b1: shellIn(beta, "parity-b1", IDLE_SHELL),
     b2: shellIn(beta, "parity-b2"),
   };
   seedSpaces([
@@ -170,7 +173,7 @@ test("1: the strip shows only the selected space's tabs, and a space comes back 
   await expect(selected(page)).toHaveText(/b-two/);
 });
 
-test('2: the New tab chord and "+" add a focused tab after the active one, in the space\'s folder, ready for typing', async ({
+test('2: the New tab chord and "+" append a focused tab, in the space\'s folder, ready for typing', async ({
   page,
 }) => {
   const { beta, shells } = twoSpaces();
@@ -188,7 +191,7 @@ test('2: the New tab chord and "+" add a focused tab after the active one, in th
   await expect(selected(page)).toHaveAttribute("aria-selected", "true");
   await expect.poll(savedSpaces, { timeout: 15_000 }).toEqual([
     ["alpha", ["a-one", "a-two"]],
-    ["beta", ["b-one", "", "b-two"]],
+    ["beta", ["b-one", "b-two", ""]],
   ]);
 
   await pressNewTab(page.getByRole("button", { name: "New tab" }));
@@ -198,9 +201,9 @@ test('2: the New tab chord and "+" add a focused tab after the active one, in th
   await expect(focusedTerminal(page)).toContainText(`at-${beta}-plus`, { timeout: 15_000 });
   await expect.poll(savedSpaces, { timeout: 15_000 }).toEqual([
     ["alpha", ["a-one", "a-two"]],
-    ["beta", ["b-one", "", "", "b-two"]],
+    ["beta", ["b-one", "b-two", "", ""]],
   ]);
-  await expect(tabBar(page).nth(2)).toHaveAttribute("aria-selected", "true");
+  await expect(tabBar(page).nth(3)).toHaveAttribute("aria-selected", "true");
 });
 
 test("3: the split chords split only the current tab, nested, and a tab whose last pane ends closes", async ({
@@ -607,7 +610,7 @@ test.describe("10: on a phone at 390", () => {
     const folder = mkdtempSync(join(tmpdir(), "tabs-parity-split-"));
     const [one, two, twoBeside, three] = [
       shellIn(folder, "split-w1"),
-      shellIn(folder, "split-w2"),
+      shellIn(folder, "split-w2", IDLE_SHELL),
       shellIn(folder, "split-w2b"),
       shellIn(folder, "split-w3"),
     ];

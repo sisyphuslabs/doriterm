@@ -1,4 +1,4 @@
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { spacesShowing } from "./core-tabs.ts";
 import { removeTerminal, stateOn } from "./ended-terminal.ts";
 import { expect, test } from "./fixtures.ts";
@@ -26,8 +26,8 @@ let other = "";
 /** A shell a test started by splitting a pane: ended with the others, so no spec leaves a live terminal. */
 let split = "";
 test.beforeEach(() => {
-  address = startShell("host", NAME);
-  other = startShell("host", OTHER);
+  address = startIdleShell("host", NAME);
+  other = startIdleShell("host", OTHER);
   split = "";
 });
 test.afterEach(() => {
@@ -135,7 +135,7 @@ test("a dictation under way ends when its terminal's machine drops: the recogniz
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const speech = await stubSpeech(page);
-  const remote = startShell("machine", "dictate-drop");
+  const remote = startIdleShell("machine", "dictate-drop");
   try {
     await page.goto("/");
     await expect(machineRow(page)).toContainText("connected", { timeout: STATE_BOUND_MS });
@@ -163,7 +163,7 @@ test("an ended program's tab offers no dictation: its tab goes, and nothing offe
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
   const speech = await stubSpeech(page);
-  const remote = startShell("machine", "dictate-ended");
+  const remote = startIdleShell("machine", "dictate-ended");
   try {
     await page.goto("/settings");
     await page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Keybindings" }).click();
@@ -206,7 +206,7 @@ test("an ended program's tab offers no dictation: its tab goes, and nothing offe
 
 test("a program that ended while the page was closed leaves no Dictate in the tab bar (#269)", async ({ page }) => {
   const speech = await stubSpeech(page);
-  const ended = startShell("host", "dictate-gone");
+  const ended = startIdleShell("host", "dictate-gone");
   try {
     await page.goto("/");
     await agentRow(page, "dictate-gone", false).click();

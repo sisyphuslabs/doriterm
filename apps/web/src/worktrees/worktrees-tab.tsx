@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { InspectorContext, InspectorTabSpec } from "../inspector/inspector-registry.ts";
 import { useMachinesContext } from "../workspace/use-machines.ts";
 import { useSpaceSelection } from "../workspace/space-selection.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { addWorktree, removeWorktree, useWorktrees } from "./use-worktrees.ts";
 import { stateWords, worktreeRows, type WorktreeRow } from "./worktree-rows.ts";
 
@@ -204,6 +205,7 @@ function WorktreesList({ connection, folder, on }: ListProps) {
         onCreate={async (branch) => {
           const done = await addWorktree(connection, folder, branch, on);
           if (done.kind === "refused") return done.reason;
+          trackFeatureUsed("worktree_create");
           reread();
           openAt(done.value);
           return null;

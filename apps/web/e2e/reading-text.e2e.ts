@@ -1,4 +1,4 @@
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
 import { SHOTS, type Shot } from "./capture-shots.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -13,7 +13,7 @@ test.use({ serviceWorkers: "block" });
 
 let shell = "";
 test.beforeEach(() => {
-  shell = startShell("host", "shell");
+  shell = startIdleShell("host", "shell");
 });
 test.afterEach(() => {
   endAgent("host", shell);

@@ -11,6 +11,7 @@ import type { Session } from "./model.ts";
 import { PhoneEmpty } from "./phone-empty.tsx";
 import { PhoneJumpField } from "./phone-jump-field.tsx";
 import { PhoneListLoading } from "./phone-loading.tsx";
+import { PhoneRootHeader } from "./phone-root-header.tsx";
 import type { PhoneSection } from "./phone-route.ts";
 import { PhoneSettingsButton, PhoneTabBar } from "./phone-tab-bar.tsx";
 import { ConnectionLine } from "./reconnect-status.tsx";
@@ -36,11 +37,25 @@ export interface PhoneListScreenProps {
   /** The list's search: it narrows the list in place and survives opening a terminal and coming Back. */
   readonly query: string;
   readonly onQuery: (query: string) => void;
+  /** Rendered inside a shared Home tab frame that owns the viewport height and persistent PhoneTabBar (#3550). */
+  readonly embedded?: boolean;
 }
 
 /** The phone's first screen: the list its bottom tab bar picks (Agents or Spaces), under its header. */
 export function PhoneListScreen(props: PhoneListScreenProps) {
-  const { connection, terminals, ids, section, onSection, onOpen, onNew, onPalette, query, onQuery } = props;
+  const {
+    connection,
+    terminals,
+    ids,
+    section,
+    onSection,
+    onOpen,
+    onNew,
+    onPalette,
+    query,
+    onQuery,
+    embedded = false,
+  } = props;
   const machines = useMachinesContext();
   // An unanswered list is not an empty one: the empty state waits for the core's first answer (#797).
   const live = machines.terminalsLoaded
@@ -53,13 +68,14 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
   // The restart badge in the header leads to Sessions; it shows only when a restart left something to restore.
   const restorableCount = restorable(terminals).length;
   return (
-    <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)">
-      <header
-        data-titlebar
-        data-phone-top
-        className="flex h-[calc(3.75rem+var(--safe-top))] shrink-0 items-center gap-2 bg-sidebar pt-(--safe-top) pr-4 pl-[var(--titlebar-inset-start,1rem)]"
-      >
-        <h1 className="flex-1 text-2xl font-bold tracking-tight text-foreground">{PHONE_TITLE[section]}</h1>
+    <div
+      className={
+        embedded
+          ? "flex min-h-0 flex-1 flex-col bg-sidebar"
+          : "flex h-dvh min-h-0 min-w-0 flex-col bg-sidebar pr-(--safe-right) pl-(--safe-left)"
+      }
+    >
+      <PhoneRootHeader title={PHONE_TITLE[section] ?? ""}>
         {section === "agents" && restorableCount > 0 ? (
           <Button variant="secondary" className="h-11 rounded-full" onClick={() => onSection("sessions")}>
             <History aria-hidden className="size-4" />
@@ -75,7 +91,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
           onClick={onNew}
         />
         <PhoneSettingsButton />
-      </header>
+      </PhoneRootHeader>
       <ConnectionLine />
       {/* The page's one main landmark: the list, under the header (#1378). */}
       <main className="flex min-h-0 flex-1 flex-col">
@@ -120,7 +136,7 @@ export function PhoneListScreen(props: PhoneListScreenProps) {
           }
         />
       ) : null}
-      <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />
+      {embedded ? null : <PhoneTabBar section={section} terminals={terminals} onSection={onSection} />}
     </div>
   );
 }

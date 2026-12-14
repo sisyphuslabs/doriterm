@@ -71,9 +71,9 @@ export function apartWrite(doc: JsonObject | null, terminal: string, tab: NewTab
 }
 
 /**
- * A new tab's write for `terminal`, after `after`, with the transient tab it keeps (`kept`) written before it. Nothing
+ * A new tab's write for `terminal`, appended with the transient tab it keeps (`kept`) written before it. Nothing
  * when a tab already shows the terminal, and the view goes there. A kept tab whose terminal a tab already shows is not
- * written: the new tab then goes right after that tab, in its space, when it `follows` the tab in view (#2231), else
+ * written: the new tab then appends to its space when it `follows` the tab in view (#2231), else
  * into `space` (a new space or a named one it was asked for).
  */
 export function newTabWrite(
@@ -81,26 +81,23 @@ export function newTabWrite(
   terminal: string,
   tab: JsonObject,
   space: NewSpace,
-  after: string | undefined,
   kept: { readonly terminal: string; readonly tab: NewTab; readonly follows: boolean } | null,
-  pins?: ReadonlySet<string>,
 ): PaneWrite {
   const instead = shownIn(doc, terminal);
   if (instead !== null) return { doc: null, instead };
   const adopted = kept === null ? null : shownIn(doc, kept.terminal);
-  // The kept tab was adopted while this write waited: the new tab goes right after the tab that adopted it, in its space
-  // (#2231), as herdr-app's `add_tab` puts a tab after the selected one.
+  // The kept tab was adopted while this write waited: follow its space (#2231), appending at the end (#3424).
   const home =
     adopted === null || doc === null ? undefined : docSpaces(doc).find((each) => each.tabs.includes(adopted.tab));
   if (home !== undefined && adopted !== null && kept?.follows === true) {
     return {
-      doc: addTab(doc, { id: home.id, folder: home.folder, name: home.name }, tab, adopted.tab, pins),
+      doc: addTab(doc, { id: home.id, folder: home.folder, name: home.name }, tab),
       instead: null,
     };
   }
   const keep = kept !== null && adopted === null ? kept.tab : null;
   const first = keep === null ? doc : addTab(doc, space, { id: keep.id, name: "", root: keep.root });
-  return { doc: addTab(first, space, tab, keep?.id ?? after, pins), instead: null };
+  return { doc: addTab(first, space, tab), instead: null };
 }
 
 /**
@@ -130,7 +127,9 @@ export function transientSplitWrite(
 
 /**
  * A split's write: the new pane beside `from` in the tab `tab`. Nothing when a tab already shows the new terminal, and
- * the view goes there; nothing either when `from` is gone (`gone`: it closed on another device first).
+ * the view goes there; nothing either when `from` is gone (`gone`: it closed on another device first). `core` names the
+ * new terminal's machine when it is not the document's (a borrowed pane was split, so its new terminal runs beside it):
+ * the permanent id of that machine's core, as a borrowed pane names it.
  */
 export function splitWrite(
   doc: JsonObject | null,
@@ -138,8 +137,9 @@ export function splitWrite(
   from: string,
   terminal: string,
   split: NewSplit,
+  core?: string,
 ): PaneWrite & { readonly gone: boolean } {
-  const instead = shownIn(doc, terminal);
+  const instead = shownIn(doc, terminal, core);
   if (instead !== null) return { doc: null, instead, gone: false };
   const next =
     doc === null ? null : editTab(doc, tab, (root) => splitPane(root, from, split.axis, split.block, split.container));

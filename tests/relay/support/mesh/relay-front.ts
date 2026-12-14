@@ -76,8 +76,9 @@ export async function startMeshRelay(): Promise<MeshRelay> {
       scanned = end + 1;
     }
   };
+  // The relay logs routine `proven` lines only with LOG_PROVEN=on (doriface-relay#77); provenAt counts them.
   const launch = () =>
-    startRelayWorker({ mesh: { config, persistTo: join(scratch, "state") } }, (chunk) => {
+    startRelayWorker({ vars: { LOG_PROVEN: "on" }, mesh: { config, persistTo: join(scratch, "state") } }, (chunk) => {
       output += chunk;
       scan();
     });

@@ -57,6 +57,10 @@ export class PeekedWire implements E2eeWire {
     return this.#inner.flushed();
   }
 
+  availableWindow(): number | undefined {
+    return this.#inner.availableWindow?.();
+  }
+
   readWhen(gate: () => Promise<void> | undefined): void {
     this.#inner.readWhen(gate);
   }

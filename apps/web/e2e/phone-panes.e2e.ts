@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { startShell } from "./agents.ts";
+import { startIdleShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { seedLayout } from "./layout-doc.ts";
@@ -15,7 +15,7 @@ test.afterEach(() => {
 
 /** A split tab of these shells, opened on the phone by its first pane's row. */
 async function openSplit(page: Page, names: readonly string[]): Promise<string[]> {
-  const addresses = names.map((name) => startShell("host", name));
+  const addresses = names.map((name) => startIdleShell("host", name));
   shells.push(...addresses);
   seedLayout([
     {

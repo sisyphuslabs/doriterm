@@ -1,4 +1,5 @@
-import { type ByteLink, CloseCode } from "@doriface/crypto";
+import { LinkClosedError } from "@doriface/client";
+import { type ByteLink, CloseCode, SecureLinkError, type Unsubscribe } from "@doriface/crypto";
 import type { MachineView } from "@doriface/protocol";
 import { isRecord } from "../state/files.ts";
 import { shellQuote } from "./via.ts";
@@ -74,37 +75,79 @@ export function serveAttached(secure: ByteLink, from: string, options: AttachedS
   let reach: ByteLink | undefined;
   let open = true;
   const early: Uint8Array[] = [];
+  const subscriptions: Unsubscribe[] = [];
+  const track = (off: Unsubscribe): void => {
+    if (open) subscriptions.push(off);
+    else off();
+  };
+  const finish = (): void => {
+    if (!open) return;
+    open = false;
+    for (const off of subscriptions.splice(0)) off();
+    early.length = 0;
+    head = undefined;
+    reach?.close();
+  };
+  const forward = (to: ByteLink, bytes: Uint8Array): void => {
+    if (!open) return;
+    try {
+      to.send(bytes);
+    } catch (error) {
+      if (!(error instanceof LinkClosedError || error instanceof SecureLinkError)) throw error;
+      options.log(`mesh: close code=1011 source=attached-line from=${from}: ${error.message}`);
+      finish();
+      secure.close(1011, "attached line closed during send");
+    }
+  };
   const refuse = (reason: string): void => {
     options.log(`mesh: close code=4404 source=attached-line from=${from}: ${reason}`);
+    finish();
     secure.close(CloseCode.HostOffline, reason);
   };
   const start = async (name: string): Promise<void> => {
-    const machine = (await options.list()).find((entry) => entry.name === name);
-    if (machine === undefined || !options.shareable(machine)) return refuse(`no attached machine "${name}" here`);
-    if (!open) return;
-    const link = options.spawn(reachOf(machine));
-    reach = link;
-    link.onData((bytes) => secure.send(bytes));
-    link.onClose(() => secure.close(1000, `the line to ${name} ended`));
-    for (const bytes of early.splice(0)) link.send(bytes);
-  };
-  secure.onClose(() => {
-    open = false;
-    reach?.close();
-  });
-  secure.onData((bytes) => {
-    if (reach !== undefined) return reach.send(bytes);
-    if (head === undefined) return void early.push(bytes);
-    head = concat(head, bytes);
-    const end = head.indexOf(0x0a);
-    if (end === -1) {
-      if (head.byteLength > MAX_NAME_LINE) refuse("an attached line starts with one JSON line {v:1,name}");
+    let machines: readonly MachineView[];
+    try {
+      machines = await options.list();
+    } catch (error) {
+      if (open) refuse(`cannot read this core's machines: ${String(error)}`);
       return;
     }
-    const name = nameOf(head.subarray(0, end));
-    early.push(head.slice(end + 1));
-    head = undefined;
-    if (name === undefined) return refuse("an attached line starts with one JSON line {v:1,name}");
-    start(name).catch((error: unknown) => refuse(`cannot read this core's machines: ${String(error)}`));
-  });
+    if (!open) return;
+    const machine = machines.find((entry) => entry.name === name);
+    if (machine === undefined || !options.shareable(machine)) return refuse(`no attached machine "${name}" here`);
+    let link: ByteLink;
+    try {
+      link = options.spawn(reachOf(machine));
+    } catch (error) {
+      return refuse(`cannot start the line to ${name}: ${String(error)}`);
+    }
+    reach = link;
+    track(
+      link.onClose(() => {
+        finish();
+        secure.close(1000, `the line to ${name} ended`);
+      }),
+    );
+    track(link.onData((bytes) => forward(secure, bytes)));
+    for (const bytes of early.splice(0)) forward(link, bytes);
+  };
+  track(secure.onClose(finish));
+  track(
+    secure.onData((bytes) => {
+      if (!open) return;
+      if (reach !== undefined) return forward(reach, bytes);
+      if (head === undefined) return void early.push(bytes);
+      head = concat(head, bytes);
+      const end = head.indexOf(0x0a);
+      if (end === -1) {
+        if (head.byteLength > MAX_NAME_LINE) refuse("an attached line starts with one JSON line {v:1,name}");
+        return;
+      }
+      const name = nameOf(head.subarray(0, end));
+      early.push(head.slice(end + 1));
+      head = undefined;
+      if (name === undefined) return refuse("an attached line starts with one JSON line {v:1,name}");
+      void start(name);
+    }),
+  );
 }

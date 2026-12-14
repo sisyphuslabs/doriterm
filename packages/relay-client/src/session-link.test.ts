@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { LinkClosedError } from "./link.ts";
 import { SessionLink } from "./session-link.ts";
-import { decodeMux, MAX_UNACKED_BYTES, MuxType, SESSION_WINDOW_BYTES } from "./wire/index.ts";
+import { ACK_INTERVAL_BYTES, decodeMux, MAX_UNACKED_BYTES, MuxType, SESSION_WINDOW_BYTES } from "./wire/index.ts";
 
 const MiB = 1024 * 1024;
 
@@ -137,7 +137,7 @@ describe("SessionLink", () => {
     expect(await sends[2]?.catch((error: unknown) => error)).toBeInstanceOf(LinkClosedError);
   });
 
-  test("once credit flows, the bytes its consumer took are credited back every 64 KiB", async () => {
+  test("once credit flows, the bytes its consumer took are credited back every ACK_INTERVAL_BYTES", async () => {
     const { link, frames } = recordingLink();
     link.credited(0);
     const taken: number[] = [];
@@ -145,11 +145,54 @@ describe("SessionLink", () => {
     link.onData((bytes) => {
       if (taken.push(bytes.byteLength) === 3) allTaken.resolve();
     });
-    for (const size of [40_000, 40_000, 40_000]) link.deliver(new Uint8Array(size));
+    const part = Math.ceil(ACK_INTERVAL_BYTES * 0.6);
+    for (const size of [part, part, part]) link.deliver(new Uint8Array(size));
     await allTaken.promise;
-    expect(taken).toEqual([40_000, 40_000, 40_000]);
+    expect(taken).toEqual([part, part, part]);
     const credits = frames.map((frame) => decodeMux(frame)).filter((frame) => frame.type === MuxType.Credit);
-    expect(credits).toEqual([{ type: MuxType.Credit, sessionId: 5, bytes: 80_000 }]);
+    expect(credits).toEqual([{ type: MuxType.Credit, sessionId: 5, bytes: part * 2 }]);
     expect(typesOf(frames)).toEqual([MuxType.Credit]);
+  });
+
+  test("256 KiB ACK_INTERVAL_BYTES with SESSION_WINDOW_BYTES streams 4 MiB without stalling", async () => {
+    expect(ACK_INTERVAL_BYTES).toBe(256 * 1024);
+    expect(SESSION_WINDOW_BYTES).toBeGreaterThanOrEqual(2 * ACK_INTERVAL_BYTES);
+    expect(MAX_UNACKED_BYTES).toBeGreaterThanOrEqual(4 * ACK_INTERVAL_BYTES);
+    const ends: { a?: SessionLink; b?: SessionLink } = {};
+    let creditFrames = 0;
+    let receivedBytes = 0;
+    const wire =
+      (from: "a" | "b") =>
+      (frame: Uint8Array<ArrayBuffer>): boolean => {
+        const other = from === "a" ? ends.b : ends.a;
+        const decoded = decodeMux(frame);
+        if (decoded.type === MuxType.Data) other?.deliver(decoded.payload);
+        if (decoded.type === MuxType.Credit) {
+          creditFrames += 1;
+          other?.credited(decoded.bytes);
+        }
+        return true;
+      };
+    const a = new SessionLink(1, undefined, { sendFrame: wire("a"), release: () => {}, answer: () => true });
+    const b = new SessionLink(1, undefined, { sendFrame: wire("b"), release: () => {}, answer: () => true });
+    Object.assign(ends, { a, b });
+    a.onData(() => {});
+    b.onData((bytes) => {
+      receivedBytes += bytes.byteLength;
+    });
+    a.credited(0);
+    b.credited(0);
+
+    // Send 4 MiB in 64 KiB chunks (Noise max-record sized) plus a tiny 17-byte tail: never stalls.
+    const totalChunks = 64;
+    const chunkSize = 64 * 1024;
+    await Promise.all([
+      ...Array.from({ length: totalChunks }, () => a.send(new Uint8Array(chunkSize))),
+      a.send(new Uint8Array(17)),
+    ]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(receivedBytes).toBe(totalChunks * chunkSize + 17);
+    // 4 MiB / 256 KiB = 16 CREDIT frames (down from 64 at 64 KiB).
+    expect(creditFrames).toBe(16);
   });
 });

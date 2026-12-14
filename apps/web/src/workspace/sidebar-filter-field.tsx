@@ -2,7 +2,7 @@ import { cn, fieldLabelClass, IconButton, Input } from "@doriface/ui";
 import { ListFilter, Search } from "lucide-react";
 import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { useActionKeys } from "../keys/use-action-keys.ts";
-import { terminalInput } from "./focus-targets.ts";
+import { focusInPlace, terminalInput } from "./focus-targets.ts";
 
 export interface SidebarFilterState {
   /** The field is out: it was asked for, or it still holds a query. */
@@ -82,7 +82,7 @@ export function SidebarFilterField() {
               return;
             }
             sidebarFilter.close();
-            terminalInput()?.focus();
+            focusInPlace(terminalInput());
           }}
           className="h-8 pl-8 text-sm"
         />

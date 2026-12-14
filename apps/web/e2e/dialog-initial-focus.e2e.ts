@@ -1,5 +1,6 @@
 // A question opens with no default answer: focus lands on the dialog itself (named by its title), so Enter neither
 // cancels nor confirms, and Tab reaches Cancel first. A dialog with a field still opens in that field (#1495).
+import { atRest } from "./at-rest.ts";
 import { endAgent } from "./agents.ts";
 import { SHOTS, type Width } from "./capture-shots.ts";
 import { expect, test } from "./fixtures.ts";
@@ -55,6 +56,20 @@ test("Rename still opens with focus in its Name field", async ({ page }) => {
   const sidebar = page.getByRole("complementary", { name: "Workspace" });
   await sidebar.getByRole("button", { name: new RegExp(`^${name}(?: |$)`) }).hover({ timeout: 20_000 });
   await sidebar.getByRole("button", { name: `More for ${name}` }).click();
-  await page.getByRole("menuitem", { name: "Rename space\u2026" }).click();
-  await expect(page.getByRole("dialog", { name: `Rename ${name}` }).getByRole("textbox")).toBeFocused();
+  const item = page.getByRole("menuitem", { name: "Rename space\u2026" });
+  await atRest(page);
+  const anchor = await item.boundingBox();
+  if (!anchor) throw new Error("The Rename action must have a position");
+  await item.click();
+  const dialog = page.getByRole("dialog", { name: `Rename ${name}` });
+  await expect(dialog.getByRole("textbox")).toBeFocused();
+  await atRest(page);
+  // The row has gone away by now. Its saved position, not the menu trigger or the desktop, is the pivot.
+  const origin = await dialog.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const [x, y] = getComputedStyle(node).transformOrigin.split(" ").map(parseFloat);
+    return { x: box.left + Number(x), y: box.top + Number(y) };
+  });
+  expect(origin.x).toBeCloseTo(anchor.x + anchor.width / 2, 0);
+  expect(origin.y).toBeCloseTo(anchor.y + anchor.height / 2, 0);
 });

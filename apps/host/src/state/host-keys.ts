@@ -5,9 +5,8 @@ import {
   type HostIdentity,
   hostIdentityFromSecrets,
 } from "@doriface/crypto";
-import { statSync } from "node:fs";
 import { join } from "node:path";
-import { PrivateStateRefused } from "./private-state-refused.ts";
+import { refuseIfShared } from "./private-state-refused.ts";
 import { createPrivateJson, ensureStateDir, isRecord, readJson, stringField } from "./files.ts";
 
 const FILE = "host-keys.json";
@@ -21,13 +20,7 @@ export function loadHostIdentity(stateDir: string): HostIdentity {
   const path = join(ensureStateDir(stateDir), FILE);
   const existing = readJson(path);
   if (existing !== undefined) {
-    // POSIX mode bits only: on Windows readJson has already checked the file's ACL on the handle it read (#406).
-    const mode = process.platform === "win32" ? 0 : statSync(path).mode & 0o777;
-    if ((mode & 0o077) !== 0) {
-      throw new PrivateStateRefused(
-        `${path} is readable by other users (mode ${mode.toString(8)}): chmod 600 it, or delete it for new host keys (every device then pairs again)`,
-      );
-    }
+    refuseIfShared(path, "delete it for new host keys (every device then pairs again)");
     return parse(existing);
   }
   const identity = generateHostIdentity();

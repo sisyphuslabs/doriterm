@@ -4,6 +4,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { connect } from "./connect.ts";
 import { hostFailure } from "./host-failure.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
+import { SuitePins } from "./suite-pins.ts";
+import { memoryStore } from "../storage/idb.ts";
 
 /**
  * #2004: opening a host that is not on the relay must fail fast, not after the 10 s attempt deadline. The relay closes the
@@ -36,7 +38,7 @@ test("opening a host with no relay uplink fails within a second and says the hos
   const failure = await connect(
     settings,
     undefined,
-    { loadDeviceKey: () => Promise.resolve(device) },
+    { loadDeviceKey: () => Promise.resolve(device), pins: new SuitePins(memoryStore()) },
     { deadlineMs: 10_000 },
   ).then(
     () => undefined,

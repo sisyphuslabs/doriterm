@@ -91,3 +91,27 @@ test("a viewer keeps the root and change mark Files opened it with, and drops a 
   });
   expect(readViewerState({ path: "/w/a.ts", git: "X" })).toEqual({ path: "/w/a.ts" });
 });
+
+describe("readFilesState places (#3421)", () => {
+  test("reads a valid places map including the empty-string local key, and reads empty on as absent", () => {
+    expect(
+      readFilesState({
+        folder: "~/src",
+        on: "",
+        places: { "": "~/src", "build-box": "/srv/app" },
+      }),
+    ).toEqual({
+      folder: "~/src",
+      places: { "": "~/src", "build-box": "/srv/app" },
+    });
+    expect(readFilesState({ folder: "/w", places: {} })).toEqual({ folder: "/w", places: {} });
+  });
+
+  test("reads malformed places as absent while keeping the rest of FilesState", () => {
+    expect(readFilesState({ folder: "~/w", on: "box", places: "bad" })).toEqual({ folder: "~/w", on: "box" });
+    expect(readFilesState({ folder: "~/w", places: ["~/a"] })).toEqual({ folder: "~/w" });
+    expect(readFilesState({ folder: "~/w", places: null })).toEqual({ folder: "~/w" });
+    expect(readFilesState({ folder: "~/w", places: { "": "~/a", box: 42 } })).toEqual({ folder: "~/w" });
+    expect(readFilesState({ folder: "~/w", places: { "": "" } })).toEqual({ folder: "~/w" });
+  });
+});

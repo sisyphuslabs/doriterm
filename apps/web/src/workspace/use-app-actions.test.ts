@@ -1,5 +1,60 @@
 import { describe, expect, test } from "bun:test";
-import { neighbour, shouldSelect, takesTextSizeKey } from "./use-app-actions.ts";
+import type { LayoutPane } from "./layout-model.ts";
+import { layout, noop, pane, spaces, tab } from "./shell-actions.fixture.ts";
+import { desktopActions, neighbour, shouldSelect, takesTextSizeKey } from "./use-app-actions.ts";
+
+/** What the tab.close key closed with `focused` focused in a tab of `panes`: the tab, a terminal's pane, or a panel. */
+function closedBy(focused: LayoutPane, panes: readonly LayoutPane[]): string[] {
+  const closed: string[] = [];
+  const active = { ...tab, panes };
+  const handler = desktopActions(
+    {
+      terminals: [],
+      layout: {
+        ...layout,
+        active,
+        focused,
+        closePanel: (key, id) => (closed.push(`panel ${key}/${id}`), Promise.resolve()),
+      },
+      ...spaces(),
+      onNew: noop,
+      onNewSpace: noop,
+      onSplit: noop,
+      onCloseTab: (key) => closed.push(`tab ${key}`),
+      onClosePane: (address) => closed.push(`pane ${address}`),
+      onRenameTab: noop,
+      onToggleSidebar: noop,
+      onFocusSidebar: noop,
+      onFilterSidebar: noop,
+      onSession: () => true,
+      onDictate: () => true,
+      onOpenFile: () => true,
+      onOpenFiles: () => true,
+      onOpenBrowser: () => true,
+    },
+    noop,
+  );
+  expect(handler("tab.close")).toBe(true);
+  return closed;
+}
+
+describe("the tab.close key (Cmd+W) closes what has the keyboard (#3419)", () => {
+  const files: LayoutPane = { id: "p2", address: null, mod: "doriterm.files", props: null };
+  const browser: LayoutPane = { id: "p3", address: null, mod: "doriterm.browser", props: null };
+
+  test("a focused Files or browser pane beside a terminal closes alone, and the terminal stays", () => {
+    expect(closedBy(files, [pane, files])).toEqual(["panel tb1/p2"]);
+    expect(closedBy(browser, [pane, files, browser])).toEqual(["panel tb1/p3"]);
+  });
+
+  test("a focused terminal closes its tab, as before", () => {
+    expect(closedBy(pane, [pane, files])).toEqual(["tab tb1"]);
+  });
+
+  test("a panel alone in its tab closes the tab", () => {
+    expect(closedBy(browser, [browser])).toEqual(["tab tb1"]);
+  });
+});
 
 describe("takesTextSizeKey", () => {
   test("a browser keeps the text-size keys for its own zoom; the workspace and Settings take them in their handler", () => {

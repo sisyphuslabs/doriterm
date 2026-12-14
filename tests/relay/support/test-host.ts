@@ -3,6 +3,7 @@ import {
   generateSigningKey,
   type HostSigner,
   type SessionLink,
+  type TrafficClass,
   Uplink,
   type UplinkState,
 } from "@doriface/relay-client";
@@ -22,6 +23,7 @@ export interface TestHostOptions {
   readonly secretKey?: Uint8Array;
   readonly pingIntervalMs?: number;
   readonly credit?: boolean;
+  readonly traffic?: TrafficClass;
 }
 
 /** Starts an uplink and resolves once it has answered the relay's challenge. */
@@ -37,6 +39,7 @@ export async function startTestHost(relayUrl: string, ip: string, options: TestH
     createSocket: socketFrom(ip),
     ...(options.pingIntervalMs === undefined ? {} : { pingIntervalMs: options.pingIntervalMs }),
     ...(options.credit === undefined ? {} : { credit: options.credit }),
+    ...(options.traffic === undefined ? {} : { traffic: options.traffic }),
     onSession: (session) => sessions.push(session),
     onState: (state) => {
       states.push(state);

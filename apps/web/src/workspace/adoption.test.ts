@@ -57,6 +57,12 @@ describe("looseTerminals (#2122)", () => {
     expect(loose.map((each) => each.address)).toEqual(["box/t2"]);
   });
 
+  test("a terminal another machine's document shows as a pane is not loose: its home would show it twice", () => {
+    const listed = [terminal("box/t1"), terminal("box/t2"), terminal("box/t3")];
+    const loose = looseTerminals(docOf([["t1"]]), listed, new Set(["box/t2"]));
+    expect(loose.map((each) => each.address)).toEqual(["box/t3"]);
+  });
+
   test("a terminal that End is ending is not loose: its closed tab does not come back while its program goes", () => {
     const ending = terminal("t2", { labels: { [END_LABEL]: "1" } });
     expect(looseTerminals(docOf([["t1"]]), [terminal("t1"), ending])).toEqual([]);

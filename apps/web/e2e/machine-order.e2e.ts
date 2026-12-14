@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { getCoreDoc, setCoreDoc } from "./core-doc.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { routeHcSocket } from "./hc-socket.ts";
 import { pressShortcut, shortcut } from "./platform-keys.ts";
 import { addExtraCore, type ExtraCore } from "./extra-core.ts";
 import { MACHINE_NAME } from "./machine.ts";
@@ -222,6 +223,7 @@ test.describe("machine order follow-ups (#205, #161)", () => {
   test("a move the order document cannot take says why in the machine order's words, and Retry makes it once it can", async ({
     page,
   }) => {
+    const link = await routeHcSocket(page);
     setCoreDoc(ORDER_DOC, { machine_order: "not a list" });
     const local = await openWorkspace(page);
     await rowOf(page, local).click({ button: "right" });
@@ -233,9 +235,12 @@ test.describe("machine order follow-ups (#205, #161)", () => {
     ).toBeVisible();
     await expect(toasts.getByText(/layout/i)).toHaveCount(0);
     expect(await order(page)).toEqual([local, MACHINE_NAME]);
+    // Another client repairs the document; Retry is pressed before this page hears of it, so the move reads it again.
+    const releaseEvents = link.holdFromHost('"type":"doc"');
     setCoreDoc(ORDER_DOC, null);
     await toasts.getByRole("button", { name: "Retry" }).click();
     await expect.poll(() => order(page)).toEqual([MACHINE_NAME, local]);
+    releaseEvents();
   });
 });
 

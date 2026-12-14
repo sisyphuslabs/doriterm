@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,23 +23,19 @@ int main(int argc, char **argv) {
 }
 `;
 
-let directory = "";
-let binary = "";
-
-beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), "speech-error-"));
-  const source = join(directory, "harness.c");
-  binary = join(directory, "harness");
-  writeFileSync(source, harness);
-  const built = Bun.spawnSync([process.env["CC"] ?? "cc", "-std=c11", "-Wall", "-Werror", source, "-o", binary], {
-    stderr: "pipe",
-  });
-  if (built.exitCode !== 0) throw new Error(`speech-error.h does not compile: ${built.stderr.toString()}`);
+// The compiler runs once as the file loads, outside any hook: a cold system compiler (the first `cc` on a fresh macOS
+// runner) can take longer than a hook's 5 s budget, and that time is not what these tests measure.
+const directory = mkdtempSync(join(tmpdir(), "speech-error-"));
+const binary = join(directory, "harness");
+const source = join(directory, "harness.c");
+writeFileSync(source, harness);
+const compiler = Bun.spawn([process.env["CC"] ?? "cc", "-std=c11", "-Wall", "-Werror", source, "-o", binary], {
+  stderr: "pipe",
 });
+const [compiled, compileErrors] = await Promise.all([compiler.exited, new Response(compiler.stderr).text()]);
+if (compiled !== 0) throw new Error(`speech-error.h does not compile: ${compileErrors}`);
 
-afterAll(() => {
-  if (directory !== "") rmSync(directory, { recursive: true, force: true });
-});
+afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 function named(domain: string, code: number): { code: string; detail: string } {
   const run = Bun.spawnSync([binary, domain, String(code)], { stdout: "pipe" });

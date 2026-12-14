@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { DEMO_MACHINE, MACHINE_ENV, MACHINE_NAME, viaCommand } from "./machine.ts";
 import { hcOn, STATE_BOUND_MS } from "./machine-switch.ts";
@@ -28,7 +28,7 @@ test.describe("a machine replaced by its mesh line, with its terminal open", () 
   let remote = "";
   let current = MACHINE_NAME;
   test.beforeEach(() => {
-    remote = startShell("machine", "e2e");
+    remote = startIdleShell("machine", "e2e");
   });
   test.afterEach(() => {
     hcOn("host", ["machine", "rm", current]);

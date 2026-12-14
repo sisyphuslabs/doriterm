@@ -99,8 +99,9 @@ export function phoneHref(route: PhoneRoute): string {
 
 /**
  * One level up: the switch sheet closes to its terminal, a terminal to the screen it was opened from (its space, else its
- * section's list), a file to its Files folder, a folder up to the space, a space to its section's list, and the spaces
- * list to the agents.
+ * section's list), a file to its Files folder, a folder up toward the space's own folder, a space to its section's list,
+ * and the spaces list to the agents. The space's views (Terminals, Files `/`, Changes) are siblings, not
+ * levels: switching between them adds no history entry, so Back from any of them leaves the space (#3704).
  */
 export function phoneParent(route: PhoneRoute): PhoneRoute {
   if (route.sheet) return { ...route, sheet: false };
@@ -109,36 +110,29 @@ export function phoneParent(route: PhoneRoute): PhoneRoute {
     const { panel: _open, ...space } = route;
     return space;
   }
-  // A space's Changes closes to the space.
-  if (route.changes === true) {
-    const { changes: _open, ...space } = route;
-    return space;
-  }
-  const { folder, file, ...rest } = route;
-  // A file closes to its folder, a folder to the one it is in, and the space's own folder to the space.
+  const { folder, file, changes: _changes, ...rest } = route;
+  // A file closes to its folder, a folder to the one it is in.
   if (file !== undefined && folder !== undefined) return { ...rest, folder };
-  if (folder !== undefined) {
+  if (folder !== undefined && folder !== "/") {
     const up = folder.slice(0, folder.lastIndexOf("/"));
-    return folder === "/" ? rest : { ...rest, folder: up === "" ? "/" : up };
+    return { ...rest, folder: up === "" ? "/" : up };
   }
+  if (route.changes === true || folder === "/") return { ...rest, space: null };
   if (route.terminal !== null) return { ...route, terminal: null };
   if (route.space !== null) return { ...route, space: null };
   return PHONE_LIST;
 }
 
 /**
- * The phone's open terminal lives in the route (`/?t=<key>`), so the list needs no second copy of it. A route that is not
- * the list says nothing about `?t=` — Settings and pairing are mounted over this same workspace (#607) — so it keeps the
- * last terminal the list had open instead of reporting that nothing is open, which unmounted the terminal and reattached
- * it when the sheet closed.
+ * How many parent steps leave the current space for its section's list: 0 outside a space, 1 at the space root
+ * (`?s=`), 2 one entry above it (root Files `/`, Changes, a pane, or a terminal), 3+ deeper (subfolders, files, sheet).
  */
-export const phoneOpenKey = (path: string, routeKey: string | null, lastOpen: string | null): string | null =>
-  path === "/" ? routeKey : (routeKey ?? lastOpen);
-
-/**
- * The last terminal a `/` route had open, to carry across the routes that are not the list. The list with no `?t=` is
- * one that closed it (Back), so it is forgotten there: a Settings opened afterwards keeps no closed terminal mounted
- * under its sheet, counted as in view (review of #1078).
- */
-export const rememberOpenKey = (path: string, routeKey: string | null, lastOpen: string | null): string | null =>
-  routeKey ?? (path === "/" ? null : lastOpen);
+export function spaceBackDepth(route: PhoneRoute): number {
+  let depth = 0;
+  let current = route;
+  while (current.space !== null) {
+    current = phoneParent(current);
+    depth += 1;
+  }
+  return depth;
+}

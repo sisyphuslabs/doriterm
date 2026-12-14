@@ -3,6 +3,7 @@ import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { hcOn } from "./machine-switch.ts";
 import { endOwnTerminals } from "./own-terminals.ts";
+import { scrollUpAsReader } from "./reader-scroll.ts";
 
 endOwnTerminals();
 test.use({ serviceWorkers: "block" });
@@ -20,12 +21,10 @@ async function history(page: Page): Promise<Locator> {
     "stty -echo; printf '\\033[?1004h'; for i in $(seq 1 300); do printf 'history-%03d-copy\\n' $i; done; " +
       "while IFS= read -r request; do case \"$request\" in *request-output*) printf 'new-output-%s\\n' arrived;; esac; done",
   ]);
-  await expect(terminal).toContainText("history-300-copy", { timeout: 15_000 });
-  await terminal.evaluate((element) => {
-    const row = element.querySelector(".term-row");
-    if (row === null) throw new Error("terminal has no row");
-    element.scrollTop -= row.getBoundingClientRect().height * 50;
-  });
+  // Wait for the last printed row in the viewport before the wheel takes the reader away from it.
+  const last = terminal.locator(".term-row:not(.term-scrollback-row)").filter({ hasText: /^history-300-copy\s*$/ });
+  await expect(last).toBeInViewport();
+  await scrollUpAsReader(terminal, 50);
   await expect(page.getByRole("button", { name: "Jump to bottom" })).toBeVisible();
   return terminal;
 }

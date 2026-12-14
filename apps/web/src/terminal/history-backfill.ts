@@ -1,4 +1,4 @@
-import type { HcConnection } from "@doriface/client";
+import type { HcConnection, TerminalSize } from "@doriface/client";
 import type { WTerm } from "@wterm/react";
 
 /**
@@ -8,6 +8,11 @@ import type { WTerm } from "@wterm/react";
  * core's history as text (`terminal.read`), finds where its own history ends in it, and writes what follows into its
  * history before the core repaints the screen. Only when the core's history no longer reaches back that far is
  * anything missing, and only then is it said (history-gap-notice.ts).
+ *
+ * The read is answered after the attach, so it can see a later moment than the repaint: output in between (what was
+ * typed while the line was down) or the view's size taking effect moves the repaint's top rows into the core's history.
+ * Those rows are in the read and in the repaint both, so the read's history is cut where the repaint's screen begins
+ * (#3655).
  */
 
 /** How many of the view's newest history lines must be found in the core's, in order. */
@@ -27,7 +32,11 @@ export type Backfill =
 export interface CoreHistory {
   readonly lines: readonly string[];
   readonly whole: boolean;
+  /** The core's screen under that history, from the same read. */
+  readonly screen: readonly string[];
 }
+
+type Grid = NonNullable<WTerm["bridge"]>;
 
 const lineOf = (text: string): string => text.trimEnd();
 
@@ -36,8 +45,11 @@ const lineOf = (text: string): string => text.trimEnd();
  * and trailing blanks trimmed, as hc's `terminal.read` gives them, so the two can be compared line by line.
  */
 export function viewHistoryLines(term: WTerm, limit = ANCHOR_LINES + CONTEXT_LINES): string[] {
-  const core = term.bridge;
-  if (core === null) return [];
+  return term.bridge === null ? [] : historyLinesOf(term.bridge, limit);
+}
+
+/** A grid's newest history lines, oldest first, at most `limit`, joined as {@link viewHistoryLines} joins them. */
+export function historyLinesOf(core: Grid, limit: number): string[] {
   const count = core.getScrollbackCount();
   const lines: string[] = [];
   let line = "";
@@ -87,13 +99,44 @@ export function missedLines(view: readonly string[], core: readonly string[]): s
 }
 
 /** What a reattach adds to the view, from the view's history and the core's (read with readCoreHistory). */
-export function backfillOf(view: readonly string[], core: CoreHistory): Backfill {
+export function backfillOf(view: readonly string[], core: Pick<CoreHistory, "lines" | "whole">): Backfill {
   const missed = missedLines(view, core.lines);
   if (missed !== null) return missed.length === 0 ? { kind: "none" } : { kind: "recovered", lines: missed };
   // The view's place is not in what the core holds: either the core dropped its oldest history to stay within its bound
   // (hc keeps a few thousand rows) or the read was cut at the rows asked for. What lies between may be missing, and it
   // is said. A `clear` while away reads the same way; nothing tells it apart, so it is said too rather than risk silence.
   return { kind: "gap", lines: core.lines };
+}
+
+/**
+ * How many of the core's newest history lines left its screen after `repaint`, the screen the reattach's first paint
+ * drew (repaint-lines.ts), was taken: where the repaint's lines are found in the core's history and screen as read, the
+ * nearest place first. Its last line is left out of the match, as output since may have added to it (a prompt that took
+ * what was typed). A taller screen can also pull rows out of history above the repaint, giving a negative count.
+ * When the repaint is not found, keep the original read (#3655).
+ */
+export function scrolledSinceRepaint(core: CoreHistory, repaint: readonly string[], growth = 0): number {
+  let shown = repaint.length;
+  while (shown > 0 && repaint[shown - 1] === "") shown -= 1;
+  const compared = shown - 1;
+  if (compared <= 0) return 0;
+  const all = [...core.lines, ...core.screen];
+  const matches = (at: number): boolean => {
+    for (let k = 0; k < compared; k += 1) if (all[at + k] !== repaint[k]) return false;
+    return true;
+  };
+  for (let distance = 0; distance <= Math.max(core.lines.length, growth); distance += 1) {
+    if (distance <= core.lines.length && matches(core.lines.length - distance)) return distance;
+    if (distance > 0 && distance <= growth && matches(core.lines.length + distance)) return -distance;
+  }
+  return 0;
+}
+
+/** `found` without its last `count` lines: those the repaint draws again. */
+function withoutLast(found: Backfill, count: number): Backfill {
+  if (found.kind === "none" || count === 0) return found;
+  const lines = found.lines.slice(0, Math.max(0, found.lines.length - count));
+  return found.kind === "recovered" && lines.length === 0 ? { kind: "none" } : { kind: found.kind, lines };
 }
 
 /**
@@ -140,30 +183,57 @@ export async function readCoreHistory(
   if (all.how === "stitched" || screen.how === "stitched") return "full-screen";
   const history = historyOf(all, screen);
   // hc says incomplete when it holds fewer rows than asked: then this is all of its history.
-  if (history !== null) return { lines: history, whole: !all.complete };
+  if (history !== null) return { lines: history, whole: !all.complete, screen: screen.text.split("\n").map(lineOf) };
   return readCoreHistory(connection, address, lines, tries - 1);
 }
 
 const UNKNOWN: Backfill = { kind: "gap", lines: [] };
 
+interface ReadBack {
+  readonly found: Backfill;
+  /** The read `found` came from; null when there was none to use. */
+  readonly core: CoreHistory | null;
+}
+
+async function readBack(
+  connection: Pick<HcConnection, "call">,
+  address: string,
+  view: readonly string[],
+  steps: readonly number[],
+): Promise<ReadBack> {
+  const [lines, ...larger] = steps;
+  if (lines === undefined) return { found: UNKNOWN, core: null };
+  const core = await readCoreHistory(connection, address, lines).catch(() => "moving" as const);
+  if (core === "full-screen") return { found: { kind: "none" }, core: null };
+  if (core === "moving") return { found: UNKNOWN, core: null };
+  const found = backfillOf(view, core);
+  // A whole history (hc holds no more than this read gave) has nothing further back for a larger read to find.
+  if (found.kind !== "gap" || larger.length === 0 || core.whole) return { found, core };
+  return readBack(connection, address, view, larger);
+}
+
 /**
  * What a reattach to a painted view adds to its history: the core's history read in growing steps until it reaches
- * back to the view's place, or the largest step has been read. Nothing for a full-screen program; a gap with nothing
- * to add when the core could not be read or would not hold still, since then nothing is known to be whole.
+ * back to the view's place, or the largest step has been read, up to where `repaint` (the screen the reattach's first
+ * paint draws; null when it is not known) begins. Nothing for a full-screen program; a gap with nothing to add when the
+ * core could not be read or would not hold still, since then nothing is known to be whole.
  */
 export async function catchUp(
   connection: Pick<HcConnection, "call">,
   address: string,
   view: readonly string[],
-  steps: readonly number[] = READ_STEPS,
+  repaint: Promise<readonly string[] | null> = Promise.resolve(null),
+  stream?: { readonly terminal: TerminalSize; readonly size: TerminalSize },
 ): Promise<Backfill> {
-  const [lines, ...larger] = steps;
-  if (lines === undefined) return UNKNOWN;
-  const core = await readCoreHistory(connection, address, lines).catch(() => "moving" as const);
-  if (core === "full-screen") return { kind: "none" };
-  if (core === "moving") return UNKNOWN;
-  const found = backfillOf(view, core);
-  // A whole history (hc holds no more than this read gave) has nothing further back for a larger read to find.
-  if (found.kind !== "gap" || larger.length === 0 || core.whole) return found;
-  return catchUp(connection, address, view, larger);
+  const { found, core } = await readBack(connection, address, view, READ_STEPS);
+  if (core === null) return found;
+  // Read the live size after the history replies: a resize can land while they are in flight. Both sizes count
+  // physical rows. The read joins soft wraps, so at most this many logical lines can precede the old repaint.
+  const growth = stream === undefined ? 0 : Math.max(0, stream.size.rows - stream.terminal.rows);
+  if (found.kind === "none" && growth === 0) return found;
+  const shown = await repaint;
+  if (shown === null) return found;
+  const scrolled = scrolledSinceRepaint(core, shown, growth);
+  if (scrolled >= 0) return withoutLast(found, scrolled);
+  return backfillOf(view, { lines: [...core.lines, ...core.screen.slice(0, -scrolled)], whole: core.whole });
 }

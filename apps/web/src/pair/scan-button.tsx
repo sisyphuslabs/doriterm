@@ -1,7 +1,8 @@
 import { Button, Notice } from "@doriface/ui";
 import { Camera } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ScanError, startScan } from "./scan.ts";
+import { trackOnboardingStep, trackScanResult } from "../telemetry/track.ts";
+import { offerFromScan, ScanError, startScan } from "./scan.ts";
 
 interface ScanFailureNotice {
   readonly title: string;
@@ -43,13 +44,19 @@ export function ScanButton({ onText }: { readonly onText: (text: string) => void
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
+    const startedAt = performance.now();
     const run = async (): Promise<void> => {
       try {
         const text = await startScan({ video: video.current, signal: controller.signal });
+        // The outcome only: whether the code was an invite, read by the same parser the caller uses on it.
+        trackScanResult(offerFromScan(text).ok ? "decoded" : "not_an_invite", performance.now() - startedAt);
         deliver.current(text);
         setOpen(false);
       } catch (cause) {
-        if (isStopped(cause, controller.signal)) return;
+        const stopped = isStopped(cause, controller.signal);
+        const end = stopped ? "stopped" : cause instanceof ScanError ? cause.failure : "camera";
+        trackScanResult(end, performance.now() - startedAt);
+        if (stopped) return;
         setFailure(noticeOf(cause));
         setOpen(false);
       }
@@ -66,7 +73,13 @@ export function ScanButton({ onText }: { readonly onText: (text: string) => void
             {failure.body}
           </Notice>
         )}
-        <Button size="lg" onClick={() => setOpen(true)}>
+        <Button
+          size="lg"
+          onClick={() => {
+            trackOnboardingStep("scan_opened");
+            setOpen(true);
+          }}
+        >
           <Camera aria-hidden className="size-4" />
           Scan the QR code
         </Button>

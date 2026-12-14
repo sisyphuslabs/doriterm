@@ -1,3 +1,6 @@
+/** Chromium's LayoutUnit: the steps a laid-out width is in. */
+const LAYOUT_UNITS = 64;
+
 /**
  * Ghostty rounds a face's advance and line height to device pixels. Measure the vertical font box at high resolution,
  * so small-size hinting cannot change its em ratio. A DOM probe supplies the browser's actual fractional advance;
@@ -18,7 +21,11 @@ export function applyFontMetrics(element: HTMLElement): boolean {
   probe.style.cssText = "position:absolute;visibility:hidden;width:auto;white-space:pre;letter-spacing:0";
   probe.textContent = "W";
   element.appendChild(probe);
-  const advance = probe.getBoundingClientRect().width;
+  // The browser lays text out in 1/64 px units (LayoutUnit), and its fractional advance can sit a hair off one: 2^-16 px
+  // under 10 px at 16.67 px on a Linux runner. A spacing bridging that hair is no width it can lay out: wterm measures the
+  // advance plus it as the next unit up (10.015625 px), and every DOM overlay placed by that cell (a preedit at the row's
+  // end, a prediction, a link) drifts off the atlas's native cells by 1/64 px a column.
+  const advance = Math.round(probe.getBoundingClientRect().width * LAYOUT_UNITS) / LAYOUT_UNITS;
   probe.remove();
   if (!(advance > 0)) return false;
   const dpr = element.ownerDocument.defaultView?.devicePixelRatio ?? 1;

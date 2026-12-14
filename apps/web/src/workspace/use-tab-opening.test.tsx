@@ -5,6 +5,7 @@ import { tabKey } from "../layout/view.ts";
 import { act, type SetStateAction } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { MachineLayout } from "./use-layout-docs.ts";
+import { buildTabs, type LayoutTab } from "./layout-model.ts";
 import { type TabOpening, type TabOpeningDeps, useTabOpening } from "./use-tab-opening.ts";
 
 // bun test has no DOM: React's client renderer reads `window` and a container, as in join-offer-hook.test.tsx.
@@ -54,11 +55,15 @@ function layoutOf(doc: JsonObject | null, takes: boolean, seen: Seen, readOnly: 
   };
 }
 
-/** Renders useTabOpening over `layout` with no tab in view, and hands back its callbacks and what they did. */
-async function opening(layout: MachineLayout | undefined, seen: Seen): Promise<TabOpening> {
+/** Renders useTabOpening over `layout`, and hands back its callbacks and what they did. */
+async function opening(
+  layout: MachineLayout | undefined,
+  seen: Seen,
+  active: LayoutTab | null = null,
+): Promise<TabOpening> {
   let got: TabOpening | undefined;
   const deps: TabOpeningDeps = {
-    active: null,
+    active,
     tabs: [],
     terminals: [],
     layoutOf: () => layout,
@@ -83,6 +88,34 @@ async function opening(layout: MachineLayout | undefined, seen: Seen): Promise<T
 const fresh = (): Seen => ({ shown: [], keptHere: [], loose: [], written: [] });
 
 describe("useTabOpening (#2470 review)", () => {
+  test.each([0, 1])("a new terminal appends after A, B, C and is shown when tab %i is focused (#3424)", async (at) => {
+    const seen = fresh();
+    const doc: JsonObject = {
+      spaces: [
+        {
+          id: "spc",
+          folder: "",
+          tabs: ["A", "B", "C"].map((id) => ({
+            id,
+            name: id,
+            root: { id, type: "row", children: [{ id: `p-${id}`, type: "block", content: { terminal: id } }] },
+          })),
+        },
+      ],
+    };
+    const layout = { ...layoutOf(doc, true, seen), pins: new Set(["A"]) };
+    const active = buildTabs([layout], [])[at] ?? null;
+    const { openTerminal } = await opening(layout, seen, active);
+    await act(async () => openTerminal("D"));
+    const saved = seen.written[0];
+    const tabs = saved === null || saved === undefined ? [] : tabsOf(saved);
+    expect(tabs.flatMap((tab) => panesOf(tab.root).map((pane) => pane.terminal))).toEqual(["A", "B", "C", "D"]);
+    const last = tabs[3];
+    expect(seen.shown).toEqual([
+      { key: tabKey(null, last?.id ?? ""), pane: last === undefined ? null : (panesOf(last.root)[0]?.id ?? null) },
+    ]);
+  });
+
   test("a terminal opened on a writable machine is written as a new tab holding it, and that tab is shown", async () => {
     const seen = fresh();
     const { openTerminal } = await opening(layoutOf(null, true, seen), seen);

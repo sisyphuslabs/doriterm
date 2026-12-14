@@ -139,9 +139,10 @@ async function ownInvite(calls: DocCalls, now: () => number): Promise<PairingOff
   answered.catch(() => undefined);
   const offerCalls = {
     get: () => calls.get(MESH_OFFER_DOC),
-    set: (value: { request: string; client?: true }, version: number) => calls.set(MESH_OFFER_DOC, value, version),
+    set: (value: { request: string; client?: true; own?: true }, version: number) =>
+      calls.set(MESH_OFFER_DOC, value, version),
   };
-  await askOnce(offerCalls, { request, client: true }, () => false);
+  await askOnce(offerCalls, { request, client: true, own: true }, () => false);
   const answer = await answered;
   if (answer.phase === "failed") throw new JoinRefused(answer.reason);
   if (answer.phase !== "ready") throw new AdmissionEnded("The invite ended before this device used it.");

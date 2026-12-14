@@ -129,7 +129,8 @@ function seedSpacesEach(): string[] {
   return addresses;
 }
 
-const agentsList = (page: Page) => page.locator('[data-slot="agents-list"]');
+/** The list of the tab in view: the lists' other tab stays mounted, hidden and inert, so it keeps its place (#3704). */
+const agentsList = (page: Page) => page.locator('[data-slot="tab-panel"]:not([inert]) [data-slot="agents-list"]');
 const sections = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 const spaceTabs = (page: Page) => page.locator('[data-slot="space-tabs"]');
 const agentsHeading = (page: Page) => page.getByRole("heading", { name: "Agents", exact: true });

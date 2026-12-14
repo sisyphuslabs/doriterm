@@ -1,5 +1,7 @@
 import { Button, cn } from "@doriface/ui";
 import { Check } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { trackOnboardingStep } from "../telemetry/track.ts";
 import { type GuideFacts, guideStore, guideSteps, useGuide } from "./first-run-guide.ts";
 
 export interface FirstRunGuideCardProps extends GuideFacts {
@@ -13,8 +15,15 @@ export interface FirstRunGuideCardProps extends GuideFacts {
  */
 export function FirstRunGuideCard({ onNew, className, ...facts }: FirstRunGuideCardProps) {
   const guide = useGuide();
-  if (guide.status !== "active") return null;
   const steps = guideSteps(guide, facts);
+  // The agent the person opened, seen in the list: counted as it happens here, not again on a later render or reload.
+  const seen = guide.status === "active" && steps.at(-1)?.state === "done";
+  const wasSeen = useRef(seen);
+  useEffect(() => {
+    if (seen && !wasSeen.current) trackOnboardingStep("first_agent_seen");
+    wasSeen.current = seen;
+  }, [seen]);
+  if (guide.status !== "active") return null;
   const finished = steps.every((step) => step.state === "done");
   const agentCurrent = steps.some((step) => step.id === "agent" && step.state === "current");
   const current = steps.findIndex((step) => step.state === "current");

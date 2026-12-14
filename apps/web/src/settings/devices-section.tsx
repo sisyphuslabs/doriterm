@@ -1,4 +1,4 @@
-import { Button, SettingRow } from "@doriface/ui";
+import { Button, SettingRow, TechnicalDetails } from "@doriface/ui";
 import { Laptop, Monitor, Server } from "lucide-react";
 import type { ReactNode } from "react";
 import { hostFailure } from "../connection/host-failure.ts";
@@ -29,11 +29,8 @@ function describe(state: ConnectionState): ReactNode {
       return (
         <>
           {hostFailure(state.error)}
-          {/* The transport's own words (a close code) only behind a disclosure, for a report (#477). */}
-          <details className="mt-1">
-            <summary className="cursor-pointer">Details</summary>
-            <span className="[overflow-wrap:anywhere]">{state.error.message}</span>
-          </details>
+          {/* The transport's own words (a close code) only behind a disclosure, for a report (#477, #3439). */}
+          <TechnicalDetails details={state.error.message} label="the connection to this host" />
         </>
       );
     case "host-failed":

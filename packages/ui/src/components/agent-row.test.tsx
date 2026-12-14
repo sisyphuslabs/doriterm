@@ -36,13 +36,16 @@ describe("AgentRow", () => {
     }
   });
 
-  test("draws tree guides with 1px strokes in bg-dim", () => {
+  test("draws tree guides with 1px strokes in the dim ink, a last child's joint as one rounded corner", () => {
     const markup = renderToStaticMarkup(<AgentRow agent={agent({ depth: 2, guides: ["│", "└"] })} />);
     expect(markup).toContain("data-tree-guides");
     expect(markup).toContain("bg-dim");
     expect(markup).toContain("w-px");
-    expect(markup).toContain("h-px");
+    expect(markup).toMatch(/data-tree-elbow="true" class="[^"]*border-b border-l border-dim/);
     expect(markup).not.toContain("bg-border");
-    expect(markup).not.toContain("1.5px");
+    const middle = renderToStaticMarkup(<AgentRow agent={agent({ depth: 1, guides: ["├"] })} />);
+    expect(middle).toMatch(/data-tree-elbow="true" class="[^"]*h-px bg-dim/);
+    // Hairlines, never a 1.5 px stroke (#2864); positions may sit on the half pixel that centres a line under a glyph.
+    expect(markup).not.toMatch(/(?:w|h)-\[1\.5px\]|border-\[1\.5px\]/);
   });
 });

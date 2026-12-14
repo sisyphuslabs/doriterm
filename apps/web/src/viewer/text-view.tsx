@@ -5,7 +5,7 @@ import { LazyCodeFile } from "../code/lazy.tsx";
 import { isMarkdown, type ReadImage } from "./markdown-links.ts";
 import { CopyButton, MarkdownModes, type MarkdownMode, ViewerFooter, WrapToggle } from "./text-controls.tsx";
 import { languageOf, lineCount, lineEnding, markdownFacts } from "./text-facts.ts";
-import { useBoxSize } from "./use-box-size.ts";
+import { useBoxValue } from "./use-box-size.ts";
 import type { ViewerControl } from "./viewer-control.ts";
 import { fileName, formatSize } from "./viewer-kind.ts";
 
@@ -98,9 +98,9 @@ export function TextView({
   const line = lineOf(state);
   const find = state?.find;
   const wrap = state?.wrap ?? false;
-  const [box, { width }] = useBoxSize();
+  const [box, wide] = useBoxValue(({ width }) => width >= SPLIT_MIN_PX, false);
   const [chosen, setChosen] = useState<MarkdownMode | null>(null);
-  const mode: MarkdownMode = chosen ?? (width >= SPLIT_MIN_PX ? "split" : "preview");
+  const mode: MarkdownMode = chosen ?? (wide ? "split" : "preview");
   useEffect(() => {
     if (line !== undefined || (find ?? "") !== "") setChosen((current) => (current === "split" ? current : "source"));
   }, [line, find]);

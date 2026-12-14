@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 
 // Settings keeps one size at every width (#3001): the search field and the rows under it share their edges, the dialog
@@ -99,7 +99,7 @@ test.describe("the icon rail in landscape", () => {
 
   test("no item is cut at the edge of its list", async ({ page }) => {
     const started = ["one", "two", "three", "four", "five", "six", "seven"].map((name) =>
-      startShell("host", `rail-${name}`),
+      startIdleShell("host", `rail-${name}`),
     );
     try {
       await page.goto("/");

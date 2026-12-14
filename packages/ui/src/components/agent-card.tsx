@@ -17,7 +17,7 @@ export interface AgentCardProps extends Omit<ComponentProps<"button">, "onSelect
   readonly disclosure?: boolean;
   /** Name of the immediate parent agent, announced visually hidden after the name. */
   readonly parentName?: string;
-  /** Keep the bottom line clear of the sub-agents fold the row lays over the card's foot. */
+  /** Keep the bottom line clear of the child-sessions fold the row lays over the card's foot. */
   readonly footRoom?: boolean;
   /** The group header already says Needs you, so a blocked row draws no chip of its own (false in Pinned). */
   readonly compactBlocked?: boolean;
@@ -147,7 +147,7 @@ export function AgentCard({
             >
               {agent.name}
             </span>
-            {parentName === undefined ? null : <span className="sr-only">, sub-agent of {parentName}</span>}
+            {parentName === undefined ? null : <span className="sr-only">, child session of {parentName}</span>}
             {agent.status === "blocked" && !compactBlocked ? <StatusChip status="blocked" glyph={false} /> : null}
           </span>
           {said === undefined ? null : (

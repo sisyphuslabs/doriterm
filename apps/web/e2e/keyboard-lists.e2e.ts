@@ -1,8 +1,12 @@
 import type { Page } from "@playwright/test";
+import { startIdleShell } from "./agents.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { endOwnTerminals } from "./own-terminals.ts";
 import { rows } from "./sidebar-measure.ts";
 
 test.use({ serviceWorkers: "block" });
+
+endOwnTerminals();
 
 const focusIsIn = (page: Page, selector: string) =>
   page.evaluate((within) => document.activeElement?.closest(within) !== null, selector);
@@ -16,9 +20,10 @@ const focusedTerminal = (page: Page) =>
   );
 
 test("each sidebar list is one Tab stop and the arrow keys move within it", async ({ page }) => {
+  // Two idle agents, listed under Idle: a New tab shell is no Agents row (#3408).
+  startIdleShell("host", "lists-one");
+  startIdleShell("host", "lists-two");
   await page.goto("/");
-  await openNewTerminal(page);
-  await openNewTerminal(page);
   const sidebar = page.getByRole("complementary", { name: "Workspace" });
   const idle = sidebar.getByRole("region", { name: "Idle" });
   await expect(rows(idle).nth(1)).toBeVisible({ timeout: 15_000 });

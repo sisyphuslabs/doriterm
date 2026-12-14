@@ -13,7 +13,9 @@
     "test:e2e": "playwright test",
     "test:e2e:two-runs": "bun scripts/e2e-two-runs.ts",
     "capture:readme": "CAPTURE=1 CAPTURE_PRESET=4k playwright test e2e/capture.e2e.ts --grep \"(workspace 1440 (day|night)|agents-attention 1440 day)$\" --workers=1",
-    "bench:render": "bun bench/run.ts"
+    "bench:render": "bun bench/run.ts",
+    "evidence": "bun perf/evidence/record.ts",
+    "perf": "bun perf/run.ts"
   },
   "dependencies": {
     "@capacitor/core": "8.6.0",
@@ -23,6 +25,9 @@
     "@doriface/mesh": "workspace:*",
     "@doriface/protocol": "workspace:*",
     "@doriface/relay-client": "workspace:*",
+    "@doriface/sentry": "workspace:*",
+    "@doriface/telemetry": "workspace:*",
+    "@doriface/telemetry-schema": "workspace:*",
     "@doriface/ui": "workspace:*",
     "@doriface/vault": "workspace:*",
     "@noble/curves": "2.0.1",
@@ -30,11 +35,11 @@
     "@pierre/diffs": "1.7.2",
     "@pierre/words": "0.3.0",
     "@tanstack/react-router": "1.170.46",
-    "@wterm/dom": "0.5.9",
-    "@wterm/ghostty": "0.5.9",
-    "@wterm/react": "0.5.9",
+    "@wterm/dom": "0.6.1",
+    "@wterm/ghostty": "0.6.1",
+    "@wterm/react": "0.6.1",
     "jsqr": "1.4.0",
-    "lucide-react": "1.66.0",
+    "lucide-react": "1.88.0",
     "pdfjs-dist": "^5",
     "pele": "1.13.0",
     "react": "19.3.1",
@@ -49,15 +54,15 @@
   },
   "devDependencies": {
     "@doriface/host": "workspace:*",
-    "@playwright/test": "1.64.1",
-    "@tailwindcss/vite": "4.3.4",
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.2.1",
+    "@vitejs/plugin-react": "6.3.1",
     "react-grab": "0.2.0",
     "react-scan": "0.5.7",
-    "tailwindcss": "4.3.4",
-    "vite": "8.3.5",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.1",
     "vite-plugin-pwa": "2.0.0"
   }
 }

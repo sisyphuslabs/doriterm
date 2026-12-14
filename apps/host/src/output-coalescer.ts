@@ -1,0 +1,205 @@
+import { MAX_PLAINTEXT } from "@doriface/crypto";
+import type { DataHandler } from "./link.ts";
+
+/** One 60 Hz frame: while someone types, burst reads inside it pack into one Noise record; the first leaves at 0 ms. */
+export const COALESCE_WINDOW_MS = 16;
+/** How long after the last user input the output still counts as an answer to it and keeps the 0 ms leading edge. */
+export const INTERACTIVE_WINDOW_MS = 500;
+/**
+ * With nobody typing, output (an agent streaming, a TUI repainting at 20-50 Hz) waits this long after its first byte so
+ * every chunk in the window leaves as one Noise record: at most ~13 records/s instead of one per read.
+ */
+export const IDLE_COALESCE_WINDOW_MS = 75;
+
+export interface OutputCoalescerOptions<TTimer = ReturnType<typeof setTimeout>> {
+  readonly windowMs?: number;
+  readonly idleWindowMs?: number;
+  readonly interactiveWindowMs?: number;
+  readonly maxBytes?: number;
+  readonly now?: () => number;
+  readonly schedule?: (callback: () => void, delayMs: number) => TTimer;
+  readonly cancel?: (handle: TTimer) => void;
+  readonly onError?: (error: unknown) => void;
+}
+
+/**
+ * Adaptive byte coalescer for `hc connect` stdout chunks, in two modes:
+ * - Interactive (within `interactiveWindowMs` of `markInput()`, or of construction): leading edge. A write after
+ *   `windowMs` of quiet with an empty buffer flushes at 0 ms; burst reads inside `windowMs` wait for its timer.
+ * - Unattended (no input for `interactiveWindowMs`): trailing edge. The first buffered byte starts an `idleWindowMs`
+ *   timer and everything read before it fires leaves as one record.
+ * In both, the buffer flushes at once on reaching `maxBytes` (`MAX_PLAINTEXT`, 65 519 bytes), and `markInput()` flushes
+ * output held by an unattended timer right away. Byte order and serial backpressure hold (`DataHandler` is never invoked
+ * concurrently); `flush()` drains buffered tail bytes before EOF; `destroy()` cancels pending timers immediately.
+ */
+export class OutputCoalescer<TTimer = ReturnType<typeof setTimeout>> {
+  readonly #handler: DataHandler;
+  readonly #windowMs: number;
+  readonly #idleWindowMs: number;
+  readonly #interactiveWindowMs: number;
+  readonly #maxBytes: number;
+  readonly #now: () => number;
+  readonly #schedule: (callback: () => void, delayMs: number) => TTimer;
+  readonly #cancel: (handle: TTimer) => void;
+  readonly #onError: ((error: unknown) => void) | undefined;
+  readonly #chunks: Uint8Array[] = [];
+  #buffered = 0;
+  #lastSentAt = Number.NEGATIVE_INFINITY;
+  /** A coalescer starts interactive: it exists because a client just attached, and its first screen should not wait. */
+  #lastInputAt: number;
+  #timer: TTimer | undefined;
+  /** Whether the pending timer is an unattended one, which user input cuts short. */
+  #idleTimer = false;
+  #inFlight: Promise<void> | undefined;
+  #closed = false;
+
+  constructor(handler: DataHandler, options: OutputCoalescerOptions<TTimer> = {}) {
+    this.#handler = handler;
+    this.#windowMs = options.windowMs ?? COALESCE_WINDOW_MS;
+    this.#idleWindowMs = options.idleWindowMs ?? IDLE_COALESCE_WINDOW_MS;
+    this.#interactiveWindowMs = options.interactiveWindowMs ?? INTERACTIVE_WINDOW_MS;
+    this.#maxBytes = options.maxBytes ?? MAX_PLAINTEXT;
+    this.#now = options.now ?? (() => performance.now());
+    this.#schedule = options.schedule ?? ((callback, delayMs) => setTimeout(callback, delayMs) as unknown as TTimer);
+    this.#cancel = options.cancel ?? ((handle) => clearTimeout(handle as unknown as ReturnType<typeof setTimeout>));
+    this.#onError = options.onError;
+    this.#lastInputAt = this.#now();
+  }
+
+  get bufferedBytes(): number {
+    return this.#buffered;
+  }
+
+  get interactive(): boolean {
+    return this.#now() - this.#lastInputAt < this.#interactiveWindowMs;
+  }
+
+  /** Records user input on this session: output goes back to 0 ms leading-edge flushes, and held output leaves now. */
+  markInput(): void {
+    this.#lastInputAt = this.#now();
+    if (this.#closed || !this.#idleTimer) return;
+    this.#clearTimer();
+    void this.#onTimer();
+  }
+
+  async push(chunk: Uint8Array): Promise<void> {
+    if (this.#closed || chunk.byteLength === 0) return;
+    if (this.#inFlight !== undefined) {
+      await this.#waitInFlight();
+      if (this.#closed) return;
+    }
+    const interactive = this.interactive;
+    if (interactive && this.#buffered === 0 && this.#now() - this.#lastSentAt >= this.#windowMs) {
+      this.#clearTimer();
+      await this.#deliver(chunk);
+      return;
+    }
+    this.#chunks.push(chunk);
+    this.#buffered += chunk.byteLength;
+    await this.#drainFull();
+    if (!this.#closed && this.#buffered > 0 && this.#timer === undefined) {
+      const delay = interactive ? Math.max(0, this.#windowMs - (this.#now() - this.#lastSentAt)) : this.#idleWindowMs;
+      this.#idleTimer = !interactive;
+      this.#timer = this.#schedule(() => {
+        this.#timer = undefined;
+        this.#idleTimer = false;
+        void this.#onTimer();
+      }, delay);
+    }
+  }
+
+  /** Flushes all buffered tail bytes cleanly (e.g. before EOF). */
+  async flush(): Promise<void> {
+    this.#clearTimer();
+    if (this.#inFlight !== undefined) {
+      await this.#waitInFlight();
+    }
+    await this.#drainAll();
+  }
+
+  /** Stops any pending flush timer and discards unsent buffered bytes. */
+  destroy(): void {
+    this.#closed = true;
+    this.#clearTimer();
+    this.#chunks.length = 0;
+    this.#buffered = 0;
+  }
+
+  async #drainFull(): Promise<void> {
+    if (this.#closed || this.#buffered < this.#maxBytes) return;
+    this.#clearTimer();
+    await this.#deliver(this.#take(this.#maxBytes));
+    return this.#drainFull();
+  }
+
+  async #drainAll(): Promise<void> {
+    if (this.#closed || this.#buffered === 0) return;
+    await this.#deliver(this.#take(this.#maxBytes));
+    return this.#drainAll();
+  }
+
+  async #onTimer(): Promise<void> {
+    if (this.#closed || this.#buffered === 0) return;
+    if (this.#inFlight !== undefined) {
+      await this.#waitInFlight(true);
+      if (this.#closed || this.#buffered === 0) return;
+    }
+    try {
+      await this.#drainAll();
+    } catch (error) {
+      this.#onError?.(error);
+    }
+  }
+
+  async #waitInFlight(swallow = false): Promise<void> {
+    const pending = this.#inFlight;
+    if (pending === undefined) return;
+    await (swallow ? pending.catch(() => undefined) : pending);
+    return this.#waitInFlight(swallow);
+  }
+
+  #deliver(bytes: Uint8Array): Promise<void> {
+    this.#lastSentAt = this.#now();
+    const tracked = Promise.try(() => this.#handler(bytes)).finally(() => {
+      if (this.#inFlight === tracked) this.#inFlight = undefined;
+    });
+    this.#inFlight = tracked;
+    return tracked;
+  }
+
+  #take(limit: number): Uint8Array {
+    const first = this.#chunks[0];
+    if (first === undefined) return new Uint8Array(0);
+    if (this.#chunks.length === 1 && first.byteLength <= limit) {
+      this.#chunks.length = 0;
+      this.#buffered = 0;
+      return first;
+    }
+    const size = Math.min(limit, this.#buffered);
+    const out = new Uint8Array(size);
+    let offset = 0;
+    while (offset < size) {
+      const head = this.#chunks[0];
+      if (head === undefined) break;
+      const need = size - offset;
+      if (head.byteLength <= need) {
+        out.set(head, offset);
+        offset += head.byteLength;
+        this.#chunks.shift();
+      } else {
+        out.set(head.subarray(0, need), offset);
+        this.#chunks[0] = head.subarray(need);
+        offset += need;
+      }
+    }
+    this.#buffered -= offset;
+    return out;
+  }
+
+  #clearTimer(): void {
+    this.#idleTimer = false;
+    if (this.#timer === undefined) return;
+    this.#cancel(this.#timer);
+    this.#timer = undefined;
+  }
+}

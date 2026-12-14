@@ -16,14 +16,16 @@
 }
 
 /*
- * Hover belongs to a mouse or a trackpad. Tailwind's own `hover:` asks only for `(hover: hover)`, which some touch
- * screens claim, and WebKit keeps a tapped element's hover until the next tap elsewhere: on a phone a row or button
- * tapped once would keep its hover fill. Every `hover:` (and with it `group-hover:` and `peer-hover:`) is drawn only
- * for a fine pointer that can hover; touch gets its feedback from `active:` while the finger is down.
+ * Hover belongs to a mouse, a trackpad or a pen, whatever the device's primary pointer is (#3459 P1): an iPad with a
+ * trackpad reports a coarse primary pointer and still hovers, and a touchscreen laptop reports a fine one and is still
+ * tapped with a finger. WebKit keeps a tapped element's hover until the next tap elsewhere, so a row tapped once would
+ * keep its hover fill. Every `hover:` (and with it `group-hover:` and `peer-hover:`) is drawn only where some pointer
+ * can hover and the last pointer was not a finger (`data-pointer`, written by the web app's pointer-kind.ts before a
+ * tap's mouse events); touch gets its feedback from `active:` while the finger is down.
  */
 @custom-variant hover {
-  @media (hover: hover) and (pointer: fine) {
-    &:hover {
+  @media (any-hover: hover) {
+    &:where(:root:not([data-pointer="touch"]) *):hover {
       @slot;
     }
   }
@@ -133,7 +135,8 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --ease-enter: cubic-bezier(0.15, 0.4, 0.2, 1);
+  --ease-layout: cubic-bezier(0.22, 0.61, 0.12, 1);
   /* Springs (#3032) as the cubic-beziers that play them (motion.ts SPRING_BEZIER, #3088): the screen and the sheet spring. */
   --ease-spring-screen: cubic-bezier(0.29, 0.483, 0.029, 1);
   --ease-spring-sheet: cubic-bezier(0.347, 0.59, 0.028, 1);
@@ -191,7 +194,7 @@
   --pdf-match: rgb(255 212 0 / 0.35);
   --pdf-match-current: rgb(255 170 0 / 0.55);
   --pdf-match-edge: #b07a00;
-  --tabbar-height: 2.625rem;
+  --tabbar-height: 2.75rem;
   --statusbar-height: 1.75rem;
   /* --- Settings (#2914): one set, a fine value here and a coarse one below, so no surface draws its own sizes. Fine
      follows the Herdr desktop app's Settings (flat rows under small uppercase captions, a 190 px navigation); coarse
@@ -237,6 +240,7 @@
   --duration-handle: 150ms;
   --duration-card: 240ms;
   --duration-settle: 120ms;
+  --duration-layout: 200ms;
   --duration-spring-screen: 618ms;
   --duration-spring-sheet: 600ms;
   --overlay-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.28), 0 2px 6px rgb(0 0 0 / 0.12);

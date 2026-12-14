@@ -47,6 +47,24 @@ describe("loadDeviceKey", () => {
     expect(afterReload.publicKey).toEqual(first.publicKey);
   });
 
+  test("a store that keeps a CryptoKey but refuses to clone it back keeps raw bytes and clears the probe (#3368)", async () => {
+    const backing = memoryStore();
+    const refusing = (): KeyValueStore => ({
+      get: async (key) => {
+        const value = await backing.get(key);
+        if (Reflect.get(Object(value), "privateKey") instanceof CryptoKey)
+          throw new DOMException("The object can not be cloned.", "DataCloneError");
+        return value;
+      },
+      put: (key, value) => backing.put(key, value),
+    });
+    const first = await loadDeviceKey(refusing(), globalThis.crypto.subtle);
+    expect(first.kind).toBe("raw");
+    expect(await backing.get("device-key.probe")).toBeNull();
+    const afterReload = await loadDeviceKey(refusing(), globalThis.crypto.subtle);
+    expect(afterReload.publicKey).toEqual(first.publicKey);
+  });
+
   test("a store that throws on write is not read as a browser that cannot keep keys (#1329 review)", async () => {
     const backing = memoryStore();
     const storage: KeyValueStore = {

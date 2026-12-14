@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import { useEffect, useRef, useState } from "react";
+import { pollWhileVisible } from "../connection/poll-while-visible.ts";
 import type { Session } from "./model.ts";
 
 /** How many of a pane's last non-empty lines its cell on the space screen draws (P2: 4 to 8). */
@@ -23,7 +24,8 @@ const readKey = (terminal: Session): string =>
 
 /**
  * The last lines of each live pane the space screen shows, read from its screen (`terminal.read`, the visible lines),
- * when the screen opens, when its agent reports, and every few seconds. A read that fails keeps the lines it had.
+ * when the screen opens, when its agent reports, and every few seconds while the page can be seen (and at once when it
+ * shows again). A read that fails keeps the lines it had.
  */
 export function usePaneTails(
   connection: HcConnection,
@@ -58,9 +60,7 @@ export function usePaneTails(
     const readAll = (): void => {
       for (const address of addresses) void read(address);
     };
-    readAll();
-    const timer = setInterval(readAll, REFRESH_MS);
-    return () => clearInterval(timer);
+    return pollWhileVisible(readAll, REFRESH_MS);
   }, [connection, signature]);
   return tails;
 }

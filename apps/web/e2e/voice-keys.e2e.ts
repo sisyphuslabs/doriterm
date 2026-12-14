@@ -1,5 +1,5 @@
 import { devices, type Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { chordOf, commandModifier } from "./platform-keys.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -17,7 +17,7 @@ const transcript = (page: Page) => page.getByRole("textbox", { name: `Transcript
 
 let address = "";
 test.beforeEach(() => {
-  address = startShell("host", NAME);
+  address = startIdleShell("host", NAME);
 });
 test.afterEach(() => {
   endAgent("host", address);

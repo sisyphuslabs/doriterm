@@ -75,8 +75,8 @@ const keepsKeys = new WeakMap<KeyValueStore, Promise<boolean>>();
 
 /**
  * Whether this store gives a stored CryptoKey back. WebKit's IndexedDB hands an X25519 CryptoKey back as null
- * (bugs.webkit.org 312279), and some WebKit builds refuse to clone it at write time with a DataCloneError (#1634);
- * either way the key must be kept as bytes there or the device is new on every load (#1329).
+ * (bugs.webkit.org 312279), some WebKit builds refuse to clone it at write time with a DataCloneError (#1634), and
+ * WebKit 27 stores it but refuses to clone it back out on read (#3368); either way the key must be kept as bytes there or the device is new on every load (#1329).
  *
  * Any other failure (busy, quota, abort) says nothing about whether it can keep a CryptoKey, so it is raised rather
  * than read as "this browser cannot": answering false there would quietly drop a working browser to raw bytes.
@@ -92,9 +92,15 @@ export async function keepsStoredKeys(storage: KeyValueStore, subtle: SubtleCryp
       if (refusesToClone(cause)) return false;
       throw cause;
     }
-    const back = await storage.get(PROBE);
-    // The probe is a real private key: it must not stay behind once the answer is known (review of #2890).
-    await storage.put(PROBE, null);
+    let back: unknown = null;
+    try {
+      back = await storage.get(PROBE);
+    } catch (cause) {
+      if (!refusesToClone(cause)) throw cause;
+    } finally {
+      // The probe is a real private key: it must not stay behind once the answer is known (review of #2890).
+      await storage.put(PROBE, null);
+    }
     return isStored(back) && back.kind === "webcrypto";
   })();
   keepsKeys.set(storage, probe);

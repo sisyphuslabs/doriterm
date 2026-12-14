@@ -1,5 +1,8 @@
-/** One painted run of selected cells in a row, in px within the grid. */
+/** One painted run of selected cells in a row: its columns `from` up to `to`, and its box in px within the grid. */
 export interface CellRect {
+  readonly row: HTMLElement;
+  readonly from: number;
+  readonly to: number;
   readonly top: number;
   readonly height: number;
   readonly left: number;
@@ -100,7 +103,15 @@ export function selectedCells(range: Range, grid: HTMLElement, cell: number, col
     const from = row === startRow ? startCol : 0;
     const to = row === endRow ? endCol : cols;
     if (to > from) {
-      rects.push({ top: row.offsetTop, height: row.offsetHeight, left: from * cell, width: (to - from) * cell });
+      rects.push({
+        row,
+        from,
+        to,
+        top: row.offsetTop,
+        height: row.offsetHeight,
+        left: from * cell,
+        width: (to - from) * cell,
+      });
     }
   }
   return rects;

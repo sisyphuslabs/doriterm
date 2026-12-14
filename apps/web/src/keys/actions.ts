@@ -78,6 +78,8 @@ export const ACTIONS: readonly ActionDef[] = [
   app("app.sessions", "Open Sessions"),
   // The tab strip's + File (#3201). No default chord: herdr-app has none, and every free chord is a program's.
   app("app.open_file", "Open file"),
+  // The tab strip's + Files (#3394): the focused terminal's folder as a pane of its own. No default chord, as Open file.
+  app("app.open_files", "Open Files"),
   // The tab strip's + Browser, desktop app only: a browser pane with no address yet (#3201). No default chord.
   app("app.open_browser", "Open browser"),
   app("app.zoom_in", "Larger terminal text", "increase_font_size:1"),

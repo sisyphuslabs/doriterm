@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { sidebarElement, sidebarStop, terminalInput } from "./focus-targets.ts";
+import { focusInPlace, sidebarElement, sidebarStop, terminalInput } from "./focus-targets.ts";
 import { isUsable } from "./use-overlay-focus.ts";
 
 /**
@@ -27,7 +27,7 @@ export function useFocusSidebar(shown: boolean, show: () => void): () => void {
   return () => {
     if (behindModal()) return;
     if (sidebarElement()?.contains(document.activeElement) === true) {
-      terminalInput()?.focus();
+      focusInPlace(terminalInput());
       return;
     }
     if (shown) {

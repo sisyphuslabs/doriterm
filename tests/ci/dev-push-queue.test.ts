@@ -163,7 +163,8 @@ test("a pull request run that cancels its older run keeps the single pending slo
 });
 
 type Job = { name?: string; if?: string; needs?: string | string[] };
-type PullRequestWorkflow = { on: { pull_request?: { types?: string[] } | null }; jobs: Record<string, Job> };
+type PullRequestTrigger = { types?: string[]; branches?: string[]; paths?: string[]; "paths-ignore"?: string[] };
+type PullRequestWorkflow = { on: { pull_request?: PullRequestTrigger | null }; jobs: Record<string, Job> };
 const pullRequestWorkflows = workflows
   .filter(({ workflow }) => workflow.on.pull_request !== undefined)
   .map(({ file }) => ({
@@ -239,6 +240,7 @@ test("a draft pull request runs no job and reports no merge check; ready for rev
     "deploy-landing.yml",
     "deploy-web-pr.yml",
     "from-zero.yml",
+    "render-bench.yml",
   ]);
   const reported: string[] = [];
   for (const { file, workflow } of pullRequestWorkflows) {
@@ -260,6 +262,29 @@ test("a draft pull request runs no job and reports no merge check; ready for rev
     );
   }
   expect(reported).toEqual(expect.arrayContaining(MERGE_CHECKS));
+});
+
+// A dependency patch can change the shipped terminal without touching apps/web or the lockfile.
+test.each([
+  ["ci.yml", ["check", "web-e2e-shard"]],
+  ["render-bench.yml", ["bench"]],
+] as const)("%s runs for a ready pull request changing only a dependency patch", (file, ids) => {
+  const workflow = pullRequestWorkflows.find((entry) => entry.file === file)?.workflow;
+  if (!workflow) throw new Error(`no pull request trigger in ${file}`);
+  const trigger = workflow.on.pull_request;
+  if (trigger?.branches) expect(trigger.branches).toContain("dev");
+  const patches = readdirSync(join(DIR, "..", "..", "patches")).filter((name) => name.endsWith(".patch"));
+  expect(patches.length).toBeGreaterThan(0);
+  for (const name of patches) {
+    const patch = `patches/${name}`;
+    const ignored = trigger?.["paths-ignore"]?.some((pattern) => new Bun.Glob(pattern).match(patch));
+    // The last matching path decides, including an exclusion after a broad match.
+    const match = trigger?.paths?.findLast((pattern) => new Bun.Glob(pattern.replace(/^!/, "")).match(patch));
+    const included = trigger?.paths === undefined || (match !== undefined && !match.startsWith("!"));
+    expect({ patch, runs: included && !ignored }).toEqual({ patch, runs: true });
+  }
+  const ready = plan(workflow.jobs, prEvent(false));
+  for (const id of ids) expect(ready[id]?.runs).toBe(true);
 });
 
 test("a push to dev still runs and reports the required checks under their own names", () => {

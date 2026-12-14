@@ -5,6 +5,7 @@ import { MAX_TEXT_BYTES, parseKeyInput } from "../keybar/custom.ts";
 import { addFavorite, removeFavorite } from "../keybar/operations.ts";
 import type { KeyBarSettings } from "../keybar/settings.ts";
 import { keyBarStore } from "../keybar/store.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { listRowClass } from "./settings-layout.tsx";
 
 export interface CustomKeySheetProps {
@@ -58,7 +59,9 @@ export function CustomKeySheet({ open, onOpenChange, settings, readOnly }: Custo
     setKeys("");
     void keyBarStore.update((current) => {
       const result = addFavorite(current, { id, label: name, input: keys });
-      return result.kind === "added" ? result.settings : current;
+      if (result.kind !== "added") return current;
+      trackFeatureUsed("custom_key_saved");
+      return result.settings;
     });
   };
   return (

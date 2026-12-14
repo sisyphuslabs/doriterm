@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { zoomedConfig } from "../workspace/use-app-actions.ts";
+import { zoomedConfig } from "../workspace/terminal-text-size.ts";
 import { isDefault, single, withValues } from "./config.ts";
 import { rendererOptions } from "./render-options.ts";
 import { serializeGhosttyConfig } from "./serialize.ts";

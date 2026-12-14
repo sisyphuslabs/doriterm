@@ -1,6 +1,6 @@
 import { Button, SegmentedControl, SettingRow, Switch } from "@doriface/ui";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { desktopBackgroundSetting } from "../desktop/bridge.ts";
 import { guideStore } from "../pair/first-run-guide.ts";
 import { install, isIos, useInstallOffer } from "../device/install.ts";
@@ -13,6 +13,7 @@ import { desktopUpdateSetting } from "../desktop/update-setting.ts";
 import { UpdateChannelRow } from "./update-channel-row.tsx";
 import type { DisplayMode } from "../terminal/prediction-display.ts";
 import { predictionModeStore, usePredictionMode } from "../terminal/prediction-mode.ts";
+import { trackOnboardingStep } from "../telemetry/track.ts";
 
 const PREDICT_MODES = [
   { value: "adaptive", label: "On slow links" },
@@ -37,6 +38,10 @@ export function DeviceSection() {
   const [background] = useState(() => desktopBackgroundSetting());
   const [updates] = useState(() => desktopUpdateSetting());
   const edgeProbe = useEdgeProbe();
+  const offered = offer !== null;
+  useEffect(() => {
+    if (offered) trackOnboardingStep("install_offer_shown");
+  }, [offered]);
   const rows = [
     <StorageRow key="storage" />,
     background === null ? null : <BackgroundRow key="background" setting={background} />,
@@ -75,7 +80,15 @@ export function DeviceSection() {
         inline
         title="Install Doriterm"
         description="Opens in its own window, from the Dock or the home screen."
-        control={<Button onClick={() => void install(offer.prompt)}>Install</Button>}
+        control={
+          <Button
+            onClick={() =>
+              void install(offer.prompt).then((accepted) => accepted && trackOnboardingStep("install_offer_accepted"))
+            }
+          >
+            Install
+          </Button>
+        }
       />
     ) : offer?.kind === "ios" && mesh.phase === "joined" ? (
       <BrowserInvite key="install" />

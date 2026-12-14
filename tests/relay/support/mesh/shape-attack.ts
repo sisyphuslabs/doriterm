@@ -22,8 +22,8 @@ export interface AttackResult {
 }
 
 const MEMBERS_MS = 120_000;
-/** A member that answered 4404 is probed at most every 5 minutes (section 5.4); one probe reaches the returned host. */
-const PROBE_MS = 6 * 60_000;
+/** A member that answered 4404 is probed at most every 15 minutes (section 5.4); one probe reaches the returned host. */
+const PROBE_MS = 16 * 60_000;
 /** What the returned host logs when a judge's sync session (the mesh stream) reaches it: the host's own line. */
 const REFUSED_AS_REVOKED = handshakeRefusalLine({ kind: SessionKind.Session, stream: "mesh" }, "revoked mesh member");
 

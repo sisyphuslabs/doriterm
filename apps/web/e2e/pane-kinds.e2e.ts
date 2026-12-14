@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { startShell } from "./agents.ts";
+import { atRest } from "./at-rest.ts";
 import { getCoreDoc, setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { LAYOUT_DOC, savedTab } from "./layout-doc.ts";
@@ -82,6 +83,8 @@ const KINDS: readonly Kind[] = [
     title: "spec.pdf",
     block: (pane, dir) => mod(pane, "doriterm.pdf", { path: `${dir}/spec.pdf` }),
   },
+  // Titled by its folder, a fresh temporary one per spec.
+  { name: "files", frame: "files", title: null, block: (pane, dir) => mod(pane, "doriterm.files", { folder: dir }) },
   {
     name: "diff",
     frame: "diff",
@@ -160,7 +163,10 @@ async function splitTab(page: Page, kind: Kind): Promise<{ readonly subject: Loc
   const heading = subject.locator("header h2");
   if (kind.title === null) await expect(heading).toBeVisible({ timeout: 15_000 });
   else await expect(heading).toHaveText(kind.title, { timeout: 15_000 });
-  return { subject, sibling: siblingOf(page, left) };
+  // The sibling terminal can draw after the subject's header: wait for it, so a count of the tab's terminals is whole.
+  const sibling = siblingOf(page, left);
+  await expect(sibling).toBeVisible({ timeout: 15_000 });
+  return { subject, sibling };
 }
 
 /** Tabs [terminal] and [subject alone], the terminal's in view; its address and the subject's own terminal, if any. */
@@ -190,6 +196,7 @@ for (const kind of KINDS) {
       await expect(sibling).toBeHidden();
       await subject.getByRole("button", { name: "Show every pane" }).click();
       await expect(sibling).toBeVisible();
+      await atRest(page);
 
       const [title, target] = [await subject.locator("header h2").boundingBox(), await sibling.boundingBox()];
       if (title === null || target === null) throw new Error("no header or target box");
@@ -219,6 +226,19 @@ for (const kind of KINDS) {
       await expect(sibling).toBeVisible();
       await expect.poll(() => savedTab("tb-two")).toMatch(ONLY_SIBLING);
     });
+
+    // Cmd+W (tab.close) follows the keyboard too: a focused panel goes alone; a terminal's key closes its tab (#3419).
+    if (kind.name !== "terminal")
+      test("closes on the tab.close key once focused, and the terminal beside it stays", async ({ page }) => {
+        const { subject, sibling } = await splitTab(page, kind);
+        await clickBody(sibling);
+        await clickBody(subject);
+        await expect(subject).toHaveAttribute("data-focused", "true");
+        await pressShortcut(page, "tab.close");
+        await expect(subject).toHaveCount(0);
+        await expect(sibling).toBeVisible();
+        await expect.poll(() => savedTab("tb-two")).toMatch(ONLY_SIBLING);
+      });
 
     test("splits a terminal in beside it from its header", async ({ page }) => {
       const { subject } = await splitTab(page, kind);

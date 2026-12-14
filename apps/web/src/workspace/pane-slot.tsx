@@ -24,6 +24,8 @@ export interface PaneActions extends PanelActions {
 
 export interface PaneSlotProps {
   readonly connection: HcConnection;
+  /** The machine whose layout document holds this pane, as this core names it; null for this core's own. */
+  readonly machine: string | null;
   readonly tab: string;
   readonly pane: string;
   /** herdr-app's panel this pane shows instead of a terminal, or null. */
@@ -51,6 +53,7 @@ export interface PaneSlotProps {
 function PaneSlot(props: PaneSlotProps) {
   const {
     connection,
+    machine,
     tab,
     pane,
     mod,
@@ -110,12 +113,25 @@ function PaneSlot(props: PaneSlotProps) {
         <p className="max-w-measure">Waiting for this terminal to start…</p>
       </section>
     );
-  const ctx = { connection, tab, pane, mod, props: panel, shown, titled: split, actions, sends, grant };
-  const kind = paneKindOf(mod, panel);
-  const Icon = kind.icon;
   const take = (): void => {
     if (!focused) onFocus();
   };
+  const ctx = {
+    connection,
+    machine,
+    tab,
+    pane,
+    mod,
+    props: panel,
+    shown,
+    titled: split,
+    actions,
+    sends,
+    grant,
+    focus: take,
+  };
+  const kind = paneKindOf(mod, panel);
+  const Icon = kind.icon;
   return (
     <PaneFrame
       kind={kind.id}
@@ -159,9 +175,18 @@ export interface PlacedPaneProps extends PaneSlotProps {
 export const PlacedPane = memo(function PlacedPane(props: PlacedPaneProps) {
   const { x, y, width, height, frame, grow, bump, hidden, ...slot } = props;
   const ref = useRef<HTMLDivElement>(null);
-  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump });
+  // Its tab is in view: a tab not in view is laid out unzoomed (split-panes.tsx), so only a zoom in the tab in view hides
+  // a pane.
+  const tabShown = slot.shown || hidden;
+  usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump, tabShown });
   return (
-    <div ref={ref} hidden={hidden} className="absolute flex" style={{ left: x, top: y, width, height }}>
+    <div
+      ref={ref}
+      hidden={hidden}
+      data-pane={slot.pane}
+      className="absolute flex"
+      style={{ left: x, top: y, width, height }}
+    >
       <PaneSlot {...slot} />
     </div>
   );

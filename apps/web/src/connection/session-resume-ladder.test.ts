@@ -23,7 +23,7 @@ describe("SessionResumer's ladder", () => {
     expect(resumer.active).toBe(false);
   });
 
-  test("a hidden page keeps dialing past the budget and never gives the session up; the wake then carries it on (#2853 review)", async () => {
+  test("a hidden page pauses dialing past the budget and never gives the session up; the wake then carries it on at once (#2853 review)", async () => {
     jest.useFakeTimers();
     const away = fakeSession(["refused"]);
     let now = 0;
@@ -35,21 +35,22 @@ describe("SessionResumer's ladder", () => {
     );
     resumer.start(new Error("dropped"));
     await turns();
-    // A background page that keeps running: every backoff fires and every dial fails, for 100 s, past the 60 s budget.
+    // A hidden page pauses offline resume dials completely for 100 s (past the 60 s budget) without abandoning.
     for (let step = 0; step < 20; step += 1) {
       now += 5_000;
       jest.advanceTimersByTime(5_000);
-      // oxlint-disable-next-line no-await-in-loop -- each backoff's dial runs before the next one is due
+      // oxlint-disable-next-line no-await-in-loop -- each step advances the hidden window
       await turns();
     }
-    expect(away.calls.resumes).toBeGreaterThan(10);
+    expect(away.calls.resumes).toBe(0);
     expect(away.calls.abandoned).toEqual([]);
     expect(resumer.active).toBe(true);
-    // The person comes back and the host still holds the session.
+    // The person comes back and the host still holds the session: resumes immediately (0 ms).
     away.hostBack();
     hidden = false;
     resumer.now();
     await turns();
+    expect(away.calls.resumes).toBe(1);
     expect(away.calls.abandoned).toEqual([]);
     expect(resumer.active).toBe(false);
   });

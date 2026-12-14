@@ -2,6 +2,7 @@ import { buildPairingUrl, type StaticKey } from "@doriface/crypto";
 import { isJsonObject } from "@doriface/protocol";
 import { requestControl } from "../../../apps/host/src/control.ts";
 import { pendingFromWire } from "../../../apps/host/src/state/pairing.ts";
+import { SuitePins } from "../../../apps/web/src/connection/suite-pins.ts";
 import { joinMesh } from "../../../apps/web/src/mesh/join.ts";
 import type { BrowserJoined, BrowserJoinerDeps } from "../../../apps/web/src/mesh/joiner.ts";
 import type { MembershipStore } from "../../../apps/web/src/mesh/membership.ts";
@@ -49,6 +50,7 @@ export function joinComparedBrowser(
     loadSignKey: async () => browser.sign,
     membership: browser.membership,
     storage: browser.storage,
+    pins: new SuitePins(browser.storage),
     confirm: async (code) => approveOnInviter(inviter, code, (await loadJoinAnchor(browser.storage))?.offer.nonce),
   });
 }

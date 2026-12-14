@@ -9,6 +9,8 @@ export interface ByteLink {
   onData(listener: (bytes: Uint8Array) => void): Unsubscribe;
   onClose(listener: (error: Error | undefined) => void): Unsubscribe;
   close(code?: number, reason?: string): void;
+  /** Optional hint of bytes the transport can send now without waiting on flow-control credit. */
+  availableWindow?(): number | undefined;
 }
 
 export const CloseCode = {
@@ -21,6 +23,8 @@ export const CloseCode = {
   MeshCodeRefused: 4411,
   /** A resume that cannot be honoured (contract v1.11): another dial meets the same answer, so a new session is opened. */
   ResumeRefused: 4413,
+  /** A session-pq first message whose kemId names no static ML-KEM key the host holds (contract v1.14). */
+  StaleSuiteRecord: 4414,
   RateLimited: 4429,
 } as const;
 

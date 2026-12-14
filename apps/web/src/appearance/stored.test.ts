@@ -17,9 +17,15 @@ describe("parseAppearance", () => {
       terminal: "app",
       density: "compact",
       showWordmark: false,
+      motion: "snappy",
       custom: [],
     };
     expect(parseAppearance(stored)).toEqual(stored);
+  });
+
+  test("an animation style that was never stored, or is not one of the three, is Natural", () => {
+    for (const motion of [undefined, "bouncy", 3]) expect(parseAppearance({ motion }).motion).toBe("natural");
+    for (const motion of ["snappy", "natural", "off"] as const) expect(parseAppearance({ motion }).motion).toBe(motion);
   });
 
   test.each([
@@ -33,6 +39,7 @@ describe("parseAppearance", () => {
       terminal: "app",
       density: "comfortable",
       showWordmark: true,
+      motion: "natural",
       custom: [],
     });
   });

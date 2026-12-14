@@ -27,6 +27,7 @@ import { type NoticeEntry, NoticeBook } from "./notices.ts";
 import { LOOPBACK_OWNER, type StoredSubscription, type SubscriptionStore } from "./subscriptions.ts";
 import { NoticeTrigger, type Trigger } from "./trigger.ts";
 import type { VapidKey } from "./web-push.ts";
+import type { UsageRecorder } from "../telemetry/usage-counts.ts";
 
 /** The host's own hc line, as the push service reads and answers terminals through it (the calls #192's banner uses). */
 export type PushCore = ApprovalCore;
@@ -47,6 +48,8 @@ export interface PushServiceOptions {
   /** Runs after a subscription is stored; its reply waits for it, so `ok` means the host watches the agents. */
   readonly onSubscribe?: (() => Promise<void>) | undefined;
   readonly now?: (() => number) | undefined;
+  /** Counts each notice a push service took, and each one it refused or that could not be posted. */
+  readonly notices?: Pick<UsageRecorder, "count"> | undefined;
   readonly log: (line: string) => void;
 }
 
@@ -266,10 +269,12 @@ export class PushService {
   async #send(subscription: StoredSubscription, notice: PushNotice): Promise<void> {
     try {
       const delivery = await deliverPush(subscription, notice, this.#options.vapid, this.#options.post);
+      this.#options.notices?.count(delivery === "sent" ? "notices_sent" : "notices_failed");
       if (delivery === "gone") this.#options.subscriptions.removeEndpoint(subscription.endpoint);
       if (delivery === "failed")
         this.#options.log(`push: the push service refused a notice (${new URL(subscription.endpoint).host})`);
     } catch (error) {
+      this.#options.notices?.count("notices_failed");
       this.#options.log(`push: could not post a notice (${new URL(subscription.endpoint).host}): ${String(error)}`);
     }
   }

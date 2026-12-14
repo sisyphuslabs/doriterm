@@ -19,7 +19,8 @@ test("the find chord finds a line only in the scrollback, steps, and Escape give
   await page.goto("/");
   const terminal = await openNewTerminal(page);
   // One marked line, then enough output to push it far up into the scrollback.
-  await page.keyboard.type("printf 'needle-%s\\n' 7 8; seq 1 400");
+  // Keep "400" out of the predicted and echoed command so only the last output row can satisfy the wait.
+  await page.keyboard.type("printf 'needle-%s\\n' 7 8; seq 1 $((399+1))");
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText("400");
   const atBottom = await terminal.evaluate(

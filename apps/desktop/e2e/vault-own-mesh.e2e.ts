@@ -1,6 +1,6 @@
-// #3258: the packaged desktop app on its own computer's host is taken into that host's mesh by itself, over the loopback
-// socket and its per-launch token, reconnects to its host once as the selection records that host's id, and its mesh
-// vault opens with the main process's keyholder, so Settings > Voice input > Soniox can set a key.
+// #3258 / #3381: the packaged desktop app on its own computer's host is taken into that host's mesh by itself, over the
+// loopback socket and its per-launch token, keeps that loopback session when the selection records the host's id, and
+// its mesh vault opens with the main process's keyholder, so Settings > Voice input > Soniox can set a key.
 import { _electron as electron, expect, test, type ElectronApplication } from "@playwright/test";
 import { encodeRequest, isJsonObject, MESH_STATUS_DOC, parseJsonRpc } from "@doriface/protocol";
 import { execFileSync } from "node:child_process";
@@ -51,7 +51,7 @@ function hostIdOnCore(): string | undefined {
   return undefined;
 }
 
-test("the app joins its own computer's mesh, reconnects to its host once, and its vault opens", async () => {
+test("the app joins its own computer's mesh, keeps its loopback session, and its vault opens", async () => {
   test.setTimeout(180_000);
   if (launched === undefined) throw new Error("the app did not launch");
   const page = await launched.firstWindow();
@@ -79,8 +79,8 @@ test("the app joins its own computer's mesh, reconnects to its host once, and it
   await expect.poll(saved, { timeout: 120_000 }).not.toBe("");
   expect(await saved()).toBe(hostIdOnCore());
   await expect(bar).toBeVisible({ timeout: 30_000 });
-  // The first connection, and the one reconnect the new selection brings.
-  await expect.poll(() => sockets.length, { timeout: 30_000 }).toBe(2 * perConnection);
+  // Recording the host id keeps the open loopback session instead of tearing down the workspace to reconnect (#3381).
+  expect(sockets.length).toBe(perConnection);
 
   const url = new URL(page.url());
   await page.goto(`${url.protocol}//${url.host}/settings#voice`);

@@ -70,4 +70,11 @@ describe("putting a spinner in step", () => {
     inStep(glyph([paused]));
     expect(paused.writes).toBe(0);
   });
+
+  // The mount's lead (a negative delay) is dropped only where the start time now carries it: a paused turn keeps it.
+  test("says which spinners it put in step, leaving out a paused one", () => {
+    const running = glyph([fakeAnimation(4_250)]);
+    const paused = glyph([fakeAnimation(4_250, "paused")]);
+    expect(inStep(running, null, paused)).toEqual([running]);
+  });
 });

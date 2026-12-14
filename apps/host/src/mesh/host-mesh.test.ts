@@ -1,101 +1,18 @@
-import { CloseCode, PAIRING_TTL_MS, rawStaticKey, secureLink, type SecureLink, SessionKind } from "@doriface/crypto";
-import { memoryLinkPair, type MemoryEnd } from "@doriface/crypto/testing";
-import { meshInviteOf } from "@doriface/mesh/join";
-import { OPEN_POLICY } from "@doriface/policy";
+import { CloseCode, PAIRING_TTL_MS, type SecureLink, SessionKind } from "@doriface/crypto";
+import { memoryLinkPair } from "@doriface/crypto/testing";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { LiveSessions } from "../e2ee/sessions.ts";
-import { acceptE2ee } from "../e2ee/accept.ts";
-import { PairingSlots } from "../pairing-slots.ts";
-import { DeviceStore } from "../state/devices.ts";
-import { MeshStore } from "../state/mesh.ts";
 import { PairingStore } from "../state/pairing.ts";
-import { removeSides, side, type Side } from "../testing/join-harness.ts";
-import { machine } from "../testing/mesh-history.ts";
-import { HostMesh } from "./host-mesh.ts";
-import { runJoiner } from "./join.ts";
+import { finishJoining, hostMesh, joining, pairLink, removeHostMeshes } from "../testing/host-mesh-harness.ts";
+import { removeSides, side } from "../testing/join-harness.ts";
 import { JOINER_EXPECTS, MeshLines } from "./lines.ts";
 
-const dirs: string[] = [];
-const stops: (() => void)[] = [];
 afterEach(() => {
   removeSides();
-  for (const stop of stops.splice(0)) stop();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  removeHostMeshes();
 });
-
-const log = (): void => {};
-const invite = meshInviteOf({ kind: "link", mesh: true });
-const comparison = { handshakeHash: new Uint8Array(32), yes: true, confirm: undefined };
-
-function hostMesh(sync?: (session: SecureLink) => void, Sessions = LiveSessions) {
-  const dir = mkdtempSync(join(tmpdir(), "dh-host-mesh-"));
-  dirs.push(dir);
-  const m = machine("alpha");
-  const mesh = new MeshStore(dir, { log });
-  const slots = new PairingSlots(new PairingStore(dir, log), m.identity.noise.publicKey, undefined, log);
-  stops.push(() => slots.stop());
-  const sessions = new Sessions(new DeviceStore(dir), log, mesh);
-  const create = (): HostMesh =>
-    new HostMesh({
-      stateDir: dir,
-      identity: m.identity,
-      mesh,
-      slots,
-      sessions,
-      policy: OPEN_POLICY,
-      hc: { hc: "hc" },
-      relay: { url: undefined },
-      log,
-      sync,
-      floor: () => undefined,
-    });
-  return { dir, m, mesh, sessions, create };
-}
-
-const pairLink = (end: MemoryEnd, remoteStatic: Uint8Array, kind: SessionKind = SessionKind.PairLink): SecureLink =>
-  Object.assign(end, {
-    kind,
-    remoteStatic,
-    handshakeHash: new Uint8Array(32),
-    peerName: "beta",
-    lanUrls: [],
-    stream: "mesh" as const,
-  });
-
-async function joining(fixture: ReturnType<typeof hostMesh>, host: HostMesh, joiner: Side) {
-  const offer = await host.pair(true);
-  const [inviterEnd, joinerEnd] = memoryLinkPair();
-  const [served, joined] = await Promise.all([
-    acceptE2ee(
-      inviterEnd,
-      {
-        identity: fixture.m.identity,
-        mesh: fixture.mesh,
-        pairing: new PairingStore(fixture.dir),
-        devices: new DeviceStore(fixture.dir),
-        policy: OPEN_POLICY,
-        live: fixture.sessions,
-        lanUrls: [],
-        log,
-      },
-      { kind: "relay" },
-    ),
-    secureLink(joinerEnd, {
-      role: "initiator",
-      hostId: fixture.m.identity.hostId,
-      staticKey: rawStaticKey(joiner.m.identity.noise),
-      remoteStatic: fixture.m.identity.noise.publicKey,
-      stream: "mesh",
-      pairing: { mode: "link", linkSecret: offer.linkSecret, name: joiner.m.name },
-    }),
-  ]);
-  if (served === undefined) throw new Error("the join handshake was refused");
-  host.serve(served);
-  return { inviterEnd, joined, served };
-}
 
 describe("the running host's mesh offers", () => {
   test("opening a mesh offer expires the pending joins of the offer it replaces", async () => {
@@ -139,17 +56,7 @@ describe("the running host's mesh offers", () => {
     const host = create();
     const b = side("beta");
     const { inviterEnd, joined } = await joining(fixture, host, b);
-    const dialed = { hostId: m.identity.hostId, noisePub: m.identity.noise.publicKey };
-    const ctx = {
-      ...comparison,
-      invite,
-      identity: b.m.identity,
-      mesh: b.mesh,
-      own: { name: "beta", hcId: "core-b" },
-      dialed,
-      log,
-    };
-    await runJoiner(new MeshLines(joined, JOINER_EXPECTS), { ...ctx, deadline: Date.now() + 60_000 });
+    await finishJoining(fixture, b, joined);
     await new Promise((resolve) => setImmediate(resolve));
     expect(inviterEnd.closeCode).toBeUndefined();
     rmSync(join(dir, "mesh.json"));
@@ -183,17 +90,7 @@ describe("the running host's mesh offers", () => {
     const host = create();
     const b = side("beta");
     const { inviterEnd, joined, served } = await joining(fixture, host, b);
-    const dialed = { hostId: m.identity.hostId, noisePub: m.identity.noise.publicKey };
-    const ctx = {
-      ...comparison,
-      invite,
-      identity: b.m.identity,
-      mesh: b.mesh,
-      own: { name: "beta", hcId: "core-b" },
-      dialed,
-      log,
-    };
-    await runJoiner(new MeshLines(joined, JOINER_EXPECTS), { ...ctx, deadline: Date.now() + 60_000 });
+    await finishJoining(fixture, b, joined);
     await new Promise((resolve) => setImmediate(resolve));
     expect(synced).toEqual([served]);
     expect(inviterEnd.closeCode).toBeUndefined();
@@ -215,17 +112,7 @@ describe("the running host's mesh offers", () => {
     const host = create();
     const b = side("beta");
     const { inviterEnd, joined } = await joining(fixture, host, b);
-    const dialed = { hostId: m.identity.hostId, noisePub: m.identity.noise.publicKey };
-    const ctx = {
-      ...comparison,
-      invite,
-      identity: b.m.identity,
-      mesh: b.mesh,
-      own: { name: "beta", hcId: "core-b" },
-      dialed,
-      log,
-    };
-    await runJoiner(new MeshLines(joined, JOINER_EXPECTS), { ...ctx, deadline: Date.now() + 60_000 });
+    await finishJoining(fixture, b, joined);
     await new Promise((resolve) => setImmediate(resolve));
     expect(inviterEnd.closeCode).toBe(CloseCode.UnknownDevice);
     expect(synced).toEqual([]);

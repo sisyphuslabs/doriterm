@@ -51,8 +51,9 @@ for (const theme of ["day", "night"] as const) {
     test("offline, the first-run's disabled Paste invite keeps a legible label", async ({ page, context }) => {
       await page.addInitScript(() => localStorage.removeItem("doriface.connection"));
       await page.goto("/");
-      await context.setOffline(true);
       const button = page.getByRole("button", { name: "Paste invite" });
+      await expect(button).toBeVisible();
+      await context.setOffline(true);
       await expect(button).toBeDisabled();
       const measured = await measure(page, button);
       await context.setOffline(false);

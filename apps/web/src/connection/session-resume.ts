@@ -1,5 +1,8 @@
 import type { ByteLink } from "@doriface/client";
 import { CloseCode, type SecureSession, SecureLinkError } from "@doriface/crypto";
+import { jittered } from "@doriface/relay-client";
+import { isHostOffline } from "./host-failure.ts";
+import { pageHidden, type ReconnectSight, watchReconnectVisibility } from "./visibility-watch.ts";
 
 /** A session the store can carry on over a new socket (contract v1.11): the session, and how to dial that socket. */
 export interface ResumableSession {
@@ -24,20 +27,29 @@ export const RESUME_BUDGET_MS = 60_000;
 export const RESUME_BACKOFF_MS = [250, 250, 500, 1_000, 2_000, 3_000] as const;
 /** The ladder's last step, the wait every later dial keeps. */
 const [, , , , , LONGEST_WAIT_MS] = RESUME_BACKOFF_MS;
+/**
+ * The waits after the relay answers 4404 HostOffline, one step per 4404 in a row, jittered (#3584). The relay holds a dial
+ * for 5 s while a host redials, so a 4404 says the host has been gone longer than a blip: dialing it every 3 s for the
+ * whole budget cost ~20 relay upgrades a drop. A wake still dials at once.
+ */
+export const RESUME_OFFLINE_BACKOFF_MS = [3_000, 5_000, 10_000] as const;
 
 export interface ResumeHooks {
   /** The session is being carried on (true) or is carried on or given up (false). */
   readonly resuming: (on: boolean) => void;
+  /** The session was carried on over a new socket (just before `resuming(false)`); a session given up never says so. */
+  readonly carried?: (() => void) | undefined;
   /** A dial or resume failed and another follows: why, so the page can say the host is not back yet. */
   readonly failed?: ((error: Error) => void) | undefined;
   readonly log?: ((line: string) => void) | undefined;
   readonly now?: (() => number) | undefined;
   /** Whether the page is in the background now; the document's own visibility unless a test passes another. */
   readonly hidden?: (() => boolean) | undefined;
+  /** Page visibility and window wake signals (matches `poll-while-visible.ts`); defaults to global `document`/`window`. */
+  readonly sight?: ReconnectSight | undefined;
+  /** Jitters the waits after a 4404; `Math.random` unless a test passes another. */
+  readonly random?: (() => number) | undefined;
 }
-
-/** The running page's visibility: no document under a test runner or a worker, so never hidden there. */
-const pageHidden = (): boolean => typeof document !== "undefined" && document.visibilityState === "hidden";
 
 /**
  * Why a connection dropped after its session could not be carried on: the store reconnects as before, and the
@@ -78,10 +90,17 @@ export class SessionResumer {
   readonly #budgetMs: number;
   #abort: AbortController | null = null;
   #wake: (() => void) | null = null;
+  #cancelTimer: (() => void) | null = null;
+  #unwatch: (() => void) | null = null;
+  #paused = false;
+  #forcedWake = false;
+  #wokeThisTick = false;
   #running = false;
   #stopped = false;
   /** When the budget started: the drop, or the page's latest wake. */
   #since = 0;
+  /** 4404s in a row since the drop or the latest wake, walking {@link RESUME_OFFLINE_BACKOFF_MS}. */
+  #offlineStreak = 0;
 
   constructor(session: ResumableSession, hooks: ResumeHooks, budgetMs = RESUME_BUDGET_MS) {
     this.#session = session;
@@ -107,8 +126,12 @@ export class SessionResumer {
    * starts again, since the time the page could not work was not the resume's to spend.
    */
   now(): void {
-    if (!this.#running) return;
+    if (!this.#running || this.#stopped || this.#wokeThisTick) return;
+    this.#markWokeThisTick();
+    this.#paused = false;
+    this.#forcedWake = true;
     this.#since = (this.#hooks.now ?? Date.now)();
+    this.#offlineStreak = 0;
     this.#wake?.();
     this.#abort?.abort(WOKE);
   }
@@ -116,74 +139,171 @@ export class SessionResumer {
   /** The store is closing the connection: nothing more is dialed. */
   stop(): void {
     this.#stopped = true;
+    this.#clearWatch();
+    this.#cancelTimer?.();
+    this.#cancelTimer = null;
+    this.#paused = false;
     this.#abort?.abort(new Error("stopped"));
     this.#wake?.();
     this.#end();
+  }
+
+  #isHidden(): boolean {
+    return (this.#hooks.hidden?.() ?? false) || pageHidden(this.#hooks.sight);
+  }
+
+  #markWokeThisTick(): void {
+    this.#wokeThisTick = true;
+    queueMicrotask(() => {
+      this.#wokeThisTick = false;
+    });
+  }
+
+  #clearWatch(): void {
+    this.#unwatch?.();
+    this.#unwatch = null;
+  }
+
+  #pauseTimer(): void {
+    if (this.#cancelTimer === null) return;
+    this.#cancelTimer();
+    this.#cancelTimer = null;
+    this.#paused = true;
+  }
+
+  #onWake(trigger: "visible" | "focus" | "online"): void {
+    if (!this.#running || this.#stopped) return;
+    if (!this.#paused && trigger !== "online" && !(trigger === "visible" && this.#wake !== null)) return;
+    this.#paused = false;
+    if (trigger === "focus") this.#forcedWake = true;
+    this.#since = (this.#hooks.now ?? Date.now)();
+    this.#offlineStreak = 0;
+    this.#markWokeThisTick();
+    this.#wake?.();
   }
 
   async #run(reason: Error): Promise<void> {
     const now = this.#hooks.now ?? Date.now;
     this.#since = now();
     let last: unknown = reason;
-    for (let attempt = 0; !this.#stopped; attempt += 1) {
-      const secure = this.#session.secure;
-      if (secure.closed) return this.#end();
-      if (!secure.detached) return this.#carriedOn();
-      const abort = new AbortController();
-      this.#abort = abort;
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- dials run one after another, each after its backoff
-        const link = await this.#session.redial(abort.signal);
-        if (abort.signal.aborted) {
-          link.close();
-          throw abort.signal.reason;
+    this.#offlineStreak = 0;
+    this.#unwatch = watchReconnectVisibility(
+      {
+        onHidden: () => this.#pauseTimer(),
+        onResume: (trigger) => this.#onWake(trigger),
+      },
+      this.#hooks.sight,
+    );
+    try {
+      for (let attempt = 0; !this.#stopped; attempt += 1) {
+        const secure = this.#session.secure;
+        if (secure.closed) return this.#end();
+        if (!secure.detached) return this.#carriedOn();
+        if (this.#isHidden() && !this.#forcedWake) {
+          // Hidden tabs pause offline resume loops instead of dialing every 3 s forever; a wake dials immediately (0 ms).
+          // oxlint-disable-next-line no-await-in-loop -- parked while the page is hidden
+          await this.#waitUntilVisible();
+          if (this.#stopped) return;
+          this.#since = now();
+          attempt -= 1;
+          continue;
         }
-        // oxlint-disable-next-line no-await-in-loop -- the resume on this dial's socket, before the next dial
-        await secure.resume(link);
-        return this.#carriedOn();
-      } catch (error) {
-        if (this.#stopped) return;
-        // A dial the wake replaced is no failure: the next one goes at once.
-        if (error === WOKE) continue;
-        last = error;
-        if (isFinal(error)) break;
-        // Only a page someone is looking at spends the budget; a hidden one keeps dialing until it wakes.
-        if (!(this.#hooks.hidden ?? pageHidden)() && now() - this.#since >= this.#budgetMs) break;
-        this.#hooks.log?.(`resume attempt ${attempt + 1} failed: ${message(error)}`);
-        this.#hooks.failed?.(error instanceof Error ? error : new Error(String(error)));
-        // oxlint-disable-next-line no-await-in-loop -- dials run one after another, each after its backoff
-        await this.#wait(RESUME_BACKOFF_MS[Math.min(attempt, RESUME_BACKOFF_MS.length - 1)] ?? LONGEST_WAIT_MS);
-      } finally {
-        if (this.#abort === abort) this.#abort = null;
+        this.#forcedWake = false;
+        const abort = new AbortController();
+        this.#abort = abort;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- dials run one after another, each after its backoff
+          const link = await this.#session.redial(abort.signal);
+          if (abort.signal.aborted) {
+            link.close();
+            throw abort.signal.reason;
+          }
+          // oxlint-disable-next-line no-await-in-loop -- the resume on this dial's socket, before the next dial
+          await secure.resume(link);
+          return this.#carriedOn();
+        } catch (error) {
+          if (this.#stopped) return;
+          // A dial the wake replaced is no failure: the next one goes at once.
+          if (error === WOKE) continue;
+          last = error;
+          if (isFinal(error)) break;
+          // Only a page someone is looking at spends the budget; a hidden one pauses until it wakes.
+          if (!this.#isHidden() && now() - this.#since >= this.#budgetMs) break;
+          this.#hooks.log?.(`resume attempt ${attempt + 1} failed: ${message(error)}`);
+          this.#hooks.failed?.(error instanceof Error ? error : new Error(String(error)));
+          if (this.#isHidden()) {
+            // oxlint-disable-next-line no-await-in-loop -- parked while the page is hidden
+            await this.#waitUntilVisible();
+            if (this.#stopped) return;
+            this.#since = now();
+          } else {
+            this.#offlineStreak = isHostOffline(error) ? this.#offlineStreak + 1 : 0;
+            // oxlint-disable-next-line no-await-in-loop -- dials run one after another, each after its backoff
+            await this.#wait(this.#waitAfter(attempt));
+          }
+        } finally {
+          if (this.#abort === abort) this.#abort = null;
+        }
       }
+      if (this.#stopped) return;
+      this.#hooks.log?.(`giving the session up: ${message(last)}`);
+      this.#end();
+      this.#session.secure.abandon(new ResumeAbandonedError(last));
+    } finally {
+      this.#clearWatch();
     }
-    if (this.#stopped) return;
-    this.#hooks.log?.(`giving the session up: ${message(last)}`);
-    this.#end();
-    this.#session.secure.abandon(new ResumeAbandonedError(last));
+  }
+
+  /** The wait before the next dial: the offline ladder while the relay keeps answering 4404, the resume ladder otherwise. */
+  #waitAfter(attempt: number): number {
+    const streak = this.#offlineStreak;
+    if (streak === 0) return RESUME_BACKOFF_MS[Math.min(attempt, RESUME_BACKOFF_MS.length - 1)] ?? LONGEST_WAIT_MS;
+    const step = RESUME_OFFLINE_BACKOFF_MS[Math.min(streak - 1, RESUME_OFFLINE_BACKOFF_MS.length - 1)];
+    return jittered(step ?? LONGEST_WAIT_MS, this.#hooks.random);
   }
 
   #carriedOn(): void {
     this.#hooks.log?.("session resumed");
+    if (this.#running) this.#hooks.carried?.();
     this.#end();
   }
 
   #end(): void {
+    this.#clearWatch();
     if (!this.#running) return;
     this.#running = false;
     this.#hooks.resuming(false);
   }
 
-  #wait(ms: number): Promise<void> {
+  #waitUntilVisible(): Promise<void> {
     const { promise, resolve } = Promise.withResolvers<void>();
-    const timer = setTimeout(done, ms);
-    function done(): void {
-      clearTimeout(timer);
+    this.#paused = true;
+    const done = (): void => {
+      this.#paused = false;
       resolve();
-    }
+    };
     this.#wake = done;
     return promise.finally(() => {
       if (this.#wake === done) this.#wake = null;
+    });
+  }
+
+  #wait(ms: number): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancel = (): void => clearTimeout(timer);
+    const done = (): void => {
+      cancel();
+      if (this.#cancelTimer === cancel) this.#cancelTimer = null;
+      this.#paused = false;
+      resolve();
+    };
+    timer = setTimeout(done, ms);
+    this.#cancelTimer = cancel;
+    this.#wake = done;
+    return promise.finally(() => {
+      if (this.#wake === done) this.#wake = null;
+      if (this.#cancelTimer === cancel) this.#cancelTimer = null;
     });
   }
 }

@@ -169,6 +169,8 @@ export function normalizeSettings(settings: ConnectionSettings): ConnectionSetti
  */
 export function staysOnThisComputer(settings: ConnectionSettings): boolean {
   if (settings.mode !== "loopback") return false;
+  // Between desktop host launches there is no endpoint to dial, but this is still the local workspace.
+  if (settings.loopbackUrl === "" && settings.token === "") return true;
   let host: string;
   try {
     host = new URL(settings.loopbackUrl).hostname;

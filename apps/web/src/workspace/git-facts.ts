@@ -2,6 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { GIT_FACTS_DOC, type GitFacts, type GitFactsDoc, type MachineView, parseGitFacts } from "@doriface/protocol";
 import type { SpaceGit } from "@doriface/ui";
 import { createContext, use, useCallback, useEffect, useState } from "react";
+import { pollWhileVisible } from "../connection/poll-while-visible.ts";
 
 /** How often the page reads the facts again; the host writes them on its own cadence. */
 const READ_MS = 5_000;
@@ -67,7 +68,10 @@ export function nextDocs(
   return { docs, misses: nextMisses };
 }
 
-/** The documents each connected machine's doriface-host (and this machine's) wrote, read again every few seconds. */
+/**
+ * The documents each connected machine's doriface-host (and this machine's) wrote, read again every few seconds while
+ * the page can be seen.
+ */
 export function useGitFacts(connection: HcConnection, machines: readonly MachineView[]): GitFactsOf {
   const names = machines
     .filter((machine) => machine.state === "connected" || machine.state === "reconnecting")
@@ -101,11 +105,10 @@ export function useGitFacts(connection: HcConnection, machines: readonly Machine
         return same ? before : next;
       });
     };
-    void read();
-    const timer = setInterval(() => void read(), READ_MS);
+    const stop = pollWhileVisible(() => void read(), READ_MS);
     return () => {
       live = false;
-      clearInterval(timer);
+      stop();
     };
   }, [connection, names]);
   return useCallback((machine, dir) => docs.get(machine ?? "")?.dirs[dir], [docs]);

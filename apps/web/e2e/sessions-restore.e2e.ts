@@ -1,7 +1,7 @@
 // Design screen 7: after a machine's core restarts, Sessions lists the terminals that stopped there and restores them.
 // A shell re-runs; any other command is typed at the new prompt and not run (contract open question 3).
 import { isJsonObject } from "@doriface/protocol";
-import { agentRow, startShell } from "./agents.ts";
+import { startShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { hcOn, machineRow, OFFLINE_TEST_TIMEOUT_MS, reconnect, REDIAL_BOUND_MS, switchTo } from "./machine-switch.ts";
@@ -38,7 +38,8 @@ test("a restart's stopped terminals are listed and restored; a non-shell command
   await expect(machineRow(page)).toContainText("connected", { timeout: 30_000 });
   startShell("machine", "restore-shell");
   startCommand("restore-sleep", ["sleep", "600"]);
-  await expect(agentRow(page, "restore-sleep", true)).toBeVisible({ timeout: 15_000 });
+  // Neither is an agent, so the Agents list shows neither (#3408): the machine's core says both run.
+  await expect.poll(livePrograms, { timeout: 15_000 }).toEqual(expect.arrayContaining(["env", "sleep"]));
 
   switchTo("off");
   reconnect();

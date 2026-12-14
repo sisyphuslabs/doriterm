@@ -5,6 +5,8 @@ import {
   type JsonValue,
   MESH_STATUS_DOC,
   type MeshStatus,
+  RELAY_USAGE_DOC,
+  type RelayUsageDoc,
   SOLO_JOINS_DOC,
   type SoloJoins,
 } from "@doriface/protocol";
@@ -55,6 +57,15 @@ export function publishSoloJoins(
   self: string,
 ): Promise<MeshStatusPublish> {
   return attemptPublish(store, SOLO_JOINS_DOC, current, self, 1);
+}
+
+/** Writes what this host passed through its relay to `doriface-relay-usage`, in a mesh or not, by the same rules (#3489). */
+export function publishRelayUsage(
+  store: DocStore,
+  current: () => RelayUsageDoc | undefined,
+  self: string,
+): Promise<MeshStatusPublish> {
+  return attemptPublish(store, RELAY_USAGE_DOC, current, self, 1);
 }
 
 /** Writes the machines attached to this host's core that it shares with the mesh (#2997), by the same rules. */

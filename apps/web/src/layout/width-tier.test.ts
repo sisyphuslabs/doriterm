@@ -37,6 +37,7 @@ describe("the three width tiers (design proposal section 4)", () => {
   });
 
   // Reading the window's size lays the page out when it changed; every component following the tier asks on each render.
+  // The first ask also starts the resize watch (window-resize.ts), which reads the width once, and once per resize.
   test("the window is read once, and again only after it resizes", () => {
     let reads = 0;
     const target = new EventTarget();
@@ -51,8 +52,8 @@ describe("the three width tiers (design proposal section 4)", () => {
       screen: { value: { width: 390, height: 844 } },
     });
     const media = { matches: true, addEventListener: () => undefined };
-    const saved = { window: globalThis.window, matchMedia: globalThis.matchMedia };
-    Object.assign(globalThis, { window: fake, matchMedia: () => media });
+    const saved = { window: globalThis.window, document: globalThis.document, matchMedia: globalThis.matchMedia };
+    Object.assign(globalThis, { window: fake, document: new EventTarget(), matchMedia: () => media });
     try {
       const before = reads;
       expect([currentWidthTier(), currentWidthTier(), currentWidthTier()]).toEqual(["compact", "compact", "compact"]);
@@ -60,7 +61,7 @@ describe("the three width tiers (design proposal section 4)", () => {
       target.dispatchEvent(new Event("resize"));
       currentWidthTier();
       currentWidthTier();
-      expect([once, reads - before - once]).toEqual([2, 2]);
+      expect([once, reads - before - once]).toEqual([3, 3]);
     } finally {
       Object.assign(globalThis, saved);
     }

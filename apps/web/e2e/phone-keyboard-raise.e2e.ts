@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
 import { atRest } from "./at-rest.ts";
 import { expect, test } from "./fixtures.ts";
 import { fakeSoftKeyboard, key, keysBar, PHONE } from "./phone-key-bar.ts";
@@ -65,7 +65,7 @@ for (const buttonsTakeFocus of [true, false]) {
   test(`${engine}: a tap on the terminal, then the keyboard button, raises the keyboard in that tap`, async ({
     page,
   }) => {
-    const shell = startShell("host", "kbdtap");
+    const shell = startIdleShell("host", "kbdtap");
     try {
       await fakeSoftKeyboard(page);
       await recordFocusAfterTaps(page, { buttonsTakeFocus });
@@ -93,19 +93,26 @@ for (const buttonsTakeFocus of [true, false]) {
   });
 }
 
+async function openSessionMenu(page: Page): Promise<void> {
+  await key(page, "Show keyboard").tap();
+  await expect(key(page, "Hide keyboard")).toBeVisible();
+  await atRest(page);
+  await key(page, "Switch session").tap();
+  // The menu takes focus and the keyboard drops. The menu follows the keys down, so a tap aimed at one
+  // row can land on its neighbour until this second ride finishes (#3783).
+  await expect(page.getByRole("menu")).toBeVisible();
+  await atRest(page);
+}
+
 test("closing Switch session gives the terminal the focus inside the closing tap, so the keyboard stays up", async ({
   page,
 }) => {
-  const shell = startShell("host", "kbdmenu");
+  const shell = startIdleShell("host", "kbdmenu");
   try {
     await fakeSoftKeyboard(page);
     await recordFocusAfterTaps(page, { buttonsTakeFocus: true });
     await openTerminal(page, /kbdmenu/);
-    await key(page, "Show keyboard").tap();
-    await expect(keysBar(page)).toBeVisible();
-    await atRest(page);
-
-    await key(page, "Switch session").tap();
+    await openSessionMenu(page);
     const current = page.getByRole("menu").locator('[role="menuitem"][aria-current="true"]');
     await current.tap();
     await expect(page.getByRole("menu")).toHaveCount(0);
@@ -119,7 +126,7 @@ test("closing Switch session gives the terminal the focus inside the closing tap
 test("the keyboard stays down under the keys row until the keyboard button is tapped, which raises it focused", async ({
   page,
 }) => {
-  const shell = startShell("host", "kbdfresh");
+  const shell = startIdleShell("host", "kbdfresh");
   try {
     await fakeSoftKeyboard(page);
     await recordFocusAfterTaps(page, { buttonsTakeFocus: true });
@@ -145,16 +152,12 @@ test("the keyboard stays down under the keys row until the keyboard button is ta
 test("a session picked from Switch session opens with the keyboard down: only the keyboard button raises it", async ({
   page,
 }) => {
-  const first = startShell("host", "kbdone");
-  const second = startShell("host", "kbdtwo");
+  const first = startIdleShell("host", "kbdone");
+  const second = startIdleShell("host", "kbdtwo");
   try {
     await fakeSoftKeyboard(page);
     await openTerminal(page, /kbdone/);
-    await key(page, "Show keyboard").tap();
-    await expect(keysBar(page)).toBeVisible();
-    await atRest(page);
-
-    await key(page, "Switch session").tap();
+    await openSessionMenu(page);
     await page
       .getByRole("menu")
       .getByRole("menuitem", { name: /kbdtwo/ })

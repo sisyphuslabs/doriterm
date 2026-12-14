@@ -21,7 +21,7 @@ export interface LocalHostOptions {
    * (#2047).
    */
   readonly cwd: string;
-  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly env: Readonly<Record<string, string | undefined>> | (() => Readonly<Record<string, string | undefined>>);
   readonly log: (line: string) => void;
   readonly readyTimeoutMs?: number | undefined;
 }
@@ -47,10 +47,16 @@ const STDERR_TAIL = 20;
 export class LocalHost {
   readonly #options: LocalHostOptions;
   #starting: Promise<LocalHostEndpoint> | undefined;
+  #endpoint: LocalHostEndpoint | undefined;
   #child: ChildProcess | undefined;
 
   constructor(options: LocalHostOptions) {
     this.#options = options;
+  }
+
+  /** The running bundled host's loopback endpoint, or undefined when no host is currently up. */
+  runningEndpoint(): LocalHostEndpoint | undefined {
+    return this.#endpoint;
   }
 
   start(): Promise<LocalHostEndpoint> {
@@ -69,6 +75,7 @@ export class LocalHost {
     const child = this.#child;
     this.#child = undefined;
     this.#starting = undefined;
+    this.#endpoint = undefined;
     if (child === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
     const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
     child.kill("SIGTERM");
@@ -77,6 +84,7 @@ export class LocalHost {
 
   #spawn(): Promise<LocalHostEndpoint> {
     const { command, hc, cwd, env, log } = this.#options;
+    const resolvedEnv = typeof env === "function" ? env() : env;
     const token = randomBytes(32).toString("base64url");
     const binary = hc();
     const args = [
@@ -89,7 +97,7 @@ export class LocalHost {
     ];
     const child = spawn(command.file, args, {
       cwd,
-      env: { ...env, DORIFACE_HOST_TOKEN: token },
+      env: { ...resolvedEnv, DORIFACE_HOST_TOKEN: token },
       stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,
     });
@@ -133,7 +141,9 @@ export class LocalHost {
         if (url === undefined || ready) return;
         ready = true;
         clearTimeout(timer);
-        resolve({ url, token });
+        const endpoint: LocalHostEndpoint = { url, token };
+        if (this.#child === child) this.#endpoint = endpoint;
+        resolve(endpoint);
       });
       child.once("error", (error) => fail("host-spawn-failed", `could not start (${error.message})`));
       child.once("exit", (code, signal) => {
@@ -142,6 +152,7 @@ export class LocalHost {
         if (this.#child === child) {
           this.#child = undefined;
           this.#starting = undefined;
+          this.#endpoint = undefined;
         }
         log(`doriface-host exited (${exit})`);
       });

@@ -68,7 +68,14 @@ export const rpcError = (id: Id, code: number, message: string, data?: object) =
 const result = (id: Id, value: object): McpLine => ({ kind: "reply", reply: { jsonrpc: "2.0", id, result: value } });
 
 /** Decodes one complete line without its LF and decides what it asks for; only the methods this host serves exist. */
-export function readMcpLine(bytes: Uint8Array, hostVersion: string, skill: readonly SkillFile[] = []): McpLine {
+export function readMcpLine(
+  bytes: Uint8Array,
+  hostVersion: string,
+  skill: readonly SkillFile[] = [],
+  meshClient = false,
+): McpLine {
+  const routing =
+    ' In mesh mode prefix args with ["--on","<machine name or host ID>"] to call that machine directly. Without --on the configured host is used.';
   const skillFile = (path: string): SkillFile | undefined => skill.find((file) => file.path === path);
   const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
   if (!isJsonObject(value)) throw new Error("an MCP line must be a JSON object");
@@ -101,10 +108,15 @@ export function readMcpLine(bytes: Uint8Array, hostVersion: string, skill: reado
           extensions: { [EVENTS_EXTENSION]: {} },
         },
         _meta: { "io.modelcontextprotocol/serverInfo": { name: "doriterm", version: hostVersion } },
-        instructions: SERVER_INSTRUCTIONS,
+        instructions: meshClient ? SERVER_INSTRUCTIONS + routing : SERVER_INSTRUCTIONS,
       });
     case "tools/list":
-      return result(id, { resultType: "complete", tools: [ONE_TOOL], ttlMs: 300_000, cacheScope: "private" });
+      return result(id, {
+        resultType: "complete",
+        tools: [meshClient ? { ...ONE_TOOL, description: ONE_TOOL.description + routing } : ONE_TOOL],
+        ttlMs: 300_000,
+        cacheScope: "private",
+      });
     case "tools/call": {
       const invalid = (what: string): McpLine => ({ kind: "reply", reply: rpcError(id, -32602, what) });
       const given = isJsonObject(params) ? (params["arguments"] ?? {}) : {};

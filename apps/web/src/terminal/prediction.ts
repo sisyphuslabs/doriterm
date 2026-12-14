@@ -213,6 +213,14 @@ export class Predictor {
     return this.#rtt.estimate;
   }
 
+  /**
+   * A prediction is outstanding. Without one a tick changes nothing more once it has run: `#cull` then only updates the
+   * display gate from the round trip, which moves on a confirmation, never with time.
+   */
+  get pending(): boolean {
+    return this.#predictions.length > 0;
+  }
+
   /** Drawn cells are underlined (mosh `flagging`: a slow link, or a glitch). */
   get underlined(): boolean {
     return this.#gate.underlined;

@@ -1,13 +1,13 @@
-import type { SkillDirStatus, SkillState, SkillStatus } from "@doriface/protocol";
+import type { SkillDirStatus, SkillKept, SkillState, SkillStatus } from "@doriface/protocol";
 import { createHash } from "node:crypto";
-import { lstat, readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readdir, readFile, rm } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 import { compareVersions } from "../self-update/manifest.ts";
 import { isRecord } from "../state/files.ts";
 import type { SkillFile } from "./bundle-macro.ts";
 import { withSkillLock, writeSkillDir } from "./skill-write.ts";
 
-/** The skill's directory name in every agent skill directory, which is also its `name` in SKILL.md. */
+/** The first skill's directory name in every agent skill directory, which is also its `name` in SKILL.md. */
 export const SKILL_NAME = "doriterm";
 
 /** The file a host writes beside the skill: which host version wrote it, and what it wrote. */
@@ -16,6 +16,8 @@ export const MARKER_FILE = ".doriface-host.json";
 const WRITER = "doriface-host";
 
 export interface SkillBundle {
+  /** The skill's directory name, which is also its `name` in SKILL.md. */
+  readonly name: string;
   readonly version: string;
   readonly files: readonly SkillFile[];
 }
@@ -26,7 +28,7 @@ export interface SkillTarget {
   readonly shown: string;
 }
 
-export type InstallAction = "written" | "updated" | "unchanged" | "foreign" | "failed";
+export type InstallAction = "written" | "updated" | "unchanged" | "edited" | "foreign" | "failed";
 export type UninstallAction = "removed" | "missing" | "foreign" | "failed";
 
 export interface DirResult<A> {
@@ -74,14 +76,37 @@ async function readMarker(skillDir: string): Promise<Marker | undefined> {
 interface Found {
   readonly state: SkillState;
   readonly version?: string;
+  /** Why a host leaves it alone: the person changed a copy a host wrote, or no host wrote it. */
+  readonly kept?: SkillKept;
+}
+
+/**
+ * The digest of what is on disk now, the host's own marker left out: equal to the marker's when nobody changed it. A
+ * host writes only folders and regular files, so a link or anything else in the copy is the person's: undefined.
+ */
+async function onDiskDigest(skillDir: string): Promise<string | undefined> {
+  const entries = await readdir(skillDir, { recursive: true, withFileTypes: true });
+  if (entries.some((entry) => !entry.isFile() && !entry.isDirectory())) return undefined;
+  const files = await Promise.all(
+    entries
+      .filter((entry) => entry.isFile())
+      .map(async (entry) => {
+        const path = join(entry.parentPath, entry.name);
+        return { path: relative(skillDir, path).split(sep).join("/"), text: await readFile(path, "utf8") };
+      }),
+  );
+  return bundleDigest(files.filter((file) => file.path !== MARKER_FILE));
 }
 
 async function find(bundle: SkillBundle, target: SkillTarget): Promise<Found> {
-  const skillDir = join(target.path, SKILL_NAME);
+  const skillDir = join(target.path, bundle.name);
   const kind = await entryKind(skillDir);
   if (kind === "none") return { state: "missing" };
   const marker = kind === "dir" ? await readMarker(skillDir) : undefined;
-  if (marker === undefined) return { state: "foreign" };
+  if (marker === undefined) return { state: "foreign", kept: "unmanaged" };
+  // A copy the person changed is theirs now: never overwritten, whatever version wrote it.
+  if ((await onDiskDigest(skillDir)) !== marker.digest)
+    return { state: "foreign", kept: "edited", version: marker.version };
   const order = compareVersions(marker.version, bundle.version);
   // A newer host's copy is left as it is: a host never takes the skill back to an older version.
   const current =
@@ -89,10 +114,12 @@ async function find(bundle: SkillBundle, target: SkillTarget): Promise<Found> {
   return { state: current ? "installed" : "outdated", version: marker.version };
 }
 
-const dirStatus = (target: SkillTarget, found: Found): SkillDirStatus =>
-  found.version === undefined
-    ? { dir: target.shown, state: found.state }
-    : { dir: target.shown, state: found.state, version: found.version };
+const dirStatus = (target: SkillTarget, found: Found): SkillDirStatus => ({
+  dir: target.shown,
+  state: found.state,
+  ...(found.version === undefined ? {} : { version: found.version }),
+  ...(found.kept === undefined ? {} : { kept: found.kept }),
+});
 
 export async function skillStatus(bundle: SkillBundle, targets: readonly SkillTarget[]): Promise<SkillStatus> {
   const dirs = await Promise.all(targets.map(async (target) => dirStatus(target, await find(bundle, target))));
@@ -132,11 +159,14 @@ async function installOne(
   now: () => Date,
   outdatedOnly: boolean,
 ): Promise<DirResult<InstallAction>> {
-  const { state } = await find(bundle, target);
+  const { state, kept, version } = await find(bundle, target);
+  // An edited copy counts as an update left undone only when this host carries a newer version than wrote it.
+  if (state === "foreign" && kept === "edited")
+    return { dir: target.shown, action: compareVersions(version ?? "0", bundle.version) < 0 ? "edited" : "unchanged" };
   if (state === "foreign") return { dir: target.shown, action: "foreign" };
   const write = state === "outdated" || (state === "missing" && !outdatedOnly);
   if (!write) return { dir: target.shown, action: "unchanged" };
-  await writeSkillDir(target.path, SKILL_NAME, bundle.files, markerOf(bundle, now()), state === "outdated");
+  await writeSkillDir(target.path, bundle.name, bundle.files, markerOf(bundle, now()), state === "outdated");
   return { dir: target.shown, action: state === "outdated" ? "updated" : "written" };
 }
 
@@ -170,10 +200,10 @@ export async function uninstallSkill(
     targets.map(async (target): Promise<DirResult<UninstallAction>> => {
       try {
         if ((await entryKind(target.path)) === "none") return { dir: target.shown, action: "missing" };
-        return await withSkillLock(target.path, SKILL_NAME, async (): Promise<DirResult<UninstallAction>> => {
+        return await withSkillLock(target.path, bundle.name, async (): Promise<DirResult<UninstallAction>> => {
           const { state } = await find(bundle, target);
           if (state === "missing" || state === "foreign") return { dir: target.shown, action: state };
-          await rm(join(target.path, SKILL_NAME), { recursive: true, force: true });
+          await rm(join(target.path, bundle.name), { recursive: true, force: true });
           return { dir: target.shown, action: "removed" };
         });
       } catch (error) {

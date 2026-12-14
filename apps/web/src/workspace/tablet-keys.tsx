@@ -13,8 +13,9 @@ import { useStickyKeys } from "./use-sticky-keys.ts";
 export interface TabletKeysProps {
   readonly connection: HcConnection;
   readonly sends: PaneSends;
-  /** The focused pane's terminal, which the keys type into. */
-  readonly focused: Session;
+  readonly terminal: Session;
+  /** A viewer can own focus in this tab; then the bar keeps its size but takes no input. */
+  readonly active: boolean;
   readonly terminals: readonly Session[];
   readonly onOpen: (address: string) => void;
   /** The mic at the bar's end, before the keyboard's button (the photo). */
@@ -25,11 +26,11 @@ export interface TabletKeysProps {
  * A touch tablet's terminal keys (the design photo, #3319): the phone's bar, docked under the panes, typing into the
  * focused pane. The same row, packs, arrow pad, sessions menu and input card as on a phone.
  */
-export function TabletKeys({ connection, sends, focused, terminals, onOpen, mic }: TabletKeysProps) {
-  const address = focused.address;
+export function TabletKeys({ connection, sends, terminal, active, terminals, onOpen, mic }: TabletKeysProps) {
+  const address = terminal.address;
   // Read at each press, so a key always reaches the pane in focus now.
   const [port] = useState<{ current: TerminalPort | null }>(() => ({ current: null }));
-  port.current = sends.port(address);
+  port.current = active ? sends.port(address) : null;
   const host = useHostPlatform(connection, machineOf(address), false);
   const sticky = useStickyKeys(port, host);
   const keyBar = useKeyBarSettings();
@@ -37,7 +38,7 @@ export function TabletKeys({ connection, sends, focused, terminals, onOpen, mic 
   const [packs, setPacks] = useState(false);
   const [card, setCard] = useState(false);
   return (
-    <>
+    <div inert={!active} aria-hidden={active ? undefined : true} className="shrink-0 inert:opacity-50">
       <PhoneKeys
         port={port}
         open={false}
@@ -59,13 +60,13 @@ export function TabletKeys({ connection, sends, focused, terminals, onOpen, mic 
         {...(mic === undefined ? {} : { barMic: mic })}
       />
       <PackSheet
-        open={packs}
+        open={active && packs}
         onOpenChange={(open) => {
           setPacks(open);
           if (!open) requestAnimationFrame(() => port.current?.focus());
         }}
         settings={keyBar}
       />
-    </>
+    </div>
   );
 }

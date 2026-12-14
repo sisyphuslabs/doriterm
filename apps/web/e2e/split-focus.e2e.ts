@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { atRest } from "./at-rest.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { chordFor, focusChord } from "./platform-keys.ts";
 
@@ -128,6 +129,8 @@ async function split(page: Page, platform: Platform, side: "right" | "down", fro
   // The split stays in the tab in view: the selected tab holds the pane it came from too.
   await expect.poll(() => selectedTabHolds(page, from), { timeout: 5_000 }).toBe(true);
   await expect(strip).toHaveCount(tabCount);
+  // The split moves the panes (#3459 U2): where each lies is read once they are at rest.
+  await atRest(page);
   expect(lies(await boxOf(page, created), await boxOf(page, from), side)).toBe(true);
   return created;
 }

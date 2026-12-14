@@ -53,6 +53,7 @@ export interface PredictorViewSources {
 export class PredictorView implements OverlaySource {
   readonly #predictor: Predictor;
   readonly #element: HTMLElement;
+  readonly #mode: () => DisplayMode;
   readonly #listeners = new Set<() => void>();
   readonly #undo: (() => void)[] = [];
   #composing = false;
@@ -66,6 +67,7 @@ export class PredictorView implements OverlaySource {
 
   constructor(wt: WTerm, sources: PredictorViewSources) {
     this.#element = wt.element;
+    this.#mode = sources.mode;
     this.#predictor = new Predictor({
       screen: {
         cursor: () => {
@@ -105,6 +107,7 @@ export class PredictorView implements OverlaySource {
       this.#composing = false;
     };
     const scrolled = (): void => {
+      if (sources.mode() === "never") return;
       const element = this.#element;
       this.#predictor.setScrolledAway(element.scrollHeight - element.clientHeight - element.scrollTop > 1);
       this.#changed();
@@ -147,8 +150,12 @@ export class PredictorView implements OverlaySource {
     this.#changed();
   }
 
-  /** The display mode changed: what is shown may change with no input or write. */
+  /** The display mode changed: resync scroll position skipped while mode was never (#3611). */
   refresh(): void {
+    if (this.#mode() !== "never") {
+      const element = this.#element;
+      this.#predictor.setScrolledAway(element.scrollHeight - element.clientHeight - element.scrollTop > 1);
+    }
     this.#changed();
   }
 
@@ -172,14 +179,17 @@ export class PredictorView implements OverlaySource {
     this.#listeners.clear();
   }
 
-  /** Expiry and the display triggers move with time, so frames tick while a key may still be outstanding. */
+  /**
+   * Expiry and the display triggers move with time, so frames tick while a key may still be outstanding. The tick that
+   * finds none outstanding is the last: it has already handed the gate `active = false`, and the next would change nothing.
+   */
   #schedule(): void {
     if (this.#frame !== 0) return;
     this.#frame = requestAnimationFrame((now) => {
       this.#frame = 0;
       this.#predictor.tick(performance.now());
       this.#changed();
-      if (now < this.#tickUntil) this.#schedule();
+      if (now < this.#tickUntil && this.#predictor.pending) this.#schedule();
     });
   }
 

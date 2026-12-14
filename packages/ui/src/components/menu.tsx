@@ -1,3 +1,4 @@
+import { useSurfaceRef } from "../lib/transition-source.ts";
 import { ContextMenu as BaseContextMenu } from "@base-ui/react/context-menu";
 import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { Check, ChevronRight } from "lucide-react";
@@ -68,6 +69,8 @@ export function Menu(props: MenuProps) {
   } = props;
   const popup = useRef<HTMLDivElement | null>(null);
   const actions = useRef<BaseMenu.Root.Actions | null>(null);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const surface = useSurfaceRef("floating", popup, anchor);
   return (
     <BaseMenu.Root
       actionsRef={actions}
@@ -76,7 +79,7 @@ export function Menu(props: MenuProps) {
       {...(onOpenChange === undefined ? {} : { onOpenChange: (open: boolean) => onOpenChange(open) })}
       onOpenChangeComplete={(open) => open && revealCurrent(popup.current)}
     >
-      <BaseMenu.Trigger render={trigger} disabled={disabled} />
+      <BaseMenu.Trigger ref={anchor} render={trigger} disabled={disabled} />
       <BaseMenu.Portal>
         <BaseMenu.Positioner
           {...(fixedSide ? { collisionAvoidance: { side: "none" } } : {})}
@@ -87,7 +90,7 @@ export function Menu(props: MenuProps) {
         >
           <BaseMenu.Popup
             ref={(element) => {
-              popup.current = element;
+              surface(element);
               if (popupRef !== undefined) popupRef.current = element;
             }}
             {...(finalFocus === undefined ? {} : { finalFocus })}
@@ -133,16 +136,18 @@ export function skipTouchMenu(event: MouseEvent): void {
 }
 
 export function ContextMenu({ trigger, children, open, onOpenChange, finalFocus, popupRef }: ContextMenuProps) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const surface = useSurfaceRef("floating", popupRef, anchor);
   return (
     <BaseContextMenu.Root
       {...(open === undefined ? {} : { open })}
       {...(onOpenChange === undefined ? {} : { onOpenChange: (next) => onOpenChange(next) })}
     >
-      <BaseContextMenu.Trigger render={trigger} />
+      <BaseContextMenu.Trigger ref={anchor} render={trigger} />
       <BaseContextMenu.Portal>
         <BaseContextMenu.Positioner positionMethod="fixed" className={modalLayer}>
           <BaseContextMenu.Popup
-            {...(popupRef === undefined ? {} : { ref: popupRef })}
+            ref={surface}
             {...(finalFocus === undefined ? {} : { finalFocus })}
             className={cn(overlaySurface, "min-w-48 p-1", bounded)}
           >
@@ -176,6 +181,7 @@ export interface PointMenuProps {
  * still scales and fades in, and the close still animates out.
  */
 export function PointMenu({ at, onClose, children, label }: PointMenuProps) {
+  const surface = useSurfaceRef("floating");
   const open = at !== null;
   /** The root has been committed for this opening and its close has not finished yet. */
   const [shown, setShown] = useState(false);
@@ -193,7 +199,7 @@ export function PointMenu({ at, onClose, children, label }: PointMenuProps) {
     >
       <BaseMenu.Portal>
         <BaseMenu.Positioner anchor={anchor} sideOffset={6} positionMethod="fixed" className={modalLayer}>
-          <BaseMenu.Popup aria-label={label} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
+          <BaseMenu.Popup ref={surface} aria-label={label} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
             {children}
           </BaseMenu.Popup>
         </BaseMenu.Positioner>
@@ -207,10 +213,14 @@ export function MenuCaption({ children }: { readonly children: ReactNode }) {
   return <div className="max-w-80 px-2 pt-1 pb-1.5 font-mono text-xs break-all text-muted-foreground">{children}</div>;
 }
 
+/** A menu item lights at once and fades over --duration-micro when the pointer or the keys move on (DESIGN.md 6). */
+const HIGHLIGHT_FEEL = "transition-[background-color] duration-(--duration-micro) ease-out data-highlighted:duration-0";
+
 const ITEM = cn(
   // A label too long for the menu's width wraps, so the row grows from its usual height instead of running out.
   "flex min-h-(--row) cursor-default items-center gap-2.5 rounded-md px-2 py-1 text-sm outline-none select-none",
   "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
+  HIGHLIGHT_FEEL,
 );
 
 const DISABLED = "data-disabled:text-muted-foreground data-disabled:[&_svg]:text-muted-foreground";
@@ -249,12 +259,15 @@ export function MenuSubmenu({ label, icon, keys, onClick, children }: MenuSubmen
   const close = useContext(CloseMenu);
   // Where the row's action put the keyboard (a new terminal's type-ahead input): the closing menu focuses its trigger
   // again for a moment, and the trigger hands that focus straight back (#3281).
+  const anchor = useRef<HTMLButtonElement>(null);
+  const surface = useSurfaceRef("floating", undefined, anchor);
   const handedTo = useRef<HTMLElement | null>(null);
   const stopWatching = useRef<() => void>(() => {});
   useEffect(() => () => stopWatching.current(), []);
   return (
     <BaseMenu.SubmenuRoot>
       <BaseMenu.SubmenuTrigger
+        ref={anchor}
         className={cn(ITEM, DISABLED)}
         {...(onClick === undefined
           ? {}
@@ -286,7 +299,9 @@ export function MenuSubmenu({ label, icon, keys, onClick, children }: MenuSubmen
       </BaseMenu.SubmenuTrigger>
       <BaseMenu.Portal>
         <BaseMenu.Positioner side="inline-end" align="start" alignOffset={-4} sideOffset={4} positionMethod="fixed">
-          <BaseMenu.Popup className={cn(overlaySurface, "min-w-48 p-1", bounded)}>{children}</BaseMenu.Popup>
+          <BaseMenu.Popup ref={surface} className={cn(overlaySurface, "min-w-48 p-1", bounded)}>
+            {children}
+          </BaseMenu.Popup>
         </BaseMenu.Positioner>
       </BaseMenu.Portal>
     </BaseMenu.SubmenuRoot>
@@ -329,6 +344,7 @@ export function MenuRadioItem({
       className={cn(
         "flex h-(--row) cursor-default items-center gap-2.5 rounded-md px-2 text-sm outline-none select-none",
         "data-highlighted:bg-hover [&_svg:not([data-slot=spinner])]:size-3.5 [&_svg]:text-muted-foreground",
+        HIGHLIGHT_FEEL,
       )}
     >
       {icon}

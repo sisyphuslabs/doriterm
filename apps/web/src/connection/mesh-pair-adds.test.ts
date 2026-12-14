@@ -40,6 +40,10 @@ class QuietStore implements MemberConnection {
     this.settings = settings;
   }
 
+  relabel(settings: ConnectionSettings): void {
+    this.settings = settings;
+  }
+
   restoring(): void {}
 
   restartsLocalHost(): void {}

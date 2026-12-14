@@ -2,7 +2,7 @@
 // than to what came before it, the space between groups is at least twice the space between lines inside one, and an
 // agent section's heading starts on the label column of its rows.
 import type { Page } from "@playwright/test";
-import { endAgent, startAgent, startShell } from "./agents.ts";
+import { endAgent, startAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { sectionRhythm, sectionTitleAlignments } from "./section-rhythm.ts";
 
@@ -13,7 +13,7 @@ test.beforeEach(() => {
   started = [
     startAgent("host", "deploy", "blocked", "website"),
     startAgent("host", "review", "working", "doriface"),
-    startShell("host", "shell"),
+    startIdleShell("host", "shell"),
     startAgent("host", "tests", "done", "website"),
   ];
 });

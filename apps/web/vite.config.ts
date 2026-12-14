@@ -117,6 +117,9 @@ export default defineConfig({
   ],
   build: {
     target: "es2023",
+    // A build whose maps go to Sentry writes them without a sourceMappingURL; .github/scripts/sentry-sourcemaps.ts uploads
+    // and deletes them before the build ships (#3469). Every other build writes none.
+    sourcemap: process.env["DORITERM_SENTRY_SOURCEMAPS"] === "1" ? "hidden" : false,
     rolldownOptions: {
       output: {
         chunkFileNames: (chunk) => (isCodeChunk(chunk) ? `${CODE_CHUNKS}/[name]-[hash].js` : "assets/[name]-[hash].js"),

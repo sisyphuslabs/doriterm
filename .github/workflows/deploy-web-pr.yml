@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUN_VERSION: 1.4.4
+  BUN_VERSION: 1.4.5
   NODE_VERSION: 24
   WRANGLER: wrangler@4.158.0
 
@@ -57,6 +57,7 @@ jobs:
           path: apps/web/dist
           include-hidden-files: true
           if-no-files-found: error
+          retention-days: 1
 
   staging:
     name: Staging
@@ -168,3 +169,23 @@ jobs:
           ROLLBACK_OUTCOME: ${{ needs.staging.outputs.rollback }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun .github/scripts/deploy-web-rollback.ts rolled-back
+
+  # web-dist is a same-run handoff between build and staging; drop it once staging has finished.
+  cleanup-artifact:
+    name: Clean up web-dist artifact
+    needs: [build, staging]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete web-dist artifact
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=web-dist" --jq '.artifacts[].id')

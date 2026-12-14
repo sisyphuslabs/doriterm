@@ -1,5 +1,6 @@
 import type { WorkspaceTab } from "@doriface/ui";
 import { type ReactNode, useState } from "react";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { RenameDialog } from "./rename-dialog.tsx";
 import type { Layout } from "./use-layout.ts";
 
@@ -35,7 +36,10 @@ export function useTabRename(
   const submit = (key: string, name: string): void => {
     setRenaming({ key, busy: true, error: null });
     write(key, name.trim()).then(
-      () => setRenaming(null),
+      () => {
+        trackFeatureUsed("tab_rename");
+        return setRenaming(null);
+      },
       (cause: unknown) =>
         setRenaming({ key, busy: false, error: cause instanceof Error ? cause.message : String(cause) }),
     );

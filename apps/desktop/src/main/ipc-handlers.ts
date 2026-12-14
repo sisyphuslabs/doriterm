@@ -24,11 +24,11 @@ import {
   type UpdateReady,
 } from "../shared/bridge.ts";
 import type { DictationHost, DictationOwner } from "./dictation.ts";
-import type { PasteInviteAnswer } from "../shared/paste-invite.ts";
+import type { PasteInviteAnswer, PasteTextAnswer } from "../shared/paste-invite.ts";
 import { assertAppFrame } from "./app-frame.ts";
 import { LocalHostStartError } from "./local-host.ts";
 import { MENU_ACTIONS } from "./menu.ts";
-import { pasteInvite, type PasteInviteDeps } from "./paste-invite.ts";
+import { pasteInvite, type PasteInviteDeps, pasteText } from "./paste-invite.ts";
 
 /** The part of an IPC event the gate reads; `senderFrame` is null once the frame is gone. */
 export interface IpcSender {
@@ -143,6 +143,8 @@ export interface IpcHandlers {
   dictationAbort(event: IpcOwnerSender, candidate: unknown): Promise<boolean>;
   /** Paste invite (#2656): the clipboard's invite link, read only right after the person's own click or key. */
   pasteInvite(event: IpcSender): Promise<PasteInviteAnswer>;
+  /** The terminal menu's Paste: the clipboard's text, read only right after the person's own click or key. */
+  pasteText(event: IpcSender): Promise<PasteTextAnswer>;
 }
 
 const TRIGGER = /^[a-z0-9_+=\-[\];',./`\\]{1,40}$/;
@@ -329,6 +331,10 @@ export function ipcHandlers(deps: IpcDeps): IpcHandlers {
     async pasteInvite(event) {
       assertAppFrame(event, deps.origin);
       return pasteInvite(event.sender?.id, deps);
+    },
+    async pasteText(event) {
+      assertAppFrame(event, deps.origin);
+      return pasteText(event.sender?.id, deps);
     },
   };
 }

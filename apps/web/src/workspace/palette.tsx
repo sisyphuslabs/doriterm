@@ -1,12 +1,13 @@
 import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
 import { CommandPalette } from "@doriface/ui";
-import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useRef } from "react";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useEffect, useMemo } from "react";
 import { resolveKeymap } from "../keys/keymap.ts";
 import { useOverrides } from "../keys/keymap-store.ts";
 import { runAction } from "../keys/dispatcher.ts";
 import { currentPlatform } from "../keys/trigger.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { useOverlayActive } from "../keys/use-overlay-active.ts";
 import { choiceOf, paletteCommands, spaceNameOf } from "./palette-commands.ts";
 import { type FileRoot, fileOfRow, filesGroup } from "./palette-files.ts";
@@ -17,6 +18,7 @@ import { useShown } from "./use-shown.ts";
 import type { ShellAction } from "./shell-actions.ts";
 import { jumpCommands } from "./palette-jumps.ts";
 import { useSpaceSelection } from "./space-selection.ts";
+import { useOverlayTransition } from "../transitions/overlay.ts";
 import { useOverlayFocus } from "./use-overlay-focus.ts";
 
 /** What the palette lists: everything, or only the space's files (+ File, Open file), or its changed files (+ Diff). */
@@ -59,6 +61,7 @@ export function Palette({
   onClose,
 }: PaletteProps) {
   const terminals = useShown(listed);
+  useEffect(() => trackFeatureUsed("command_palette"), []);
   const active = useOverlayActive(onClose);
   const { select: selectSpace } = useSpaceSelection();
   const navigate = useNavigate();
@@ -83,7 +86,13 @@ export function Palette({
       jumps: jumpCommands(spaces),
     });
   }, [mode, terminals, host, fileRows, changeRows, route, actions, spaces, overrides]);
-  const frame = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  // A command that navigates hands the screen straight to its destination.
+  const {
+    panel: frame,
+    surface,
+    scrim,
+  } = useOverlayTransition("palette", () => router.state.location.pathname === "/");
   useOverlayFocus(frame, '[role="combobox"]');
   const run = (id: string): void => {
     const changed = changeOfRow(id);
@@ -100,7 +109,7 @@ export function Palette({
     }
     const choice = choiceOf(id);
     // An action nobody took leaves the palette open on its row instead of closing on nothing.
-    if (choice.kind === "action") return void (runAction(choice.id) && onClose());
+    if (choice.kind === "action") return void (runAction(choice.id, "palette") && onClose());
     onClose();
     if (choice.kind === "agent") onOpenTerminal(choice.address);
     else if (choice.kind === "space") selectSpace(choice.key);
@@ -108,18 +117,23 @@ export function Palette({
   };
   return active ? (
     <>
-      <div className="fixed inset-0 z-40 bg-black/40" aria-hidden onClick={onClose} />
+      <div
+        ref={scrim}
+        className="motion-arrive fixed inset-0 z-40 bg-black/40 [--arrive-from:none]"
+        aria-hidden
+        onClick={onClose}
+      />
       <div
         role="dialog"
         aria-modal
         aria-label="Command palette"
-        ref={frame}
+        ref={surface}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.stopPropagation();
           onClose();
         }}
-        className="pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[calc(var(--safe-top)+0.75rem)] md:pt-[12vh] [&>*]:pointer-events-auto"
+        className="motion-arrive pointer-events-none fixed inset-x-0 top-0 z-50 flex justify-center px-3 pt-[calc(var(--safe-top)+0.75rem)] md:pt-[12vh] [&>*]:pointer-events-auto"
       >
         <CommandPalette
           commands={commands}

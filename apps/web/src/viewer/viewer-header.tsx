@@ -13,6 +13,8 @@ export type ViewerPlace = { readonly root: string; readonly git?: ChangeStatus; 
 
 /** False in a pane of the layout, whose frame or tab names the file already: the header then shows what is left. */
 export const ViewerNamesFile = createContext(true);
+/** The machine that served this client's bytes; never written into shared layout props. */
+export const ViewerMachine = createContext<string | null>(null);
 
 const capital = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 
@@ -64,6 +66,7 @@ export function ViewerHeader({
 }) {
   const Icon = ICONS[kind];
   const named = useContext(ViewerNamesFile);
+  const machine = useContext(ViewerMachine);
   return (
     <header
       data-slot="viewer-header"
@@ -77,6 +80,11 @@ export function ViewerHeader({
           <span data-slot="viewer-meta" className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">
             {meta}
           </span>
+          {machine === null ? null : (
+            <span data-slot="viewer-machine" className="shrink-0 text-xs text-muted-foreground">
+              Read-only · {machine}
+            </span>
+          )}
         </>
       ) : (
         <PlaceTitle path={path} place={place} />

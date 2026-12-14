@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { OutputPacer } from "./output-pacer.ts";
+import { FRAME_BYTES, OutputPacer } from "./output-pacer.ts";
 import { bytes, KIB, manualFrames, manualTimers, OPEN, text } from "./output-pacer.test-support.ts";
 
 // A shell redraws its prompt each time the view resizes (bash 3.2 and zsh do on SIGWINCH). Inside an update a program
@@ -180,4 +180,51 @@ test("on a narrow terminal a themed prompt redrawn after every resize still does
   expect(holds).toEqual(["held"]);
   timers.advance(200);
   expect(holds).toEqual(["held", "let go"]);
+});
+
+/**
+ * An attach replay over a 100 ms round trip that has ended, and one paced frame after it: the attach's catch-up (D5) is
+ * over, so what follows is paced at FRAME_BYTES.
+ */
+function settled(pacer: OutputPacer, frames: ReturnType<typeof manualFrames>, timers: ReturnType<typeof manualTimers>) {
+  pacer.replay({ srtt: () => 100, hold: () => undefined });
+  pacer.push(bytes(KIB));
+  timers.advance(2000);
+  pacer.push(bytes(KIB));
+  frames.nextFrame();
+}
+
+test("a full-screen redraw answering a resize is written in one frame, not cascaded top to bottom over several (#3430)", () => {
+  const frames = manualFrames();
+  const timers = manualTimers();
+  const writes: number[] = [];
+  const pacer = new OutputPacer((written) => writes.push(written.byteLength), frames.frame, timers.now, timers.timer);
+  settled(pacer, frames, timers);
+  writes.length = 0;
+  // A phone's 45x30 grid redrawn by a TUI with no synchronized update: a clear, then every cell colored, ~27 KiB.
+  pacer.resized(45);
+  timers.advance(60);
+  pacer.push(new Uint8Array([...text("\u001b[H\u001b[2J"), ...bytes(27 * KIB)]));
+  frames.nextFrame();
+  expect(writes).toEqual([27 * KIB + 7]);
+  expect(pacer.busy).toBe(false);
+});
+
+test("output past a resize's round trip is paced again: a flood after the redraw still costs a frame at most FRAME_BYTES (#560, #3430)", () => {
+  const frames = manualFrames();
+  const timers = manualTimers();
+  const writes: number[] = [];
+  const pacer = new OutputPacer((written) => writes.push(written.byteLength), frames.frame, timers.now, timers.timer);
+  settled(pacer, frames, timers);
+  writes.length = 0;
+  pacer.resized(45);
+  timers.advance(60);
+  pacer.push(bytes(24 * KIB));
+  // 300 ms after the resize, past its 200 ms round trip: a flood, not the redraw.
+  timers.advance(240);
+  pacer.push(bytes(24 * KIB));
+  frames.nextFrame();
+  expect(writes).toEqual([24 * KIB]);
+  frames.nextFrame();
+  expect(writes).toEqual([24 * KIB, FRAME_BYTES]);
 });

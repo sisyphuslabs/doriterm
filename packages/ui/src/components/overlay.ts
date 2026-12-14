@@ -12,7 +12,7 @@ export const wrapAnywhere = "[overflow-wrap:anywhere] break-keep";
 export const overlaySurface = cn(
   wrapAnywhere,
   "rounded-lg border border-border bg-popover text-popover-foreground shadow-overlay outline-none",
-  "origin-(--transform-origin) transition-[opacity,transform] duration-(--duration-micro) ease-out",
+  "[transform-origin:var(--transform-origin,var(--source-origin,center))] transition-[opacity,scale] duration-(--duration-micro) ease-out",
   "data-starting-style:scale-[0.97] data-starting-style:opacity-0 data-ending-style:scale-[0.97] data-ending-style:opacity-0",
 );
 

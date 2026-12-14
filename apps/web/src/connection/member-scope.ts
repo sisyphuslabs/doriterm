@@ -1,18 +1,20 @@
 import type { ConnectionSettings, MemberTarget } from "./settings.ts";
 
-/** Whether a member's dial settings are unchanged, so an edit elsewhere does not tear down a connection it does not concern. */
+/**
+ * Whether a member's dial settings are unchanged, so an edit elsewhere does not tear down a connection it does not concern.
+ * The name is a label, not a way to dial: a store takes it from the host's own hello, so it may differ from the name the
+ * mesh lists, and comparing it would redial that member on every sync (#3458).
+ */
 export const sameTarget = (held: ConnectionSettings, want: ConnectionSettings): boolean =>
   held.mode === want.mode &&
   held.relayUrl === want.relayUrl &&
   held.hostId === want.hostId &&
-  held.hostName === want.hostName &&
   held.hostKey === want.hostKey &&
   held.viewMember === want.viewMember &&
   held.keySlot === want.keySlot &&
   held.meshId === want.meshId &&
   held.directUrl === want.directUrl &&
-  held.loopbackUrl === want.loopbackUrl &&
-  held.token === want.token;
+  (held.mode !== "loopback" || (held.loopbackUrl === want.loopbackUrl && held.token === want.token));
 
 /**
  * The mesh and key slot a member is dialled as. Set explicitly either way, never inherited from the shared settings: a

@@ -42,6 +42,8 @@ export class PaneCdpGateway {
   readonly #contents: (id: string) => PaneContents | undefined;
   readonly #grants = new Map<string, Grant>();
   #server: Server | undefined;
+  #listenGen = 0;
+  #listening: Promise<number> | undefined;
   #port = 0;
 
   constructor(contents: (id: string) => PaneContents | undefined) {
@@ -80,6 +82,8 @@ export class PaneCdpGateway {
 
   async stop(): Promise<void> {
     for (const id of this.#grants.keys()) this.#end(id);
+    this.#listenGen += 1;
+    this.#listening = undefined;
     const server = this.#server;
     this.#server = undefined;
     this.#port = 0;
@@ -88,15 +92,29 @@ export class PaneCdpGateway {
 
   async #listen(): Promise<number> {
     if (this.#server !== undefined) return this.#port;
-    const server = createServer((socket) => this.#accept(socket));
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => resolve());
-    });
-    const address = server.address();
-    this.#server = server;
-    this.#port = typeof address === "object" && address !== null ? address.port : 0;
-    return this.#port;
+    if (this.#listening !== undefined) return this.#listening;
+    const gen = ++this.#listenGen;
+    const pending = (async (): Promise<number> => {
+      const server = createServer((socket) => this.#accept(socket));
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", () => resolve());
+      });
+      if (this.#listenGen !== gen || this.#grants.size === 0) {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        throw new Error("the pane's grant ended while the CDP listener was starting");
+      }
+      const address = server.address();
+      this.#server = server;
+      this.#port = typeof address === "object" && address !== null ? address.port : 0;
+      return this.#port;
+    })();
+    this.#listening = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.#listenGen === gen) this.#listening = undefined;
+    }
   }
 
   #find(secret: unknown): [string, Grant] | undefined {

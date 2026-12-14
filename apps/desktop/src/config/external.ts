@@ -1,5 +1,5 @@
 /** The exact hosts the shell may open in the system browser; subdomains are not included. */
-export const EXTERNAL_HOSTS = ["github.com", "omo.dev", "herdr.dev", "ghostty.org"] as const;
+export const EXTERNAL_HOSTS = ["github.com", "omo.dev", "herdr.dev", "ghostty.org", "doriterm.com"] as const;
 
 /** The normalized href of an allowlisted link, or undefined. Callers open this exact string. */
 export function allowedExternal(candidate: string): string | undefined {

@@ -104,9 +104,7 @@ test("the tab bar shows the selected space's tabs, and each space comes back on 
   await expect(page.getByRole("tab", { selected: true })).toHaveText(/a-two/);
 });
 
-test('"+" adds a tab right after the selected one, in the selected space only, and a split stays inside its tab', async ({
-  page,
-}) => {
+test('"+" appends a tab in the selected space only, and a split stays inside its tab (#3424)', async ({ page }) => {
   twoSpaces();
   await page.goto("/");
   await spaceRow(page, "beta").click();
@@ -115,7 +113,7 @@ test('"+" adds a tab right after the selected one, in the selected space only, a
   await expect(tabBar(page)).toHaveCount(3, { timeout: 15_000 });
   await expect.poll(savedSpaces, { timeout: 15_000 }).toEqual([
     ["alpha", ["a-one", "a-two"]],
-    ["beta", ["b-one", "", "b-two"]],
+    ["beta", ["b-one", "b-two", ""]],
   ]);
 
   await spaceRow(page, "alpha").click();
@@ -126,7 +124,7 @@ test('"+" adds a tab right after the selected one, in the selected space only, a
   await expect(tabBar(page)).toHaveText([/a-one/, /a-two/]);
   await expect.poll(savedSpaces, { timeout: 15_000 }).toEqual([
     ["alpha", ["a-one", "a-two"]],
-    ["beta", ["b-one", "", "b-two"]],
+    ["beta", ["b-one", "b-two", ""]],
   ]);
 });
 

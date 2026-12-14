@@ -1,0 +1,7 @@
+{
+  "rules": [
+    { "pattern": "doriterm", "space": "doriterm-dori" },
+    { "pattern": "^(review|qa)-", "space": "review-dori" }
+  ],
+  "fallback": "misc-dori"
+}

@@ -4,6 +4,7 @@ import type { WTerm } from "@wterm/react";
 import { Copy, ExternalLink, FileText } from "lucide-react";
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { openTerminalLink } from "../desktop/bridge.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { desktopBrowser } from "../browser/browser-bridge.ts";
 import { linkKind, linkTargetStore, usableTarget } from "../links/link-targets.ts";
 import { isFile } from "../viewer/read-file.ts";
@@ -89,6 +90,8 @@ export function TerminalLinks({
   const { openFile, openUrl } = useMachinesContext();
   const machine = machineOf(address) ?? null;
   const live = use(LiveTerminalsContext);
+  const liveRef = useRef(live);
+  liveRef.current = live;
   const checks = useMemo(() => new FileChecks((path) => isFile(connection, path, machine)), [connection, machine]);
   const [hover, setHover] = useState<Hover | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
@@ -99,18 +102,28 @@ export function TerminalLinks({
   useEffect(() => {
     const element = wt.element;
     const cwd = (): string | null => {
-      const terminal = live?.get(address);
+      const terminal = liveRef.current?.get(address);
       return terminal === undefined ? null : (terminal.foreground?.cwd ?? terminal.cwd);
     };
     const linkAtPoint = (x: number, y: number) => confirmed(linkUnder(wt, x, y), cwd(), checks);
+    let hoverActive = false;
     const show = (held: boolean): void => {
+      if (!held && !hoverActive) return;
       const at = pointer.current;
       const found = held && at !== null && !at.touch ? linkAtPoint(at.x, at.y) : null;
       // A path still being checked is drawn once it is known to be a file, if the pointer is still held over it.
       if (found instanceof Promise) void found.then((link) => link !== null && show(held));
       const link = found instanceof Promise ? null : found;
-      element.classList.toggle("term-link-hover", link !== null);
-      setHover(link === null ? null : { link, lines: underlines(wt, link) });
+      const nextActive = link !== null;
+      if (nextActive !== hoverActive) {
+        hoverActive = nextActive;
+        element.classList.toggle("term-link-hover", nextActive);
+      }
+      if (link === null) {
+        setHover((prev) => (prev === null ? null : null));
+      } else {
+        setHover({ link, lines: underlines(wt, link) });
+      }
     };
     // Where a clicked link goes is the person's choice for its kind (Settings, Links); a link whose text is not its
     // target, or one that may not open, always shows its real target first. Shift with the click takes a web link to
@@ -121,6 +134,7 @@ export function TerminalLinks({
       const chosen =
         kind === null ? "ask" : usableTarget(kind, linkTargetStore.targets[kind], desktopBrowser() !== null);
       const target = external && kind === "web" ? "open" : chosen;
+      if (target === "pane" || target === "open") trackFeatureUsed("link_open");
       if (target === "pane" && link.href !== null) openUrl(link.href, machine);
       else if (target === "open" && link.path !== undefined) openFile(link.path, machine, link.line);
       else if (target === "open" && link.href !== null) openTerminalLink(link.href);
@@ -188,7 +202,7 @@ export function TerminalLinks({
       window.removeEventListener("keyup", onKey);
       element.classList.remove("term-link-hover");
     };
-  }, [wt, openFile, openUrl, machine, address, live, checks]);
+  }, [wt, openFile, openUrl, machine, address, checks]);
 
   const link = offer?.link;
   const close = (): void => {

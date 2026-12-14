@@ -1,15 +1,18 @@
-import { type ClientFlightTestOptions, clientFlight, type PairingSecret } from "./client-flight.ts";
+import { type ClientFlightTestOptions, clientFlight, type ClientSuite, type PairingSecret } from "./client-flight.ts";
 import {
   answerClientFlight,
   type HostFlightTestOptions,
   type HostPairingSecret,
+  type HostSuite,
   readClientFlight,
 } from "./host-flight.ts";
 import { SessionKind } from "./kinds.ts";
 import { type ByteLink, CloseCode, closeCodeOf, SecureLinkError } from "./link.ts";
 import type { Handshake } from "./noise/handshake.ts";
 import { PayloadError, type Stream } from "./payloads.ts";
-import { MAX_HELD_BYTES, type SecureLink, SecuredLink, type SecureSession, type SessionInfo } from "./secured-link.ts";
+import { type RecordBatchingOptions, resolveBatchingOptions } from "./record-batch.ts";
+import { MAX_HELD_BYTES, type SecureLink, SecuredLink, type SecureSession } from "./secured-link.ts";
+import type { SessionInfo } from "./session-info.ts";
 import type { StaticKey } from "./static-key.ts";
 import { REKEY_INTERVAL, Transport } from "./transport.ts";
 
@@ -24,6 +27,11 @@ interface CommonOptions {
   readonly timeoutMs?: number | undefined;
   /** Messages per direction between rekeys; the contract's 2^20 unless a test needs a short cycle. */
   readonly rekeyInterval?: number | undefined;
+  /**
+   * Negotiated Noise-record batching across binary WebSocket messages (`"batch":1` in handshake payloads).
+   * Off unless enabled; when enabled on both peers, multiple Noise records pack into single messages up to 512 KiB.
+   */
+  readonly recordBatching?: boolean | RecordBatchingOptions | undefined;
 }
 
 export interface InitiatorOptions extends CommonOptions {
@@ -36,6 +44,8 @@ export interface InitiatorOptions extends CommonOptions {
   readonly early?: Uint8Array | undefined;
   /** What the session carries: absent or `"hc"` (the hc stream), `"mesh"` or `"push"`; a pairing takes only `"mesh"`. */
   readonly stream?: Stream | undefined;
+  /** Beyond X25519 (contract v1.14): the `"pq":1` opt-in, or a hybrid kind. */
+  readonly suite?: ClientSuite | undefined;
   /** For tests only: fixed randomness. */
   readonly testRandomness?: ClientFlightTestOptions | undefined;
 }
@@ -47,6 +57,8 @@ export interface ClientHello {
   readonly name: string | undefined;
   /** The `stream` member of message 1. */
   readonly stream: Stream | undefined;
+  /** Which key exchange message 1 used, so the host can refuse X25519 from a device that has gone hybrid. */
+  readonly suite: "x25519" | "hybrid";
 }
 
 /**
@@ -70,6 +82,8 @@ export interface ResponderOptions extends CommonOptions {
    * resolves only on the client's confirmation, within the same absolute handshake deadline.
    */
   readonly answerEarly?: ((early: Uint8Array, session: SecureLink) => void) | undefined;
+  /** The host's suite record and static ML-KEM keys; absent: hybrid kinds are unknown kinds (4400), as before v1.14. */
+  readonly suite?: HostSuite | undefined;
   /** For tests only: fixed randomness. */
   readonly testRandomness?: HostFlightTestOptions | undefined;
 }
@@ -89,6 +103,7 @@ const failure = (code: number, message: string, cause?: unknown): SecureLinkErro
 export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<SecureSession> {
   const settled = Promise.withResolvers<SecureSession>();
   const rekeyInterval = options.rekeyInterval ?? REKEY_INTERVAL;
+  const batching = resolveBatchingOptions(options.recordBatching);
   const inbox: Uint8Array[] = [];
   let inboxBytes = 0;
   let session: SecuredLink | undefined;
@@ -116,15 +131,25 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
   const establish = (
     kind: SessionKind,
     handshake: Handshake,
-    info: Pick<SessionInfo, "peerName" | "lanUrls" | "stream">,
+    info: Pick<SessionInfo, "peerName" | "lanUrls" | "stream" | "recordBatching" | "suite" | "suiteRecord">,
   ): SecuredLink => {
-    const { send, receive, handshakeHash, remoteStatic } = handshake.finish(rekeyInterval);
-    return new SecuredLink(link, new Transport(send, receive), {
-      kind,
-      remoteStatic,
-      handshakeHash,
-      ...info,
-    });
+    const { send, receive, handshakeHash, sessionSecret, remoteStatic } = handshake.finish(rekeyInterval);
+    return new SecuredLink(
+      link,
+      new Transport(send, receive),
+      {
+        kind,
+        remoteStatic,
+        handshakeHash,
+        sessionSecret,
+        ...info,
+      },
+      {
+        windowMs: batching.windowMs,
+        maxBatchBytes: batching.maxBatchBytes,
+        clock: batching.clock,
+      },
+    );
   };
   /** Installs the session before anything else is sent, so a peer that answers synchronously reaches it. */
   const resolve = (secured: SecuredLink): void => {
@@ -172,12 +197,19 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
   /** Setup runs inside the failure path too, so a bad code, secret, name or early payload rejects instead of throwing. */
   function runInitiator(opts: InitiatorOptions): void {
     const start = guarded(async () => {
-      const flight = await clientFlight(opts, opts.testRandomness);
+      const flight = await clientFlight({ ...opts, recordBatching: batching.enabled }, opts.testRandomness);
       step = guarded(async (bytes) => {
-        const { handshake, lanUrls } = await flight.reply(bytes);
-        const secured = establish(flight.kind, handshake, { peerName: undefined, lanUrls, stream: opts.stream });
+        const { handshake, lanUrls, recordBatching, suiteRecord } = await flight.reply(bytes);
+        const secured = establish(flight.kind, handshake, {
+          peerName: undefined,
+          lanUrls,
+          stream: opts.stream,
+          recordBatching,
+          ...(flight.suite === "hybrid" ? { suite: "hybrid" } : {}),
+          ...(suiteRecord === undefined ? {} : { suiteRecord }),
+        });
         resolve(secured);
-        secured.send(EMPTY);
+        secured.sendImmediate(EMPTY);
       });
       link.send(flight.first);
     });
@@ -194,15 +226,16 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
       resolve(secured);
     });
     step = guarded(async (bytes) => {
-      const flight = await readClientFlight(bytes, opts.hostId, opts.staticKey, opts.testRandomness);
-      const { message, handshake, hello, remoteStatic } = flight;
+      const flight = await readClientFlight(bytes, opts.hostId, opts.staticKey, opts.testRandomness, opts.suite);
+      const { role, suite, handshake, hello, remoteStatic } = flight;
       const name = hello.kind === "pairing" ? hello.name : undefined;
-      const verdict = opts.authorize({ kind: message.kind, remoteStatic, name, stream: hello.stream });
+      const verdict = opts.authorize({ kind: role, remoteStatic, name, stream: hello.stream, suite });
       if (!verdict.accept) throw failure(verdict.closeCode ?? CloseCode.UnknownDevice, verdict.reason ?? "refused");
-      if (message.kind !== SessionKind.Session && verdict.secret === undefined) {
+      if (role !== SessionKind.Session && verdict.secret === undefined) {
         throw failure(CloseCode.UnknownDevice, "no pairing is pending");
       }
       const lanUrls = opts.lanUrls ?? [];
+      const recordBatching = batching.enabled && hello.recordBatching === true;
       const reply = await answerClientFlight(
         flight,
         opts.hostId,
@@ -210,8 +243,16 @@ export function secureLink(link: ByteLink, options: SecureLinkOptions): Promise<
         verdict.secret,
         lanUrls,
         opts.testRandomness,
+        recordBatching,
+        opts.suite?.record,
       );
-      pending = establish(message.kind, handshake, { peerName: name, lanUrls: [], stream: hello.stream });
+      pending = establish(role, handshake, {
+        peerName: name,
+        lanUrls: [],
+        stream: hello.stream,
+        recordBatching,
+        ...(suite === "hybrid" ? { suite: "hybrid" } : {}),
+      });
       if (hello.kind === "session") pending.hold(hello.early);
       step = confirm;
       link.send(reply);

@@ -71,3 +71,28 @@ test.describe("on the phone", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test("with storage refused, telemetry asks nothing and sends nothing, even in a build with it on (#3650)", async ({
+  page,
+}) => {
+  const collector: string[] = [];
+  await page.route("https://t.omo.dev/**", (route) => {
+    collector.push(route.request().url());
+    return route.abort();
+  });
+  const sentry: string[] = [];
+  await page.route(/sentry\.io/, (route) => {
+    sentry.push(route.request().url());
+    return route.abort();
+  });
+  await page.addInitScript(() => Reflect.set(globalThis, "__DORITERM_TELEMETRY_ENABLED__", true));
+  const errors = await openWithStorageRefused(page);
+  await expect(page.getByRole("heading", { name: "Join a mesh" })).toBeVisible();
+  await expect(page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Join a mesh" })).toBeVisible();
+  await expect(page.getByRole("alertdialog", { name: "Diagnostics and usage analytics" })).toHaveCount(0);
+  expect(collector).toEqual([]);
+  expect(sentry).toEqual([]);
+  expect(errors).toEqual([]);
+});

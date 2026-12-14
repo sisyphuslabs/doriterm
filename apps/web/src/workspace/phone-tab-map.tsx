@@ -113,13 +113,13 @@ function PaneCell(props: {
         status === "blocked" ? "border-2 border-status-blocked" : "border-border",
       )}
     >
-      <span className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border px-2">
+      <span className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border bg-chrome px-2">
         <StatusIndicator status={status} decorative className="size-3" />
         <span className="min-w-0 truncate text-xs font-medium text-foreground">{title}</span>
       </span>
       <span
         aria-hidden
-        className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-2 py-1.5 font-mono text-2xs leading-snug break-all whitespace-pre-wrap text-foreground"
+        className="flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-2 py-1.5 font-mono text-2xs leading-snug break-all whitespace-pre-wrap text-term-fg"
       >
         {lines.map((line, index) => (
           <span key={index}>{line === "" ? " " : line}</span>

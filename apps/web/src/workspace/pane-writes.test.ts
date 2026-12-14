@@ -63,32 +63,32 @@ describe("every write that adds a pane checks the document first (#2146)", () =>
   test("a new tab writes the tab it keeps beside it, unless the document already shows that tab's terminal", () => {
     const tab = { id: "tb-new", name: "", root: rowOf("tb-new", "p-new", "t2").root };
     const kept = { terminal: "t1", tab: rowOf("tb-kept", "p-kept", "t1"), follows: true };
-    expect(shown(newTabWrite(null, "t2", tab, space, undefined, kept).doc)).toEqual([["t1"], ["t2"]]);
-    const adopted = newTabWrite(docOf([["t1"]]), "t2", tab, space, undefined, kept);
+    expect(shown(newTabWrite(null, "t2", tab, space, kept).doc)).toEqual([["t1"], ["t2"]]);
+    const adopted = newTabWrite(docOf([["t1"]]), "t2", tab, space, kept);
     expect(shown(adopted.doc)).toEqual([["t1"], ["t2"]]);
     expect(adopted.instead).toBeNull();
     // The new tab's own terminal already shown: nothing is written, and the view goes where it is.
-    const both = newTabWrite(docOf([["t1"], ["t2"]]), "t2", tab, space, undefined, kept);
+    const both = newTabWrite(docOf([["t1"], ["t2"]]), "t2", tab, space, kept);
     expect(both).toEqual({ doc: null, instead: { tab: "tb1", pane: "p1-0" } });
   });
 
-  test("a new tab whose kept tab was adopted while it waited goes right after the adopting tab, in its space (#2231)", () => {
+  test("a new tab whose kept tab was adopted while it waited appends to the adopting space (#2231, #3424)", () => {
     const tab = { id: "tb-new", name: "", root: rowOf("tb-new", "p-new", "t2").root };
     const kept = { terminal: "t1", tab: rowOf("tb-kept", "p-kept", "t1"), follows: true };
     // t1, the terminal the transient tab showed, was adopted into tb0 of space spc while this write waited.
-    const written = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, space, undefined, kept).doc;
-    expect(spacesOf(written)).toEqual([["spc", ["tb0", "tb-new", "tb1"]]]);
+    const written = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, space, kept).doc;
+    expect(spacesOf(written)).toEqual([["spc", ["tb0", "tb1", "tb-new"]]]);
   });
 
   test("a new tab asked for in a new space or in a named space goes there, even when its kept tab was adopted (#2231)", () => {
     const tab = { id: "tb-new", name: "", root: rowOf("tb-new", "p-new", "t2").root };
     const kept = { terminal: "t1", tab: rowOf("tb-kept", "p-kept", "t1"), follows: false };
-    const fresh = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, space, undefined, kept).doc;
+    const fresh = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, space, kept).doc;
     expect(spacesOf(fresh)).toEqual([
       ["spc", ["tb0", "tb1"]],
       ["spc-new", ["tb-new"]],
     ]);
-    const named = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, { id: "spc", folder: "" }, undefined, kept).doc;
+    const named = newTabWrite(docOf([["t1"], ["t0"]]), "t2", tab, { id: "spc", folder: "" }, kept).doc;
     expect(spacesOf(named)).toEqual([["spc", ["tb0", "tb1", "tb-new"]]]);
   });
 

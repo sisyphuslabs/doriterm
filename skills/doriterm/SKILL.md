@@ -1,6 +1,8 @@
 ---
 name: doriterm
 description: "Use for anything run through Doriterm or herdr-core (hc): starting, reading, messaging, waiting on or cleaning up coding agents, background programs, servers and long commands in terminals that stay alive; running commands or editing files on another machine; putting a terminal in a Doriterm space; choosing and installing the coding agent to run (OmO, omo.dev); and the Doriterm host (doriface-host): install or update, relay status, joining machines into a mesh (including one reached only over ssh), pairing phones and browsers, revoking a member. Load it before reaching for your own sub-agent tool, shell '&', nohup or tmux on a machine that has hc. Triggers: doriterm, doriface, doriface-host, hc, herdr-core, omo, mesh, relay, pair a phone, add a machine, run in the background, start an agent."
+metadata:
+  version: "unreleased"
 ---
 
 # Doriterm

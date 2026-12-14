@@ -1,4 +1,4 @@
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { hcOn, STATE_BOUND_MS } from "./machine-switch.ts";
@@ -13,8 +13,8 @@ test.describe("renaming a machine with its terminals open", () => {
   let remote = "";
   let renamed = false;
   test.beforeEach(() => {
-    local = startShell("host", "home");
-    remote = startShell("machine", "e2e");
+    local = startIdleShell("host", "home");
+    remote = startIdleShell("machine", "e2e");
   });
   test.afterEach(() => {
     if (renamed) hcOn("host", ["machine", "rename", RENAMED, MACHINE_NAME]);

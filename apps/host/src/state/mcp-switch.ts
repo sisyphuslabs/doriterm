@@ -81,8 +81,19 @@ export class McpSwitch {
     this.#cached = undefined;
   }
 
-  setEnabled(on: boolean): void {
-    withStateLock(this.#dir, () => writePrivateJson(this.#path, { version: 1, enabled: on }));
+  /** Writes the switch; true when that changed it. A switch that cannot be read is written over, which changes it. */
+  setEnabled(on: boolean): boolean {
+    const changed = withStateLock(this.#dir, () => {
+      let was: boolean | undefined;
+      try {
+        was = readEnabled(this.#path);
+      } catch {
+        was = undefined;
+      }
+      writePrivateJson(this.#path, { version: 1, enabled: on });
+      return was !== on;
+    });
     this.#cached = undefined;
+    return changed;
   }
 }

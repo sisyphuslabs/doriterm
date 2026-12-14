@@ -1,6 +1,7 @@
 import { HeldUpdate } from "./held-update.ts";
 import { onTime } from "./late-timer.ts";
 import { CREDIT_WINDOW_BYTES, REPLAY_MAX_BYTES, ReplayHold, type ReplayOptions } from "./replay-hold.ts";
+import { ResizeAnswer } from "./resize-answer.ts";
 import { opensUpdate, SynchronizedUpdate } from "./synchronized-update.ts";
 
 /** At most this much output is written to a terminal per paint: a flood costs each frame a bounded slice (#560). */
@@ -22,8 +23,7 @@ export {
 export { SYNCHRONIZED_HOLD_CAP_MS, SYNCHRONIZED_UNPACED_MS } from "./held-update.ts";
 
 export { LATE_TIMER_MS } from "./late-timer.ts";
-/** The least a shell's answer to a resize may be: a themed prompt redrawn twice, whatever the terminal's width (#2922). */
-export const RESIZE_ANSWER_MIN_BYTES = 2 * 1024;
+export { RESIZE_ANSWER_MIN_BYTES, RESIZE_REDRAW_MAX_BYTES } from "./resize-answer.ts";
 
 /** Milliseconds from some fixed point, for how long an update has been open. */
 export type Clock = () => number;
@@ -34,6 +34,12 @@ interface Pending {
   readonly credit: (bytes: number) => void;
   /** Arrived within a round trip of the view's resize: the shell answering it (a prompt redrawn on SIGWINCH, #2922). */
   readonly answer: boolean;
+  /**
+   * Arrived within a round trip of the view's resize, inside the redraw's allowance: the program redrawing its screen
+   * for the new size. It is written whole in the frame that takes it, never cut at FRAME_BYTES, or the screen is drawn
+   * from row 0 down over several frames with the rows below still blank (#3430).
+   */
+  readonly redraw: boolean;
   /** A step taken between the bytes around it ({@link OutputPacer.inOrder}); its `bytes` are empty. */
   readonly step?: () => void;
 }
@@ -135,9 +141,8 @@ export class OutputPacer {
    * it to tell whether bytes came behind it (late-timer.ts). An answer the hold ignores must not restart it there (#2941).
    */
   #lastBytes = 0;
-  /** When the view last resized, by {@link Clock}, and how many more bytes the shell may answer that resize with. */
-  #resizedAt = Number.NEGATIVE_INFINITY;
-  #answerLeft = 0;
+  /** What output arriving after the view's last resize is: the shell's answer, the program's redraw, or neither. */
+  readonly #resize = new ResizeAnswer();
   #catchUp: CatchUp | null = null;
   readonly #written = new Set<() => void>();
 
@@ -156,9 +161,8 @@ export class OutputPacer {
   push(bytes: Uint8Array, credit: (bytes: number) => void = () => undefined): void {
     if (bytes.byteLength === 0) return;
     const now = this.#clock();
-    const answer = now - this.#resizedAt <= this.#roundTrip() && bytes.byteLength <= this.#answerLeft;
-    if (answer) this.#answerLeft -= bytes.byteLength;
-    this.#queue.push({ bytes, credit, answer });
+    const { answer, redraw } = this.#resize.read(bytes.byteLength, now, this.#roundTrip());
+    this.#queue.push({ bytes, credit, answer, redraw });
     if (!answer) this.#lastBytes = now;
     this.#replay.arrived();
     // A shell's answer to a resize is not the held update still being drawn: a drag must not keep its paint held.
@@ -178,7 +182,7 @@ export class OutputPacer {
    */
   inOrder(then: () => void): void {
     if (this.#queue.length === 0) return then();
-    this.#queue.push({ bytes: NO_BYTES, credit: () => undefined, answer: false, step: then });
+    this.#queue.push({ bytes: NO_BYTES, credit: () => undefined, answer: false, redraw: false, step: then });
     this.#schedule();
   }
 
@@ -243,17 +247,9 @@ export class OutputPacer {
     }
   }
 
-  /**
-   * The view resized to `cols` columns. A shell answers a resize by redrawing its prompt line (bash and zsh on
-   * SIGWINCH: a return, the line blanked, the prompt; about two rows' bytes, a themed prompt a few hundred at any
-   * width): within a round trip, up to three rows of the new width or {@link RESIZE_ANSWER_MIN_BYTES}, whichever is
-   * more, are that answer, not an update being drawn, so a drag does not keep an update left open held (#2922). A
-   * program redrawing in answer to the resize sends screens, past that, and keeps its hold (#757, #2040); one sent in
-   * pieces smaller than that falls back to its quiet window.
-   */
+  /** The view resized to `cols` columns: what comes within a round trip answers it ({@link ResizeAnswer}). */
   resized(cols: number): void {
-    this.#resizedAt = this.#clock();
-    this.#answerLeft = Math.max(3 * cols, RESIZE_ANSWER_MIN_BYTES);
+    this.#resize.resized(cols, this.#clock());
   }
 
   /**
@@ -356,9 +352,10 @@ export class OutputPacer {
     let drawn = false;
     while (this.#queue.length > 0) {
       const unpaced = this.#unpaced();
-      if (!unpaced && size >= limit) break;
       const head = this.#queue[0];
       if (head === undefined) break;
+      // A resize's redraw is written whole with what came before it; what follows it is paced again.
+      if (!unpaced && head.redraw !== true && size >= limit) break;
       if (head.step !== undefined) {
         // What came before it is written as a batch of its own first; what follows waits for the next one.
         if (size > 0) break;
@@ -367,7 +364,7 @@ export class OutputPacer {
         continue;
       }
       drawn ||= !head.answer;
-      const room = unpaced ? head.bytes.byteLength : Math.min(head.bytes.byteLength, limit - size);
+      const room = unpaced || head.redraw ? head.bytes.byteLength : Math.min(head.bytes.byteLength, limit - size);
       // Read up to where an open update ends: what follows it is paced again.
       const take = this.#update.advance(head.bytes.subarray(0, room));
       // An update that opened and closed within this chunk still bracketed what it held.

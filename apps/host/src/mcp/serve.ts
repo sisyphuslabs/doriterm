@@ -1,17 +1,11 @@
 import { CloseCode } from "@doriface/crypto";
-import {
-  type EventsSubscribeParams,
-  HcRpcError,
-  type HcMethod,
-  isJsonObject,
-  MESH_APPROVAL_DOC,
-  MESH_OFFER_DOC,
-} from "@doriface/protocol";
+import { type EventsSubscribeParams, HcRpcError, type HcMethod } from "@doriface/protocol";
 import type { PushLink } from "../push/push-stream.ts";
 import { FileToolRefused } from "./file-tools.ts";
 import { fitReply, type RunHcCli } from "./hc-cli.ts";
 import { type MeshToolDeps, MeshToolRefused } from "./mesh-tools.ts";
 import { type PlanContext, planCall, type Scope } from "./one-tool.ts";
+import { OWNERS_DOCUMENT, ownersDocument } from "./owner-documents.ts";
 import { ended, type HcFeed, realEvery, serveListen, serveStream, terminalUri, type Every } from "./subscriptions.ts";
 import type { SkillFile } from "../skill/bundle-macro.ts";
 import { type Id, MAX_MCP_LINE, type McpLine, readMcpLine, rpcError, skillResources, toolResult } from "./lines.ts";
@@ -50,23 +44,14 @@ export interface McpServeDeps {
   readonly skill?: readonly SkillFile[] | undefined;
   /** The scopes this session holds; a paired device holds all three. */
   readonly scopes?: readonly Scope[] | undefined;
+  /** Hears each tool call this session is asked to run, before it is planned: counted, never read. */
+  readonly called?: (() => void) | undefined;
 }
 
 const ALL_SCOPES: readonly Scope[] = ["read", "act", "mesh"];
 const NO_PLAN: PlanContext = { stateDirs: [], home: "/", cwd: "/" };
 
 /** One LF-delimited JSON-RPC message at a time; tool calls run concurrently and each reply is one whole line. */
-/**
- * The documents through which a device answers a join or opens a mesh offer that admits without asking (#2993). The host
- * cannot tell who wrote a document, so an MCP session, which may be an agent itself, never writes them: only the
- * owner's own devices approve a new member or open such an offer.
- */
-const OWNER_DOCUMENTS: ReadonlySet<unknown> = new Set([MESH_APPROVAL_DOC, MESH_OFFER_DOC]);
-const OWNERS_DOCUMENT =
-  "the owner's approval and invite documents are written only by the owner's own devices, not over MCP";
-const ownersDocument = (method: HcMethod, args: unknown): boolean =>
-  method === "doc.set" && isJsonObject(args) && OWNER_DOCUMENTS.has(args["name"]);
-
 export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
   let pending: Uint8Array | undefined;
   let length = 0;
@@ -109,6 +94,7 @@ export function serveMcpLines(link: PushLink, deps: McpServeDeps): void {
   };
   // The one tool: the plan decides what runs and which scope it needs before anything is opened.
   const runOne = async (line: Extract<McpLine, { kind: "one" }>): Promise<void> => {
+    deps.called?.();
     const abort = new AbortController();
     calls.set(line.id, abort);
     const answer = (value: unknown, isError: boolean): void => {

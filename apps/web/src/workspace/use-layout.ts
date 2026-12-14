@@ -8,11 +8,13 @@ import {
   closeSet,
   pinEdit,
   placePinned,
-  terminalBlock,
 } from "@doriface/protocol/layout";
 import { loadView, rememberSeen, saveView, tabKey, type Seen, type View } from "../layout/view.ts";
+import { trackFeatureUsed } from "../telemetry/track.ts";
 import { type PaneAt, splitWrite, stillInView, transientSplitWrite, viewInstead, written } from "./pane-writes.ts";
 import {
+  awayCore,
+  blockFor,
   buildTabs,
   landingPane,
   layoutIds,
@@ -52,7 +54,7 @@ export interface Layout extends PaneMoves, TerminalDrops {
   readonly selectTab: (key: string) => void;
   readonly focusPane: (tab: string, pane: string) => void;
   /**
-   * Focuses the pane that shows the terminal, or opens it in a new tab: in the selected space, after its tab in view,
+   * Focuses the pane that shows the terminal, or appends a new tab to the selected space,
    * when the terminal is on that space's machine; else, or with `newSpace`, as the first tab of a new space. With `space`
    * (a `spaceKey` of the terminal's machine) the new tab goes into that space, also one with no tab to select.
    */
@@ -209,7 +211,7 @@ export function useLayout(
     () => keepMounts(buildTabs(layouts, terminals, loose), mounts.current, ids),
     [layouts, terminals, loose, ids],
   );
-  const { active, focused, zoomed } = pick(tabs, view);
+  const { active, focused, zoomed } = pick(tabs, view, fresh);
   // Read when a start answers, which can be after the person picked another tab: the tab in view now, not then.
   const activeNow = useRef(active);
   activeNow.current = active;
@@ -369,10 +371,14 @@ export function useLayout(
       // A named pane may not be on screen yet (a split still being written); the document edit finds it.
       const from = target === undefined ? focused : { id: target.pane };
       if (tab === null || from === null) return void addTab(address);
+      trackFeatureUsed("terminal_split");
       const layout = layoutOf(tab.machine);
       if (layout === undefined || layout.readOnly !== null) return undefined;
       const pane = made;
-      const block = terminalBlock(pane, localOf(address));
+      // A terminal of another machine whose core names no permanent id cannot be a pane here: it gets its own tab.
+      const away = awayCore(address, tab.machine, layoutOf);
+      const block = blockFor(pane, address, tab.machine, layoutOf);
+      if (away === null || block === null) return void addTab(address);
       const container = freshId("s");
       // Where the document shows the new pane instead of where it was asked, its terminal (or, for the transient tab,
       // the terminal it split) adopted while this write waited (#2122, #2146): the view goes there.
@@ -402,7 +408,7 @@ export function useLayout(
       let gone = false;
       void layout
         .edit((doc) => {
-          const write = splitWrite(doc, tab.id, from.id, localOf(address), { axis, block, container });
+          const write = splitWrite(doc, tab.id, from.id, localOf(address), { axis, block, container }, away);
           gone = write.gone;
           adopted = write.instead;
           return write.doc;

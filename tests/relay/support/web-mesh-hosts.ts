@@ -1,7 +1,9 @@
 // Two real doriface-hosts, a and b, each with its own hc core, behind the private relay under wrangler dev, for the
 // browser spec that reaches a terminal on another machine THROUGH THE MESH (mesh-attach.e2e.ts). `mesh pair` on a and
 // `mesh join` on b make the mesh, so b reaches a's core as a machine only through the mesh's own `connect --mesh` line;
-// MESH_JOIN=skip leaves them strangers, which the spec must fail on. A shell named `on-b` runs on b's own core.
+// MESH_JOIN=skip leaves them strangers, which the spec must fail on. A shell named `on-b` runs on b's own core: a `$ `
+// prompt that runs each line it is sent and reports idle over OSC 7501 first (apps/web/e2e/agents.ts IDLE_SHELL), since
+// the Agents list the spec opens it from lists no bare shell (#3408).
 // Prints `READY {"relayUrl": ..., "machine": ..., "bHostId": ...}` (a's relay, b's machine name on a's core, b's own
 // hostId), answers each stdin line with one line: `PAIR` with `LINK <fragment>`, a fresh device pairing link to a; `MESH`
 // with `LINK <fragment>`, a fresh mesh invite from a that asks for a code (mesh-join-browser.e2e.ts joins with it);
@@ -64,7 +66,12 @@ if (process.env["MESH_JOIN"] !== "skip") {
 }
 const machine = (await machineOfB()) ?? "b";
 
-const shell = Bun.spawn([b.session.hc, "run", "--bg", "--name", "on-b", "--cwd", home, "--", "env", "PS1=$ ", "sh"], {
+const IDLE_SHELL = [
+  "sh",
+  "-c",
+  `printf '\\033]7501;state=idle\\033\\\\'; while printf '$ ' && IFS= read -r line; do eval "$line"; done`,
+];
+const shell = Bun.spawn([b.session.hc, "run", "--bg", "--name", "on-b", "--cwd", home, "--", ...IDLE_SHELL], {
   env: b.session.env,
   stdout: "pipe",
   stderr: "pipe",

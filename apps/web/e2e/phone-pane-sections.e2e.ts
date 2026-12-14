@@ -1,7 +1,8 @@
-// Every kind of content is one pane (#3330): the phone's Devices and Sessions open in the phone's pane frame with their
-// kind's body, and Sessions' Peek opens a running terminal as a pane instead of a dialog.
+// Every kind of content is one pane (#3330): the phone's Sessions opens in the phone's pane frame with its kind's body,
+// and Sessions' Peek opens a running terminal as a pane instead of a dialog. Devices is a root tab drawn as Agents and
+// Spaces are (mobile UX audit 2026-12-13, F3).
 import type { Page } from "@playwright/test";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell, startShell } from "./agents.ts";
 import { setCoreDoc } from "./core-doc.ts";
 import { expect, test } from "./fixtures.ts";
 import { LAYOUT_DOC, savedTab } from "./layout-doc.ts";
@@ -13,23 +14,28 @@ const PHONE = { width: 390, height: 844 };
 const framed = (page: Page, kind: string) => page.locator(`section[data-phone-pane][data-pane-kind="${kind}"]`);
 const sections = (page: Page) => page.getByRole("navigation", { name: "Sections" });
 
-test("at 390 px the Devices tab opens the Devices pane in the phone's pane frame, over the tab bar", async ({
+test("at 390 px the Devices tab is a root drawn as Agents and Spaces: large title, + and Settings, no Back or Close (audit F3)", async ({
   page,
 }) => {
   await page.setViewportSize(PHONE);
   await page.goto("/");
   await sections(page).getByRole("button", { name: "Devices" }).click();
-  const pane = framed(page, "devices");
-  await expect(pane.locator("header").getByRole("heading", { name: "Devices", level: 1 })).toBeVisible();
-  await expect(pane.locator("header").getByRole("button", { name: "Back to Agents" })).toBeVisible();
-  await expect(pane.locator("header").getByRole("button", { name: "Close pane" })).toBeVisible();
-  await expect(pane.locator('[data-slot="devices-hub"]').getByRole("button", { name: "Add machine" })).toBeVisible();
+  const header = page.locator("header[data-titlebar]").filter({ has: page.getByRole("heading", { name: "Devices" }) });
+  await expect(header.getByRole("heading", { name: "Devices", level: 1 })).toBeVisible();
+  // A tab of the bar is a root: no Back to another tab and no Close; the bar is how it is left (HIG Tab bars).
+  await expect(page.getByRole("button", { name: "Back to Agents" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Close pane" })).toHaveCount(0);
+  await expect(header.getByRole("link", { name: /^Settings/ })).toBeVisible();
+  await header.getByRole("button", { name: "Add a device" }).click();
+  await expect(page.getByRole("menuitem", { name: "Pair a phone" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Add machine" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(sections(page).getByRole("button", { name: "Devices" })).toHaveAttribute("aria-current", "page");
 
-  // With no Devices pane in the layout, Close only goes Back.
-  await pane.locator("header").getByRole("button", { name: "Close pane" }).click();
-  await expect(framed(page, "devices")).toHaveCount(0);
-  await expect(sections(page).getByRole("button", { name: "Agents" })).toHaveAttribute("aria-current", "page");
+  await sections(page)
+    .getByRole("button", { name: /^Agents\b/ })
+    .click();
+  await expect(sections(page).getByRole("button", { name: /^Agents\b/ })).toHaveAttribute("aria-current", "page");
 });
 
 test("at 390 px Sessions opens the layout's Sessions pane in the pane frame, and its Close takes it out", async ({
@@ -75,7 +81,7 @@ test("at 1440 px Sessions' Peek opens the running terminal as a pane, never a di
   await page.goto("/");
   await expect(machineRow(page)).toContainText("connected", { timeout: 30_000 });
   // A restart leaves something to restore, so Sessions lists what runs now under it.
-  startShell("machine", "peek-stopped");
+  startIdleShell("machine", "peek-stopped");
   await expect(agentRow(page, "peek-stopped", true)).toBeVisible({ timeout: 15_000 });
   switchTo("off");
   reconnect();

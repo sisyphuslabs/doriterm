@@ -7,7 +7,10 @@ export interface SkillFile {
   readonly text: string;
 }
 
-const SOURCE = join(import.meta.dir, "..", "..", "..", "..", "skills", "doriterm");
+const SKILLS = join(import.meta.dir, "..", "..", "..", "..", "skills");
+
+/** What an agent never reads from a skill: its own tests, evals and development tools stay in the repository. */
+const DEV_ONLY = /^(?:evals\/|scripts\/(?:tests|tools|lint)\/)/;
 
 function walk(root: string, dir: string, into: SkillFile[]): void {
   for (const name of readdirSync(dir).toSorted()) {
@@ -18,18 +21,18 @@ function walk(root: string, dir: string, into: SkillFile[]): void {
 }
 
 /**
- * Every file under `skills/doriterm`, read when the host is built: imported `with { type: "macro" }`, so a compiled
- * host (the release binaries and the desktop app's) carries the files it was built with, and a checkout run reads the
- * checkout's. A source without SKILL.md fails the build.
+ * Every file an agent uses under `skills/<name>`, read when the host is built: imported `with { type: "macro" }`, so a
+ * compiled host (the release binaries and the desktop app's) carries the files it was built with, and a checkout run
+ * reads the checkout's. A source without SKILL.md fails the build.
  */
-export function readSkillSource(source: string = SOURCE): SkillFile[] {
+export function readSkillSource(name = "doriterm", source: string = join(SKILLS, name)): SkillFile[] {
   const files: SkillFile[] = [];
   try {
     walk(source, source, files);
   } catch (error) {
     // A build without the skill would ship a host that cannot install it: refuse to build instead.
-    throw new Error(`the agent skill the host carries is missing: no skills/doriterm at ${source}`, { cause: error });
+    throw new Error(`the agent skill the host carries is missing: no skills/${name} at ${source}`, { cause: error });
   }
-  if (!files.some((file) => file.path === "SKILL.md")) throw new Error(`skills/doriterm at ${source} has no SKILL.md`);
-  return files;
+  if (!files.some((file) => file.path === "SKILL.md")) throw new Error(`skills/${name} at ${source} has no SKILL.md`);
+  return files.filter((file) => !DEV_ONLY.test(file.path));
 }

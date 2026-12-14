@@ -7,6 +7,24 @@ import { readFolder, readMarks } from "./read-folder.ts";
 const join = (root: string, path: string): string =>
   path === "" ? root : `${root.endsWith("/") ? root : `${root}/`}${path}`;
 
+interface TreeTarget {
+  readonly connection: HcConnection;
+  readonly root: string;
+  readonly on: string | null;
+}
+
+const sameTarget = (a: TreeTarget, b: TreeTarget): boolean =>
+  a.connection === b.connection && a.root === b.root && a.on === b.on;
+
+const seedTree = (expanded: readonly string[]): TreeState => {
+  const tree = emptyTree();
+  if (expanded.length === 0) return tree;
+  return {
+    open: new Set(["", ...expanded]),
+    folders: new Map([...tree.folders, ...expanded.map((path) => [path, { phase: "reading" as const }] as const)]),
+  };
+};
+
 export interface FileTree {
   readonly state: TreeState;
   readonly marks: GitMarks | null;
@@ -24,26 +42,57 @@ export function useFileTree(
   root: string,
   on: string | null,
   expanded: readonly string[] = [],
+  homes: readonly string[] = [],
 ): FileTree {
-  const [state, setState] = useState<TreeState>(emptyTree);
-  const [marks, setMarks] = useState<GitMarks | null>(null);
+  const [bundle, setBundle] = useState<{
+    readonly target: TreeTarget;
+    readonly state: TreeState;
+    readonly marks: GitMarks | null;
+  }>(() => ({
+    target: { connection, root, on },
+    state: seedTree(expanded),
+    marks: null,
+  }));
+
+  const target: TreeTarget = { connection, root, on };
+  const matched = sameTarget(bundle.target, target);
+  const state = matched ? bundle.state : seedTree(expanded);
+  const marks = matched ? bundle.marks : null;
+
   const live = useRef(0);
   const current = useRef(state);
   current.current = state;
+  const followed = useRef(expanded);
+  const followedTarget = useRef<TreeTarget>(target);
 
   const load = useCallback(
-    (path: string) => {
-      const run = live.current;
-      readFolder(connection, join(root, path), on).then(
-        (read) => run === live.current && setState((before) => withFolder(before, path, read)),
-        (error: unknown) =>
-          run === live.current &&
-          setState((before) =>
-            withFolder(before, path, {
-              phase: "failed",
+    (path: string, run: number) => {
+      const requestTarget: TreeTarget = { connection, root, on };
+      void readFolder(connection, join(root, path), on).then(
+        (read) => {
+          if (run === live.current) {
+            setBundle((before) =>
+              sameTarget(before.target, requestTarget)
+                ? { ...before, state: withFolder(before.state, path, read) }
+                : before,
+            );
+          }
+          return undefined;
+        },
+        (error: unknown) => {
+          if (run === live.current) {
+            const failed = {
+              phase: "failed" as const,
               reason: error instanceof Error ? error.message : String(error),
-            }),
-          ),
+            };
+            setBundle((before) =>
+              sameTarget(before.target, requestTarget)
+                ? { ...before, state: withFolder(before.state, path, failed) }
+                : before,
+            );
+          }
+          return undefined;
+        },
       );
     },
     [connection, root, on],
@@ -52,18 +101,31 @@ export function useFileTree(
   useEffect(() => {
     live.current += 1;
     const run = live.current;
-    const tree = emptyTree();
-    setState({
-      open: new Set(["", ...expanded]),
-      folders: new Map([...tree.folders, ...expanded.map((path) => [path, { phase: "reading" as const }] as const)]),
-    });
-    setMarks(null);
-    load("");
-    for (const path of expanded) load(path);
-    readMarks(connection, root, on).then(
-      (read) => run === live.current && setMarks(read),
-      () => run === live.current && setMarks(null),
+    const requestTarget: TreeTarget = { connection, root, on };
+    const seeded = seedTree(expanded);
+    current.current = seeded;
+    followed.current = expanded;
+    followedTarget.current = requestTarget;
+    setBundle({ target: requestTarget, state: seeded, marks: null });
+    load("", run);
+    for (const path of expanded) load(path, run);
+    void readMarks(connection, root, on).then(
+      (read) => {
+        if (run === live.current) {
+          setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: read } : before));
+        }
+        return undefined;
+      },
+      () => {
+        if (run === live.current) {
+          setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: null } : before));
+        }
+        return undefined;
+      },
     );
+    return () => {
+      live.current += 1;
+    };
     // The saved folders seed a fresh tree only; later toggles are this tree's own, so they are not a dependency.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, root, on, load]);
@@ -71,47 +133,89 @@ export function useFileTree(
   // An agent or another device changes `expanded` in the space's inspector state (dt.files.expand / collapse): the tree
   // on screen opens and closes what changed since the last value. Only the change is applied, so the person's own toggle,
   // which this tree already shows when its write comes back, changes nothing.
-  const followed = useRef(expanded);
   useEffect(() => {
+    const requestTarget: TreeTarget = { connection, root, on };
+    if (!sameTarget(followedTarget.current, requestTarget)) {
+      followedTarget.current = requestTarget;
+      followed.current = expanded;
+      return;
+    }
     const change = followExpanded(current.current, followed.current, expanded);
     followed.current = expanded;
     if (change === null) return;
-    setState(change.state);
-    for (const path of change.unread) load(path);
-  }, [expanded, load]);
+    current.current = change.state;
+    const run = live.current;
+    setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, state: change.state } : before));
+    for (const path of change.unread) load(path, run);
+  }, [connection, root, on, expanded, load]);
 
   const toggle = useCallback(
     (path: string) => {
+      const run = live.current;
+      const requestTarget: TreeTarget = { connection, root, on };
       const unread = !current.current.folders.has(path);
-      setState((before) => toggled(before, path));
-      if (unread) load(path);
+      setBundle((before) =>
+        sameTarget(before.target, requestTarget) ? { ...before, state: toggled(before.state, path) } : before,
+      );
+      if (unread) load(path, run);
     },
-    [load],
+    [connection, root, on, load],
   );
 
   const retry = useCallback(
     (path: string) => {
-      setState((before) => withFolder(before, path, { phase: "reading" }));
-      load(path);
+      const run = live.current;
+      const requestTarget: TreeTarget = { connection, root, on };
+      setBundle((before) =>
+        sameTarget(before.target, requestTarget)
+          ? { ...before, state: withFolder(before.state, path, { phase: "reading" }) }
+          : before,
+      );
+      load(path, run);
     },
-    [load],
+    [connection, root, on, load],
   );
 
   const refresh = useCallback(() => {
     const run = live.current;
-    for (const path of current.current.open) load(path);
-    readMarks(connection, root, on).then(
-      (read) => run === live.current && setMarks(read),
-      () => run === live.current && setMarks(null),
+    const requestTarget: TreeTarget = { connection, root, on };
+    for (const path of current.current.open) load(path, run);
+    void readMarks(connection, root, on).then(
+      (read) => {
+        if (run === live.current) {
+          setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: read } : before));
+        }
+        return undefined;
+      },
+      () => {
+        if (run === live.current) {
+          setBundle((before) => (sameTarget(before.target, requestTarget) ? { ...before, marks: null } : before));
+        }
+        return undefined;
+      },
     );
   }, [connection, root, on, load]);
 
-  const base = marks === null ? "" : relativeTo(marks.top, root);
+  const base = marks === null ? "" : relativeTo(marks.top, root, homes);
   return { state, marks, base, toggle, retry, refresh };
 }
 
 /** A folder's path from its repository top (`top`), "" at the top or outside it: what marks are looked up by. */
-export const relativeTo = (top: string, root: string): string => {
+export const relativeTo = (top: string, root: string, homes: readonly string[] = []): string => {
   const clean = root.replace(/\/+$/, "");
-  return clean === top ? "" : clean.startsWith(`${top}/`) ? clean.slice(top.length + 1) : "";
+  const candidates =
+    clean === "~" || clean.startsWith("~/")
+      ? [
+          clean,
+          ...homes
+            .map((home) => home.replace(/\/+$/, ""))
+            .filter((home) => home !== "" && home.startsWith("/"))
+            .map((home) => (clean === "~" ? home : `${home}/${clean.slice(2)}`)),
+        ]
+      : [clean];
+  for (const candidate of candidates) {
+    if (candidate === top) return "";
+    if (candidate.startsWith(`${top}/`)) return candidate.slice(top.length + 1);
+  }
+  return "";
 };

@@ -90,7 +90,7 @@ describe("the dial budget (S-4)", () => {
 });
 
 describe("gating after 4404 (S-5)", () => {
-  test("no redial until presence or a due probe; probes double from 30 s to a 5-minute ceiling", async () => {
+  test("no redial until presence or a due probe; probes double from 30 s to a 15-minute ceiling", async () => {
     const { clock, dials, due } = policy();
     const starts: number[] = [];
     const miss = async (left: number): Promise<void> => {
@@ -99,13 +99,13 @@ describe("gating after 4404 (S-5)", () => {
       const start = clock.now();
       starts.push(start);
       expect((await dials.acquire("m", "push")).ok).toBe(false);
-      await clock.untilTimers(() => due.some((entry) => entry.reason === "probe" && entry.at > start), 300_000);
+      await clock.untilTimers(() => due.some((entry) => entry.reason === "probe" && entry.at > start), 900_000);
       expect(granted(await dials.acquire("m", "probe"))).toBe(true);
       return miss(left - 1);
     };
-    await miss(6);
+    await miss(7);
     const waits = due.filter((entry) => entry.reason === "probe").map((entry, i) => entry.at - (starts[i] ?? 0));
-    expect(waits).toEqual([30_000, 60_000, 120_000, 240_000, 300_000, 300_000]);
+    expect(waits).toEqual([30_000, 60_000, 120_000, 240_000, 480_000, 900_000, 900_000]);
   });
 
   test("presence ungates the member and asks for a dial within 0-2 s", async () => {

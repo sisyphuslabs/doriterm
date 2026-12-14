@@ -91,3 +91,29 @@ test("a grant names a pane that exists and a SHA-256 key", async () => {
   await expect(gateway.grant("tb/p1", keyOf("s"))).rejects.toThrow("no browser pane");
   await expect(new PaneCdpGateway(() => fakeContents().contents).grant("tb/p1", "secret")).rejects.toThrow("SHA-256");
 });
+
+test("concurrent grants share one listener port without leaking a second server", async () => {
+  const first = fakeContents();
+  const second = fakeContents();
+  const gateway = new PaneCdpGateway((id) =>
+    id === "tb/p1" ? first.contents : id === "tb/p2" ? second.contents : undefined,
+  );
+  try {
+    const [a, b] = await Promise.all([gateway.grant("tb/p1", keyOf("s1")), gateway.grant("tb/p2", keyOf("s2"))]);
+    expect(a.port).toBe(b.port);
+    expect(gateway.granted("tb/p1")).toBe(true);
+    expect(gateway.granted("tb/p2")).toBe(true);
+  } finally {
+    await gateway.stop();
+  }
+});
+
+test("revoking a grant while its listener is starting leaves no orphan server listening", async () => {
+  const pane = fakeContents();
+  const gateway = new PaneCdpGateway(() => pane.contents);
+  const opening = gateway.grant("tb/p1", keyOf("s"));
+  gateway.revoke("tb/p1");
+  await expect(opening).rejects.toThrow("grant ended");
+  expect(gateway.granted("tb/p1")).toBe(false);
+  await gateway.stop();
+});

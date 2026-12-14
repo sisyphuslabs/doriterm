@@ -5,6 +5,8 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
+    "test:e2e": "playwright test",
+    "test:fleet": "playwright test e2e/fleet.e2e.ts",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview"
@@ -12,16 +14,17 @@
   "dependencies": {
     "@doriface/protocol": "workspace:*",
     "@doriface/ui": "workspace:*",
-    "lucide-react": "1.66.0",
+    "lucide-react": "1.88.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.3.4",
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.2.1",
-    "tailwindcss": "4.3.4",
-    "vite": "8.3.5"
+    "@vitejs/plugin-react": "6.3.1",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.1"
   }
 }

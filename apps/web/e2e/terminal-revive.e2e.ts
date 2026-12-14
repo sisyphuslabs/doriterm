@@ -1,4 +1,4 @@
-import { agentRow, crashProgram, endAgent, startKeptShell, startShell } from "./agents.ts";
+import { agentRow, crashProgram, endAgent, IDLE_SHELL, startIdleShell, startKeptShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
 import { selectedPane } from "./tab-strip.ts";
@@ -7,8 +7,8 @@ test.describe("a kept program on another machine that crashes and hc revives", (
   let local = "";
   let kept = "";
   test.beforeEach(() => {
-    local = startShell("host", "home");
-    kept = startKeptShell("machine", "keeper");
+    local = startIdleShell("host", "home");
+    kept = startKeptShell("machine", "keeper", IDLE_SHELL);
   });
   test.afterEach(() => {
     endAgent("machine", kept);

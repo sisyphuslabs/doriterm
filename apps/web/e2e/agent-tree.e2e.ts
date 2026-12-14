@@ -168,7 +168,7 @@ test("folding a parent hides its blocked child, surfaces the Needs you count and
   await expect(childRow).toHaveCount(0);
   await expect(fold).toHaveAttribute("aria-expanded", "false");
   await expect(fold.locator("[data-numeric]")).toHaveText("1");
-  await expect(needsYou.getByRole("button", { name: /Show 1 sub-agent of .*, 1 needs you/ })).toBeVisible();
+  await expect(needsYou.getByRole("button", { name: /Show 1 child session of .*, 1 needs you/ })).toBeVisible();
   await expect(fold.getByRole("img", { name: "Needs you" })).toBeVisible();
 
   await fold.click();

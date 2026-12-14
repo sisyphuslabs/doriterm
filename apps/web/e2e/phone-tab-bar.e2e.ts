@@ -112,7 +112,9 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
       }
     });
 
-    test("Spaces is its own list at ?v=spaces, grouped rows under it, and Back returns to Agents", async ({ page }) => {
+    test("Spaces is its own list at ?v=spaces, grouped rows under it, and the tabs switch in place (#3704)", async ({
+      page,
+    }) => {
       const seeded = seed();
       try {
         await openAgents(page);
@@ -120,31 +122,24 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await spacesTab(page).click();
         await expect(title(page, "Spaces")).toBeVisible();
         expect(param(page, "v")).toBe("spaces");
-        expect(await page.evaluate(() => history.length), "Spaces is one entry over the agents").toBe(entries + 1);
+        expect(await page.evaluate(() => history.length), "a tab switch is never a history entry").toBe(entries);
         await expect(spacesTab(page)).toHaveAttribute("aria-current", "page");
         await expect(agentsTab(page)).not.toHaveAttribute("aria-current", /.*/);
         await expect(spaceRow(page, "website")).toBeVisible({ timeout: 20_000 });
         await expect(spaceRow(page, "infra")).toBeVisible();
         await expect(page.getByRole("button", { name: /\bdeploy\b/ }), "no agent rows on Spaces").toHaveCount(0);
 
-        await page.goBack();
-        await expect(title(page, "Agents")).toBeVisible();
-        await expect.poll(() => param(page, "v")).toBeNull();
-        await expect(agentsTab(page)).toHaveAttribute("aria-current", "page");
-
-        // The Agents tab from Spaces goes back down to the agents rather than stacking an entry.
-        await spacesTab(page).click();
-        await expect(title(page, "Spaces")).toBeVisible();
         await agentsTab(page).click();
         await expect(title(page, "Agents")).toBeVisible();
         await expect.poll(() => param(page, "v")).toBeNull();
-        expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+        await expect(agentsTab(page)).toHaveAttribute("aria-current", "page");
+        expect(await page.evaluate(() => history.length)).toBe(entries);
       } finally {
         end(seeded);
       }
     });
 
-    test("a space row opens its screen keeping v=spaces, under the space's own bar, and its Back returns to Spaces", async ({
+    test("a space row opens its screen keeping v=spaces, over the lists' bar, and its Back returns to Spaces", async ({
       page,
     }) => {
       const seeded = seed();
@@ -156,11 +151,12 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await expect(title(page, "website")).toBeVisible({ timeout: 10_000 });
         expect(param(page, "v")).toBe("spaces");
         expect(param(page, "s")).not.toBeNull();
-        // Inside the space its own bar takes the foot (#3197): the lists' bar is not shown with it.
-        await expect(bar(page)).toHaveCount(0);
-        await expect(page.getByRole("navigation", { name: "This space" })).toBeVisible();
+        // Inside the space the lists' bar stays (audit F1), with the space's views as a segment under its title.
+        await expect(bar(page)).toBeVisible();
+        await expect(page.getByRole("navigation", { name: "This space" })).toHaveCount(0);
+        await expect(page.getByRole("group", { name: "website views" })).toBeVisible();
 
-        await page.getByRole("button", { name: "Back to spaces" }).click();
+        await page.getByRole("button", { name: "Back to Spaces" }).click();
         await expect(title(page, "Spaces")).toBeVisible();
         await expect.poll(() => param(page, "s")).toBeNull();
         expect(param(page, "v")).toBe("spaces");

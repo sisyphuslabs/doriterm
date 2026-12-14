@@ -13,6 +13,7 @@ import { controlIsLive, requestControl } from "../control.ts";
 import { readHcCore } from "../mesh/hc-core.ts";
 import { joinMesh } from "../mesh/join-dial.ts";
 import { openReadOnlyRelayPasses } from "../relay/relay-passes.ts";
+import { resolveRelayTraffic } from "../relay/traffic.ts";
 import { defaultStateDir, isRecord } from "../state/files.ts";
 import { loadHostIdentity } from "../state/host-keys.ts";
 import { pendingFromWire } from "../state/pairing.ts";
@@ -148,6 +149,7 @@ async function join(args: readonly string[], out: (text: string) => void, log: (
       name: { type: "string" },
       yes: { type: "boolean", default: false },
       relay: { type: "string" },
+      "relay-traffic": { type: "string" },
       hc: { type: "string", default: "hc" },
       session: { type: "string" },
       "state-dir": { type: "string" },
@@ -197,6 +199,7 @@ async function join(args: readonly string[], out: (text: string) => void, log: (
     relayUrl: values.relay,
     defaultRelayUrl: DEFAULT_RELAY_URL,
     proofs: await openReadOnlyRelayPasses(stateDir, identity, log),
+    traffic: resolveRelayTraffic({ cli: values["relay-traffic"], env: process.env, stateDir }),
     log,
   });
   joined.secure.close();

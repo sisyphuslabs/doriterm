@@ -5,14 +5,20 @@ const emit = (target: EventTarget, type: string, fields: Record<string, unknown>
   target.dispatchEvent(Object.assign(new Event(type), fields));
 };
 
+/** Creates and resumes an AudioContext synchronously inside the user gesture that starts Soniox dictation. */
+export function primeAudioContext(): AudioContext {
+  const context = new AudioContext();
+  void context.resume();
+  return context;
+}
+
 /**
  * The microphone as raw 16 kHz PCM for Soniox, the same on every engine: iOS records only MP4 with MediaRecorder, which
  * Soniox's real-time API cannot read (#3067). Call it in the tap that starts the dictation: WebKit keeps an AudioContext
  * made or resumed outside a user gesture suspended, and a suspended context hears nothing.
  */
-export function microphoneCapture(): SonioxCapture {
-  const context = new AudioContext();
-  void context.resume();
+export function microphoneCapture(primed?: AudioContext): SonioxCapture {
+  const context = primed ?? primeAudioContext();
   let stream: MediaStream | null = null;
   let closed = false;
 

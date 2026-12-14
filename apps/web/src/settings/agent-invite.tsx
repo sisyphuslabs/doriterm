@@ -25,7 +25,8 @@ export function usePairOffer(
   // The offer names this host; the config needs that id after the offer itself is gone.
   const [hostId, setHostId] = useState<string | null>(null);
   const [round, setRound] = useState(0);
-  const now = useNow(POLL_MS);
+  // Only a live offer reads the clock (its expiry), so a closed dialog runs no timer (R3 C5).
+  const now = useNow(POLL_MS, open && answer?.state === "pending");
   const view = pairDeviceView(open ? answer : null, now);
 
   useEffect(() => {

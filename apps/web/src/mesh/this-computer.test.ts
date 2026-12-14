@@ -24,7 +24,10 @@ describe("the desktop app approves its own join on its own computer's host, and 
     const { join, confirmed } = joinShowing(computer, (own) => [pendingOf(own)]);
     await talkOn(computer, join, adopted)(NOBODY, await contextOn(new MembershipStore(memoryStore())));
 
-    expect(computer.written.find((write) => write.name === MESH_OFFER_DOC)?.value).toMatchObject({ client: true });
+    expect(computer.written.find((write) => write.name === MESH_OFFER_DOC)?.value).toMatchObject({
+      client: true,
+      own: true,
+    });
     expect(confirmed).toEqual([true]);
     expect(computer.approved).toEqual([OWN_NONCE]);
     expect(adopted).toEqual([computer.host.hostId]);

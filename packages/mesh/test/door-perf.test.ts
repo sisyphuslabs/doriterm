@@ -4,7 +4,7 @@ import { mergeAtDoor } from "../src/dangling.ts";
 import { door, holds } from "../src/door.ts";
 import * as codec from "../src/records/codec.ts";
 import { hashOf, meshIdOf, parseRecord, signCard, signRecord, verifies } from "../src/records/codec.ts";
-import { MAX_RECORDS, type Signed } from "../src/records/types.ts";
+import { MAX_OPEN_RECORDS, MAX_RECORDS, type Signed } from "../src/records/types.ts";
 import { keyOf } from "./fixtures/signed.ts";
 
 /**
@@ -15,7 +15,7 @@ import { keyOf } from "./fixtures/signed.ts";
  * worst spike, so a contended runner does not fail it, and stays 4x under the quadratic door it exists to catch.
  */
 const BUDGET_PER_FLOOR = 16;
-/** The welcome's members: they admit each other first, then write acks. */
+/** The welcome's members: they admit each other first, then write acks, and removals in the slots kept for them. */
 const MEMBERS = 12;
 
 function welcome(): readonly Signed[] {
@@ -44,13 +44,16 @@ function welcome(): readonly Signed[] {
     counters.set(signer, n);
     const prev = [hashOf(out.at(-1) ?? found)];
     const k = at(signer);
+    const removal = { signPubs: [at((signer + 1) % MEMBERS).pub], reason: "revoke" } as const;
     out.push(
       i < MEMBERS
         ? signRecord(
             { v: 2, mesh, type: "admit", by: k.pub, n, prev, subject: { card: card(i, mesh, k.pub) } },
             k.secret,
           )
-        : signRecord({ v: 2, mesh, type: "ack", by: k.pub, n, prev }, k.secret),
+        : out.length < MAX_OPEN_RECORDS
+          ? signRecord({ v: 2, mesh, type: "ack", by: k.pub, n, prev }, k.secret)
+          : signRecord({ v: 2, mesh, type: "revoke", by: k.pub, n, prev, subject: removal }, k.secret),
     );
   }
   return out;

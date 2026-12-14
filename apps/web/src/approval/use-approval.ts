@@ -1,5 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import {
+  type AnswerResult,
   answerApproval,
   approvalKey,
   CLAIM_TTL_MS,
@@ -12,11 +13,12 @@ import {
 } from "@doriface/protocol";
 import type { ApprovalBannerState } from "@doriface/ui";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { trackFeatureUsed, trackPromptAnswered } from "../telemetry/track.ts";
 import { mirroredScreen, onMirroredScreen } from "../terminal/mirrored-screens.ts";
 import type { Session } from "../workspace/model.ts";
 import { approvalCore } from "./approval-core.ts";
 import { showsPrompt, stateAfterAnswer, stateAfterPrompt } from "./approval-view.ts";
-import { thisAnswerer } from "./answerer.ts";
+import { answersFromAnotherMachine, thisAnswerer } from "./answerer.ts";
 import { cardState, pause, readKeyOf, watchCard } from "./card-read.ts";
 import type { CardState } from "./waiting-keys.ts";
 
@@ -150,6 +152,7 @@ export function useApproval(
     ...view,
     answer: (choice) => {
       if (view.state.kind !== "waiting" && view.state.kind !== "failed") return;
+      trackFeatureUsed("approval_card");
       const { retake, confirmed } = view;
       setView({ mark: view.mark, state: { kind: "sending", choice } });
       const self = thisAnswerer();
@@ -157,6 +160,15 @@ export function useApproval(
       const turn = view.mark.turn;
       const still = (next: ApprovalView | undefined) =>
         setView((now) => (now?.mark.turn === turn && now.state.kind === "sending" ? next : now));
+      const answered = (mark: ApprovalMark, result: AnswerResult | undefined): void =>
+        trackPromptAnswered({
+          reply: choice,
+          prompt: mark.prompt,
+          result,
+          entry: "card",
+          askedAtMs: mark.statusMs,
+          remote: answersFromAnotherMachine(connection),
+        });
       const send = async (mark: ApprovalMark) => {
         try {
           const result = await answerApproval(
@@ -167,6 +179,7 @@ export function useApproval(
             Date.now(),
             retake === undefined ? {} : { retake },
           );
+          answered(mark, result);
           const state = stateAfterAnswer(result, mark, choice, self);
           // Another answer's claim lapses after CLAIM_TTL_MS of this client's own watch, which starts now; the claimer's
           // own clock (its `atMs`) is never compared with this one.
@@ -182,6 +195,7 @@ export function useApproval(
             setView((now) => (now?.mark === mark ? { mark: next, state: { kind: "waiting" } } : now));
         } catch {
           // The claim itself did not get through (a dropped connection): nothing was sent; offer it again.
+          answered(mark, undefined);
           still({ mark, state: { kind: "failed", choice } });
         }
       };

@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { agentRow, startShell } from "./agents.ts";
+import { agentRow, startIdleShell } from "./agents.ts";
 import { removeTerminal, stateOn } from "./ended-terminal.ts";
 import { expect, test } from "./fixtures.ts";
 import { MACHINE_NAME } from "./machine.ts";
@@ -22,7 +22,7 @@ test("on a phone, a session that ended while its machine was offline shows as en
   page,
 }) => {
   test.setTimeout(OFFLINE_TEST_TIMEOUT_MS);
-  const local = startShell("machine", "ended-phone");
+  const local = startIdleShell("machine", "ended-phone");
   try {
     // The keys bar shows on a touch phone only while the soft keyboard is up.
     await fakeSoftKeyboard(page);

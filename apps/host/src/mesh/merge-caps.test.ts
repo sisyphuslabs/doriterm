@@ -53,7 +53,7 @@ describe("the record cap a sync merge relies on (section 3.3)", () => {
         const founder = new Signer(a, stored);
         const head = stored.at(-1) ?? { body: "", sig: "" };
         stored.push(...filler(founder.name([hashOf(head)], "a"), MAX_RECORDS - 1 - stored.length));
-        const last = new Signer(a, stored).name([hashOf(stored.at(-1) ?? head)], "a");
+        const last = new Signer(a, stored).revoke([hashOf(stored.at(-1) ?? head)], b);
         expect(door(last, stored).ok).toBe(true);
         stored.push(last);
         const extra = new Signer(a, stored).name([hashOf(last)], "a");

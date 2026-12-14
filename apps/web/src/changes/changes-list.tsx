@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { ChangesFile, ChangesSummary } from "@doriface/protocol/panels";
-import { Button, cn, EmptyState, Input, Spinner } from "@doriface/ui";
+import { Button, cn, EmptyState, Input, ROW_FEEL, Spinner } from "@doriface/ui";
 import { FileText, FileWarning } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { CHANGES_COMMITTED } from "./changes-kind.ts";
@@ -197,6 +197,7 @@ export function ChangesList(props: {
               onClick={() => onSelect(file.path)}
               className={cn(
                 "flex h-(--row) items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-hover aria-current:bg-selected",
+                ROW_FEEL,
                 "outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
                 phone && "h-12 px-3 text-base",
               )}

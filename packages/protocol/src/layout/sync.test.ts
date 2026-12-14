@@ -196,6 +196,16 @@ describe("the layout document sync", () => {
     expect(core.writes).toEqual([]);
   });
 
+  test("an edit on a document last read unreadable reads it again, so a repair whose doc event has not landed is written on", async () => {
+    const core = store({ spaces: [{ tabs: [{ root: { type: "grid" } }] }] });
+    const { doc } = await ready(core.calls);
+    expect(doc.state.phase).toBe("unreadable");
+    // Another device repairs the document; this client has not heard its doc event yet.
+    core.write({ spaces: [] });
+    await expect(doc.edit((current) => named(current, "mine"))).resolves.toBe(true);
+    expect(core.writes).toEqual([{ spaces: [], mine: true }]);
+  });
+
   test("a doc event for a version it did not write reads the document again", async () => {
     const core = store({ spaces: [] });
     const { doc, states } = await ready(core.calls);

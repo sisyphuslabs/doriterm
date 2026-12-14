@@ -1,5 +1,11 @@
 import { ipcMain } from "electron";
-import { BrowserChannel, browsableUrl, isBrowserBounds, parseBrowserCommand } from "../shared/browser.ts";
+import {
+  BrowserChannel,
+  browsableUrl,
+  isBrowserBounds,
+  parseBrowserCommand,
+  parseKeyChords,
+} from "../shared/browser.ts";
 import { assertAppFrame } from "./app-frame.ts";
 import type { BrowserViews } from "./browser-views.ts";
 import type { PaneCdpGateway } from "./pane-cdp.ts";
@@ -32,6 +38,12 @@ export function registerBrowserIpc(origin: string, views: BrowserViews, agents: 
     if (parsed === null) throw new Error("not a browser command");
     views.command(paneId(id), parsed);
   });
+  ipcMain.handle(BrowserChannel.keys, (event, chords: unknown) => {
+    assertAppFrame(event, origin);
+    const parsed = parseKeyChords(chords);
+    if (parsed === null) throw new Error("the app's keys are a short list of key chords");
+    views.setKeys(parsed);
+  });
   ipcMain.handle(BrowserChannel.grant, (event, id: unknown, key: unknown) => {
     assertAppFrame(event, origin);
     if (typeof key !== "string") throw new Error("a grant key is a SHA-256 in hex");
@@ -40,5 +52,9 @@ export function registerBrowserIpc(origin: string, views: BrowserViews, agents: 
   ipcMain.handle(BrowserChannel.revoke, (event, id: unknown) => {
     assertAppFrame(event, origin);
     agents.revoke(paneId(id));
+  });
+  ipcMain.handle(BrowserChannel.snapshot, (event, id: unknown) => {
+    assertAppFrame(event, origin);
+    return views.snapshot(paneId(id));
   });
 }

@@ -19,13 +19,16 @@ const PAIRING_KEYS = ["h", "k", "s", "p", "r"] as const;
 
 /**
  * Checks a pairing fragment against the link spec through the spec's own parser (key lengths, hostId bound to the
- * signing key, a ws(s) relay), with exactly the five keys once each, and rebuilds it. Only the rebuilt string ever
- * reaches the renderer, never the bytes that came in.
+ * signing key, a ws(s) relay), with exactly the five keys once each and `m=1` at most (a machine invite, #3416), and
+ * rebuilds it. Only the rebuilt string ever reaches the renderer, never the bytes that came in.
  */
 function canonicalFragment(hash: string): string | undefined {
   const params = new URLSearchParams(hash.slice(1));
   const keys = [...params.keys()];
-  if (keys.length !== PAIRING_KEYS.length || !PAIRING_KEYS.every((key) => keys.includes(key))) return undefined;
+  const flag = params.get("m");
+  const expected = flag === null ? PAIRING_KEYS : [...PAIRING_KEYS, "m"];
+  if (flag !== null && flag !== "1") return undefined;
+  if (keys.length !== expected.length || !expected.every((key) => keys.includes(key))) return undefined;
   try {
     const link = parsePairingUrl(`${PAIRING_WEB_ORIGIN}/pair${hash}`);
     const url = buildPairingUrl(link);

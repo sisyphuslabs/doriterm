@@ -6,7 +6,7 @@ import { HostSync } from "./host-sync.ts";
 import { FakeClock, seededRandom } from "./testing/fake-clock.ts";
 import { meshOf, peer, storeOf } from "./testing/mesh-peers.ts";
 
-/** The relay must open a member dial's socket within 10 s (`CONNECT_MS` in host-sync.ts). */
+/** The relay must open a member dial's socket within 10 s (`CONNECT_MS` in member-dial.ts). */
 const CONNECT_MS = 10_000;
 /** A loopback listener that takes the TCP connection and never answers the upgrade: a stalled relay. */
 const stalled = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });

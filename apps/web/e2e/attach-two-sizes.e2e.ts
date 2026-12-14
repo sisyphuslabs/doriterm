@@ -1,7 +1,7 @@
 // #2670: a phone opening a terminal a desktop already shows does not size the pty down to the phone. A view that only
 // watches never sizes the host (D1, host-size.ts); the device a person types on does, so the desktop keeps its columns.
 import type { Browser, Locator, Page } from "@playwright/test";
-import { endAgent, startShell } from "./agents.ts";
+import { endAgent, startIdleShell } from "./agents.ts";
 import { E2E_HOST_PORT, E2E_TOKEN } from "./config.ts";
 import { coreSize, gridSize, sizesAgree } from "./core-size.ts";
 import { expect, test } from "./fixtures.ts";
@@ -46,7 +46,7 @@ test("a phone opening the terminal a desktop watches leaves the desktop's column
   page,
   browser,
 }) => {
-  const address = startShell("host", "two-sizes");
+  const address = startIdleShell("host", "two-sizes");
   try {
     seedSpaces([
       {
@@ -83,7 +83,7 @@ test("a phone opening the terminal a desktop watches leaves the desktop's column
 });
 
 test("a phone alone on a terminal no device has sized gives it the phone's own grid (#2974)", async ({ browser }) => {
-  const address = startShell("host", "phone-alone");
+  const address = startIdleShell("host", "phone-alone");
   try {
     seedSpaces([
       {
@@ -132,7 +132,7 @@ test("a phone only watching draws the program at the pty's size, so a desktop-wi
   page,
   browser,
 }) => {
-  const address = startShell("host", "watch-redraw");
+  const address = startIdleShell("host", "watch-redraw");
   try {
     seedSpaces([
       {

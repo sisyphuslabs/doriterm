@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Probes a deployed landing page (apps/landing/wrangler.jsonc) against the build in apps/landing/dist: the page at / is
- * this build's index.html byte for byte with its security headers, the Worker's /healthz, the app mockup page and one
- * hashed script answer, and the social card is served. A probe that cannot connect, or gets anything but a 200
+ * this build's index.html byte for byte with its security headers, the Worker's /healthz, the app mockup page, the
+ * Privacy Policy and Telemetry & Diagnostics Notice (#3467) and one hashed script answer, and the social card is served. A probe that cannot connect, or gets anything but a 200
  * (redirects are not followed), is a failure; the whole set is retried, since a first deploy's custom domain takes a
  * while to resolve and answer.
  *
@@ -46,6 +46,14 @@ function probes(index: string): readonly Probe[] {
     },
     {
       path: "/mockup/",
+      check: (response) => (header(response, "content-type").startsWith("text/html") ? undefined : "not text/html"),
+    },
+    {
+      path: "/privacy/",
+      check: (response) => (header(response, "content-type").startsWith("text/html") ? undefined : "not text/html"),
+    },
+    {
+      path: "/telemetry/",
       check: (response) => (header(response, "content-type").startsWith("text/html") ? undefined : "not text/html"),
     },
     {

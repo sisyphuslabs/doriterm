@@ -1,8 +1,10 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RESUME_ANSWER_LENGTH, RESUME_REQUEST_LENGTH } from "@doriface/crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
+import { leaveEndAsReader, scrolledRowsDrawn } from "./reader-scroll.ts";
 import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./relay-route.ts";
 
 // A relay blip no longer replays the terminal (#1995, contract v1.11 "Session resume"): the session is carried on over a
@@ -12,9 +14,9 @@ import { type FakeRelayHost, type RelayObserver, startFakeRelayHost } from "./re
 test.use({ serviceWorkers: "block" });
 
 const SETTINGS_KEY = "doriface.connection";
-/** The resume request and its answer, in bytes (contract v1.11): the only two messages an idle reconnect needs. */
-const REQUEST_BYTES = 57;
-const ANSWER_BYTES = 41;
+/** The resume request and its answer, in bytes ("Session resume"): the only two messages an idle reconnect needs. */
+const REQUEST_BYTES = RESUME_REQUEST_LENGTH;
+const ANSWER_BYTES = RESUME_ANSWER_LENGTH;
 /** The smallest attach replay is one screen (13 KB measured in #639); a heartbeat record is well under this. */
 const REPLAY_FLOOR_BYTES = 1024;
 
@@ -134,12 +136,14 @@ test("a relay blip with nothing new is one request and one answer: no attach, th
     // The screen alone, before the reader goes up: the rows a scroll into history then adds are what settles below.
     const screenRows = await renderedRows(terminal);
     // A reader up in history, so a scroll that moved would show.
+    await leaveEndAsReader(terminal);
     await terminal.evaluate((element) => {
       element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) / 2);
     });
     await expect.poll(() => terminal.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     // The scroll renders its window of history a frame later than scrollTop reads back. The snapshot waits for those
     // rows, so the comparison after the blip measures the resume, not whether a frame fell between scroll and snapshot.
+    await scrolledRowsDrawn(terminal);
     await expect.poll(() => renderedRows(terminal)).toBeGreaterThan(screenRows);
     const before = await snapshot(terminal);
     expect(before.attaches).toBeGreaterThanOrEqual(1);
@@ -207,6 +211,7 @@ test("a relay blip with nothing new is one request and one answer: no attach, th
     await page.keyboard.press("Enter");
     await expect(terminal).toContainText("seq -f 'late-%g' 1 20");
     // Typing follows the output to the end; the reader then goes back up, and must be left there by what arrives.
+    await leaveEndAsReader(terminal);
     await terminal.evaluate((element) => {
       element.scrollTop = Math.round((element.scrollHeight - element.clientHeight) / 2);
     });

@@ -1,12 +1,16 @@
 import type { Subprocess } from "bun";
 import type { DataHandler, Link } from "./link.ts";
+import { OutputCoalescer } from "./output-coalescer.ts";
 import { errnoOf, StartupError } from "./startup-error.ts";
+import { isUserInput } from "./user-input.ts";
 
 export interface HcPipeOptions {
   readonly hc: string;
   readonly session?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly log: (line: string) => void;
+  /** Maximum coalesced stdout chunk size before flushing (defaults to MAX_PLAINTEXT; MAX_BATCH_PLAINTEXT when batching is negotiated). */
+  readonly maxOutputBytes?: number | undefined;
 }
 
 /**
@@ -20,13 +24,16 @@ export class HcPipe implements Link {
   readonly exited: Promise<number>;
   readonly #proc: Subprocess<"pipe", "pipe", "pipe">;
   readonly #log: (line: string) => void;
+  readonly #maxOutputBytes: number | undefined;
   readonly #closeHandlers: (() => void)[] = [];
+  #coalescer: OutputCoalescer | undefined;
   #reading = false;
   #closed = false;
 
   constructor(options: HcPipeOptions) {
     const session = options.session === undefined ? [] : ["--session", options.session];
     this.#log = options.log;
+    this.#maxOutputBytes = options.maxOutputBytes;
     this.#proc = Bun.spawn([options.hc, "connect", ...session], {
       stdin: "pipe",
       stdout: "pipe",
@@ -43,6 +50,7 @@ export class HcPipe implements Link {
 
   async send(bytes: Uint8Array): Promise<void> {
     if (this.#closed) throw new Error("hc connect pipe is closed");
+    if (isUserInput(bytes)) this.#coalescer?.markInput();
     this.#proc.stdin.write(bytes);
     await this.#proc.stdin.flush();
   }
@@ -63,6 +71,8 @@ export class HcPipe implements Link {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#coalescer?.destroy();
+    this.#coalescer = undefined;
     // Ends stdin and lets the child exit by itself: killed at once, a request it had not yet handed the core was lost, as
     // an End's mark and kill are when the page that asked closes right after (#580). Signals this child only; the core
     // it attached to lives outside this process tree and keeps running.
@@ -79,11 +89,22 @@ export class HcPipe implements Link {
 
   async #pumpStdout(handler: DataHandler): Promise<void> {
     const reader = this.#proc.stdout.getReader();
+    const coalescer = new OutputCoalescer(handler, {
+      ...(this.#maxOutputBytes === undefined ? {} : { maxBytes: this.#maxOutputBytes }),
+      onError: (error) => {
+        this.#log(`hc connect[${this.pid}] stdout: ${String(error)}`);
+        this.close();
+      },
+    });
+    this.#coalescer = coalescer;
     const next = async (): Promise<void> => {
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done) {
+        if (!this.#closed) await coalescer.flush();
+        return;
+      }
       // Once closed, replies still coming are read and dropped, so the draining child never blocks on a full stdout.
-      if (!this.#closed) await handler(value);
+      if (!this.#closed) await coalescer.push(value);
       return next();
     };
     return next();

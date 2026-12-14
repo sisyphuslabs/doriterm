@@ -83,17 +83,19 @@ export function DiffPane(props: {
   readonly folder: string;
   readonly path: string;
   readonly on: string | null;
+  /** The `on` its block holds (null: none), the one the viewer it opens beside it writes: a name is relative to its core. */
+  readonly written: string | null;
   readonly mode: DiffMode;
   readonly onMode: (mode: DiffMode) => void;
   readonly wrap: boolean;
   readonly onWrap: (wrap: boolean) => void;
   readonly openPanel: Panels["openPanel"];
 }) {
-  const { connection, folder, path, on, mode, onMode, wrap, onWrap, openPanel } = props;
+  const { connection, folder, path, on, written, mode, onMode, wrap, onWrap, openPanel } = props;
   // The working-tree file in a viewer beside this pane, the block the Files tab opens.
   const openFile = () => {
     const full = `${folder.replace(/\/+$/, "")}/${path}`;
-    const where = on === null ? {} : { on };
+    const where = written === null ? {} : { on: written };
     void openPanel(
       VIEWER_MODS[viewerKind(full)],
       fileName(full),

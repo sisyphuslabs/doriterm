@@ -101,7 +101,7 @@ export function PhoneSessionSheet({ terminal, terminals, title, where, onOpen }:
             </Row>
           )}
           {offline ? null : (
-            <Row icon={<Search aria-hidden />} onClick={act(() => runAction("terminal.search"))}>
+            <Row icon={<Search aria-hidden />} onClick={act(() => runAction("terminal.search", "menu"))}>
               Find in terminal
             </Row>
           )}

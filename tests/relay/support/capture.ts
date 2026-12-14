@@ -1,5 +1,5 @@
 import { appendFileSync } from "node:fs";
-import { type CreateSocket, decodeMux, MuxType } from "@doriface/relay-client";
+import { type CreateSocket, decodeBatch, decodeMux, MuxType } from "@doriface/relay-client";
 
 /**
  * Records what the relay forwarded, as the two ends receive it: every DATA payload the relay sent the host, and
@@ -18,11 +18,13 @@ export function capturingSockets(file: string, base: CreateSocket): { host: Crea
       return ws;
     };
   return {
-    // The host socket's first message is the auth challenge, not a mux frame.
+    // The host socket's first message is the auth challenge, not a mux frame; a BATCH (`?batch=1`) carries several.
     host: tap((bytes, index) => {
       if (index === 0) return;
       const frame = decodeMux(bytes);
-      if (frame.type === MuxType.Data) record(frame.payload);
+      const frames =
+        frame.type === MuxType.Batch ? decodeBatch(frame.payload).map((inner) => decodeMux(inner)) : [frame];
+      for (const inner of frames) if (inner.type === MuxType.Data) record(inner.payload);
     }),
     client: tap(record),
   };

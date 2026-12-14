@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import { EmptyState, IconButton } from "@doriface/ui";
 import { markAt } from "@doriface/protocol";
 import { ChevronLeft, FolderX } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { PushedScreen } from "../workspace/pushed-screen.tsx";
 import { fileName } from "../viewer/viewer-kind.ts";
 import { MARK_WORDS } from "./file-tree-view.tsx";
@@ -25,10 +25,12 @@ export interface PhoneFilesScreenProps {
   readonly onFolder: (folder: string) => void;
   readonly onFile: (path: string) => void;
   readonly onSearch: () => void;
+  /** The folder or space Back returns to, by name. */
+  readonly backTo?: string;
   /** The file last opened in this space's Files on any device (its inspector state), from the space's folder. */
   readonly recent: string | null;
-  /** Under the screen: the bottom bar when Files was opened from its tab (design screen 9). */
-  readonly footer?: ReactNode;
+  /** Inside the space's screen, under its nav bar: no PushedScreen of its own and no header (#3550). */
+  readonly embedded?: boolean;
 }
 
 function useHome(connection: PhoneFilesScreenProps["connection"], on: string | null): readonly string[] {
@@ -103,30 +105,38 @@ function FilesOfFolder(props: PhoneFilesScreenProps) {
         else props.onFile(target.file);
       }}
       onRecent={props.onFile}
+      header={props.embedded !== true}
+      backTo={props.backTo ?? ""}
     />
   );
 }
 
 /** The phone's Files screen of a space (mockup 09), pushed over the space; a folder whose path is unknown says so. */
 export function PhoneFilesScreen(props: PhoneFilesScreenProps) {
-  return (
-    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-canvas">
-      {props.root === "" ? (
-        <>
+  const body =
+    props.root === "" ? (
+      <>
+        {props.embedded ? null : (
           <header className="flex shrink-0 items-center px-2 pt-[max(0.5rem,var(--safe-top))]">
             <IconButton label="Back" size="md" icon={<ChevronLeft />} onClick={props.onBack} />
           </header>
-          <EmptyState
-            className="my-auto"
-            icon={<FolderX aria-hidden />}
-            title="Folder not known yet"
-            description="Files shows this space's folder once one of its terminals reports where it runs."
-          />
-        </>
-      ) : (
-        <FilesOfFolder key={`${props.on ?? ""}:${props.root}:${props.folder}`} {...props} />
-      )}
-      {props.footer}
+        )}
+        <EmptyState
+          className="my-auto"
+          icon={<FolderX aria-hidden />}
+          title="Folder not known yet"
+          description="Files shows this space's folder once one of its terminals reports where it runs."
+        />
+      </>
+    ) : (
+      <FilesOfFolder key={`${props.on ?? ""}:${props.root}:${props.folder}`} {...props} />
+    );
+  if (props.embedded) {
+    return <div className="flex min-h-0 flex-1 flex-col bg-canvas">{body}</div>;
+  }
+  return (
+    <PushedScreen arrive={props.arrive} onBack={props.onBack} className="bg-canvas">
+      {body}
     </PushedScreen>
   );
 }

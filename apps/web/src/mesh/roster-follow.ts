@@ -17,9 +17,13 @@ export interface FollowDeps {
   readonly shown: () => HcConnection | undefined;
   /** Calls `heard` when the session's own mesh status changes and after a gap in its feed. */
   readonly onStatus: (connection: HcConnection, heard: () => void) => () => void;
-  readonly status: (connection: HcConnection) => Promise<Pick<MeshStatus, "meshId" | "records"> | undefined>;
+  readonly status: (
+    connection: HcConnection,
+  ) => Promise<(Pick<MeshStatus, "meshId" | "records"> & { readonly members?: MeshStatus["members"] }) | undefined>;
   readonly bundle: (slot: string) => MembershipStore | undefined;
   readonly refresh: (entry: Entry) => Promise<void>;
+  /** Called on the offline -> online edge when a peer's mesh status reports another member present/connected. */
+  readonly peerOnline?: ((hostId: string) => void) | undefined;
 }
 
 /**
@@ -30,14 +34,29 @@ export interface FollowDeps {
 function sessionCheck(entry: Entry, connection: HcConnection, deps: FollowDeps): () => Promise<void> {
   const slot = entry.target.keySlot ?? DEFAULT_SLOT;
   const asked = new Set<string>();
+  const seenOnline = new Set<string>();
   let running: Promise<void> | undefined;
   let again = false;
   const compare = async (): Promise<void> => {
     const view = deps.bundle(slot)?.snapshot();
     if (view?.phase !== "joined") return;
     const status = await deps.status(connection);
-    const head = status?.records;
-    if (head === undefined || status?.meshId !== view.mesh) return;
+    if (status === undefined || status.meshId !== view.mesh) return;
+    if (status.members !== undefined && deps.peerOnline !== undefined) {
+      for (const member of status.members) {
+        if (member.hostId === entry.target.hostId) continue;
+        if (member.presence || member.line === "connected") {
+          if (!seenOnline.has(member.hostId)) {
+            seenOnline.add(member.hostId);
+            deps.peerOnline(member.hostId);
+          }
+        } else {
+          seenOnline.delete(member.hostId);
+        }
+      }
+    }
+    const head = status.records;
+    if (head === undefined) return;
     if (head.digest === recordsHead(view.records).digest || asked.has(head.digest)) return;
     asked.add(head.digest);
     await deps.refresh(entry);
@@ -123,4 +142,5 @@ const BROWSER: FollowDeps = {
   shown: () => (connectionStore.state.phase === "open" ? connectionStore.state.connection : undefined),
   bundle: membershipBundle,
   refresh: (entry) => refreshFrom(entry, (bundle) => bundle.snapshot().phase === "joined"),
+  peerOnline: (hostId) => connectionStore.signalPresence(hostId),
 };

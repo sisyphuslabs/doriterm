@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import type { Locator, Page } from "@playwright/test";
 import { endAgent } from "./agents.ts";
+import { coreSize } from "./core-size.ts";
 import { E2E_HOST_ENV } from "./config.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { type HcSocket, routeHcSocket } from "./hc-socket.ts";
+import { hcOn } from "./machine-switch.ts";
 import { openPhoneTerminal, PHONE } from "./phone-key-bar.ts";
+import { rowSamplesSoFar, startRowSampler, stopRowSampler } from "./prediction-frames.ts";
 import { readSavedEnv } from "./saved-env.ts";
 import { tabs } from "./tab-strip.ts";
 
@@ -116,6 +119,125 @@ test("a blip with no output adds nothing and says nothing (#2033)", async ({ pag
 
   expectAllInOrder(await viewLines(page, address), "kept", 200);
   await expect(note(page)).toHaveCount(0);
+});
+
+/**
+ * The reattach's history read is answered after its repaint was taken: output that reaches the core in between scrolls
+ * the repaint's top rows into the core's history, and the read back stops where the repaint begins, so those rows show
+ * once (#3655). The read is held here until that output is on the core's screen, the order a busy machine leaves to
+ * chance.
+ */
+test("output that reaches the core between the repaint and the history read shows each line once (#3655)", async ({
+  page,
+}) => {
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const address = (await terminal.getAttribute("data-terminal")) ?? "";
+  opened.push(address);
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type("for i in $(seq 1 200); do echo kept-$i; done");
+  await page.keyboard.press("Enter");
+  await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
+  await watchViewText(page);
+  const release = link.hold("terminal.read");
+  await link.drop(true);
+  link.restore();
+  await page.keyboard.type("echo back-$((1+1))");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toMatch(/^back-2$/m);
+  release();
+  await expect(terminal).toContainText("back-2", { timeout: 30_000 });
+
+  const lines = await viewLines(page, address);
+  expectAllInOrder(lines, "kept", 200);
+  expect(lines.filter((line) => line === "back-2")).toHaveLength(1);
+  await expect(note(page)).toHaveCount(0);
+});
+
+test("a pane grown before reattach keeps every line and the prompt at the bottom", async ({ page }) => {
+  const link = await routeHcSocket(page);
+  await page.goto("/");
+  const terminal = await openNewTerminal(page);
+  const address = (await terminal.getAttribute("data-terminal")) ?? "";
+  opened.push(address);
+  hcOn("host", ["send", address, "for i in $(seq 1 200); do echo kept-$i; done"]);
+  await expect(terminal).toContainText("kept-200");
+  const rows = terminal.locator(".term-row:not(.term-scrollback-row)");
+  const before = await rows.count();
+  await watchViewText(page);
+
+  // The core will repaint at the size already requested. Only that repaint can bring this marker to the view.
+  const release = link.hold("terminal.attach");
+  const sent = link.sent().length;
+  await link.drop(true);
+  await expect.poll(link.refused).toBeGreaterThan(0);
+  hcOn("host", ["send", address, "echo returned-$((6*7))"]);
+  await expect.poll(() => coreScreen(address)).toMatch(/^returned-42$/m);
+  link.restore();
+  await expect.poll(() => link.sent().slice(sent).join(""), { timeout: 15_000 }).toContain('"terminal.attach"');
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  await expect.poll(() => rows.count()).toBeGreaterThan(before);
+  const grown = await rows.count();
+  release();
+  // A resize can take effect before the two terminal.read replies. Force that ordering as well.
+  const releaseHistory = link.hold("terminal.read");
+  await expect.poll(() => Number(coreSize(address).split(" ")[0])).toBe(grown);
+
+  // The penultimate row distinguishes the old screen from the repaint. Sample after layout, before each paint.
+  await startRowSampler(terminal, grown - 2, 0, "returned-42".length);
+  const paintedLine = async () => (await rowSamplesSoFar(page)).at(-1)?.grid.trimEnd();
+  await expect.poll(paintedLine).toBe("kept-200");
+  releaseHistory();
+  await expect(terminal).toContainText("returned-42");
+  await expect.poll(paintedLine).toBe("returned-42");
+  const frames = await stopRowSampler(page);
+  expect([...new Set(frames.map((frame) => frame.gridRows))]).toEqual([grown]);
+  expect([...new Set(frames.map((frame) => frame.grid.trimEnd()))]).toEqual(["kept-200", "returned-42"]);
+  const lines = await viewLines(page, address);
+  expect(lines.at(-2)).toBe("returned-42");
+  expectAllInOrder(lines, "kept", 200);
+  await expect(note(page)).toHaveCount(0);
+});
+
+test.describe("on a large screen", () => {
+  test.use({ viewport: { width: 2560, height: 1440 } });
+
+  /**
+   * The reattach's catch-up waits for the repaint's end (#3655): a screen of cells each in its own colours repaints in
+   * more bytes than the stream's credit window, so the repaint only arrives whole when the bytes before it are credited
+   * while the catch-up waits. Lines printed meanwhile make the backfill nonempty, the case that waits (#3668 review).
+   */
+  test("a repaint larger than the stream's credit window still lands after a reattach with lines to add (#3655)", async ({
+    page,
+  }) => {
+    test.slow();
+    const link = await routeHcSocket(page);
+    await page.goto("/");
+    const terminal = await openNewTerminal(page);
+    const address = (await terminal.getAttribute("data-terminal")) ?? "";
+    opened.push(address);
+    await terminal.getByRole("textbox").focus();
+    await page.keyboard.type("for i in $(seq 1 200); do echo kept-$i; done");
+    await page.keyboard.press("Enter");
+    await expect(terminal).toContainText("kept-200", { timeout: 30_000 });
+    await watchViewText(page);
+    const paint = String.raw`awk -v r=$(($(tput lines)-1)) -v c=$(tput cols) 'BEGIN{for(y=0;y<r;y++){for(x=0;x<c;x++)printf "\033[38;2;%d;%d;%d;48;2;%d;%d;%dm#",x%256,y%256,(x*7+y)%256,(x*3)%256,(y*5)%256,(x+y)%256;printf "\033[0m\n"}}'; echo painted-$((2+1))`;
+    await page.keyboard.type(`sleep 1; for i in $(seq 1 100); do echo away-$i; done; ${paint}`);
+    await page.keyboard.press("Enter");
+    await link.drop(true);
+    await expect.poll(() => coreScreen(address), { timeout: 30_000 }).toMatch(/^painted-3$/m);
+    link.restore();
+    await page.keyboard.type("echo back-$((1+1))");
+    await page.keyboard.press("Enter");
+    // Read from the view's own grid, not the DOM: a screen of cells each in its own colours is a span per cell, and a
+    // DOM text match over it (and Playwright's snapshot when one fails) keeps the page too busy to draw.
+    await expect.poll(async () => (await viewLines(page, address)).includes("back-2"), { timeout: 30_000 }).toBe(true);
+
+    const lines = await viewLines(page, address);
+    expectAllInOrder(lines, "kept", 200);
+    expectAllInOrder(lines, "away", 100);
+  });
 });
 
 /**

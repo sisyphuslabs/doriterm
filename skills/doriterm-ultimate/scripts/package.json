@@ -1,0 +1,30 @@
+{
+  "name": "doriterm-ultimate",
+  "private": true,
+  "description": "SDK over herdr-core (hc) and the Doriterm host: machines, fan-out, terminals, workspace tidying with undo, and mesh membership; served as a CLI and an MCP server from the same definition (cli.ts). No runtime dependencies; runs on Bun >= 1.4 straight from the .ts sources.",
+  "type": "module",
+  "scripts": {
+    "gen:hc": "bun tools/gen-hc-api.ts",
+    "gen:hc:refresh": "bun tools/gen-hc-api.ts --refresh",
+    "gen:hc:check": "bun tools/gen-hc-api.ts --check",
+    "typecheck": "bun check --no-script",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "format": "bun fmt --no-script",
+    "format:check": "bun fmt --no-script --check",
+    "test": "bun tools/test-clean.ts",
+    "verify": "bun tools/gen-hc-api.ts --check && bun tools/check-vendor.ts && bun check --no-script && oxlint --type-aware --deny-warnings && bun fmt --no-script --check && bun tools/check-loc.ts && bun tools/check-docs.ts && bun tools/test-clean.ts",
+    "check:loc": "bun tools/check-loc.ts",
+    "check:docs": "bun tools/check-docs.ts",
+    "check:vendor": "bun tools/check-vendor.ts",
+    "mcp": "bun cli.ts mcp"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "oxlint": "1.89.0",
+    "oxlint-tsgolint": "7.0.2005",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "bun": ">=1.4"
+  }
+}

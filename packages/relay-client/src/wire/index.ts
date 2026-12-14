@@ -1,4 +1,5 @@
 export { fromBase64Url, toBase64Url } from "./base64url.ts";
+export { BATCH_LENGTH_BYTES, BATCH_QUERY, batchBytes, decodeBatch, encodeBatch } from "./batch.ts";
 export { CloseCode, sendableCloseCode } from "./close-codes.ts";
 export { CREDIT_QUERY, encodeCreditText, parseCreditText, SESSION_WINDOW_BYTES } from "./credit.ts";
 export {
@@ -78,3 +79,4 @@ export {
   PairSlotAckStatus,
   slotOf,
 } from "./pair-slot.ts";
+export { parseTrafficClass, TRAFFIC_CLASSES, TRAFFIC_QUERY, type TrafficClass } from "./traffic.ts";

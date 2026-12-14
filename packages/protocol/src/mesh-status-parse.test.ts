@@ -9,6 +9,15 @@ test("a browser invite request preserves the requirement to ask", () => {
   });
 });
 
+test("the desktop app's own invite request keeps its own flag, so the host leaves an open device offer alone (#3520)", () => {
+  expect(parseMeshOfferDoc({ request: "self", client: true, own: true })).toEqual({
+    request: "self",
+    client: true,
+    own: true,
+  });
+  expect(parseMeshOfferDoc({ request: "self", own: "yes" })).toBeUndefined();
+});
+
 test("pending join readers retain the compared code and the joining person's confirmation", () => {
   const pending = {
     nonce: "join",

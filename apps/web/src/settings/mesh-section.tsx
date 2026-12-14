@@ -10,6 +10,7 @@ import { MemberRow } from "../mesh/mesh-rows.tsx";
 import { BrowserMemberList } from "./browser-members.tsx";
 import { holderOf } from "../mesh/mesh-reader.ts";
 import { useMesh } from "../mesh/use-mesh.ts";
+import { useMeshRevoke } from "../mesh/use-mesh-revoke.ts";
 import { MeshPicker } from "./mesh-picker.tsx";
 import { useNow } from "../workspace/use-now.ts";
 import { Subgroup, sectionStackClass } from "./settings-layout.tsx";
@@ -74,7 +75,8 @@ export function MeshBody({
 }) {
   // Above the early returns, so the hooks run in the same order whatever the mesh read's phase.
   const pairedHost = usePairedHost();
-  const { read, answer } = useMesh(connection);
+  const { read, answer, refresh } = useMesh(connection);
+  const revoke = useMeshRevoke();
   const now = useNow();
   const host = connection.hello.core.name;
   switch (read.phase) {
@@ -162,12 +164,26 @@ export function MeshBody({
         <>
           <MeshGroup id="online" title="Online" count={groups.online.length}>
             {groups.online.map((member) => (
-              <MemberRow key={member.hostId} member={member} nameOf={nameOf} now={now} />
+              <MemberRow
+                key={member.hostId}
+                member={member}
+                nameOf={nameOf}
+                now={now}
+                revoke={revoke}
+                onRevoked={refresh}
+              />
             ))}
           </MeshGroup>
           <MeshGroup id="offline" title="Offline" count={groups.offline.length}>
             {groups.offline.map((member) => (
-              <MemberRow key={member.hostId} member={member} nameOf={nameOf} now={now} />
+              <MemberRow
+                key={member.hostId}
+                member={member}
+                nameOf={nameOf}
+                now={now}
+                revoke={revoke}
+                onRevoked={refresh}
+              />
             ))}
           </MeshGroup>
           {groups.clients.length === 0 ? null : (

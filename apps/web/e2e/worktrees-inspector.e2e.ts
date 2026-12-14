@@ -1,3 +1,4 @@
+import { atRest } from "./at-rest.ts";
 import type { Locator, Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
@@ -83,7 +84,8 @@ async function capture(page: Page, list: Locator, scheme: "dark" | "light", path
   await page.emulateMedia({ colorScheme: scheme });
   await page.reload();
   await expect(list.locator('[data-slot="worktree-state"]')).toHaveText(STATES, { timeout: 15_000 });
-  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+  // Every finite motion settled (atRest); an endless one, such as the blinking cursor, is not waited on.
+  await atRest(page);
   await page.screenshot({ path });
 }
 

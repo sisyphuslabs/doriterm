@@ -1,5 +1,5 @@
 import { devices, type Page } from "@playwright/test";
-import { agentRow, endAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 import { hcOn } from "./machine-switch.ts";
@@ -20,7 +20,7 @@ const announced = (page: Page, words: string) => page.getByRole("status").filter
 
 let address = "";
 test.beforeEach(() => {
-  address = startShell("host", NAME);
+  address = startIdleShell("host", NAME);
 });
 test.afterEach(() => {
   endAgent("host", address);

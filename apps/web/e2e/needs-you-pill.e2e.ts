@@ -1,7 +1,7 @@
 // Top-bar needs-you pill: counts live blocked terminals other than the focused one, opens the next on click,
 // and disappears once no other terminal is blocked.
 import type { Page } from "@playwright/test";
-import { agentRow, endAgent, startAgent, startShell } from "./agents.ts";
+import { agentRow, endAgent, startAgent, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 
 test.use({ serviceWorkers: "block", viewport: { width: 1440, height: 900 } });
@@ -17,7 +17,7 @@ test.afterEach(() => {
 });
 
 test("top-bar needs-you pill opens the blocked agent and updates its remaining count", async ({ page }) => {
-  const shell = startShell("host", TAG + "-shell");
+  const shell = startIdleShell("host", TAG + "-shell");
   seeded = [shell, startAgent("host", TAG + "-wait", "blocked")];
   await page.goto("/");
   await agentRow(page, TAG + "-shell", false).click({ timeout: 20_000 });

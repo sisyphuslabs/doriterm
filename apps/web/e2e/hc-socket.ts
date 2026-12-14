@@ -90,7 +90,7 @@ export async function loseConnection(page: WebSocketRoute, host: WebSocketRoute)
 const HEADER_BYTES = 9;
 
 /** Splits one WebSocket message into its hc frames; bytes after the last whole frame stay one piece. */
-function hcFrames(message: Buffer): Buffer[] {
+export function hcFrames(message: Buffer): Buffer[] {
   const frames: Buffer[] = [];
   let offset = 0;
   while (message.byteLength - offset >= HEADER_BYTES) {
@@ -156,18 +156,35 @@ export async function routeHcSocket(
     }
     const host = socket.connectToServer();
     socket.onMessage((message) => {
-      const frame = stale && typeof message !== "string" ? Buffer.concat(hcFrames(message).map(staleWrite)) : message;
-      const text = typeof frame === "string" ? frame : frame.toString("latin1");
-      sent.push(text);
-      if (typeof frame !== "string") sentFrames.push(...hcFrames(frame));
-      observe?.sent?.(text);
-      const method = held.find((name) => text.includes(`"method":"${name}"`));
-      if (method === undefined) host.send(frame);
-      else
-        parked.push((fail) => {
-          const broken = `"method":"${method.slice(0, -1)}${method.endsWith("x") ? "y" : "x"}"`;
-          host.send(fail ? Buffer.from(text.replace(`"method":"${method}"`, broken), "latin1") : frame);
-        });
+      const due: Buffer[] = [];
+      const pass = (): void => {
+        const whole = due.length === 1 ? due[0] : due.length > 1 ? Buffer.concat(due) : undefined;
+        if (whole !== undefined) host.send(whole);
+        due.length = 0;
+      };
+      for (const raw of typeof message === "string" ? [message] : hcFrames(message)) {
+        const frame = stale && typeof raw !== "string" ? staleWrite(raw) : raw;
+        const text = typeof frame === "string" ? frame : frame.toString("latin1");
+        sent.push(text);
+        if (typeof frame !== "string") sentFrames.push(frame);
+        observe?.sent?.(text);
+        const method = held.find((name) => text.includes(`"method":"${name}"`));
+        if (method !== undefined) {
+          pass();
+          parked.push((fail) => {
+            const broken = `"method":"${method.slice(0, -1)}${method.endsWith("x") ? "y" : "x"}"`;
+            host.send(fail ? Buffer.from(text.replace(`"method":"${method}"`, broken), "latin1") : frame);
+          });
+          continue;
+        }
+        if (typeof frame === "string") {
+          pass();
+          host.send(frame);
+          continue;
+        }
+        due.push(frame);
+      }
+      pass();
     });
     // Delayed frames leave in the order they came: one queue per connection, drained by one timer at a time. A timer per
     // frame does not keep that order when the delay changes between frames, since timers due at the same moment can fire
@@ -294,17 +311,41 @@ export async function holdMachineLayout(page: Page): Promise<{
   await page.routeWebSocket(/\/v1\/hc/, (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((message) => {
-      const text = frameText(message);
-      const id = /"id":(\d+),"method":"doc\.get"/.exec(text)?.[1];
-      if (holding && asked === undefined && id !== undefined && text.includes(`"on":"${MACHINE_NAME}"`)) {
-        asked = new RegExp(`"id":${id}[,}]`);
-        sent.resolve();
+      for (const frame of typeof message === "string" ? [message] : hcFrames(message)) {
+        const text = frameText(frame);
+        const id = /"id":(\d+),"method":"doc\.get"/.exec(text)?.[1];
+        if (holding && asked === undefined && id !== undefined && text.includes(`"on":"${MACHINE_NAME}"`)) {
+          asked = new RegExp(`"id":${id}[,}]`);
+          sent.resolve();
+        }
       }
       server.send(message);
     });
     server.onMessage((message) => {
-      if (holding && asked?.test(frameText(message)) === true) held.push(() => socket.send(message));
-      else socket.send(message);
+      if (!holding || asked === undefined) {
+        socket.send(message);
+        return;
+      }
+      if (typeof message === "string") {
+        if (asked.test(message)) held.push(() => socket.send(message));
+        else socket.send(message);
+        return;
+      }
+      const due: Buffer[] = [];
+      const flush = (): void => {
+        const whole = due.length === 1 ? due[0] : due.length > 1 ? Buffer.concat(due) : undefined;
+        if (whole !== undefined) socket.send(whole);
+        due.length = 0;
+      };
+      for (const frame of hcFrames(message)) {
+        if (asked.test(frameText(frame))) {
+          flush();
+          held.push(() => socket.send(frame));
+        } else {
+          due.push(frame);
+        }
+      }
+      flush();
     });
   });
   return {

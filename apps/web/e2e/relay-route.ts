@@ -24,6 +24,8 @@ export interface FakeRelayHost {
    * presented when it paired, and the name it gave. A reload that presents another key is another device.
    */
   readonly devices: () => Promise<readonly PairedDevice[]>;
+  /** The pty's size the host's core holds for the terminal at `address`, as "rows cols" (core-size.ts's form). */
+  readonly ptySize: (address: string) => Promise<string>;
   readonly pendingJoin: () => Promise<{ readonly nonce: string; readonly code: string; readonly name: string }>;
   readonly answerJoin: (nonce: string, code: string, approve: boolean) => Promise<void>;
   /** The host's LAN listener, the address a person sets as the Direct address (#446); empty unless `direct` was asked. */
@@ -38,9 +40,15 @@ export interface FakeRelayHost {
  * opens, with a way to drop it as a relay blip does (the page's end closes with `code`, the relay's end is closed).
  */
 export interface RelayObserver {
-  readonly toRelay?: (bytes: number) => void;
-  readonly fromRelay?: (bytes: number) => void;
-  readonly opened?: (socket: { readonly drop: (code: number, reason: string) => void }) => void;
+  /** `socket` is the id `opened` gave the socket the message went out on. */
+  readonly toRelay?: (bytes: number, socket: number) => void;
+  readonly fromRelay?: (bytes: number, socket: number) => void;
+  readonly opened?: (socket: {
+    readonly drop: (code: number, reason: string) => void;
+    /** This socket's id, in the order the page opened them, and the relay path it dialed. */
+    readonly id: number;
+    readonly path: string;
+  }) => void;
 }
 
 /**
@@ -77,9 +85,11 @@ export async function routeRelaySockets(
     });
   });
   const relayPattern = addresses.map((address) => address.replaceAll(".", "\\.")).join("|");
+  let sockets = 0;
   // Any port: a session's second and third sockets dial the relay's other HTTPS ports (#1418).
   await page.routeWebSocket(new RegExp(`^(?:${relayPattern})(:\\d+)?/v1/client/`), (socket) => {
     const target = new URL(socket.url());
+    const id = sockets++;
     const relay = new WebSocket(`${base}${target.pathname}${target.search}`);
     relay.binaryType = "arraybuffer";
     const early: (string | Uint8Array<ArrayBuffer>)[] = [];
@@ -90,13 +100,13 @@ export async function routeRelaySockets(
     socket.onMessage((message) => {
       if (dropped) return;
       const frame = typeof message === "string" ? message : Uint8Array.from(message);
-      if (typeof frame !== "string") observer.toRelay?.(frame.byteLength);
+      if (typeof frame !== "string") observer.toRelay?.(frame.byteLength, id);
       if (relay.readyState === WebSocket.OPEN) relay.send(frame);
       else early.push(frame);
     });
     relay.addEventListener("message", (event: MessageEvent<string | ArrayBuffer>) => {
       if (dropped) return;
-      if (typeof event.data !== "string") observer.fromRelay?.(event.data.byteLength);
+      if (typeof event.data !== "string") observer.fromRelay?.(event.data.byteLength, id);
       socket.send(typeof event.data === "string" ? event.data : Buffer.from(event.data));
     });
     relay.addEventListener("close", (event) => {
@@ -104,6 +114,8 @@ export async function routeRelaySockets(
     });
     socket.onClose(() => relay.close());
     observer.opened?.({
+      id,
+      path: target.pathname,
       drop: (code, reason) => {
         if (dropped) return;
         dropped = true;
@@ -364,6 +376,12 @@ async function startDriver(options: Startup): Promise<FakeRelayHost> {
           throw new Error("the host did not report its paired devices");
         }
         return devices;
+      },
+      async ptySize(address) {
+        input.write(`size ${address}\n`);
+        const { size } = await protocol.next("the terminal's pty size");
+        if (typeof size !== "string") throw new Error("the fake relay host printed no pty size");
+        return size;
       },
       async pendingJoin() {
         input.write("pending\n");

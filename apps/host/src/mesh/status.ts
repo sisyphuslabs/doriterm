@@ -12,13 +12,12 @@ import {
   SOLO_JOINS_VERSION,
   type SoloJoins,
 } from "@doriface/protocol";
+import { MAX_OPEN_RECORDS } from "@doriface/mesh";
 import type { MeshSources, PendingJoinFact } from "./status-sources.ts";
 
 /** How long a new-member notice shows, and how long a member may be unreachable before status offers a revoke. */
 export const NOTICE_MS = 7 * 24 * 60 * 60 * 1000;
 export const UNREACHABLE_REVOKE_MS = 7 * 24 * 60 * 60 * 1000;
-/** The mesh log cap (design section 3.3). */
-export const MAX_MESH_RECORDS = 4096;
 
 export const hostIdOfKey = (signPub: string): string => hostIdOf(base64urlDecode(signPub));
 export const fingerprintOfKey = (noisePub: string): string => fingerprintOf(base64urlDecode(noisePub));
@@ -150,7 +149,7 @@ function stuckOf(sources: MeshSources, names: Names, now: Date): MeshStuckReason
   }
   if (sources.failClosed.some((fact) => fact.removed.includes(local.self)))
     reasons.push({ kind: "removed_undecidable" });
-  if (local.records >= MAX_MESH_RECORDS) reasons.push({ kind: "log_full", records: local.records });
+  if (local.records >= MAX_OPEN_RECORDS) reasons.push({ kind: "log_full", records: local.records });
   if (local.counter.file < local.counter.mesh) {
     reasons.push({ kind: "counter_behind", file: local.counter.file, mesh: local.counter.mesh });
   }

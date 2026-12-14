@@ -1,5 +1,7 @@
+import { trackSessionResumed } from "../telemetry/track.ts";
 import type { OpenConnection } from "./connect.ts";
 import { SessionResumer } from "./session-resume.ts";
+import type { ReconnectSight } from "./visibility-watch.ts";
 import type { UnprovenLinks } from "./wake.ts";
 
 export interface ResumeWiringHooks {
@@ -10,6 +12,8 @@ export interface ResumeWiringHooks {
   /** A dial to carry the session on failed and another follows. */
   readonly failed?: ((error: Error) => void) | undefined;
   readonly log?: ((line: string) => void) | undefined;
+  /** Page visibility and window wake signals; defaults to global `document` and `window`. */
+  readonly sight?: ReconnectSight | undefined;
 }
 
 /** A connection's session resume, as the store drives it: starts on a detach, is kicked by a wake, stops with the connection. */
@@ -35,8 +39,10 @@ export function wireResume(opened: OpenConnection, hooks: ResumeWiringHooks): Re
       // to the next one's stream.
       if (!on) hooks.links.settle(connection, !session.secure.closed);
     },
+    carried: () => trackSessionResumed(opened.path),
     failed: hooks.failed,
     log: hooks.log,
+    sight: hooks.sight,
   });
   session.secure.allowResume();
   const unsubscribe = session.secure.onDetached((reason) => resumer.start(reason));

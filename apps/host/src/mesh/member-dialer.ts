@@ -1,5 +1,6 @@
 import { CloseCode, closeCodeOf, SecureLinkError } from "@doriface/crypto";
 import type { MemberEntry } from "./authorize-index.ts";
+import { dialFailure } from "./dial-outcome.ts";
 import type { DialPolicy, DialPurpose } from "./dial-policy.ts";
 import type { LineLink } from "./lines.ts";
 import { NoUplinkError } from "./no-uplink.ts";
@@ -82,7 +83,7 @@ export class MemberDialer {
       }
       const code = error instanceof Error ? closeCodeOf(error) : undefined;
       if (this.#handshakeRefusedRevoked(member, error, code)) return this.#refused(member, code);
-      policy.report(member.signPub, code === 4429 || code === 4412 || code === 4401 ? code : 4404);
+      policy.report(member.signPub, dialFailure(error));
       if (code === 4401) this.#refusedAsRevoked.add(member.signPub);
       this.#options.log(`mesh: sync with ${member.name} failed: ${String(error)}`);
       return false;

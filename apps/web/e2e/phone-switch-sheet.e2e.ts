@@ -154,15 +154,19 @@ for (const [phoneName, device] of Object.entries(PHONES)) {
         await openSheet(page);
         await sheetOf(page).getByRole("button", { name: "New tab in website" }).click();
         await expect(sheetOf(page)).toBeHidden();
-        // A new tab lands beside the one in view, so it is the second of three.
-        await expectTabSwitch(page, (tabs) => expect(tabs).toHaveAccessibleName(/, tab 2 of 3$/, { timeout: 20_000 }));
+        // Creation appends even with the first tab in view (#3424), so the selected new tab is third.
+        await expectTabSwitch(page, (tabs) => expect(tabs).toHaveAccessibleName(/, tab 3 of 3$/, { timeout: 20_000 }));
         made = await page.locator("[data-terminal]").first().getAttribute("data-terminal");
         expect(Object.values(seeded)).not.toContain(made);
         await expect.poll(() => param(page, "sheet")).toBeNull();
+        await page.screenshot({ path: test.info().outputPath("appended-session-phone.png"), animations: "disabled" });
 
         await page.goBack();
         await expect(page.getByRole("heading", { level: 1, name: "website" })).toBeVisible();
         await expect(page.getByRole("region", { name: "Tabs" }).getByRole("button")).toHaveCount(3);
+        await expect(page.getByRole("region", { name: "Tabs" }).getByRole("button").nth(0)).toContainText("deploy");
+        await expect(page.getByRole("region", { name: "Tabs" }).getByRole("button").nth(1)).toContainText("tests");
+        await page.screenshot({ path: test.info().outputPath("appended-space-phone.png"), animations: "disabled" });
       } finally {
         if (made !== null) endAgent("host", made);
         end(seeded);

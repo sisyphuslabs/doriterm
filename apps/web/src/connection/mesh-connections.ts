@@ -3,8 +3,9 @@ import type { ConnectionState } from "./store.ts";
 import type { HostStartFailure } from "../desktop/bridge.ts";
 import type { LocalHostStarter } from "./store.ts";
 import type { ConnectionSettings, MemberTarget, Saver } from "./settings.ts";
-import { normalizeSettings, saveSettings } from "./settings.ts";
+import { lockRelay, normalizeSettings, saveSettings } from "./settings.ts";
 import { sameTarget, scopedSettings, shownSettings } from "./member-scope.ts";
+import { pageHidden, type ReconnectSight } from "./visibility-watch.ts";
 
 /**
  * What the mesh needs from one member's connection. `ConnectionStore` satisfies it structurally; declaring it here keeps this
@@ -20,9 +21,13 @@ export interface MemberConnection {
   stop(): void;
   retryNow(): void;
   update(settings: ConnectionSettings): void;
+  /** Takes settings that name the same link (this computer's host id once learned) without dialling again (#3381). */
+  relabel(settings: ConnectionSettings): void;
   restoring(): void;
   restartsLocalHost(starter: LocalHostStarter): void;
   hostStartFailed(failure: HostStartFailure): void;
+  /** Marks whether this member is the workspace's selected machine; unselected offline peers use slower backoff. */
+  setSelected?(selected: boolean): void;
 }
 
 export type StoreFactory = (settings: ConnectionSettings, save: Saver) => MemberConnection;
@@ -53,8 +58,15 @@ export class MeshConnections {
   #settings: ConnectionSettings;
   #view: readonly MemberTarget[] = [];
   #selection: string | undefined;
+  /**
+   * A member shown in place of the chosen one (`#chosenId`) while that one has not been reached since the start (`#failOver`).
+   * It is never the person's choice: the chosen member is shown again as soon as it opens, so a joined machine that
+   * answered first at boot does not keep this computer's own host out of view for the session (#3633).
+   */
+  #standIn: string | undefined;
   #visibleSettings: ConnectionSettings | undefined;
   readonly #make: StoreFactory;
+  readonly #sight: ReconnectSight | undefined;
   readonly #stores = new Map<string, MemberConnection>();
   readonly #targets = new Map<string, MemberTarget>();
   readonly #lastSeen = new Map<string, number>();
@@ -82,9 +94,10 @@ export class MeshConnections {
    */
   #snapshot: readonly MemberEntry[] = [];
 
-  constructor(settings: ConnectionSettings, make: StoreFactory) {
+  constructor(settings: ConnectionSettings, make: StoreFactory, sight?: ReconnectSight) {
     this.#settings = normalizeSettings(settings);
     this.#make = make;
+    this.#sight = sight;
     this.#sync();
     this.#refresh();
   }
@@ -95,7 +108,16 @@ export class MeshConnections {
 
   /** The selected member's connection, which is the one the workspace shows: the saved selection, or the first member. */
   get selected(): MemberConnection | undefined {
-    const chosen = this.#stores.get(this.#selection ?? this.#settings.hostId);
+    return (this.#standIn === undefined ? undefined : this.#stores.get(this.#standIn)) ?? this.#chosen();
+  }
+
+  /** The member the person chose (or the boot did), whatever stands in for it meanwhile. */
+  #chosenId(): string {
+    return this.#selection ?? this.#settings.hostId;
+  }
+
+  #chosen(): MemberConnection | undefined {
+    const chosen = this.#stores.get(this.#chosenId());
     if (chosen !== undefined) return chosen;
     // A saved selection the roster does not hold cannot be dialled, and reporting it as unset would make every screen read "not
     // connected" while members are up. The first member answers for it until the person picks another.
@@ -121,6 +143,8 @@ export class MeshConnections {
     this.#view = members.map((member) => ({ ...member, directUrl: "" }));
     this.#sync();
     if (this.#selection !== undefined && !this.#targets.has(this.#selection)) this.#selection = undefined;
+    if (this.#standIn !== undefined && !this.#targets.has(this.#standIn)) this.#standIn = undefined;
+    this.#syncSelection();
     if (this.#running) this.#startAll();
     this.#notify();
   }
@@ -156,12 +180,17 @@ export class MeshConnections {
         directUrl: settings.directUrl,
       },
     ];
-    this.#apply({ ...settings, hostName: "", members: roster }, opened);
+    // The store runs on the relay this build may dial (#452); a session the pairing proved on another relay is not one it
+    // could carry on after a drop, so it is closed and the machine dialled once on its own relay instead (#3458).
+    const carried = lockRelay(settings).relayUrl === settings.relayUrl ? opened : undefined;
+    if (carried === undefined) opened?.connection.close();
+    this.#apply({ ...settings, hostName: "", members: roster }, carried);
   }
 
   /** `opened` is a session to the selected member that pairing already proved: its store runs on it instead of dialing. */
   #apply(settings: ConnectionSettings, opened?: OpenConnection): void {
     this.#selection = undefined;
+    this.#standIn = undefined;
     this.#settings = normalizeSettings(settings);
     saveSettings(this.#settings);
     // A settings change is the app asking to dial with them, which is how the boot path replaces a stale saved port. Members that
@@ -175,11 +204,22 @@ export class MeshConnections {
 
   /** Shows another member's connection without touching any connection: the others stay open while this app looks elsewhere. */
   select(hostId: string): void {
-    if (hostId === this.settings.hostId || !this.#targets.has(hostId)) return;
     const target = this.#targets.get(hostId);
     if (target === undefined) return;
+    // A pick ends any stand-in: picking the machine standing in keeps it, picking the chosen one shows it again.
+    const stoodIn = this.#standIn !== undefined;
+    this.#standIn = undefined;
+    if (hostId === this.#chosenId()) {
+      if (!stoodIn) return;
+      this.#syncSelection();
+      this.#wakeIfOffline(hostId);
+      this.#notify();
+      return;
+    }
     if (!this.#settings.members.some((member) => member.hostId === hostId)) {
       this.#selection = hostId;
+      this.#syncSelection();
+      this.#wakeIfOffline(hostId);
       this.#notify();
       return;
     }
@@ -192,6 +232,8 @@ export class MeshConnections {
       directUrl: target.directUrl,
     };
     saveSettings(this.#settings);
+    this.#syncSelection();
+    this.#wakeIfOffline(hostId);
     this.#notify();
   }
 
@@ -225,8 +267,8 @@ export class MeshConnections {
   restoring(): void {
     // The store stops itself; this records that it must be dialled again by the settings the boot path hands over next. Only that
     // member is forgotten: the next settings change starts every member not in the set, and `start()` on an open store closes it
-    // (#1140).
-    const store = this.selected;
+    // (#1140). A member standing in for this computer's host is not it.
+    const store = this.#chosen();
     if (store === undefined) return;
     for (const [hostId, held] of this.#stores) if (held === store) this.#started.delete(hostId);
     store.restoring();
@@ -238,7 +280,7 @@ export class MeshConnections {
   }
 
   hostStartFailed(failure: HostStartFailure): void {
-    this.selected?.hostStartFailed(failure);
+    this.#chosen()?.hostStartFailed(failure);
   }
 
   stop(): void {
@@ -252,8 +294,29 @@ export class MeshConnections {
     this.#stores.get(hostId)?.retryNow();
   }
 
+  /**
+   * Another online peer signaled that `hostId` is back (presence / connected line in its mesh status): wake a failed or
+   * resuming member immediately (0 ms) instead of waiting out its background offline backoff. Ignored while hidden.
+   */
+  signalPresence(hostId: string): void {
+    if (pageHidden(this.#sight)) return;
+    this.#wakeIfOffline(hostId);
+  }
+
   retryNow(): void {
     for (const store of this.#stores.values()) store.retryNow();
+  }
+
+  #wakeIfOffline(hostId: string): void {
+    const store = this.#stores.get(hostId);
+    if (store === undefined) return;
+    const { state } = store;
+    if (state.phase === "failed" || (state.phase === "open" && state.resuming === true)) store.retryNow();
+  }
+
+  #syncSelection(): void {
+    const active = this.selected;
+    for (const store of this.#stores.values()) store.setSelected?.(store === active);
   }
 
   /** The members this app dials: the roster, plus the selected host when the two disagree so it is never left unreachable. */
@@ -277,6 +340,7 @@ export class MeshConnections {
   #sync(opened?: OpenConnection): void {
     const roster = this.#roster();
     const keep = new Set(roster.map((member) => member.hostId));
+    const rekeyed = this.#rekeyThisComputer(keep);
     for (const [hostId, unsubscribe] of this.#unsubscribes) {
       if (keep.has(hostId)) continue;
       unsubscribe();
@@ -298,6 +362,13 @@ export class MeshConnections {
         // does not concern it. A member taking a proved session gets its slice with it, so it does not dial first.
         const scoped = this.#scoped(member);
         if (proved !== undefined) adoption = () => existing.adopt(proved, scoped);
+        else if (
+          member.hostId === rekeyed &&
+          existing.settings.mode === "loopback" &&
+          existing.settings.loopbackUrl === scoped.loopbackUrl &&
+          existing.settings.token === scoped.token
+        )
+          existing.relabel(scoped);
         else if (!sameTarget(existing.settings, scoped)) existing.update(scoped);
         continue;
       }
@@ -305,15 +376,57 @@ export class MeshConnections {
       this.#stores.set(member.hostId, store);
       if (proved !== undefined) adoption = () => store.adopt(proved);
     }
+    this.#syncSelection();
     if (adoption === undefined) return opened?.connection.close();
     this.#started.add(this.#settings.hostId);
     adoption();
   }
 
-  /** One member's settings: the shared ones, with that member's own address and a roster of just itself. */
+  /**
+   * One member's settings as its store holds them: the shared ones, with that member's own address and a roster of just
+   * itself, on the relay this build may dial. Comparing a store with anything else would see a change on every sync.
+   */
   #scoped(member: MemberTarget): ConnectionSettings {
     const learned = !this.#pairedRoster().some((paired) => paired.hostId === member.hostId);
-    return scopedSettings(this.#settings, member, learned);
+    return lockRelay(scopedSettings(this.#settings, member, learned));
+  }
+
+  /**
+   * This computer's own host is dialled over loopback before its id is known, under `""`. Recording the id moves that
+   * store to it rather than stopping it and dialling again: the session, and every page view on it, stays (#3381).
+   * When membership admission published the host as a learned view member just beforehand (`setViewMembers`), that
+   * redundant learned store is retired so the live loopback store takes its place. Returns the id moved to, if any.
+   */
+  #rekeyThisComputer(keep: ReadonlySet<string>): string | undefined {
+    const { mode, hostId } = this.#settings;
+    const store = this.#stores.get("");
+    if (mode !== "loopback" || hostId === "" || store === undefined) return undefined;
+    if (keep.has("") || !keep.has(hostId)) return undefined;
+    const learned = this.#stores.get(hostId);
+    if (learned !== undefined) {
+      if (learned.settings.viewMember !== true) return undefined;
+      this.#unsubscribes.get(hostId)?.();
+      this.#unsubscribes.delete(hostId);
+      learned.stop();
+      this.#stores.delete(hostId);
+      this.#started.delete(hostId);
+      this.#targets.delete(hostId);
+      this.#lastSeen.delete(hostId);
+    }
+    this.#unsubscribes.get("")?.();
+    this.#unsubscribes.delete("");
+    this.#stores.delete("");
+    this.#targets.delete("");
+    this.#stores.set(hostId, store);
+    this.#unsubscribes.set(
+      hostId,
+      store.subscribe(() => this.#onMember(hostId, store)),
+    );
+    if (this.#started.delete("")) this.#started.add(hostId);
+    const seen = this.#lastSeen.get("");
+    this.#lastSeen.delete("");
+    if (seen !== undefined) this.#lastSeen.set(hostId, seen);
+    return hostId;
   }
 
   /** `adopting`: the store is about to take a proved session, so it is not started. */
@@ -322,6 +435,8 @@ export class MeshConnections {
     // A member's store holds a slice of a roster this object owns, so it must not write: saving its slice would replace the
     // roster with one member.
     const store = this.#make(scoped, () => undefined);
+    const chosenId = this.#selection ?? this.#settings.hostId;
+    store.setSelected?.(chosenId === "" ? this.#stores.size === 0 : member.hostId === chosenId);
     if (this.#localHost !== null) store.restartsLocalHost(this.#localHost);
     if (!adopting && this.#running) {
       this.#started.add(member.hostId);
@@ -348,7 +463,23 @@ export class MeshConnections {
    */
   #onMember(hostId: string, store: MemberConnection): void {
     if (store.state.phase === "open") this.#lastSeen.set(hostId, Date.now());
+    // A restarted local host rotates both values. A later membership sync must compare against that endpoint,
+    // not redial the dead one and discard the workspace while its replacement is starting.
+    const { mode, loopbackUrl, token } = store.settings;
+    if (
+      hostId === this.#settings.hostId &&
+      mode === "loopback" &&
+      this.#settings.mode === "loopback" &&
+      (loopbackUrl !== this.#settings.loopbackUrl || token !== this.#settings.token)
+    ) {
+      this.#settings = { ...this.#settings, loopbackUrl, token };
+      saveSettings(this.#settings);
+    }
     this.#adoptName(hostId, store);
+    if (this.#standIn !== undefined && this.#chosen()?.state.phase === "open") {
+      this.#standIn = undefined;
+      this.#syncSelection();
+    }
     this.#failOver();
     // One notification for both: a reader must see the new selection, not the dead machine the name update was about.
     this.#notify();
@@ -364,9 +495,10 @@ export class MeshConnections {
     const live = [...this.#stores.entries()].find(([, store]) => store.state.phase === "open");
     if (live === undefined) return;
     const [hostId] = live;
-    const target = this.#targets.get(hostId);
-    if (target === undefined || hostId === this.settings.hostId) return;
-    this.select(hostId);
+    if (!this.#targets.has(hostId) || hostId === this.settings.hostId) return;
+    // Shown in its place, not chosen: the chosen member is shown again once it opens (#3633).
+    this.#standIn = hostId;
+    this.#syncSelection();
   }
 
   #adoptName(hostId: string, store: MemberConnection): void {
@@ -386,7 +518,10 @@ export class MeshConnections {
   }
 
   #refresh(): void {
-    const selected = this.#targets.get(this.#selection ?? this.#settings.hostId) ?? this.#targets.values().next().value;
+    const selected =
+      (this.#standIn === undefined ? undefined : this.#targets.get(this.#standIn)) ??
+      this.#targets.get(this.#chosenId()) ??
+      this.#targets.values().next().value;
     const learned = selected !== undefined && !this.#pairedRoster().some((paired) => paired.hostId === selected.hostId);
     this.#visibleSettings =
       selected === undefined || selected.hostId === this.#settings.hostId

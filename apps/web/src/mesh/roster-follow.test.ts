@@ -114,6 +114,14 @@ async function browser(mesh: Mesh, who: Identity, host: Machine, open = true) {
   };
 }
 
+/** Flushes chained microtasks deterministically without real timers. */
+async function flush(count = 6): Promise<void> {
+  for (let i = 0; i < count; i += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- flush chained microtasks deterministically
+    await Promise.resolve();
+  }
+}
+
 /** Settles once `store` lists `hostId` among its machines; fails the test after a bound instead of hanging it. */
 function lists(store: MembershipStore, hostId: string): Promise<void> {
   const has = () => store.snapshot().machines.some((member) => member.hostId === hostId);
@@ -176,5 +184,82 @@ describe("a held mesh follows its machines' record set (#3271)", () => {
     await lists(phone.store, who.hostId);
     expect(phone.refreshes()).toBe(2);
     phone.stop();
+  });
+
+  test("an online peer reporting another member present signals peerOnline on the offline-to-online edge", async () => {
+    const mesh = signedMesh();
+    const host = machine(mesh);
+    const [first] = mesh.phones;
+    if (first === undefined) throw new Error("a browser");
+    const store = new MembershipStore(memoryStore(), { signPub: pub(first), devicePub: noise(first) });
+    await store.enroll();
+    await store.accept(mesh.records, mesh.anchor);
+    const beta = store.snapshot().machines.find((entry) => entry.hostId !== mesh.anchor.hostId);
+    if (beta === undefined) throw new Error("expected beta member");
+    const connection = {} as unknown as HcConnection;
+    const entry: MemberEntry = {
+      target: { hostId: mesh.anchor.hostId, hostName: "alpha", hostKey: mesh.anchor.hostKey, directUrl: "" },
+      state: { phase: "open", connection, path: "relay" },
+    };
+    let betaPresent = false;
+    const signaled: string[] = [];
+    const stop = followMeshHeads({
+      entries: () => [entry],
+      subscribe: () => () => undefined,
+      shown: () => connection,
+      onStatus: (_connection, heard) => host.listen(heard),
+      status: async () => ({
+        meshId: mesh.mesh,
+        records: recordsHead(host.records()),
+        members: [
+          {
+            hostId: beta.hostId,
+            name: "beta",
+            localName: "beta",
+            fingerprint: null,
+            admittedBy: null,
+            overCap: false,
+            line: betaPresent ? "connected" : "unreachable",
+            lineReason: null,
+            helloCoreId: null,
+            replacedMachine: null,
+            presence: betaPresent,
+            lastSync: null,
+            owed: 0,
+            gate: null,
+            witnessPool: [],
+            witnessAsk: null,
+            unreachableSince: null,
+            revokeSuggested: false,
+          },
+        ],
+      }),
+      bundle: () => store,
+      refresh: async () => undefined,
+      peerOnline: (hostId) => signaled.push(hostId),
+    });
+    try {
+      await flush();
+      expect(signaled).toEqual([]);
+
+      // Transition to present fires once; repeated publishes while still present do not spam.
+      betaPresent = true;
+      host.publish();
+      await flush();
+      host.publish();
+      await flush();
+      expect(signaled).toEqual([beta.hostId]);
+
+      // Going offline and returning re-arms the edge trigger.
+      betaPresent = false;
+      host.publish();
+      await flush();
+      betaPresent = true;
+      host.publish();
+      await flush();
+      expect(signaled).toEqual([beta.hostId, beta.hostId]);
+    } finally {
+      stop();
+    }
   });
 });
