@@ -176,6 +176,7 @@ jobs:
             builds=(--build "$BASELINE=$RUNNER_TEMP/web-baseline" --build "candidate=$RUNNER_TEMP/web-candidate")
           fi
           # What the report job compares with; every pane count's bench must name the same build.
+          mkdir -p "$RUNNER_TEMP/bench"
           echo "$compare" > "$RUNNER_TEMP/bench/compare.txt"
           bun run bench:render -- --panes "$PANES" --rounds "$ROUNDS" --out "$RUNNER_TEMP/bench" "${builds[@]}" --compare "$compare"
       - name: Workflow summary
