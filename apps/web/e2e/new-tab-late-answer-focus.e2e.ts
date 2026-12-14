@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, openNewTerminal, terminalCount, test, pressNewTab } from "./fixtures.ts";
+import { expect, opened, openNewTerminal, terminalCount, test, pressNewTab } from "./fixtures.ts";
 import { routeHcSocket } from "./hc-socket.ts";
 
 test.use({ serviceWorkers: "block" });
@@ -40,8 +40,18 @@ async function moveTabLeftAndKeepClosing(page: Page, exits = SLOW_EXITS) {
   await openNewTerminal(page);
   await page.addStyleTag({ content: exits });
   await page.getByRole("tablist", { name: "Tabs" }).getByRole("tab").nth(1).click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Move tab left" }).click();
-  return page.locator('[role="menu"][data-ending-style]').filter({ hasText: "Move tab left" });
+  // Entry and exit share the same starting opacity and scale. Closing before entry has moved can leave no exit
+  // transition to hold, even though the menu item already accepts clicks (#3817).
+  const menu = page.locator('[role="menu"]').filter({ hasText: "Move tab left" });
+  await opened(menu);
+  await menu.getByRole("menuitem", { name: "Move tab left" }).click();
+  const closing = menu.and(page.locator("[data-ending-style]"));
+  await expect(closing, "Move tab left must start closing before focus moves").toHaveCount(1);
+  const running = await closing.evaluateAll((menus) =>
+    menus.some((popup) => popup.getAnimations().some((motion) => motion.playState === "running")),
+  );
+  expect(running, "The tab menu must have an exit transition to hold").toBe(true);
+  return closing;
 }
 
 // A run's answer can reach the page after the person has moved on: the terminal is listed and shown, then a menu is
@@ -137,7 +147,7 @@ test("a tab's menu still closing leaves the keyboard on New tab once that menu i
   const closing = await moveTabLeftAndKeepClosing(page, HELD_EXITS);
   const newTab = page.getByRole("button", { name: "New tab", exact: true });
   await newTab.focus();
-  await expect(closing).toHaveCount(1);
+  await expect(closing, "The held tab menu must still be closing when New tab has focus").toHaveCount(1);
   await endExits(page);
   await expect(closing).toHaveCount(0, { timeout: 5_000 });
   await twoFrames(page);
@@ -154,7 +164,7 @@ test("New tab's menu open with the keyboard on its trigger stays open once a tab
   await expect(terminal).toBeVisible();
   await newTab.focus();
   await expect(newTab).toHaveAttribute("aria-expanded", "true");
-  await expect(closing).toHaveCount(1);
+  await expect(closing, "The held tab menu must still be closing with New tab open").toHaveCount(1);
   await endExits(page);
   await expect(closing).toHaveCount(0, { timeout: 5_000 });
   await twoFrames(page);
