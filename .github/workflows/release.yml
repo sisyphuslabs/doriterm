@@ -10,9 +10,12 @@ name: Release
 # certificate and notarized with an App Store Connect API key, from the repository secrets CSC_LINK (base64 .p12),
 # CSC_KEY_PASSWORD, APPLE_API_KEY (.p8 contents), APPLE_API_KEY_ID and APPLE_API_ISSUER; each sign-mac job fails at its
 # first step when one is missing. Windows builds are not signed: there is no Windows code-signing certificate yet.
-# Keys never reach a build (#3832): builds run on Blacksmith, InstaBox and (macOS x64, Windows arm64) GitHub's runners
-# with no signing, publish or Sentry key; every key is used in a job of its own on a GitHub-hosted runner that takes the
-# build's output by sha256 and does only the key's work (sign-mac-*, sentry, sign, and release-mirror.yml's mirror).
+# Keys never reach a build (#3832): builds run on Blacksmith, InstaBox and (Windows arm64) GitHub's runners with no
+# signing, publish or Sentry key; every key is used in a job of its own on a GitHub-hosted runner that takes the build's
+# output by sha256 and does only the key's work (sign-mac-*, sentry, sign, and release-mirror.yml's mirror).
+# Every job starts as soon as its own inputs exist (#3846): one Apple silicon build hands both Macs' inputs to their sign
+# jobs, each smoke tests its platform's artifact the moment that build (or that Mac's signing) is done, and attach-bench
+# checks that the draft's SHA256SUMS.txt lists exactly the bytes the smokes tested.
 on:
   push:
     tags: ["v*.*.*"]
@@ -94,10 +97,10 @@ jobs:
 
   # Builds hold no signing, publish or Sentry key (#3832): they build, inject Sentry's debug ids offline and hand the
   # source maps to the sentry job, then package. Windows and Linux ship what they package (there is no Windows signing
-  # certificate yet); each Mac hands its unsigned inputs to its own sign-mac job. Blacksmith runners (sisyphuslabs org)
-  # and InstaBox for macOS arm64, except macOS x64 and Windows arm64: neither has an Intel Mac and Blacksmith has no
-  # Windows on ARM, so those two stay on GitHub's runners. The Macs are jobs of their own, with these same steps, so each
-  # architecture's signing starts the moment its build is done rather than after every platform's.
+  # certificate yet); the Mac hands each architecture's unsigned inputs to that architecture's sign-mac job. Blacksmith
+  # runners (sisyphuslabs org) and InstaBox for macOS, except Windows arm64: Blacksmith has no Windows on ARM, so it stays
+  # on GitHub's runner. The Mac is a job of its own, with these same steps, so signing starts the moment it is done
+  # rather than after every platform's.
   desktop:
     name: Desktop ${{ matrix.name }}
     needs: version
@@ -127,6 +130,8 @@ jobs:
             }
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      # The hosts build:host compiles (build-host.ts targets): this runner's own.
+      HOSTS: ${{ matrix.os }}-${{ matrix.arch }}
       # Nothing here signs: no certificate reaches a build job.
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps: &desktop-build
@@ -158,7 +163,8 @@ jobs:
         run: |
           bun run build:web
           bun run build
-          bun run build:host "${{ matrix.os }}-${{ matrix.arch }}"
+          # shellcheck disable=SC2086 # one target name per word
+          bun run build:host $HOSTS
       # Offline: sentry-cli injects the debug ids without a token. The scripts and their maps go to the sentry job, which
       # alone holds SENTRY_AUTH_TOKEN; the maps are stripped here, before anything is packaged.
       - name: Hand the source maps to the sentry job and strip them from the app
@@ -192,21 +198,33 @@ jobs:
         run: |
           bun x electron-builder --${{ matrix.os }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never \
             "-c.extraMetadata.version=$VERSION"
-      # What electron-builder packages on the signing Mac: the web client, the app, this architecture's host and the
-      # dictation addon, as built here. The sign-mac job refuses a tar whose sha256 is not this job's output.
-      - name: Hand the unsigned inputs to the sign-mac job
+      # What electron-builder packages on the signing Mac, per architecture: the web client, the app, that architecture's
+      # host and the dictation addon, as built here. Only the host differs: the bundles are JavaScript, the addon is built
+      # universal (build-speech.ts) and bun build --compile cross-compiles the x64 host from the one x64 runtime Bun ships
+      # (#3846). Each sign-mac job refuses a tar whose sha256 is not this job's output for its architecture.
+      - name: Hand the unsigned inputs to the sign-mac jobs
         id: unsigned
         if: matrix.os == 'mac'
         run: |
-          mkdir -p "$RUNNER_TEMP/unsigned"
-          tar -cf "$RUNNER_TEMP/unsigned/inputs.tar" apps/web/dist apps/desktop/dist/app \
-            "apps/desktop/dist/host/mac-${{ matrix.arch }}" apps/desktop/dist/native
-          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/unsigned/inputs.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          for host in $HOSTS; do
+            arch=${host#mac-}
+            mkdir -p "$RUNNER_TEMP/unsigned/$arch"
+            tar -cf "$RUNNER_TEMP/unsigned/$arch/inputs.tar" apps/web/dist apps/desktop/dist/app \
+              "apps/desktop/dist/host/$host" apps/desktop/dist/native
+            echo "sha256_$arch=$(shasum -a 256 "$RUNNER_TEMP/unsigned/$arch/inputs.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          done
       - if: matrix.os == 'mac'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-mac-${{ matrix.arch }}
-          path: ${{ runner.temp }}/unsigned/inputs.tar
+          name: unsigned-mac-arm64
+          path: ${{ runner.temp }}/unsigned/arm64/inputs.tar
+          if-no-files-found: error
+          retention-days: 1
+      - if: matrix.os == 'mac'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-mac-x64
+          path: ${{ runner.temp }}/unsigned/x64/inputs.tar
           if-no-files-found: error
           retention-days: 1
       # The installer's .blockmap lets electron-updater download only the blocks that changed since the installed version.
@@ -281,41 +299,41 @@ jobs:
               [ -f "$file" ] || continue
               echo "- \`${file#"$RUNNER_TEMP"/out/}\` ($(wc -c < "$file" | tr -d ' ') bytes)"
             done
-            # A Mac hands its unsigned inputs to its sign-mac job instead.
-            if [ -f "$RUNNER_TEMP/unsigned/inputs.tar" ]; then
-              echo "- \`unsigned-mac-${{ matrix.arch }}\` ($(wc -c < "$RUNNER_TEMP/unsigned/inputs.tar" | tr -d ' ') bytes)"
-            fi
+            # The Mac hands each architecture's unsigned inputs to its sign-mac job instead.
+            for tar in "$RUNNER_TEMP"/unsigned/*/inputs.tar; do
+              [ -f "$tar" ] || continue
+              arch=$(basename "$(dirname "$tar")")
+              echo "- \`unsigned-mac-$arch\` ($(wc -c < "$tar" | tr -d ' ') bytes)"
+            done
           } >> "$GITHUB_STEP_SUMMARY"
 
-  desktop-mac-arm64:
+  # Both Macs' inputs from one Apple silicon build (#3846): the x64 build on GitHub's Intel runner took 3:03 where this
+  # job takes about 40 s, and Sign macOS x64 waited for it on the release's critical path. The arm64 host reports its
+  # version here; Sign macOS x64 asks the x64 host under Rosetta 2.
+  desktop-mac:
     name: Desktop ${{ matrix.name }}
     needs: version
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    # About 40 s on a warm cache (v0.1.64, v0.1.65); a cold one installs from the network.
+    timeout-minutes: 20
     outputs:
-      sha256: ${{ steps.unsigned.outputs.sha256 }}
+      sha256-arm64: ${{ steps.unsigned.outputs.sha256_arm64 }}
+      sha256-x64: ${{ steps.unsigned.outputs.sha256_x64 }}
     strategy:
       matrix:
         include:
-          - { name: macOS arm64, runner: instabox-macos, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
+          - {
+              name: macOS (arm64 and x64),
+              runner: instabox-macos,
+              os: mac,
+              arch: arm64,
+              targets: dmg zip,
+              files: dmg zip,
+            }
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
-    steps: *desktop-build
-
-  desktop-mac-x64:
-    name: Desktop ${{ matrix.name }}
-    needs: version
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    outputs:
-      sha256: ${{ steps.unsigned.outputs.sha256 }}
-    strategy:
-      matrix:
-        include:
-          - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
+      # Both Macs' hosts: arm64 natively, x64 cross-compiled (build-host.ts passes --target=bun-darwin-x64).
+      HOSTS: mac-arm64 mac-x64
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps: *desktop-build
 
@@ -330,7 +348,7 @@ jobs:
   # InstaBox: a Linux signer (rcodesign) cannot build the dmg, which must be made from the stapled app on macOS (#3832).
   sign-mac-arm64:
     name: Sign macOS ${{ matrix.arch }}
-    needs: [version, desktop-mac-arm64]
+    needs: [version, desktop-mac]
     runs-on: macos-15
     # Notarizing the app and then the dmg can take Apple a while.
     timeout-minutes: 120
@@ -341,7 +359,7 @@ jobs:
         arch: [arm64]
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      HANDED: ${{ needs.desktop-mac-arm64.outputs.sha256 }}
+      HANDED: ${{ needs.desktop-mac.outputs.sha256-arm64 }}
     steps: &sign-mac
       - name: The macOS signing secrets are set
         env:
@@ -399,8 +417,14 @@ jobs:
           HOST: ${{ runner.temp }}/out/doriface-host-mac-${{ matrix.arch }}
         run: |
           bash .github/scripts/macos-sign-binary.sh "$HOST" apps/desktop/build/entitlements.host.mac.plist
-          # The hardened runtime kills a bun binary at its first start when its entitlements do not let it JIT.
-          "$HOST" --version
+          # The hardened runtime kills a bun binary at its first start when its entitlements do not let it JIT. The x64
+          # host was cross-compiled on Apple silicon, so this is the first time it runs (#1039, #3846).
+          reported=$("$HOST" --version)
+          if [ "$reported" != "doriface-host $VERSION" ]; then
+            echo "::error title=Host version::the host built for $VERSION reports \"$reported\""
+            exit 1
+          fi
+          echo "$reported"
       - name: Package, sign and notarize (electron-builder dmg zip), the standalone host notarized beside it
         working-directory: apps/desktop
         env:
@@ -505,10 +529,10 @@ jobs:
 
   sign-mac-x64:
     name: Sign macOS ${{ matrix.arch }}
-    needs: [version, desktop-mac-x64]
+    needs: [version, desktop-mac]
     # Apple silicon, like the arm64 job: the Intel runner took 10:05 to package, sign and notarize where Apple silicon
-    # took 6:22 (run 49257882284), and this job is the release's critical path. The x64 host's --version check runs it
-    # under Rosetta 2, with the same hardened runtime and entitlements.
+    # took 6:22 (run 49257882284). The x64 host's --version check runs it under Rosetta 2, with the same hardened runtime
+    # and entitlements, and is where the cross-compiled x64 host first reports its version (#3846).
     runs-on: macos-15
     timeout-minutes: 120
     permissions:
@@ -518,7 +542,7 @@ jobs:
         arch: [x64]
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      HANDED: ${{ needs.desktop-mac-x64.outputs.sha256 }}
+      HANDED: ${{ needs.desktop-mac.outputs.sha256-x64 }}
     steps: *sign-mac
 
   # The one job that holds SENTRY_AUTH_TOKEN in a release (#3832): it uploads the scripts and source maps every build
@@ -526,7 +550,7 @@ jobs:
   # wait for it, so a release whose maps did not reach Sentry stays a draft, as when each build uploaded its own.
   sentry:
     name: Sentry source maps
-    needs: [version, desktop, desktop-mac-arm64, desktop-mac-x64, web]
+    needs: [version, desktop, desktop-mac, web]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -638,11 +662,14 @@ jobs:
     with:
       label: ${{ needs.version.outputs.version }}
 
+  # On GitHub's runner, next to the artifact store (#3846): on a Blacksmith runner the 2.1 GB of artifacts came down at
+  # about 10 MB/s (3:00-3:25 of this job in v0.1.64 and v0.1.65), where a GitHub-hosted runner reads them in seconds. It
+  # holds no key beyond the run's own token, and builds nothing.
   release:
     name: Draft release
     needs: [version, desktop, sign-mac-arm64, sign-mac-x64, web]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     env:
@@ -720,21 +747,20 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The smokes test the artifact that becomes the release asset, as soon as its build (or, for the Mac, its signing) is
+  # done, rather than after the draft (#3846): download-artifact checks the artifact's digest, and attach-bench checks
+  # that the draft's SHA256SUMS.txt lists the very bytes each smoke recorded, before anything is signed or published.
   smoke-linux:
     name: Smoke Linux x64 AppImage
-    needs: [version, release]
+    needs: [version, desktop]
     # GitHub's runner on purpose: this smoke stands for a stock Ubuntu 24.04 desktop, AppArmor's user-namespace
     # restriction included, which a Blacksmith microVM's kernel does not have.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      # A draft release is only visible to a token that can write to the repository.
-      contents: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
-      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -757,14 +783,23 @@ jobs:
           ln -s herdr-core "$RUNNER_TEMP/hc/hc"
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
       - run: bun install --frozen-lockfile
-      - name: Download the AppImage from the draft release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-linux-x64
+          path: ${{ runner.temp }}/dl
+      - name: The AppImage this smoke tests, by sha256
+        working-directory: ${{ runner.temp }}/dl
         run: |
-          mkdir -p "$RUNNER_TEMP/dl"
-          cd "$RUNNER_TEMP/dl"
-          gh release download "$TAG" --pattern SHA256SUMS.txt --pattern "Doriterm-$VERSION-x86_64.AppImage"
-          sha256sum --check --ignore-missing --strict SHA256SUMS.txt
+          mkdir -p "$RUNNER_TEMP/smoked"
+          sha256sum -- "Doriterm-$VERSION-x86_64.AppImage" | tee "$RUNNER_TEMP/smoked/linux-x64.txt"
           chmod +x "Doriterm-$VERSION-x86_64.AppImage"
           echo "APPIMAGE=$RUNNER_TEMP/dl/Doriterm-$VERSION-x86_64.AppImage" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoked-linux-x64
+          path: ${{ runner.temp }}/smoked/linux-x64.txt
+          if-no-files-found: error
+          retention-days: 1
       # The AppImage carries its own statically linked FUSE 2 runtime, so it needs no libfuse.so.2: stock Ubuntu 24.04
       # ships FUSE 3 only, and a missing libfuse.so.2 is the "dlopen(): error loading libfuse.so.2" users hit. This step
       # fails when the library is present, so the launch below can never pass on a machine that hides the dependency.
@@ -802,7 +837,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Smoke: Linux x64 AppImage from the draft release"
+            echo "## Smoke: Linux x64 AppImage"
             echo
             echo "| Field | Value |"
             echo "| --- | --- |"
@@ -813,30 +848,37 @@ jobs:
 
   smoke-mac:
     name: Smoke macOS arm64 zip and dmg
-    needs: [version, release]
+    needs: [version, sign-mac-arm64]
     runs-on: instabox-macos
     timeout-minutes: 25
     permissions:
-      contents: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
-      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: .github/scripts
-      - name: Download the zip, the dmg and the standalone host from the draft release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-mac-arm64
+          path: ${{ runner.temp }}/dl
+      - name: The zip, the dmg and the standalone host this smoke tests, by sha256
+        working-directory: ${{ runner.temp }}/dl
         run: |
-          mkdir -p "$RUNNER_TEMP/dl"
-          cd "$RUNNER_TEMP/dl"
           zip="Doriterm-$VERSION-arm64-mac.zip"
           dmg="Doriterm-$VERSION-arm64.dmg"
           host=doriface-host-mac-arm64
-          gh release download "$TAG" --pattern SHA256SUMS.txt --pattern "$zip" --pattern "$dmg" --pattern "$host"
-          grep -E "  ($zip|$dmg|$host)\$" SHA256SUMS.txt | shasum -a 256 --check
+          mkdir -p "$RUNNER_TEMP/smoked"
+          shasum -a 256 -- "$zip" "$dmg" "$host" | tee "$RUNNER_TEMP/smoked/mac-arm64.txt"
           ditto -x -k "$zip" app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoked-mac-arm64
+          path: ${{ runner.temp }}/smoked/mac-arm64.txt
+          if-no-files-found: error
+          retention-days: 1
       - name: The dmg is notarized and stapled
         working-directory: ${{ runner.temp }}/dl
         run: |
@@ -878,7 +920,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Smoke: macOS arm64 zip and dmg from the draft release"
+            echo "## Smoke: macOS arm64 zip and dmg"
             echo
             echo "| Field | Value |"
             echo "| --- | --- |"
@@ -889,8 +931,9 @@ jobs:
 
   smoke-windows:
     name: Smoke Windows ${{ matrix.arch }} setup.exe
-    needs: [version, release]
+    needs: [version, desktop]
     runs-on: ${{ matrix.runner }}
+    # The arm64 installer takes about 4.5 minutes to install silently on GitHub's Windows on ARM runner.
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -899,22 +942,29 @@ jobs:
           - { arch: x64, runner: blacksmith-4vcpu-windows-2025 }
           - { arch: arm64, runner: windows-11-arm }
     permissions:
-      contents: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
       VERSION: ${{ needs.version.outputs.version }}
-      TAG: ${{ needs.version.outputs.tag }}
       SETUP: Doriterm-${{ needs.version.outputs.version }}-${{ matrix.arch }}-setup.exe
       # Git Bash would turn the installer's /S flag into a path.
       MSYS2_ARG_CONV_EXCL: "*"
     steps:
-      - name: Download the installer from the draft release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-win-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dl
+      - name: The installer this smoke tests, by sha256
+        working-directory: ${{ runner.temp }}/dl
         run: |
-          mkdir -p "$RUNNER_TEMP/dl"
-          cd "$RUNNER_TEMP/dl"
-          gh release download "$TAG" --pattern SHA256SUMS.txt --pattern "$SETUP"
-          grep -E "  $SETUP\$" SHA256SUMS.txt | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/smoked"
+          # Written out rather than sha256sum's own line, which Git for Windows may mark with a binary-mode '*'.
+          printf '%s  %s\n' "$(sha256sum < "$SETUP" | cut -d ' ' -f 1)" "$SETUP" | tee "$RUNNER_TEMP/smoked/win-${{ matrix.arch }}.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoked-win-${{ matrix.arch }}
+          path: ${{ runner.temp }}/smoked/win-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 1
       - name: Install it for this user, silently
         working-directory: ${{ runner.temp }}/dl
         run: |
@@ -972,7 +1022,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Smoke: Windows ${{ matrix.arch }} setup.exe from the draft release"
+            echo "## Smoke: Windows ${{ matrix.arch }} setup.exe"
             echo
             echo "| Field | Value |"
             echo "| --- | --- |"
@@ -982,8 +1032,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # The render bench's table and runs (Doriterm-<version>-render-bench.md and .json) join the draft once the bench has
-  # passed and the smokes are done, so no smoke reads SHA256SUMS.txt while it is replaced. They are listed in it, since
-  # the mirror refuses an asset that is not, and named in the notes; Sign and the staging mirror wait for this job.
+  # passed and the smokes are done. They are listed in SHA256SUMS.txt, since the mirror refuses an asset that is not, and
+  # named in the notes; Sign and the staging mirror wait for this job. First it checks that every file a smoke tested is
+  # in the draft's SHA256SUMS.txt at the sha256 that smoke recorded (#3846), so what is signed is what was smoked.
   attach-bench:
     name: Attach the render bench
     needs: [version, release, render-bench, smoke-linux, smoke-mac, smoke-windows]
@@ -1005,6 +1056,37 @@ jobs:
         with:
           name: render-bench
           path: ${{ runner.temp }}/bench
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: smoked-*
+          path: ${{ runner.temp }}/smoked
+          merge-multiple: true
+      - name: The draft's checksums list exactly what the smokes tested
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS.txt --output "$RUNNER_TEMP/SHA256SUMS.draft.txt"
+          expected=(
+            "Doriterm-$VERSION-x86_64.AppImage"
+            "Doriterm-$VERSION-x64-setup.exe"
+            "Doriterm-$VERSION-arm64-setup.exe"
+            "Doriterm-$VERSION-arm64-mac.zip"
+            "Doriterm-$VERSION-arm64.dmg"
+            doriface-host-mac-arm64
+          )
+          cat "$RUNNER_TEMP"/smoked/*.txt > "$RUNNER_TEMP/smoked.txt"
+          cat "$RUNNER_TEMP/smoked.txt"
+          for name in "${expected[@]}"; do
+            if [ "$(awk -v n="$name" '$2 == n' "$RUNNER_TEMP/smoked.txt" | wc -l)" -ne 1 ]; then
+              echo "::error title=Smoke record::no single smoke recorded $name"
+              exit 1
+            fi
+          done
+          while read -r sum name; do
+            if ! grep -qxF "$sum  $name" "$RUNNER_TEMP/SHA256SUMS.draft.txt"; then
+              echo "::error title=Not what was smoked::the draft's SHA256SUMS.txt does not list $name at $sum, the bytes its smoke tested"
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/smoked.txt"
+          echo "every smoked file is in the draft at the sha256 its smoke tested (${#expected[@]} files)"
       - name: Attach the results and list them in SHA256SUMS.txt
         working-directory: ${{ runner.temp }}/bench
         run: |
@@ -1015,7 +1097,6 @@ jobs:
             ls -la
             exit 1
           fi
-          gh release download "$TAG" --pattern SHA256SUMS.txt --output "$RUNNER_TEMP/SHA256SUMS.draft.txt"
           # A re-run of this job replaces the bench's lines rather than listing a file twice.
           {
             grep -v -E '  [^ ]+-render-bench\.(md|json)$' "$RUNNER_TEMP/SHA256SUMS.draft.txt"
@@ -1029,7 +1110,9 @@ jobs:
           export LC_ALL=C
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"' | sort > "$RUNNER_TEMP/remote.txt"
           awk '{ print $2 }' "$RUNNER_TEMP/SHA256SUMS.txt" | sort > "$RUNNER_TEMP/listed.txt"
-          cut -d ' ' -f 1 "$RUNNER_TEMP/remote.txt" | grep -v -x SHA256SUMS.txt | comm -23 - "$RUNNER_TEMP/listed.txt" > "$RUNNER_TEMP/unlisted.txt"
+          # Neither checksum file lists itself; the signature is there when this job is re-run after Sign (#2695).
+          cut -d ' ' -f 1 "$RUNNER_TEMP/remote.txt" | grep -v -x -e SHA256SUMS.txt -e SHA256SUMS.txt.sig \
+            | comm -23 - "$RUNNER_TEMP/listed.txt" > "$RUNNER_TEMP/unlisted.txt"
           if [ -s "$RUNNER_TEMP/unlisted.txt" ]; then
             echo "::error title=Unlisted asset::not in SHA256SUMS.txt: $(tr '\n' ' ' < "$RUNNER_TEMP/unlisted.txt")"
             exit 1

@@ -19,8 +19,7 @@ const SHIPS = (step: Step): boolean =>
 const builds: readonly [string, string, readonly string[]][] = [
   ["release.yml", "web", ["apps/web/dist"]],
   ["release.yml", "desktop", ["apps/web/dist", "apps/desktop/dist/app"]],
-  ["release.yml", "desktop-mac-arm64", ["apps/web/dist", "apps/desktop/dist/app"]],
-  ["release.yml", "desktop-mac-x64", ["apps/web/dist", "apps/desktop/dist/app"]],
+  ["release.yml", "desktop-mac", ["apps/web/dist", "apps/desktop/dist/app"]],
   ["deploy-web.yml", "build", ["apps/web/dist"]],
 ];
 const release = workflow("release.yml");

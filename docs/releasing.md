@@ -6,7 +6,8 @@ stays the source of truth: the mirror copies a published release into a private 
 
 ## What a tag does
 
-`release.yml` builds a `vX.Y.Z` tag into a draft, smoke-tests the draft on Linux, macOS and Windows, signs the draft's
+`release.yml` builds a `vX.Y.Z` tag into a draft, smoke-tests each platform's files on Linux, macOS and Windows as soon
+as they are built (the draft's `SHA256SUMS.txt` must then list the very bytes the smokes tested, #3846), signs the draft's
 `SHA256SUMS.txt` (the `Sign the draft's checksums` job, in the `release-mirror-staging` environment, which attaches
 `SHA256SUMS.txt.sig` to the draft), publishes it, and then runs the `Mirror to get.doriterm.com` job. Publish waits for
 the sign job and refuses a draft without `SHA256SUMS.txt.sig`, so no release is ever public unsigned (#2297); install.sh

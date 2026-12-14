@@ -49,10 +49,12 @@ allow("ci", "macos-latest", "desktop-macos");
 allow("ci", "macos-15", "ios");
 allow("ci", "windows-latest", "windows-private-state");
 allow("ci", "windows-11-arm", "windows-private-state");
-// The public release needs Intel Mac and Windows ARM hardware, and a clean Ubuntu smoke test.
-allow("release", "macos-15-intel", "desktop-mac-x64");
+// The public release needs Windows ARM hardware and a clean Ubuntu smoke test. Both Macs build on Apple silicon (#3846).
 allow("release", "windows-11-arm", "desktop smoke-windows");
 allow("release", "ubuntu-24.04", "smoke-linux");
+// The draft gathers 2.1 GB of artifacts: next to GitHub's artifact store it reads them in seconds, where a Blacksmith
+// runner took over 3 minutes (#3846). It builds nothing and holds only the run's token.
+allow("release", "ubuntu-latest", "release");
 // Keep the signing verification toolchain and the platform baselines of the soak and performance suites.
 allow("core-mirror", "macos-15", "verify");
 allow("soak", "macos-15", "host client");

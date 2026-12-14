@@ -38,33 +38,54 @@ const HOST = "${{ runner.temp }}/out/doriface-host-mac-${{ matrix.arch }}";
 const stepIndex = (job: Job, predicate: (step: Step) => boolean): number => job.steps.findIndex(predicate);
 const SIGNING = /secrets\.(CSC_|APPLE_API_)/;
 
-// #3832: each Mac builds with no key and hands its inputs to a sign-mac job of its own on a GitHub-hosted Mac.
+// #3832: the Mac builds with no key and hands each architecture's inputs to a sign-mac job of its own on a GitHub-hosted
+// Mac. #3846: one Apple silicon build makes both architectures' inputs; only the host differs between them.
+const BUILD = "desktop-mac";
 const pairs = [
-  ["desktop-mac-arm64", "sign-mac-arm64", "arm64", "macos-15"],
-  ["desktop-mac-x64", "sign-mac-x64", "x64", "macos-15"],
+  ["sign-mac-arm64", "arm64", "macos-15"],
+  ["sign-mac-x64", "x64", "macos-15"],
 ] as const;
 
-for (const [buildId, signId, arch, runner] of pairs) {
-  test(`${arch}: the build holds no signing key and hands its unsigned inputs over by sha256`, () => {
-    const build = must(release.jobs[buildId], buildId);
-    expect(JSON.stringify(build)).not.toMatch(SIGNING);
-    expect(build.strategy?.matrix?.include?.map((row) => [row.os, row.arch])).toEqual([["mac", arch]]);
-    expect(build.outputs?.["sha256"]).toBe("${{ steps.unsigned.outputs.sha256 }}");
-    const hand = must(
-      build.steps.find((step) => step.name === "Hand the unsigned inputs to the sign-mac job"),
-      "hand-over",
-    );
-    expect(hand.run).toContain('"apps/desktop/dist/host/mac-${{ matrix.arch }}" apps/desktop/dist/native');
-    expect(hand.run).toContain('echo "sha256=$(shasum -a 256');
-    // The Mac packages nothing: electron-builder runs only on the signing Mac.
-    const pack = build.steps.find((step) => step.run?.includes("electron-builder"));
-    expect(pack?.if).toBe("matrix.os != 'mac'");
+test("one Mac build holds no signing key and hands both architectures' unsigned inputs over by sha256", () => {
+  const build = must(release.jobs[BUILD], BUILD);
+  expect(JSON.stringify(build)).not.toMatch(SIGNING);
+  expect(build.strategy?.matrix?.include?.map((row) => [row.os, row.arch])).toEqual([["mac", "arm64"]]);
+  expect(build.env?.["HOSTS"]).toBe("mac-arm64 mac-x64");
+  expect(build.outputs).toEqual({
+    "sha256-arm64": "${{ steps.unsigned.outputs.sha256_arm64 }}",
+    "sha256-x64": "${{ steps.unsigned.outputs.sha256_x64 }}",
   });
+  const compile = must(
+    build.steps.find((step) => step.name === "Build the web client, the app and the host"),
+    "build step",
+  );
+  expect(compile.run).toContain("bun run build:host $HOSTS");
+  const hand = must(
+    build.steps.find((step) => step.name === "Hand the unsigned inputs to the sign-mac jobs"),
+    "hand-over",
+  );
+  expect(hand.run).toContain("for host in $HOSTS; do");
+  expect(hand.run).toContain('"apps/desktop/dist/host/$host" apps/desktop/dist/native');
+  expect(hand.run).toContain('echo "sha256_$arch=$(shasum -a 256');
+  const uploads = build.steps
+    .filter((step) => step.uses?.startsWith("actions/upload-artifact") && step.if === "matrix.os == 'mac'")
+    .map((step) => [step.with?.["name"], step.with?.["path"]]);
+  expect(uploads).toEqual([
+    ["unsigned-mac-arm64", "${{ runner.temp }}/unsigned/arm64/inputs.tar"],
+    ["unsigned-mac-x64", "${{ runner.temp }}/unsigned/x64/inputs.tar"],
+  ]);
+  // The Mac packages nothing: electron-builder runs only on the signing Mac.
+  const pack = build.steps.find((step) => step.run?.includes("electron-builder"));
+  expect(pack?.if).toBe("matrix.os != 'mac'");
+  // No Intel runner builds anything any more.
+  expect(JSON.stringify(release)).not.toContain("macos-15-intel");
+});
 
-  test(`${arch}: the sign job starts as soon as its own build is done, on GitHub's ${runner}, and refuses other bytes`, () => {
+for (const [signId, arch, runner] of pairs) {
+  test(`${arch}: the sign job starts as soon as the Mac build is done, on GitHub's ${runner}, and refuses other bytes`, () => {
     const sign = must(release.jobs[signId], signId);
-    expect([sign["runs-on"], sign.needs, sign.strategy?.matrix?.arch]).toEqual([runner, ["version", buildId], [arch]]);
-    expect(sign.env?.["HANDED"]).toBe(`\${{ needs.${buildId}.outputs.sha256 }}`);
+    expect([sign["runs-on"], sign.needs, sign.strategy?.matrix?.arch]).toEqual([runner, ["version", BUILD], [arch]]);
+    expect(sign.env?.["HANDED"]).toBe(`\${{ needs.${BUILD}.outputs.sha256-${arch} }}`);
     const check = stepIndex(sign, (step) => step.name === "The inputs the build job made, byte for byte");
     expect(sign.steps[check]?.run).toContain(
       'echo "$HANDED  $RUNNER_TEMP/unsigned/inputs.tar" | shasum -a 256 --check',
@@ -83,7 +104,7 @@ for (const [buildId, signId, arch, runner] of pairs) {
 }
 
 test("the sign jobs share one list of steps, so the two architectures cannot drift apart", () => {
-  const [arm, intel] = pairs.map(([, signId]) => must(release.jobs[signId], signId).steps);
+  const [arm, intel] = pairs.map(([signId]) => must(release.jobs[signId], signId).steps);
   expect(JSON.stringify(arm)).toBe(JSON.stringify(intel));
 });
 
@@ -117,6 +138,9 @@ test("the standalone host is signed before electron-builder, notarized beside th
   expect(signStep.run).toContain(
     'bash .github/scripts/macos-sign-binary.sh "$HOST" apps/desktop/build/entitlements.host.mac.plist',
   );
+  // The cross-compiled x64 host first runs here, so the signed host must report this release's version (#3846).
+  expect(signStep.run).toContain('reported=$("$HOST" --version)');
+  expect(signStep.run).toContain('if [ "$reported" != "doriface-host $VERSION" ]; then');
   const packStep = must(desktop.steps[pack], "package step");
   expect(packStep.env?.["HOST"]).toBe(HOST);
   // Submitted in the background before electron-builder starts, and waited for after the dmg's notarization.
@@ -141,13 +165,49 @@ test("the draft takes the signed Macs, never their unsigned inputs or the source
   expect(download?.with?.["pattern"]).toBe("{desktop-*,web}");
 });
 
-test("the mac smoke assesses the standalone host it downloads from the draft release", () => {
+test("the mac smoke starts once arm64 is signed and assesses the signed artifact's standalone host", () => {
   const smoke = must(release.jobs["smoke-mac"], "smoke-mac job");
-  const download = smoke.steps.find((step) => step.run?.includes("gh release download"));
-  expect(download?.run).toContain('--pattern "$host"');
-  expect(download?.run).toContain("host=doriface-host-mac-arm64");
+  expect(smoke.needs).toEqual(["version", "sign-mac-arm64"]);
+  const download = smoke.steps.find((step) => step.uses?.startsWith("actions/download-artifact"));
+  expect(download?.with?.["name"]).toBe("desktop-mac-arm64");
+  const record = smoke.steps.find((step) => step.run?.includes("smoked/mac-arm64.txt"));
+  expect(record?.run).toContain('shasum -a 256 -- "$zip" "$dmg" "$host"');
+  expect(record?.run).toContain("host=doriface-host-mac-arm64");
   const assess = smoke.steps.find((step) => step.run?.includes("macos-assess-binary.sh"));
   expect(assess?.run).toContain('macos-assess-binary.sh" doriface-host-mac-arm64');
+});
+
+// #3846: the smokes test the artifacts as soon as each is ready, and the draft's checksums must list those very bytes.
+test("every smoke records the sha256 it tested, and attach-bench refuses a draft that lists other bytes", () => {
+  const smokes = {
+    "smoke-linux": ["version", "desktop"],
+    "smoke-mac": ["version", "sign-mac-arm64"],
+    "smoke-windows": ["version", "desktop"],
+  };
+  for (const [id, needs] of Object.entries(smokes)) {
+    const smoke = must(release.jobs[id], id);
+    expect(smoke.needs).toEqual(needs);
+    const text = JSON.stringify(smoke.steps);
+    expect(text).not.toContain("gh release download");
+    const upload = smoke.steps.find((step) => String(step.with?.["name"] ?? "").startsWith("smoked-"));
+    expect(upload?.uses).toStartWith("actions/upload-artifact");
+  }
+  const attach = must(release.jobs["attach-bench"], "attach-bench");
+  expect(attach.needs).toEqual(["version", "release", "render-bench", "smoke-linux", "smoke-mac", "smoke-windows"]);
+  const check = stepIndex(attach, (step) => step.name === "The draft's checksums list exactly what the smokes tested");
+  const upload = stepIndex(attach, (step) => step.run?.includes("gh release upload") ?? false);
+  expect(check).toBeGreaterThanOrEqual(0);
+  expect(check).toBeLessThan(upload);
+  expect(attach.steps[check]?.run).toContain('grep -qxF "$sum  $name" "$RUNNER_TEMP/SHA256SUMS.draft.txt"');
+  for (const name of [
+    "x86_64.AppImage",
+    "x64-setup.exe",
+    "arm64-setup.exe",
+    "arm64-mac.zip",
+    "arm64.dmg",
+    "doriface-host-mac-arm64",
+  ])
+    expect(attach.steps[check]?.run).toContain(name);
 });
 
 test("the host is signed under the hardened runtime with entitlements that let bun JIT", () => {
