@@ -54,13 +54,15 @@ allow("capture-text", "ubuntu-latest", "changed-images");
 allow("changelog", "ubuntu-latest", "changelog");
 allow("from-zero", "ubuntu-latest", "contributor user-guide");
 allow("web-e2e-engines", "ubuntu-latest", "engines");
-allow("deploy-web", "ubuntu-latest", "gate check build staging staging-report production cleanup-artifact");
+allow("deploy-web", "ubuntu-latest", "gate check build sentry staging staging-report production cleanup-artifact");
 allow("deploy-web-pr", "ubuntu-latest", "build staging staging-report cleanup-artifact");
 // Jobs that hold a signing, publish or deploy key run on GitHub's runners and nothing else (#3832; the test below).
 allow("release-mirror", "ubuntu-latest", "mirror");
 allow("release-channel", "ubuntu-latest", "channel");
 allow("core-mirror", "ubuntu-latest", "mirror");
 allow("release", "ubuntu-latest", "sentry sign");
+allow("deploy-get", "ubuntu-latest", "staging production");
+allow("deploy-landing", "ubuntu-latest", "staging production");
 // A Linux signer cannot build the dmg, which is made from the stapled app on macOS; Apple silicon signs both faster.
 allow("release", "macos-15", "sign-mac-arm64 sign-mac-x64");
 
@@ -114,15 +116,7 @@ const keyJobCompute = new Map<string, string>([
   ["release.yml:sign-mac-x64:electron-builder", "signs and packages the prebuilt inputs"],
 ]);
 // Key jobs still on a build runner, each removed by the pull request that moves it (#3832).
-const pending = new Map<string, string>([
-  ["deploy-web.yml:build", "#3832 deploy workflows"],
-  ["deploy-web.yml:staging", "#3832 deploy workflows"],
-  ["deploy-web.yml:production", "#3832 deploy workflows"],
-  ["deploy-get.yml:staging", "#3832 deploy workflows"],
-  ["deploy-get.yml:production", "#3832 deploy workflows"],
-  ["deploy-landing.yml:staging", "#3832 deploy workflows"],
-  ["deploy-landing.yml:production", "#3832 deploy workflows"],
-]);
+const pending = new Map<string, string>([]);
 
 function keyJobProblems(): string[] {
   const problems: string[] = [];

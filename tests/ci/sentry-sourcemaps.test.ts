@@ -15,39 +15,20 @@ const SHIPS = (step: Step): boolean =>
   (step.run?.includes("zip -qrX") ?? false) ||
   (step.run?.includes("electron-builder") ?? false);
 
-// deploy-web.yml's build still uploads from the build job; its split is the deploy workflows' change (#3832).
-const legacy: readonly [string, string, readonly string[]][] = [["deploy-web.yml", "build", ["apps/web/dist"]]];
-
-for (const [file, jobName, dirs] of legacy) {
-  test(`${file} ${jobName}: source maps go to Sentry privately and are stripped before the build ships`, () => {
-    const job = workflow(file).jobs[jobName];
-    if (job === undefined) throw new Error(`${file} has no ${jobName} job`);
-    const build = job.steps.findIndex((step) => step.env?.["DORITERM_SENTRY_SOURCEMAPS"] === "1");
-    const strip = job.steps.findIndex((step) => step.run?.includes(".github/scripts/sentry-sourcemaps.ts") ?? false);
-    const ships = job.steps.findIndex(SHIPS);
-    expect(build).toBeGreaterThanOrEqual(0);
-    expect(strip).toBeGreaterThan(build);
-    if (ships >= 0) expect(ships).toBeGreaterThan(strip);
-    const stripStep = job.steps[strip];
-    for (const dir of dirs) expect(stripStep?.run).toContain(`sentry-sourcemaps.ts ${dir} SENTRY_PROJECT_APP`);
-    expect(stripStep?.env?.["SENTRY_AUTH_TOKEN"]).toBe("${{ secrets.SENTRY_AUTH_TOKEN }}");
-    expect(job.steps[build]?.env?.["VITE_SENTRY_DSN"]).toBe("${{ secrets.SENTRY_DSN_APP }}");
-  });
-}
-
-// release.yml's builds inject the debug ids offline and hand the maps to the sentry job, the only one with the token.
-const builds: readonly [string, readonly string[]][] = [
-  ["web", ["apps/web/dist"]],
-  ["desktop", ["apps/web/dist", "apps/desktop/dist/app"]],
-  ["desktop-mac-arm64", ["apps/web/dist", "apps/desktop/dist/app"]],
-  ["desktop-mac-x64", ["apps/web/dist", "apps/desktop/dist/app"]],
+// The builds inject the debug ids offline and hand the maps to a sentry job, the only one with the token (#3832).
+const builds: readonly [string, string, readonly string[]][] = [
+  ["release.yml", "web", ["apps/web/dist"]],
+  ["release.yml", "desktop", ["apps/web/dist", "apps/desktop/dist/app"]],
+  ["release.yml", "desktop-mac-arm64", ["apps/web/dist", "apps/desktop/dist/app"]],
+  ["release.yml", "desktop-mac-x64", ["apps/web/dist", "apps/desktop/dist/app"]],
+  ["deploy-web.yml", "build", ["apps/web/dist"]],
 ];
 const release = workflow("release.yml");
 
-for (const [jobName, dirs] of builds) {
-  test(`release.yml ${jobName}: source maps are handed over without the token and stripped before the build ships`, () => {
-    const job = release.jobs[jobName];
-    if (job === undefined) throw new Error(`release.yml has no ${jobName} job`);
+for (const [file, jobName, dirs] of builds) {
+  test(`${file} ${jobName}: source maps are handed over without the token and stripped before the build ships`, () => {
+    const job = workflow(file).jobs[jobName];
+    if (job === undefined) throw new Error(`${file} has no ${jobName} job`);
     expect(JSON.stringify(job)).not.toContain("SENTRY_AUTH_TOKEN }}");
     const build = job.steps.findIndex((step) => step.env?.["DORITERM_SENTRY_SOURCEMAPS"] === "1");
     const prepare = job.steps.findIndex((step) => step.run?.includes("sentry-sourcemaps.ts prepare") ?? false);
@@ -72,6 +53,15 @@ test("release.yml's sentry job uploads every build's maps, and a release without
   for (const gated of ["sign", "mirror-staging"]) {
     expect((release.jobs[gated] as { needs?: string[] } | undefined)?.needs).toContain("sentry");
   }
+});
+
+test("deploy-web.yml's sentry job uploads the build's maps under the build's release, and production waits for it", () => {
+  const web = workflow("deploy-web.yml");
+  const upload = web.jobs["sentry"]?.steps.find((step) => step.run?.includes("sentry-sourcemaps.ts upload"));
+  expect(upload?.env?.["SENTRY_AUTH_TOKEN"]).toBe("${{ secrets.SENTRY_AUTH_TOKEN }}");
+  expect(upload?.env?.["RELEASE"]).toBe("${{ needs.build.outputs.release }}");
+  expect(upload?.run).toContain('upload "$RUNNER_TEMP/sourcemaps" SENTRY_PROJECT_APP "$RELEASE"');
+  expect((web.jobs["production"] as { needs?: string[] } | undefined)?.needs).toContain("sentry");
 });
 
 test("no DSN, token or org slug is written into a tracked workflow or config", () => {

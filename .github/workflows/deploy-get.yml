@@ -7,6 +7,8 @@ name: Deploy get
 # (https://get.doriterm.com) runs only from a manual run on dev, after staging passes. Each deploy records the version it
 # replaces and rolls back to it when the probe fails. The secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are the
 # account that holds the doriterm.com zone; the token needs Workers, D1, R2 bucket settings and the zone's custom domains.
+# The token never reaches the job that installs and tests (#3832): the test job runs on Blacksmith with no secret, and
+# the deploy jobs run on GitHub-hosted runners with no install (the Worker has no npm dependency; wrangler bundles it).
 on:
   push:
     branches: [dev]
@@ -52,9 +54,8 @@ env:
   WRANGLER: wrangler@4.158.0
 
 jobs:
-  staging:
-    name: Get staging
-    environment: staging
+  test:
+    name: Get unit tests
     if: >-
       (github.event_name == 'push') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
@@ -63,15 +64,40 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       !github.event.pull_request.draft)
     runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
       - name: Unit tests
         run: bun test apps/get
+
+  staging:
+    name: Get staging
+    needs: test
+    environment: staging
+    if: >-
+      (github.event_name == 'push') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') ||
+      (github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'deploy-staging') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !github.event.pull_request.draft)
+    # A GitHub-hosted runner that holds the Cloudflare token and installs nothing: the test job ran the unit tests on
+    # this commit, and these steps run only scripts that import nothing but node: modules, and wrangler (#3832).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       # The pull request's own wrangler.jsonc is what deploys: anything but this environment's worker, hosts, bucket,
       # database and dataset stops here (#816), and so does a bucket anyone could read without the Worker.
       - name: Deploys to staging only
@@ -119,18 +145,19 @@ jobs:
   production:
     name: Get production
     environment: production
-    needs: staging
+    needs: [test, staging]
     if: github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && inputs.production
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    # A GitHub-hosted runner that holds the Cloudflare token and installs nothing: the test job ran the unit tests on
+    # this commit, and these steps run only scripts that import nothing but node: modules, and wrangler (#3832).
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
-      - name: Unit tests
-        run: bun test apps/get
       # The pull request's own wrangler.jsonc is what deploys: anything but this environment's worker, hosts, bucket,
       # database and dataset stops here (#816), and so does a bucket anyone could read without the Worker.
       - name: Deploys to production only

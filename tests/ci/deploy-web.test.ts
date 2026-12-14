@@ -197,7 +197,8 @@ test("staging decides under its lock whether its commit is newer than what stagi
 test("production deploys only from dev, from its own build once its Check passed, never behind staging", () => {
   const { staging, production } = workflow.jobs;
   if (staging === undefined || production === undefined) throw new Error("deploy-web.yml lacks a job");
-  expect(production.needs).toEqual(["gate", "check", "build"]);
+  // sentry: production waits for the source maps, as it waited for the build's own upload (#3832).
+  expect(production.needs).toEqual(["gate", "check", "build", "sentry"]);
   const builds = (toStaging: string, toProduction: string): Value =>
     evaluate(workflow.jobs["build"]?.if ?? "", {
       contexts: { needs: { gate: { outputs: { staging: toStaging, production: toProduction } } } },
@@ -230,14 +231,16 @@ test("production deploys only from dev, from its own build once its Check passed
     "bun .github/scripts/probe-web.ts https://doriface-staging.omo.dev",
   ]);
   expect(runs(staging)).not.toContain('bunx "$WRANGLER" deploy --env ""');
-  expect(runs(production).slice(2, -2)).toEqual([
+  expect(runs(production).slice(3, -2)).toEqual([
     'bun .github/scripts/deploy-target.ts apps/web/wrangler.jsonc "" doriface-web app.doriterm.com doriface.omo.dev',
     'bunx "$WRANGLER" deploy --env ""',
     "bun .github/scripts/probe-web.ts https://app.doriterm.com",
     "bun .github/scripts/probe-web.ts https://doriface.omo.dev",
   ]);
-  // Under the production lock the gate decides again, so a commit older than what went live meanwhile is skipped.
-  expect(runs(production)[0]).toBe("bun .github/scripts/deploy-web-gate.ts");
+  // Under the production lock the gate decides again, so a commit older than what went live meanwhile is skipped; only
+  // the check of the build job's bytes comes before it (#3832).
+  expect(runs(production)[0]).toContain("sha256sum --check --strict");
+  expect(runs(production)[1]).toBe("bun .github/scripts/deploy-web-gate.ts");
   for (const step of production.steps.filter((s) => s.run?.includes("deploy-target.ts") || s.id === "deploy")) {
     expect(step.if).toBe("steps.recheck.outputs.production == 'true'");
   }
@@ -446,18 +449,17 @@ const runsOn = (id: string, event: Event, vars: Record<string, Value>): Value =>
   return evaluate(value, { contexts: { ...event, github: { run_attempt: 1, ...event.github, run_id: 9 }, vars } });
 };
 
-// #3296: hosted-runner starvation held production for hours. A dev run's deploy jobs run on the fleet's doriterm-deploy
-// runner and its gate, check and build on E2B, each behind a repository variable that sends them back to ubuntu-latest.
-// A pull request never asks for either (the runner group also admits only this workflow on refs/heads/dev).
-test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, check and build for E2B, each behind its own switch; a pull request never does", () => {
+// #3296 moved the deploy jobs off hosted runners when hosted queues held production for hours; #3832 puts the jobs that
+// hold a key (staging and production: the Cloudflare token; sentry: the Sentry token) back on GitHub's runners, with no
+// install or build in them, whatever the variables say. The gate, check and build hold no secret and run on E2B behind
+// their own switch. A pull request never reaches this workflow.
+test("the key jobs always run on GitHub's runners; gate, check and build ask for E2B behind their own switch", () => {
   const on = { DORITERM_DEPLOY_RUNNER: "on", DORITERM_DEPLOY_E2B: "on" };
   for (const event of [push, ciStarted, dispatch("refs/heads/dev", true)]) {
-    for (const id of ["staging", "production"]) {
-      // Unset, or any value but 'on', keeps the job on a hosted runner.
-      expect(runsOn(id, event, { DORITERM_DEPLOY_RUNNER: "off" })).toBe("ubuntu-latest");
+    for (const id of ["staging", "production", "sentry"]) {
       expect({ id, on: runsOn(id, event, on), off: runsOn(id, event, {}) }).toEqual({
         id,
-        on: ["self-hosted", "doriterm-deploy"],
+        on: "ubuntu-latest",
         off: "ubuntu-latest",
       });
     }
@@ -477,6 +479,20 @@ test("a dev run's deploy jobs ask for the doriterm-deploy runner and its gate, c
         on: runsOn(id, rerun, { ...on, DORITERM_E2B_HOSTED_DISPATCH: "on" }),
       }).toEqual({ id, off: "ubuntu-latest", on: "ubuntu-latest" });
     }
+  }
+  expect(readFileSync(join(ROOT, ".github", "workflows", "deploy-web.yml"), "utf8")).not.toContain("doriterm-deploy");
+});
+
+test("staging and production deploy the build job's tar and nothing else: its sha256 is checked before it is unpacked", () => {
+  expect(workflow.jobs["build"] && JSON.stringify(workflow.jobs["build"])).not.toContain("SENTRY_AUTH_TOKEN");
+  for (const id of ["staging", "production"]) {
+    const steps = workflow.jobs[id]?.steps ?? [];
+    const check = steps.findIndex((step) => step.name === "The build job's bytes, and nothing else");
+    expect(steps[check]?.env?.["HANDED"]).toBe("${{ needs.build.outputs.sha256 }}");
+    expect(steps[check]?.run).toContain("sha256sum --check --strict");
+    const firstKey = steps.findIndex((step) => JSON.stringify(step).includes("secrets."));
+    expect({ id, before: check >= 0 && check < firstKey }).toEqual({ id, before: true });
+    expect(steps.some((step) => /bun (install|run|test)\b/.test(step.run ?? ""))).toBe(false);
   }
 });
 

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { bindingProblems, exposure, liveVersion } from "../../.github/scripts/get-deploy.ts";
 
 type Step = { name?: string; run?: string; if?: string; id?: string };
-type Job = { needs?: string; if?: string; environment?: string; steps: Step[] };
+type Job = { needs?: string | string[]; if?: string; environment?: string; steps: Step[] };
 type Workflow = { on: { push: { paths: string[] }; pull_request: { paths: string[] } }; jobs: Record<string, Job> };
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -42,7 +42,16 @@ test("each environment checks its target, its bindings and its bucket's privacy 
 
 test("production runs only from a manual run on dev after staging, and a pull request reaches staging only by label", () => {
   const { staging, production } = workflow.jobs;
-  expect(production?.needs).toBe("staging");
+  // The unit tests run once, in a job with no secret (#3832); both deploys wait for it and install nothing.
+  expect([workflow.jobs["test"]?.needs, staging?.needs, production?.needs]).toEqual([
+    undefined,
+    "test",
+    ["test", "staging"],
+  ]);
+  expect(runs(workflow.jobs["test"])).toContain("bun test apps/get");
+  expect(JSON.stringify(workflow.jobs["test"])).not.toContain("secrets.");
+  for (const job of [staging, production]) expect(runs(job).some((run) => /bun (install|test)/.test(run))).toBe(false);
+  expect(workflow.jobs["test"]?.if).toBe(staging?.if);
   expect(production?.environment).toBe("production");
   expect(production?.if).toBe(
     "github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch' && inputs.production",

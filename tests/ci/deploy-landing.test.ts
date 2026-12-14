@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 type Step = { name?: string; run?: string; uses?: string };
-type Job = { needs?: string; if?: string; steps: Step[] };
+type Job = { needs?: string | string[]; if?: string; steps: Step[] };
 type Workflow = {
   on: { push: { branches: string[]; paths: string[] }; pull_request: { paths?: string[] } };
   jobs: Record<string, Job>;
@@ -35,7 +35,19 @@ test("a push deploys and probes staging only; doriterm.com needs a manual run on
     ]),
   );
   expect(runs(staging)).not.toContain('bunx "$WRANGLER" deploy --env ""');
-  expect(production.needs).toBe("staging");
+  // The build ran once, on Blacksmith, with no token; both deploys take its tar by sha256 (#3832).
+  expect([workflow.jobs["build"]?.needs, staging.needs, production.needs]).toEqual([
+    undefined,
+    "build",
+    ["build", "staging"],
+  ]);
+  for (const job of [staging, production]) {
+    expect(runs(job).some((run) => run.includes("bun install") || run.includes("bun run"))).toBe(false);
+    expect(runs(job)).toContain(
+      'echo "$HANDED  $RUNNER_TEMP/handed/landing-dist.tar" | sha256sum --check --strict\ntar -xf "$RUNNER_TEMP/handed/landing-dist.tar" -C apps/landing\n',
+    );
+  }
+  expect(JSON.stringify(workflow.jobs["build"])).not.toContain("secrets.");
   expect(production.if).toContain("github.ref == 'refs/heads/dev'");
   expect(production.if).toContain("github.event_name == 'workflow_dispatch'");
   expect(production.if).toContain("inputs.production");

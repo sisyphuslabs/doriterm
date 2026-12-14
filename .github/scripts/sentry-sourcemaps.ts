@@ -1,13 +1,11 @@
 #!/usr/bin/env bun
 /**
- * Uploads a build's source maps to Sentry privately, then deletes every `.map` file so none ships (#3469). With
- * SENTRY_AUTH_TOKEN, SENTRY_ORG and the named project variable set, `sentry-cli sourcemaps inject` adds debug ids to the
- * scripts and `sourcemaps upload` sends the maps under the release; without them the upload is skipped. Either way the
- * maps and any `sourceMappingURL` comment pointing at one are removed, and the run fails if one is left.
+ * Sends a build's source maps to Sentry privately, and deletes every `.map` file from the build so none ships (#3469):
+ * `sentry-cli sourcemaps inject` adds debug ids to the scripts and `sourcemaps upload` sends the maps under the release;
+ * without SENTRY_AUTH_TOKEN, SENTRY_ORG and the named project variable the upload is skipped. Either way the maps and any
+ * `sourceMappingURL` comment pointing at one are removed from the build, and the run fails if one is left.
  *
- * Usage: bun .github/scripts/sentry-sourcemaps.ts <dist dir> <project variable, e.g. SENTRY_PROJECT_APP> <release>
- *
- * The same work in two halves, so a build job never holds the token (#3832):
+ * Two halves, so a build job never holds the token (#3832):
  *   prepare <dist dir> <out dir>   injects the debug ids (offline, no token), copies the scripts and their maps into
  *                                  <out dir> for the upload job, then strips the maps from <dist dir>
  *   upload <dir> <project variable> <release>   sends what prepare handed over, or skips when not configured
@@ -109,16 +107,7 @@ if (import.meta.main && mode === "prepare") {
   }
   await upload(dir, projectVariable, release);
 } else if (import.meta.main) {
-  const [dir, projectVariable, release] = process.argv.slice(2);
-  if (dir === undefined || projectVariable === undefined || release === undefined) {
-    throw new Error("usage: bun .github/scripts/sentry-sourcemaps.ts <dist dir> <project variable> <release>");
-  }
-  const plan = uploadPlan(process.env, projectVariable);
-  if (plan.upload) {
-    const env = { ...process.env, SENTRY_PROJECT: process.env[projectVariable] };
-    await sentryCli(["sourcemaps", "inject", dir], env);
-    await sentryCli(["sourcemaps", "upload", `--release=${release}`, dir], env);
-  }
-  const removed = await stripOrFail(dir);
-  console.log(`source map upload ${plan.reason}; removed ${removed} .map file(s) from ${dir}`);
+  throw new Error(
+    "usage: sentry-sourcemaps.ts prepare <dist dir> <out dir> | upload <dir> <project variable> <release>",
+  );
 }
