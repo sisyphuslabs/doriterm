@@ -39,7 +39,11 @@ test.beforeAll(async () => {
   await app.evaluate(({ shell }) => {
     const opened: string[] = [];
     Reflect.set(globalThis, "__opened", opened);
-    shell.openExternal = async (target: string) => void opened.push(target);
+    shell.openExternal = async (target: string) => {
+      opened.push(target);
+      const next: PromiseWithResolvers<void> | undefined = Reflect.get(globalThis, "__nextOpen");
+      next?.resolve();
+    };
   });
   const page = await app.firstWindow();
   await page.getByRole("button", { name: "Use this computer" }).click({ timeout: 60_000 });
@@ -74,6 +78,31 @@ const viewUrls = (app: ElectronApplication): Promise<string[]> =>
 
 const systemOpened = (app: ElectronApplication): Promise<string[]> =>
   app.evaluate(() => Reflect.get(globalThis, "__opened"));
+
+async function systemOpenedAfter(app: ElectronApplication, click: () => Promise<void>): Promise<string[]> {
+  // The main process can receive the open before Playwright returns from the click.
+  await app.evaluate(() => {
+    Reflect.set(globalThis, "__nextOpen", Promise.withResolvers<void>());
+  });
+  try {
+    await click();
+    return await app.evaluate(async () => {
+      const next: PromiseWithResolvers<void> = Reflect.get(globalThis, "__nextOpen");
+      const timer = setTimeout(
+        () => next.reject(new Error("No shell.openExternal call within 30 s of the click")),
+        30_000,
+      );
+      try {
+        await next.promise;
+        return Reflect.get(globalThis, "__opened");
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+  } finally {
+    await app.evaluate(() => Reflect.deleteProperty(globalThis, "__nextOpen"));
+  }
+}
 
 async function printLinks(page: Page, ...urls: string[]): Promise<void> {
   const terminal = page.locator("[data-terminal]").last();
@@ -161,8 +190,7 @@ test("a web link opens in a browser pane by default; with Shift it goes to the s
 
   await pane.getByRole("button", { name: "Close pane", exact: true }).click();
   await expect.poll(() => viewUrls(app)).toEqual([]);
-  await clickLink(page, url, true);
-  await expect.poll(() => systemOpened(app)).toEqual([url]);
+  expect(await systemOpenedAfter(app, () => clickLink(page, url, true))).toEqual([url]);
   await expect(page.locator('[data-slot="browser"]')).toHaveCount(0);
 });
 
@@ -173,8 +201,7 @@ test("a stored System browser choice is kept: the link goes to the system browse
   await expect(page.locator("[data-terminal]").last()).toBeVisible({ timeout: 60_000 });
   const stored = `${url}/stored`;
   await printLinks(page, stored);
-  await clickLink(page, stored);
-  await expect.poll(() => systemOpened(app)).toEqual([url, stored]);
+  expect(await systemOpenedAfter(app, () => clickLink(page, stored))).toEqual([url, stored]);
   await expect(page.locator('[data-slot="browser"]')).toHaveCount(0);
 });
 
@@ -185,6 +212,5 @@ test("Shift-click opens the requested row when the next row is another web link 
   const before = await systemOpened(app);
   await printLinks(page, requested, next);
   await expect(page.locator(".term-row").filter({ hasText: `see ${next} now` })).toBeVisible();
-  await clickLink(page, requested, true);
-  await expect.poll(() => systemOpened(app)).toEqual([...before, requested]);
+  expect(await systemOpenedAfter(app, () => clickLink(page, requested, true))).toEqual([...before, requested]);
 });
