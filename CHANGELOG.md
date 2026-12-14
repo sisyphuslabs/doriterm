@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v0.1.65 - 2026-12-14
+
+### Web app
+
+- The PDF viewer closes a security gap when opening untrusted documents. (#3838)
+
+### Reliability
+
+- Security fixes cover desktop WebSocket connections and the XML reader used to open vaults. (#3840)
+
 ## v0.1.64 - 2026-12-14
 
 ### Workspace
