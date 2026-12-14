@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v0.1.63 - 2026-12-14
+
+### Reliability
+
+- Nothing changes for users: this release is v0.1.62 rebuilt with test-only fixes (#3724, #3380, #3379).
+
 ## v0.1.62 - 2026-12-13
 
 ### Phone
