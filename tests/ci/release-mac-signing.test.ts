@@ -6,8 +6,23 @@ import { join } from "node:path";
 // v0.1.16 shipped doriface-host-mac-arm64 with only the ad-hoc signature bun build --compile leaves, so Gatekeeper
 // rejected it (#1992): the release signed and notarized the app and the dmg, and copied the standalone host as built.
 
-type Step = { name?: string; if?: string; run?: string; env?: Record<string, string>; "working-directory"?: string };
-type Job = { steps: Step[]; strategy?: { matrix?: { include?: Array<{ os?: string; files?: string }> } } };
+type Step = {
+  name?: string;
+  if?: string;
+  run?: string;
+  uses?: string;
+  env?: Record<string, string>;
+  with?: Record<string, unknown>;
+  "working-directory"?: string;
+};
+type Job = {
+  "runs-on"?: string;
+  needs?: string[];
+  env?: Record<string, string>;
+  outputs?: Record<string, string>;
+  steps: Step[];
+  strategy?: { matrix?: { include?: Array<{ os?: string; arch?: string; files?: string }>; arch?: string[] } };
+};
 type Workflow = { jobs: Record<string, Job> };
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -19,43 +34,111 @@ function must<T>(value: T | undefined, what: string): T {
   return value;
 }
 
-const desktop = must(release.jobs["desktop"], "desktop job");
-const HOST = "apps/desktop/dist/host/${{ matrix.os }}-${{ matrix.arch }}/doriface-host";
-
+const HOST = "${{ runner.temp }}/out/doriface-host-mac-${{ matrix.arch }}";
 const stepIndex = (job: Job, predicate: (step: Step) => boolean): number => job.steps.findIndex(predicate);
-const runsOnMac = (step: Step): boolean => step.if === "matrix.os == 'mac'" || step.if === "matrix.os != 'win'";
+const SIGNING = /secrets\.(CSC_|APPLE_API_)/;
 
-test("a mac desktop job uploads only the dmg and zip electron-builder signs, and the standalone host", () => {
-  const macFiles = (desktop.strategy?.matrix?.include ?? []).filter((row) => row.os === "mac").map((row) => row.files);
-  expect(macFiles).toEqual(["dmg zip", "dmg zip"]);
-  const collect = desktop.steps.find((step) => step.name === "Collect the standalone host");
-  expect(collect?.run).toContain(`cp "${HOST}" `);
+// #3832: each Mac builds with no key and hands its inputs to a sign-mac job of its own on a GitHub-hosted Mac.
+const pairs = [
+  ["desktop-mac-arm64", "sign-mac-arm64", "arm64", "macos-15"],
+  ["desktop-mac-x64", "sign-mac-x64", "x64", "macos-15-intel"],
+] as const;
+
+for (const [buildId, signId, arch, runner] of pairs) {
+  test(`${arch}: the build holds no signing key and hands its unsigned inputs over by sha256`, () => {
+    const build = must(release.jobs[buildId], buildId);
+    expect(JSON.stringify(build)).not.toMatch(SIGNING);
+    expect(build.strategy?.matrix?.include?.map((row) => [row.os, row.arch])).toEqual([["mac", arch]]);
+    expect(build.outputs?.["sha256"]).toBe("${{ steps.unsigned.outputs.sha256 }}");
+    const hand = must(
+      build.steps.find((step) => step.name === "Hand the unsigned inputs to the sign-mac job"),
+      "hand-over",
+    );
+    expect(hand.run).toContain('"apps/desktop/dist/host/mac-${{ matrix.arch }}" apps/desktop/dist/native');
+    expect(hand.run).toContain('echo "sha256=$(shasum -a 256');
+    // The Mac packages nothing: electron-builder runs only on the signing Mac.
+    const pack = build.steps.find((step) => step.run?.includes("electron-builder"));
+    expect(pack?.if).toBe("matrix.os != 'mac'");
+  });
+
+  test(`${arch}: the sign job starts as soon as its own build is done, on GitHub's ${runner}, and refuses other bytes`, () => {
+    const sign = must(release.jobs[signId], signId);
+    expect([sign["runs-on"], sign.needs, sign.strategy?.matrix?.arch]).toEqual([runner, ["version", buildId], [arch]]);
+    expect(sign.env?.["HANDED"]).toBe(`\${{ needs.${buildId}.outputs.sha256 }}`);
+    const check = stepIndex(sign, (step) => step.name === "The inputs the build job made, byte for byte");
+    expect(sign.steps[check]?.run).toContain(
+      'echo "$HANDED  $RUNNER_TEMP/unsigned/inputs.tar" | shasum -a 256 --check',
+    );
+    const firstKey = stepIndex(
+      sign,
+      (step) => JSON.stringify(step).includes("secrets.") && step.name !== "The macOS signing secrets are set",
+    );
+    expect(check).toBeLessThan(firstKey);
+    // Only electron-builder's own dependencies, at the lockfile's versions, with no install scripts.
+    const installs = sign.steps.filter((step) => step.run?.includes("bun install"));
+    expect(installs.map((step) => step.run)).toEqual([
+      "bun install --frozen-lockfile --ignore-scripts --filter @doriface/desktop",
+    ]);
+  });
+}
+
+test("the sign jobs share one list of steps, so the two architectures cannot drift apart", () => {
+  const [arm, intel] = pairs.map(([, signId]) => must(release.jobs[signId], signId).steps);
+  expect(JSON.stringify(arm)).toBe(JSON.stringify(intel));
 });
 
-test("the standalone host is signed, notarized and assessed before it is collected", () => {
+test("a mac sign job uploads only the dmg and zip electron-builder signs, the update feed and the standalone host", () => {
+  const sign = must(release.jobs["sign-mac-arm64"], "sign-mac-arm64");
+  const collect = must(
+    sign.steps.find((step) => step.name === "Collect dmg zip and the update feed"),
+    "collect step",
+  );
+  expect(collect.run).toContain("for ext in dmg zip; do");
+  const upload = sign.steps.find((step) => step.uses?.startsWith("actions/upload-artifact"));
+  expect(upload?.with?.["name"]).toBe("desktop-mac-${{ matrix.arch }}");
+  const copied = sign.steps.find((step) => step.name === "The inputs the build job made, byte for byte");
+  expect(copied?.run).toContain('"$RUNNER_TEMP/out/doriface-host-mac-${{ matrix.arch }}"');
+});
+
+test("the standalone host is signed before electron-builder, notarized beside the app, and assessed before it is collected", () => {
+  const desktop = must(release.jobs["sign-mac-arm64"], "sign-mac-arm64");
   const sign = stepIndex(desktop, (step) => step.run?.includes("macos-sign-binary.sh") ?? false);
+  const pack = stepIndex(desktop, (step) => step.run?.includes("electron-builder") ?? false);
   const assess = stepIndex(desktop, (step) => step.run?.includes("macos-assess-binary.sh") ?? false);
-  const collect = stepIndex(desktop, (step) => step.name === "Collect the standalone host");
+  const upload = stepIndex(desktop, (step) => step.uses?.startsWith("actions/upload-artifact") ?? false);
   expect({ sign: sign >= 0, assess: assess >= 0 }).toEqual({ sign: true, assess: true });
-  expect(sign).toBeLessThan(assess);
-  expect(assess).toBeLessThan(collect);
+  // Both sign from a keychain of their own and change the search list, so they never overlap.
+  expect(sign).toBeLessThan(pack);
+  expect(pack).toBeLessThan(assess);
+  expect(assess).toBeLessThan(upload);
 
   const signStep = must(desktop.steps[sign], "signing step");
-  expect(runsOnMac(signStep)).toBe(true);
   expect(signStep.env?.["HOST"]).toBe(HOST);
   expect(signStep.run).toContain(
     'bash .github/scripts/macos-sign-binary.sh "$HOST" apps/desktop/build/entitlements.host.mac.plist',
   );
-  expect(signStep.run).toContain('bash .github/scripts/macos-notarize.sh "$HOST"');
-  // The notary key is written before this step and forgotten after it.
+  const packStep = must(desktop.steps[pack], "package step");
+  expect(packStep.env?.["HOST"]).toBe(HOST);
+  // Submitted in the background before electron-builder starts, and waited for after the dmg's notarization.
+  const notarize = packStep.run?.indexOf('macos-notarize.sh "$HOST"') ?? -1;
+  expect(notarize).toBeGreaterThanOrEqual(0);
+  expect(notarize).toBeLessThan(packStep.run?.indexOf("bun x electron-builder") ?? -1);
+  expect(packStep.run).toContain('wait "$host_notarize" || status=$?');
+  // The notary key is written before signing and forgotten after it.
   const keyWritten = stepIndex(desktop, (step) => step.name === "App Store Connect API key");
   const keyForgotten = stepIndex(desktop, (step) => step.name === "Forget the App Store Connect API key");
   expect(keyWritten).toBeLessThan(sign);
-  expect(sign).toBeLessThan(keyForgotten);
+  expect(pack).toBeLessThan(keyForgotten);
 
   const assessStep = must(desktop.steps[assess], "assessment step");
-  expect(runsOnMac(assessStep)).toBe(true);
-  expect(assessStep.run).toContain(`macos-assess-binary.sh "${HOST}"`);
+  expect(assessStep.run).toContain('macos-assess-binary.sh "$RUNNER_TEMP/out/doriface-host-mac-${{ matrix.arch }}"');
+});
+
+test("the draft takes the signed Macs, never their unsigned inputs or the source maps", () => {
+  const draft = must(release.jobs["release"], "release job");
+  expect(draft.needs).toEqual(["version", "desktop", "sign-mac-arm64", "sign-mac-x64", "web"]);
+  const download = draft.steps.find((step) => step.uses?.startsWith("actions/download-artifact"));
+  expect(download?.with?.["pattern"]).toBe("{desktop-*,web}");
 });
 
 test("the mac smoke assesses the standalone host it downloads from the draft release", () => {

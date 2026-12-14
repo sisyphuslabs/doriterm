@@ -8,8 +8,11 @@ name: Release
 # the version must match apps/desktop/package.json (release-version.ts).
 # The macOS builds, and the standalone macOS host binaries install.sh downloads, are signed with a Developer ID
 # certificate and notarized with an App Store Connect API key, from the repository secrets CSC_LINK (base64 .p12),
-# CSC_KEY_PASSWORD, APPLE_API_KEY (.p8 contents), APPLE_API_KEY_ID and APPLE_API_ISSUER; the Version job fails before
-# any build when one is missing. Windows builds are not signed: there is no Windows code-signing certificate yet.
+# CSC_KEY_PASSWORD, APPLE_API_KEY (.p8 contents), APPLE_API_KEY_ID and APPLE_API_ISSUER; each sign-mac job fails at its
+# first step when one is missing. Windows builds are not signed: there is no Windows code-signing certificate yet.
+# Keys never reach a build (#3832): builds run on Blacksmith, InstaBox and (macOS x64, Windows arm64) GitHub's runners
+# with no signing, publish or Sentry key; every key is used in a job of its own on a GitHub-hosted runner that takes the
+# build's output by sha256 and does only the key's work (sign-mac-*, sentry, sign, and release-mirror.yml's mirror).
 on:
   push:
     tags: ["v*.*.*"]
@@ -72,22 +75,6 @@ jobs:
             echo "::error title=Release exists::$TAG is already published. Back up and delete that release first to rebuild it."
             exit 1
           fi
-      - name: The macOS signing secrets are set
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: |
-          missing=()
-          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER; do
-            [ -n "${!name}" ] || missing+=("$name")
-          done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::error title=Signing secrets missing::The macOS builds are signed and notarized, and these repository secrets are not set: ${missing[*]}"
-            exit 1
-          fi
       - name: Workflow summary
         if: always()
         env:
@@ -105,20 +92,21 @@ jobs:
             echo "| Commit | $GITHUB_SHA |"
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Builds hold no signing, publish or Sentry key (#3832): they build, inject Sentry's debug ids offline and hand the
+  # source maps to the sentry job, then package. Windows and Linux ship what they package (there is no Windows signing
+  # certificate yet); each Mac hands its unsigned inputs to its own sign-mac job. Blacksmith runners (sisyphuslabs org)
+  # and InstaBox for macOS arm64, except macOS x64 and Windows arm64: neither has an Intel Mac and Blacksmith has no
+  # Windows on ARM, so those two stay on GitHub's runners. The Macs are jobs of their own, with these same steps, so each
+  # architecture's signing starts the moment its build is done rather than after every platform's.
   desktop:
     name: Desktop ${{ matrix.name }}
     needs: version
     runs-on: ${{ matrix.runner }}
-    # Notarizing the app and then the dmg can take Apple a while.
-    timeout-minutes: ${{ matrix.os == 'mac' && 120 || 45 }}
-    # Blacksmith runners (sisyphuslabs org) and InstaBox for macOS arm64, except macOS x64 and Windows arm64: neither
-    # has an Intel Mac and Blacksmith has no Windows on ARM, so those two stay on GitHub's runners.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS arm64, runner: instabox-macos, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
-          - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
           - { name: Windows x64, runner: blacksmith-4vcpu-windows-2025, os: win, arch: x64, targets: nsis, files: exe }
           - { name: Windows arm64, runner: windows-11-arm, os: win, arch: arm64, targets: nsis, files: exe }
           - {
@@ -139,10 +127,12 @@ jobs:
             }
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      # Only the macOS Package step gets a certificate; Windows and Linux build unsigned.
+      # Nothing here signs: no certificate reaches a build job.
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
-    steps:
+    steps: &desktop-build
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -169,15 +159,18 @@ jobs:
           bun run build:web
           bun run build
           bun run build:host "${{ matrix.os }}-${{ matrix.arch }}"
-      - name: Upload the source maps to Sentry and strip them from the app
-        env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
-          RELEASE: doriterm-app@${{ needs.version.outputs.version }}
+      # Offline: sentry-cli injects the debug ids without a token. The scripts and their maps go to the sentry job, which
+      # alone holds SENTRY_AUTH_TOKEN; the maps are stripped here, before anything is packaged.
+      - name: Hand the source maps to the sentry job and strip them from the app
         run: |
-          bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "$RELEASE"
-          bun .github/scripts/sentry-sourcemaps.ts apps/desktop/dist/app SENTRY_PROJECT_APP "$RELEASE"
+          bun .github/scripts/sentry-sourcemaps.ts prepare apps/web/dist "$RUNNER_TEMP/sourcemaps/web"
+          bun .github/scripts/sentry-sourcemaps.ts prepare apps/desktop/dist/app "$RUNNER_TEMP/sourcemaps/app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sourcemaps-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sourcemaps
+          if-no-files-found: error
+          retention-days: 1
       - name: The shipped main bundle holds no e2e release key
         working-directory: apps/desktop
         run: bun scripts/check-release-keys.ts dist/app/main.js
@@ -199,78 +192,26 @@ jobs:
         run: |
           bun x electron-builder --${{ matrix.os }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never \
             "-c.extraMetadata.version=$VERSION"
-      - name: App Store Connect API key
+      # What electron-builder packages on the signing Mac: the web client, the app, this architecture's host and the
+      # dictation addon, as built here. The sign-mac job refuses a tar whose sha256 is not this job's output.
+      - name: Hand the unsigned inputs to the sign-mac job
+        id: unsigned
         if: matrix.os == 'mac'
-        env:
-          APPLE_API_KEY_CONTENTS: ${{ secrets.APPLE_API_KEY }}
         run: |
-          umask 077
-          mkdir -p "$RUNNER_TEMP/notary"
-          printf '%s\n' "$APPLE_API_KEY_CONTENTS" > "$RUNNER_TEMP/notary/AuthKey.p8"
-      # electron-builder signs the app (hardened runtime, build/entitlements.mac.plist), its afterSign hook notarizes and
-      # staples the app before the dmg and zip are made from it, and the dmg is then signed, notarized and stapled.
-      - name: Package, sign and notarize (electron-builder ${{ matrix.targets }})
-        if: matrix.os == 'mac'
-        working-directory: apps/desktop
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          CSC_IDENTITY_AUTO_DISCOVERY: "true"
-          APPLE_API_KEY: ${{ runner.temp }}/notary/AuthKey.p8
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          DORIFACE_NOTARIZE: "1"
-        run: |
-          bun x electron-builder --mac ${{ matrix.targets }} --${{ matrix.arch }} --publish never \
-            "-c.extraMetadata.version=$VERSION" -c.forceCodeSigning=true
-          shopt -s nullglob
-          dmgs=(dist/release/*"$VERSION"*.dmg)
-          if [ "${#dmgs[@]}" -ne 1 ]; then
-            echo "::error title=Missing artifact::expected one .dmg for $VERSION, found ${#dmgs[@]}"
-            exit 1
-          fi
-          bash ../../.github/scripts/macos-notarize.sh "${dmgs[0]}"
-      # install.sh (#668) downloads the standalone host as a bare binary, outside the app electron-builder signs, and bun
-      # build --compile leaves it only an ad-hoc signature, which Gatekeeper rejects (#1992). It is signed with the app's
-      # Developer ID certificate under the hardened runtime, then notarized as a zip; a bare binary cannot be stapled.
-      - name: Sign and notarize the standalone host
-        if: matrix.os == 'mac'
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_API_KEY: ${{ runner.temp }}/notary/AuthKey.p8
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          HOST: apps/desktop/dist/host/${{ matrix.os }}-${{ matrix.arch }}/doriface-host
-        run: |
-          bash .github/scripts/macos-sign-binary.sh "$HOST" apps/desktop/build/entitlements.host.mac.plist
-          # The hardened runtime kills a bun binary at its first start when its entitlements do not let it JIT.
-          "$HOST" --version
-          bash .github/scripts/macos-notarize.sh "$HOST"
-      - name: Forget the App Store Connect API key
-        if: always() && matrix.os == 'mac'
-        run: rm -rf "$RUNNER_TEMP/notary"
-      - name: The app and the dmg are signed, notarized and stapled
-        if: matrix.os == 'mac'
-        working-directory: apps/desktop/dist/release
-        run: |
-          shopt -s nullglob
-          apps=(mac*/Doriterm.app)
-          dmgs=(*"$VERSION"*.dmg)
-          codesign --verify --deep --strict --verbose=2 "${apps[0]}"
-          spctl -a -vv -t exec "${apps[0]}" 2>&1 | tee "$RUNNER_TEMP/spctl-app.txt"
-          grep -q "source=Notarized Developer ID" "$RUNNER_TEMP/spctl-app.txt"
-          bash "$GITHUB_WORKSPACE/.github/scripts/macos-stapler.sh" validate "${apps[0]}"
-          spctl -a -vv -t open --context context:primary-signature "${dmgs[0]}" 2>&1 | tee "$RUNNER_TEMP/spctl-dmg.txt"
-          grep -q "source=Notarized Developer ID" "$RUNNER_TEMP/spctl-dmg.txt"
-          bash "$GITHUB_WORKSPACE/.github/scripts/macos-stapler.sh" validate "${dmgs[0]}"
-      - name: The standalone host is signed and notarized
-        if: matrix.os == 'mac'
-        run: bash .github/scripts/macos-assess-binary.sh "apps/desktop/dist/host/${{ matrix.os }}-${{ matrix.arch }}/doriface-host"
-      # The zip's and the installer's .blockmap let electron-updater download only the blocks that changed since the
-      # installed version. The dmg's is left out: stapling changed the dmg after electron-builder wrote it, and the updater
-      # never downloads the dmg.
+          mkdir -p "$RUNNER_TEMP/unsigned"
+          tar -cf "$RUNNER_TEMP/unsigned/inputs.tar" apps/web/dist apps/desktop/dist/app \
+            "apps/desktop/dist/host/mac-${{ matrix.arch }}" apps/desktop/dist/native
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/unsigned/inputs.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - if: matrix.os == 'mac'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/unsigned/inputs.tar
+          if-no-files-found: error
+          retention-days: 1
+      # The installer's .blockmap lets electron-updater download only the blocks that changed since the installed version.
       - name: Collect ${{ matrix.files }}
+        if: matrix.os != 'mac'
         working-directory: apps/desktop/dist/release
         run: |
           shopt -s nullglob
@@ -297,11 +238,12 @@ jobs:
           ls -la "$out"
       # install.sh (#668) downloads this binary on Linux and macOS; Windows gets the host inside the desktop installer.
       - name: Collect the standalone host
-        if: matrix.os != 'win'
+        if: matrix.os == 'linux'
         run: cp "apps/desktop/dist/host/${{ matrix.os }}-${{ matrix.arch }}/doriface-host" "$RUNNER_TEMP/out/doriface-host-${{ matrix.os }}-${{ matrix.arch }}"
       # electron-updater's feed: an installed app reads latest-mac.yml, latest.yml or latest-linux*.yml from the release to
       # find an update. This runner's copy goes up in its own folder; the release job merges the runners' copies into one.
       - name: Collect the update feed
+        if: matrix.os != 'mac'
         working-directory: apps/desktop/dist/release
         run: |
           shopt -s nullglob
@@ -313,7 +255,8 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/out/feed-${{ matrix.os }}-${{ matrix.arch }}"
           cp "${feed[@]}" "$RUNNER_TEMP/out/feed-${{ matrix.os }}-${{ matrix.arch }}/"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: matrix.os != 'mac'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.os }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/out/*
@@ -338,6 +281,281 @@ jobs:
               [ -f "$file" ] || continue
               echo "- \`${file#"$RUNNER_TEMP"/out/}\` ($(wc -c < "$file" | tr -d ' ') bytes)"
             done
+            # A Mac hands its unsigned inputs to its sign-mac job instead.
+            if [ -f "$RUNNER_TEMP/unsigned/inputs.tar" ]; then
+              echo "- \`unsigned-mac-${{ matrix.arch }}\` ($(wc -c < "$RUNNER_TEMP/unsigned/inputs.tar" | tr -d ' ') bytes)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  desktop-mac-arm64:
+    name: Desktop ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    outputs:
+      sha256: ${{ steps.unsigned.outputs.sha256 }}
+    strategy:
+      matrix:
+        include:
+          - { name: macOS arm64, runner: instabox-macos, os: mac, arch: arm64, targets: dmg zip, files: dmg zip }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps: *desktop-build
+
+  desktop-mac-x64:
+    name: Desktop ${{ matrix.name }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    outputs:
+      sha256: ${{ steps.unsigned.outputs.sha256 }}
+    strategy:
+      matrix:
+        include:
+          - { name: macOS x64, runner: macos-15-intel, os: mac, arch: x64, targets: dmg zip, files: dmg zip }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps: *desktop-build
+
+  # Signs one Mac's build (#3832), on a GitHub-hosted Mac that holds the Developer ID certificate and the App Store Connect
+  # key and does nothing else: it takes the build job's unsigned inputs by sha256, installs electron-builder alone
+  # (@doriface/desktop's locked dependencies, no install scripts) and lets it package them as before: sign the app under
+  # the hardened runtime (build/entitlements.mac.plist), notarize and staple it from its afterSign hook, build the dmg
+  # and the zip from it, sign the dmg; the dmg is then notarized and stapled. install.sh (#668) downloads the standalone
+  # host as a bare binary, outside the app, and bun build --compile leaves it only an ad-hoc signature, which Gatekeeper
+  # rejects (#1992): a copy of it is signed with the app's certificate under the hardened runtime and notarized as a zip,
+  # beside the app's notarization rather than after the dmg's. A bare binary cannot be stapled. The Mac is GitHub's, not
+  # InstaBox: a Linux signer (rcodesign) cannot build the dmg, which must be made from the stapled app on macOS (#3832).
+  sign-mac-arm64:
+    name: Sign macOS ${{ matrix.arch }}
+    needs: [version, desktop-mac-arm64]
+    runs-on: macos-15
+    # Notarizing the app and then the dmg can take Apple a while.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        arch: [arm64]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      HANDED: ${{ needs.desktop-mac-arm64.outputs.sha256 }}
+    steps: &sign-mac
+      - name: The macOS signing secrets are set
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          missing=()
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error title=Signing secrets missing::The macOS builds are signed and notarized, and these repository secrets are not set: ${missing[*]}"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: bun install --frozen-lockfile --ignore-scripts --filter @doriface/desktop
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/unsigned
+      - name: The inputs the build job made, byte for byte
+        run: |
+          echo "$HANDED  $RUNNER_TEMP/unsigned/inputs.tar" | shasum -a 256 --check
+          tar -xf "$RUNNER_TEMP/unsigned/inputs.tar" -C "$GITHUB_WORKSPACE"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "apps/desktop/dist/host/mac-${{ matrix.arch }}/doriface-host" "$RUNNER_TEMP/out/doriface-host-mac-${{ matrix.arch }}"
+      - name: App Store Connect API key
+        env:
+          APPLE_API_KEY_CONTENTS: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/notary"
+          printf '%s\n' "$APPLE_API_KEY_CONTENTS" > "$RUNNER_TEMP/notary/AuthKey.p8"
+      # The copy install.sh downloads, signed before electron-builder runs: both use a keychain of their own and change
+      # the keychain search list, so they never sign at the same time. The app keeps the host exactly as built.
+      - name: Sign the standalone host
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          HOST: ${{ runner.temp }}/out/doriface-host-mac-${{ matrix.arch }}
+        run: |
+          bash .github/scripts/macos-sign-binary.sh "$HOST" apps/desktop/build/entitlements.host.mac.plist
+          # The hardened runtime kills a bun binary at its first start when its entitlements do not let it JIT.
+          "$HOST" --version
+      - name: Package, sign and notarize (electron-builder dmg zip), the standalone host notarized beside it
+        working-directory: apps/desktop
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "true"
+          APPLE_API_KEY: ${{ runner.temp }}/notary/AuthKey.p8
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          DORIFACE_NOTARIZE: "1"
+          HOST: ${{ runner.temp }}/out/doriface-host-mac-${{ matrix.arch }}
+        run: |
+          bash ../../.github/scripts/macos-notarize.sh "$HOST" > "$RUNNER_TEMP/host-notarize.log" 2>&1 &
+          host_notarize=$!
+          bun x electron-builder --mac dmg zip --${{ matrix.arch }} --publish never \
+            "-c.extraMetadata.version=$VERSION" -c.forceCodeSigning=true
+          shopt -s nullglob
+          dmgs=(dist/release/*"$VERSION"*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "::error title=Missing artifact::expected one .dmg for $VERSION, found ${#dmgs[@]}"
+            exit 1
+          fi
+          bash ../../.github/scripts/macos-notarize.sh "${dmgs[0]}"
+          status=0
+          wait "$host_notarize" || status=$?
+          cat "$RUNNER_TEMP/host-notarize.log"
+          exit "$status"
+      - name: Forget the App Store Connect API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/notary"
+      - name: The app and the dmg are signed, notarized and stapled
+        working-directory: apps/desktop/dist/release
+        run: |
+          shopt -s nullglob
+          apps=(mac*/Doriterm.app)
+          dmgs=(*"$VERSION"*.dmg)
+          codesign --verify --deep --strict --verbose=2 "${apps[0]}"
+          spctl -a -vv -t exec "${apps[0]}" 2>&1 | tee "$RUNNER_TEMP/spctl-app.txt"
+          grep -q "source=Notarized Developer ID" "$RUNNER_TEMP/spctl-app.txt"
+          bash "$GITHUB_WORKSPACE/.github/scripts/macos-stapler.sh" validate "${apps[0]}"
+          spctl -a -vv -t open --context context:primary-signature "${dmgs[0]}" 2>&1 | tee "$RUNNER_TEMP/spctl-dmg.txt"
+          grep -q "source=Notarized Developer ID" "$RUNNER_TEMP/spctl-dmg.txt"
+          bash "$GITHUB_WORKSPACE/.github/scripts/macos-stapler.sh" validate "${dmgs[0]}"
+      - name: The standalone host is signed and notarized
+        run: bash .github/scripts/macos-assess-binary.sh "$RUNNER_TEMP/out/doriface-host-mac-${{ matrix.arch }}"
+      # The zip's .blockmap lets electron-updater download only the blocks that changed since the installed version. The
+      # dmg's is left out: stapling changed the dmg after electron-builder wrote it, and the updater never downloads it.
+      - name: Collect dmg zip and the update feed
+        working-directory: apps/desktop/dist/release
+        run: |
+          shopt -s nullglob
+          out="$RUNNER_TEMP/out"
+          for ext in dmg zip; do
+            found=(*"$VERSION"*."$ext")
+            if [ "${#found[@]}" -ne 1 ]; then
+              echo "::error title=Missing artifact::expected one .$ext for $VERSION, found ${#found[@]}"
+              ls -la
+              exit 1
+            fi
+            cp "${found[0]}" "$out/"
+            if [ "$ext" = zip ]; then
+              if [ ! -f "${found[0]}.blockmap" ]; then
+                echo "::error title=Missing blockmap::electron-builder wrote no ${found[0]}.blockmap"
+                exit 1
+              fi
+              cp "${found[0]}.blockmap" "$out/"
+            fi
+          done
+          feed=(latest*.yml)
+          if [ "${#feed[@]}" -eq 0 ]; then
+            echo "::error title=Missing update feed::electron-builder wrote no latest*.yml"
+            ls -la
+            exit 1
+          fi
+          mkdir -p "$out/feed-mac-${{ matrix.arch }}"
+          cp "${feed[@]}" "$out/feed-mac-${{ matrix.arch }}/"
+          ls -la "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-mac-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          retention-days: 1
+      - name: Workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Sign macOS ${{ matrix.arch }}"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Job status | ${{ job.status }} |"
+            echo "| Runner | ${{ runner.os }} ${{ runner.arch }} |"
+            echo "| Version | $VERSION |"
+            echo "| Unsigned inputs | $HANDED |"
+            echo
+            for file in "$RUNNER_TEMP"/out/* "$RUNNER_TEMP"/out/*/*; do
+              [ -f "$file" ] || continue
+              echo "- \`${file#"$RUNNER_TEMP"/out/}\` ($(wc -c < "$file" | tr -d ' ') bytes)"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  sign-mac-x64:
+    name: Sign macOS ${{ matrix.arch }}
+    needs: [version, desktop-mac-x64]
+    # Intel, so the signed host's --version check runs it natively.
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        arch: [x64]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      HANDED: ${{ needs.desktop-mac-x64.outputs.sha256 }}
+    steps: *sign-mac
+
+  # The one job that holds SENTRY_AUTH_TOKEN in a release (#3832): it uploads the scripts and source maps every build
+  # handed over, under doriterm-app@<version>. It runs beside the draft; Sign (a tag) and the staging mirror (a dispatch)
+  # wait for it, so a release whose maps did not reach Sentry stays a draft, as when each build uploaded its own.
+  sentry:
+    name: Sentry source maps
+    needs: [version, desktop, desktop-mac-arm64, desktop-mac-x64, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/sourcemaps
+          pattern: sourcemaps-*
+      - name: Upload the source maps to Sentry
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
+        run: bun .github/scripts/sentry-sourcemaps.ts upload "$RUNNER_TEMP/sourcemaps" SENTRY_PROJECT_APP "doriterm-app@$VERSION"
+      - name: Workflow summary
+        if: always()
+        run: |
+          {
+            echo "## Sentry source maps"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Job status | ${{ job.status }} |"
+            echo "| Release | doriterm-app@$VERSION |"
+            echo "| Files | $(find "$RUNNER_TEMP/sourcemaps" -type f 2>/dev/null | wc -l | tr -d ' ') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   web:
@@ -349,6 +567,8 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -367,12 +587,15 @@ jobs:
           VITE_SENTRY_DSN: ${{ secrets.SENTRY_DSN_APP }}
           DORITERM_SENTRY_SOURCEMAPS: "1"
         run: bun run --cwd apps/web build
-      - name: Upload the source maps to Sentry and strip them from the build
-        env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
-          SENTRY_PROJECT_APP: ${{ vars.SENTRY_PROJECT_APP }}
-        run: bun .github/scripts/sentry-sourcemaps.ts apps/web/dist SENTRY_PROJECT_APP "doriterm-app@$VERSION"
+      # Offline, as in the desktop builds: the maps go to the sentry job, the zip ships without them.
+      - name: Hand the source maps to the sentry job and strip them from the build
+        run: bun .github/scripts/sentry-sourcemaps.ts prepare apps/web/dist "$RUNNER_TEMP/sourcemaps/web"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sourcemaps-web
+          path: ${{ runner.temp }}/sourcemaps
+          if-no-files-found: error
+          retention-days: 1
       - name: Zip the build
         working-directory: apps/web/dist
         run: |
@@ -411,7 +634,7 @@ jobs:
 
   release:
     name: Draft release
-    needs: [version, desktop, web]
+    needs: [version, desktop, sign-mac-arm64, sign-mac-x64, web]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     permissions:
@@ -427,7 +650,8 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      # Only the builds: the render bench may or may not have uploaded its results by now, and attach-bench adds them.
+      # Only what ships: the render bench may or may not have uploaded its results by now, and attach-bench adds them; the
+      # Macs' unsigned inputs (unsigned-mac-*) and the source maps (sourcemaps-*) never ship.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: assets
@@ -835,8 +1059,11 @@ jobs:
   sign:
     name: Sign the draft's checksums
     if: github.event_name == 'push'
-    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    # sentry too: a release whose source maps did not reach Sentry stays a draft.
+    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sentry]
+    # A GitHub-hosted runner: it holds the release signing key, so it builds nothing and installs only what
+    # release-r2.ts imports (@doriface/crypto), without install scripts (#3832).
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release-mirror-staging
     permissions:
@@ -847,10 +1074,12 @@ jobs:
       TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile --ignore-scripts --filter @doriface/crypto
       - name: Download the draft's checksums
         run: gh release download "$TAG" --pattern SHA256SUMS.txt --dir "$RUNNER_TEMP/sign"
       - name: Sign them
@@ -885,7 +1114,8 @@ jobs:
       - name: Publish the draft
         run: gh release edit "$TAG" --draft=false
       # Every asset is now permanently attached to the published release (and mirror reads from the release, not Actions
-      # artifacts), so drop the ~1.84 GB of intermediate desktop-* and web build artifacts at once.
+      # artifacts), so drop the ~1.84 GB of intermediate build artifacts at once: what shipped (desktop-*, web), the Macs'
+      # unsigned inputs (unsigned-mac-*) and the source maps Sentry already has (sourcemaps-*).
       - name: Delete intermediate release artifacts
         continue-on-error: true
         run: |
@@ -893,7 +1123,7 @@ jobs:
             [ -n "$id" ] || continue
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
           done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
-            --jq '.artifacts[] | select((.name | startswith("desktop-")) or .name == "web") | .id')
+            --jq '.artifacts[] | select((.name | test("^(desktop|unsigned|sourcemaps)-")) or .name == "web") | .id')
       - name: Workflow summary
         if: always()
         run: |
@@ -922,7 +1152,7 @@ jobs:
   mirror-staging:
     name: Mirror the draft to staging.get.doriterm.com
     if: github.event_name == 'workflow_dispatch'
-    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench]
+    needs: [version, smoke-linux, smoke-mac, smoke-windows, attach-bench, sentry]
     permissions:
       contents: write
     uses: ./.github/workflows/release-mirror.yml

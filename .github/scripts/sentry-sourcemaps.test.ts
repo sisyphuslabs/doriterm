@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { filesUnder, stripSourceMaps, uploadPlan } from "./sentry-sourcemaps.ts";
+import { filesUnder, handOver, stripSourceMaps, uploadPlan } from "./sentry-sourcemaps.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -46,5 +46,19 @@ describe("uploadPlan", () => {
     expect(uploadPlan({}, "SENTRY_PROJECT_HOST").reason).toBe(
       "skipped, not configured: SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT_HOST",
     );
+  });
+});
+
+describe("prepare and upload, split so a build job never holds the token (#3832)", () => {
+  test("handOver copies only the scripts and their maps, at their paths", async () => {
+    const dir = await build();
+    const out = mkdtempSync(join(tmpdir(), "sourcemaps-out-"));
+    dirs.push(out);
+    expect(handOver(dir, out)).toBe(4);
+    expect(
+      filesUnder(out)
+        .map((file) => file.slice(out.length + 1))
+        .toSorted(),
+    ).toEqual(["assets/index-1.js", "assets/index-1.js.map", "main.js", "main.js.map"]);
   });
 });

@@ -36,7 +36,7 @@ allow("ci", "macos-15", "ios");
 allow("ci", "windows-latest", "windows-private-state");
 allow("ci", "windows-11-arm", "windows-private-state");
 // The public release needs Intel Mac and Windows ARM hardware, and a clean Ubuntu smoke test.
-allow("release", "macos-15-intel", "desktop");
+allow("release", "macos-15-intel", "desktop-mac-x64");
 allow("release", "windows-11-arm", "desktop smoke-windows");
 allow("release", "ubuntu-24.04", "smoke-linux");
 // Keep the signing verification toolchain and the platform baselines of the soak and performance suites.
@@ -60,6 +60,10 @@ allow("deploy-web-pr", "ubuntu-latest", "build staging staging-report cleanup-ar
 allow("release-mirror", "ubuntu-latest", "mirror");
 allow("release-channel", "ubuntu-latest", "channel");
 allow("core-mirror", "ubuntu-latest", "mirror");
+allow("release", "ubuntu-latest", "sentry sign");
+// A Linux signer cannot build the dmg, which is made from the stapled app on macOS; Intel so the signed x64 host runs.
+allow("release", "macos-15", "sign-mac-arm64");
+allow("release", "macos-15-intel", "sign-mac-x64");
 
 test("only documented jobs request hosted runners, including fallback expressions and matrices", () => {
   const unexpected: string[] = [];
@@ -105,13 +109,13 @@ const COMPUTE = [
   /\bcargo (?:build|test)\b.*/,
 ];
 // A key job's compute command that is part of the key's work, with the reason. Key: `<file>:<job>:<command fragment>`.
-const keyJobCompute = new Map<string, string>();
+const keyJobCompute = new Map<string, string>([
+  // Packaging the build job's prebuilt inputs is how electron-builder signs, notarizes and builds the dmg and the zip.
+  ["release.yml:sign-mac-arm64:electron-builder", "signs and packages the prebuilt inputs"],
+  ["release.yml:sign-mac-x64:electron-builder", "signs and packages the prebuilt inputs"],
+]);
 // Key jobs still on a build runner, each removed by the pull request that moves it (#3832).
 const pending = new Map<string, string>([
-  ["release.yml:version", "#3832 release.yml"],
-  ["release.yml:desktop", "#3832 release.yml"],
-  ["release.yml:web", "#3832 release.yml"],
-  ["release.yml:sign", "#3832 release.yml"],
   ["deploy-web.yml:build", "#3832 deploy workflows"],
   ["deploy-web.yml:staging", "#3832 deploy workflows"],
   ["deploy-web.yml:production", "#3832 deploy workflows"],
