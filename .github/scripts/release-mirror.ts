@@ -5,8 +5,8 @@
  *   1. every downloaded file matches SHA256SUMS.txt and GitHub's own digest, and every listed file was downloaded
  *   2. SHA256SUMS.txt is signed with the release key, which must be one the shipped builds trust
  *   3. each file is uploaded with its SHA-256 as the signed payload hash, created once (a re-run accepts an identical
- *      object and refuses a different one)
- *   4. each object is read back and hashed again
+ *      object and refuses a different one); MIRROR_CONCURRENCY uploads at a time (#3832)
+ *   4. each object is read back and hashed again, as many at a time
  *   5. releases/v<version>/.complete records every file's hash and size
  *   6. the pointer moves, only over the pointer read before (If-Match), never to a version older than it offers
  *   7. the channel's host manifest is written and signed, so it never names a version the pointer does not offer
@@ -48,6 +48,34 @@ export interface MirrorPlan {
 }
 
 const SIGNATURE = "SHA256SUMS.txt.sig";
+/**
+ * Objects uploaded, and read back, at once. One at a time, v0.1.63's ~1.8 GB took six minutes (run 49214704655), every
+ * one of them after Publish; each body is held in memory, so this stays small: a few hundred MB per file at most.
+ */
+export const MIRROR_CONCURRENCY = 4;
+
+/** Runs `task` over `items`, at most `limit` at once; rejects with the first failure once every started task settled. */
+export async function eachLimited<T>(
+  items: readonly T[],
+  limit: number,
+  task: (item: T) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  const failures: unknown[] = [];
+  const worker = async (): Promise<void> => {
+    while (next < items.length && failures.length === 0) {
+      const item = items[next++] as T;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- each worker takes the next item once its current one is done
+        await task(item);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  if (failures.length > 0) throw failures[0];
+}
 const CONTENT_TYPE = (name: string): string =>
   /\.(?:txt|sh|yml|sig)$/.test(name) ? "text/plain; charset=utf-8" : "application/octet-stream";
 
@@ -151,18 +179,16 @@ export async function mirrorRelease(store: ObjectStore, plan: MirrorPlan, log: (
   const names = Object.keys(files).toSorted();
   const bodyOf = (name: string): Promise<Uint8Array> =>
     name === SIGNATURE ? Promise.resolve(signature) : Bun.file(`${plan.dir}/${name}`).bytes();
-  for (const name of names) {
-    // oxlint-disable-next-line no-await-in-loop -- uploads run one at a time, each up to a few hundred MB
-    await putImmutable(store, objectKey(plan.version, name), await bodyOf(name), CONTENT_TYPE(name));
-  }
-  log(`uploaded ${names.length} objects`);
-  for (const name of names) {
-    // oxlint-disable-next-line no-await-in-loop -- read back one object at a time
+  await eachLimited(names, MIRROR_CONCURRENCY, async (name) =>
+    putImmutable(store, objectKey(plan.version, name), await bodyOf(name), CONTENT_TYPE(name)),
+  );
+  log(`uploaded ${names.length} objects, ${MIRROR_CONCURRENCY} at a time`);
+  await eachLimited(names, MIRROR_CONCURRENCY, async (name) => {
     const item = await store.get(objectKey(plan.version, name));
     const want = files[name]?.sha256;
     if (item === null || sha256Hex(item.body) !== want)
       throw new Error(`${name} read back from the bucket does not match`);
-  }
+  });
   log(`read back and re-hashed ${names.length} objects`);
 
   const record: CompleteRecord = {

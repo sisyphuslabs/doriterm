@@ -1,6 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { RELEASE_PUBLIC_KEYS, releasePublicKey, verifyRelease } from "../../packages/crypto/src/release.ts";
-import { type MirrorPlan, mirrorRelease, signChecksums } from "../../.github/scripts/release-mirror.ts";
+import {
+  eachLimited,
+  MIRROR_CONCURRENCY,
+  type MirrorPlan,
+  mirrorRelease,
+  signChecksums,
+} from "../../.github/scripts/release-mirror.ts";
 import { type FakeRelease, fakeRelease, MemoryBucket } from "./support/release-bucket.ts";
 
 // Any 32 bytes are an Ed25519 seed.
@@ -147,4 +153,30 @@ test("release.yml's sign job writes the same signature the mirror attaches, and 
   expect(await (await bucket.worker("/v/0.1.18/SHA256SUMS.txt.sig")).text()).toBe(new TextDecoder().decode(signature));
   const other = crypto.getRandomValues(new Uint8Array(32));
   expect(signChecksums(release.dir, other, trusted)).rejects.toThrow("not one of RELEASE_PUBLIC_KEYS");
+});
+
+test("uploads and read-backs run at most MIRROR_CONCURRENCY at a time, every object once, and a failure stops new ones (#3832)", async () => {
+  const items = Array.from({ length: 11 }, (_, i) => i);
+  let running = 0;
+  let peak = 0;
+  const seen: number[] = [];
+  await eachLimited(items, MIRROR_CONCURRENCY, async (item) => {
+    running += 1;
+    peak = Math.max(peak, running);
+    // Yield a turn so every worker is in flight together before any finishes.
+    await Bun.sleep(1);
+    seen.push(item);
+    running -= 1;
+  });
+  expect([peak, seen.toSorted((a, b) => a - b)]).toEqual([MIRROR_CONCURRENCY, items]);
+
+  const started: number[] = [];
+  const failing = eachLimited(items, 2, async (item) => {
+    started.push(item);
+    await Promise.resolve();
+    if (item === 1) throw new Error("upload 1 refused");
+  });
+  await expect(failing).rejects.toThrow("upload 1 refused");
+  // The two in flight when 1 failed finish; nothing after them starts.
+  expect(started.length).toBeLessThan(items.length);
 });
