@@ -49,8 +49,10 @@ const CONNECTION = JSON.stringify({
  * Waits until the terminal's own face has loaded, so its grid is fitted to the cells it keeps (#3354). The face swaps in
  * (font-display: swap): on a slow runner the view first fits the fallback monospace (36 columns on a phone, not 37), the
  * core takes that size and the views agree; when the face arrives the app refits on `loadingdone` and, leading the pty,
- * sends the new size. Request the face even if the page has not started loading it yet. FontFaceSet.ready settles
- * after layout and the loadingdone handlers, including useTerminalFont's refit.
+ * sends the new size. Request the face even if the page has not started loading it yet, then wait for the set to
+ * finish loading. FontFaceSet.ready settles as the set switches to loaded, before the loadingdone event that
+ * useTerminalFont refits on is dispatched; the callers' sizesAgree poll and atRest wait out that refit and the RESIZE
+ * it sends before the baseline is read.
  */
 export const faceLoaded = (terminal: Locator): Promise<void> =>
   terminal.evaluate(async (element) => {
