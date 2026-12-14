@@ -301,16 +301,19 @@ jobs:
     outputs:
       current: ${{ steps.head.outputs.current }}
     steps:
+      # A cache's version is a hash of its path list, so the records are saved and restored at the same path, relative to
+      # the workspace: the runner temp folder's absolute path differs between E2B, InstaBox and GitHub's runners, and these
+      # restores once named a path no save used, so every run split by count (#3846).
       - name: Restore the e2e file times
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/plan/e2e-timings.json
+          path: .ci-timings/e2e-timings.json
           key: e2e-timings-${{ github.run_id }}
           restore-keys: e2e-timings-
       - name: Restore the relay suite file times
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/plan/relay-timings.json
+          path: .ci-timings/relay-timings.json
           key: relay-timings-${{ github.run_id }}
           restore-keys: relay-timings-
       # Without a record (the first run, or an expired cache) each file still exists, empty: the plans split by count.
@@ -318,7 +321,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/plan"
           for f in e2e-timings.json relay-timings.json; do
-            [ -s "$RUNNER_TEMP/plan/$f" ] || echo '{"version":1,"files":{}}' > "$RUNNER_TEMP/plan/$f"
+            if [ -s ".ci-timings/$f" ]; then
+              cp ".ci-timings/$f" "$RUNNER_TEMP/plan/$f"
+            else
+              echo '{"version":1,"files":{}}' > "$RUNNER_TEMP/plan/$f"
+            fi
             echo "$f: $(jq '.files | length' "$RUNNER_TEMP/plan/$f") files"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -349,10 +356,11 @@ jobs:
     # The relay and mesh suites (tests/relay) and the browser specs that need the relay checkout: real hosts, hc cores and
     # the private relay under wrangler dev. They ran one after the other in one job for ~26 min (#2027: suites ~12 min,
     # browser specs ~13 min). Now two parts each run half the suites (`bun test --shard`, balanced by the per-file times
-    # the last push to dev recorded), and part 1 also runs the browser specs: two runner slots, not four, under the
-    # org's 20-job cap (#2689). `Relay e2e` below is the required context and reports their sum.
+    # the last push to dev recorded), and a third part runs the browser specs beside them: when part 1 ran them after its
+    # half of the suites it took 11:30 where the other part took 9 (#3846). These run on InstaBox or E2B, never in the
+    # org's hosted-runner slots (#2689). `Relay e2e` below is the required context and reports their sum.
     # A pull request from a fork gets no secrets, so no part runs for it (see `Relay e2e`).
-    name: Relay e2e (${{ matrix.shard }}/2)
+    name: "Relay e2e (${{ matrix.shard == 3 && 'browser specs' || format('{0}/2', matrix.shard) }})"
     needs: shard-plan
     # A draft pull request skips the relay suites (runner slots are shared by every pull request), as it skips every job.
     if: ${{ (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft)) && needs.shard-plan.outputs.current != 'false' }}
@@ -372,7 +380,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        # 1 and 2: the halves of the relay suites; 3: the browser specs that need the relay checkout.
+        shard: [1, 2, 3]
     env:
       RELAY_TOKEN_SET: ${{ secrets.DORIFACE_RELAY_READ_TOKEN != '' }}
     steps:
@@ -423,11 +432,13 @@ jobs:
           GIT_CONFIG_VALUE_0: '!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "$RELAY_READ_TOKEN"; }; f'
         run: bun run relay:fetch
       # This run's pinned per-file times (shard-plan); `bun test --timings` balances the shards by them.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - if: matrix.shard != 3
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shard-plan
           path: ${{ runner.temp }}
       - name: Relay suites against the private relay
+        if: matrix.shard != 3
         # A mesh scenario whose capability is missing fails instead of being skipped.
         env:
           DORIFACE_MESH_E2E: require
@@ -437,7 +448,7 @@ jobs:
           bun run relay:test -- --shard=${{ matrix.shard }}/2 --timings="$timings" --update-timings --reporter=junit \
             --reporter-outfile="$RUNNER_TEMP/relay-suites-${{ matrix.shard }}.xml"
       - name: This shard's relay suites ran
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.shard != 3 }}
         # Every case of this shard must have run (no skip) and nothing may fail; `Relay e2e` checks the shards together
         # for the mesh specs and tests/relay/e2e.test.ts.
         run: |
@@ -463,7 +474,7 @@ jobs:
             echo "::error::this shard ran no case."
             exit 1
           fi
-      - if: always()
+      - if: always() && matrix.shard != 3
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relay-suites-${{ matrix.shard }}
@@ -479,21 +490,21 @@ jobs:
       # skips all three. They run one worker after the other: each starts two hosts, the relay and Chromium, and two of
       # those at once do not fit one runner's cores.
       - name: Playwright version
-        if: ${{ !cancelled() && matrix.shard == 1 }}
+        if: matrix.shard == 3
         id: playwright
         working-directory: apps/web
         run: |
           echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
           echo "distro=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ !cancelled() && matrix.shard == 1 }}
+        if: matrix.shard == 3
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
       # The .deb files of the system packages Chromium is missing on the image (doriterm#1012); the install step decides
       # whether they are enough, so this only restores them.
       - name: Restore the Playwright system packages
-        if: ${{ !cancelled() && matrix.shard == 1 }}
+        if: matrix.shard == 3
         id: playwright-apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -502,7 +513,7 @@ jobs:
           key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
           restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
       - name: Install Chromium
-        if: ${{ !cancelled() && matrix.shard == 1 }}
+        if: matrix.shard == 3
         id: chromium
         working-directory: apps/web
         timeout-minutes: 12
@@ -520,7 +531,7 @@ jobs:
             timeout 600 bunx playwright install chromium
           fi
       - name: Save the Playwright system packages
-        if: ${{ !cancelled() && matrix.shard == 1 && steps.chromium.outputs.save-debs == 'true' }}
+        if: matrix.shard == 3 && steps.chromium.outputs.save-debs == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/playwright-apt
@@ -529,13 +540,13 @@ jobs:
       # specs above and those that go through the real relay code. A name that matches no file yet runs nothing and fails
       # nothing.
       - name: Browser spec through the mesh
-        if: ${{ !cancelled() && matrix.shard == 1 }}
+        if: matrix.shard == 3
         run: bun run test:e2e e2e/mesh-attach.e2e.ts e2e/mesh-input-hold.e2e.ts e2e/mesh-join-browser.e2e.ts e2e/predictive-echo-relay.e2e.ts e2e/terminal-resume-relay.e2e.ts e2e/relay-two-devices.e2e.ts e2e/phone-resume-cap-relay.e2e.ts --workers=1
         working-directory: apps/web
         env:
           CI: "1"
           DORIFACE_RELAY_DIR: ${{ github.workspace }}/.relay
-      - if: failure() && matrix.shard == 1
+      - if: failure() && matrix.shard == 3
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relay-web-e2e
@@ -618,14 +629,17 @@ jobs:
             echo "::error::tests/relay/e2e.test.ts did not run."
             exit 1
           fi
-          # Each part rewrote only its own files' times (`--update-timings` under `--shard`); together they are the record.
+          # Each part rewrote only its own files' times (`--update-timings` under `--shard`); together they are the record,
+          # written where Shard plan restores it from (the same relative path, so the same cache version).
+          mkdir -p .ci-timings
           jq -s '{version: 1, files: (map(.files) | add)}' "$RUNNER_TEMP"/relay-suites/*/relay-timings.json \
-            > "$RUNNER_TEMP/relay-timings.json"
+            > .ci-timings/relay-timings.json
+          echo "recorded $(jq '.files | length' .ci-timings/relay-timings.json) relay suite files"
       - name: Record the relay suite file times for the next runs
         if: env.FROM_FORK != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/relay-timings.json
+          path: .ci-timings/relay-timings.json
           key: relay-timings-${{ github.run_id }}
 
   web-e2e-shard:
@@ -798,15 +812,18 @@ jobs:
           pattern: e2e-ran-*
           path: ${{ runner.temp }}/e2e-ran
           merge-multiple: true
-      # Green only when the four shards together ran every spec file exactly once; their merged times plan the next run.
+      # Green only when the four shards together ran every spec file exactly once; their merged times plan the next run,
+      # written where Shard plan restores them from (the same relative path, so the same cache version).
       - name: The shards ran every spec file once
         working-directory: apps/web
-        run: bun scripts/e2e-shards.ts cover "$RUNNER_TEMP/e2e-timings.json" "$RUNNER_TEMP"/e2e-ran/shard-*.json
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.ci-timings"
+          bun scripts/e2e-shards.ts cover "$GITHUB_WORKSPACE/.ci-timings/e2e-timings.json" "$RUNNER_TEMP"/e2e-ran/shard-*.json
       - name: Record the e2e file times for the next runs
         if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/e2e-timings.json
+          path: .ci-timings/e2e-timings.json
           key: e2e-timings-${{ github.run_id }}
 
   android:
