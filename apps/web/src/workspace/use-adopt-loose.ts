@@ -2,7 +2,7 @@ import type { HcConnection } from "@doriface/client";
 import type { Terminal } from "@doriface/protocol";
 import { useEffect, useRef, useState } from "react";
 import { type Look, looseTerminals, refused, stepAdoption } from "./adoption.ts";
-import { adoptLoose } from "./layout-model.ts";
+import { adoptLoose, borrowedAddresses } from "./layout-model.ts";
 import { machineOf } from "./model.ts";
 import type { MachineLayout } from "./use-layout-docs.ts";
 
@@ -32,11 +32,12 @@ export function useAdoptLoose(
     if (terminals === null) return undefined;
     const now = Date.now();
     const wakes: number[] = [];
+    const elsewhere = borrowedAddresses(layouts);
     for (const layout of layouts) {
       if (!layout.loaded || layout.readOnly !== null) continue;
       const key = layout.machineId ?? "";
       const own = terminals.filter((terminal) => (machineOf(terminal.address) ?? null) === layout.machine);
-      const loose = looseTerminals(layout.doc, own);
+      const loose = looseTerminals(layout.doc, own, elsewhere);
       const step = stepAdoption(
         looks.current.get(key),
         loose.map((terminal) => terminal.address),

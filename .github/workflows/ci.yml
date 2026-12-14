@@ -58,6 +58,16 @@ jobs:
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On pull requests, compare GitHub's merge commit with its first parent (the base).
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+      - name: Check for landing changes
+        id: landing
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- apps/landing/; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
@@ -97,8 +107,22 @@ jobs:
       # apps/web/perf/budgets.json. Over the limit it fails with the table of the largest files, also on the run summary.
       - name: Bundle budget (apps/web)
         run: bun apps/web/perf/bundle-budget.ts
+      # The landing Playwright server builds the site before starting Vite preview.
       - name: Build apps/landing
+        if: steps.landing.outputs.changed != 'true'
         run: bun run --cwd apps/landing build
+      - name: Test apps/landing in Chromium and WebKit
+        id: landing-e2e
+        if: steps.landing.outputs.changed == 'true'
+        timeout-minutes: 5
+        working-directory: apps/landing
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/apt-bounds.sh"
+          bunx playwright install --with-deps --only-shell chromium webkit
+          bun run test:e2e --reporter=list
+      - name: Landing browser test summary
+        if: always() && steps.landing.outputs.changed == 'true'
+        run: echo "Landing e2e (Chromium and WebKit) — ${{ steps.landing-e2e.outcome }}" >> "$GITHUB_STEP_SUMMARY"
 
   skill-doriterm-ultimate:
     # The doriterm-ultimate skill (skills/doriterm-ultimate) keeps its own toolchain: its verify runs codegen, vendor,

@@ -192,7 +192,7 @@ export function Sidebar({
           icon={<MonitorSmartphone aria-hidden />}
           label="Devices"
           {...(machines.machinesListed ? { count: reachableMachines(machines.entries) } : {})}
-          onClick={machines.openDevices}
+          {...(machines.openDevices === undefined ? { disabled: true } : { onClick: machines.openDevices })}
         />
         <SidebarFooterItem
           rail={rail}

@@ -1,3 +1,4 @@
+import { useWorkspaceRoute } from "../transitions/presentation.ts";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef } from "react";
 import { guideStore } from "../pair/first-run-guide.ts";
@@ -10,13 +11,11 @@ import {
   type PhoneRoute,
   type PhoneSection,
   phoneHref,
-  phoneOpenKey,
   phoneParent,
-  phoneRoute,
-  rememberOpenKey,
   spaceBackDepth,
 } from "./phone-route.ts";
-import type { SpaceTab } from "./space-tab-bar.tsx";
+import type { SpaceTab } from "./space-nav.tsx";
+import { lastSpaceTab, rememberSpaceTab, spaceTabRoute } from "./space-segment-memory.ts";
 import { type MachineIds, tabAddress, tabKey } from "./tab-keys.ts";
 
 /** The phone's navigation: what it shows, from the route, and the moves between its screens. */
@@ -39,13 +38,11 @@ export interface PhoneNavigation {
   readonly file: string | null;
   /** Whether the space's Changes screen is open over it (design screen 10). */
   readonly changes: boolean;
-  /** Whether the space's Devices tab is in view, under the space's own bar. */
-  readonly devices: boolean;
   /** The pane that shows no terminal open over the space in view; null when none is. */
   readonly panel: PanelPlace | null;
   /** Opens a pane that shows no terminal over the space in view, one entry over it. */
   readonly showPanel: (tab: string, pane: string) => void;
-  /** The space bar's tabs (Terminals, Files, Changes, Devices) for the space in view. */
+  /** The space's views (Terminals, Files, Changes), switched in place under its nav bar. */
   readonly showSpaceTab: (tab: SpaceTab) => void;
   /** Opens Files at a folder of the space in view, one entry over the screen it is opened from. */
   readonly showFolder: (folder: string) => void;
@@ -111,15 +108,7 @@ declare module "@tanstack/react-router" {
 export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation {
   const navigate = useNavigate();
   const router = useRouter();
-  const search = useRouterState({
-    select: (state) =>
-      state.location.search as {
-        readonly v?: unknown;
-        readonly s?: unknown;
-        readonly t?: unknown;
-        readonly sheet?: unknown;
-      },
-  });
+  const listed = useWorkspaceRoute();
   const path = useRouterState({ select: (state) => state.location.pathname });
   const index = useRouterState({ select: (state) => state.location.state[ENTRY_INDEX] });
   const under = useRouterState({ select: (state) => state.location.state.phoneUnder ?? null });
@@ -130,21 +119,13 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
   const lastIndex = useRef(index);
   const lastHref = useRef(href);
   const forward = useRef(false);
-  if (href !== lastHref.current) {
+  if (path === "/" && href !== lastHref.current) {
     forward.current = index > lastIndex.current;
     lastIndex.current = index;
     lastHref.current = href;
   }
-  const route = phoneRoute(search);
-  const listed = path === "/" ? route : PHONE_LIST;
-  // Settings and pairing are routes with no terminal or space in them: they say nothing about either, so the last ones
-  // the list had stay open under them (the workspace is kept mounted there, #607).
-  const lastKey = useRef<string | null>(null);
-  const lastSpace = useRef<string | null>(null);
-  lastKey.current = rememberOpenKey(path, route.terminal, lastKey.current);
-  lastSpace.current = rememberOpenKey(path, route.space, lastSpace.current);
-  const key = phoneOpenKey(path, route.terminal, lastKey.current);
-  const space = narrow ? phoneOpenKey(path, route.space, lastSpace.current) : null;
+  const key = listed.terminal;
+  const space = narrow ? listed.space : null;
   const open = key === null || !narrow ? null : (tabAddress(key, ids) ?? null);
   const go = useCallback(
     (next: PhoneRoute, replace: boolean) => {
@@ -230,8 +211,16 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     if (next !== null) show(next);
     else if (up) back();
   }, [back, sheetOn, show]);
+  // A space reopens on the view it was left on: the segment keeps its choice, as a platform segmented control does.
   const showSpace = useCallback(
-    (spaceKey: string) => go({ section: listed.section, space: spaceKey, terminal: null, sheet: false }, false),
+    (spaceKey: string) =>
+      go(
+        spaceTabRoute(
+          { section: listed.section, space: spaceKey, terminal: null, sheet: false },
+          lastSpaceTab(spaceKey),
+        ),
+        false,
+      ),
     [go, listed.section],
   );
   const showFolder = useCallback(
@@ -241,21 +230,14 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     },
     [go, listed.section, listed.space, listed.terminal],
   );
-  // The space bar's four tabs are siblings of one screen, as a platform tab bar's are: a switch replaces the entry in
+  // The space's views are siblings of one screen, as a platform tab bar's are: a switch replaces the entry in
   // place and is never a step Back walks through, so Back (the app's or the system's) leaves the space from any of them
   // for where the person came from (#3704).
   const showSpaceTab = useCallback(
     (tab: SpaceTab) => {
       if (listed.space === null || listed.terminal !== null) return;
-      const inSpace = { section: listed.section, space: listed.space, terminal: null, sheet: false };
-      const next: PhoneRoute =
-        tab === "files"
-          ? { ...inSpace, folder: "/" }
-          : tab === "changes"
-            ? { ...inSpace, changes: true }
-            : tab === "devices"
-              ? { ...inSpace, devices: true }
-              : inSpace;
+      rememberSpaceTab(listed.space, tab);
+      const next = spaceTabRoute({ section: listed.section, space: listed.space, terminal: null, sheet: false }, tab);
       if (phoneHref(next) !== phoneHref(listed)) go(next, true);
     },
     [go, listed],
@@ -360,7 +342,6 @@ export function usePhoneRoute(narrow: boolean, ids: MachineIds): PhoneNavigation
     folder: narrow ? (listed.folder ?? null) : null,
     file: narrow ? (listed.file ?? null) : null,
     changes: narrow && listed.changes === true,
-    devices: narrow && listed.devices === true,
     panel: narrow ? (listed.panel ?? null) : null,
     showPanel,
     showSpaceTab,

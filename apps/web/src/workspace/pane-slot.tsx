@@ -180,7 +180,13 @@ export const PlacedPane = memo(function PlacedPane(props: PlacedPaneProps) {
   const tabShown = slot.shown || hidden;
   usePaneMotion(ref, { rect: { x, y, width, height }, frame, grow, bump, tabShown });
   return (
-    <div ref={ref} hidden={hidden} className="absolute flex" style={{ left: x, top: y, width, height }}>
+    <div
+      ref={ref}
+      hidden={hidden}
+      data-pane={slot.pane}
+      className="absolute flex"
+      style={{ left: x, top: y, width, height }}
+    >
       <PaneSlot {...slot} />
     </div>
   );

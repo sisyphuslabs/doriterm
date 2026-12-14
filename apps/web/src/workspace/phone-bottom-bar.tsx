@@ -1,6 +1,6 @@
 import { cn } from "@doriface/ui";
 import { type PointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
-import { animateTabPanel, leavePill, movePill, type PillSlot } from "./tab-motion.ts";
+import { animateSegmentPanel, animateTabPanel, leavePill, movePill, type PillSlot } from "./tab-motion.ts";
 
 /** Android draws a press as Material 3's state layer behind the icon; elsewhere the face dims and shrinks, as iOS does. */
 const MATERIAL = typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
@@ -124,12 +124,15 @@ function usePill<T extends string>(bar: string, values: readonly T[], current: T
 export function TabPanel({
   activeKey,
   keep = true,
+  order,
   className,
   children,
 }: {
   readonly activeKey: string;
   /** False for a screen in view that is none of the bar's tabs (Sessions): it is dropped once left, never kept. */
   readonly keep?: boolean;
+  /** The keys in their segmented control's order: a switch then comes in from the side of the segment picked. */
+  readonly order?: readonly string[];
   readonly className?: string;
   /** The tab in view's content; the others keep the content they last showed while hidden. */
   readonly children: ReactNode;
@@ -143,10 +146,14 @@ export function TabPanel({
   const previous = useRef(activeKey);
   useLayoutEffect(() => {
     if (previous.current === activeKey) return;
+    const from = order?.indexOf(previous.current) ?? -1;
+    const to = order?.indexOf(activeKey) ?? -1;
     previous.current = activeKey;
     const panel = panels.current.get(activeKey);
-    if (panel !== undefined) animateTabPanel(panel);
-  }, [activeKey]);
+    if (panel === undefined) return;
+    if (from === -1 || to === -1) animateTabPanel(panel);
+    else animateSegmentPanel(panel, to > from ? 1 : -1);
+  }, [activeKey, order]);
   return (
     <div
       data-slot="tab-panels"
@@ -165,7 +172,8 @@ export function TabPanel({
             data-tab={key}
             aria-hidden={shown ? undefined : true}
             inert={!shown}
-            className={cn("col-start-1 row-start-1 flex min-h-0 flex-col", !shown && "invisible")}
+            // Touch rows set visibility: visible on their actions, overriding a hidden parent alone.
+            className={cn("col-start-1 row-start-1 flex min-h-0 flex-col", !shown && "invisible [&_*]:invisible!")}
           >
             {node}
           </div>

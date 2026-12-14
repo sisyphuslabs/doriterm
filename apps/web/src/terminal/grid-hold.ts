@@ -1,7 +1,10 @@
 import type { TerminalStream } from "@doriface/client";
+import { Renderer } from "@wterm/dom";
 import type { WTerm } from "@wterm/react";
-import { type RefObject, useEffect } from "react";
+import { type RefObject, useEffect, useState } from "react";
+import { machineOf } from "../workspace/model.ts";
 import type { HostSize } from "./host-size.ts";
+import { ResizeVeilState } from "./resize-veil.tsx";
 
 /** What a hold does to one terminal, apart from when it does it. */
 export interface GridHoldParts {
@@ -86,6 +89,21 @@ export class GridHold {
 /** The inline properties a pin sets: limits, which useHeldGrid (use-held-grid.ts) never writes, so neither undoes the other. */
 const PINNED = ["minWidth", "maxWidth", "minHeight", "maxHeight"] as const;
 
+/** Pins read in this task whose writes wait for every other pin's reads (afterPinReads). */
+const pinWrites: (() => void)[] = [];
+
+/**
+ * Runs `write` once every pin a move starts in this task has read its terminal's box and background: one read after
+ * another terminal's pin was written would style and lay out the page again, once for each terminal the move holds.
+ * The writes run together at the end of the task, before the frame lays out or reports any box.
+ */
+function afterPinReads(write: () => void): void {
+  if (pinWrites.push(write) > 1) return;
+  queueMicrotask(() => {
+    for (const run of pinWrites.splice(0)) run();
+  });
+}
+
 /** What moves a terminal's box: a move with a start and an end, on while `active()` (a divider drag, pane-resizing.ts). */
 export interface HoldSignal {
   readonly kind: "span";
@@ -114,10 +132,21 @@ export function registerGridHoldSignal(signal: HoldSignal): () => void {
 export const registeredGridHoldSignals = (): ReadonlySet<HoldSignal> => sharedHoldSignals;
 
 /**
+ * Whether a terminal runs on the computer showing it: the page reaches its core over the loopback link (`remote` is
+ * answersFromAnotherMachine's false) and its address names no added machine, whose terminals come over the mesh. A
+ * networked one's held grid waits for its host's round trip, under the veil.
+ */
+export const localTerminal = (remote: boolean | undefined, address: string): boolean =>
+  remote === false && machineOf(address) === undefined;
+
+/**
  * Holds this terminal's grid and its host size while any of `signals` moves its box, and settles them once when every
- * move is over: one hold per terminal, however many kinds of move drive it. Starting a hold reads the box the element's
- * resize observer last saw, so it forces no layout however many terminals are open; only a terminal that mounts during a
- * move, before its first observation, measures itself.
+ * move is over: one hold per terminal, however many kinds of move drive it. A `networked` terminal's held grid shows the
+ * veil this returns once the hold has lasted VEIL_TIMING (resize-veil.tsx). The hold also keeps the shared WebGL
+ * target's size (Renderer.holdGpuTarget), so the redraw that settles the move does not grow it again from an idle trim.
+ * Starting a hold reads the box the element's resize observer last saw (only a terminal that mounts during a move,
+ * before its first observation, measures itself), and every terminal's pin makes its reads before any pin is written
+ * (afterPinReads), so a move styles and lays out the page once however many terminals it holds.
  */
 export function useGridHold(
   wt: WTerm | null,
@@ -125,7 +154,9 @@ export function useGridHold(
   host: HostSize,
   stream: RefObject<TerminalStream | null>,
   signals: readonly HoldSignal[],
-): void {
+  networked = false,
+): ResizeVeilState {
+  const [veil] = useState(() => new ResizeVeilState());
   useEffect(() => {
     const clip = pane.current;
     if (wt === null || clip === null) return undefined;
@@ -137,38 +168,57 @@ export function useGridHold(
     });
     observer.observe(element);
     let restore: (() => void) | null = null;
+    /** A pin read in this task, whose write waits for the other terminals' reads; an unpin before it cancels it. */
+    let pinning = false;
+    let releaseTarget: (() => void) | null = null;
     const hold = new GridHold({
       pin: () => {
         const { width, height } = seen ?? element.getBoundingClientRect();
         // A terminal in a tab that is not shown has no box to keep.
         if (width <= 0 || height <= 0) return;
-        const { style } = element;
-        const from = PINNED.map((property) => style[property]);
-        const overflow = clip.style.overflow;
-        const backgroundColor = clip.style.backgroundColor;
         const painted = getComputedStyle(element).backgroundColor;
-        Object.assign(style, {
-          minWidth: `${width}px`,
-          maxWidth: `${width}px`,
-          minHeight: `${height}px`,
-          maxHeight: `${height}px`,
+        pinning = true;
+        afterPinReads(() => {
+          if (!pinning) return;
+          pinning = false;
+          const { style } = element;
+          const from = PINNED.map((property) => style[property]);
+          const overflow = clip.style.overflow;
+          const backgroundColor = clip.style.backgroundColor;
+          Object.assign(style, {
+            minWidth: `${width}px`,
+            maxWidth: `${width}px`,
+            minHeight: `${height}px`,
+            maxHeight: `${height}px`,
+          });
+          clip.style.overflow = "hidden";
+          if (painted !== "" && painted !== "rgba(0, 0, 0, 0)" && painted !== "transparent") {
+            clip.style.backgroundColor = painted;
+          }
+          restore = () => {
+            for (const [index, property] of PINNED.entries()) style[property] = from[index] ?? "";
+            clip.style.overflow = overflow;
+            clip.style.backgroundColor = backgroundColor;
+          };
         });
-        clip.style.overflow = "hidden";
-        if (painted !== "" && painted !== "rgba(0, 0, 0, 0)" && painted !== "transparent") {
-          clip.style.backgroundColor = painted;
-        }
-        restore = () => {
-          for (const [index, property] of PINNED.entries()) style[property] = from[index] ?? "";
-          clip.style.overflow = overflow;
-          clip.style.backgroundColor = backgroundColor;
-        };
+        // A networked terminal's grid waits for its host's round trip: the veil says it is resizing once that shows.
+        if (networked) veil.held(true);
       },
       unpin: () => {
+        pinning = false;
         restore?.();
         restore = null;
       },
-      hold: () => host.hold("move"),
-      release: () => host.release(stream.current, "move"),
+      hold: () => {
+        host.hold("move");
+        releaseTarget = Renderer.holdGpuTarget();
+      },
+      release: () => {
+        releaseTarget?.();
+        releaseTarget = null;
+        host.release(stream.current, "move");
+        veil.held(false);
+      },
       frame: (run) => void requestAnimationFrame(run),
     });
     const stops = new Map<HoldSignal, () => void>();
@@ -201,5 +251,6 @@ export function useGridHold(
       observer.disconnect();
       hold.dispose();
     };
-  }, [wt, pane, host, stream, signals]);
+  }, [wt, pane, host, stream, signals, networked, veil]);
+  return veil;
 }

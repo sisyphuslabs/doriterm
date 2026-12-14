@@ -21,7 +21,7 @@
     },
     "apps/desktop": {
       "name": "@doriface/desktop",
-      "version": "0.1.49",
+      "version": "0.1.62",
       "devDependencies": {
         "@doriface/crypto": "workspace:*",
         "@doriface/host": "workspace:*",
@@ -76,6 +76,7 @@
         "react-dom": "19.3.1",
       },
       "devDependencies": {
+        "@playwright/test": "1.65.2",
         "@tailwindcss/vite": "4.3.5",
         "@types/react": "19.3.0",
         "@types/react-dom": "19.3.0",

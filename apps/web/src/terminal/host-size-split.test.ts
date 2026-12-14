@@ -240,3 +240,17 @@ test("a watching touch view keeps following the PC PTY on bare focus and notifie
   expect(events[1]).toBe("resize:65x29");
   expect(host.pty()).toEqual({ cols: 65, rows: 29 });
 });
+
+test("a reconnect repaint temporarily uses the old grid without sending either resize to the pty", () => {
+  const host = core();
+  const stream = host.viewer("pane");
+  const pane = new HostSize(false);
+  const view = wiredGrid({ cols: 100, rows: 42 }, (cols, rows) => pane.resize(stream, cols, rows));
+  view.fit();
+  pane.repaintAt(view, { cols: 80, rows: 27 }, () => {
+    expect([view.cols, view.rows]).toEqual([80, 27]);
+  });
+  expect([view.cols, view.rows]).toEqual([100, 42]);
+  view.resize(100, 45);
+  expect(host.frames).toEqual(["pane resize 100x42", "pane resize 100x45"]);
+});

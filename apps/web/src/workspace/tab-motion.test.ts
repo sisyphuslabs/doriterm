@@ -1,6 +1,7 @@
-import { applyMotionTokens, DURATION, EASE, NATURAL, SNAPPY } from "@doriface/ui";
+import { applyMotionTokens, DURATION, EASE, MOTION, NATURAL, SNAPPY } from "@doriface/ui";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+  animateSegmentPanel,
   animateTabPanel,
   leavePill,
   movePill,
@@ -152,6 +153,42 @@ describe("tab motion styles (Natural, Snappy, Off / Reduce Motion)", () => {
     try {
       animateTabPanel(panel, true);
       expect(runs[1]?.cancelled).toBe(true);
+      expect(runs).toHaveLength(2);
+    } finally {
+      Object.assign(globalThis, { matchMedia: prevMatch });
+    }
+  });
+});
+
+describe("a segment's view switch (Devices List / Map, a space's views)", () => {
+  test("the view comes in from the side of the segment picked, on the layout motion, and holds still when reduced", () => {
+    const runs: { keyframes: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean }[] = [];
+    const panel: PanelElement = {
+      animate(keyframes, options) {
+        const entry = { keyframes, options, cancelled: false };
+        runs.push(entry);
+        return {
+          cancel() {
+            entry.cancelled = true;
+          },
+        };
+      },
+    };
+    animateSegmentPanel(panel, 1, false);
+    expect(runs).toHaveLength(0);
+    animateSegmentPanel(panel, 1, true);
+    expect(runs[0]?.keyframes).toEqual([
+      { opacity: 0, transform: "translateX(12px)" },
+      { opacity: 1, transform: "translateX(0)" },
+    ]);
+    expect(runs[0]?.options).toEqual(MOTION.layout);
+    animateSegmentPanel(panel, -1, true);
+    expect(runs[0]?.cancelled).toBe(true);
+    expect(runs[1]?.keyframes[0]).toEqual({ opacity: 0, transform: "translateX(-12px)" });
+    const prevMatch = globalThis.matchMedia;
+    Object.assign(globalThis, { matchMedia: () => ({ matches: true }) });
+    try {
+      animateSegmentPanel(panel, 1, true);
       expect(runs).toHaveLength(2);
     } finally {
       Object.assign(globalThis, { matchMedia: prevMatch });

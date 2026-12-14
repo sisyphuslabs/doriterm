@@ -25,9 +25,9 @@ export function parseGitMarks(out: Uint8Array): GitMarks {
   for (let i = 0; i < records.length; i += 1) {
     const record = records[i] ?? "";
     if (record.length < 4) continue;
-    const mark = statusOf(record.slice(0, 2));
-    marks.set(record.slice(3), mark);
-    if (mark === "R") i += 1;
+    const code = record.slice(0, 2);
+    marks.set(record.slice(3), statusOf(code));
+    if (code.includes("R") || code.includes("C")) i += 1; // the next record is the source path
   }
   return { top, marks };
 }

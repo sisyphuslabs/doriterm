@@ -3,6 +3,7 @@ import { BROWSER_MOD } from "../browser/browser-kind.ts";
 import { viaOf } from "../browser/browser-route.ts";
 import { CHANGES_MOD } from "../changes/changes-kind.ts";
 import { fileName, VIEWER_MODS, viewerKind } from "../viewer/viewer-kind.ts";
+import { samePanelTarget } from "./layout-model.ts";
 import type { Layout } from "./use-layout.ts";
 import { useStableCallback } from "./use-stable-callback.ts";
 
@@ -11,7 +12,7 @@ import { useStableCallback } from "./use-stable-callback.ts";
  * beside the focused pane; from the app itself (the tab strip's +, the palette, the sidebar) it is a tab of its own.
  */
 export interface OpenPanes {
-  readonly openDevices: () => void;
+  readonly openDevices: (() => void) | undefined;
   /** A web link from a terminal: beside it. */
   readonly openUrl: (url: string, on: string | null) => void;
   /** A file from a pane (a terminal link, Files): beside it, scrolled to `line` when given. */
@@ -47,5 +48,13 @@ export function useOpenPanes(layout: Layout): OpenPanes {
     (folder: string, path: string, on: string | null) =>
       void layout.openPanel(CHANGES_MOD, fileName(path), { folder, path, ...where(on) }),
   );
-  return { openDevices, openUrl, openFile, openFileTab, openDiffTab };
+  // Opening the hub selects an existing local pane or writes a new one to the local layout.
+  const canOpenDevices =
+    layout.layoutOf(null)?.readOnly === null ||
+    layout.tabs.some(
+      (tab) =>
+        tab.machine === null &&
+        tab.panes.some((pane) => pane.mod === DEVICES_MOD && samePanelTarget(pane.props, undefined)),
+    );
+  return { openDevices: canOpenDevices ? openDevices : undefined, openUrl, openFile, openFileTab, openDiffTab };
 }

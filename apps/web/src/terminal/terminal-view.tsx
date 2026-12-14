@@ -4,7 +4,9 @@ import { Terminal, type TerminalHandle, type WTerm } from "@wterm/react";
 import { TERMINAL_RENDERER } from "./renderer-choice.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHeldGrid } from "./use-held-grid.ts";
-import { useGridHold } from "./grid-hold.ts";
+import { localTerminal, useGridHold } from "./grid-hold.ts";
+import { answersFromAnotherMachine } from "../approval/answerer.ts";
+import { ResizeVeil } from "./resize-veil.tsx";
 import { DIVIDER_DRAG } from "../layout/pane-resizing.ts";
 import { WINDOW_RESIZE } from "../layout/window-resize.ts";
 import { LAYOUT_MOVE } from "../workspace/layout-motion.ts";
@@ -81,7 +83,14 @@ export function TerminalView(props: TerminalViewProps) {
   const answer = useHeldGrid(wt, pane, below);
   const stream = useRef<TerminalStream | null>(null);
   const { config, hostSize, inputStarts } = useTerminalSizing(wt, address, stream);
-  useGridHold(wt, pane, hostSize, stream, MOVES);
+  const veil = useGridHold(
+    wt,
+    pane,
+    hostSize,
+    stream,
+    MOVES,
+    !localTerminal(answersFromAnotherMachine(connection), address),
+  );
   const options = useMemo(() => rendererOptions(config), [config]);
   const dark = useDarkScheme();
   useScreenAwake();
@@ -117,6 +126,10 @@ export function TerminalView(props: TerminalViewProps) {
     [output],
   );
   useEffect(() => () => pacer.drop(), [pacer]);
+  // The program answers the size its pty takes, not each refit of the grid: a pinch refits it at every step and sends one
+  // size at its end, and a view drawing at another viewer's size answers to that one. The pacer reads the output that
+  // follows against that size (resize-answer.ts).
+  useEffect(() => hostSize.onSent(({ cols }) => pacer.resized(cols)), [hostSize, pacer]);
   const { core, error } = useTerminalCore();
 
   const { isFocused, focusWhenFree } = useKeyboardClaim(handle, focused, claimed, softKeyboard);
@@ -304,7 +317,6 @@ export function TerminalView(props: TerminalViewProps) {
           onResize={(cols, rows) => {
             // The core reflows its rows to the new width, with no output: the cells a find read have moved.
             written.current += 1;
-            pacer.resized(cols);
             hostSize.resize(stream.current, cols, rows);
           }}
           onFocus={(event) => {
@@ -327,6 +339,7 @@ export function TerminalView(props: TerminalViewProps) {
           text="Opening…"
           className="absolute inset-0 z-10 bg-term-bg"
         />
+        <ResizeVeil veil={veil} />
         {wt === null ? null : (
           <>
             <TerminalScrollbar wt={wt} scroll={scroll} />

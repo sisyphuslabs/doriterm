@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitMarksArgv, markAt, NOT_A_REPO, parseGitMarks } from "./git-marks.ts";
@@ -55,4 +55,21 @@ test("a conflicted path reads U", () => {
 
 test("a folder outside any repository exits NOT_A_REPO", () => {
   expect(sh(gitMarksArgv(mkdtempSync(join(tmpdir(), "no-repo-")))).code).toBe(NOT_A_REPO);
+});
+
+test("a copy git detects names its source once, as a rename does, so a clean file is never marked from the source", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "git-marks-copy-")));
+  const git = (...args: string[]) => sh(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...args], dir);
+  git("init", "-q");
+  git("config", "diff.renames", "copies");
+  writeFileSync(join(dir, "api.ts"), "clean\n");
+  writeFileSync(join(dir, "v1_api.ts"), Array.from({ length: 50 }, (_, n) => `line ${n}\n`).join(""));
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  writeFileSync(join(dir, "v2_api.ts"), readFileSync(join(dir, "v1_api.ts")));
+  writeFileSync(join(dir, "v1_api.ts"), "line 50\n", { flag: "a" });
+  git("add", "-A");
+  const marks = parseGitMarks(sh(gitMarksArgv(dir)).out);
+  expect(Object.fromEntries(marks.marks)).toEqual({ "v1_api.ts": "M", "v2_api.ts": "M" });
+  expect(markAt(marks, "api.ts")).toBeUndefined();
 });

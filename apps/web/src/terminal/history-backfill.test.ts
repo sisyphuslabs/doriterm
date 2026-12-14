@@ -73,7 +73,39 @@ function core(history: readonly string[], screen: readonly string[]) {
   };
 }
 
+const streamAt = (paintRows: number, rows: number) => ({
+  terminal: { cols: 40, rows: paintRows },
+  size: { cols: 40, rows },
+});
+
 describe("catchUp", () => {
+  test("a taller screen can hold the view's anchor and missed lines above the original repaint", async () => {
+    const reads = core(["one"], ["two", "three", "four", "five", "$"]);
+    const repaint = Promise.resolve(["four", "five", "$"]);
+    expect(await catchUp(reads as never, "t1", ["one", "two"], repaint, streamAt(3, 5))).toEqual({
+      kind: "recovered",
+      lines: ["three"],
+    });
+    expect(await catchUp(reads as never, "t1", ["one", "two", "three"], repaint, streamAt(3, 5))).toEqual({
+      kind: "none",
+    });
+  });
+
+  test("growing a 40×5 screen to seven rows recovers both lines above a soft-wrapped repaint", async () => {
+    const paint = ["A".repeat(41), "B".repeat(41), "$"];
+    const reads = core(["one"], ["two", "three", ...paint]);
+    const stream = streamAt(5, 5);
+    const pending = catchUp(reads as never, "t1", ["one"], Promise.resolve(paint), stream);
+    stream.size = { cols: 40, rows: 7 };
+    expect(await pending).toEqual({ kind: "recovered", lines: ["two", "three"] });
+  });
+
+  test("a repeat lower on a screen that did not grow is not extra history", async () => {
+    const reads = core(["one"], ["two", "three", "four", "five", "$"]);
+    const repaint = Promise.resolve(["four", "five", "$"]);
+    expect(await catchUp(reads as never, "t1", ["one"], repaint, streamAt(5, 5))).toEqual({ kind: "none" });
+  });
+
   test("reads more of the core's history until it reaches the view's place", async () => {
     const reads = core(numbered("l", 1, 3_000), ["$"]);
     const found = await catchUp(reads as never, "t1", numbered("l", 1, 2_000));

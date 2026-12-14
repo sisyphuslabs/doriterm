@@ -105,3 +105,10 @@ test("mcp rejects a removed grant subcommand instead of reporting success", asyn
   expect(result.stderr).toContain("unknown MCP command: grants");
   expect(result.stdout).toBe("");
 });
+
+test("mcp join requires a paired device and never starts a local host", async () => {
+  const result = await mcp("join", "aaaaaaaaaaaaaaaaaaaaaaaaaa");
+  expect(result.code).not.toBe(0);
+  expect(result.stderr).toContain("has not paired");
+  expect(store.enabled()).toBe(false);
+});

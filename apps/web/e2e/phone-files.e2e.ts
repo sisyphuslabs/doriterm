@@ -82,7 +82,11 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
       .first()
       .click({ timeout: 20_000 });
     await capture(page, shot, "1-space");
-    await page.getByRole("button", { name: "Files in website" }).click();
+    // Files is a view of the space on its segment (mobile UX audit 2026-12-13, F1/F2), not a button in its header.
+    await page
+      .getByRole("group", { name: "website views" })
+      .getByRole("button", { name: "Files", exact: true })
+      .click();
 
     const files = page.getByRole("region", { name: `Files in ${basename(dir)}` });
     await expect(files.getByRole("button", { name: "README.md" })).toBeVisible({ timeout: 15_000 });
@@ -121,8 +125,9 @@ test("from a space, Files lists its folder; a file opens as its own screen, and 
     // The line says it relative; the accessible name carries the moment in full.
     await expect(card).toHaveAccessibleName(/^src\/deploy\.ts, Modified .+, last written .*\d{4}/);
     await capture(page, shot, "4-files-recent");
-    await files.getByRole("button", { name: "Back" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "website", exact: true })).toBeVisible();
+    // Files is a peer of Terminals on the space's segment: Back pops the stack and leaves the space (Q's ruling).
+    await page.getByRole("button", { name: "Back to Spaces" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible();
     expect(new URL(page.url()).searchParams.get("fd")).toBeNull();
   } finally {
     endAgent("host", agent);
@@ -151,10 +156,8 @@ test("a Files address opened cold shows that folder; Back walks up its folders, 
     await expect(page.getByRole("region", { name: "deploy.ts viewer" })).toBeVisible({ timeout: 20_000 });
     await page.getByRole("button", { name: "Back to src" }).click();
     await page.getByRole("region", { name: "Files in src" }).getByRole("button", { name: "Back" }).click();
-    await page
-      .getByRole("region", { name: `Files in ${basename(dir)}` })
-      .getByRole("button", { name: "Back" })
-      .click();
+    // The space's own folder is its Files view: Back is the space's own, labelled with the list it leaves for.
+    await page.getByRole("button", { name: "Back to Spaces" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Spaces", exact: true })).toBeVisible();
   } finally {
     endAgent("host", agent);

@@ -1,8 +1,9 @@
-import { cn, MOTION } from "@doriface/ui";
+import { cn, MOTION, useSurfaceRef } from "@doriface/ui";
 import { useRouter } from "@tanstack/react-router";
 import { createContext, use, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { useEdgeSwipeBack } from "../workspace/edge-swipe-back.ts";
 import { useLeaveMotion } from "../workspace/leave-motion.ts";
+import { useOverlayTransition } from "../transitions/overlay.ts";
 import { useSettingsClose } from "./use-close-settings.ts";
 
 /** Settings is drawn in the dialog over the workspace (the desktop layout), not as the full-screen sheet of a phone. */
@@ -41,12 +42,17 @@ function useSettingsLeft(): () => boolean {
  * Settings on a phone, or a screen too short for the dialog: a modal sheet over the whole screen, pushed in from the
  * trailing edge as any phone screen is, and slid off again as Back slides one (DESIGN.md 6, Settings).
  */
-export function SettingsSheet({ children }: { readonly children: ReactNode }) {
+export function SettingsSheet({ children, arrived }: { readonly children: ReactNode; readonly arrived?: boolean }) {
   const sheet = useRef<HTMLDivElement>(null);
+  const surface = useSurfaceRef("route-edge", sheet);
   useEdgeSwipeBack(sheet, useSettingsClose());
   useLeaveMotion(
     sheet,
-    { keyframes: [{ transform: "translateX(0)" }, { transform: "translateX(100%)" }], timing: () => MOTION.back },
+    {
+      tag: "settings",
+      keyframes: [{ transform: "translateX(0)" }, { transform: "translateX(100%)" }],
+      timing: () => MOTION.back,
+    },
     useSettingsLeft(),
   );
   return (
@@ -55,7 +61,8 @@ export function SettingsSheet({ children }: { readonly children: ReactNode }) {
     // dialog named Settings, as the wide screen's is: the workspace under it is hidden from assistive tech, so the
     // sheet is the page's one landmark (#1378).
     <div
-      ref={sheet}
+      ref={surface}
+      data-arrived={arrived || undefined}
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
@@ -72,24 +79,9 @@ export function SettingsSheet({ children }: { readonly children: ReactNode }) {
  * what their programs print, so a change to the theme, density or text size shows on them as it is made. A click on the
  * backdrop closes it, as Escape does. Focus moves into the dialog when it opens.
  */
-export function SettingsDialog({ children }: { readonly children: ReactNode }) {
+export function SettingsDialog({ children, arrived }: { readonly children: ReactNode; readonly arrived?: boolean }) {
   const close = useSettingsClose();
-  const backdrop = useRef<HTMLDivElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const left = useSettingsLeft();
-  // The backdrop's picture first, so the panel's paints over it.
-  useLeaveMotion(backdrop, { keyframes: [{ opacity: 1 }, { opacity: 0 }], timing: () => MOTION.sheetOut }, left);
-  useLeaveMotion(
-    panel,
-    {
-      keyframes: [
-        { opacity: 1, transform: "none" },
-        { opacity: 0, transform: "scale(0.97)" },
-      ],
-      timing: () => MOTION.sheetOut,
-    },
-    left,
-  );
+  const { panel, surface, scrim } = useOverlayTransition("settings", useSettingsLeft());
   useLayoutEffect(() => {
     if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true });
   }, []);
@@ -97,7 +89,8 @@ export function SettingsDialog({ children }: { readonly children: ReactNode }) {
     <SettingsInDialog value>
       {/* The modal level of the ui kit's own dialogs (z-50), so nothing in the workspace paints over it. */}
       <div
-        ref={backdrop}
+        ref={scrim}
+        data-arrived={arrived || undefined}
         aria-hidden
         className="motion-arrive fixed inset-0 z-50 bg-black/40 [--arrive-from:none]"
         onClick={close}
@@ -112,7 +105,8 @@ export function SettingsDialog({ children }: { readonly children: ReactNode }) {
         onClick={close}
       />
       <div
-        ref={panel}
+        ref={surface}
+        data-arrived={arrived || undefined}
         role="dialog"
         aria-modal="true"
         aria-label="Settings"

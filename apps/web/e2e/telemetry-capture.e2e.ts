@@ -1,5 +1,6 @@
 import { TELEMETRY_SCHEMA, validateEvent } from "@doriface/telemetry-schema";
 import type { Page } from "@playwright/test";
+import { TELEMETRY_PREFERENCES_KEY } from "../src/telemetry/browser-stores.ts";
 import { expect, openNewTerminal, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { UNDECIDED_TELEMETRY } from "./telemetry-choice.ts";
@@ -173,20 +174,50 @@ test.describe("telemetry reaches a collector with schema attributes only (#3650)
     const usage = other.getByRole("dialog", { name: "Settings" }).getByRole("switch", { name: "Usage analytics" });
     await expect(usage).toBeChecked();
 
-    await usage.click();
-    await expect(usage).not.toBeChecked();
+    const toggleFromOtherTab = async (enabled: boolean): Promise<void> => {
+      // Return a handle only after the counting tab has subscribed. The writer's switch says nothing about delivery.
+      const next = await page.evaluateHandle(
+        (key) => ({
+          choice: new Promise<string | null>((resolve) => {
+            const changed = (event: StorageEvent): void => {
+              if (event.storageArea !== localStorage || event.key !== key) return;
+              window.removeEventListener("storage", changed);
+              resolve(event.newValue);
+            };
+            window.addEventListener("storage", changed);
+          }),
+        }),
+        TELEMETRY_PREFERENCES_KEY,
+      );
+      try {
+        await usage.click();
+        const received = await next.evaluate(({ choice }) => choice);
+        expect(JSON.parse(received ?? "{}")).toMatchObject({ analyticsEnabled: enabled });
+        await expect(usage).toBeChecked({ checked: enabled });
+      } finally {
+        await next.dispose();
+      }
+    };
+    await toggleFromOtherTab(false);
     await expect(await openNewTerminal(page)).toBeVisible();
-    await usage.click();
-    await expect(usage).toBeChecked();
+    await toggleFromOtherTab(true);
     // After the re-consent one more terminal: the day counts it, and only it.
     await page.bringToFront();
     await expect(await openNewTerminal(page)).toBeVisible();
 
-    // Just past midnight, so the summary's post is not cut by its own timeout in the same jump.
-    await page.context().clock.runFor(Date.parse("2026-12-10T00:00:05Z") - (await page.evaluate(() => Date.now())));
-    await expect
-      .poll(() => records.map((record) => record.event), { timeout: 20_000 })
-      .toContain("omo.doriterm_usage_day");
+    // runFor replays each tab's timers independently: one can still write yesterday's counts after the other
+    // rolls the shared day forward. Park both on yesterday's last tick, then let midnight and the POST run live.
+    const context = page.context();
+    await context.clock.pauseAt(new Date("2026-12-09T23:59:59.999Z"));
+    await Promise.all([
+      context.waitForEvent("response", {
+        predicate: (response) =>
+          response.url() === `${COLLECTOR}/v1/logs` &&
+          recordsOf(response.request().postData() ?? "{}").some((record) => record.event === "omo.doriterm_usage_day"),
+        timeout: 20_000,
+      }),
+      context.clock.resume(),
+    ]);
     const days = records.filter((record) => record.event === "omo.doriterm_usage_day");
     expect(new Set(days.map((day) => day.attributes["omo.terminals_opened_count"]))).toEqual(new Set([1]));
   });

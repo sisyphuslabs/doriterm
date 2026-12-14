@@ -1,26 +1,18 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
-import { hasSink, isSource } from "./check-posthog-sinks.mjs";
+import { describe, it } from "bun:test";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ALLOWLIST } from "./check-posthog-sinks.mjs";
+import { registerGuardSuite } from "./vendor-sink-guard/shared-suite.mjs";
 
-test("each PostHog sink shape is caught", () => {
-  for (const source of [
-    'import { PostHog } from "posthog-node"',
-    'const p = require("posthog-js")',
-    "const client = new PostHog(key)",
-    'fetch("https://us.i.posthog.com/capture/")',
-    `const key = "phc_${"abcdefgh12345678"}"`,
-    'post("/batch/")',
-  ])
-    assert.equal(hasSink(source), true, source);
-});
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-test("collector and unrelated code is not a sink", () => {
-  for (const source of ['fetch("https://t.omo.dev/v1/logs")', "const posthogDocs = 1", 'route("/api/capture-screen")'])
-    assert.equal(hasSink(source), false, source);
-});
-
-test("tests, fixtures, docs and vendored trees are not scanned", () => {
-  assert.equal(isSource("src/telemetry.ts"), true);
-  for (const path of ["src/a.test.ts", "test/x.ts", "docs/a.ts", "node_modules/p/i.js", "src/types.d.ts"])
-    assert.equal(isSource(path), false, path);
+registerGuardSuite({
+  describe,
+  it,
+  repoRoot: REPO_ROOT,
+  allowlist: ALLOWLIST,
+  skippedFiles: [".github/scripts/check-posthog-sinks.mjs", ".github/scripts/check-posthog-sinks.test.mjs"],
+  skippedPrefixes: [".github/scripts/vendor-sink-guard"],
+  requiredPaths: ["apps/landing/docs"],
+  expectedGuardDigest: "15570cdcd6fb84afe74d8dfb1018795b7d3f06bc429eceae330df9ae30c7d862",
 });

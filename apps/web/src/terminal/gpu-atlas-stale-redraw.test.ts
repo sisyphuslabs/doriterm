@@ -49,10 +49,13 @@ afterEach(() => {
   }
 });
 
+/** What a MutationObserver hands its callback: the records of one batch, each with the old value it was asked for. */
+type Records = readonly { readonly oldValue: string | null }[];
+
 function makeHarness(options: { readonly overflowOnRebuild?: boolean } = {}) {
-  const observerCallbacks: (() => void)[] = [];
+  const observerCallbacks: ((records: Records) => void)[] = [];
   (globalThis as Record<string, unknown>)["MutationObserver"] = class {
-    constructor(cb: () => void) {
+    constructor(cb: (records: Records) => void) {
       observerCallbacks.push(cb);
     }
     observe() {}
@@ -62,7 +65,7 @@ function makeHarness(options: { readonly overflowOnRebuild?: boolean } = {}) {
     createElement: makeEl,
   };
 
-  const host = makeEl();
+  const host = { ...makeEl(), getAttribute: (name: string) => (name === "class" ? "wterm focused" : null) };
   const container = { ...makeEl(), parentElement: host };
   const renderer = new Renderer(container, { renderer: "webgl", colorHost: host });
   const row0 = makeEl();
@@ -100,7 +103,9 @@ function makeHarness(options: { readonly overflowOnRebuild?: boolean } = {}) {
   };
   renderer.gpu = gpu;
   const invoke = (name: string) => (Reflect.get(renderer, name) as () => void).call(renderer);
-  return { renderer, gpu, row0, invoke, fireHostMutation: () => observerCallbacks.forEach((cb) => cb()) };
+  // A focus change: the host's class list ends the batch with a class it did not have.
+  const fireHostMutation = () => observerCallbacks.forEach((cb) => cb([{ oldValue: "wterm" }]));
+  return { renderer, gpu, row0, invoke, fireHostMutation };
 }
 
 test("focus mutation (_observeHost) rebuilds every row before draw when shared GlyphAtlas cleared (#3600)", () => {

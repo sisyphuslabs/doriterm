@@ -12,7 +12,7 @@ import {
 // on the session's own core connection, and ends with it.
 
 const URI_PREFIX = "doriterm://terminal/";
-const SUBSCRIPTION_ID = "io.modelcontextprotocol/subscriptionId";
+export const SUBSCRIPTION_ID = "io.modelcontextprotocol/subscriptionId";
 export const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 const EVENT_NAME = "terminal.changed";
 const HEARTBEAT_MS = { min: 5_000, default: 30_000, max: 60_000 } as const;

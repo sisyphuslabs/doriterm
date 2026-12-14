@@ -46,7 +46,10 @@ export function DevicesMap({
   devices,
   stored,
   actions,
+  fill = false,
 }: {
+  /** The phone's Devices tab: the card runs down to the tab bar, the orbit centred in the room it is given. */
+  readonly fill?: boolean;
   readonly machines: readonly MachineRow[];
   readonly devices: readonly DeviceRow[];
   readonly stored: (id: string) => DesktopPairedDevice | null;
@@ -106,7 +109,7 @@ export function DevicesMap({
   const counts = mapCounts(items);
   const itemOf = new Map(items.map((item) => [item.id, item]));
   return (
-    <div data-slot="devices-map" className="dmap-card">
+    <div data-slot="devices-map" className="dmap-card" data-fill={fill ? "" : undefined}>
       <div className="flex flex-col gap-2 border-b border-border px-3 py-2 @2xl/dmap:flex-row @2xl/dmap:items-center">
         <label className="relative flex w-full max-w-64 shrink-0 items-center">
           <Search aria-hidden className="pointer-events-none absolute left-2.5 size-4 text-muted-foreground" />

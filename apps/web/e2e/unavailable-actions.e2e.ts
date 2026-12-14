@@ -133,7 +133,7 @@ test("on a phone, an offline machine's space offers New tab disabled with why, a
   await page.goto("/?v=spaces");
   await page.getByText(phoneSpace).first().click({ timeout: 20_000 });
   await expect(page.getByRole("heading", { level: 1, name: phoneSpace })).toBeVisible({ timeout: 10_000 });
-  // The space screen's own New tab, at the bottom within thumb reach: a path of its own, apart from the strip's +.
+  // The space screen's own New tab, the + in its nav bar: a path of its own, apart from the strip's +.
   const newTab = page.getByRole("button", { name: `New tab in ${phoneSpace}` });
   await expect(newTab).toBeEnabled({ timeout: 20_000 });
   try {

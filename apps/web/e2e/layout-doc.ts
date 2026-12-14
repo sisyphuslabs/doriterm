@@ -176,6 +176,14 @@ function clearOn(machine: string, core: "host" | "layout"): void {
 export const paneOf = (page: Page, address: string): Locator =>
   page.locator("section", { has: page.locator(`[data-terminal="${address}"]`) });
 
+/**
+ * The pane showing `address` in the tab in view. A hidden tab can hold the same terminal for a while: a terminal of
+ * another machine dropped here as a borrowed pane leaves its own machine's tab in a later write of that machine's layout
+ * document, and until then both tabs mount it.
+ */
+export const shownPaneOf = (page: Page, address: string): Locator =>
+  page.locator('[role="tabpanel"]:not([hidden]) section', { has: page.locator(`[data-terminal="${address}"]`) });
+
 const round = (value: number): number => Math.round(value * 100) / 100;
 
 export interface Fraction {
@@ -188,7 +196,7 @@ export interface Fraction {
 /** A pane's box as fractions of the selected tab's panel, so the check holds at any window size. */
 export async function fractionOf(page: Page, address: string): Promise<Fraction> {
   const panel = page.locator('[role="tabpanel"]:visible');
-  const [outer, inner] = [await panel.boundingBox(), await paneOf(page, address).boundingBox()];
+  const [outer, inner] = [await panel.boundingBox(), await shownPaneOf(page, address).boundingBox()];
   if (outer === null || inner === null) throw new Error(`no box for ${address} or its tab panel`);
   return {
     x: round((inner.x - outer.x) / outer.width),

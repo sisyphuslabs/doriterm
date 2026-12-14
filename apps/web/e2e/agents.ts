@@ -93,6 +93,10 @@ function removeEnded(core: "host" | "machine", address: string, deadline: number
 
 /** The row of an agent in a page or a section: on the added machine (`remote`) or on this one. */
 export function agentRow(scope: Page | Locator, name: string, remote: boolean) {
-  const rows = scope.getByRole("button", { name: new RegExp(`\\b${name}\\b`) });
+  // A page scope reaches the whole document, where an open terminal tab carries a `Close <name>` button that a name
+  // search matches too (#3771); the row lives in the Agents list's region. A locator scope is already the caller's
+  // own narrower choice (a drawer's Agents region, a sheet's rows region) and is taken as given.
+  const agents = "goto" in scope ? scope.getByRole("region", { name: "Agents", exact: true }) : scope;
+  const rows = agents.getByRole("button", { name: new RegExp(`\\b${name}\\b`) });
   return (remote ? rows.filter({ hasText: MACHINE_NAME }) : rows.filter({ hasNotText: MACHINE_NAME })).first();
 }

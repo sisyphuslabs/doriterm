@@ -32,7 +32,8 @@ export interface TabActions {
   readonly pointerDown: (event: PointerEvent<HTMLElement>, id: string, local: number, pinned: boolean) => void;
   readonly touching: () => boolean;
   readonly button: (id: string, element: HTMLButtonElement | null) => void;
-  readonly finalFocus: (id: string) => HTMLElement | boolean;
+  /** Where focus goes as the tab's menu closes; `popup` is that menu's own popup, to tell it from another menu. */
+  readonly finalFocus: (id: string, popup: Element | null) => HTMLElement | boolean;
   readonly menuOpenChange: (id: string, open: boolean) => void;
   readonly handOn: () => void;
 }
@@ -139,6 +140,7 @@ function sameItem(a: TabItemProps, b: TabItemProps): boolean {
 export const TabItem = memo(function TabItem(props: TabItemProps) {
   const { tab, index, local, active, leftmost, rightmost, closesRight, closesOthers, offers, actions } = props;
   const pinned = tab.pinned === true;
+  const menu = useRef<HTMLDivElement | null>(null);
   const item = (
     <div
       data-tab-id={tab.id}
@@ -213,7 +215,8 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
       // An item that opened a dialog (Rename tab…) has given it the keyboard, and the menu closes a moment
       // later: taking focus back to the tab would lose the name typed meanwhile. The question's first paint can
       // come after that close, so what the item chose decides, not who holds the keyboard as the menu goes.
-      finalFocus={() => actions.finalFocus(tab.id)}
+      finalFocus={() => actions.finalFocus(tab.id, menu.current)}
+      popupRef={menu}
       open={props.menuOpen}
       onOpenChange={(open) => actions.menuOpenChange(tab.id, open)}
     >

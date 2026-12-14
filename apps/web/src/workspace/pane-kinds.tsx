@@ -1,6 +1,6 @@
 import type { HcConnection } from "@doriface/client";
 import type { JsonObject } from "@doriface/protocol";
-import { DEVICES_MOD } from "@doriface/protocol/layout";
+import { DEVICES_MOD, REMOTE_TERMINAL_MOD } from "@doriface/protocol/layout";
 import { PANEL_MODS, readBrowserZoom, readFilesState, readViewerState } from "@doriface/protocol/panels";
 import { Button } from "@doriface/ui";
 import {
@@ -12,6 +12,7 @@ import {
   History,
   MonitorSmartphone,
   Puzzle,
+  SquareTerminal,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -224,6 +225,31 @@ const sessions: PaneKind = {
   ),
 };
 
+/**
+ * A borrowed pane whose machine this core has not added (layout-model.ts resolves every other one to a terminal): its
+ * block stays in the document, since the devices that reach that machine show its terminal there.
+ */
+const awayTerminal: PaneKind = {
+  id: "away-terminal",
+  icon: SquareTerminal,
+  draws: (mod) => mod === REMOTE_TERMINAL_MOD,
+  title: () => "Terminal",
+  body: (ctx) => (
+    <section
+      aria-label="Terminal on another machine"
+      className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground"
+    >
+      <p className="max-w-measure">
+        This terminal runs on a machine this computer has not added. It keeps running there; add that machine in
+        Settings to use it here.
+      </p>
+      <Button size="sm" onClick={() => ctx.actions.closePanel(ctx.tab, ctx.pane)}>
+        Close panel
+      </Button>
+    </section>
+  ),
+};
+
 /** A panel this build cannot draw is kept in the document (another client wrote it); it says whose it is (#3091). */
 const unknown: PaneKind = {
   id: "unknown",
@@ -248,7 +274,17 @@ const unknown: PaneKind = {
 };
 
 /** Every kind of pane besides the terminal, the first that draws a block drawing it; `unknown` takes the rest. */
-export const PANE_KINDS: readonly PaneKind[] = [image, viewer, diff, files, browser, devices, sessions, unknown];
+export const PANE_KINDS: readonly PaneKind[] = [
+  image,
+  viewer,
+  diff,
+  files,
+  browser,
+  devices,
+  sessions,
+  awayTerminal,
+  unknown,
+];
 
 export const paneKindOf = (mod: string, props: JsonObject | null): PaneKind =>
   PANE_KINDS.find((kind) => kind.draws(mod, props)) ?? unknown;

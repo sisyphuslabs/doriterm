@@ -15,6 +15,21 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
+/* The phone's Devices tab (audit, Q's note): the card fills the room down to the tab bar and the orbit sits centred in
+   it, so the legend is at the card's foot, never followed by empty page. */
+.dmap-card[data-fill] {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.dmap-card[data-fill] > .dmap-body {
+  flex: 1 1 auto;
+  grid-template-rows: minmax(0, 1fr);
+}
+.dmap-card[data-fill] .dmap {
+  flex: 1 1 auto;
+  display: grid;
+  place-items: center;
+}
 .dmap {
   position: relative;
   overflow: hidden;
