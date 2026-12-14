@@ -114,26 +114,44 @@ jobs:
       - name: Playwright version
         id: playwright
         working-directory: apps/web
-        run: echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(bunx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+          echo "distro=$(. /etc/os-release && echo "$ID-$VERSION_ID")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('bun.lock') }}
+      # The .deb files of the system packages Chromium is missing on the image (doriterm#1012), under ci.yml's key, so a
+      # set its jobs saved serves this one too; the install step decides whether they are enough, so this only restores.
+      - name: Restore the Playwright system packages
+        id: playwright-apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-apt
+          key: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-${{ github.run_id }}
+          restore-keys: playwright-apt-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.distro }}-${{ steps.playwright.outputs.version }}-${{ hashFiles('.github/scripts/playwright-linux-deps.sh') }}-
       - name: Install Chromium
+        id: chromium
         working-directory: apps/web
         timeout-minutes: 12
         run: |
-          # This job had no browser cache, so its warm branch could never hit and every run paid a full download.
-          # It has one now; the system packages are still ensured every run, because they are not in that cache.
-          # apt-bounds.sh bounds every apt request install-deps makes; the rest is bounded by timeout and by the step's
-          # timeout-minutes (doriterm#914).
-          bash "$GITHUB_WORKSPACE/.github/scripts/apt-bounds.sh"
-          timeout 300 bunx playwright install-deps chromium
+          # The system packages come from their cache when Playwright's own check finds its whole list installed, and from
+          # the apt mirror otherwise (playwright-linux-deps.sh): every pane count's bench installs them, and the mirror has
+          # served their fonts at ~38 kB/s, past install-deps' limit (doriterm#1012). The browser binary has its own cache.
+          # The installs are bounded by timeout, and the step by timeout-minutes (doriterm#914).
+          bash "$GITHUB_WORKSPACE/.github/scripts/playwright-linux-deps.sh" "$HOME/.cache/playwright-apt"
           if compgen -G "$HOME/.cache/ms-playwright/chromium-*" >/dev/null; then
             timeout 300 bunx playwright install chromium
           else
             timeout 600 bunx playwright install chromium
           fi
+      # One pane count saves a set it had to download, so three benches do not race to save one key.
+      - name: Save the Playwright system packages
+        if: ${{ !cancelled() && matrix.panes == 50 && steps.chromium.outputs.save-debs == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-apt
+          key: ${{ steps.playwright-apt.outputs.cache-primary-key }}
       - name: Pick the baseline
         env:
           REQUESTED: ${{ inputs.baseline }}
@@ -227,13 +245,15 @@ jobs:
           path: ${{ runner.temp }}/shards
       - name: One table and one verdict over every pane count
         run: |
-          shopt -s nullglob
-          shards=("$RUNNER_TEMP"/shards/*/)
+          # A bench's folder is the one holding its compare.txt: download-artifact puts each artifact in a folder of its
+          # name when the pattern matches several, but a lone match (a pull request benches one pane count) straight
+          # into the path.
+          mapfile -t shards < <(find "$RUNNER_TEMP/shards" -name compare.txt -printf '%h\n' | sort)
           if [ "${#shards[@]}" -eq 0 ]; then
             echo "::error::no pane count's bench left its runs"
             exit 1
           fi
-          compare=$(cat "$RUNNER_TEMP"/shards/*/compare.txt | sort -u)
+          compare=$(for shard in "${shards[@]}"; do cat "$shard/compare.txt"; done | sort -u)
           if [ -z "$compare" ] || [ "$(printf '%s\n' "$compare" | wc -l)" -ne 1 ]; then
             echo "::error::the pane counts' benches did not compare with one build: ${compare:-none}"
             exit 1
