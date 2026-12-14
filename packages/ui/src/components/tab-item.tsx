@@ -199,12 +199,22 @@ export const TabItem = memo(function TabItem(props: TabItemProps) {
           icon={<X />}
           data-tab-close
           loading={tab.closing === true}
-          onClick={() => actions.close(tab.id)}
+          onClick={(event) => {
+            // A finger has no hover to show an inactive tab's Close first, so its tap there selects the tab. The root
+            // still names the last pointer when a finger's first tap lands, so this, not the class below, decides it.
+            const native = event.nativeEvent;
+            const finger = "pointerType" in native && native.pointerType === "touch";
+            if (!active && finger) actions.select(tab.id);
+            else actions.close(tab.id);
+          }}
           className={cn(
             // Its place is kept while hidden, so showing it never resizes the tab. A mouse shows it over the tab, the
-            // keyboard on focus; a touch screen has no hover, so there only the selected tab shows and takes it.
+            // keyboard on focus. A finger has no hover, by the device (coarse:) or by the last pointer (data-pointer,
+            // a touchscreen laptop's finger), so there only the selected tab shows and takes it.
             "relative z-[2] ml-auto size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-has-[[role=tab]:focus-visible]:opacity-100 [&_svg:not([data-slot=spinner])]:size-3",
-            active ? "coarse:opacity-100" : "text-muted-foreground hover:text-foreground coarse:pointer-events-none",
+            active
+              ? "coarse:opacity-100 [:root[data-pointer=touch]_&]:opacity-100"
+              : "text-muted-foreground hover:text-foreground coarse:pointer-events-none [:root[data-pointer=touch]_&]:pointer-events-none",
             tab.closing === true && "opacity-100",
           )}
         />
