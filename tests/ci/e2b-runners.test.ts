@@ -88,6 +88,7 @@ const INSTABOX: Record<string, string> = {
   android: "ubuntu-latest",
   desktop: "instabox-large",
 };
+const withoutE2b = (id: string): string => INSTABOX[id] ?? `no size for ${id}`;
 const REPOSITORY = "sisyphuslabs/doriterm";
 const pullRequest = (full_name: string | null, author_association: string): Record<string, Value> => ({
   event_name: "pull_request",
@@ -145,7 +146,7 @@ test("a team member's pull request from this repository, other branches and the 
           id,
           github,
           vars,
-          runner: INSTABOX[id],
+          runner: withoutE2b(id),
         });
       }
     }
@@ -167,7 +168,7 @@ test("a re-run attempt asks for InstaBox, whatever the hosted dispatcher switch 
             shard,
             event_name,
             vars,
-            runner: INSTABOX[id],
+            runner: withoutE2b(id),
           });
         }
       }
