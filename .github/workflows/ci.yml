@@ -34,10 +34,16 @@ permissions:
 # Re-running an older dev run's expensive job puts it in that job's group as the newest waiting one, so it replaces the
 # newest push's waiting job: re-run only the newest dev run's jobs (macos-rerun.yml re-runs a run only when its macOS
 # jobs were lost and nothing else failed, and a run whose jobs a newer push replaced is never one).
-# Only a run's first attempt asks for E2B runners; a re-run attempt runs on ubuntu-latest. No dispatcher sees a re-run:
+# Only a run's first attempt asks for E2B runners; a re-run attempt runs on InstaBox. No dispatcher sees a re-run:
 # e2b-runners.yml starts on workflow_run `requested`, which GitHub does not send for a re-run, and the dispatcher outside
 # Actions drops a run once it completes. A re-run that asked for E2B was never served and held its group for every later
 # push (#3687).
+# Where E2B does not take Check, the skill, the Linux install, the e2e shards or Desktop, InstaBox does (instabox-small,
+# -medium or -large, by what the job runs) for dev's own events, a manual run and a pull request a team member (OWNER or
+# MEMBER) opened from this repository, so those runs hold none of the org's few hosted runner slots (#2689, #3832). The
+# repository is public: a fork's pull request, an outside author's and a merge group stay on ubuntu-latest
+# (tests/ci/hosted-runners.test.ts checks every job). The planners and the suites' summaries (under a minute of
+# bookkeeping, less than a box's start) and Android (the push to dev only, on GitHub's Android SDK) keep ubuntu-latest.
 #
 # A pull request into dev must pass three checks: Check, Relay e2e and Web e2e. The platform jobs — Desktop,
 # Desktop (macOS) and Windows private state — are gated to a push on dev, so they run after the merge and never on a
@@ -52,7 +58,13 @@ jobs:
   check:
     name: "${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'Check (draft: not run)' || 'Check' }}"
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-check"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-check"]', github.run_id)) ||
+          (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
+           (github.event_name == 'pull_request' && github.repository &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
+          && 'instabox-large' || 'ubuntu-latest' }}
     # Twice the job's p95 (7.7 min over 23 runs since sharding, #2715).
     timeout-minutes: 16
     steps:
@@ -128,7 +140,13 @@ jobs:
     # typecheck, lint, format, size, docs and its tests. Not a required check.
     name: Skill (doriterm-ultimate)
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-skill-doriterm-ultimate"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-skill-doriterm-ultimate"]', github.run_id)) ||
+          (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
+           (github.event_name == 'pull_request' && github.repository &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
+          && 'instabox-medium' || 'ubuntu-latest' }}
     timeout-minutes: 15
     defaults:
       run:
@@ -152,7 +170,13 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-install-linux' || format('ci-{0}-install-linux', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-install-linux"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-install-linux"]', github.run_id)) ||
+          (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
+           (github.event_name == 'pull_request' && github.repository &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
+          && 'instabox-small' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -335,7 +359,13 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && format('ci-dev-relay-e2e-part-{0}', matrix.shard) || format('ci-{0}-relay-e2e-part-{1}', github.run_id, matrix.shard) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-relay-e2e-{1}"]', github.run_id, matrix.shard)) ||
+          (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
+           (github.event_name == 'pull_request' && github.repository &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
+          && 'instabox-large' || 'ubuntu-latest' }}
     # Twice the slowest part's p95 (6.0 min, #2715) plus the 12 min the Chromium install step may take on a slow
     # mirror in the part that runs it (#1012).
     timeout-minutes: 24
@@ -609,7 +639,13 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && format('ci-dev-web-e2e-shard-{0}', matrix.shard) || format('ci-{0}-web-e2e-shard-{1}', github.run_id, matrix.shard) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e-{1}"]', github.run_id, matrix.shard)) || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-web-e2e-{1}"]', github.run_id, matrix.shard)) ||
+          (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
+           (github.event_name == 'pull_request' && github.repository &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
+          && 'instabox-large' || 'ubuntu-latest' }}
     # Twice the slowest shard's p95 (11.9 min over 21 runs, #2715); it also covers the 12 min Chromium install bound.
     timeout-minutes: 24
     strategy:
@@ -849,7 +885,13 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'push' && 'ci-dev-desktop' || format('ci-{0}-desktop', github.run_id) }}
       cancel-in-progress: false
-    runs-on: ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) || 'ubuntu-latest' }}
+    runs-on: >-
+      ${{ vars.DORITERM_CI_E2B == 'on' && github.run_attempt == 1 && (github.event_name == 'schedule' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev')) && fromJSON(format('["self-hosted","e2b","linux","x64","8c","doriterm-ci-{0}-desktop"]', github.run_id)) ||
+          (contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name) ||
+           (github.event_name == 'pull_request' && github.repository &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)))
+          && 'instabox-large' || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -873,6 +915,16 @@ jobs:
           ln -s herdr-core "$RUNNER_TEMP/hc/hc"
           echo "HC_BIN=$RUNNER_TEMP/hc/hc" >> "$GITHUB_ENV"
       - run: bun install --frozen-lockfile
+      # GitHub's image and the E2B template carry the display server and the libraries Electron loads; InstaBox's Ubuntu
+      # image may not (#3832), so they are installed only where one is missing.
+      - name: The packaged app's display and system libraries
+        run: |
+          if command -v xvfb-run >/dev/null && ldconfig -p | grep -q 'libgtk-3\.so\.0' && ldconfig -p | grep -q 'libnss3\.so' \
+            && ldconfig -p | grep -q 'libasound\.so\.2' && ldconfig -p | grep -q 'libgbm\.so\.1'; then
+            exit 0
+          fi
+          timeout 120 sudo apt-get update -qq
+          timeout 300 sudo apt-get install -y -qq --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1
       # Ubuntu's AppArmor blocks the unprivileged user namespaces Chromium's sandbox needs; the app keeps its sandbox on.
       - name: Allow the Chromium sandbox
         # E2B's kernel has no AppArmor and its user namespaces are open already (doriterm#3257).

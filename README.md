@@ -316,7 +316,10 @@ one runs, and what a pull request from a fork does about `Relay e2e`, which need
 platform jobs (`Desktop`, `Desktop (macOS)`, `Windows private state` on both architectures) run after the merge, on the push
 to `dev`, and never on a pull request. `Install (Linux) and wasm provenance` runs on every event. On a push to `dev` and the
 nightly run, the Linux jobs run on single-job runners in E2B sandboxes ([e2b-runners.yml](.github/workflows/e2b-runners.yml),
-[#3257](https://github.com/sisyphuslabs/doriterm/issues/3257)). A pull request always runs on GitHub-hosted runners.
+[#3257](https://github.com/sisyphuslabs/doriterm/issues/3257)). A re-run, a manual run off `dev` and a pull request a team
+member opens from this repository run the jobs that build and test on InstaBox machines instead; a pull request from a fork or an outside author, and
+a merge group, always run on GitHub-hosted runners
+([#3832](https://github.com/sisyphuslabs/doriterm/issues/3832)).
 
 ## Contributing
 
@@ -338,8 +341,10 @@ For questions, or to talk a change over before you build it, join the
 - the web client and PWA as a zip of static files
 - `SHA256SUMS.txt`
 
-The [release workflow](.github/workflows/release.yml) builds every file on GitHub-hosted runners. The version comes from
-`apps/desktop/package.json`:
+The [release workflow](.github/workflows/release.yml) builds on Blacksmith, InstaBox and GitHub-hosted runners with no
+signing, publishing or upload key; the jobs that hold one (macOS signing and notarization, the checksum signature, the
+Sentry upload, the bucket mirror) run on GitHub-hosted runners, take the build's files by SHA-256 and build nothing
+([#3832](https://github.com/sisyphuslabs/doriterm/issues/3832)). The version comes from `apps/desktop/package.json`:
 
 1. Set `version` there and merge it.
 2. Push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. The workflow builds everything into a draft release, launches the

@@ -1,9 +1,18 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { evaluate, type Value } from "./gh-expression.ts";
 
 type Step = { name?: string; run?: string; uses?: string; with?: Record<string, unknown> };
-type Job = { "runs-on"?: unknown; strategy?: { matrix?: unknown }; uses?: string; secrets?: unknown; steps?: Step[] };
+type Job = {
+  "runs-on"?: unknown;
+  if?: string;
+  needs?: string | string[];
+  strategy?: { matrix?: unknown };
+  uses?: string;
+  secrets?: unknown;
+  steps?: Step[];
+};
 
 const directory = join(import.meta.dir, "../../.github/workflows");
 const workflows = readdirSync(directory)
@@ -13,7 +22,9 @@ const workflows = readdirSync(directory)
     if (!workflow || typeof workflow !== "object" || !("jobs" in workflow) || !workflow.jobs) {
       throw new Error(`Missing jobs in ${file}`);
     }
-    return { file, jobs: Object.entries(workflow.jobs as Record<string, Job>) };
+    const on = (workflow as { on?: unknown }).on;
+    const pullRequest = typeof on === "object" && on !== null && "pull_request" in on;
+    return { file, pullRequest, jobs: Object.entries(workflow.jobs as Record<string, Job>) };
   });
 
 // Public CI keeps its existing platform coverage. Exceptions belong to a job and a label, never an entire workflow.
@@ -22,12 +33,15 @@ function allow(workflow: string, label: string, jobs: string): void {
   for (const job of jobs.split(" ")) allowed.add(`${workflow}.yml:${job}:${label}`);
 }
 
-// Public PRs and retries have no E2B dispatcher (#3687); out-of-scope Mac jobs report their result on Linux.
+// A fork's or an outside author's pull request and a merge group: E2B and InstaBox take only dev's own events, manual runs
+// and a team member's pull request from this repository (#3832; the fork test below).
 allow(
   "ci",
   "ubuntu-latest",
-  "check skill-doriterm-ultimate install-linux macos-scope install-macos shard-plan relay-e2e-part relay-e2e web-e2e-shard web-e2e android ios desktop desktop-macos",
+  "check skill-doriterm-ultimate install-linux macos-scope shard-plan relay-e2e-part relay-e2e web-e2e-shard web-e2e android desktop desktop-macos",
 );
+// Out-of-scope Mac jobs skip their steps on Linux.
+allow("ci", "ubuntu-latest", "install-macos ios");
 // Native installer, iOS SDK and both Windows architectures are separate targets from Desktop (macOS).
 allow("ci", "macos-latest", "install-macos");
 // Fork PRs and non-team authors must run desktop tests on a GitHub-hosted Mac.
@@ -161,4 +175,62 @@ test("the pending list names only jobs that still hold a key, so a moved job can
     ),
   );
   expect([...pending.keys()].filter((where) => !holders.has(where))).toEqual([]);
+});
+
+// The repository is public (#3832): a fork's pull request runs on GitHub's runners, never on a self-hosted, InstaBox,
+// E2B or Blacksmith machine, whatever the repository variables say and whatever a job's needs report. Each job a fork's
+// ready pull request reaches is evaluated with every variable and every output of its needs set to "on" and "true".
+const HOSTED = /^(?:ubuntu|macos|windows)-[\w.-]+$/;
+const answering = (value: Value): Value => new Proxy({}, { get: () => value }) as Value;
+function forkRunners(job: Job): Value[] {
+  const needs = typeof job.needs === "string" ? [job.needs] : (job.needs ?? []);
+  const contexts = (matrix: Value): Record<string, Value> => ({
+    github: {
+      event_name: "pull_request",
+      ref: "refs/pull/7/merge",
+      repository: "sisyphuslabs/doriterm",
+      run_id: 1,
+      run_attempt: 1,
+      event: {
+        pull_request: {
+          draft: false,
+          author_association: "MEMBER",
+          head: { repo: { full_name: "someone/doriterm" } },
+          labels: [{ name: "deploy-staging" }],
+        },
+      },
+    },
+    vars: answering("on"),
+    needs: Object.fromEntries(needs.map((id) => [id, { result: "success", outputs: answering("true") }])),
+    matrix,
+  });
+  if (job.if !== undefined && !evaluate(job.if, { contexts: contexts({}), status: "success" })) return [];
+  const matrix = job.strategy?.matrix as { include?: Value[] } | undefined;
+  const rows: Value[] = matrix?.include ?? [matrix === undefined ? {} : answering(1)];
+  return rows.map((row) => {
+    const runsOn = job["runs-on"];
+    return typeof runsOn === "string" && runsOn.includes("${{")
+      ? evaluate(runsOn, { contexts: contexts(row) })
+      : (runsOn as Value);
+  });
+}
+
+test("a fork's pull request never reaches a runner that is not GitHub's", () => {
+  const reached: string[] = [];
+  const problems: string[] = [];
+  for (const { file, pullRequest, jobs } of workflows) {
+    if (!pullRequest) continue;
+    for (const [id, job] of jobs) {
+      if (job.uses !== undefined) continue;
+      for (const runner of forkRunners(job)) {
+        reached.push(`${file}:${id}`);
+        if (typeof runner !== "string" || !HOSTED.test(runner))
+          problems.push(`${file}:${id} -> ${JSON.stringify(runner)}`);
+      }
+    }
+  }
+  expect(problems).toEqual([]);
+  // Check and the Web e2e shards are among the jobs evaluated, so the test cannot pass by reaching nothing (Relay e2e
+  // needs the private relay checkout, which a fork's pull request never gets).
+  expect(reached).toEqual(expect.arrayContaining(["ci.yml:check", "ci.yml:web-e2e-shard", "ci.yml:desktop"]));
 });

@@ -70,12 +70,68 @@ test("a dev push, the nightly and a manual run on dev run each Linux job on its 
   }
 });
 
-// The repository is public: a pull request, a merge group or any other branch must never reach a self-hosted runner.
-test("pull requests, merge groups, other branches and the kill switch keep every job on ubuntu-latest", () => {
+// Where a job runs when E2B does not take it (#3832, #2689): InstaBox, sized by what the job runs, for dev's own events,
+// a manual run and a pull request a team member opened from this repository; GitHub's runners for anyone else. Check,
+// the e2e shards and Desktop take the largest box (8 vCPU / 16 GiB). The planners and the summaries of the sharded
+// suites read and write a few files in under a minute, where a box's start would cost more than the job, and Android
+// runs only on the push to dev (E2B) and needs the Android SDK GitHub's image carries: those keep ubuntu-latest.
+const INSTABOX: Record<string, string> = {
+  check: "instabox-large",
+  "skill-doriterm-ultimate": "instabox-medium",
+  "install-linux": "instabox-small",
+  "macos-scope": "ubuntu-latest",
+  "shard-plan": "ubuntu-latest",
+  "relay-e2e-part": "instabox-large",
+  "relay-e2e": "ubuntu-latest",
+  "web-e2e-shard": "instabox-large",
+  "web-e2e": "ubuntu-latest",
+  android: "ubuntu-latest",
+  desktop: "instabox-large",
+};
+const REPOSITORY = "sisyphuslabs/doriterm";
+const pullRequest = (full_name: string | null, author_association: string): Record<string, Value> => ({
+  event_name: "pull_request",
+  ref: "refs/pull/7/merge",
+  repository: REPOSITORY,
+  event: { pull_request: { head: { repo: { full_name } }, author_association } },
+});
+
+test("every routed job names where it runs without E2B", () => {
+  expect(Object.keys(INSTABOX).toSorted()).toEqual(Object.keys(ROUTED).toSorted());
+});
+
+// The repository is public: a fork's pull request, a merge group (which can carry one) or an unknown head must never
+// reach a self-hosted runner.
+test("a fork's pull request, an outside author, a merge group and pull_request_target stay on ubuntu-latest", () => {
+  const cases: Record<string, Value>[] = [
+    { event_name: "pull_request", ref: "refs/pull/7/merge" },
+    pullRequest("someone/doriterm", "MEMBER"),
+    pullRequest(null, "OWNER"),
+    pullRequest(REPOSITORY, "COLLABORATOR"),
+    pullRequest(REPOSITORY, "CONTRIBUTOR"),
+    pullRequest(REPOSITORY, "NONE"),
+    { event_name: "pull_request_target", ref: "refs/heads/dev", repository: REPOSITORY },
+    { event_name: "merge_group", ref: "refs/heads/gh-readonly-queue/dev/x", repository: REPOSITORY },
+  ];
+  for (const id of Object.keys(ROUTED)) {
+    for (const shard of shards(jobOf(id))) {
+      for (const github of cases) {
+        for (const vars of [ON, {}]) {
+          expect({ id, github, runner: runsOn(jobOf(id), github, vars, shard) }).toEqual({
+            id,
+            github,
+            runner: "ubuntu-latest",
+          });
+        }
+      }
+    }
+  }
+});
+
+test("a team member's pull request from this repository, other branches and the E2B kill switch run on InstaBox", () => {
   const cases: { github: Record<string, Value>; vars: Record<string, Value> }[] = [
-    { github: { event_name: "pull_request", ref: "refs/pull/7/merge" }, vars: ON },
-    { github: { event_name: "pull_request_target", ref: "refs/heads/dev" }, vars: ON },
-    { github: { event_name: "merge_group", ref: "refs/heads/gh-readonly-queue/dev/x" }, vars: ON },
+    { github: pullRequest(REPOSITORY, "OWNER"), vars: ON },
+    { github: pullRequest(REPOSITORY, "MEMBER"), vars: ON },
     { github: { event_name: "push", ref: "refs/heads/feature" }, vars: ON },
     { github: { event_name: "workflow_dispatch", ref: "refs/heads/feature" }, vars: ON },
     { github: { event_name: "workflow_dispatch", ref: "refs/heads/dev" }, vars: { DORITERM_CI_E2B: "off" } },
@@ -85,11 +141,11 @@ test("pull requests, merge groups, other branches and the kill switch keep every
   for (const id of Object.keys(ROUTED)) {
     for (const shard of shards(jobOf(id))) {
       for (const { github, vars } of cases) {
-        expect({ id, ...github, vars, runner: runsOn(jobOf(id), github, vars, shard) }).toEqual({
+        expect({ id, github, vars, runner: runsOn(jobOf(id), github, vars, shard) }).toEqual({
           id,
-          ...github,
+          github,
           vars,
-          runner: "ubuntu-latest",
+          runner: INSTABOX[id],
         });
       }
     }
@@ -99,7 +155,8 @@ test("pull requests, merge groups, other branches and the kill switch keep every
 // No dispatcher serves a re-run attempt: e2b-runners.yml starts on workflow_run `requested`, which GitHub does not send
 // for a re-run, and the dispatcher outside Actions drops a run once it completes. A re-run that asked for an E2B runner
 // waited for ever and, in a group shared across dev pushes, held every newer push's copy of its job (doriterm#3687).
-test("a re-run attempt asks for ubuntu-latest, whatever the hosted dispatcher switch says", () => {
+// It takes an InstaBox box instead, which needs no dispatcher.
+test("a re-run attempt asks for InstaBox, whatever the hosted dispatcher switch says", () => {
   for (const event_name of ["push", "schedule", "workflow_dispatch"]) {
     const rerun = { event_name, ref: "refs/heads/dev", run_attempt: "2" };
     for (const id of Object.keys(ROUTED)) {
@@ -110,7 +167,7 @@ test("a re-run attempt asks for ubuntu-latest, whatever the hosted dispatcher sw
             shard,
             event_name,
             vars,
-            runner: "ubuntu-latest",
+            runner: INSTABOX[id],
           });
         }
       }
