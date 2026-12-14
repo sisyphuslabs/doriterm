@@ -8,6 +8,7 @@ import {
   collectGitFacts,
   dirsOf,
   GIT_TIMED_OUT,
+  type GitCommonDirs,
   type GitFactsMemory,
   gitRunner,
   KEEP_TIMED_OUT_TICKS,
@@ -15,6 +16,7 @@ import {
   publishGitFacts,
   readGitFacts,
   type RunGit,
+  runGit,
   writeGitFacts,
 } from "./git-facts.ts";
 
@@ -98,6 +100,40 @@ describe("readGitFacts on real repositories", () => {
     expect(await readGitFacts(clone)).toMatchObject({ onDefault: false });
   });
 
+  test("after the first read, origin's HEAD comes from its file: one git per directory, and a moved HEAD shows (#3664)", async () => {
+    const upstream = repo("upstream-moved", "trunk");
+    git(upstream, "branch", "-q", "next");
+    const clone = join(root, "clone-moved");
+    git(root, "clone", "-q", upstream, clone);
+    const asked: string[] = [];
+    const counted: RunGit = (dir, args) => {
+      asked.push(args[0] ?? "");
+      return runGit(dir, args);
+    };
+    const commonDirs: GitCommonDirs = new Map();
+    expect(await readGitFacts(clone, counted, commonDirs)).toMatchObject({ onDefault: true });
+    expect(asked).toEqual(["status", "rev-parse"]);
+    asked.length = 0;
+    git(clone, "remote", "set-head", "origin", "next");
+    expect(await readGitFacts(clone, counted, commonDirs)).toMatchObject({ onDefault: false });
+    expect(asked).toEqual(["status"]);
+  });
+
+  test("an origin HEAD that is not a plain symbolic ref is left to git", async () => {
+    const upstream = repo("upstream-plain", "trunk");
+    const clone = join(root, "clone-plain");
+    git(root, "clone", "-q", upstream, clone);
+    writeFileSync(join(clone, ".git", "refs", "remotes", "origin", "HEAD"), git(clone, "rev-parse", "HEAD"));
+    const asked: string[] = [];
+    const counted: RunGit = (dir, args) => {
+      asked.push(args[0] ?? "");
+      return runGit(dir, args);
+    };
+    // git reads no default branch from a HEAD that names a commit, so trunk is not taken for it.
+    expect(await readGitFacts(clone, counted, new Map())).toMatchObject({ branch: "trunk", onDefault: false });
+    expect(asked).toEqual(["status", "rev-parse", "symbolic-ref"]);
+  });
+
   test("a detached HEAD", async () => {
     const dir = repo("detached");
     git(dir, "checkout", "-q", "--detach", "HEAD");
@@ -168,7 +204,10 @@ function scripted(): { run: RunGit; answer: { now: "facts" | "timeout" | "no rep
 }
 
 /** A `trunk` checkout whose origin names trunk as its default branch; `slowOrigin` times out reading origin's HEAD. */
-const trunk: RunGit = async (_dir, args) => (args[0] === "status" ? "# branch.head trunk\n" : "origin/trunk\n");
+const trunk: RunGit = async (_dir, args) => {
+  if (args[0] === "status") return "# branch.head trunk\n";
+  return args[0] === "symbolic-ref" ? "origin/trunk\n" : undefined;
+};
 const slowOrigin: RunGit = async (_dir, args) => (args[0] === "status" ? "# branch.head trunk\n" : GIT_TIMED_OUT);
 
 describe("collectGitFacts across ticks (#1606)", () => {

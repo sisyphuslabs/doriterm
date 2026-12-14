@@ -1,4 +1,6 @@
 import type { HcConnection } from "@doriface/client";
+import { lstat, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   GIT_FACTS_DOC,
   type GitFacts,
@@ -84,15 +86,78 @@ export function parseStatus(text: string): Omit<GitFacts, "onDefault"> {
   return detached || head === undefined ? facts : { branch: head, ...facts };
 }
 
-/** A directory's git facts, undefined when it is not in a repository, or `GIT_TIMED_OUT` when a read was too slow. */
+/**
+ * Each directory's repository's common git directory (`git rev-parse --git-common-dir`, where the refs its worktrees
+ * share live), or null when git did not name one. Asked once per directory, so a tick reads origin's HEAD from its file
+ * instead of starting a second `git` in every directory every tick (#3664).
+ */
+export type GitCommonDirs = Map<string, string | null>;
+
+/** Read from the file, the answer is git's to give: the ref is not a plain symbolic ref to an origin branch. */
+const ASK_GIT: unique symbol = Symbol("ask git");
+
+const ORIGIN_HEAD_REF = /^ref: refs\/remotes\/(origin\/\S+)\s*$/;
+
+const missing = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "ENOENT";
+
+/**
+ * What `git symbolic-ref --short refs/remotes/origin/HEAD` prints, from the loose ref file a files-backend repository
+ * keeps it in (git never packs a symbolic ref): `origin/<branch>`, or undefined when there is no such ref. A reftable
+ * repository, something other than a regular file (a FIFO would never end a read), or a ref that is not a plain symbolic
+ * ref to an origin branch is left to git.
+ */
+async function originHeadFromFile(commonDir: string): Promise<string | undefined | typeof ASK_GIT> {
+  const file = join(commonDir, "refs", "remotes", "origin", "HEAD");
+  try {
+    const stats = await lstat(file);
+    if (!stats.isFile()) return ASK_GIT;
+    return ORIGIN_HEAD_REF.exec(await readFile(file, "utf8"))?.[1] ?? ASK_GIT;
+  } catch (error) {
+    if (!missing(error)) return ASK_GIT;
+    // No loose ref: no origin HEAD, unless the refs live in a reftable (or that cannot be told).
+    const reftable = await lstat(join(commonDir, "reftable")).then(
+      () => true,
+      (failure: unknown) => !missing(failure),
+    );
+    return reftable ? ASK_GIT : undefined;
+  }
+}
+
+/** origin's HEAD as `git symbolic-ref --short` names it, from its file once `commonDirs` knows where that is. */
+async function readOriginHead(
+  dir: string,
+  run: RunGit,
+  commonDirs: GitCommonDirs,
+): Promise<string | undefined | typeof GIT_TIMED_OUT> {
+  if (!commonDirs.has(dir)) {
+    const named = await run(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    if (named === GIT_TIMED_OUT) return named;
+    const commonDir = named?.trim();
+    commonDirs.set(dir, commonDir === undefined || commonDir === "" ? null : commonDir);
+  }
+  const commonDir = commonDirs.get(dir);
+  const fromFile = commonDir === null || commonDir === undefined ? ASK_GIT : await originHeadFromFile(commonDir);
+  if (fromFile !== ASK_GIT) return fromFile;
+  return run(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+}
+
+/**
+ * A directory's git facts, undefined when it is not in a repository, or `GIT_TIMED_OUT` when a read was too slow.
+ * `commonDirs` carries where each directory's repository keeps its refs from one call to the next.
+ */
 export async function readGitFacts(
   dir: string,
   run: RunGit = runGit,
+  commonDirs: GitCommonDirs = new Map(),
 ): Promise<GitFacts | undefined | typeof GIT_TIMED_OUT> {
   const status = await run(dir, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"]);
-  if (status === undefined || status === GIT_TIMED_OUT) return status;
+  if (status === undefined || status === GIT_TIMED_OUT) {
+    // Not a repository (any more): one made there later is asked where its refs are afresh.
+    if (status === undefined) commonDirs.delete(dir);
+    return status;
+  }
   const facts = parseStatus(status);
-  const head = await run(dir, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+  const head = await readOriginHead(dir, run, commonDirs);
   // A slow origin read is not "no origin": guessing main/master could flip onDefault for a tick.
   if (head === GIT_TIMED_OUT) return GIT_TIMED_OUT;
   const origin = head?.trim();
@@ -126,13 +191,14 @@ export async function collectGitFacts(
   dirs: readonly string[],
   run: RunGit = runGit,
   memory: GitFactsMemory = new Map(),
+  commonDirs: GitCommonDirs = new Map(),
 ): Promise<GitFactsDoc> {
   const found: Record<string, GitFacts> = {};
   const queue = [...dirs];
   const worker = async (): Promise<void> => {
     for (let dir = queue.shift(); dir !== undefined; dir = queue.shift()) {
       // oxlint-disable-next-line no-await-in-loop -- each worker reads its directories one after another
-      const facts = await readGitFacts(dir, run);
+      const facts = await readGitFacts(dir, run, commonDirs);
       const kept = memory.get(dir);
       if (facts === GIT_TIMED_OUT && kept !== undefined && kept.timeouts < KEEP_TIMED_OUT_TICKS) {
         found[dir] = kept.facts;
@@ -145,6 +211,7 @@ export async function collectGitFacts(
   };
   await Promise.all(Array.from({ length: PARALLEL }, worker));
   for (const dir of memory.keys()) if (!dirs.includes(dir)) memory.delete(dir);
+  for (const dir of commonDirs.keys()) if (!dirs.includes(dir)) commonDirs.delete(dir);
   const dirsInOrder = Object.fromEntries(dirs.filter((dir) => dir in found).map((dir) => [dir, found[dir]]));
   return { v: 1, dirs: dirsInOrder as Record<string, GitFacts> };
 }
@@ -204,6 +271,7 @@ export function publishGitFacts(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastError: string | undefined;
   const memory: GitFactsMemory = new Map();
+  const commonDirs: GitCommonDirs = new Map();
   const tick = async (): Promise<void> => {
     if (stopped) return;
     try {
@@ -221,7 +289,7 @@ export function publishGitFacts(
         const connection = await openOnCore(current, core);
         try {
           const listed = await connection.call("terminal.list", {});
-          await writeGitFacts(connection, await collectGitFacts(dirsOf(listed.terminals), run, memory));
+          await writeGitFacts(connection, await collectGitFacts(dirsOf(listed.terminals), run, memory, commonDirs));
           lastError = undefined;
         } finally {
           connection.close();

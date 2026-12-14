@@ -66,6 +66,8 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
   /** Settles once the latest `hc connect` child has exited, so `stop` leaves no child behind. */
   let exited: Promise<void> = Promise.resolve();
   let stopped = false;
+  // A hello the core never answers would hold `stop` for the handshake deadline; stopping ends it instead.
+  const stopping = new AbortController();
 
   const forget = (address: string): void => {
     streams.get(address)?.close();
@@ -149,7 +151,13 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
     child = next;
     childOpen = true;
     exited = closed.promise;
-    const connection = await openOnCore(next, core);
+    let connection: HcConnection;
+    try {
+      connection = await openOnCore(next, core, { signal: stopping.signal });
+    } catch (error) {
+      next.close();
+      throw error;
+    }
     try {
       const feed = await connection.subscribe();
       feed.onEvent(apply);
@@ -250,6 +258,7 @@ export function resumeWatch(options: ResumeWatchOptions): ResumeWatch {
     started,
     stop: async () => {
       stopped = true;
+      stopping.abort(new Error("the host is stopping"));
       clearInterval(timer);
       for (const stream of streams.values()) stream.close();
       (await watching)?.close();

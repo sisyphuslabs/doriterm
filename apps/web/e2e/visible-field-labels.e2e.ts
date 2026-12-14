@@ -1,7 +1,7 @@
 import { devices, type Locator, type Page } from "@playwright/test";
 import { agentRow, endAgent, startAgent, startIdleShell } from "./agents.ts";
 import { startAskingAgent } from "./approval-agent.ts";
-import { expect, openNewTerminal, test } from "./fixtures.ts";
+import { expect, opened, openNewTerminal, test } from "./fixtures.ts";
 import { openPhoneTerminal } from "./phone-key-bar.ts";
 import { stubSpeech } from "./speech-stub.ts";
 import { openSettingsSection } from "./settings-sections.ts";
@@ -99,6 +99,8 @@ for (const width of [390, 1440] as const) {
         .click();
       const field = page.getByRole("combobox", { name: "Command", exact: true });
       await expect(field).toBeFocused();
+      // Focus can arrive while the dialog is still fading in. The label measurement includes its opacity (#3854).
+      await opened(page.getByRole("dialog", { name: "Command palette" }));
       await expectVisibleLabel(field);
     });
 

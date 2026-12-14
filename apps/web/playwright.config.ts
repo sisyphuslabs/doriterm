@@ -44,6 +44,8 @@ if (process.env["TEST_WORKER_INDEX"] === undefined) process.once("SIGTERM", () =
 
 export default defineConfig({
   testDir: "e2e",
+  // Resolve the UI entry outside node_modules in both discovery and worker processes (#3859).
+  tsconfig: "./tsconfig.playwright.json",
   testMatch: "**/*.e2e.ts",
   // Each run its own results, so two runs in one checkout do not clear each other's.
   outputDir: process.env["E2E_OUTPUT_DIR"] ?? "test-results",
