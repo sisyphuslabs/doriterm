@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## v0.1.67 - 2026-12-14
+
+### Workspace
+
+- A tab's status sits where its close button shows, and the close button takes its place under the pointer, so a
+  working or finished tab no longer draws its status beside an empty close slot. With a finger, the selected tab shows
+  its close button there until the mouse is used again, and the other tabs keep their status. (#3848)
+
 ## v0.1.66 - 2026-12-14
 
 ### Workspace
