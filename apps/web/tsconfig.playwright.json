@@ -2,7 +2,21 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "paths": {
-      "@doriface/ui": ["../../packages/ui/src/index.ts"]
+      "@doriface/client": ["../../packages/client/src/index.ts"],
+      "@doriface/crypto": ["../../packages/crypto/src/index.ts"],
+      "@doriface/host/testing/push-receiver": ["../host/src/testing/push-receiver.ts"],
+      "@doriface/host/testing/run-dir": ["../host/src/testing/run-dir.ts"],
+      "@doriface/mesh": ["../../packages/mesh/src/index.ts"],
+      "@doriface/mesh/join": ["../../packages/mesh/src/join/index.ts"],
+      "@doriface/protocol": ["../../packages/protocol/src/index.ts"],
+      "@doriface/protocol/layout": ["../../packages/protocol/src/layout/index.ts"],
+      "@doriface/relay-client": ["../../packages/relay-client/src/index.ts"],
+      "@doriface/relay-client/wire": ["../../packages/relay-client/src/wire/index.ts"],
+      "@doriface/sentry": ["../../packages/sentry/src/index.ts"],
+      "@doriface/telemetry": ["../../packages/telemetry/src/index.ts"],
+      "@doriface/telemetry-schema": ["../../packages/telemetry-schema/src/index.ts"],
+      "@doriface/ui": ["../../packages/ui/src/index.ts"],
+      "@doriface/ui/theme": ["../../packages/ui/src/theme/index.ts"]
     }
   }
 }
