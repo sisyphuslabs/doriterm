@@ -2,6 +2,7 @@ import { devices, type Page } from "@playwright/test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { IDLE_SHELL, startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
 import { pressShortcut } from "./platform-keys.ts";
 import { seedSpaces } from "./layout-doc.ts";
@@ -16,12 +17,8 @@ endOwnTerminals();
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
 const where = (page: Page) => dialog(page).locator('[data-slot="palette-where"]');
 
-function startShellIn(space: string, name: string): string {
-  const out = hcOn("host", ["run", "--bg", "--name", name, "--label", `space=${space}`, "--", "env", "PS1=$ ", "sh"]);
-  const started: unknown = JSON.parse(out);
-  if (typeof started !== "object" || started === null || !("address" in started)) throw new Error(out);
-  return String(started.address);
-}
+/** An agent at its prompt: the palette lists agents only, never a bare shell (#3410). */
+const startShellIn = (space: string, name: string): string => startIdleShell("host", name, space);
 
 test("the palette says where the highlighted agent lives, and nothing for an action (#1465)", async ({ page }) => {
   const run = Date.now().toString(36);
@@ -65,7 +62,7 @@ test.describe("on a 390 px phone", () => {
     mkdirSync(cwd, { recursive: true });
     try {
       const name = `deep-${run}`;
-      hcOn("host", ["run", "--bg", "--name", name, "--cwd", cwd, "--", "env", "PS1=$ ", "sh"]);
+      hcOn("host", ["run", "--bg", "--name", name, "--cwd", cwd, "--", ...IDLE_SHELL]);
       await page.goto("/");
       await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
       await page.getByRole("button", { name: "Command palette" }).click();

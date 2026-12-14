@@ -11,6 +11,7 @@ import { type ListedSpace, machineOf, spaceOfAddress, terminalTitle } from "./mo
 import { jumpOf } from "./palette-jumps.ts";
 import { agentWhere } from "./palette-where.ts";
 import type { ShellAction } from "./shell-actions.ts";
+import { agentSessions } from "./sidebar-model.ts";
 
 const AGENT = "agent:";
 const HOST = "host:";
@@ -47,9 +48,12 @@ function command(source: PaletteSource, { id, unavailable }: ShellAction, group:
   return unavailable === undefined ? row : Object.assign(row, { disabled: true, hint: unavailable });
 }
 
-/** Agents (live terminals with their state), then Actions, Hosts and General, as DESIGN.md brief (c) lists them. */
+/**
+ * Agents (the live terminals the sidebar's Agents list lists, with their state; a bare shell is none, #3410), then
+ * Actions, Hosts and General, as DESIGN.md brief (c) lists them.
+ */
 export function paletteCommands(source: PaletteSource): Command[] {
-  const agents = source.terminals
+  const agents = agentSessions(source.terminals)
     .filter((terminal) => terminal.state === "live")
     // The palette leads with the agent that needs you, in the sidebar sections' order.
     .toSorted((a, b) => statusRank(agentStatus(a)) - statusRank(agentStatus(b)))

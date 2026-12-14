@@ -1,9 +1,13 @@
 import { devices, type Page } from "@playwright/test";
+import { startIdleShell } from "./agents.ts";
 import { expect, test } from "./fixtures.ts";
+import { endOwnTerminals } from "./own-terminals.ts";
 
 const { defaultBrowserType: _browser, ...phone } = devices["iPhone 14"];
 // The service worker reloads the page once it takes control; only pwa.e2e.ts tests it.
 test.use({ ...phone, serviceWorkers: "block" });
+
+endOwnTerminals();
 
 const openPalette = async (page: Page) => {
   await page.getByRole("button", { name: "Command palette" }).click();
@@ -27,6 +31,8 @@ const openAgent = async (page: Page) => {
 };
 
 test("on a phone every palette row does what it says", async ({ page }) => {
+  // The palette's Agents rows are agents only, never the bare shell New tab opens (#3410): one waits at its prompt.
+  startIdleShell("host", `palette-phone-${Date.now().toString(36)}`);
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible({ timeout: 20_000 });
 
