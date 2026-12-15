@@ -97,23 +97,17 @@ const cells = (job: CiJob): Record<string, Value>[] => {
 const jobGroup = (job: CiJob, event: Event, matrix: Record<string, Value>): Value =>
   evaluate(job.concurrency?.group ?? "", { contexts: { ...event, matrix } });
 
-// The expensive jobs keep "newest wins" across dev pushes: one runs, the newest waits, a newer push replaces the waiting
-// one before a runner takes it, so the newest commit always gets a complete run. A matrix job's group carries its cell,
-// or the shards of one run would replace each other.
-test("a dev push's expensive jobs share one group per job and per matrix cell across pushes, never cancelling a running job", () => {
+// The hosted platform jobs keep "newest wins" across dev pushes: one runs, the newest waits, a newer push replaces the
+// waiting one before a runner takes it, so the org's few hosted macOS and Windows runners serve the newest commit. A
+// matrix job's group carries its cell, or the cells of one run would replace each other.
+const PLATFORM = ["desktop-macos", "install-macos", "ios", "windows-private-state"];
+// The jobs a dev push runs on E2B each get a sandbox of their own, so they share no group with another run: a group
+// across pushes made a newer push's copy wait 4-11 min for the older one and GitHub's release of the group (#3870).
+const E2B = ["android", "desktop", "install-linux", "relay-e2e-part", "web-e2e-shard"];
+
+test("a dev push's hosted platform jobs share one group per job and per matrix cell across pushes, never cancelling a running job", () => {
   const grouped = Object.entries(ciJobs).filter(([, job]) => job.concurrency !== undefined);
-  expect(grouped.map(([id]) => id).toSorted()).toEqual([
-    "android",
-    "desktop",
-    "desktop-macos",
-    "install-linux",
-    "install-macos",
-    "ios",
-    "relay-e2e-part",
-    "web-e2e-shard",
-    "windows-private-state",
-  ]);
-  expect(ciJobs["check"]?.concurrency).toBeUndefined();
+  expect(grouped.map(([id]) => id).toSorted()).toEqual(PLATFORM);
   const groups: Value[] = [];
   for (const [id, job] of grouped) {
     expect({ id, cancels: job.concurrency?.["cancel-in-progress"] }).toEqual({ id, cancels: false });
@@ -128,8 +122,21 @@ test("a dev push's expensive jobs share one group per job and per matrix cell ac
     }
   }
   expect(new Set(groups).size).toBe(groups.length);
-  expect(groups).toContain("ci-dev-web-e2e-shard-4");
   expect(groups).toContain("ci-dev-windows-private-state-arm64");
+});
+
+test("the jobs a dev push runs on E2B, and Check, never wait on another run's copy of themselves", () => {
+  for (const id of [...E2B, "check"]) {
+    const job = ciJobs[id];
+    if (job === undefined) throw new Error(`ci.yml has no job ${id}`);
+    expect({ id, concurrency: job.concurrency }).toEqual({ id, concurrency: undefined });
+  }
+  // Every routed E2B job is one of these or a short bookkeeping job, none of which has a group either.
+  const routed = Object.entries(ciJobs)
+    .filter(([, job]) => JSON.stringify(job).includes("doriterm-ci-"))
+    .map(([id]) => id);
+  for (const id of routed) expect({ id, concurrency: ciJobs[id]?.concurrency }).toEqual({ id, concurrency: undefined });
+  expect(routed).toEqual(expect.arrayContaining(E2B));
 });
 
 // Pull requests, the merge queue and the nightly keep today's behaviour: each run's jobs have groups of that run only.
@@ -336,10 +343,11 @@ test("a cancelled run skips the e2e reporters and reports no required check; a f
   }
 });
 
-// #3296: a job group lets the LAST job to arrive win, so an older run whose jobs reach a group late (its shard plan or
+// #3296: a job group lets the LAST job to arrive win, so an older run whose platform jobs reach their group late (its
 // macOS scope waited for a runner) would replace the newest head's waiting jobs. Those jobs skip on a dev push whose
-// commit is no longer dev's head, read just before they would enter the group.
-test("a dev push no longer at dev's head never sends its late jobs into a shared group; other events are unaffected", async () => {
+// commit is no longer dev's head, read just before they would enter the group. The e2e parts have no group (#3870); they
+// skip the same way, because the newer push's run carries the same commits and runs them.
+test("a dev push no longer at dev's head skips its late jobs; other events are unaffected", async () => {
   const late = {
     "relay-e2e-part": "shard-plan",
     "web-e2e-shard": "shard-plan",
