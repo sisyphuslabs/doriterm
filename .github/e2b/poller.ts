@@ -2,7 +2,8 @@
 // The standing E2B dispatcher (doriterm#3257, #3870): one process that finds dev's CI and Deploy web runs and serves
 // their routed jobs with dispatcher.ts, so no per-run job polls GitHub (#3297, #3659). It runs outside Actions as a user
 // service on one Linux machine; deploying it means checking out a dev commit there, `bun install --frozen-lockfile
-// --filter doriterm-ci-e2b`, and restarting the service, which imports this file after reading its two credentials.
+// --filter doriterm-ci-e2b`, and restarting the service, whose start script reads the two credentials into the
+// environment and calls main() (or runs this file with them set).
 //
 // Finding runs: every DISCOVER_MS it lists dev's queued runs, a conditional GET that costs nothing while the list is
 // unchanged, and every BACKSTOP_MS its in-progress runs too (a run whose first job started elsewhere). A run it finds
@@ -101,11 +102,14 @@ export function poller(deps: PollerDeps) {
   };
 }
 
-if (import.meta.main) {
+/** The service's entry: the dispatcher from the environment, serving dev's runs for as long as the process lives. */
+export async function main(): Promise<never> {
   const { fromEnv, required } = await import("./dispatch.ts");
   const since = Date.parse(required("SINCE"));
   if (Number.isNaN(since)) throw new Error("SINCE is not an ISO time");
   const { gh, dispatch } = fromEnv();
   console.log(`${new Date().toISOString()} poller serving dev runs created since ${new Date(since).toISOString()}`);
-  await poller({ gh, dispatch, since }).run();
+  return poller({ gh, dispatch, since }).run();
 }
+
+if (import.meta.main) await main();
