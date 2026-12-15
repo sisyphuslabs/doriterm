@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v0.1.69 - 2026-12-15
+
+### Settings
+
+- In Settings, Machines, a machine whose session is being carried on after its connection dropped reads
+  "Reconnecting", as the status bar does, instead of "Online". (#2423)
+- In Settings, a machine whose session is being carried on after its connection dropped reads "Reconnecting" in the
+  Connections list too, and is not counted in "machines online" until it is back. (#2425)
+
 ## v0.1.68 - 2026-12-15
 
 ### Workspace
