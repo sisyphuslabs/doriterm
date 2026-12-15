@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v0.1.68 - 2026-12-15
+
+### Workspace
+
+- A Markdown preview has a Full width button beside Source, Split and Preview: pressed, the page fills the pane instead
+  of its 65-75 character reading measure, and the pane remembers it. (#3813)
+
 ## v0.1.67 - 2026-12-14
 
 ### Workspace
