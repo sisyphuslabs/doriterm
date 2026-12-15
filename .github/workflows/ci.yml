@@ -238,7 +238,8 @@ jobs:
         run: |
           if [[ "$EVENT" == schedule || "$EVENT" == workflow_dispatch ]]; then
             git fetch --no-tags --unshallow origin "$GITHUB_SHA"
-            BEFORE=$(git rev-list -1 --before='24 hours ago' HEAD)
+            # dev's own line: a merged branch's commits are older than its merge and never stand in for dev's state.
+            BEFORE=$(git rev-list -1 --first-parent --before='24 hours ago' HEAD)
           fi
           bun .github/scripts/macos-scope.ts
       # A dev push's run whose commit is no longer dev's head lets its waiting jobs skip: a job group lets the LAST job to
