@@ -15,7 +15,14 @@ import {
   type Sandboxes,
   type Swept,
 } from "../../.github/e2b/dispatcher.ts";
-import { github as makeGitHub, type Budget, type Job, type JobStatus, type ListedRun, type Runner } from "../../.github/e2b/github.ts";
+import {
+  github as makeGitHub,
+  type Budget,
+  type Job,
+  type JobStatus,
+  type ListedRun,
+  type Runner,
+} from "../../.github/e2b/github.ts";
 import { RUNNER_LABELS } from "../../.github/e2b/naming.ts";
 import { BACKSTOP_MS, DISCOVER_MS, discoverySpacing, poller } from "../../.github/e2b/poller.ts";
 
@@ -52,7 +59,15 @@ class VirtualClock implements Clock {
   }
 }
 
-type FakeRun = { id: number; status: string; head_sha: string; jobs: Job[]; event?: string; path?: string; created_at?: string };
+type FakeRun = {
+  id: number;
+  status: string;
+  head_sha: string;
+  jobs: Job[];
+  event?: string;
+  path?: string;
+  created_at?: string;
+};
 
 /** GitHub as the dispatcher sees it, with a log of what was asked and faults to inject. */
 function fakeGitHub(clock: VirtualClock) {
@@ -205,7 +220,10 @@ test("a run's queued routed jobs get a runner each in one read, finished ones lo
   dispatch.add("1", "aaa");
   await dispatch.round();
   await dispatch.settle();
-  expect(e2b.started.map((s) => s.jit).toSorted()).toEqual(["jit-e2b-doriterm-1-check", "jit-e2b-doriterm-1-shard-plan"]);
+  expect(e2b.started.map((s) => s.jit).toSorted()).toEqual([
+    "jit-e2b-doriterm-1-check",
+    "jit-e2b-doriterm-1-shard-plan",
+  ]);
   // A job not routed to E2B is not this dispatcher's.
   expect(e2b.created).toHaveLength(2);
   // One read per round while jobs are still going: the run itself is not read.
@@ -245,7 +263,9 @@ test("a failed read delays only its own run, and its wait grows until a read suc
   github.runs.set("1", { id: 1, status: "in_progress", head_sha: "aaa", jobs: [job(1, "check")] });
   github.runs.set("2", { id: 2, status: "in_progress", head_sha: "bbb", jobs: [job(2, "check")] });
   let failing = 3;
-  github.faults.push((what) => (what === "jobs 1" && failing-- > 0 ? new Error("GET jobs: 502 Bad Gateway") : undefined));
+  github.faults.push((what) =>
+    what === "jobs 1" && failing-- > 0 ? new Error("GET jobs: 502 Bad Gateway") : undefined,
+  );
   dispatch.add("1", "aaa");
   dispatch.add("2", "bbb");
   const readsOfRun1: number[] = [];
@@ -424,7 +444,10 @@ test("GitHub reads are conditional: an unchanged answer (304) returns the last b
       return new Response("{}", { status: 409, headers: { ...rate, "x-ratelimit-remaining": String(--remaining) } });
     }
     if (headers.get("if-none-match") === etag) {
-      return new Response(null, { status: 304, headers: { ...rate, etag, "x-ratelimit-remaining": String(remaining) } });
+      return new Response(null, {
+        status: 304,
+        headers: { ...rate, etag, "x-ratelimit-remaining": String(remaining) },
+      });
     }
     return Response.json(
       { workflow_runs: [{ id: version, status: "queued" }] },
@@ -460,7 +483,8 @@ test("a released job of an overlapping dev push gets its runner within one round
     }
     // oxlint-disable-next-line no-await-in-loop -- turns on the virtual clock
     await p.step();
-    if (Number.isNaN(served)) served = e2b.started.find((s) => s.jit === "jit-e2b-doriterm-2-relay-e2e-2")?.at ?? Number.NaN;
+    if (Number.isNaN(served))
+      served = e2b.started.find((s) => s.jit === "jit-e2b-doriterm-2-relay-e2e-2")?.at ?? Number.NaN;
     // oxlint-disable-next-line no-await-in-loop -- as above
     await clock.advance(p.spacing());
   }

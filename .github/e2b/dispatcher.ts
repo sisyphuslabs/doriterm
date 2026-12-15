@@ -37,7 +37,10 @@ export type Sandboxes = {
 };
 
 export type Swept = { sandboxes: number; runners: number; leftSandboxes: number; leftRunners: number };
-export type GitHubPort = Pick<GitHub, "run" | "jobs" | "jitConfig" | "runners" | "deleteRunner" | "cancelRun" | "budget">;
+export type GitHubPort = Pick<
+  GitHub,
+  "run" | "jobs" | "jitConfig" | "runners" | "deleteRunner" | "cancelRun" | "budget"
+>;
 
 export type Deps = {
   gh: GitHubPort;
@@ -134,7 +137,8 @@ export function dispatcher(deps: Deps) {
         await sandboxes.startRunner(sandboxId, jit);
         return sandboxId;
       } catch (error) {
-        if (attempt >= CREATE_ATTEMPTS) throw new SandboxStartError(`${routed.job}: ${String(error)}`, { cause: error });
+        if (attempt >= CREATE_ATTEMPTS)
+          throw new SandboxStartError(`${routed.job}: ${String(error)}`, { cause: error });
         log(`${routed.job}: sandbox start failed (attempt ${attempt}), retrying: ${String(error)}`);
         // oxlint-disable-next-line no-await-in-loop -- the back-off between attempts
         await clock.sleep(attempt * 2_000);
@@ -235,13 +239,13 @@ export function dispatcher(deps: Deps) {
     // A run can only have ended once every job it lists has; its own state is read then, and only then.
     const ended =
       state.starting.size === 0 &&
-      (state.cancelled || (jobs.every((job) => job.status === "completed") && (await gh.run(state.runId)).status === "completed"));
+      (state.cancelled ||
+        (jobs.every((job) => job.status === "completed") && (await gh.run(state.runId)).status === "completed"));
     if (ended) await close(state);
   }
 
   /** Every sandbox start in flight. */
-  const inFlight = (): Promise<void>[] =>
-    [...open.values()].flatMap((state) => Array.from(state.starting.values()));
+  const inFlight = (): Promise<void>[] => [...open.values()].flatMap((state) => Array.from(state.starting.values()));
 
   /** One read of one run unless it is waiting out a failed read; a failure delays only this run. */
   async function read(state: Serving): Promise<void> {
@@ -251,7 +255,9 @@ export function dispatcher(deps: Deps) {
       state.retryMs = READ_RETRY_MS;
     } catch (error) {
       state.retryAt = clock.now() + state.retryMs;
-      log(`run ${state.runId}: a read failed, trying again in ${state.retryMs / 1000} s: ${String(error).slice(0, 200)}`);
+      log(
+        `run ${state.runId}: a read failed, trying again in ${state.retryMs / 1000} s: ${String(error).slice(0, 200)}`,
+      );
       state.retryMs = Math.min(state.retryMs * 2, READ_RETRY_MAX_MS);
     }
   }

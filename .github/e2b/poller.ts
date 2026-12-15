@@ -60,7 +60,9 @@ export function poller(deps: PollerDeps) {
       seen.add(id);
       if (!dispatch.add(id, run.head_sha)) continue;
       found.push(id);
-      log(`${new Date(clock.now()).toISOString()} found ${id} ${run.path.split("/").pop()} ${run.event} ${run.head_sha.slice(0, 8)}`);
+      log(
+        `${new Date(clock.now()).toISOString()} found ${id} ${run.path.split("/").pop()} ${run.event} ${run.head_sha.slice(0, 8)}`,
+      );
     }
     return found;
   }

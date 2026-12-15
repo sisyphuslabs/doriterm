@@ -50,5 +50,6 @@ if (import.meta.main) {
     if (dispatch.openRuns().length > 0) await realClock.sleep(dispatch.spacing());
   }
   await dispatch.settle();
-  if (dispatch.unserved() > 0) throw new Error(`${dispatch.unserved()} run(s) cancelled: E2B could not start a sandbox`);
+  if (dispatch.unserved() > 0)
+    throw new Error(`${dispatch.unserved()} run(s) cancelled: E2B could not start a sandbox`);
 }
