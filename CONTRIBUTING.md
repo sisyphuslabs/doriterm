@@ -1,6 +1,8 @@
 # Contributing
 
 Changes land on `dev` through a pull request, and `dev` requires three checks: `Check`, `Relay e2e` and `Web e2e`.
+A pull request lands as a merge commit (`gh pr merge <n> --merge`); squash and rebase merges are off. A maintainer may
+force a merge with `gh pr merge <n> --merge --admin`.
 
 ## From zero
 

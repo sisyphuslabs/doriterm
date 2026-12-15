@@ -174,7 +174,8 @@ test("the release workflow checks the CHANGELOG section before any build", () =>
  * `--check` in `dir` for v0.1.0-v0.1.5 and every vX.Y.Z tag in HEAD's history. A release tagged on a commit the
  * tree under test does not contain is not checked, so a branch's result does not change when dev is tagged.
  * v0.1.0-v0.1.2 are listed by name as before. v0.1.3-v0.1.5 are too: they are tagged on release-PR heads that were
- * squash-merged, so no branch off dev has those tags in its history.
+ * squash-merged, so no branch off dev has those tags in its history. Pull requests have landed as merge commits since
+ * #3868, which keep a release-PR head, and its tag, in dev's history.
  */
 async function checkReleasedVersions(dir: string): Promise<{ tag: string; code: number; err: string }[]> {
   const proc = Bun.spawn(["git", "tag", "--merged", "HEAD", "--list", "v*"], { cwd: dir, stdout: "pipe" });
