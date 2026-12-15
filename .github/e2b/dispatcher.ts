@@ -239,6 +239,10 @@ export function dispatcher(deps: Deps) {
     if (ended) await close(state);
   }
 
+  /** Every sandbox start in flight. */
+  const inFlight = (): Promise<void>[] =>
+    [...open.values()].flatMap((state) => Array.from(state.starting.values()));
+
   /** One read of one run unless it is waiting out a failed read; a failure delays only this run. */
   async function read(state: Serving): Promise<void> {
     if (state.retryAt > clock.now()) return;
@@ -267,7 +271,6 @@ export function dispatcher(deps: Deps) {
     spacing: () => roundSpacing(open.size, gh.budget(), clock.now()),
     /** Waits for every sandbox start in flight. */
     settle: async (): Promise<void> => {
-      const inFlight = () => [...open.values()].flatMap((state) => [...state.starting.values()]);
       // oxlint-disable-next-line no-await-in-loop -- a start that settles can be followed by another one
       for (let starts = inFlight(); starts.length > 0; starts = inFlight()) await Promise.all(starts);
     },

@@ -15,7 +15,7 @@ import {
   type Sandboxes,
   type Swept,
 } from "../../.github/e2b/dispatcher.ts";
-import { github, type Budget, type Job, type JobStatus, type ListedRun, type Runner } from "../../.github/e2b/github.ts";
+import { github as makeGitHub, type Budget, type Job, type JobStatus, type ListedRun, type Runner } from "../../.github/e2b/github.ts";
 import { RUNNER_LABELS } from "../../.github/e2b/naming.ts";
 import { BACKSTOP_MS, DISCOVER_MS, discoverySpacing, poller } from "../../.github/e2b/poller.ts";
 
@@ -96,7 +96,7 @@ function fakeGitHub(clock: VirtualClock) {
       jobs: async (runId: string) => {
         reads.push(`jobs ${runId}`);
         fault(`jobs ${runId}`);
-        return runOf(runId).jobs.map((job) => ({ ...job }));
+        return structuredClone(runOf(runId).jobs);
       },
       devRuns: async (status: "queued" | "in_progress"): Promise<ListedRun[]> => {
         reads.push(`devRuns ${status}`);
@@ -119,7 +119,7 @@ function fakeGitHub(clock: VirtualClock) {
         registered.add(name);
         return `jit-${name}`;
       },
-      runners: async () => runners.map((runner) => ({ ...runner })),
+      runners: async () => structuredClone(runners),
       deleteRunner: async (id: number) => {
         deleted.push(id);
         const name = runners.find((runner) => runner.id === id)?.name;
@@ -431,7 +431,7 @@ test("GitHub reads are conditional: an unchanged answer (304) returns the last b
       { headers: { ...rate, etag, "x-ratelimit-remaining": String(--remaining) } },
     );
   }) as typeof fetch;
-  const gh = github(async () => "token", fetchImpl);
+  const gh = makeGitHub(async () => "token", fetchImpl);
   expect((await gh.devRuns("queued")).map((r) => r.id)).toEqual([1]);
   expect((await gh.devRuns("queued")).map((r) => r.id)).toEqual([1]);
   expect(calls.map((c) => c.ifNoneMatch)).toEqual([null, '"v1"']);
