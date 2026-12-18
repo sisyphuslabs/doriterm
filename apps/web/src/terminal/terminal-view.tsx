@@ -58,7 +58,7 @@ import { usePaneVisibility } from "./use-pane-visibility.ts";
 import { useSharedScreen } from "./use-shared-screen.ts";
 import { type PaintHold, useTerminalAttach } from "./use-terminal-attach.ts";
 import { useKeyboardClaim } from "./use-keyboard-claim.ts";
-import { useSizeReclaim } from "./use-size-reclaim.ts";
+import { useInUseReclaim, useSizeReclaim } from "./use-size-reclaim.ts";
 import { usePtySize } from "./use-pty-size.ts";
 import { usePtyFitScale } from "./pty-fit-scale.ts";
 import { useCursor } from "./use-cursor.ts";
@@ -185,6 +185,7 @@ export function TerminalView(props: TerminalViewProps) {
   useSizeReclaim(softKeyboard || hostSize.touch, wt, stream, hostSize);
   usePtySize(connection, address, wt, stream, hostSize, pacer);
   usePtyFitScale(wt, hostSize);
+  useInUseReclaim(wt, stream, hostSize, isFocused);
   useBehaviors(wt, stream, options, onUnsafePaste, pasteFiles);
   useTerminalFont(wt, config);
   // The real predictor reads every input and write of this view (#1595); a spec's stand-in replaces it when installed.

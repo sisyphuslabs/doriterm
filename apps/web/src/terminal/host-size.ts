@@ -307,6 +307,15 @@ export class HostSize {
   }
 
   /**
+   * The person is on this view again (its window gained focus while it is the focused pane, or they pressed it) while it
+   * draws another viewer's size or holds its own in the background: its focus makes it the view in use, as the
+   * terminal's own focus does. A view in use already sends nothing, and a watching one keeps watching (D1).
+   */
+  reclaim(stream: SizedStream | null): void {
+    if (this.#background || this.#followingPty) this.focus(stream, true);
+  }
+
+  /**
    * The pty's size as the core has it (the attach's answer, then each core RESIZE). A watching view or an unfocused /
    * background desktop pane that gave the core this size leads and follows its own box; any other size belongs to another
    * viewer, which this view draws at so full-width TUI footers never wrap into ghost rows (#2974, #3594).
