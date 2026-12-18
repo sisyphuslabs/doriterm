@@ -33,7 +33,7 @@ import {
   unsentReason,
 } from "./terminal-settle.ts";
 import { useReopenWhenMoved } from "./use-reopen-when-moved.ts";
-import type { HostSize } from "./host-size.ts";
+import { attachUse, type HostSize } from "./host-size.ts";
 
 const encoder = new TextEncoder();
 
@@ -321,14 +321,14 @@ export function useTerminalAttach(sources: AttachSources): Attachment {
         // A watching view draws at the pty's grid (D1), before its first paint; later changes come from the core's size
         // events (usePtySize). The roster holds the newest size this page has heard: hc writes the size events an attach
         // causes ahead of its answer, and one heard since, as another viewer leaving, is newer than the answer (#2390).
-        // A reattach says whether this view is the one in use.
+        // The answer says whether this view is the one in use: a reattach's, and a first attach's when it is (host-size.ts
+        // `attachUse`).
         const heard = rosterFor(connection).live.get(address);
         const inUse = isFocused.current && document.hasFocus() && ready.element.contains(document.activeElement);
-        const reattach = attachedBefore.current ? (inUse ? "in use" : "background") : null;
         hostSize.attached(attached, ready, {
           asked: { cols: askedCols, rows: askedRows },
           size: heard === undefined ? attached.size : { cols: heard.cols, rows: heard.rows },
-          reattach,
+          reattach: attachUse(attachedBefore.current, inUse),
         });
         // Reattached after a reconnect: the core repaints the screen, and the history above it stays as the view holds it
         // (#1997). The view clears its screen first, so the repaint's ESC[2J has no marked prompt to scroll into history.

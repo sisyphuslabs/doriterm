@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fitGrid, type GridSize, HostSize, type SizedStream, type ViewGrid } from "./host-size.ts";
+import { attachUse, fitGrid, type GridSize, HostSize, type SizedStream, type ViewGrid } from "./host-size.ts";
 
 function recorder(): SizedStream & { readonly frames: string[] } {
   const frames: string[] = [];
@@ -368,6 +368,46 @@ test("the pane in use takes the size back at its reattach: its focus, then the f
   pane.attached(answer.stream, view, { asked, size: answer.size, reattach: "in use" });
   expect(paneFrames(host)).toEqual(["pane focus true", "pane resize 40x20"]);
   expect(host.pty()).toEqual({ cols: 40, rows: 20 });
+});
+
+/**
+ * A view's first attach answered at another viewer's wider size: the core kept that viewer's grid, or the size the page
+ * heard last is that viewer's (use-terminal-attach.ts `heard`).
+ */
+function firstAttachAtWiderSize(size: HostSize, inUse: boolean) {
+  const stream = recorder();
+  const view = grid({ cols: 89, rows: 40 });
+  const asked = size.asks(view);
+  size.attached(stream, view, { asked, size: { cols: 137, rows: 40 }, reattach: attachUse(false, inUse) });
+  return { stream, view, asked };
+}
+
+test("the focused pane's first attach in a focused window keeps its own grid, not another viewer's wider one shrunk to fit", () => {
+  const pane = new HostSize(false);
+  const { stream, view, asked } = firstAttachAtWiderSize(pane, true);
+  expect(pane.followingPty).toBe(false);
+  expect(view.autoResize).toBe(true);
+  expect({ cols: view.cols, rows: view.rows }).toEqual(asked);
+  // Its focus makes it the viewer in use, so the core gives the pty its size (viewers.rs `touch`).
+  expect(stream.frames).toEqual(["focus true"]);
+});
+
+test("a first attach not in use (another pane focused, or the window not) draws at the wider pty's grid (#3594)", () => {
+  const pane = new HostSize(false);
+  const { stream, view } = firstAttachAtWiderSize(pane, false);
+  expect(pane.followingPty).toBe(true);
+  expect(view.autoResize).toBe(false);
+  expect({ cols: view.cols, rows: view.rows }).toEqual({ cols: 137, rows: 40 });
+  expect(stream.frames).toEqual([]);
+});
+
+test("a phone's first attach in use still only watches: it draws at the desk's wider grid and sends nothing (#3406)", () => {
+  const phone = new HostSize(true);
+  const { stream, view } = firstAttachAtWiderSize(phone, true);
+  expect(phone.followingPty).toBe(true);
+  expect({ cols: view.cols, rows: view.rows }).toEqual({ cols: 137, rows: 40 });
+  expect(stream.frames).toEqual([]);
+  expect(phone.attachDeferred()).toBe(true);
 });
 
 test("a watching view whose attach went ahead at another size leads the fresh terminal and fits its own box (#3312)", () => {

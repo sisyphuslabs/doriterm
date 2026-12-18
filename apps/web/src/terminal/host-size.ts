@@ -19,6 +19,20 @@ export interface ViewGrid extends GridSize {
   fit(): void;
 }
 
+/** How an attach's answer applies to the view (`HostSize.attached`): in use, in the background, or neither. */
+export type AttachUse = "in use" | "background" | null;
+
+/**
+ * Whether an attach's view is in use as its answer applies: `inUse` is the focused pane, in a focused window, holding
+ * the keyboard. A reattach after a reconnect is in use or in the background (#2390). A first attach in use is in use
+ * too: read as neither, a desk pane whose answer came at another viewer's wider size drew that grid shrunk to fit
+ * (pty-fit-scale.ts) until its terminal was focused again or typed into. A first attach not in use says neither.
+ */
+export function attachUse(reattach: boolean, inUse: boolean): AttachUse {
+  if (inUse) return "in use";
+  return reattach ? "background" : null;
+}
+
 /** Fits the grid to its box unless it holds the pty's size. */
 export function fitGrid(view: ViewGrid): void {
   if (view.autoResize) view.fit();
@@ -198,7 +212,7 @@ export class HostSize {
   attached(
     stream: SizedStream,
     view: ViewGrid,
-    answer: { readonly asked: GridSize; readonly size: GridSize; readonly reattach: "in use" | "background" | null },
+    answer: { readonly asked: GridSize; readonly size: GridSize; readonly reattach: AttachUse },
   ): void {
     this.#view = view;
     const own = { cols: view.cols, rows: view.rows };
