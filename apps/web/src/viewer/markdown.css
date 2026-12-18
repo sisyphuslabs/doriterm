@@ -118,7 +118,8 @@
   --pele-line: var(--muted-foreground);
   --pele-surface: var(--muted);
   --pele-surface-alt: var(--raised);
-  --pele-border: var(--border);
+  /* A box sits on a near-matching fill, so its edge is the control edge every theme holds at 3:1, not a hairline. */
+  --pele-border: var(--input);
   --pele-accent: var(--brand);
   --pele-font: var(--font-ui);
   --pele-radius: var(--radius-sm);

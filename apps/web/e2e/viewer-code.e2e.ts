@@ -63,12 +63,24 @@ graph LR
 \`\`\`
 `;
 
+const DIAGRAM = `# Platform
+
+\`\`\`mermaid
+flowchart LR
+  subgraph EDGE["Public edge"]
+    WAF["WAF"]
+  end
+  APP["App"] -- "HTTPS" --> WAF --> API["API"]
+\`\`\`
+`;
+
 function space(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "viewer-code-")));
   mkdirSync(join(dir, "src"));
   mkdirSync(join(dir, "img"));
   writeFileSync(join(dir, "src", "deploy.ts"), DEPLOY);
   writeFileSync(join(dir, "README.md"), README);
+  writeFileSync(join(dir, "DIAGRAM.md"), DIAGRAM);
   writeFileSync(join(dir, "img", "dot.png"), PIXELS);
   return dir;
 }
@@ -201,6 +213,55 @@ test("a code file is highlighted by Pierre in the theme's colours, with numbered
 
   await page.screenshot({ path: info.outputPath("viewer-code-1440-night.png"), caret: "hide" });
 });
+
+for (const theme of ["night", "day"]) {
+  test(`a Mermaid diagram's boxes keep a visible edge and readable labels in ${theme}`, async ({ page }, info) => {
+    const dir = space();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(
+      (id) => localStorage.setItem("doriface.appearance", JSON.stringify({ theme: id, custom: [] })),
+      theme,
+    );
+    await page.goto("/");
+    await openFromFiles(page, dir, null, "DIAGRAM.md");
+
+    const diagram = page.getByRole("region", { name: "DIAGRAM.md viewer" }).locator("svg.pele");
+    await expect(diagram).toContainText("WAF", { timeout: 15_000 });
+    // A box's edge is drawn over the page; its label over the box. Both are flattened as the screen shows them.
+    const paint = await diagram.evaluate((svg) => {
+      const canvas = svg.ownerDocument.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const box = svg.querySelector(".pele-node rect");
+      const label = svg.querySelector(".pele-node text");
+      if (canvas === null || box === null || label === null) throw new Error("no diagram box");
+      const behind = (node: Element | null): string => {
+        if (node === null) throw new Error("no opaque background");
+        const colour = getComputedStyle(node).backgroundColor;
+        return colour === "rgba(0, 0, 0, 0)" ? behind(node.parentElement) : colour;
+      };
+      const flat = (...layers: string[]): [number, number, number] => {
+        canvas.clearRect(0, 0, 1, 1);
+        for (const layer of layers) {
+          canvas.fillStyle = layer;
+          canvas.fillRect(0, 0, 1, 1);
+        }
+        const [r = 0, g = 0, b = 0] = canvas.getImageData(0, 0, 1, 1).data;
+        return [r, g, b];
+      };
+      const under = behind(svg);
+      const { fill, stroke } = getComputedStyle(box);
+      return {
+        page: flat(under),
+        box: flat(under, fill),
+        edge: flat(under, stroke),
+        label: flat(under, fill, getComputedStyle(label).fill),
+      };
+    });
+    await page.screenshot({ path: info.outputPath(`viewer-mermaid-1440-${theme}.png`) });
+    const edge = Math.max(contrast(paint.edge, paint.page), contrast(paint.box, paint.page));
+    expect(edge, `box edge ${paint.edge.join(",")} on ${paint.page.join(",")}`).toBeGreaterThanOrEqual(3);
+    expect(contrast(paint.label, paint.box), `label on box ${paint.box.join(",")}`).toBeGreaterThanOrEqual(4.5);
+  });
+}
 
 test("a Markdown file opens rendered by Pierre's Words and safe, with Pierre's highlighted fences and a Source view", async ({
   page,
