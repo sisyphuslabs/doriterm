@@ -27,7 +27,7 @@ describe("stripSourceMaps", () => {
     expect(await stripSourceMaps(dir)).toBe(2);
     expect(
       filesUnder(dir)
-        .map((file) => file.slice(dir.length + 1))
+        .map((file) => file.slice(dir.length + 1).replaceAll("\\", "/"))
         .toSorted(),
     ).toEqual(["assets/index-1.js", "index.html", "main.js"]);
     expect(await Bun.file(join(dir, "assets", "index-1.js")).text()).toBe("console.log(1);\n");
@@ -57,7 +57,7 @@ describe("prepare and upload, split so a build job never holds the token (#3832)
     expect(handOver(dir, out)).toBe(4);
     expect(
       filesUnder(out)
-        .map((file) => file.slice(out.length + 1))
+        .map((file) => file.slice(out.length + 1).replaceAll("\\", "/"))
         .toSorted(),
     ).toEqual(["assets/index-1.js", "assets/index-1.js.map", "main.js", "main.js.map"]);
   });

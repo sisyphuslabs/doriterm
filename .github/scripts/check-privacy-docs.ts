@@ -169,7 +169,9 @@ export async function checkPrivacyDocs(root: string): Promise<readonly string[]>
     if (!wrangler.includes(`"/${page}/*"`)) problems.push(`wrangler.jsonc: staging run_worker_first lacks /${page}/*`);
     for (const { path, footer } of footers) {
       if (!footer.includes(`href="/${page}/"`)) {
-        problems.push(`${relative(root, join(root, "apps/landing", path))}: the footer has no link to /${page}/`);
+        problems.push(
+          `${relative(root, join(root, "apps/landing", path)).replaceAll("\\", "/")}: the footer has no link to /${page}/`,
+        );
       }
     }
   }

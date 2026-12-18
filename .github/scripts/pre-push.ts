@@ -8,7 +8,7 @@
  * branch cannot know, and the `no-changelog` label it honours lives on the pull request.
  */
 
-import { dirname } from "node:path";
+import { delimiter, dirname } from "node:path";
 
 const ZERO_SHA = /^0+$/;
 
@@ -62,8 +62,12 @@ if (import.meta.main) {
     if (refusal !== undefined) refuse(refusal);
     console.error(`pre-push: ${FAST_CHECK}`);
     // The checks call bun again by name, so the bun running this hook leads their PATH (it may not be on the caller's).
-    const code = await Bun.spawn(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", FAST_CHECK], {
-      env: { ...process.env, PATH: `${dirname(process.execPath)}:${process.env["PATH"] ?? ""}` },
+    const shell =
+      process.platform === "win32"
+        ? ["cmd.exe", "/d", "/s", "/c", FAST_CHECK]
+        : ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", FAST_CHECK];
+    const code = await Bun.spawn(shell, {
+      env: { ...process.env, PATH: `${dirname(process.execPath)}${delimiter}${process.env["PATH"] ?? ""}` },
       stdout: "inherit",
       stderr: "inherit",
     }).exited;
