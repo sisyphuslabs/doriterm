@@ -133,47 +133,43 @@ test("a pane dragged by its header lands on another pane's edge or swaps at its 
   await expect.poll(() => savedTab("tb-move")).toBe("tb-move(p1@2,p3@0.5,p2@0.5)");
 });
 
-test.describe("with clipboard access", () => {
-  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
-
-  test("a drag in the terminal body selects text and moves no pane", async ({ page }) => {
-    const t = ["4", "5", "6"].map(shell);
-    const [t4 = "", t5 = "", t6 = ""] = t;
-    seedRow(t);
-    await page.goto("/");
-    await expect.poll(() => drawnOrder(page, t), { timeout: 15_000 }).toBe(`${t4} ${t5} ${t6}`);
-    const terminal = paneOf(page, t6).locator("[data-terminal]");
-    await terminal.getByRole("textbox").focus();
-    await page.keyboard.type("echo movesrc-$((6*7))-end");
-    await page.keyboard.press("Enter");
-    await expect(terminal).toContainText("movesrc-42-end", { timeout: 15_000 });
-    const line = await terminal.evaluate((root) => {
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        const at = node.textContent?.indexOf("movesrc-42-end") ?? -1;
-        if (at < 0) continue;
-        const range = document.createRange();
-        range.setStart(node, at);
-        range.setEnd(node, at + "movesrc-42-end".length);
-        const rect = range.getBoundingClientRect();
-        return { left: rect.left, right: rect.right, y: rect.top + rect.height / 2 };
-      }
-      return null;
-    });
-    if (line === null) throw new Error("the output line is not in the terminal");
-    // From the line's end back to its start: its start sits on the pane's left edge, beside the line between two panes.
-    await page.mouse.move(line.right - 1, line.y);
-    await page.mouse.down();
-    await page.mouse.move(line.left + 1, line.y, { steps: 8 });
-    await expect(overlay(page)).toHaveCount(0);
-    await page.mouse.up();
-    // The terminal holds the selection and paints its cells, rather than leaving it as the document's selection,
-    // which would stop IME composition in its input (#592).
-    await expect.poll(() => page.evaluate(() => document.getSelection()?.toString() ?? "")).toBe("");
-    await expect(terminal.locator(".term-selection-cells > div").first()).toBeVisible();
-    expect(await drawnOrder(page, t)).toBe(`${t4} ${t5} ${t6}`);
-    expect(savedTab("tb-move")).toBe("tb-move(p1,p2,p3)");
+test("a drag in the terminal body selects text and moves no pane", async ({ page }) => {
+  const t = ["4", "5", "6"].map(shell);
+  const [t4 = "", t5 = "", t6 = ""] = t;
+  seedRow(t);
+  await page.goto("/");
+  await expect.poll(() => drawnOrder(page, t), { timeout: 15_000 }).toBe(`${t4} ${t5} ${t6}`);
+  const terminal = paneOf(page, t6).locator("[data-terminal]");
+  await terminal.getByRole("textbox").focus();
+  await page.keyboard.type("echo movesrc-$((6*7))-end");
+  await page.keyboard.press("Enter");
+  await expect(terminal).toContainText("movesrc-42-end", { timeout: 15_000 });
+  const line = await terminal.evaluate((root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const at = node.textContent?.indexOf("movesrc-42-end") ?? -1;
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + "movesrc-42-end".length);
+      const rect = range.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, y: rect.top + rect.height / 2 };
+    }
+    return null;
   });
+  if (line === null) throw new Error("the output line is not in the terminal");
+  // From the line's end back to its start: its start sits on the pane's left edge, beside the line between two panes.
+  await page.mouse.move(line.right - 1, line.y);
+  await page.mouse.down();
+  await page.mouse.move(line.left + 1, line.y, { steps: 8 });
+  await expect(overlay(page)).toHaveCount(0);
+  await page.mouse.up();
+  // The terminal holds the selection and paints its cells, rather than leaving it as the document's selection,
+  // which would stop IME composition in its input (#592).
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.toString() ?? "")).toBe("");
+  await expect(terminal.locator(".term-selection-cells > div").first()).toBeVisible();
+  expect(await drawnOrder(page, t)).toBe(`${t4} ${t5} ${t6}`);
+  expect(savedTab("tb-move")).toBe("tb-move(p1,p2,p3)");
 });
 
 test("on macOS Cmd+Option+Shift+arrows swap the focused pane with its neighbour, and the palette offers each move", async ({
